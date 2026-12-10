@@ -24,6 +24,21 @@ pins `NODE_ENV=development` so the dev fallback stays available for local
 `VAULT_KEY` in `.env`) when you re-use the compose file as a starting point for
 a non-local deploy.
 
+## Password policy for local accounts
+
+Under `NODE_ENV=production` local passwords follow the strict policy: at least
+15 characters, not a commonly used password or a repeating pattern, and the
+e-mail address, the name, `idaria` and the host name do not count towards the
+length. There are no digit or symbol rules. The first admin's password in the
+setup wizard, every password an admin sets, and `ADMIN_BOOTSTRAP_PASSWORD` must
+meet it. Under `NODE_ENV=development` (the bundled compose file) the policy is
+relaxed to 8 characters; the middleware warns about that on every boot and the
+admin UI shows it. `AUTH_PASSWORD_POLICY=strict` or `relaxed` overrides either
+default. Existing accounts keep signing in after an update; an account whose
+password is below the policy is marked in the user list at its next sign-in,
+and an admin password reset clears the mark
+([ADR-0396](adr/0396-local-password-policy-has-two-modes-strict-outside-development.md)).
+
 ## Targets
 
 - **One-click cloud**: deploy the minimal core into your own Render
@@ -31,7 +46,7 @@ a non-local deploy.
   admin UI, and Postgres (pgvector), and generates `VAULT_KEY` and
   `CREDENTIAL_KEYCHAIN_KEY`. On first boot the middleware log shows the one-time
   setup token the first-admin `/setup` wizard asks for; your LLM is connected
-  afterwards under **Admin → LLM access**. Runs on paid instance types (the
+  afterwards under **System → LLM access** (`/system/llm`). Runs on paid instance types (the
   middleware needs a persistent disk).
 
   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/byte5ai/idaria)

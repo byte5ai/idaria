@@ -156,6 +156,18 @@ describe('openai-responses provider — request invariants', () => {
   });
 });
 
+describe('openai-responses provider — abort (ADR-0399)', () => {
+  it('passes a caller signal to fetch and never into the body', async () => {
+    const captured: { init?: RequestInit } = {};
+    const raw = 'event: response.completed\ndata: {"response":{"status":"completed","output":[]}}\n\n';
+    const provider = createOpenAiResponsesProvider({ baseURL: 'https://x/codex', apiKey: 'tok', fetchImpl: sseFetch(raw, { captured }) });
+    const signal = new AbortController().signal;
+    await provider.complete({ ...REQ, signal });
+    assert.equal(captured.init?.signal, signal);
+    assert.equal('signal' in JSON.parse(captured.init?.body as string), false);
+  });
+});
+
 describe('openai-responses provider — errors', () => {
   it('throws ResponsesHttpError and classifies 401 as non-retryable auth', async () => {
     const provider = createOpenAiResponsesProvider({

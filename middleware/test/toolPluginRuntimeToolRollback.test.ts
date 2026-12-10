@@ -45,7 +45,10 @@ interface Harness {
   setFailing(failing: boolean): void;
 }
 
-async function makeHarness(t: TestContext, options: { closeDisposes: boolean }): Promise<Harness> {
+async function makeHarness(
+  t: TestContext,
+  options: { closeDisposes: boolean; reservedName?: string },
+): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'tool-rollback-'));
   const flags = globalThis as unknown as Record<string, boolean>;
   t.after(async () => {
@@ -70,6 +73,7 @@ async function makeHarness(t: TestContext, options: { closeDisposes: boolean }):
          { name: '${TOOL}', description: 'probe', input_schema: { type: 'object', properties: {} } },
          async () => 'ok',
        );
+       ${options.reservedName !== undefined ? `ctx.tools.register({ name: '${options.reservedName}', description: 'taken', input_schema: { type: 'object', properties: {} } }, async () => 'mine');` : ''}
        if ((globalThis as unknown as Record<string, boolean>)['${FAIL_FLAG}']) {
          throw new Error('a later activation step failed');
        }
@@ -160,5 +164,23 @@ describe('ToolPluginRuntime — native tools follow the plugin lifecycle (#2043)
     tools.registerHandler('mine_b', { handler, agentId: PLUGIN });
     assert.deepEqual(tools.unregisterBySource(PLUGIN).sort(), ['mine_a', 'mine_b']);
     assert.deepEqual([...tools.list()].sort(), ['kernel_marker', 'other_tool']);
+  });
+});
+
+describe('ToolPluginRuntime — a kernel tool name fails the activation (#2511)', () => {
+  it('rolls back the tools registered before it, and the retry fails the same way', async (t) => {
+    const h = await makeHarness(t, { closeDisposes: true, reservedName: 'publish' });
+    h.setFailing(false);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await assert.rejects(h.runtime.activate(PLUGIN), (err: Error) => {
+        assert.equal(err.name, 'ReservedKernelToolNameError');
+        assert.match(err.message, /'publish'/);
+        assert.doesNotMatch(err.message, /duplicate/);
+        return true;
+      });
+      assert.equal(h.tools.has(TOOL), false, 'the tool registered before it is gone');
+      assert.equal(h.tools.has('publish'), false, 'the kernel name stays free');
+      assert.equal(h.runtime.isActive(PLUGIN), false);
+    }
   });
 });

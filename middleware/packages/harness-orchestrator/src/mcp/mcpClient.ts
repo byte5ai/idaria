@@ -65,7 +65,7 @@ import { turnContext } from '../turnContext.js';
 import { currentDispatchCaller } from '../toolCallerContext.js';
 import type { ToolDispatchCallerContext } from '../toolDispatchService.js';
 import { currentIdempotencyScope, sendsEachCallOnce } from '../toolIdempotency.js';
-import { recordMcpAuthPrompt } from './mcpAuthPromptMint.js';
+import { installMcpAuthPromptRecorder } from './mcpAuthPromptMint.js';
 import { recordMcpStructured } from './mcpStructuredCapture.js';
 import { binaryBlockPlaceholder, recordMcpImages } from './mcpBinaryContent.js';
 import {
@@ -79,6 +79,10 @@ import {
   type PendingMcpInput,
   type PendingMcpInputStore,
 } from './pendingMcpInput.js';
+
+/** #2716 / ADR 0442 — the MCP client's slot of the auth prompt recorder, taken when this module loads. */
+/** ADR 0447 rule 3 — records only for an MCP manager the kernel built. */
+const mcpAuthPromptRecorderFor = installMcpAuthPromptRecorder('mcpClient');
 
 /**
  * Relaxed CallToolResult schema for the **v1-backed** transports (`stdio`,
@@ -174,6 +178,13 @@ export interface McpServerConfig {
   readonly transport: McpTransportKind;
   /** URL for http/sse, or a shell command line for stdio. */
   readonly endpoint: string | null;
+  /**
+   * #2531 — stdio only: the command line already split into arguments, with
+   * config values substituted into each argument after the split, so a value
+   * with spaces or quotes stays one argument. When set, the transport spawns
+   * exactly this and does not split `endpoint` again. Ignored for http/sse.
+   */
+  readonly argv?: readonly string[];
   /** Non-sensitive headers for http/sse. Secrets resolve via `secretRef`. */
   readonly headers?: Record<string, string>;
   /** Epic #459 — environment variables for a stdio command (config values +
@@ -698,6 +709,36 @@ export function mcpInputUnattendedError(serverName: string, toolName: string): s
   );
 }
 
+/** #2530 — the code a stdio connect fails with when its config env cannot be resolved. */
+export const MCP_CONFIG_ENV_UNAVAILABLE = 'config_env_unavailable';
+
+/**
+ * #2530 — the environment of a stdio server's config (values + Vault secrets)
+ * could not be resolved, so no process is started: without those variables
+ * it would start and then fail later with an unrelated error. The message
+ * carries the code only (callers prefix the server name); the cause (a Vault
+ * error, say) is logged, not handed to the caller. Callers match on `code` and `name`,
+ * not `instanceof`, so the check survives the package boundary.
+ */
+export class McpConfigEnvUnavailableError extends Error {
+  readonly code = MCP_CONFIG_ENV_UNAVAILABLE;
+  constructor() {
+    super(
+      `the stdio config environment could not be read, so no process was started (${MCP_CONFIG_ENV_UNAVAILABLE})`,
+    );
+    this.name = 'McpConfigEnvUnavailableError';
+  }
+}
+
+/** True for an {@link McpConfigEnvUnavailableError}, also across bundles. */
+export function isMcpConfigEnvUnavailable(err: unknown): err is McpConfigEnvUnavailableError {
+  return (
+    err instanceof Error &&
+    err.name === 'McpConfigEnvUnavailableError' &&
+    (err as { code?: unknown }).code === MCP_CONFIG_ENV_UNAVAILABLE
+  );
+}
+
 /**
  * ADR-0205 — the model-facing result of a request that was sent and got no
  * answer, when it may not be sent again. Starts with `Error:` like every other
@@ -1189,6 +1230,9 @@ export class McpManager {
   /** Errors raised by `options.connectGuard`, so `callTool` can tell a refused
    *  connect from a failed one by identity rather than by message text. */
   private readonly guardRefusals = new WeakSet<object>();
+  /** #2530 — configs whose stdio env could not be resolved: a running child
+   *  of the server is still used, but `connect` refuses to spawn one. */
+  private readonly envUnresolved = new WeakSet<McpServerConfig>();
 
   /** Optional audit observer + dispatch guard (issues #462/#454). Existing
    *  `new McpManager()` call sites keep working unchanged. */
@@ -1595,7 +1639,7 @@ export class McpManager {
       this.emitCall(cfg, toolName, 'fail', 'blocked: no identity to act as', startedAt, actingIdentity);
       // The prompt mint marks the text as kernel-authored, like the connect
       // prompt: it carries no tool data.
-      recordMcpAuthPrompt(blocked);
+      mcpAuthPromptRecorderFor(this)(blocked);
       return { text: blocked, status: 'blocked' };
     }
     // Generic auth (issue #459 W9): inject a bearer token if the auth provider
@@ -1844,7 +1888,7 @@ export class McpManager {
           }
           if (authMessage) {
             this.emitCall(cfg, toolName, 'fail', 'auth_required', startedAt, actingIdentity);
-            recordMcpAuthPrompt(authMessage);
+            mcpAuthPromptRecorderFor(this)(authMessage);
             return { text: authMessage, status: 'auth_required' };
           }
         }
@@ -1961,7 +2005,7 @@ export class McpManager {
           // Provenance for the dispatch seam: this exact text, produced in this
           // dispatch, may reach the model verbatim. Text that merely starts like
           // it (a remote body) is data. See `mcpAuthPromptMint.ts`.
-          recordMcpAuthPrompt(authMessage);
+          mcpAuthPromptRecorderFor(this)(authMessage);
           return { text: authMessage, status: 'auth_required' };
         }
       }
@@ -2127,6 +2171,15 @@ export class McpManager {
         throw err;
       }
     }
+    // #2530 — no spawn without the config env. After the guard, so a stdio
+    // switch that is off is reported as such. Filed as a guard refusal:
+    // nothing was started, a retry would fail the same way, and the auth
+    // fallback has nothing to offer.
+    if (this.envUnresolved.has(cfg)) {
+      const refusal = new McpConfigEnvUnavailableError();
+      this.guardRefusals.add(refusal);
+      throw refusal;
+    }
     // #562 phase 2 — `http` is the only transport that moved to the v2 family.
     // The branch is here rather than inside `makeTransport` because the two
     // families' `Transport` interfaces are NOT interchangeable: a v2 transport
@@ -2176,11 +2229,18 @@ export class McpManager {
     if (!auth) return cfg;
     if (cfg.transport === 'stdio') {
       if (!auth.getConfigEnv) return cfg;
-      let env: Record<string, string> = {};
+      let env: Record<string, string>;
       try {
         env = await auth.getConfigEnv.call(auth, cfg);
-      } catch {
-        /* config resolution must not break the call path */
+      } catch (err) {
+        // #2530 — fail closed: a child started without its config variables
+        // fails later with an unrelated error, so `connect` refuses to spawn
+        // for this config. A child already running (the stdio pool key is the
+        // server id) has its env and is still used. The cause stays in the log.
+        console.warn(`[mcp] config env of stdio server id=${cfg.id} could not be resolved: ${msg(err)}`);
+        const unresolved: McpServerConfig = { ...cfg };
+        this.envUnresolved.add(unresolved);
+        return unresolved;
       }
       if (!env || Object.keys(env).length === 0) return cfg;
       return { ...cfg, env: { ...(cfg.env ?? {}), ...env } };
@@ -2210,7 +2270,7 @@ export class McpManager {
       throw new Error(`MCP server "${cfg.name}" has no endpoint configured`);
     }
     if (cfg.transport === 'stdio') {
-      const [command, ...args] = splitCommand(cfg.endpoint);
+      const [command, ...args] = cfg.argv ?? splitCommand(cfg.endpoint);
       if (!command) {
         throw new Error(`MCP server "${cfg.name}" stdio command is empty`);
       }

@@ -14,6 +14,8 @@ import {
 import type { ChannelDirectoryRegistry } from '../channels/channelDirectoryRegistry.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
+import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Operator-facing channel dashboard (`/operator/channels`).
@@ -70,6 +72,8 @@ export interface OperatorChannelsRouterOptions {
   readonly getRegistry: () => OrchestratorRegistry | undefined;
   readonly getDirectoryRegistry: () => ChannelDirectoryRegistry | undefined;
   readonly getAudit?: () => Pick<AdminAuditLog, 'record'> | undefined;
+  /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
+  readonly roomAccess?: () => BindingRoomAccess | undefined;
 }
 
 interface OperatorChannelDto {
@@ -152,10 +156,7 @@ export function createOperatorChannelsRouter(
       });
       return;
     }
-    console.error('[operator-channels]', err);
-    res
-      .status(500)
-      .json({ error: 'internal', message: (err as Error).message });
+    answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'operator-channels');
   }
 
   // ── list ────────────────────────────────────────────────────────────
@@ -290,6 +291,7 @@ export function createOperatorChannelsRouter(
             body.channel_key,
           );
           await auditBinding(req, body, existing.agentId, null);
+          await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
         }
         await live.registry.reload();
         res.json({ ok: true, cleared: !!existing });
@@ -351,7 +353,9 @@ export function createOperatorChannelsRouter(
 
       if (existing && existing.agentId === target.id) {
         // Idempotent re-binding to the same agent — no write, no reload.
-        res.json({ ok: true, unchanged: true });
+        // ADR-0389 item 12: drawing the line again gives the roster of now.
+        const roomAccess = await giveBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, target);
+        res.json({ ok: true, unchanged: true, ...roomAccessView(roomAccess) });
         return;
       }
 
@@ -374,7 +378,10 @@ export function createOperatorChannelsRouter(
       }
       await auditBinding(req, body, existing?.agentId ?? null, target.id);
       await live.registry.reload();
-      res.json({ ok: true, bound_to: target.slug });
+      // ADR-0389 item 12 — the binding went to another agent: its access there ends.
+      if (existing) await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
+      const roomAccess = await giveBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, target);
+      res.json({ ok: true, bound_to: target.slug, ...roomAccessView(roomAccess) });
     } catch (err) {
       badRequest(res, err);
     }
@@ -386,15 +393,18 @@ export function createOperatorChannelsRouter(
     if (!live) return unavailable(res);
     try {
       const body = DeleteBindingSchema.parse(req.body);
-      const existing = options.getAudit?.()
-        ? await live.store.resolveBinding(body.channel_type, body.channel_key)
-        : undefined;
+      const existing =
+        options.getAudit?.() || options.roomAccess?.()
+          ? await live.store.resolveBinding(body.channel_type, body.channel_key)
+          : undefined;
       await live.store.removeChannelBinding(
         body.channel_type,
         body.channel_key,
       );
       if (existing) await auditBinding(req, body, existing.agentId, null);
       await live.registry.reload();
+      // ADR-0389 item 12 — the binding is gone: its access there ends.
+      if (existing) await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
       res.json({ ok: true });
     } catch (err) {
       badRequest(res, err);

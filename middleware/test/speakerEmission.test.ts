@@ -13,13 +13,13 @@ import {
   TemplateRegistry,
 } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
 import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withIdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { publishRoutineAnswer } from '../src/plugins/routines/routineRunner.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import type { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 
 import { BLOCKED, CHUNK_SEEDS, GUARD_COLLEAGUES, chunk } from './_helpers/identityGuardCases.js';
+import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #2045 / #2046 — spec 2042 §6 criteria 2 and 5 at the agent boundary: every
@@ -447,6 +447,10 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
     stamp: 'facilitation say: posted as the agent’s own identity, never another bot',
     proof: /asChannelKey: identity\.channelKey/,
   },
+  'src/consultation/contributionDelivery.ts': {
+    stamp: 'consultation (ADR-0379): the consulted agent’s own bot, never the asking agent’s or a shared one',
+    proof: /sendToConversation\(identity\.conversationId, marked\.message, \{\s*asChannelKey: identity\.channelKey,/,
+  },
   'src/channels/conversationSendService.ts': {
     stamp: 'conversationSend@1: posted as the requesting agent’s own identity (agentSlug)',
     proof: /provider\.sendToConversation\(input\.conversationId, marked\.message, \{ asChannelKey \}\)/,
@@ -458,6 +462,10 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
   'src/channels/ownIdentityDirectSend.ts': {
     stamp: 'targetedSend asAgentSlug: DM as the agent’s own identity',
     proof: /asChannelKey: identity\.channelKey/,
+  },
+  'src/channels/operatorDirectSend/service.ts': {
+    stamp: 'operatorDirectSend@1 (ADR-0420): DM as the granted agent’s own identity',
+    proof: /marked\.message,\s*\{ asChannelKey: reach\.channelKey \}/,
   },
   'src/channels/targetedDeliveryService.ts': {
     stamp: 'targetedSend through the shared bot: speaker system',

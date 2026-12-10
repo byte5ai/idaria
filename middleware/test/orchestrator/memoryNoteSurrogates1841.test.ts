@@ -12,7 +12,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
 
 import {
@@ -22,6 +22,7 @@ import {
   restoreMemoryNoteInput,
 } from '../../packages/harness-orchestrator/src/memoryNoteSurrogates.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const FALKENSTEIN = 'Projekt Falkenstein';
 const ZEBRA = 'Projekt Zebra';

@@ -81,6 +81,7 @@ import { applyProviderAssignment } from '../platform/providerAssignment.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { KERNEL_PROVIDER_CREDENTIAL_SCOPE } from '../platform/kernelProviderCredentials.js';
 import { rebuildOrder } from '../platform/providerDependents.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 export interface AdminProvidersDeps {
   readonly installedRegistry: InstalledRegistry;
@@ -360,10 +361,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
 
       res.json({ providers, assignments, vault_available: deps.vault !== undefined });
     } catch (err) {
-      res.status(500).json({
-        code: 'providers.read_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { code: 'providers.read_failed', text: READ_FAILED_TEXT }, err, 'admin-providers');
     }
   });
 
@@ -467,10 +465,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
 
       res.json(verification);
     } catch (err) {
-      res.status(500).json({
-        code: 'providers.verify_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { code: 'providers.verify_failed', text: REQUEST_FAILED_TEXT }, err, 'admin-providers');
     }
   });
 
@@ -633,6 +628,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
       res.json({ status: 'expired' });
       return;
     }
+    let tokens: OAuthTokens;
     try {
       const fetchImpl = deps.oauthFetch ?? fetch;
       const wrapped = (url: string, init: Parameters<typeof fetchImpl>[1]) =>
@@ -642,23 +638,34 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
         res.json({ status: 'pending' });
         return;
       }
-      // Approved → exchange for tokens, store them in the kernel scope, prime the store.
-      const tokens = await exchangeAuthorizationCode(
+      // Approved → exchange for tokens.
+      tokens = await exchangeAuthorizationCode(
         wrapped,
         oauthConfig,
         { authorizationCode: poll.authorizationCode, codeVerifier: poll.codeVerifier },
         Date.now,
       );
-      await storeProviderOAuthTokens(deps, flow.providerId, tokens);
-      primeProviderOAuthTokens(flow.providerId, tokens);
-      pendingFlows.delete(flowId as string);
-      res.json({ status: 'complete' });
     } catch (err) {
       res.status(502).json({
         status: 'error',
         code: 'providers.oauth_poll_failed',
         message: err instanceof Error ? err.message : String(err),
       });
+      return;
+    }
+    // Store them in the kernel scope, prime the store.
+    try {
+      await storeProviderOAuthTokens(deps, flow.providerId, tokens);
+      primeProviderOAuthTokens(flow.providerId, tokens);
+      pendingFlows.delete(flowId as string);
+      res.json({ status: 'complete' });
+    } catch (err) {
+      answerInternalError(
+        res,
+        { code: 'providers.oauth_store_failed', text: CHANGE_FAILED_TEXT, extra: { status: 'error' } },
+        err,
+        'admin-providers',
+      );
     }
   });
 

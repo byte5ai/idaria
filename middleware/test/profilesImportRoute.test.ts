@@ -21,7 +21,10 @@ import {
 } from '../src/plugins/uploadedPackageStore.js';
 import type { LiveProfileStorageService } from '../src/profileStorage/liveProfileStorageService.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { ProfileStorageValidationError } from '../src/profileStorage/liveProfileStorageService.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * Phase 2.4 — POST /api/v1/profiles/import-bundle (OB-66) end-to-end tests.
@@ -238,9 +241,9 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     app.use(express.json({ limit: '1mb' }));
     // Inject a fake session so actorOf returns a real email.
     app.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = {
+      signIn(req, {
         email: 'op@example.com',
-      };
+      });
       next();
     });
     app.use(
@@ -425,7 +428,7 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     await draftStore.create('op@example.com', 'Existing');
     const app = express();
     app.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = { email: 'op@example.com' };
+      signIn(req, { email: 'op@example.com' });
       next();
     });
     app.use(
@@ -516,9 +519,9 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     const altApp = express();
     altApp.use(express.json({ limit: '1mb' }));
     altApp.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = {
+      signIn(req, {
         email: 'op@example.com',
-      };
+      });
       next();
     });
     altApp.use(
@@ -623,6 +626,43 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     assert.equal(okRes.body['profile_id'], 'production');
     // The first overwrite-write replaced the existing agent.md, so the
     // post-write live state matches the bundle and no further drift.
+  });
+
+  it('a store failure while importing answers its code without the cause (#2735)', async () => {
+    const bundle = await zipProfileBundle(
+      { store },
+      {
+        profileId: 'production',
+        profileName: 'Production',
+        profileVersion: '1.0.0',
+        createdBy: 'op@example.com',
+        agentMd: FIXTURE_AGENT_MD,
+        pluginPins: [{ id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION }],
+        createdAt: '2026-05-08T10:00:00.000Z',
+      },
+    );
+    storageStub.storage.setAgentMd = () => Promise.reject(new Error('cause-marker'));
+    const res = await uploadBundle(baseUrl, bundle.buffer, { target: 'profile', overwrite: 'true' });
+    assert.deepEqual([res.status, res.body], [500, { code: 'bundle.persist_failed', message: CHANGE_FAILED_TEXT }]);
+  });
+
+  it('a file the storage refuses names the rule (#2735)', async () => {
+    const bundle = await zipProfileBundle(
+      { store },
+      {
+        profileId: 'production',
+        profileName: 'Production',
+        profileVersion: '1.0.0',
+        createdBy: 'op@example.com',
+        agentMd: FIXTURE_AGENT_MD,
+        pluginPins: [{ id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION }],
+        createdAt: '2026-05-08T10:00:00.000Z',
+      },
+    );
+    const refusal = new ProfileStorageValidationError('content exceeds 5 bytes', 'profile_storage.file_too_large');
+    storageStub.storage.setAgentMd = () => Promise.reject(refusal);
+    const res = await uploadBundle(baseUrl, bundle.buffer, { target: 'profile', overwrite: 'true' });
+    assert.deepEqual([res.status, res.body], [400, { code: refusal.code, message: refusal.message }]);
   });
 
   it('rejects upload with missing file (400 bundle.upload_no_file)', async () => {

@@ -109,10 +109,10 @@ export function decisionText(ask: CredentialAsk, facts: CredentialAskNoticeFacts
   const approved = ask.status === 'approved';
   if (!isEnglish(language)) {
     return approved
-      ? `Die Nutzung von „${name}“ wurde freigegeben; die Berechtigung ist erfasst.`
+      ? `Die Nutzung von „${name}“ wurde freigegeben.`
       : `Die Nutzung von „${name}“ wurde abgelehnt.`;
   }
-  return approved ? `The use of "${name}" was approved; the permission is recorded.` : `The use of "${name}" was denied.`;
+  return approved ? `The use of "${name}" was approved.` : `The use of "${name}" was denied.`;
 }
 
 function errText(err: unknown): string {

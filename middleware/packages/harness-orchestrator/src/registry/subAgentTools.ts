@@ -33,6 +33,7 @@ import {
   helperToolNameConflicts,
   mcpGrantHeldBy,
 } from './internalHelpers.js';
+import type { KernelBuiltMarker } from '../kernelBuilt.js';
 
 /**
  * Agent Builder P2/P4 — materialise an agent's DB-defined sub-agents into
@@ -71,6 +72,8 @@ export interface SubAgentToolDeps {
    *  run each DB-defined sub-agent through its own CliChatAgent instead of the
    *  in-process LocalSubAgent. Default false → byte-identical legacy path. */
   readonly hostIsCliProvider?: boolean;
+  /** ADR 0447 rule 2 — the kernel's marker for the CLI sub-agents built here (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   /** CLI model alias resolver (strip `-cli`). Required only when
    *  hostIsCliProvider is true; defaults to identity otherwise. */
   readonly cliModelAlias?: (model: string) => string;
@@ -220,6 +223,7 @@ export function buildSubAgentDomainTools(
           ...(deps.resolveCliBinary
             ? { resolveCliBinary: deps.resolveCliBinary }
             : {}),
+          ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
         })
       : new LocalSubAgent({
           name: sub.name,

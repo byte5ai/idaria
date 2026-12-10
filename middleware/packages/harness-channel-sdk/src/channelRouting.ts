@@ -48,6 +48,19 @@ export interface ChannelRouteContext {
   readonly explicitSlug?: string;
   /** Locale for the notice text (`de`, `en`). */
   readonly locale?: string;
+  /**
+   * ADR-0386 — the conversation the turn happens in. State it when
+   * `channelKey` is an agent's own bot: the kernel then knows the room, and a
+   * team member that came along with its lead can be addressed there by
+   * people who may use the lead.
+   */
+  readonly conversationId?: string;
+  /**
+   * ADR-0386 — the room when it is wider than the conversation: the same
+   * value the channel states as `scopeId` on its membership events (Teams:
+   * the group id of the team). The channel says what its room is.
+   */
+  readonly scopeId?: string;
 }
 
 /** What {@link ChannelBindingResolver.resolve} returns for a lookup. */
@@ -99,6 +112,19 @@ export interface ChannelResolveResult {
    * answers alike. Absent on older platforms.
    */
   readonly match?: 'identity' | 'explicit' | 'selection' | 'binding' | 'default';
+  /**
+   * ADR-0433 — with `bound`: the answering agent's `upload_ingest` setting,
+   * read when called. `off` means the agent keeps the files people send from
+   * every model: the kernel hands its model one placeholder line per file,
+   * never content, name, key or link. A channel that turns a file into
+   * message text itself (a caption, an image description, a transcription of
+   * a voice note) MUST call this per message before it does, and with `off`
+   * state the file as a file only (`storedAttachments`, ADR-0178) and put
+   * nothing derived from it into the message. A failing read answers `off`.
+   * Absent on older platforms and on `reject`: the platform does not know
+   * the setting, which is the behaviour before ADR-0433 (`on`).
+   */
+  readonly uploadIngest?: () => Promise<'on' | 'off'>;
 }
 
 /**

@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
 import {
-  CliChatAgent,
   describeCliTerminalError,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type {
@@ -18,6 +17,9 @@ import type {
   ChatStreamEvent,
   ChatTurnInput,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1325 — a CLI turn that ends in a terminal `is_error` result is a failed
@@ -140,9 +142,15 @@ describe('CliChatAgent terminal error results (#1325)', () => {
         (e): e is Extract<ChatStreamEvent, { type: 'error' }> => e.type === 'error',
       );
       assert.equal(errors.length, 1, 'exactly one error event');
-      assert.match(errors[0]!.message, /not logged in/i);
-      assert.match(errors[0]!.message, /LLM access page, Subscriptions tab/);
-      assert.doesNotMatch(errors[0]!.message, /exited with code/);
+      // ADR-0404 — the client reads stage `model` and the reference; the
+      // described cause (login, remedy) is the server's: log and status card.
+      assert.equal(errors[0]!.stage, 'model');
+      assert.match(errors[0]!.message, /^Deine Anfrage ist fehlgeschlagen\./);
+      assert.doesNotMatch(errors[0]!.message, /logged in|exited with code/i);
+      const cause = String(causeOf(turnFailureCauseOf(errors[0])));
+      assert.match(cause, /not logged in/i);
+      assert.match(cause, /LLM access page, Subscriptions tab/);
+      assert.doesNotMatch(cause, /exited with code/);
       assert.equal(events.at(-1)?.type, 'error', 'the error is the terminal event');
     });
   }
@@ -150,7 +158,7 @@ describe('CliChatAgent terminal error results (#1325)', () => {
   it('chat() rejects with the described cause', async () => {
     await assert.rejects(
       makeAgent({ lines: [NOT_LOGGED_IN], exitCode: 1 }).chat({ userMessage: 'hi' }),
-      /not logged in, or its login expired/,
+      rejectsWithCause(/not logged in, or its login expired/),
     );
   });
 

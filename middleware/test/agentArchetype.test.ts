@@ -18,9 +18,12 @@ import {
   getArchetype,
   isArchetype,
   listArchetypes,
+  installArchetypeRegistry,
   parseArchetype,
-  registerArchetype,
 } from '../packages/harness-orchestrator/src/registry/archetype.js';
+
+// #2696 — the registry's writer is a boot handle; this test process takes it.
+const registerArchetype = installArchetypeRegistry();
 
 describe('agent archetypes', () => {
   // #2060 — spec 2043 §2.3 omits every row but working modes: modes that add

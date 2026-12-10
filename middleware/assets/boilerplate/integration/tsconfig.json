@@ -24,6 +24,7 @@
     "./plugin.ts",
     "./toolkit.ts",
     "./registerTools.ts",
+    "./accessScopes.ts",
     "./client.ts",
     "./types.ts",
     "./index.ts",

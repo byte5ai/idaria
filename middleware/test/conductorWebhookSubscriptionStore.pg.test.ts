@@ -83,17 +83,17 @@ describe('ConductorWebhookSubscriptionStore (pg)', { skip: !pgAvailable }, () =>
 
   /** Creates a real workflow + published version + run driven all the way to a
    *  terminal status — the exact row shape `listMissingRunDeliveries` JOINs against. */
-  async function terminalRun(status: 'completed' | 'failed' | 'cancelled', opts?: { isDryRun?: boolean }): Promise<string> {
+  async function terminalRun(status: 'completed' | 'failed' | 'cancelled'): Promise<string> {
     const slug = `${MARK}-${randomUUID().slice(0, 8)}`;
     const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'noop' }], transitions: [] };
     const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
     const claimedBy = randomUUID();
     const run = await runStore.create({
+      discretionLabels: { labels: [] },
       workflowVersionId: version.id,
       entryStepId: 's1',
       context: {},
       triggerKind: 'manual',
-      isDryRun: opts?.isDryRun ?? false,
       claimedBy,
     });
     await runStore.recordStepAndAdvance({
@@ -240,15 +240,13 @@ describe('ConductorWebhookSubscriptionStore (pg)', { skip: !pgAvailable }, () =>
       );
     });
 
-    it('ignores a disabled subscription and a dry-run', async () => {
+    it('ignores a disabled subscription', async () => {
       const { subscription } = await store.create({ url: 'https://example.com/hook', event: 'run.completed', createdBy: MARK });
       await store.setEnabled(subscription.id, false);
-      const dryRunId = await terminalRun('completed', { isDryRun: true });
       const disabledSubRunId = await terminalRun('completed');
       const sinceIso = new Date(Date.now() - 60_000).toISOString();
 
       const missing = await store.listMissingRunDeliveries(sinceIso);
-      assert.ok(!missing.some((m) => m.runId === dryRunId), 'a dry run must never be reconciled into a real delivery, against ANY subscription');
       assert.ok(
         !missing.some((m) => m.runId === disabledSubRunId && m.subscriptionId === subscription.id),
         'a disabled subscription must not generate a reconciliation entry for its own event',

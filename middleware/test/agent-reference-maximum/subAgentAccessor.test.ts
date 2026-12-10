@@ -15,7 +15,7 @@ import type {
   PluginCatalogEntry,
 } from '../../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 // Minimal stubs for the bits createPluginContext needs but we don't exercise.
 const stubVault = {

@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
+import type { ResolvedUiNavEntry } from '@idaria/plugin-api';
+
 import type { UiRouteCatalog } from '../platform/uiRouteCatalog.js';
 
 /**
@@ -30,6 +32,13 @@ export interface UiNavigationRouterDeps {
    */
   supportedLocales: readonly string[];
   defaultLocale: string;
+  /**
+   * ADR 0424 §13 — whether the caller may see an entry: false when the
+   * plugin route behind it needs an access scope the caller does not hold.
+   * Convenience only; the route's own check is the boundary. Absent: every
+   * entry is shown. A throw hides the entry (the closed direction).
+   */
+  isVisible?: (req: Request, entry: ResolvedUiNavEntry) => Promise<boolean>;
 }
 
 /**
@@ -54,7 +63,7 @@ export function createUiNavigationRouter(
 ): Router {
   const router = Router();
 
-  router.get('/v1/ui/navigation', (req: Request, res: Response) => {
+  router.get('/v1/ui/navigation', async (req: Request, res: Response) => {
     const locale = resolveRequestLocale(
       req.query['locale'],
       deps.supportedLocales,
@@ -64,7 +73,16 @@ export function createUiNavigationRouter(
     // of which a shared cache can key on correctly. Cheap to recompute
     // (an in-memory map walk), so don't let anything cache it.
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ locale, entries: deps.catalog.listNav(locale) });
+    const entries = deps.catalog.listNav(locale);
+    const isVisible = deps.isVisible;
+    const visible = isVisible
+      ? (
+          await Promise.all(
+            entries.map(async (entry) => ((await isVisible(req, entry).catch(() => false)) ? entry : undefined)),
+          )
+        ).filter((entry): entry is ResolvedUiNavEntry => entry !== undefined)
+      : entries;
+    res.json({ locale, entries: visible });
   });
 
   return router;

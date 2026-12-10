@@ -31,6 +31,7 @@ import { createFastPathService } from '../packages/harness-plugin-fast-path/src/
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import { createDeliverDataHandler } from '../src/triggers/deliverDataTool.js';
 import { withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const NO_RANKINGS = { presets: ['no-individual-rankings'] };
 
@@ -169,7 +170,7 @@ describe('#2085 criterion 35 — the side channel', () => {
     );
     const handler = createDeliverDataHandler({ dataActions: runner });
     const collector = new TurnDataCollector();
-    const status = await turnContext.run({ turnId: 't', turnDate: '2026-11-20', agentSlug: 'erika', dataSideChannel: collector }, () =>
+    const status = await inKernelAgentTurn({ turnId: 't', turnDate: '2026-11-20', agentSlug: 'erika', dataSideChannel: collector }, () =>
       handler({ tool: 'odoo_query', input: TOP_CUSTOMERS.input }),
     );
     assert.match(status, /refused by the agent's boundaries/);

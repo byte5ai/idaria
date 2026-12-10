@@ -23,8 +23,9 @@
 // event flows.
 //
 // Scope, deliberately narrow: the facilitator surfaces and the membership
-// event. Turn handling, routes and the older provider registries keep their
-// existing contract; they have their own ownership rules.
+// event, and (ADR 0452) routes, routers and sockets, which register under the
+// plugin's own id only. Turn handling and the older provider registries keep
+// their existing contract; they have their own ownership rules.
 
 import type {
   AgentIdentityProvider,
@@ -34,14 +35,18 @@ import type {
   ConversationMembershipEvent,
   ConversationMessageEvent,
   CoreApi,
+  ConversationCoInviteProvider,
   DefaultChannelKeyProvider,
   DirectorySource,
   IncomingTurn,
   MeetingSourceProvider,
   SessionEvent,
 } from '@idaria/channel-sdk';
-import { CHANNEL_TYPE_BY_USER_KIND } from './turnOriginGuard.js';
+import { runGeneratorInTurnScope, runInTurnScope, scopeWithoutIdentity, turnContext } from '@idaria/orchestrator';
+
+import { CHANNEL_TYPE_BY_USER_KIND, PUBLIC_API_CHANNEL_ID, isApiKeyUserRef } from './turnOriginGuard.js';
 import type { SessionCapabilitySnapshot } from '@idaria/plugin-api';
+import type { ActivationLease } from '../plugins/activationLease.js';
 
 /** Which channel plugin acts for which channel type. First claim wins; a
  *  deactivated plugin's claims are released. */
@@ -74,14 +79,56 @@ export class ChannelTypeClaims {
   }
 }
 
+/**
+ * ADR-0408 — a stated turn read once into plain data before the checks below:
+ * the sender (`userRef`) cloned, `metadata` copied with its `origin` cloned.
+ * The checks and the kernel then read the same values.
+ */
+function snapshotIncomingTurn(turn: IncomingTurn): IncomingTurn {
+  if (turn === null || typeof turn !== 'object') return turn;
+  const copy = { ...turn } as IncomingTurn & Record<string, unknown>;
+  if (copy.userRef !== undefined) copy.userRef = structuredClone(copy.userRef);
+  if (copy.metadata !== null && typeof copy.metadata === 'object') {
+    const metadata: Record<string, unknown> = { ...copy.metadata };
+    if (metadata['origin'] !== undefined) metadata['origin'] = structuredClone(metadata['origin']);
+    copy.metadata = metadata;
+  }
+  return copy;
+}
+
+/** A plugin-chosen value for a log line: one line, at most 64 characters. */
+function logSafe(value: unknown): string {
+  return String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 64);
+}
+
+/** A turn the scoped CoreApi refuses: it yields nothing and throws `message`. */
+function refusedTurn(message: string): AsyncGenerator<ChatStreamEvent> {
+  // eslint-disable-next-line require-yield -- a refused turn yields nothing; the throw is its only event
+  return (async function* (): AsyncGenerator<ChatStreamEvent> {
+    throw new Error(message);
+  })();
+}
+
+/**
+ * `lease` (ADR 0448) is the activation this view belongs to. Once it is
+ * revoked, every `register*` member throws `ActivationRevokedError`, events
+ * are dropped, turns are refused and no channel type is claimed any more.
+ */
 export function scopeCoreApiToChannel(
   core: CoreApi,
   channelId: string,
   claims: ChannelTypeClaims,
   log: (message: string) => void = () => undefined,
+  lease?: ActivationLease,
 ): CoreApi {
-  /** `true` (and logged) when the type belongs to another channel plugin. */
+  const live = (): boolean => lease?.isLive !== false;
+  /** `true` (and logged) when the type belongs to another channel plugin, or
+   *  when the activation this view belongs to has ended. */
   const foreign = (what: string, stated: unknown): boolean => {
+    if (!live()) {
+      log(`[channels] ${channelId} tried to ${what} after its activation ended — ignored`);
+      return true;
+    }
     if (typeof stated === 'string' && stated.length > 0 && claims.claim(channelId, stated)) return false;
     log(
       `[channels] ${channelId} tried to ${what} for channel type '${String(stated)}', which ${
@@ -100,6 +147,31 @@ export function scopeCoreApiToChannel(
 
   const scoped: CoreApi = { ...core };
 
+  // ADR 0452 — routes, routers and sockets are registered for this channel
+  // only. The id the plugin states must be its own: the transition list of the
+  // route registry and the owner of a mount are keyed by it, so another id
+  // is refused, not rewritten.
+  const ownChannelOnly = (what: string, stated: unknown): void => {
+    if (stated === channelId) return;
+    log(`[security-audit] ${channelId} tried to register ${what} for another channel id (${logSafe(stated)}) — refused`);
+    throw new Error(`a channel registers ${what} only under its own plugin id`);
+  };
+  scoped.registerRoute = (stated, method, path, handler): void => {
+    ownChannelOnly('a route', stated);
+    core.registerRoute(channelId, method, path, handler);
+  };
+  scoped.registerRouter = (stated, prefix, router): void => {
+    ownChannelOnly('a router', stated);
+    core.registerRouter(channelId, prefix, router);
+  };
+  if (core.registerWebSocket) {
+    const registerWebSocket = core.registerWebSocket.bind(core);
+    scoped.registerWebSocket = (stated, path, handler): void => {
+      ownChannelOnly('a WebSocket endpoint', stated);
+      registerWebSocket(channelId, path, handler);
+    };
+  }
+
   // ADR-0300 — a directory source is registered under this channel, whatever
   // id the plugin passes, so deactivation drops exactly its own.
   if (core.registerDirectorySource) {
@@ -109,30 +181,48 @@ export function scopeCoreApiToChannel(
 
   // #2324 / ADR-0302 — a turn is this channel's own: its id is stamped (the
   // dispatcher reads it for the manifest block and the reserved `api` origin),
-  // an origin of another channel's type is dropped, and a sender of another
-  // channel's kind is refused before any identity is minted from it.
+  // and a sender of another channel's kind is refused before any identity is
+  // minted from it.
+  // #2525 / ADR-0409 — the sender (`userRef`, which becomes the turn's
+  // `userId`) is only taken together with this channel: a turn that states
+  // the origin of a channel type another plugin holds is refused (no longer
+  // run with the origin dropped and the sender kept), an API-key sender
+  // (`custom`, `key:<uuid>`) is the API channel's alone, and the turn does not
+  // inherit the identity fields of the scope the plugin called from.
   if (typeof core.handleTurnStream === 'function') {
     const handleTurnStream = core.handleTurnStream.bind(core);
-    scoped.handleTurnStream = (turn: IncomingTurn): AsyncIterable<ChatStreamEvent> => {
+    scoped.handleTurnStream = (stated: IncomingTurn): AsyncIterable<ChatStreamEvent> => {
+      if (!live()) {
+        return refusedTurn(`channel '${channelId}' cannot start a turn: the activation this core API belongs to has ended`);
+      }
+      const turn = snapshotIncomingTurn(stated);
       const userKindType = turn?.userRef ? CHANNEL_TYPE_BY_USER_KIND[turn.userRef.kind] : undefined;
       if (userKindType !== undefined && foreign('start a turn as a sender', userKindType)) {
-        // eslint-disable-next-line require-yield -- a refused turn yields nothing; the throw is its only event
-        return (async function* (): AsyncIterable<ChatStreamEvent> {
-          throw new Error(
-            `channel '${channelId}' cannot start a turn for a '${turn.userRef.kind}' sender: channel type '${userKindType}' belongs to another channel`,
-          );
-        })();
+        return refusedTurn(
+          `channel '${channelId}' cannot start a turn for a '${turn.userRef.kind}' sender: channel type '${userKindType}' belongs to another channel`,
+        );
+      }
+      if (channelId !== PUBLIC_API_CHANNEL_ID && isApiKeyUserRef(turn?.userRef)) {
+        log(`[security-audit] ${channelId} tried to start a turn as an API-key sender — refused`);
+        return refusedTurn(`channel '${channelId}' cannot start a turn for an API-key sender: that sender is the API channel's`);
       }
       const origin = turn?.metadata?.['origin'] as { channelType?: unknown } | undefined;
       const originType = origin !== null && typeof origin === 'object' ? origin.channelType : undefined;
       const reserved = typeof originType === 'string' && ['http', 'api'].includes(originType.trim().toLowerCase());
-      const dropOrigin = originType !== undefined && !reserved && foreign('state a turn origin', originType);
-      let metadata = turn?.metadata;
-      if (dropOrigin && metadata) {
-        const { origin: _dropped, ...rest } = metadata;
-        metadata = rest;
+      if (originType !== undefined && !reserved && foreign('state a turn origin', originType)) {
+        log(
+          `[security-audit] ${channelId} stated the origin of a channel type it does not hold (${logSafe(originType)}) — turn refused`,
+        );
+        return refusedTurn(
+          `channel '${channelId}' cannot start a turn for channel type '${String(originType)}': it belongs to another channel`,
+        );
       }
-      return handleTurnStream({ ...turn, channelId, ...(metadata ? { metadata } : {}) });
+      const scope = scopeWithoutIdentity(turnContext.current());
+      // started now, in that scope, like the kernel call it stands for
+      const stream = runInTurnScope(scope, () => handleTurnStream({ ...turn, channelId }));
+      return runGeneratorInTurnScope(scope, async function* () {
+        yield* stream;
+      });
     };
   }
 
@@ -179,6 +269,11 @@ export function scopeCoreApiToChannel(
     const emit = core.emitConversationEvent;
     scoped.emitConversationEvent = (event: ConversationMembershipEvent): void => {
       if (event === null || typeof event !== 'object') return;
+      // ADR 0448 — also without a stated type: an ended activation emits nothing.
+      if (!live()) {
+        log(`[channels] ${channelId} tried to emit a membership event after its activation ended — ignored`);
+        return;
+      }
       // `channelType` is optional on a membership event. A stated one must be
       // the plugin's own; without one the event passes as it always did (it
       // then carries no channel type the presence check could match).
@@ -190,7 +285,7 @@ export function scopeCoreApiToChannel(
     const ask = core.isAllMessagesSubscribed;
     // A plugin learns about subscriptions of its own channel type only.
     scoped.isAllMessagesSubscribed = (type, conversationId, channelKey): boolean =>
-      typeof type === 'string' && claims.claim(channelId, type) && ask(type, conversationId, channelKey);
+      live() && typeof type === 'string' && claims.claim(channelId, type) && ask(type, conversationId, channelKey);
   }
   if (core.channelIdentityLinks) {
     scoped.channelIdentityLinks = scopeIdentityLinks(core.channelIdentityLinks, (type) =>
@@ -224,9 +319,25 @@ export function scopeCoreApiToChannel(
       'a default-key provider',
       core.registerDefaultChannelKeyProvider,
     ),
+    // ADR-0386 — bringing a bot into a conversation is the channel type
+    // holder's to do.
+    registerCoInviteProvider: claimed<ConversationCoInviteProvider>('a co-invite provider', core.registerCoInviteProvider),
   };
   for (const [name, fn] of Object.entries(withClaim)) {
     if (fn) (scoped as unknown as Record<string, unknown>)[name] = fn;
+  }
+  // ADR 0448 — every registration, the stamped ones above and the ones passed
+  // through from `core` (routes, routers, sockets, directories), checks the
+  // activation first: an ended one registers nothing and claims no type.
+  if (lease) {
+    const members = scoped as unknown as Record<string, unknown>;
+    for (const [name, fn] of Object.entries(members)) {
+      if (!name.startsWith('register') || typeof fn !== 'function') continue;
+      members[name] = (...args: unknown[]): unknown => {
+        lease.assertLive(`coreApi.${name}`);
+        return (fn as (...a: unknown[]) => unknown).apply(core, args);
+      };
+    }
   }
   return scoped;
 }

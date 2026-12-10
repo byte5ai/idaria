@@ -20,7 +20,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import {
   PROMPT_MASK_BLOCKED_ANSWER,
   PSEUDONYM_UNRESOLVED_NOTICE,
@@ -28,6 +28,7 @@ import {
   localizeRefusalNotice,
 } from '@idaria/orchestrator/dist/orchestrator.js';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const SURROGATE_EMAIL = /[\w.]+@example\.net/;
 

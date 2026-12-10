@@ -2,6 +2,7 @@ import { promises as fs, type Dirent } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import yaml from 'yaml';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 
 import { nativeToolResultText, ServiceNotDeclaredError } from '@idaria/plugin-api';
 import type {
@@ -20,6 +21,7 @@ import {
   createPreviewMemoryAccessor,
   type PreviewMemoryAccessor,
 } from './previewMemoryStore.js';
+import { showToOperator } from './previewDraftFailure.js';
 
 /**
  * PreviewRuntime — activates a builder-built ZIP (a capability plugin of kind
@@ -84,8 +86,11 @@ export interface PreviewToolDescriptor {
 }
 
 export interface PreviewToolkit {
-  /** The tools registered and not yet disposed, in registration order. */
+  /** The tools registered and not yet disposed, in registration order;
+   *  never a `conductor_only` one (ADR-0423). */
   readonly tools: ReadonlyArray<PreviewToolDescriptor>;
+  /** ADR-0423 — tool ids the draft's manifest declares `conductor_only`. */
+  readonly conductorOnly?: ReadonlySet<string>;
 }
 
 /** What a capability plugin's `activate()` returns. */
@@ -413,7 +418,7 @@ export interface PreviewHandle {
  * previewRuntime stays decoupled from the platform ServiceRegistry type.
  */
 export interface PreviewHostServices {
-  /** `caller`: the draft plugin, for per-caller services (as an installed plugin asks). */
+  /** `caller`: the preview's own caller ({@link previewServiceCaller}), for per-caller services. */
   get<T>(name: string, caller?: { readonly agentId: string; readonly pluginId: string }): T | undefined;
   has(name: string): boolean;
 }
@@ -592,6 +597,12 @@ export class PreviewRuntime {
     // a correct manifest gets a working ephemeral store, a stripped one gets
     // `ctx.memory === undefined` and fails the same way install would.
     const provideMemory = await manifestDeclaresMemory(packageRoot);
+    // ADR-0423 — a `conductor_only` tool is offered to no preview model and
+    // the direct tool run does not find it; an invalid declaration fails the
+    // preview as it would fail the activation.
+    const conductorOnlyTools = await manifestConductorOnlyIds(packageRoot).catch((err: unknown) => {
+      throw showToOperator(err, previewDir);
+    });
 
     // ctx.http is gated on the manifest's outbound allow-list exactly like the
     // kernel's createPluginContext — a self-contained agent that declares
@@ -647,6 +658,7 @@ export class PreviewRuntime {
     const serviceGate = await previewServiceGateFor(packageRoot, agentId, (...args) => this.log(`[${agentId}/services]`, ...args));
     const ctx = createStubContext({
       agentId,
+      draftId: opts.draftId,
       serviceGate,
       configValues: opts.configValues,
       secretValues: opts.secretValues,
@@ -684,7 +696,7 @@ export class PreviewRuntime {
     } catch (err) {
       unregisterEgress();
       await fs.rm(previewDir, { recursive: true, force: true });
-      throw err;
+      throw showToOperator(err, previewDir);
     }
 
     return {
@@ -694,8 +706,11 @@ export class PreviewRuntime {
       ...(opts.templateId ? { templateId: opts.templateId } : {}),
       toolkit: {
         get tools(): ReadonlyArray<PreviewToolDescriptor> {
-          return toolCaptures.filter((c) => !c.disposed).map((c) => c.tool);
+          return toolCaptures
+            .filter((c) => !c.disposed && !conductorOnlyTools.has(c.tool.id))
+            .map((c) => c.tool);
         },
+        conductorOnly: conductorOnlyTools,
       },
       previewDir,
       routeCaptures,
@@ -716,6 +731,33 @@ export class PreviewRuntime {
       },
     };
   }
+}
+
+/**
+ * ADR-0423 — the capability ids the draft's `manifest.yaml` declares
+ * `conductor_only: true`. A missing manifest declares none (test packages);
+ * an unparsable one or an invalid declaration throws, as the kernel refuses
+ * the activation.
+ */
+async function manifestConductorOnlyIds(packageRoot: string): Promise<ReadonlySet<string>> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(path.join(packageRoot, 'manifest.yaml'), 'utf-8');
+  } catch {
+    return new Set();
+  }
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(raw);
+  } catch (err) {
+    // Fail closed: an unreadable manifest could hide a `conductor_only` flag.
+    throw new Error(`preview: manifest.yaml does not parse (${err instanceof Error ? err.message : String(err)})`, {
+      cause: err,
+    });
+  }
+  const { ids, errors } = readConductorOnlyDeclarations(parsed);
+  if (errors.length > 0) throw new Error(`preview: ${errors.join('; ')} (ADR-0423)`);
+  return new Set(ids);
 }
 
 /**
@@ -902,8 +944,24 @@ export function createPreviewLlmAccessor(opts: {
   };
 }
 
+/** The prefix of the caller id a Builder preview asks host services under. */
+export const BUILDER_PREVIEW_CALLER_PREFIX = 'builder-preview:';
+
+/**
+ * ADR 0446 — the caller a Builder preview asks per-caller host services as:
+ * its own form, never the draft's plugin id, so a preview never inherits
+ * what the kernel records for a plugin of that id (catalogue kind, origin,
+ * key space, channel types). The form is not a plugin id the loader accepts.
+ */
+export function previewServiceCaller(draftId: string): { readonly agentId: string; readonly pluginId: string } {
+  const id = `${BUILDER_PREVIEW_CALLER_PREFIX}${draftId}`;
+  return Object.freeze({ agentId: id, pluginId: id });
+}
+
 function createStubContext(opts: {
   agentId: string;
+  /** The draft; names the preview's own service caller. */
+  draftId: string;
   configValues: Readonly<Record<string, unknown>>;
   secretValues: Readonly<Record<string, string>>;
   smokeMode: boolean;
@@ -926,7 +984,7 @@ function createStubContext(opts: {
   // integrations resolve.
   const localServices = new Map<string, unknown>();
   const host = opts.hostServices;
-  const caller = Object.freeze({ agentId: opts.agentId, pluginId: opts.agentId });
+  const caller = previewServiceCaller(opts.draftId);
   /** A kernel service, only past the gates an installed plugin passes. */
   // Names the draft provided itself stay its own after it disposed them:
   // they are never looked up in the kernel registry.

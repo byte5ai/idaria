@@ -78,6 +78,9 @@ export function createOpenAiEmbeddingClient(
             authorization: `Bearer ${options.apiKey}`,
           },
           body: JSON.stringify({ model, input: text }),
+          // Requests go to the declared host only (ADR 0200, #2520): a
+          // redirect fails the call instead of carrying the key elsewhere.
+          redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (err) {

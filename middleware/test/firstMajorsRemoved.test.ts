@@ -13,6 +13,7 @@ import { describe, it } from 'node:test';
 import { publishAgentTurnService } from '../src/agents/agentTurnWiring.js';
 import { publishSendServices } from '../src/channels/sendServicesWiring.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const ENGINE = { pluginId: '@idaria/agent-facilitator' } as never;
 
@@ -20,6 +21,7 @@ describe('#2067 the first majors are gone, the second majors and the single-majo
   it('agentTurn: only `agentTurn@2` is provided', () => {
     const serviceRegistry = new ServiceRegistry();
     publishAgentTurnService({
+      engineTurns: runAsEngineTurn,
       serviceRegistry,
       getRegistry: () => undefined,
       engineSources: () => ({ installedRegistry: undefined, catalog: undefined }),

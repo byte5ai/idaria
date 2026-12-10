@@ -25,7 +25,6 @@ import {
   EVERYONE,
   MemberBaselineGrantStore,
   NativeToolRegistry,
-  Orchestrator,
   labelSubjectWithTurn,
   readersOf,
   turnContext,
@@ -39,6 +38,9 @@ import { createConsultationBroker, type ConsultRegistryEntry } from '../../src/c
 import type { ConsultationGrant } from '../../src/consultation/consultationStore.js';
 import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
+import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const HR = '@idaria/odoo-hr';
 const CRM = '@idaria/crm';
@@ -169,6 +171,8 @@ describe('labels persist through a summary (criterion 27)', () => {
       ['ben', entry('b', 'ben', [CRM])],
     ]);
     const broker = createConsultationBroker({
+      consultationRuns: runAsConsultation,
+      getDelivery: webPersonaDelivery,
       store: {
         getSwitches: async () => ({ consultable: true, mayConsult: true }),
         getGrant: async () => grant,

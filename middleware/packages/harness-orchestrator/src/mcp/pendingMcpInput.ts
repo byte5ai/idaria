@@ -39,6 +39,8 @@
  * lookup that differs in ANY component misses. See {@link serializeKey}.
  */
 
+import { consumerHandles } from '../bootHandles.js';
+
 /** How long a parked record stays replayable. Hard ceiling — a record past it
  *  is unreachable even if the user eventually answers the card. */
 export const PENDING_MCP_INPUT_TTL_MS = 15 * 60_000;
@@ -351,31 +353,119 @@ export class InMemoryPendingMcpInputStore implements PendingMcpInputStore {
 let sharedStore: PendingMcpInputStore | undefined;
 let sharedReplayer: McpInputReplayer | undefined;
 
-/** The process-wide store. Created on first access so both sides get the same
- *  instance regardless of which one runs first. */
-export function sharedPendingMcpInputStore(): PendingMcpInputStore {
+/** The one store per process, created on first use. */
+function currentStore(): PendingMcpInputStore {
   sharedStore ??= new InMemoryPendingMcpInputStore();
   return sharedStore;
 }
 
 /**
- * Register the replayer. Called by the kernel once the `McpManager` and the
- * server registry exist — those are the only things that can perform a replay.
+ * ADR 0447 rule 8 — what every holder is handed: a view that reads the one
+ * store per process on every call, so all holders see the same store, also
+ * after the `kernel` slot dropped it.
  */
-export function setSharedMcpInputReplayer(replayer: McpInputReplayer): void {
-  sharedReplayer = replayer;
+const sharedStoreView: PendingMcpInputStore = Object.freeze({
+  put: (record: PendingMcpInput) => currentStore().put(record),
+  claim: (correlationId: string, owner: PendingMcpInputOwner) => currentStore().claim(correlationId, owner),
+  drop: (correlationId: string) => currentStore().drop(correlationId),
+  take: (key: PendingMcpInputKey) => currentStore().take(key),
+  size: () => currentStore().size(),
+});
+
+/** The accessor of the one pending-input store per process (ADR 0447 rule 8). */
+export type PendingMcpInputAccessor = () => PendingMcpInputStore;
+
+/** The `kernel` slot's writer: the accessor, and dropping the store (tests). */
+export interface PendingMcpInputKernelWriter {
+  readonly store: PendingMcpInputAccessor;
+  /** Drops the store; the next access starts an empty one. */
+  dropStore(): void;
 }
 
-/** The registered replayer, or `undefined` when the kernel wired none — in
- *  which case the orchestrator leaves the whole MRTR path inert. */
-export function sharedMcpInputReplayer(): McpInputReplayer | undefined {
-  return sharedReplayer;
+const pendingStoreHandles = consumerHandles(
+  'pending MCP input store',
+  ['agentRuntime', 'kernel', 'mcpManager'] as const,
+  {
+    store: () => sharedStoreView,
+    dropStore: () => {
+      sharedStore = undefined;
+    },
+  } as PendingMcpInputKernelWriter,
+  { agentRuntime: 'orchestrator' },
+);
+
+/** The agent runtime's slot: the store, for an orchestrator the kernel built (ADR 0447 rule 3). */
+export type HeldPendingMcpInputStore = (orchestrator: object) => PendingMcpInputStore;
+
+/**
+ * ADR 0447 rule 8 — the slotted handle of the pending MCP input store. The
+ * kernel's MCP manager (`mcpManager`), which parks requests, gets the
+ * accessor. The agent runtime (`agentRuntime`), which reads them, gets a
+ * holder slot: an orchestrator passes itself on every access, and one the
+ * kernel did not build is refused (rules 3 and 4). The `kernel` slot, which the
+ * kernel closes at boot, also drops the store and is taken by tests instead. A
+ * second take of a slot throws. Not in the package index.
+ */
+export function installPendingMcpInputStore(consumer: 'agentRuntime'): HeldPendingMcpInputStore;
+export function installPendingMcpInputStore(consumer: 'mcpManager'): PendingMcpInputAccessor;
+export function installPendingMcpInputStore(consumer: 'kernel'): PendingMcpInputKernelWriter;
+export function installPendingMcpInputStore(
+  consumer: 'agentRuntime' | 'kernel' | 'mcpManager',
+): HeldPendingMcpInputStore | PendingMcpInputAccessor | PendingMcpInputKernelWriter {
+  if (consumer === 'agentRuntime') {
+    const held = pendingStoreHandles(consumer);
+    return (orchestrator: object) => held(orchestrator).store();
+  }
+  const writer = pendingStoreHandles(consumer);
+  return consumer === 'kernel' ? writer : writer.store;
 }
 
-/** Test seam: drop both, so a suite cannot leak state into the next one. */
-export function resetSharedMcpInputWiring(): void {
-  sharedStore = undefined;
-  sharedReplayer = undefined;
+/** Registers the replayer; `undefined` unregisters it (tests). */
+export type McpInputReplayerSetter = (replayer: McpInputReplayer | undefined) => void;
+
+/**
+ * The agent runtime's slot: the registered replayer, for an orchestrator the
+ * kernel built (ADR 0447 rule 3); `undefined` when the kernel wired none, in
+ * which case the orchestrator leaves the whole MRTR path inert.
+ */
+export type HeldMcpInputReplayer = (orchestrator: object) => McpInputReplayer | undefined;
+
+interface McpInputReplayerWriter {
+  readonly register: McpInputReplayerSetter;
+  readonly read: () => McpInputReplayer | undefined;
+}
+
+const replayerHandles = consumerHandles(
+  'MCP input replayer',
+  ['agentRuntime', 'kernel'] as const,
+  {
+    register: (replayer) => {
+      sharedReplayer = replayer;
+    },
+    read: () => sharedReplayer,
+  } as McpInputReplayerWriter,
+  { agentRuntime: 'orchestrator' },
+);
+
+/**
+ * ADR 0442 (#2716), ADR 0447 rules 3 and 8 (#2743) — the slotted handle of the
+ * MCP input replayer. The `kernel` slot returns the setter: the kernel takes it
+ * at boot and registers the replayer when the `McpManager` and the server
+ * registry exist — the only things that can perform a replay; tests take it
+ * instead. The `agentRuntime` slot is a holder slot, like the store's: an
+ * orchestrator passes itself on every read. A second take of a slot throws. Not
+ * in the package index.
+ */
+export function installSharedMcpInputReplayer(consumer: 'kernel'): McpInputReplayerSetter;
+export function installSharedMcpInputReplayer(consumer: 'agentRuntime'): HeldMcpInputReplayer;
+export function installSharedMcpInputReplayer(
+  consumer: 'agentRuntime' | 'kernel',
+): McpInputReplayerSetter | HeldMcpInputReplayer {
+  if (consumer === 'agentRuntime') {
+    const held = replayerHandles(consumer);
+    return (orchestrator: object) => held(orchestrator).read();
+  }
+  return replayerHandles(consumer).register;
 }
 
 // ── parsing a server's `inputRequests` ──────────────────────────────────────

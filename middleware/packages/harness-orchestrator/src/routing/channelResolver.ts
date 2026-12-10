@@ -2,11 +2,13 @@ import type { AgentSelectionService, ChatAgent } from '@idaria/channel-sdk';
 import type { AgentSpeaker, SystemNotice } from '@idaria/plugin-api';
 
 import { managementChatAgent } from '../management/managementChatAgent.js';
+import type { KernelBuiltMarker } from '../kernelBuilt.js';
+import { uploadIngestDeciderOrClosed, type UploadIngestValue } from '../uploadIngest.js';
 import { speakerFor } from '../management/speakerFor.js';
 import { buildSystemNotice } from '../management/systemNotices.js';
 import type { ActiveAgent, OrchestratorRegistry } from '../registry/index.js';
 
-import { ManagementRouter, type RoleMembership, type RouteMatch } from './managementRouter.js';
+import { ManagementRouter, routeRoomOf, type RoleMembership, type RouteMatch, type RouteRoom } from './managementRouter.js';
 
 export type { SystemNoticeRequest } from '../management/systemNoticeRequest.js';
 
@@ -53,6 +55,13 @@ export interface ResolveResult {
   readonly match?: RouteMatch;
   /** With `reject`: the `system` notice the sender gets instead of an answer. */
   readonly notice?: SystemNotice;
+  /**
+   * ADR-0433 — with `bound`: the routed agent's `upload_ingest`, read when
+   * called (a failing read answers `off`). A channel that derives text from a
+   * file before the kernel sees the message (a caption, its own
+   * transcription) asks it first and derives nothing on `off`.
+   */
+  readonly uploadIngest?: () => Promise<UploadIngestValue>;
 }
 
 /** Who sent the turn and what they addressed, as far as the channel knows. */
@@ -63,6 +72,10 @@ export interface ResolveContext {
   readonly explicitSlug?: string;
   /** Locale for the notice text (`de`, `en`); German by default. */
   readonly locale?: string;
+  /** ADR-0386 — the conversation the turn happens in, when `channelKey` is the agent's own bot. */
+  readonly conversationId?: string;
+  /** ADR-0386 — the container of that conversation where bots are installed per container (Teams: the team). */
+  readonly scopeId?: string;
 }
 
 export interface ChannelResolverOptions {
@@ -72,10 +85,20 @@ export interface ChannelResolverOptions {
   readonly hasRole?: RoleMembership;
   /** Carries out `/agent` commands (stores the sender's selection). */
   readonly selection?: AgentSelectionService;
+  /** ADR 0447 rule 2 — the kernel's marker for the management agents this resolver builds. */
+  readonly markKernelBuilt?: KernelBuiltMarker;
 }
 
 export class ChannelResolver {
-  constructor(private readonly options: ChannelResolverOptions) {}
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: KernelBuiltMarker | undefined;
+  private readonly options: Omit<ChannelResolverOptions, 'markKernelBuilt'>;
+
+  constructor(options: ChannelResolverOptions) {
+    const { markKernelBuilt, ...rest } = options;
+    this.options = rest;
+    this.#markKernelBuilt = markKernelBuilt;
+  }
 
   /**
    * Resolve one inbound turn. Always emits one structured log line per call
@@ -109,16 +132,27 @@ export class ChannelResolver {
       view: registry.routingView(),
       ...(this.options.hasRole ? { hasRole: this.options.hasRole } : {}),
     });
+    const room: RouteRoom | undefined =
+      context.conversationId !== undefined || context.scopeId !== undefined
+        ? {
+            ...(context.conversationId !== undefined ? { conversationId: context.conversationId } : {}),
+            ...(context.scopeId !== undefined ? { scopeId: context.scopeId } : {}),
+          }
+        : undefined;
     const outcome = router.route({
       channelType,
       channelKey,
       ...(context.principal !== undefined ? { principal: context.principal } : {}),
       ...(context.explicitSlug !== undefined ? { explicitSlug: context.explicitSlug } : {}),
       ...(explicitAgentId !== undefined ? { explicitAgentId } : {}),
+      ...(room !== undefined ? { room } : {}),
     });
+    // ADR-0389 — the room the router read; room access counts only there.
+    const turnRoom = outcome.match !== undefined ? routeRoomOf(outcome.match, { channelKey, ...(room ? { room } : {}) }) : room;
     const turn = {
       channelType,
       conversationKey: channelKey,
+      ...(turnRoom !== undefined ? { room: turnRoom } : {}),
       ...(context.principal !== undefined ? { principal: context.principal } : {}),
       ...(context.locale !== undefined ? { locale: context.locale } : {}),
       ...(this.options.selection ? { selection: this.options.selection } : {}),
@@ -139,10 +173,17 @@ export class ChannelResolver {
         const ownBot = exclusive
           ? { ownBotOf: { slug: active.agent.slug, displayName: speakerFor(active.agent).displayName, agentId: active.agent.id } }
           : {};
+        const uploadIngest = uploadIngestDeciderOrClosed(active.built.bundle.agent, `channel route '${active.agent.slug}'`);
         return {
           decision: 'bound',
           agent: active,
-          chatAgent: managementChatAgent(active.built.bundle.agent, { ...turn, ...ownBot }),
+          uploadIngest,
+          chatAgent: managementChatAgent(
+            active.built.bundle.agent,
+            { ...turn, ...ownBot },
+            undefined,
+            this.#markKernelBuilt,
+          ),
           speaker: speakerFor(active.agent),
           exclusive,
           match: outcome.match,
@@ -194,7 +235,7 @@ export class ChannelResolver {
     });
     return {
       decision: 'reject',
-      chatAgent: managementChatAgent(undefined, turn, notice),
+      chatAgent: managementChatAgent(undefined, turn, notice, this.#markKernelBuilt),
       exclusive: detail.exclusive,
       notice,
       ...(detail.match ? { match: detail.match } : {}),

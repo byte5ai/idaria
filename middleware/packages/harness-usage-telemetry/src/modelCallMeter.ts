@@ -23,8 +23,16 @@
  * such a silent fallback, so the meter also reports THAT a call was refused;
  * whoever opened it decides what that means for the whole turn.
  *
- * The store and the installed check are process-wide (`Symbol.for` slots): a
- * package that got loaded twice still feeds the one meter the kernel opened.
+ * Where it is kept (ADR 0450, ADR 0442 rule 3):
+ *   - the gateway's state (mode, kill switches, ambient context, uncovered call
+ *     sites) is private to this module. Its setters and its reset are one-time
+ *     boot handles, not in the package index;
+ *   - the gate slot is process-wide (`Symbol.for`), so a provider that loaded a
+ *     copy of the contract package of its own still reaches the kernel's check,
+ *     and that check reads this module's state. The kernel claims the slot at
+ *     boot ({@link claimModelCallGate});
+ *   - the meter's store is process-wide too: a package that got loaded twice
+ *     still feeds the one meter the kernel opened.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -73,20 +81,16 @@ interface Meter {
 }
 
 interface GatewayState {
-  mode: ModelGatewayMode;
+  readonly mode: ModelGatewayMode;
   /** Set while an instance-wide kill switch is on. */
-  instanceHalt: string | undefined;
+  readonly instanceHalt: string | undefined;
   /** Agent slugs under an agent kill switch. */
-  haltedAgents: ReadonlyMap<string, string>;
-  /** Calls admitted outside any context, by operation and call site. */
-  readonly uncovered: Map<string, number>;
-  /** Called once per new uncovered call site. */
-  onUncovered: ((report: UncoveredModelCall) => void) | undefined;
+  readonly haltedAgents: ReadonlyMap<string, string>;
   /** The context a call has when no meter around it carries one: the agent
    *  runtime registers its turn context here, so every call inside an agent's
    *  turn (helpers, hooks, plugin `ctx.llm`, memory) is that agent's without
    *  each call site opening a context of its own. */
-  ambient: (() => ModelExecutionContext | undefined) | undefined;
+  readonly ambient: (() => ModelExecutionContext | undefined) | undefined;
 }
 
 export interface UncoveredModelCall {
@@ -96,7 +100,6 @@ export interface UncoveredModelCall {
 }
 
 const STORE_SLOT = Symbol.for('idaria.llm.modelCallMeter');
-const STATE_SLOT = Symbol.for('idaria.llm.modelGatewayState');
 type Slots = Record<symbol, unknown>;
 
 function store(): AsyncLocalStorage<Meter> {
@@ -108,21 +111,24 @@ function store(): AsyncLocalStorage<Meter> {
   return created;
 }
 
-function state(): GatewayState {
-  const slots = globalThis as unknown as Slots;
-  const existing = slots[STATE_SLOT] as GatewayState | undefined;
-  if (existing) return existing;
-  const created: GatewayState = {
-    mode: 'observe',
-    instanceHalt: undefined,
-    haltedAgents: new Map(),
-    uncovered: new Map(),
-    onUncovered: undefined,
-    ambient: undefined,
-  };
-  slots[STATE_SLOT] = created;
-  return created;
-}
+const BOOT_STATE: GatewayState = {
+  mode: 'observe',
+  instanceHalt: undefined,
+  haltedAgents: new Map(),
+  ambient: undefined,
+};
+
+/** ADR 0450 rule 1 — the gateway's state: under no global key, written only
+ *  through the handles below. No function kept in it is called as its method:
+ *  that would hand the state out as `this`. */
+let gateway: GatewayState = BOOT_STATE;
+
+/** Called once per new uncovered call site. Diagnostics any caller may set, so
+ *  it is kept apart from the state the gate decides by. */
+let uncoveredListener: ((report: UncoveredModelCall) => void) | undefined;
+
+/** Calls made outside any context, by operation and call site. */
+const uncovered = new Map<string, number>();
 
 function refuse(innermost: Meter | undefined, error: Error): never {
   for (let m: Meter | undefined = innermost; m; m = m.parent) m.refused += 1;
@@ -155,16 +161,26 @@ function callSite(): string {
   return callSiteOf(new Error().stack ?? '');
 }
 
-function ambientContext(gateway: GatewayState): ModelExecutionContext | undefined {
+function ambientContext(): ModelExecutionContext | undefined {
+  const { ambient } = gateway;
   try {
-    return gateway.ambient?.();
+    return ambient?.();
   } catch {
     return undefined;
   }
 }
 
+/** Diagnostics only: a listener that throws changes nothing about the call. */
+function reportUncovered(report: UncoveredModelCall): void {
+  try {
+    uncoveredListener?.(report);
+  } catch {
+    // A fixed text: reading what a listener threw could throw again.
+    console.warn('[model-gateway] the uncovered-call listener failed');
+  }
+}
+
 function check(operation: ModelOperation = 'complete'): void {
-  const gateway = state();
   const innermost = store().getStore();
   let context: ModelExecutionContext | undefined;
   for (let m: Meter | undefined = innermost; m; m = m.parent) {
@@ -173,7 +189,7 @@ function check(operation: ModelOperation = 'complete'): void {
       break;
     }
   }
-  const ambient = context ? undefined : ambientContext(gateway);
+  const ambient = context ? undefined : ambientContext();
   context ??= ambient;
 
   if (gateway.instanceHalt !== undefined) {
@@ -185,9 +201,9 @@ function check(operation: ModelOperation = 'complete'): void {
     // GET /api/v1/admin/model-gateway is how remaining call sites are found.
     const site = callSite();
     const key = `${operation} ${site}`;
-    const seen = gateway.uncovered.get(key) ?? 0;
-    gateway.uncovered.set(key, seen + 1);
-    if (seen === 0) gateway.onUncovered?.({ operation, site });
+    const seen = uncovered.get(key) ?? 0;
+    uncovered.set(key, seen + 1);
+    if (seen === 0) reportUncovered({ operation, site });
     if (gateway.mode === 'enforce') {
       refuse(innermost, new ModelCallRefusedError('no_context', `a '${operation}' call outside any execution context`));
     }
@@ -222,10 +238,34 @@ function check(operation: ModelOperation = 'complete'): void {
   for (let meter: Meter | undefined = innermost; meter; meter = meter.parent) meter.admitted += 1;
 }
 
-/** Install the check behind `admitModelCall()`. Idempotent. */
+/** Install the check behind `admitModelCall()` where there is none yet.
+ *  Idempotent; never replaces a check (ADR 0450 rule 5). */
 export function installModelCallGate(): void {
   const slots = globalThis as unknown as Slots;
   if (typeof slots[MODEL_CALL_GATE_SLOT] !== 'function') slots[MODEL_CALL_GATE_SLOT] = check;
+}
+
+/**
+ * ADR 0450 rule 5 — the kernel's boot step: the gate slot holds this module's
+ * check afterwards, or this throws and the boot fails. A slot somebody else
+ * filled is not overwritten. Not in the package index.
+ */
+export function claimModelCallGate(): void {
+  const slots = globalThis as unknown as Slots;
+  if (slots[MODEL_CALL_GATE_SLOT] === undefined) slots[MODEL_CALL_GATE_SLOT] = check;
+  if (slots[MODEL_CALL_GATE_SLOT] !== check) {
+    throw new Error("the model call gate slot already holds a check that is not the kernel's");
+  }
+}
+
+/** ADR 0442 rule 12 — hands `writer` out once; a second take throws. */
+function oneTimeHandle<W>(what: string, writer: W): () => W {
+  let taken = false;
+  return () => {
+    if (taken) throw new Error(`the ${what} handle is already taken`);
+    taken = true;
+    return writer;
+  };
 }
 
 export interface ModelCallCount<T> {
@@ -307,7 +347,7 @@ export function currentExecutionContext(): ModelExecutionContext | undefined {
   for (let m: Meter | undefined = store().getStore(); m; m = m.parent) {
     if (m.context) return m.context;
   }
-  return ambientContext(state());
+  return ambientContext();
 }
 
 /** Every execution context around the caller, innermost first (the ambient
@@ -318,16 +358,25 @@ export function executionContextChain(): readonly ModelExecutionContext[] {
   for (let m: Meter | undefined = store().getStore(); m; m = m.parent) {
     if (m.context) chain.push(m.context);
   }
-  const ambient = ambientContext(state());
+  const ambient = ambientContext();
   if (ambient) chain.push(ambient);
   return chain;
 }
 
-/** Registered once by the agent runtime: the agent turn around the caller. */
-export function setAmbientExecutionContext(provider: (() => ModelExecutionContext | undefined) | undefined): void {
-  installModelCallGate();
-  state().ambient = provider;
-}
+/** Sets the provider of the agent turn around the caller. */
+export type AmbientExecutionContextSetter = (
+  provider: (() => ModelExecutionContext | undefined) | undefined,
+) => void;
+
+/** ADR 0450 rule 3 — the one setter of the ambient context, held by the agent
+ *  runtime's plugin module. Not in the package index. */
+export const installAmbientExecutionContext: () => AmbientExecutionContextSetter = oneTimeHandle(
+  'ambient execution context',
+  (provider) => {
+    installModelCallGate();
+    gateway = { ...gateway, ambient: provider };
+  },
+);
 
 /**
  * Run an async generator in an execution context. A generator resumes in the
@@ -356,27 +405,38 @@ export async function* runGeneratorInExecutionContext<T>(
   }
 }
 
-/** Set by the kernel at boot: `enforce` since the contract step (S3b). The
- *  default `observe` is for code that runs without a kernel (tests). */
-export function setModelGatewayMode(mode: ModelGatewayMode): void {
-  installModelCallGate();
-  state().mode = mode;
-}
+/**
+ * ADR 0450 rule 3 — the one setter of the mode, held by the kernel's boot:
+ * `enforce` since the contract step (S3b). The default `observe` is for code
+ * that runs without a kernel (tests). Not in the package index.
+ */
+export const installModelGatewayMode: () => (mode: ModelGatewayMode) => void = oneTimeHandle(
+  'model gateway mode',
+  (mode) => {
+    installModelCallGate();
+    gateway = { ...gateway, mode };
+  },
+);
 
 export function modelGatewayMode(): ModelGatewayMode {
-  return state().mode;
+  return gateway.mode;
 }
 
-/** The kernel mirrors its kill switches here; the gate reads them per call. */
-export function setModelCallHalts(halts: {
+/** The kill switches that are on: the instance's reason, reasons by agent slug. */
+export interface ModelCallHalts {
   readonly instance?: string | undefined;
   readonly agents?: ReadonlyMap<string, string>;
-}): void {
-  installModelCallGate();
-  const s = state();
-  s.instanceHalt = halts.instance;
-  s.haltedAgents = halts.agents ?? new Map();
 }
+
+/** ADR 0450 rule 3 — the one setter of the halts, held by the kernel's mirror
+ *  of its kill switches; the gate reads them per call. Not in the package index. */
+export const installModelCallHalts: () => (halts: ModelCallHalts) => void = oneTimeHandle(
+  'model call halts',
+  (halts) => {
+    installModelCallGate();
+    gateway = { ...gateway, instanceHalt: halts.instance, haltedAgents: new Map(halts.agents ?? []) };
+  },
+);
 
 /**
  * The halt that applies to `agentSlug` right now (instance switch first), or
@@ -384,29 +444,30 @@ export function setModelCallHalts(halts: {
  * turn): they poll this and end themselves.
  */
 export function modelCallHaltFor(agentSlug: string | undefined): string | undefined {
-  const s = state();
-  if (s.instanceHalt !== undefined) return s.instanceHalt;
-  return agentSlug !== undefined ? s.haltedAgents.get(agentSlug) : undefined;
+  if (gateway.instanceHalt !== undefined) return gateway.instanceHalt;
+  return agentSlug !== undefined ? gateway.haltedAgents.get(agentSlug) : undefined;
 }
 
-/** Called once for every call site found making a call outside any context. */
+/** Called once for every call site found making a call outside any context.
+ *  Diagnostics: it decides nothing, so it stays an export (ADR 0450 rule 4). */
 export function onUncoveredModelCall(listener: ((report: UncoveredModelCall) => void) | undefined): void {
-  state().onUncovered = listener;
+  uncoveredListener = listener;
 }
 
-/** Calls admitted outside any context so far (observe mode), by
- *  `<operation> <call site>`. */
+/** Calls made outside any context so far (admitted in `observe`, refused in
+ *  `enforce`), by `<operation> <call site>`. */
 export function uncoveredModelCalls(): ReadonlyMap<string, number> {
-  return new Map(state().uncovered);
+  return new Map(uncovered);
 }
 
-/** Tests only: back to the boot state. */
-export function resetModelGatewayForTests(): void {
-  const s = state();
-  s.mode = 'observe';
-  s.instanceHalt = undefined;
-  s.haltedAgents = new Map();
-  s.uncovered.clear();
-  s.onUncovered = undefined;
-  s.ambient = undefined;
-}
+/**
+ * ADR 0447 rule 7 — the reset to the boot state is decision state, so it is no
+ * export of this module: a one-time handle returns it. Not in the package
+ * index; the kernel takes and drops it at boot (`closeKernelSlots`), tests take
+ * it through the handle helpers.
+ */
+export const installModelGatewayReset: () => () => void = oneTimeHandle('model gateway reset', () => {
+  gateway = BOOT_STATE;
+  uncoveredListener = undefined;
+  uncovered.clear();
+});

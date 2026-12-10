@@ -19,6 +19,7 @@ import type { ChatMessage, ChatSession } from '@idaria/orchestrator';
 
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ID = 'tab-1';
 const T0 = 1_700_000_000_000;
@@ -48,7 +49,7 @@ describe('#1071 — PUT /sessions/:id keeps server-written proactive messages', 
     app.use(express.json());
     // #1762 — one signed-in account that owns the chats (a one-account instance).
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { sub: 'account-1' };
+      signIn(req, { sub: 'account-1' });
       next();
     });
     app.use(

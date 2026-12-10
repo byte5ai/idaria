@@ -30,11 +30,14 @@ import type { ChatStreamEvent, CoreApi, IncomingTurn } from '@idaria/channel-sdk
 import {
   AI_PROVENANCE_HEADER,
   AI_PROVENANCE_HEADER_VALUE,
+  CHAT_TURN_ERROR_STAGES,
+  ChatTurnError,
   ENVELOPE_PROVENANCE,
+  isChatTurnError,
   suppressNoReplyStream,
 } from '@idaria/channel-sdk';
 import type { ApiKeyStore, AuditLog, RateLimiter } from '@idaria/api-key-auth';
-import { CHAT_WRITE_SCOPE, requireApiKey } from '@idaria/api-key-auth';
+import { apiKeyPrincipalOf, CHAT_WRITE_SCOPE, requireApiKey } from '@idaria/api-key-auth';
 
 import { apiKeyOrigin, channelKeyOf } from './channelKey.js';
 
@@ -165,7 +168,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
     async (req: Request, res: Response) => {
       // `requireApiKey` never calls next() without setting this; the guard is
       // for the type, not for a reachable runtime state.
-      const key = req.apiKey;
+      const key = apiKeyPrincipalOf(req, deps.apiKeys);
       if (!key) {
         res.status(401).json({ error: 'unauthorized', message: 'invalid or revoked API key' });
         return;
@@ -282,9 +285,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
           //     per-channel pattern. Even the one channel with that cached id
           //     available (@idaria/ui-channel's canvasConnection.ts) uses the raw
           //     `session.subject`, not `session.idariaUserId`, for `userRef.id`.
-          //   - `src/routes/chat.ts`'s `resolveUserId()` already documents the
-          //     same behaviour for Teams and generic HTTP callers: unresolved
-          //     ids are "advisory metadata only" because
+          //   - An unresolved id is advisory metadata only, as it is for Teams:
           //     `NeonKnowledgeGraph.ingestRun` throws when no matching
           //     User-Cluster node exists (by design — it never auto-creates
           //     one), so the run-trace ingest is dropped while the Session/Turn
@@ -321,8 +322,24 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
         }
         key.audit(sawInBandError ? 'error' : 'ok');
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (!clientGone) writeEvent(res, { type: 'error', message });
+        // ADR-0404 — the caller gets the fixed sentence and a reference, never
+        // the thrown text; the original goes to the server log under the same
+        // reference. A branded turn failure keeps its reference and stage; the
+        // sentence is rebuilt here, so a value that merely carries the brand
+        // never brings its own text.
+        const branded = isChatTurnError(err) ? err : undefined;
+        const stage =
+          branded !== undefined && CHAT_TURN_ERROR_STAGES.includes(branded.stage) ? branded.stage : 'internal';
+        const correlationId = branded?.correlationId ?? randomUUID();
+        console.error(`[channel-api] turn failed (correlationId=${correlationId}):`, err);
+        if (!clientGone) {
+          writeEvent(res, {
+            type: 'error',
+            message: new ChatTurnError({ correlationId, stage }).message,
+            stage,
+            correlationId,
+          });
+        }
         key.audit('error');
       } finally {
         res.end();

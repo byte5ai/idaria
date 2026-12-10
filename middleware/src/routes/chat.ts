@@ -1,15 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
   ANSWER_VERBOSITY_LEVELS,
+  CHAT_TURN_ERROR_STAGES,
+  ChatTurnError,
   formatPrincipal,
   isNoReply,
+  isChatTurnError,
   logNoReplyDrop,
   makePrincipal,
   parseAgentCommand,
   suppressNoReplyStream,
   type AgentCommand,
+  type ChatTurnErrorStage,
   type StoredTurnAttachment,
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/plugin-api';
@@ -19,6 +24,8 @@ import {
   steeringBus,
   today,
   turnContext,
+  turnFailureCauseOf,
+  turnFailureDetail,
   webAccountOrigin,
 } from '@idaria/orchestrator';
 import type {
@@ -27,9 +34,11 @@ import type {
   ChatAgent,
   ChatSessionStore,
   TurnContextValue,
+  WebSessionAccount,
 } from '@idaria/orchestrator';
 
 import type { AgentResolver } from '../agents/resolveAgentForTool.js';
+import { sessionAccountIdOf } from '../auth/sessionAccount.js';
 import {
   chatSessionRefusal,
   chatSessionUse,
@@ -51,6 +60,13 @@ import {
   WEB_ROUTINE_CHANNEL,
   webChatConversationRef,
 } from '../plugins/routines/webChatProactiveSender.js';
+
+import { installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+
+/** #2716 / ADR 0442 — the web chat routes' slot of the session-account opener, taken when this module loads. */
+const webSessionAccountsFor = installWebSessionAccounts('chatRoutes');
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const AGENT_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -176,27 +192,13 @@ const SteerRequestSchema = z.object({
 const USER_ID_RE = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 /**
- * Pulls a user identity from the request. Resolution order:
- *
- *   1. `req.session.idaria_user_id` — set by `requireAuth` once the
- *      session JWT was minted with the Slice 1b-channel-web cluster
- *      resolver wired (browser flow via Admin UI login). This is the
- *      cluster-root id `ingestRun` expects.
- *   2. `x-user-id` header — legacy path for HTTP callers and channel
- *      adapters (Teams sets the AAD object id; tests set arbitrary
- *      strings). Treated as advisory metadata only — `ingestRun`
- *      currently rejects unresolved ids, so without the cluster being
- *      pre-created elsewhere this fall through ends up anonymous.
- *
- * Invalid or oversize values are ignored rather than thrown — identity
- * is never an auth claim at this layer.
+ * The turn's user: the session's canonical idaria user id, the cluster-root id
+ * `ingestRun` expects. Nothing the caller sends names a user (ADR 0449). Absent
+ * when the session carries no such id: the turn then has no user.
  */
-function resolveUserId(req: Request): string | undefined {
-  const sessionId = req.session?.idaria_user_id;
-  if (sessionId && USER_ID_RE.test(sessionId)) return sessionId;
-  const raw = req.header('x-user-id');
-  if (!raw) return undefined;
-  return USER_ID_RE.test(raw) ? raw : undefined;
+function sessionUserId(req: Request): string | undefined {
+  const id = sessionOf(req)?.idaria_user_id;
+  return id && USER_ID_RE.test(id) ? id : undefined;
 }
 
 /**
@@ -219,14 +221,52 @@ export function webTurnTimeZone(req: Request): { userTimeZone?: string } {
 
 /**
  * #1774 (ADR-0182) — the turn's origin: the signed-in account's one-person
- * room, from the session's canonical idaria user id only (never the
- * `x-user-id` header, the scope or the `sessionId`, which the caller picks).
+ * room, from the session's canonical idaria user id only (never the scope or
+ * the `sessionId`, which the caller picks).
  * Absent without such a session: the turn stays context-free.
  */
-function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOrigin> } {
-  const id = req.session?.idaria_user_id;
-  if (!id || !USER_ID_RE.test(id)) return {};
-  return { origin: webAccountOrigin(id) };
+export function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOrigin> } {
+  const id = sessionUserId(req);
+  if (!id) return {};
+  // #2593 — who spoke, for `NativeToolCallContext.callerUserRef`: the signed-in account
+  // (the same id the turn's `userId` and principal already carry) with its display name,
+  // so a plugin can name the person it acts for (ADR-0032). Never the e-mail or an id
+  // as the name: a profile name that is one is left out, and the plugin falls back to
+  // a neutral phrase.
+  const displayName = webDisplayName(req);
+  return {
+    origin: {
+      ...webAccountOrigin(id),
+      speaker: { kind: WEB_SPEAKER_KIND, id, ...(displayName ? { displayName } : {}) },
+    },
+  };
+}
+
+/** #2593 — the user kind a web-chat speaker carries in `callerUserRef`. */
+const WEB_SPEAKER_KIND = 'idaria-user';
+
+/** #2593 — the session's display name, unless it is empty or an address/id in disguise. */
+function webDisplayName(req: Request): string | undefined {
+  const session = sessionOf(req);
+  const name = typeof session?.display_name === 'string' ? session.display_name.trim() : '';
+  if (name === '' || name.includes('@')) return undefined;
+  const lower = name.toLowerCase();
+  if (lower === session?.sub?.toLowerCase() || lower === session?.idaria_user_id?.toLowerCase()) return undefined;
+  return name.slice(0, 256);
+}
+
+/**
+ * ADR 0424 §4 — the session's account (`users.id`, claim `uid`) bound to its
+ * User-Cluster id, the one `webTurnOrigin` names the turn's room by. The
+ * turn's reader for access scopes: an administrator when it is active and
+ * stands. Absent when the session names no account or no cluster: then no
+ * administrator.
+ */
+function webSessionAccountOf(req: Request): WebSessionAccount | undefined {
+  const accountId = sessionAccountIdOf(req);
+  const clusterId = sessionUserId(req);
+  if (!accountId || !clusterId) return undefined;
+  return { accountId, clusterId };
 }
 
 /**
@@ -246,11 +286,9 @@ function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOri
  *
  * Two deliberate non-decisions:
  *
- *  - The value is `sessionIdentity(req)`, NOT `resolveUserId(req)`. The latter
- *    reads `req.session.idaria_user_id` and falls through to the CLIENT-SENT
- *    `x-user-id` header; keying MCP tokens on a client-controlled header would
- *    let any caller act as any user. `mcpUserKey` is the OAuth-shaped identity
- *    the token table is actually keyed on.
+ *  - The value is `sessionIdentity(req)`, NOT `sessionUserId(req)`: the latter
+ *    is the knowledge-graph cluster id, and `mcpUserKey` is the OAuth-shaped
+ *    identity the token table is actually keyed on.
  *  - When no identity resolves, `mcpUserKey` is left UNSET. There is no
  *    fallback. A `per_user` server then fails closed exactly as W0-1 intends;
  *    inventing a substitute is the confused deputy that fix closed.
@@ -342,13 +380,9 @@ function uploadTurnFields(stored: readonly StoredTurnAttachment[]): { storedAtta
  * the turn does not, so installing an anonymous context would turn a graceful
  * "no user context" into a hard guard failure.
  *
- * The identity is the SESSION's, never `resolveUserId(req)` — for the reason
- * `chatTurnContext` already documents above. `resolveUserId` falls through to
- * the client-sent `x-user-id` header, and `manage_routine` scopes `pause` /
- * `resume` / `delete` to the context's `(tenant, userId)` (#1025), so keying
- * the principal on that header would let any caller name a victim and manage
- * their routines. The `#1016` guard cannot catch it either: both sides of its
- * comparison would come from the same forged header and would match.
+ * The identity is the SESSION's: `manage_routine` scopes `pause` / `resume` /
+ * `delete` to the context's `(tenant, userId)` (#1025), so nothing the caller
+ * sends may name it.
  *
  * #1071 — the channel is `'web'`, which the kernel backs with the web chat's
  * own proactive sender (`webChatProactiveSender.ts`, registered with the
@@ -366,7 +400,7 @@ function httpRoutineContext(
   body: z.infer<typeof ChatRequestSchema>,
   agentSlug: string,
 ): ManageRoutineContext | undefined {
-  const userId = req.session?.idaria_user_id;
+  const userId = sessionOf(req)?.idaria_user_id;
   if (!userId || !USER_ID_RE.test(userId)) return undefined;
   return {
     tenant: process.env['GRAPH_TENANT_ID'] ?? 'default',
@@ -421,6 +455,8 @@ function writeEvent(res: Response, event: unknown): void {
 }
 
 export interface CreateChatRouterOptions {
+  /** ADR 0447 rule 2 — the kernel's marker; without it the routes state no web session account and refuse the turn (rule 4). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   /** #1756 — the zone routine delivery times are named in (`PROACTIVE_TIMEZONE`). */
   timeZone?: string;
   /** Resolves tool names to installed-agent metadata so `tool_use` events
@@ -539,7 +575,7 @@ export const WEB_CHANNEL_TYPE = 'web';
  * matches Anna in the web chat and in Teams alike.
  */
 function webPrincipal(req: Request): string | undefined {
-  const ref = req.session?.email || req.session?.sub;
+  const ref = sessionOf(req)?.email || sessionOf(req)?.sub;
   const principal = ref ? makePrincipal('user', ref) : undefined;
   return principal ? formatPrincipal(principal) : undefined;
 }
@@ -648,6 +684,9 @@ export function createChatRouter(
 ): Router {
   const router = Router();
   const { agentResolver } = options;
+  // ADR 0447 rules 2–3 — the session account is stated only for a router the
+  // kernel built (`options.markKernelBuilt`, handed by `src/index.ts`).
+  options.markKernelBuilt?.(router);
 
   router.post('/chat', async (req: Request, res: Response) => {
     const parsed = ChatRequestSchema.safeParse(req.body);
@@ -682,7 +721,7 @@ export function createChatRouter(
     if (!uploads) return;
 
     try {
-      const userId = resolveUserId(req);
+      const userId = sessionUserId(req);
       const sessionScope = resolveScope(parsed.data, req);
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
@@ -694,7 +733,7 @@ export function createChatRouter(
         httpRoutineContext(req, parsed.data, effectiveSlug),
         () =>
           turnContext.run(chatTurnContext(req, sessionScope, uploads.stored), () =>
-            chat.chat({
+            webSessionAccountsFor(router).run(webSessionAccountOf(req), () => chat.chat({
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
               sessionScope,
@@ -705,11 +744,17 @@ export function createChatRouter(
               ...(parsed.data.answerVerbosity
                 ? { answerVerbosity: parsed.data.answerVerbosity }
                 : {}),
-            }),
+            })),
           ),
       );
       // OM-100b: a turn that came back is the only proof the runtime works.
-      recordTurnSuccess();
+      // ADR-0404 — except a degraded one, which threw after a tool committed:
+      // the same rule as the stream's degraded `done` below.
+      if (result.degraded === true) {
+        recordTurnFailure(new Error(degradedTurnStatus(result)));
+      } else {
+        recordTurnSuccess();
+      }
       // Snapshot capture (Phase A) — first turn pins the session to the
       // resolved Agent. Subsequent turns use the pinned snapshot via
       // resolveAgentForRequest above; this is a no-op then.
@@ -736,7 +781,7 @@ export function createChatRouter(
       }
       if (isNoReply(result)) {
         logNoReplyDrop('http', { sessionScope, userId });
-        res.json({ answer: '' });
+        res.json({ answer: '', ...(result.contributions ? { contributions: result.contributions } : {}) });
         return;
       }
       // `answer` preserved for legacy dev-UI compat; telemetry counts moved
@@ -747,19 +792,39 @@ export function createChatRouter(
         agent_slug: effectiveSlug,
         speaker: result.speaker ?? speaker,
         ...(result.systemNotice ? { systemNotice: result.systemNotice } : {}),
+        // ADR-0379 — consulted colleagues' own messages, as on the stream's `done`.
+        ...(result.contributions ? { contributions: result.contributions } : {}),
         ...(result.privacyReceipt
           ? { privacyReceipt: result.privacyReceipt }
           : {}),
+        // ADR-0404 — a degraded turn answers 200 with the notice and the
+        // fields the NDJSON `done` carries; a client must not repeat it.
+        ...(result.degraded === true
+          ? {
+              degraded: true,
+              committedTools: result.committedTools ?? [],
+              ...(result.correlationId ? { correlationId: result.correlationId } : {}),
+            }
+          : {}),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error('[chat] orchestrator failure:', err);
+      // ADR-0404 — the fixed sentence with the reference, also for a failure
+      // outside the turn; the original stays in the server log.
+      const failure = publicFailure(err);
+      console.error(
+        `[chat] orchestrator failure (correlationId=${failure.correlationId}):`,
+        err,
+      );
       // OM-100b: classify before responding so the status card can name the
       // remedy (e.g. `cli_incompatible` → update the CLI) instead of echoing.
       const outcome = recordTurnFailure(err);
-      res
-        .status(500)
-        .json({ error: 'orchestrator_failure', code: outcome.errorCode, message });
+      res.status(500).json({
+        error: 'orchestrator_failure',
+        code: outcome.errorCode,
+        message: failure.message,
+        stage: failure.stage,
+        correlationId: failure.correlationId,
+      });
     }
   });
 
@@ -907,7 +972,7 @@ export function createChatRouter(
     heartbeatTimer.unref?.();
 
     try {
-      const userId = resolveUserId(req);
+      const userId = sessionUserId(req);
       // Snapshot capture on first turn (Phase A) — fire-and-forget; failure
       // logged but does not block streaming.
       const snapStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
@@ -945,7 +1010,9 @@ export function createChatRouter(
       const routinePrincipal = httpRoutineContext(req, parsed.data, effectiveSlug);
       // OM-100b: an error EVENT ends the stream normally — neither runtime
       // throws for a failed turn — so the outcome has to be read off the wire.
-      let streamError: string | undefined;
+      // The original failure (server-side only: the event's `message` is the
+      // public sentence, ADR-0404), else the public message as a last resort.
+      let streamFailure: unknown;
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
       await withRoutinePrincipal(routinePrincipal, async () => {
@@ -958,7 +1025,7 @@ export function createChatRouter(
       const iterator = turnContext.runGenerator(
         chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored),
         () =>
-          chat.chatStream(
+          webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
@@ -972,7 +1039,7 @@ export function createChatRouter(
                 : {}),
             },
             observer,
-          ),
+          )),
       );
       // Keep draining the generator even after the client disconnects so the
       // orchestrator's 'done' path fires — that's where sessionLogger.log()
@@ -1016,7 +1083,7 @@ export function createChatRouter(
           lastActivityAt = Date.now();
         }
         if (event.type === 'error') {
-          streamError = event.message;
+          streamFailure = turnFailureCauseOf(event) ?? new Error(event.message);
         }
         // #1094 — a DEGRADED `done` is a turn that threw; it is reported as
         // `done` only so the tool call it already committed is not written off
@@ -1025,8 +1092,7 @@ export function createChatRouter(
         if (event.type === 'done' && event.degraded === true) {
           // The cause rides the run trace; without it the status card shows a
           // bare "turn incomplete" where an error turn shows the provider text.
-          const cause = event.runTrace?.error ? `: ${event.runTrace.error}` : '';
-          streamError = `turn incomplete after ${event.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${event.correlationId ?? 'unknown'})${cause}`;
+          streamFailure = new Error(degradedTurnStatus(event, turnFailureCauseOf(event)));
         }
         safeWrite(event);
       }
@@ -1036,17 +1102,26 @@ export function createChatRouter(
       // then completing, so a bare drain would have recorded every dead turn
       // in the round-5 beta as a success — the exact false green this signal
       // exists to remove.
-      if (streamError === undefined) {
+      if (streamFailure === undefined) {
         recordTurnSuccess();
       } else {
-        recordTurnFailure(new Error(streamError));
+        recordTurnFailure(streamFailure);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error('[chat/stream] orchestrator failure:', err);
+      const failure = publicFailure(err);
+      console.error(
+        `[chat/stream] orchestrator failure (correlationId=${failure.correlationId}):`,
+        err,
+      );
       const outcome = recordTurnFailure(err);
       if (!clientGone) {
-        writeEvent(res, { type: 'error', code: outcome.errorCode, message });
+        writeEvent(res, {
+          type: 'error',
+          code: outcome.errorCode,
+          message: failure.message,
+          stage: failure.stage,
+          correlationId: failure.correlationId,
+        });
       }
     } finally {
       clearInterval(heartbeatTimer);
@@ -1093,4 +1168,44 @@ export function createChatRouter(
   });
 
   return router;
+}
+
+/**
+ * #1094 / ADR-0404 — the operator status line of a degraded turn. On the
+ * stream the cause rides `done.runTrace`; the non-stream `SemanticAnswer`
+ * carries no run trace (deliberately), so there the line names tools and
+ * reference only and the cause is found in the log by the reference.
+ */
+function degradedTurnStatus(
+  turn: {
+    readonly committedTools?: readonly string[];
+    readonly correlationId?: string;
+    readonly runTrace?: { readonly error?: string };
+  },
+  /** The stream's original failure (`turnFailureCauseOf`); the event's run
+   *  trace goes out without its failure text. */
+  failure?: unknown,
+): string {
+  const detail = turn.runTrace?.error ?? (failure === undefined ? undefined : turnFailureDetail(failure));
+  const cause = detail ? `: ${detail}` : '';
+  return `turn incomplete after ${turn.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${turn.correlationId ?? 'unknown'})${cause}`;
+}
+
+/**
+ * ADR-0404 — what a person may read of a failure that left the route: the
+ * fixed sentence of a `ChatTurnError`, rebuilt here from stage and reference
+ * only (a value that merely carries the brand never brings its own text). A
+ * branded failure keeps its reference; anything else (a failure outside the
+ * turn) gets one minted here and logged with the original.
+ */
+function publicFailure(err: unknown): {
+  readonly message: string;
+  readonly stage: ChatTurnErrorStage;
+  readonly correlationId: string;
+} {
+  const branded = isChatTurnError(err) ? err : undefined;
+  const stage: ChatTurnErrorStage =
+    branded !== undefined && CHAT_TURN_ERROR_STAGES.includes(branded.stage) ? branded.stage : 'internal';
+  const correlationId = branded?.correlationId ?? randomUUID();
+  return { message: new ChatTurnError({ correlationId, stage }).message, stage, correlationId };
 }

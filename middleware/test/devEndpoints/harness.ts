@@ -66,6 +66,7 @@ import {
   resolveDevLoopbackOnly,
   mountKnowledgeGraphAdmin,
 } from '../../src/routes/graphRouterMounts.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /** Where `@idaria/memory` and `@idaria/memory-postgres` register their browser. */
 export const DEV_MEMORY_PATH = `${DEV_PATH_PREFIX}/memory`;
@@ -221,6 +222,7 @@ export async function startDevEndpointsHarness(
     : publicPaths();
 
   const requireAuth = createRequireAuth({
+    identity: requestIdentity,
     signingKey: SESSION_KEY,
     whitelist: new EmailWhitelist(OPERATOR_EMAIL),
     publicPaths: allowlist,

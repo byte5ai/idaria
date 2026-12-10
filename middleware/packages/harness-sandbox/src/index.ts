@@ -59,3 +59,6 @@ export type {
   ReapOrphanedSandboxesResult,
 } from './reaper.js';
 export { reapOrphanedSandboxes } from './reaper.js';
+
+export type { ScopeTeardownOutcome } from './teardown.js';
+export { removeSandboxContainer, tearDownScopeSandbox } from './teardown.js';

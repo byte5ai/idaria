@@ -18,6 +18,7 @@ import {
   getCommandPolicyMetrics,
   resetCommandPolicyMetrics,
 } from '../../packages/harness-orchestrator/src/commandPolicyMetrics.js';
+import { runInPluginSandbox } from '../_helpers/kernelBootHandlesSrc.js';
 
 /**
  * #576 P2 — `execute` tool tests.
@@ -188,5 +189,51 @@ describe('execute tool — permitted commands reach the sandbox', () => {
     const handler = createExecuteHandler({ backend });
     const result = await runInTurn('personal:u1', () => handler({ command: 'echo hi' }));
     assert.match(result, /^Error: execute — sandbox failure: docker not available/);
+  });
+});
+
+describe('execute tool — ADR-0407 plugin sandboxes', () => {
+  it('runs in the scope the kernel stated for a plugin, whatever turn it runs in', async () => {
+    const backend = new StubBackend();
+    const handler = createExecuteHandler({ backend });
+    await runInTurn('personal:u1', () => runInPluginSandbox('@acme/caller', () => handler({ command: 'echo hi' })));
+    await runInPluginSandbox('@acme/caller', () => handler({ command: 'echo hi' }));
+    assert.deepEqual(
+      backend.provisionCalls.map((c) => c.scopeKey),
+      ['plugin:@acme/caller', 'plugin:@acme/caller'],
+    );
+  });
+
+  it('refuses a turn whose scope falls into the reserved plugin namespace', async () => {
+    const backend = new StubBackend();
+    const handler = createExecuteHandler({ backend });
+    const raw = await runInTurn('plugin:@acme/caller', () => handler({ command: 'echo hi' }));
+    assert.match(raw, /^Error: execute — .*reserved/);
+    assert.equal(backend.provisionCalls.length, 0);
+  });
+
+  it('#2521 — refuses a call outside any turn unless the kernel states the scope', async () => {
+    const backend = new StubBackend();
+    const handler = createExecuteHandler({ backend });
+    const first = await handler({ command: 'echo hi' });
+    const second = await handler({ command: 'echo hi' });
+    for (const raw of [first, second]) {
+      assert.match(raw, /^Error: execute — refused: this call runs outside a conversation/);
+    }
+    assert.equal(backend.provisionCalls.length, 0, 'turn-less callers must not share one sandbox');
+    await runInPluginSandbox('@acme/caller', () => handler({ command: 'echo hi' }));
+    assert.deepEqual(backend.provisionCalls.map((c) => c.scopeKey), ['plugin:@acme/caller']);
+  });
+
+  it('#2521 — refuses an unscoped turn that carries no turn id', async () => {
+    const backend = new StubBackend();
+    const handler = createExecuteHandler({ backend });
+    const raw = await turnContext.run({ turnId: '', turnDate: '2026-08-20' }, () => handler({ command: 'echo hi' }));
+    assert.match(raw, /^Error: execute — refused: this call runs outside a conversation/);
+    assert.equal(backend.provisionCalls.length, 0);
+  });
+
+  it('needs a plugin id', async () => {
+    await assert.rejects(runInPluginSandbox('  ', () => Promise.resolve('x')));
   });
 });

@@ -47,8 +47,8 @@ Bootstrap:
 ```bash
 git clone https://github.com/byte5ai/idaria.git
 cd idaria
-cp infra/.env.example infra/.env             # set ANTHROPIC_API_KEY
-docker compose -f infra/docker-compose.yml --env-file infra/.env up -d postgres
+cp middleware/.env.example middleware/.env   # set ANTHROPIC_API_KEY
+docker compose up -d postgres
 
 # Middleware (Express + plugin runtime + builder)
 cd middleware
@@ -58,7 +58,6 @@ npm run dev                                  # starts on :3979
 
 # Operator UI (optional): it lives in byte5ai/idaria-admin. This checks out
 # the commit this core commit pins (admin-ui.json) into ./web-ui (gitignored).
-# While that repository is private this needs GitHub access to it.
 cd ..
 node scripts/admin-ui-checkout.mjs
 cd web-ui && npm ci && npm run dev           # see that repository's README
@@ -113,27 +112,44 @@ for everyone.
 4. **Review** — at least one maintainer approval is required to merge. We
    aim to respond within 5 business days; if you don't hear back, ping
    the PR.
-5. **Merge** — squash-merge is the default. The PR title becomes the
-   commit subject; the PR description becomes the commit body.
+5. **Merge** — once a PR is approved and its required checks are green,
+   a maintainer squash-merges it. The PR title becomes the commit subject
+   (with `(#n)`), the PR's commit messages become the body. A PR does not
+   have to be up to date with `main`, and there is no merge queue
+   (ADR 0437, which supersedes ADR 0381): PRs land one after the other,
+   and a PR with a merge conflict goes back to its author. If `main`
+   turns red after a merge, landing stops until a fix PR is in.
 
 ## Releases & changelog
 
 - Every release is a git tag, cut automatically by `.github/workflows/auto-release.yml`
   from Conventional Commit messages merged to `main` — there is no manual
   release step and no release PR to approve.
+- A release is published as soon as its container images are pushed. The
+  desktop installers are built on request: run the `Desktop apps` workflow
+  with the tag. GitHub's "Latest" flag marks the newest release that has
+  installers, not the newest release (ADR 0372).
 - Each GitHub Release gets a categorized changelog (Added/Changed/Fixed,
   generated from commit subjects by `.github/scripts/generate-changelog.mjs`)
   as part of the same automated step that creates the tag — this is the
   canonical, always-current changelog per version.
-- `docs/CHANGELOG.md` is a periodically-refreshed *mirror* of the same data,
-  not auto-committed on every release (`main`'s branch protection requires a
-  PR, and this org doesn't allow GitHub Actions to open pull requests — a
-  bot-PR-per-release isn't actually less manual work than not having one).
-  Run `node .github/scripts/generate-changelog.mjs backfill` locally and
-  commit the result whenever you want it caught up. **Do not hand-edit past
-  version sections** — they'll be regenerated the same way. You *can* still
-  add hand-written notes under `## [Unreleased]` any time; the next `cut`/
-  `backfill` run carries them over verbatim above the generated bullet list.
+- **Changelog entries are fragments** (ADR 0380). Every pull request adds
+  its entry as a file of its own, `docs/changelog.d/<YYYY-MM-DD>-<slug>.md`:
+  a `###` heading and a paragraph on what changed and why (guide:
+  `docs/changelog.d/README.md`). Do **not** write under `## [Unreleased]` in
+  `docs/CHANGELOG.md` — two pull requests doing that always conflict, two new
+  files never do. The `changelog fragment` CI job fails a direct edit and
+  warns when code changes without a fragment; set the label `no-changelog`
+  when there is nothing to record.
+- `docs/CHANGELOG.md` is a periodically-refreshed *mirror* of the release
+  data, not auto-committed on every release (`main`'s branch protection
+  requires a PR, and this org doesn't allow GitHub Actions to open pull
+  requests — a bot-PR-per-release isn't actually less manual work than not
+  having one). Refresh it in a pull request labelled `changelog-fold` with
+  `node .github/scripts/generate-changelog.mjs fold` (after
+  `git fetch --tags`): it backfills a section for every missing tag and moves
+  each fragment into the section of the release that shipped it. **Do not
+  hand-edit past version sections** — they're regenerated the same way.
 - Because the generator only recognizes `feat`/`fix`/`perf`/`refactor`/`revert`
   (chore/docs/test/ci/style/build are treated as internal and omitted),
   accurate Conventional Commit types are what keeps the changelog honest —

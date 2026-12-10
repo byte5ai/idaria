@@ -22,6 +22,7 @@ import {
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../src/execution/scopeStore.js';
 import type { RunningDiscussion, StopDiscussionResult } from '../src/conductor/discussionAdmin.js';
 import { createOperatorExecutionRouter } from '../src/routes/operatorExecution.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const RESERVATION: ReservationRow = {
   id: '44444444-4444-4444-8444-444444444444',
@@ -187,7 +188,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { email: 'op@example.test' };
+      signIn(req, { email: 'op@example.test' });
       next();
     });
     app.use(

@@ -5,6 +5,9 @@ import {
 } from 'express';
 import type { Express, RequestHandler, Router } from 'express';
 
+import { clearRouteCaller, type RouteAccess } from '../accessScopes/routeAccess.js';
+import { verifiedCallerOnly } from '../auth/verifiedCaller.js';
+
 /**
  * Epic #470 C6 / G3 — `body: 'raw'` exposes the untouched request bytes here.
  *
@@ -49,7 +52,15 @@ declare module 'express-serve-static-core' {
  * `register()` composes ONE chain per entry, at registration time, and freezes
  * it onto the entry:
  *
- *     [disposed guard] → [auth] → [body parser] → [plugin router]
+ *     [disposed guard] → [auth] → [caller + scope] → [body parser] → [plugin router]
+ *
+ * ADR 0424 — the caller step first removes any stated caller on every
+ * entry, then states `req.idariaCaller` on `'session'` and `'teams-sso'`
+ * entries; a route registered with `scope` refuses a caller without it
+ * there, before the body is read.
+ *
+ * ADR 0449 — from the caller step on, each step is called by the one before it.
+ * They are no separate router layers, so a refusal ends the chain.
  *
  * **The disposed guard runs first.** A deactivated plugin's prefix must stop
  * existing before anything else happens: no session verification, no body
@@ -152,6 +163,14 @@ export interface PluginRouteOptions {
    * as a standalone-mount convenience for `'json'`.
    */
   readonly bodyLimit?: string;
+  /**
+   * ADR 0424 — the access scope a caller must hold (a scope id the plugin
+   * declares; `pluginContext.ts` checks the declaration). Only with
+   * `'session'` and `'teams-sso'`, and never with `body: 'raw'`: a raw body is
+   * buffered before authentication, so it would be read before the scope is
+   * checked. Both combinations throw at registration.
+   */
+  readonly scope?: string;
 }
 
 /** The limit core's global `express.json` uses (`index.ts`). Mirrored rather
@@ -201,6 +220,15 @@ export interface PluginRouteRegistryOptions {
    * an unauthenticated route.
    */
   readonly teamsSsoAuth?: TeamsSsoAuthResolver;
+  /**
+   * ADR 0424 — states the caller on `'session'`/`'teams-sso'` entries and
+   * checks a route's `scope`. Late-bound like the two above, and resolved per
+   * request while it is missing: an entry registered before the kernel wired
+   * it states no caller until then (a plugin's `requireRouteScope` refuses),
+   * and a route WITH `scope` answers 503: it never degrades to an unchecked
+   * route.
+   */
+  readonly routeAccess?: () => RouteAccess | undefined;
 }
 
 interface RouteEntry {
@@ -210,7 +238,9 @@ interface RouteEntry {
   source: string;
   auth: PluginRouteAuth;
   body: PluginRouteBody;
-  /** `[auth] → [body] → [router]`, composed once at registration. Never
+  /** ADR 0424 — the scope a caller must hold, if any. */
+  scope: string | undefined;
+  /** `[auth] → [caller + scope] → [body] → [router]`, composed once at registration. Never
    *  includes the disposed guard — that is always the caller's first step. */
   stack: RequestHandler;
   /** Present iff `body === 'raw'`. Handed to the pre-`express.json` mount. */
@@ -237,12 +267,27 @@ export interface PluginRawBodyRoute {
   readonly parse: RequestHandler;
 }
 
+/** `serve` runs only when `check` passes the request on; it is no layer of its own,
+ *  for the reason given in `verifiedCaller.ts`. */
+function servedAfter(check: RequestHandler, serve: RequestHandler): RequestHandler {
+  return (req, res, next) =>
+    check(req, res, (refusal?: unknown) => {
+      if (refusal !== undefined) {
+        next(refusal);
+        return;
+      }
+      void serve(req, res, next);
+    });
+}
+
 export class PluginRouteRegistry {
   private readonly entries: RouteEntry[] = [];
   private mounted = false;
-  private app: Express | null = null;
+  /** ADR 0447 rule 5 (#2744) — the kernel's app, never readable from outside. */
+  #app: Express | null = null;
   private readonly sessionAuth: SessionAuthResolver;
   private readonly teamsSsoAuth: TeamsSsoAuthResolver | undefined;
+  private readonly routeAccess: (() => RouteAccess | undefined) | undefined;
   /** Per-entry mini-app used by `resolvePublicDispatch`, built once and reused.
    *  Keyed on the entry object so a disposed entry's wrapper is collectable. */
   private readonly dispatchWrappers = new WeakMap<RouteEntry, RequestHandler>();
@@ -250,6 +295,7 @@ export class PluginRouteRegistry {
   constructor(opts: PluginRouteRegistryOptions) {
     this.sessionAuth = opts.sessionAuth;
     this.teamsSsoAuth = opts.teamsSsoAuth;
+    this.routeAccess = opts.routeAccess;
   }
 
   /**
@@ -310,6 +356,43 @@ export class PluginRouteRegistry {
       );
     }
 
+    const scope = options?.scope;
+    if (scope !== undefined) {
+      if (auth !== 'session' && auth !== 'teams-sso') {
+        throw new Error(
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} on auth:'${auth}' — ` +
+            "the kernel knows no caller there; a scope needs auth:'session' or auth:'teams-sso' (ADR 0424)",
+        );
+      }
+      if (body === 'raw') {
+        throw new Error(
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} and body:'raw' — ` +
+            'a raw body is buffered before authentication, so it would be read before the scope is checked (ADR 0424)',
+        );
+      }
+      // Express runs mounts in registration order: a live, broader prefix
+      // mounted earlier would answer the scoped path first, unchecked.
+      const shadow = this.entries.find(
+        (e) => !e.disposed && e.prefix !== prefix && isUnderPrefix(prefix, e.prefix) && e.scope !== scope,
+      );
+      if (shadow) {
+        throw new Error(
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} beneath '${shadow.prefix}', ` +
+            'which is mounted earlier without that scope and would answer the path first — register the scoped prefix first (ADR 0424)',
+        );
+      }
+    }
+    // ADR 0424 — bound once per entry when the access step is wired; else
+    // resolved per request, so an entry registered before the kernel wired
+    // it never runs without the step.
+    let accessHandler: RequestHandler;
+    if (auth === 'session' || auth === 'teams-sso') {
+      const access = this.routeAccess?.();
+      accessHandler = access ? access.caller(source, auth, scope) : this.lateAccessStep(source, auth, scope);
+    } else {
+      accessHandler = clearRouteCaller(source);
+    }
+
     let authHandler: RequestHandler | null = null;
     if (auth === 'session') {
       authHandler = this.sessionAuth() ?? null;
@@ -339,10 +422,14 @@ export class PluginRouteRegistry {
           ? expressJson({ limit: options?.bodyLimit ?? CORE_JSON_BODY_LIMIT })
           : null;
 
+    const served = createRouter();
+    if (bodyHandler) served.use(bodyHandler);
+    served.use(router);
+    const checked = servedAfter(accessHandler, served);
+
     const stack = createRouter();
     if (authHandler) stack.use(authHandler);
-    if (bodyHandler) stack.use(bodyHandler);
-    stack.use(router);
+    stack.use(auth === 'session' || auth === 'teams-sso' ? verifiedCallerOnly(auth, checked) : checked);
 
     const entry: RouteEntry = {
       prefix,
@@ -351,15 +438,42 @@ export class PluginRouteRegistry {
       source,
       auth,
       body,
+      scope,
       stack: stack as unknown as RequestHandler,
       rawParser,
     };
     this.entries.push(entry);
-    if (this.mounted && this.app) {
-      this.mountEntry(this.app, entry);
+    if (this.mounted && this.#app) {
+      this.mountEntry(this.#app, entry);
     }
     return () => {
       entry.disposed = true;
+    };
+  }
+
+  /**
+   * ADR 0424 — the access step of an entry registered before the kernel wired
+   * it: resolved on each request and bound once found. Until it exists, the
+   * caller stated so far is removed, and a route with a scope answers 503
+   * rather than serving unchecked.
+   */
+  private lateAccessStep(source: string, kind: 'session' | 'teams-sso', scope: string | undefined): RequestHandler {
+    let bound: RequestHandler | undefined;
+    const clear = clearRouteCaller(source);
+    return (req, res, next) => {
+      if (!bound) {
+        const access = this.routeAccess?.();
+        if (access) bound = access.caller(source, kind, scope);
+      }
+      if (bound) {
+        bound(req, res, next);
+        return;
+      }
+      if (scope === undefined) {
+        clear(req, res, next);
+        return;
+      }
+      res.status(503).json({ code: 'access.unavailable', message: 'access check not ready' });
     };
   }
 
@@ -372,9 +486,9 @@ export class PluginRouteRegistry {
    * the app instance between cases.
    */
   mountAll(app: Express): void {
-    if (this.mounted && this.app === app) return;
+    if (this.mounted && this.#app === app) return;
     this.mounted = true;
-    this.app = app;
+    this.#app = app;
     for (const entry of this.entries) {
       this.mountEntry(app, entry);
     }
@@ -480,6 +594,16 @@ export class PluginRouteRegistry {
     };
   }
 
+  /**
+   * ADR 0424 — the scope the live route of `source` that owns `path` needs,
+   * or `undefined` when none of its routes owns the path or that route has
+   * no scope. For convenience surfaces (navigation); the route's own check
+   * is the boundary.
+   */
+  scopeAt(source: string, path: string): string | undefined {
+    return this.bestLiveEntry(path, (e) => e.source === source)?.scope;
+  }
+
   /** Longest live prefix covering `path` that also satisfies `predicate`.
    *  Longest wins — a plugin registering both `/api/plugins/x` and
    *  `/api/plugins/x/hooks` must get the more specific router. */
@@ -506,6 +630,7 @@ export class PluginRouteRegistry {
     disposed: boolean;
     auth: PluginRouteAuth;
     body: PluginRouteBody;
+    scope?: string;
   }[] {
     return this.entries.map((e) => ({
       prefix: e.prefix,
@@ -513,6 +638,7 @@ export class PluginRouteRegistry {
       disposed: e.disposed,
       auth: e.auth,
       body: e.body,
+      ...(e.scope !== undefined ? { scope: e.scope } : {}),
     }));
   }
 

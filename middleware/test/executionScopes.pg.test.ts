@@ -19,8 +19,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '@idaria/orchestrator/dist/registry/configStore.js';
+import { runMultiOrchestratorMigrations } from '@idaria/orchestrator/dist/registry/migrator.js';
 import {
   createExecutionAuthorizationService,
   type ExecutionAgent,
@@ -29,10 +29,11 @@ import { createExecutionGrantsService, createGrantVerificationService } from '..
 import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
 import { SessionConversationStore } from '../src/execution/sessionConversationStore.js';
 import { createScopedSendService } from '../src/channels/scopedSendService.js';
-import { wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'executionScopes',
@@ -409,6 +410,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         },
       };
       const service = createScopedAgentTurnService({
+        engineTurns: runAsEngineTurn,
         getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => [] }) as never,
         callerPluginId: ENGINE,
         isEngine: () => true,

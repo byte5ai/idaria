@@ -1,0 +1,3 @@
+### Added — operator capability summary for the Microsoft features (#2464, ADR 0398)
+
+`GET /api/v1/operator/capabilities` tells the operator UI which Microsoft features this instance has: the Teams channel, the agent Teams identity (Microsoft 365 connector), the tenant Teams sign-in, the Entra directory and Entra sign-in. Each flag is derived from the check the feature's own route uses, and the summary only decides what the UI shows; every route keeps its own refusal. The operator UI uses it to hide the Directory, the Teams sign-in, the Teams identity panes and related hints on an instance without Microsoft plugins, instead of showing warnings and empty tables.

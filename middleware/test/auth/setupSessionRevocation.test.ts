@@ -22,6 +22,8 @@ import type {
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
+import { sessionOf } from '../../src/auth/requestIdentity.js';
 
 /**
  * The first-user wizard signs the new admin in, and that session has to
@@ -116,11 +118,12 @@ describe('the first admin created by the wizard is signed in past the revocation
     app.use(express.json());
     app.use(
       '/api',
-      createRequireAuth({ signingKey: KEY, whitelist, sessions, publicPaths: publicPaths() }),
+      createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist, sessions, publicPaths: publicPaths() }),
     );
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry,
         userStore,
         signingKey: KEY,
@@ -131,7 +134,7 @@ describe('the first admin created by the wizard is signed in past the revocation
       }),
     );
     app.get('/api/v1/admin/ping', (req, res) => {
-      res.json({ sub: req.session?.sub });
+      res.json({ sub: sessionOf(req)?.sub });
     });
     server = await listenLoopback(app);
     base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;

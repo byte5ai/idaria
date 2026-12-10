@@ -9,7 +9,7 @@ import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buil
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1598 — per-orchestrator plugin assignment covers `ctx.tools.register`
@@ -129,11 +129,17 @@ test('an agent with no grant set at all stays ungated (legacy single-Agent boot)
   assert.equal(ran.value, true);
 });
 
-test('kernel-registered tools (no owning plugin) and memory stay available to every agent', () => {
+test('base modules and memory stay available to every agent; a kernel capability needs its grant', () => {
   const { deps } = setup();
   const orch = probe(buildForAgent(agentRow('zweiter'), deps, RUNTIME, undefined, []));
+  const granted = probe(
+    buildForAgent(agentRow('prozesse'), deps, RUNTIME, undefined, ['kernel:processMemory']),
+  );
 
-  assert.equal(orch.isToolGranted('run_stored_process', undefined), true);
+  assert.equal(orch.isToolGranted('read_attachment', undefined), true);
+  // ADR-0366 — a kernel tool beyond the base modules is a grant.
+  assert.equal(orch.isToolGranted('run_stored_process', undefined), false);
+  assert.equal(granted.isToolGranted('run_stored_process', undefined), true);
   // The memory provider only backs the store; the kernel scopes what each
   // Agent sees, so un-granting the provider must not take memory away.
   assert.equal(orch.isToolGranted('memory', '@idaria/memory'), true);

@@ -20,6 +20,7 @@ export type {
   LlmAdapter,
   LlmAdapterBuildOptions,
   LlmAdapterRegistry,
+  LlmAbortSignal,
   LlmErrorClassification,
   LlmErrorKind,
   LlmProvider,

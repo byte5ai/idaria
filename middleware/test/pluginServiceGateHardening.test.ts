@@ -44,7 +44,6 @@ import type {
   UploadedPackage,
   UploadedPackageStore,
 } from '../src/plugins/uploadedPackageStore.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import {
@@ -55,6 +54,7 @@ import {
   declaredServiceNames,
   legacyServiceGrantsFor,
 } from '../src/platform/pluginServiceGrants.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 // --- fixtures --------------------------------------------------------------
 

@@ -28,6 +28,7 @@ import type { ChatMessage, ChatSession } from '@idaria/orchestrator';
 
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const WEB_ID = '04cd6537-9b80-4403-a213-d97260d7c9a3';
 const CANVAS_ID = 'idaria-ui-channel-marcel-7ab3b86e';
@@ -307,7 +308,7 @@ describe('saveFromClient — refuses to re-create a mirrored transcript', () => 
       app.use(express.json());
       // #1762 — a signed-in account (a one-account instance).
       app.use((req, _res, next) => {
-        (req as unknown as { session: unknown }).session = { sub: 'account-1' };
+        signIn(req, { sub: 'account-1' });
         next();
       });
       app.use(

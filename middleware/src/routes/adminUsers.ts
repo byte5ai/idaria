@@ -7,11 +7,18 @@ import { isValidLoginEmail } from '../auth/loginEmail.js';
 import type { LoginDevices } from '../auth/loginDevices.js';
 import type { LoginRateLimiter } from '../auth/loginRateLimiter.js';
 import { hashPassword } from '../auth/passwordHasher.js';
-import { checkNewPassword, MAX_PASSWORD_LENGTH } from '../auth/passwordPolicy.js';
+import {
+  defaultPasswordPolicy,
+  describePasswordViolation,
+  passwordLengthLimits,
+  type PasswordPolicy,
+  type PasswordSubject,
+} from '../auth/passwordPolicy.js';
 import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
 import { requireUuidParam } from '../http/uuidParam.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** #1765 — the routines a user owns, for the delete confirmation and the delete. */
 export interface UserRoutinesPort {
@@ -22,6 +29,12 @@ export interface UserRoutinesPort {
 interface AdminUsersDeps {
   userStore: UserStore;
   audit: AdminAuditLog;
+  /**
+   * The active password policy (ADR 0396), applied by create and reset.
+   * Optional so harnesses keep compiling, but never off: without it the
+   * router uses the strict policy. Production passes the one resolved at boot.
+   */
+  passwordPolicy?: PasswordPolicy;
   /** #1765 — absent = no routines feature (no database): nothing to count or delete. */
   routines?: () => UserRoutinesPort | undefined;
   /**
@@ -62,7 +75,7 @@ interface AdminUsersDeps {
 /**
  * Admin-UI user management (OB-50). All routes require an `admin`
  * session — mounted under the same `requireAuth` gate as the rest of
- * /api/v1/* in `index.ts`, so this router itself trusts `req.session`.
+ * /api/v1/* in `index.ts`, so this router itself trusts `sessionOf(req)`.
  *
  * Local-only by design: only `provider = 'local'` rows can be created
  * here (an OIDC row appears via the IdP-callback upsert). Disable / role
@@ -83,6 +96,7 @@ interface AdminUsersDeps {
  */
 export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
   const router = Router();
+  const passwordPolicy = deps.passwordPolicy ?? defaultPasswordPolicy();
   // #1318 — `users.id` is a uuid column; a malformed id is an unknown user,
   // not a Postgres 22P02 surfacing as a 500.
   router.param('id', requireUuidParam('admin_users.not_found'));
@@ -142,7 +156,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       res.status(400).json({ code: 'admin_users.invalid_email' });
       return;
     }
-    if (refusePassword(res, password)) return;
+    if (refusePassword(res, passwordPolicy, password, { email, displayName })) return;
     const existing = await deps.userStore.findByEmail(LOCAL_PROVIDER_ID, email);
     if (existing) {
       res.status(409).json({ code: 'admin_users.email_in_use' });
@@ -256,7 +270,8 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     const password = typeof body.password === 'string' ? body.password : '';
     // Before the hash and the UPDATE: a refused password leaves the stored
     // hash and the session version as they were.
-    if (refusePassword(res, password)) return;
+    const subject = { email: user.email, displayName: user.displayName };
+    if (refusePassword(res, passwordPolicy, password, subject)) return;
     const passwordHash = await hashPassword(password);
     // One statement: the new hash and the end of every session issued under
     // the old one land together or not at all.
@@ -351,6 +366,11 @@ interface PublicUser {
   created_at: string;
   updated_at: string;
   last_login_at: string | null;
+  /**
+   * ADR 0396 — when a sign-in last found this account's password below the
+   * active policy; `null` when it is not known to be. An admin reset clears it.
+   */
+  password_below_policy_since: string | null;
 }
 
 function toPublicUser(u: UserRecord): PublicUser {
@@ -364,6 +384,9 @@ function toPublicUser(u: UserRecord): PublicUser {
     created_at: u.createdAt.toISOString(),
     updated_at: u.updatedAt.toISOString(),
     last_login_at: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
+    password_below_policy_since: u.passwordBelowPolicyAt
+      ? u.passwordBelowPolicyAt.toISOString()
+      : null,
   };
 }
 
@@ -433,24 +456,26 @@ function readParam(req: Request, key: string): string | undefined {
 }
 
 /**
- * Answer 400 when `password` breaks the shared policy (auth/passwordPolicy.ts)
- * and report whether it did. Sign-in refuses anything over the maximum, so a
+ * Answer 400 when `password` breaks the shared policy (auth/passwordPolicy.ts,
+ * ADR 0396) for the account `subject` and report whether it did. One code per
+ * reason: `admin_users.password_too_short`, `_too_long`, `_common`,
+ * `_contains_identifier`. Sign-in refuses anything over the maximum, so a
  * longer password would be stored and never work.
  */
-function refusePassword(res: Response, password: string): boolean {
-  const violation = checkNewPassword(password);
-  if (violation === 'too_short') {
-    res.status(400).json({ code: 'admin_users.password_too_short' });
-    return true;
-  }
-  if (violation === 'too_long') {
-    res.status(400).json({
-      code: 'admin_users.password_too_long',
-      message: `the password may be at most ${String(MAX_PASSWORD_LENGTH)} characters long`,
-    });
-    return true;
-  }
-  return false;
+function refusePassword(
+  res: Response,
+  policy: PasswordPolicy,
+  password: string,
+  subject: PasswordSubject,
+): boolean {
+  const violation = policy.check(password, subject);
+  if (violation === null) return false;
+  res.status(400).json({
+    code: `admin_users.password_${violation}`,
+    message: describePasswordViolation(violation, policy),
+    ...passwordLengthLimits(policy),
+  });
+  return true;
 }
 
 /** Make the device cookies re-read `user` at once (§10m), under its device key. */
@@ -478,7 +503,7 @@ async function isActingOnSelf(
   target: UserRecord,
   store: UserStore,
 ): Promise<boolean> {
-  const claims = req.session;
+  const claims = sessionOf(req);
   if (!claims) return false;
   const actor = await store.findByProviderUserId(claims.provider, claims.sub);
   return actor?.id === target.id;

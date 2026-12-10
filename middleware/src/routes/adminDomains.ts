@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface AdminDomainsDeps {
   catalog: PluginCatalog;
@@ -70,8 +71,8 @@ export function createAdminDomainsRouter(deps: AdminDomainsDeps): Router {
 
       res.json({ totals, buckets });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: message });
+      // `error` stays the human text it was; the code is new.
+      answerInternalError(res, { code: 'domains.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'admin-domains');
     }
   });
 

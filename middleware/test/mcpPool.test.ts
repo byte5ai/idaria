@@ -11,13 +11,13 @@ import express from 'express';
 import type { Express } from 'express';
 
 import {
-  McpManager,
   mcpPoolScopeMatches,
   type McpAuthProvider,
   type McpServerConfig,
 } from '@idaria/orchestrator';
 
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * Connection-lifetime rules of the MCP pool (issue #563).

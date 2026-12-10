@@ -16,7 +16,6 @@ import type { LlmRequest } from '@idaria/llm-provider';
 
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   type OrchestratorOptions,
 } from '../packages/harness-orchestrator/src/orchestrator.js';
 import {
@@ -26,6 +25,7 @@ import {
 } from '@idaria/orchestrator-extras';
 import { graphScopeFor } from '../packages/harness-orchestrator/src/sessionLogger.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
+import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const USER = 'user-1856';
 

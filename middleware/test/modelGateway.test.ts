@@ -15,18 +15,20 @@ import { admitModelCall, isModelCallNotCovered, type ModelOperation } from '@ida
 import {
   currentExecutionContext,
   meterModelCalls,
-  resetModelGatewayForTests,
   runGeneratorInExecutionContext,
   runInExecutionContext,
-  setAmbientExecutionContext,
-  setModelCallHalts,
-  setModelGatewayMode,
   uncoveredModelCalls,
   type ModelExecutionContext,
 } from '@idaria/usage-telemetry';
+import { installAmbientExecutionContext } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 
 import { gateModelService, inboundProcessing, inboundTranscription } from '../src/platform/modelGatewayServices.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
+
+// ADR 0450 rule 3 — this file does not load `@idaria/orchestrator`, whose plugin
+// module holds the setter of the ambient context, so it takes the handle itself.
+const setAmbientExecutionContext = installAmbientExecutionContext();
 
 const turn: ModelExecutionContext = { kind: 'agent_turn', ownerId: 'mira', agentSlug: 'mira' };
 const maintenance: ModelExecutionContext = { kind: 'maintenance_run', ownerId: 'run-1', operations: ['embed'] };
@@ -203,6 +205,25 @@ describe('model gateway — embedding and transcription services', () => {
       await decide.decideAll();
     });
     assert.equal(calls, 2);
+  });
+
+  it('#2696 — whether a service is gated is this module\'s record, not a marker it carries', async () => {
+    setModelGatewayMode('enforce');
+    let calls = 0;
+    const service = {
+      provider: 'self-marked',
+      choose: async () => {
+        calls += 1;
+        return { choice: 'a', confidence: 1 };
+      },
+      decideAll: async () => ({ answers: [] }),
+      [Symbol.for('idaria.modelGateway.gated')]: true,
+    };
+    const gated = gateModelService('decisionModel', service);
+    assert.notEqual(gated, service, 'the old marker does not make an object count as gated');
+    await assert.rejects(gated.choose(), (err: unknown) => isModelCallNotCovered(err));
+    assert.equal(calls, 0);
+    assert.equal(gateModelService('decisionModel', gated), gated, 'a wrapper of this module is not wrapped twice');
   });
 
   it('transcription passes the gate as `transcribe`: refused in a maintenance run', async () => {

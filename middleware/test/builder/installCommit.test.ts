@@ -627,7 +627,21 @@ describe('installDraft (B.6-1 orchestrator)', () => {
     assert.deepEqual(result.params, { pluginId: '@x/y', version: '1.0.0' });
   });
 
+  it('a staging failure keeps its cause in the log (#2735)', async () => {
+    const lines: string[] = [];
+    const buildPipeline = {
+      run: () => Promise.reject(new BuildPipelineError('staging_failed', 'staging failed', new Error('cause-marker'))),
+    } as unknown as BuildPipeline;
+    const result = await installDraft(
+      { userEmail: h.userEmail, draftId: h.draftId },
+      { draftStore: h.store, buildPipeline, packageUploadService: makeFakeIngest({}).service, log: (line) => void lines.push(line) },
+    );
+    assert.deepEqual(result, { ok: false, reason: 'pipeline_failed', code: 'builder.staging_failed', message: 'staging failed' });
+    assert.ok(lines.some((line) => line.includes('cause-marker')));
+  });
+
   it('ingest throws unexpectedly → reason ingest_failed with builder.ingest_threw', async () => {
+    const lines: string[] = [];
     const pipeline = makeFakePipeline({ store: h.store });
     const ingest = makeFakeIngest({
       throwError: new Error('disk write failed'),
@@ -638,14 +652,15 @@ describe('installDraft (B.6-1 orchestrator)', () => {
         draftStore: h.store,
         buildPipeline: pipeline.pipeline,
         packageUploadService: ingest.service,
-        log: () => {},
+        log: (line) => void lines.push(line),
       },
     );
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.reason, 'ingest_failed');
     assert.equal(result.code, 'builder.ingest_threw');
-    assert.match(result.message, /disk write failed/);
+    assert.doesNotMatch(JSON.stringify(result), /disk write failed/);
+    assert.ok(lines.some((line) => line.includes('disk write failed')), 'the cause is logged');
   });
 
   it('owner-scoped: install for wrong user → fails (draft_not_found via update miss)', async () => {

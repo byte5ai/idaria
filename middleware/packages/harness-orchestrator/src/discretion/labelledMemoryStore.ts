@@ -19,20 +19,27 @@
  *  - labels only grow per path until the note is deleted (a turn that
  *    rewrites a note read it first, so its labels are in the turn anyway);
  *  - a failed lookup on read labels the turn unreadable;
+ *  - a note that keeps what a member of the agent's team read is not read
+ *    while the agent no longer reaches that system (ADR-0387 item 9);
  *  - a renamed or deleted directory takes its files' labels along.
  *
  * Outside a labelled turn (background jobs, durable-rule hooks) writes record
- * nothing and reads add nothing. Kernel-internal trees that are read across
- * rooms (the members index) must not go through this store: the binder gets
- * the undecorated store for them.
+ * nothing and reads add nothing. Plugins reach the same layer below their
+ * bounded `memoryStore@1` and `ctx.memory` (#2637), with the turn's agent
+ * named per write (the plugin's id where no agent turn runs); there a read
+ * outside a turn is refused for a labelled file. Kernel-internal trees that
+ * are read across rooms (the members index) must not go through this store:
+ * the binder gets the undecorated store for them.
  */
 
 import { appendToMemoryFile, type MemoryEntry, type MemoryStore } from '@idaria/plugin-api';
 
 import { UNKNOWN_READERS, type LabelSet } from './labels.js';
 import type { DiscretionPort } from './port.js';
+import { currentAnswerRecordGate } from '../identityGuard/answerRecordGate.js';
+import { hasTeamSource, teamBasisGone, TeamKnowledgeUnavailableError } from './teamKnowledge.js';
 import { mergeSubjectLabels } from './toolFlow.js';
-import { addTurnLabels, currentDiscretion, resolvedTurnLabels } from './turnLabels.js';
+import { addTurnLabels, currentDiscretion, labelsToKeep } from './turnLabels.js';
 
 const SUBJECT = 'memory_file' as const;
 
@@ -53,14 +60,21 @@ export function canonicalMemoryPath(virtualPath: string): string {
 
 export class LabelledMemoryStore implements MemoryStore {
   private readonly labelReads: boolean;
+  private readonly agentSlugOf: () => string;
 
+  /**
+   * `agentSlug` is the agent the stored labels name: fixed for an agent's own
+   * store, resolved per write where one store serves every agent (a plugin's
+   * `memoryStore@1`, #2637).
+   */
   constructor(
     private readonly inner: MemoryStore,
     private readonly port: DiscretionPort,
-    private readonly agentSlug: string,
+    agentSlug: string | (() => string),
     options: LabelledMemoryStoreOptions = {},
   ) {
     this.labelReads = options.labelReads ?? true;
+    this.agentSlugOf = typeof agentSlug === 'function' ? agentSlug : () => agentSlug;
   }
 
   list(virtualPath: string): Promise<MemoryEntry[]> {
@@ -77,14 +91,28 @@ export class LabelledMemoryStore implements MemoryStore {
 
   async readFile(virtualPath: string): Promise<string> {
     const content = await this.inner.readFile(virtualPath);
-    if (this.labelReads && currentDiscretion()) {
+    const state = this.labelReads ? currentDiscretion() : undefined;
+    if (state) {
       const path = canonicalMemoryPath(virtualPath);
+      let basisGone = false;
       try {
         const labels = (await this.port.labelsOf(SUBJECT, [path])).get(path);
-        if (labels) addTurnLabels(labels);
+        // ADR-0387 item 9 — a note that keeps what a team member read is not
+        // read while nobody in the team holds that system; the note stays.
+        basisGone = labels !== undefined && (await teamBasisGone(state, labels));
+        if (labels && !basisGone) {
+          addTurnLabels(labels);
+          // ADR-0387 item 10 — a note that keeps what the team reported is
+          // the identity judge's reference for what the agent says of it.
+          if (hasTeamSource(labels)) currentAnswerRecordGate()?.noteTeamKnowledge(content);
+        }
       } catch (err) {
         console.error('[discretion] memory note label lookup failed — labelling the turn unreadable:', err);
         addTurnLabels([{ kind: 'context', key: 'unreadable', readers: UNKNOWN_READERS }]);
+      }
+      if (basisGone) {
+        state.teamKnowledgeLeftOut = true;
+        throw new TeamKnowledgeUnavailableError();
       }
     }
     return content;
@@ -125,7 +153,7 @@ export class LabelledMemoryStore implements MemoryStore {
     // The labels go to the new paths before the move: a moved note is never
     // readable there without them.
     for (const [file, labels] of found) {
-      await mergeSubjectLabels(this.port, SUBJECT, `${to}${file.slice(from.length)}`, this.agentSlug, labels);
+      await mergeSubjectLabels(this.port, SUBJECT, `${to}${file.slice(from.length)}`, this.agentSlugOf(), labels);
     }
     await this.inner.rename(fromVirtualPath, toVirtualPath);
     if (!this.port.dropLabels) return;
@@ -140,10 +168,10 @@ export class LabelledMemoryStore implements MemoryStore {
   private async recordBeforeWrite(virtualPath: string): Promise<void> {
     const state = currentDiscretion();
     if (!state) return;
-    const turn = await resolvedTurnLabels(state);
+    const turn = await labelsToKeep(state);
     if (turn.labels.length === 0) return;
     // #2198 — atomic where the port can: a concurrent write keeps its labels.
-    await mergeSubjectLabels(this.port, SUBJECT, canonicalMemoryPath(virtualPath), this.agentSlug, turn);
+    await mergeSubjectLabels(this.port, SUBJECT, canonicalMemoryPath(virtualPath), this.agentSlugOf(), turn);
   }
 
   /** The canonical paths of a file, or of every file below a directory. */

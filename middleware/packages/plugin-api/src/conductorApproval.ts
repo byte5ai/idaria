@@ -40,8 +40,19 @@ export interface ApprovalReminder {
  * human await when a user clicks an approve/reject button. In-process — the
  * kernel wires it straight to the run executor's `resolveAwait`. `approved`
  * maps to the engine's fail-open response shape (`{ approved }`).
+ *
+ * @deprecated ADR 0446 — the first major is retired: a kernel from 1.139.0 on
+ * no longer publishes it and a read answers `undefined` ("no Conductor"). Use
+ * {@link CONDUCTOR_AWAIT_RESOLVER_V2_SERVICE_NAME}.
  */
 export const CONDUCTOR_AWAIT_RESOLVER_SERVICE_NAME = 'conductorAwaitResolver';
+
+/**
+ * ADR 0446 — the second major: `ctx.services.get('conductorAwaitResolver@2')`,
+ * declared as `conductorAwaitResolver@^2` under `optional_requires`. Channel
+ * plugins only.
+ */
+export const CONDUCTOR_AWAIT_RESOLVER_V2_SERVICE_NAME = 'conductorAwaitResolver@2';
 
 /**
  * Outcome of an approve/reject click, so the channel can word an honest ack:
@@ -52,9 +63,33 @@ export const CONDUCTOR_AWAIT_RESOLVER_SERVICE_NAME = 'conductorAwaitResolver';
  */
 export type ConductorAwaitOutcome = 'resumed' | 'recorded' | 'already_resolved' | 'not_a_holder';
 
+/** @deprecated ADR 0446 — retired with kernel 1.139.0; use {@link ConductorAwaitResolverV2}. */
 export interface ConductorAwaitResolver {
   /** Resolve `awaitId` on behalf of `responderId` (the operator-addressable id —
    *  the user's email — matching the await holder / role key). Never throws for the
    *  expected not-pending / not-a-holder cases; returns the outcome instead. */
   resolve(awaitId: string, responderId: string, approved: boolean): Promise<ConductorAwaitOutcome>;
+}
+
+/**
+ * ADR 0446 — who answered, as the channel user of the calling channel plugin's
+ * own channel: the shape of `ChannelUserRef` (`@idaria/channel-sdk`), of which
+ * the kernel reads `kind` and `id` only. A `kind` that names a channel type
+ * (`teams-aad` names `teams`) must name the await's.
+ */
+export interface ConductorAwaitResponderRef {
+  readonly kind: string;
+  readonly id: string;
+}
+
+/**
+ * ADR 0446 — `conductorAwaitResolver@2`. A channel plugin reports a person's
+ * answer to a pending human step. The kernel answers only for an await whose
+ * channel type the plugin holds (any other await reads as `already_resolved`)
+ * and resolves the responder itself: the directory person or the linked
+ * account of `responder`. A channel user the kernel cannot resolve is
+ * `not_a_holder`. Never throws for these expected outcomes.
+ */
+export interface ConductorAwaitResolverV2 {
+  resolve(awaitId: string, responder: ConductorAwaitResponderRef, approved: boolean): Promise<ConductorAwaitOutcome>;
 }

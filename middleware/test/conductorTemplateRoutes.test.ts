@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { Express } from 'express';
 import type { PoolClient } from 'pg';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { TemplateManifest, WorkflowGraph } from '@idaria/conductor-core';
@@ -20,13 +20,14 @@ import type { ConductorTemplateStore, TemplateRecord, TemplateStatus } from '../
 import { createCompositeTemplateCatalog } from '../src/conductor/templateCatalog.js';
 import type { CompositeTemplateCatalog, TemplateSummary } from '../src/conductor/templateCatalog.js';
 import type { WorkflowWithTemplateHint } from '../src/conductor/templateHints.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 // Conductor workflow-template routes: the #429 surface (GET /templates, resolve,
 // instantiate) plus the #478 v2 surface (CRUD, versioning, viewer-scoped
 // visibility incl. the reviewer-reachable pending rule, provenance + telemetry).
 // Express harness over the REAL composite catalog with an in-memory template
 // store and a stub workflow store — no DB. Viewer identity is injected from the
-// `x-viewer` header (default 'operator', matching the route fallback).
+// `x-viewer` header (default: the test operator).
 
 /** Fixture manifest: one agent slot + one role slot, minimal valid two-step graph.
  *  Metadata + the worker label are localized records ({ en, de }); the approver slot
@@ -277,10 +278,9 @@ async function makeHarness(opts?: {
 
   const app: Express = express();
   app.use(express.json());
-  // Viewer identity injection — mirrors requireAuth's `req.session = claims`.
+  // Viewer identity injection — states the record requireAuth would.
   app.use((req, _res, next) => {
-    const viewer = req.header('x-viewer');
-    if (viewer) (req as Request & { session?: { sub: string } }).session = { sub: viewer };
+    signIn(req, { ...TEST_OPERATOR, sub: req.header('x-viewer') ?? TEST_OPERATOR.sub });
     next();
   });
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
@@ -1193,4 +1193,64 @@ describe('event slots against an empty event catalog (#1713)', () => {
     assert.equal(body.code, 'conductor.template_slot_mapping_incomplete');
     assert.deepEqual(body.missing, [{ kind: 'events', key: 'incident', label: 'Incident event' }]);
   });
+});
+
+describe('cron trigger time zones on the publish routes (ADR 0250)', () => {
+  const cronManifest = (timezone: string): TemplateManifest => {
+    const manifest = fixtureManifest();
+    return {
+      ...manifest,
+      graph: { ...manifest.graph, triggers: [{ id: 'poll', kind: 'cron', cron: '30 9 * * 1-5', timezone }] },
+    };
+  };
+
+  it('POST / answers 400 conductor.invalid_graph for an unknown zone', async () => {
+    const h = await makeHarness();
+    const res = await post(h.baseUrl, {
+      slug: 'zoned',
+      name: 'Zoned',
+      graph: {
+        entryStepId: 's',
+        steps: [{ id: 's', kind: 'agent', agentId: KNOWN_AGENT }],
+        transitions: [],
+        triggers: [{ id: 'poll', kind: 'cron', cron: '30 9 * * 1-5', timezone: '+01:00' }],
+      },
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { code: string; errors: Array<{ code: string }> };
+    assert.equal(body.code, 'conductor.invalid_graph');
+    assert.deepEqual(body.errors.map((e) => e.code), ['invalid_cron_timezone']);
+    assert.equal(h.publishCalls.length, 0);
+  });
+
+  it('instantiate carries the template trigger zone into the schedule reconcile', async () => {
+    const h = await makeHarness({ manifest: cronManifest('Europe/Berlin') });
+    const res = await post(`${h.baseUrl}/templates/fixture-approval/instantiate`, {
+      slug: 'zoned-template',
+      mapping: completeMapping(),
+    });
+    assert.equal(res.status, 201);
+    await h.publishCalls[0]!.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_ROLE }] }) } as unknown as PoolClient, 'wf-1');
+    assert.equal(h.reconcileCalls[0]!.graph.triggers?.[0]?.timezone, 'Europe/Berlin');
+  });
+});
+
+// ADR 0435 — a template graph with a `channel` or `agent` trigger is not instantiated.
+describe('POST /templates/:id/instantiate — refused trigger kinds (ADR 0435)', () => {
+  for (const kind of ['channel', 'agent'] as const) {
+    it(`refuses a template with a ${kind} trigger with unsupported_trigger_kind and publishes nothing`, async () => {
+      const base = fixtureManifest();
+      const manifest: TemplateManifest = { ...base, graph: { ...base.graph, triggers: [{ id: 'old', kind }] } };
+      const h = await makeHarness({ manifest });
+      const res = await post(`${h.baseUrl}/templates/fixture-approval/instantiate`, {
+        slug: 'invoice-approval',
+        mapping: completeMapping(),
+      });
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { code: string; errors: Array<{ code: string }> };
+      assert.equal(body.code, 'conductor.invalid_graph');
+      assert.deepEqual(body.errors.map((e) => e.code), ['unsupported_trigger_kind']);
+      assert.equal(h.publishCalls.length, 0);
+    });
+  }
 });

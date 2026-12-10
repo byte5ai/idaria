@@ -18,7 +18,6 @@ import type {
 import type { ProfileQualityConfig } from '@idaria/plugin-api';
 import {
   NativeToolRegistry,
-  Orchestrator,
 } from '../../packages/harness-orchestrator/src/index.js';
 import {
   parseAgentQuality,
@@ -26,6 +25,7 @@ import {
 } from '../../packages/harness-orchestrator/src/agentQuality.js';
 import { createResponseGuardService } from '../../packages/harness-plugin-quality-guard/src/plugin.js';
 import { SYCOPHANCY_SECTION_HEADING } from '../../packages/harness-plugin-quality-guard/src/sycophancyGuard.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 function recordingProvider(seen: LlmRequest[]): LlmProvider {
   const final: LlmStreamEvent = {

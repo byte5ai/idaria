@@ -13,7 +13,6 @@ import { strict as assert } from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
 
 import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
-import { turnContext } from '@idaria/orchestrator';
 
 import type { Plugin } from '../src/api/admin-v1.js';
 import type {
@@ -21,11 +20,13 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
 const PLUGIN_ID = 'caller';
+const DYNAMICS_PLUGIN_ID = 'dynamics';
 const SECRET_PATH = '/memories/orchestrators/other-agent/secret.md';
 const SECRET = 'TOP-SECRET-OTHER-AGENT';
 
@@ -53,7 +54,9 @@ function makeCatalog(memoryPermission: boolean): PluginCatalog {
       graph_writes: [],
       network_outbound: [],
     },
-    depends_on: [],
+    // ADR-0393 — outside a turn another plugin's tool runs only for a
+    // declared dependant.
+    depends_on: [DYNAMICS_PLUGIN_ID],
     provides: [],
     requires: [],
   } as unknown as Plugin;
@@ -90,7 +93,10 @@ async function makeHarness(opts: {
   const registryMemoryCalls: unknown[] = [];
   const registryOtherCalls: unknown[] = [];
   const rootHandler = new MemoryToolHandler(rootStore);
-  const entries = new Map<string, { handler: (input: unknown) => Promise<string>; modelDispatchOnly?: boolean }>([
+  const entries = new Map<
+    string,
+    { handler: (input: unknown) => Promise<string>; modelDispatchOnly?: boolean; agentId?: string }
+  >([
     [
       // #2319 — a kernel tool that only the model's own tool loop may run.
       'credential_request',
@@ -118,6 +124,7 @@ async function makeHarness(opts: {
           registryOtherCalls.push(input);
           return 'fetchxml-result';
         },
+        agentId: DYNAMICS_PLUGIN_ID,
       },
     ],
   ]);
@@ -168,8 +175,10 @@ function invoke(h: Harness, name: string, input: unknown): Promise<string> {
   return fn(name, input);
 }
 
+// #2507 — an agent turn the kernel opened, as the orchestrator does: the
+// memory scope follows the agent turn, not the turn scope.
 function inTurn<T>(agentSlug: string, fn: () => Promise<T>): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-909', turnDate: '2026-09-24', agentSlug },
     fn,
   );

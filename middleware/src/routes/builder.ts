@@ -52,6 +52,8 @@ import {
   registerSelfExtensionRoutes,
   type SelfExtensionRouteDeps,
 } from './selfExtension.js';
+import { answerInternalError, failedText, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder REST surface — Phase B.0 scope.
@@ -62,7 +64,7 @@ import {
  * phases (B.2–B.5) and extend this same router.
  *
  * All endpoints require the admin session (mounted behind `requireAuth`).
- * Every query is scoped by `req.session.email` — a user can never read or
+ * Every query is scoped by `sessionOf(req).email` — a user can never read or
  * mutate another admin's drafts.
  *
  * Mounted at `/api/v1/builder`.
@@ -266,13 +268,21 @@ export function createBuilderRouter(deps: BuilderRouterDeps): Router {
           });
           return;
         }
-        const { renderManifestPreview } = await import(
+        const { draftProblem, renderManifestPreview } = await import(
           '../plugins/builder/manifestPreview.js'
         );
-        const yaml = await renderManifestPreview(draft.spec, draft.slots);
-        res.json({ manifest: yaml });
+        let manifest: string;
+        try {
+          manifest = await renderManifestPreview(draft.spec, draft.slots);
+        } catch (err) {
+          const problem = draftProblem(err);
+          if (problem === undefined) throw err;
+          res.status(422).json({ code: 'builder.manifest_preview_failed', message: problem });
+          return;
+        }
+        res.json({ manifest });
       } catch (err) {
-        sendError(res, err, 'builder.manifest_preview_failed');
+        sendError(res, err, 'builder.manifest_preview_failed', READ_FAILED_TEXT);
       }
     },
   );
@@ -575,7 +585,7 @@ export function createBuilderRouter(deps: BuilderRouterDeps): Router {
 // ── helpers ────────────────────────────────────────────────────────────────
 
 function requireEmail(req: Request): string {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   if (!email) {
     const err = new Error('no session email on request');
     (err as Error & { status?: number }).status = 401;
@@ -677,11 +687,15 @@ async function loadDraftLibs(templateId: string): Promise<DraftLib[]> {
   return libs;
 }
 
-function sendError(res: Response, err: unknown, fallbackCode: string): void {
+function sendError(res: Response, err: unknown, fallbackCode: string, text = failedText(res)): void {
   const status =
     typeof err === 'object' && err !== null && 'status' in err
       ? Number((err as { status: number }).status) || 500
       : 500;
+  if (status >= 500) {
+    answerInternalError(res, { code: fallbackCode, text }, err, 'builder');
+    return;
+  }
   const message = err instanceof Error ? err.message : String(err);
   res.status(status).json({
     code: status === 401 ? 'auth.missing' : fallbackCode,

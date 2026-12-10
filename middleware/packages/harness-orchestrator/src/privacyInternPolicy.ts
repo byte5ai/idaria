@@ -68,6 +68,20 @@ export const INTERN_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * #2511 — exempt tools a bundled plugin provides, with the plugin that does.
+ * Their exemption holds only for a call that the provider's own registration
+ * served ({@link isInternExemptCall}'s `servedBy`); the same name from any
+ * other source (another registration, an MCP server, a helper's own tool) is
+ * interned like every tool. The kernel also refuses these names to any other
+ * plugin at registration (`middleware/src/platform/reservedKernelToolNames.ts`).
+ */
+export const PLUGIN_PROVIDED_EXEMPT_TOOLS: ReadonlyMap<string, string> = new Map([
+  ['render_diagram', '@idaria/diagrams'],
+  ['create_xlsx', '@idaria/plugin-office'],
+  ['create_docx', '@idaria/plugin-office'],
+]);
+
+/**
  * Exempt tools whose handler still runs on the user's restored values
  * (#1544), like every guarded tool: what they produce goes to the user as a
  * file or an image, so it must carry the real names, not the placeholders
@@ -183,9 +197,14 @@ export function fieldExemptModelCopy(toolName: string, result: string): string |
 /**
  * True when this call's result reaches the model in clear: the tool is
  * exempt as a whole, or the operation its input names is exempt
- * ({@link INTERN_EXEMPT_OPERATIONS}).
+ * ({@link INTERN_EXEMPT_OPERATIONS}). `servedBy` is the plugin whose
+ * registration served the call (`NativeToolRegistration.agentId`), `undefined`
+ * for a kernel tool or any other source; a plugin-provided exempt tool is
+ * exempt only when its provider served it ({@link PLUGIN_PROVIDED_EXEMPT_TOOLS}).
  */
-export function isInternExemptCall(toolName: string, input: unknown): boolean {
+export function isInternExemptCall(toolName: string, input: unknown, servedBy: string | undefined): boolean {
+  const provider = PLUGIN_PROVIDED_EXEMPT_TOOLS.get(toolName);
+  if (provider !== undefined) return servedBy === provider;
   if (INTERN_EXEMPT_TOOLS.has(toolName)) return true;
   const rule = INTERN_EXEMPT_OPERATIONS.get(toolName);
   if (rule === undefined || typeof input !== 'object' || input === null) return false;
@@ -201,6 +220,22 @@ export function isInternExemptCall(toolName: string, input: unknown): boolean {
  */
 export function runsOnModelInput(toolName: string): boolean {
   return INTERN_EXEMPT_TOOLS.has(toolName) && !RESTORED_INPUT_EXEMPT_TOOLS.has(toolName);
+}
+
+/**
+ * #2511 — the plugin whose native registration a helper's tool wraps, for
+ * {@link isInternExemptCall} on the helper's dispatch. Recorded by the code
+ * that adapts a registry tool for a helper; a tool without a record (an MCP
+ * tool, a helper's own tool) was served by no plugin registration.
+ */
+const helperToolProviders = new WeakMap<object, string>();
+
+export function recordHelperToolProvider(tool: object, pluginId: string | undefined): void {
+  if (pluginId !== undefined) helperToolProviders.set(tool, pluginId);
+}
+
+export function helperToolProvider(tool: object): string | undefined {
+  return helperToolProviders.get(tool);
 }
 
 /**

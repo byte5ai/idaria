@@ -4,7 +4,6 @@ import { strict as assert } from 'node:assert';
 import { EntityRefBus, type EntityRef } from '@idaria/plugin-api';
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import type { VerifierVerdict } from '@idaria/verifier';
 import {
   flushUsageRecorder,
@@ -22,6 +21,7 @@ import {
   turnEvidenceOf,
 } from '../packages/harness-orchestrator/src/runTraceCollector.js';
 import { createVerifierHarness, USER_INPUT } from './_helpers/verifierServiceHarness.js';
+import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1571 — a verdict, its contradictions, its log lines and the verifier's

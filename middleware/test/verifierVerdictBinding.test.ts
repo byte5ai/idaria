@@ -28,7 +28,7 @@ import type {
   VerifierResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
 import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
-import { VerifierService } from '../packages/harness-orchestrator/src/verifierService.js';
+import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const AMOUNT = {
   id: 'c_1',

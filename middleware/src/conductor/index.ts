@@ -1,8 +1,10 @@
+import type { DiscretionPort, FieldClassAllowance, ReaderIdentity, Readers } from '@idaria/orchestrator';
 import { randomUUID } from 'node:crypto';
 
 import type { Express, RequestHandler } from 'express';
 import type { Pool } from 'pg';
 import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConductorActionOpener, WorkflowStepTurnOpener } from './actionScope.js';
 import {
   addressedAgentForEvent,
   speakingIdentityFor,
@@ -29,8 +31,14 @@ import { ConductorAwaitWorker } from './awaitWorker.js';
 import type { ProactiveSenderLike } from './awaitWorker.js';
 import { ConductorRunResumeWorker } from './runResumeWorker.js';
 import { ConductorScheduleWorker } from './scheduleWorker.js';
+import { ConductorIncidentStore, startIncidentRetention } from './incidentStore.js';
+import { ConductorIncidentRecorder } from './incidentRecorder.js';
 import { ConductorEventRouter } from './eventRouter.js';
+import { ConductorWorkflowCompletionRouter, startWorkflowTriggerReconcile } from './workflowCompletionRouter.js';
+import { pgWorkflowTriggerLedger } from './workflowTriggerLedger.js';
+import { PgWorkflowTriggerEvaluationMarks } from './workflowTriggerMarks.js';
 import { RealStepEffects } from './realStepEffects.js';
+import { RunDiscretion, type AgentEgressMode } from './runDiscretion.js';
 import { ConductorBuilderAgent } from './builderAgent.js';
 import type { ConductorPeopleSearch } from './builderAgent.js';
 import { createCompositeTemplateCatalog, loadTemplateCatalog } from './templateCatalog.js';
@@ -47,8 +55,9 @@ import type { ConductorTemplateStore } from './templateStore.js';
 import { createConductorRouter } from './routes.js';
 import type { ConductorRouterDeps } from './routes.js';
 import { UserStore } from '../auth/userStore.js';
-import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import { actionCatalogId, requiredActionInputsOf, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { PublishKnownRefs } from './publishValidation.js';
+import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { ConductorDiscussionAdmin } from './discussionAdmin.js';
 import { ConductorSayService } from './sayService.js';
 import type { AgentChannelIdentityResolver, ConductorSayDeps } from './sayService.js';
@@ -62,6 +71,8 @@ import { ConductorWebhookRetryWorker } from './webhookRetryWorker.js';
 import { assertOutboundUrlAllowed } from './webhookOutbound.js';
 import { projectRunEventPayload } from './webhookPayload.js';
 import { resolveRetentionWindows, startWebhookPayloadRetention } from './webhookRetention.js';
+import { startTypedResultRetention } from './typedResultRetention.js';
+import { ConductorRunContentRetention, startRunContentRetention } from './runContentRetention.js';
 import type { ConductorWebhookInboundDeps } from '../routes/conductorWebhooksInbound.js';
 
 /** Issue #437 — the run-lifecycle (`run.completed`/`run.failed`/`run.cancelled`,
@@ -98,12 +109,16 @@ export { ConductorRunExecutor, AwaitNotFoundError, AwaitNotPendingError, AwaitRe
 export { ConductorAwaitWorker } from './awaitWorker.js';
 export { ConductorRunResumeWorker } from './runResumeWorker.js';
 export { ConductorScheduleWorker } from './scheduleWorker.js';
+export { ConductorIncidentStore } from './incidentStore.js';
+export type { ConductorWorkflowIncident } from './incidentStore.js';
+export { ConductorIncidentRecorder } from './incidentRecorder.js';
 export { ConductorScheduleStore } from './scheduleStore.js';
 export { ConductorChannelBindingStore } from './channelBindingStore.js';
 export { ConductorEventRouter } from './eventRouter.js';
 export { StubStepEffects } from './stepEffects.js';
 export { RealStepEffects } from './realStepEffects.js';
-export type { StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+export type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { ActionInvocationOutput } from './stepEffects.js';
 export { ConductorBuilderAgent, ConductorBuilderUnavailableError } from './builderAgent.js';
 export type { ConductorBuilderTurnInput, ConductorBuilderTurnResult, BuilderChatMessage, TemplateProposal } from './builderAgent.js';
 export { applyGraphPatches, emptyGraph } from './graphPatch.js';
@@ -255,7 +270,18 @@ export async function wireConductor(deps: {
    *  (`channelBotOwnership.ts`). Absent: provisioned bots only. */
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
-  invokeAction?: (toolId: string, input: unknown) => Promise<string | undefined>;
+  invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR 0424 §8 — the readers of a channel conversation, for the scoped tools
+   *  of a run a person's channel message set off. */
+  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
+  /** ADR-0423 — the plugin whose manifest declares an action id. */
+  declaringPluginOf?: (toolId: string) => string | undefined;
+  /** #2663 — the kernel's handle on the Conductor action scope (taken once at boot). */
+  conductorActions?: ConductorActionOpener;
+  /** ADR 0442 — the kernel's handle on the workflow-step turn scope (taken once at boot). */
+  workflowStepTurns?: WorkflowStepTurnOpener;
+  /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
+  actionOutputSchema?: (toolId: string) => string | undefined;
   /** lists registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) for the
    *  Designer's action-step picker and the builder's capability check. May be async. */
   listActions?: () => ActionCatalogEntry[] | Promise<ActionCatalogEntry[]>;
@@ -349,6 +375,20 @@ export async function wireConductor(deps: {
    *  (`CONDUCTOR_WEBHOOK_PUBLIC_BASE_URL` falling back to `PUBLIC_BASE_URL`), used to
    *  build the absolute inbound endpoint URL the operator UI displays. */
   webhookInboundBaseUrl?: string;
+  /**
+   * ADR 0438 — what the discretion label set of a run is checked with: the
+   * operator's integration declarations and the flow audit (`port`), an agent's
+   * granted systems, the field rights of a set of readers, the readers of a
+   * channel conversation as idaria user ids, and the agent egress phase. Every
+   * part absent fails closed for a labelled run.
+   */
+  runDiscretion?: {
+    port?: DiscretionPort;
+    grantedSystemsOf?: (agentSlug: string) => ReadonlySet<string> | Promise<ReadonlySet<string>>;
+    fieldClassesOf?: (readers: Readers) => Promise<FieldClassAllowance>;
+    conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
+    agentEgressMode?: AgentEgressMode;
+  };
   log?: (msg: string) => void;
 }): Promise<ConductorWiring> {
   const log = deps.log ?? (() => undefined);
@@ -356,6 +396,30 @@ export async function wireConductor(deps: {
 
   const workflowStore = new ConductorWorkflowStore(deps.pool);
   const runStore = new ConductorRunStore(deps.pool);
+  // ADR 0438 — the flow rule at a run's egresses, shared by the step effects, the
+  // executor (human steps) and the outbound webhooks.
+  const runDiscretionDeps = deps.runDiscretion ?? {};
+  const runDiscretion = new RunDiscretion({
+    ...(runDiscretionDeps.port ? { port: runDiscretionDeps.port } : {}),
+    ...(runDiscretionDeps.grantedSystemsOf ? { grantedSystemsOf: runDiscretionDeps.grantedSystemsOf } : {}),
+    ...(runDiscretionDeps.fieldClassesOf ? { fieldClassesOf: runDiscretionDeps.fieldClassesOf } : {}),
+    ...(runDiscretionDeps.agentEgressMode ? { agentEgressMode: runDiscretionDeps.agentEgressMode } : {}),
+    log,
+  });
+  /**
+   * ADR 0438 §5 — an outbound run event with `include_context` is an integration
+   * egress against a target nobody declared. Refused: the default projection goes
+   * out, without context. A run without a label record keeps today's behaviour.
+   */
+  const contextMayLeave = async (run: ConductorRun): Promise<boolean> => {
+    if (run.discretionLabels === null) return true;
+    const decision = await runDiscretion.checkIntegration(
+      run.discretionLabels,
+      { system: 'webhook.subscription', effect: 'write', declared: false },
+      { runId: run.id, stepId: '(run end)' },
+    );
+    return decision.allowed;
+  };
   const awaitStore = new ConductorAwaitStore(deps.pool);
   const roleStore = new ConductorRoleStore(deps.pool);
   // #333 phase 3 — role→holder resolution goes through a registry, with the local assignment
@@ -371,6 +435,11 @@ export async function wireConductor(deps: {
   void roleMembership.refresh();
   roleMembership.start();
   const scheduleStore = new ConductorScheduleStore(deps.pool);
+  // ADR 0419 — unattended runs that failed open a workflow incident the operator UI shows.
+  const incidentStore = new ConductorIncidentStore(deps.pool);
+  const incidentRecorder = new ConductorIncidentRecorder({ incidentStore, workflowStore, log });
+  // ADR 0419 — resolved incidents are deleted 90 days after they were resolved.
+  startIncidentRetention({ store: incidentStore, log });
   const channelBindingStore = new ConductorChannelBindingStore(deps.pool);
 
   // Issue #437 — webhooks. Built before the executor so `notifyRunEnded` can dispatch
@@ -416,14 +485,15 @@ export async function wireConductor(deps: {
       const run = await runStore.get(m.runId).catch(() => null);
       if (!run) continue; // shouldn't happen — the run this delivery would describe is gone
       const payload = await buildRunEventPayload(run, workflowStore);
+      const mayLeave = m.includeContext ? await contextMayLeave(run) : false;
       await webhookSubscriptions
         .createDelivery({
           subscriptionId: m.subscriptionId,
           event,
           // #1707 — the SAME projection the inline path applies. Without it a
           // delivery recovered by reconciliation would carry the run context that
-          // this subscription is not opted in to.
-          payload: projectRunEventPayload(payload, { includeContext: m.includeContext }),
+          // this subscription is not opted in to. ADR 0438 — nor one its labels refuse.
+          payload: projectRunEventPayload(payload, { includeContext: m.includeContext && mayLeave }),
         })
         .catch((err: unknown) => {
           log(`[conductor] webhook reconciliation: creating delivery for run ${m.runId} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -446,6 +516,12 @@ export async function wireConductor(deps: {
     deliveryRetentionDays: deps.webhookDeliveryRetentionDays ?? 180,
   });
   startWebhookPayloadRetention({ store: webhookSubscriptions, ...webhookRetentionDays, log });
+  // ADR 0417 — person fields of typed action results leave a run after the
+  // workflow's retention (default 90 days); the counts stay.
+  startTypedResultRetention({ store: runStore, log });
+  // ADR 0443 — an ended run's content (context, results, texts, answers, labels)
+  // leaves after the same retention; status, times, step list and codes stay.
+  startRunContentRetention({ store: new ConductorRunContentRetention(deps.pool), log });
 
   // #330 — ephemeral lifecycle store, built before the executor so the terminal
   // hook below can dispose of an agent-generated workflow the moment its run ends
@@ -485,6 +561,10 @@ export async function wireConductor(deps: {
     if (version) await disposeEphemeralWorkflow(version.workflowId, 'on terminal run state');
   };
 
+  // ADR 0435 — the `workflow` trigger. Built after the executor (it starts runs through
+  // it) and read late by the terminal hook below.
+  const workflowTrigger: { router?: ConductorWorkflowCompletionRouter } = {};
+
   const executor = new ConductorRunExecutor({
     workflowStore,
     runStore,
@@ -493,6 +573,15 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
+      ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
+      ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
+      ...(deps.conductorActions ? { conductorActions: deps.conductorActions } : {}),
+      ...(deps.workflowStepTurns ? { workflowStepTurns: deps.workflowStepTurns } : {}),
+      ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
+      discretion: runDiscretion,
+      ...(runDiscretionDeps.conversationLabelReaders
+        ? { conversationLabelReaders: runDiscretionDeps.conversationLabelReaders }
+        : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
       ...(deps.conversationSendProviders
@@ -514,6 +603,7 @@ export async function wireConductor(deps: {
     // source, never partial); once one is, the executor sees `partial` and refuses to complete a
     // quorum='all' or take a fallback on a holder list it could not fully read.
     resolveRoleHolders: (key) => roleHolderRegistry.resolveHolders(key),
+    discretion: runDiscretion,
     // Issue #437 — run-lifecycle outbound webhooks. Best-effort and fire-and-forget;
     // a delivery lost to a crash in this exact window is recovered by
     // `reconcileMissingWebhookDeliveries` above (issue #437 finding).
@@ -527,7 +617,7 @@ export async function wireConductor(deps: {
       if (event) {
         void (async () => {
           const payload = await buildRunEventPayload(run, workflowStore);
-          await webhookDispatcher.deliverEvent(event, payload);
+          await webhookDispatcher.deliverEvent(event, payload, { contextMayLeave: await contextMayLeave(run) });
         })().catch((err: unknown) => {
           log(`[conductor] webhook dispatch for run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
         });
@@ -538,9 +628,40 @@ export async function wireConductor(deps: {
       void reapIfEphemeral(run.workflowVersionId).catch((err: unknown) => {
         log(`[conductor] ephemeral reap after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       });
+      // ADR 0419 — open, update or close the workflow's incident. Best-effort
+      // like the webhook dispatch; the run row keeps its cause either way.
+      void incidentRecorder.onRunEnded(run).catch((err: unknown) => {
+        log(`[conductor] incident update after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+      // ADR 0435 — start the workflows whose `workflow` trigger follows this one.
+      // Fire-and-forget like the hooks above; an evaluation a kill loses in this
+      // window is caught up by the reconciliation pass below (#2669).
+      if (workflowTrigger.router) {
+        void workflowTrigger.router.onRunEnded(run).catch((err: unknown) => {
+          log(`[conductor] workflow trigger after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
     },
     log,
   });
+
+  workflowTrigger.router = new ConductorWorkflowCompletionRouter({
+    workflowStore,
+    executor,
+    ledger: pgWorkflowTriggerLedger,
+    marks: new PgWorkflowTriggerEvaluationMarks(deps.pool),
+    loadRun: (runId) => runStore.get(runId),
+    incidents: incidentRecorder,
+    // Same owner resolution as the event router and the step-level origin rule.
+    addressedAgent: (eventId, payload) => {
+      const registry = deps.getRegistry();
+      return registry ? addressedAgentForEvent(registry, eventId, payload, deps.defaultChannelBotKey) : undefined;
+    },
+    log,
+  });
+  // #2669 — catch up evaluations a process kill lost between the terminal commit and
+  // the hook above (exactly once together with the claim in the router).
+  startWorkflowTriggerReconcile({ router: workflowTrigger.router, log });
 
   // Enriches a reminder with the structured approval payload (WHAT is being approved + the
   // workflow's current step/progress) so a channel that renders a rich approve/reject card can.
@@ -591,7 +712,12 @@ export async function wireConductor(deps: {
   resumeWorker.start();
 
   // Schedule worker — fires workflows on their cron triggers (US4 cron).
-  const scheduleWorker = new ConductorScheduleWorker({ scheduleStore, executor, log });
+  const scheduleWorker = new ConductorScheduleWorker({
+    scheduleStore,
+    executor,
+    onStartFailed: (schedule, err) => incidentRecorder.onScheduledStartFailed(schedule, err),
+    log,
+  });
   scheduleWorker.start();
 
   // #330 — curated pattern catalog + the create/start seam agents get via the
@@ -645,6 +771,9 @@ export async function wireConductor(deps: {
         ? addressedAgentForEvent(registry, eventId, payload, deps.defaultChannelBotKey)
         : undefined;
     },
+    ...(runDiscretionDeps.conversationLabelReaders
+      ? { conversationLabelReaders: runDiscretionDeps.conversationLabelReaders }
+      : {}),
     log,
   });
 
@@ -673,36 +802,50 @@ export async function wireConductor(deps: {
     return [...ids].sort();
   };
 
+  // ADR 0435 — what a `workflow` trigger may name: library workflows (never ephemeral
+  // or removed ones, which `list()` leaves out), and their active graphs for the
+  // publish check's cycle, chain and `pass` rules.
+  const libraryWorkflowSlugs = async (): Promise<string[]> => (await workflowStore.list()).map((wf) => wf.slug);
+  const publishedWorkflowGraphs = async (): Promise<PublishedWorkflowGraph[]> => {
+    const graphs: PublishedWorkflowGraph[] = [];
+    for (const wf of await workflowStore.list()) {
+      const version = wf.activeVersionId ? await workflowStore.getVersion(wf.activeVersionId) : null;
+      if (version) graphs.push({ slug: wf.slug, graph: version.graph });
+    }
+    return graphs;
+  };
+
   // One live catalog for publish, template resolution and builder proposal prefills.
   const templateKnownRefs = async (): Promise<PublishKnownRefs> => {
     const actions = (await deps.listActions?.()) ?? [];
-    const requiredActionInputs = new Map(actions.flatMap((entry) =>
-      typeof entry === 'string' || !entry.requiredInputs?.length ? [] : [[entry.id, entry.requiredInputs] as const],
-    ));
+    const requiredActionInputs = requiredActionInputsOf(actions);
     return {
       agentIds: (deps.getRegistry()?.list() ?? []).map((a) => a.agent.slug),
       actionIds: actions.map(actionCatalogId),
       requiredActionInputs,
       roleKeys: await roleStore.listRoleKeys(),
       eventIds: await knownEventIds(),
+      workflowSlugs: await libraryWorkflowSlugs(),
     };
   };
   const users = new UserStore(deps.pool);
 
   // Conversational builder agent (US7) — drives draft co-design via a registry Agent turn. Known
-  // refs are sourced live from the event catalog so the builder + validate can flag unknown events.
+  // refs are sourced live from the event catalog so the builder + validatePublishGraph can flag unknown events.
   // #478 B4: the viewer-scoped composite catalog feeds its prompt digest + proposal allowlist.
   // Known actions/agents feed the PROMPT and the missing-capability signal, deliberately NOT
-  // validate(): an `unknown_action_ref` would make the self-correction retry delete the very
+  // validatePublishGraph: an `unknown_action_ref` would make the self-correction retry delete the very
   // placeholder step the operator needs to see ("connector missing → connect it inline").
   const builderAgent = new ConductorBuilderAgent({
     getRegistry: deps.getRegistry,
-    knownRefs: async () => ({ eventIds: await knownEventIds() }),
+    knownRefs: async () => ({ eventIds: await knownEventIds(), workflowSlugs: await libraryWorkflowSlugs() }),
     ...(deps.listActions ? { listActions: deps.listActions } : {}),
     listAgents: () => (deps.getRegistry()?.list() ?? []).map((a) => a.agent.slug),
     ...(deps.searchPeople ? { searchPeople: deps.searchPeople } : {}),
     templateCatalog,
     templateKnownRefs,
+    publishedWorkflowGraphs,
+    isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
     log,
   });
 
@@ -741,9 +884,11 @@ export async function wireConductor(deps: {
       templateCatalog,
       templateStore,
       templateKnownRefs,
+      publishedWorkflowGraphs,
       isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
       hasOtherActiveOperator: (actor, subject) => users.hasOtherActiveOperator(actor.id, actor.email ?? subject),
       ...(deps.auditGovernanceChange ? { auditGovernanceChange: deps.auditGovernanceChange } : {}),
+      incidentStore,
       webhookEndpoints,
       webhookSubscriptions,
       ...(deps.auditRoleChange ? { auditRoleChange: deps.auditRoleChange } : {}),

@@ -65,7 +65,9 @@ import {
   teamsAssignmentCapabilities,
   type OperatorTeamsIdentityRecord,
   type OperatorTeamsInstallRecord,
+  projectAgentCardIdentity,
 } from '../src/routes/operatorAgents.js';
+import type { TeamEdge } from '../src/agentTeams/agentTeamStore.js';
 import type { TeamsProvisionerAccessor } from '../src/platform/teamsProvisionerService.js';
 import type { BotPresenceStore } from '../src/conductor/botPresenceStore.js';
 import type { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
@@ -87,7 +89,10 @@ import {
   TEAMS_BOTS_CONFIG_KEY,
 } from '../src/services/teamsBotsConfigSync.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
+import { TWO_SYSTEMS, twoSystems } from './_helpers/twoConnectedSystems.js';
 import { FakeConfigRevisions } from './_helpers/fakeConfigRevisions.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 /** #1033 — the model catalogue the policy routes validate against. */
 const POLICY_CATALOG: Record<string, ModelInfo | undefined> = {
@@ -140,9 +145,14 @@ interface AgentMem {
   agentToAgent?: 'off' | 'on';
   /** #1033 — optional like the real row; absent models a pre-0059 agent. */
   modelPolicy?: Record<string, unknown>;
+  /** ADR-0428 — optional like the real row; absent models a pre-0145 agent. */
+  autoMemory?: boolean;
+  uploadIngest?: 'on' | 'off';
   /** #2055 — optional like the real row; absent = available to nobody. */
   availableToEveryone?: boolean;
   availableChannels?: string[] | null;
+  /** ADR-0377 — optional like the real row; absent models a pre-0129 agent. */
+  area?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -254,6 +264,7 @@ class FakeConfigStore {
     description?: string | null;
     privacyProfile?: 'strict' | 'default';
     status?: 'enabled' | 'disabled';
+    area?: string | null;
   }): Promise<AgentMem> {
     for (const a of this.agents.values()) {
       if (a.slug === input.slug) {
@@ -267,11 +278,20 @@ class FakeConfigStore {
       description: input.description ?? null,
       privacyProfile: input.privacyProfile ?? 'default',
       status: input.status ?? 'enabled',
+      ...(input.area !== undefined ? { area: input.area } : {}),
       createdAt: new Date(),
       updatedAt: new Date(),
     };
     this.agents.set(row.id, row);
     return Promise.resolve(row);
+  }
+  /** ADR-0377 — like the SQL store: a plain column write. */
+  setAgentArea(id: string, area: string | null): Promise<AgentMem> {
+    const row = this.agents.get(id);
+    if (!row) return Promise.reject(new ConfigValidationError(`not found`));
+    const updated: AgentMem = { ...row, area, updatedAt: new Date() };
+    this.agents.set(id, updated);
+    return Promise.resolve(updated);
   }
   updateAgent(
     id: string,
@@ -283,6 +303,8 @@ class FakeConfigStore {
       contextMemory: 'off' | 'enforce' | 'enforce-strict' | 'members';
       agentToAgent: 'off' | 'on';
       modelPolicy: Record<string, unknown>;
+      autoMemory: boolean;
+      uploadIngest: 'on' | 'off';
     }>,
   ): Promise<AgentMem> {
     const row = this.agents.get(id);
@@ -337,6 +359,9 @@ class FakeConfigStore {
   deleteAgent(id: string): Promise<void> {
     this.agents.delete(id);
     return Promise.resolve();
+  }
+  getAgentById(id: string): Promise<AgentMem | undefined> {
+    return Promise.resolve(this.agents.get(id));
   }
   upsertAgentPlugin(
     agentId: string,
@@ -729,6 +754,12 @@ describe('createOperatorAgentsRouter', () => {
   let registry: FakeRegistry;
   let graph: FakeGraphStore;
   let sessionStore: { list: () => Promise<unknown[]> };
+  /** ADR-0386 — what the routes told the coupling, and whether the agent still existed then. */
+  let couplingCalls: string[] = [];
+  /** #2516 — the signed-in operator of the next requests; unset = no session. */
+  let operatorEmail: string | undefined;
+  /** …and how many install notes the routes took so far. */
+  let notes = 0;
   let teamsStore: FakeTeamsIdentityStore;
   let teamsRunner: FakeTeamsRunner;
   let provisionerInstalled: boolean;
@@ -739,6 +770,7 @@ describe('createOperatorAgentsRouter', () => {
    *  `undefined` by default so every pre-existing test keeps the exact mount
    *  it was written against; the sync tests below bind it per case. */
   let installedPlugins: InstalledRegistry | undefined;
+  let reachCatalog: PluginCatalog | undefined;
   /** Migration 0051 — `undefined` keeps the pre-0051 contract every existing
    *  case pins; the multi-team cases bind it per test. */
   let teamsInstalls: FakeTeamsInstallStore | undefined;
@@ -751,17 +783,22 @@ describe('createOperatorAgentsRouter', () => {
   /** #1018 — the presence directory the peer-chat picker reads. `undefined`
    *  models no DATABASE_URL: the list then carries no candidates. */
   let peerChats: BotPresenceStore | undefined;
+  /** ADR-0384 — the team edges the router sees; per test. */
+  let teamEdges: TeamEdge[] = [];
   /** Chat names: what the channel directory lists, and what the live roster
    *  answers per `channelType|conversationId`. `undefined` = source absent. */
   let chatDirectory: Array<{ channelType: string; key: string; label: string; members?: string[] }> | undefined;
   let chatRosters: Record<string, ConversationRoster | undefined> | undefined;
   let rosterRequests: { channelType: string; id: string; asChannelKey?: string }[] = [];
+  /** ADR-0420 — what removing a deleted agent from direct-message grants does. */
+  let directMessageGrantRemoval: (slug: string) => Promise<string[]> = () => Promise.resolve([]);
 
   before(async () => {
     store = new FakeConfigStore();
     registry = new FakeRegistry();
     graph = new FakeGraphStore();
     sessionStore = { list: () => Promise.resolve([]) };
+    couplingCalls = [];
     teamsStore = new FakeTeamsIdentityStore();
     teamsRunner = new FakeTeamsRunner();
     provisionerInstalled = true;
@@ -769,15 +806,52 @@ describe('createOperatorAgentsRouter', () => {
     installedPlugins = undefined;
     const app = express();
     app.use(express.json());
+    app.use((req, _res, next) => {
+      if (operatorEmail !== undefined) signIn(req, { email: operatorEmail });
+      next();
+    });
     app.use(
       '/api/v1/operator/agents',
       createOperatorAgentsRouter({
         getConfigStore: () => store as unknown as ConfigStore,
+        onTeamChanged: () => {
+          couplingCalls.push('team changed');
+        },
+        removeAgentFromDirectMessageGrants: (slug: string) => directMessageGrantRemoval(slug),
+        onOperatorTeamsInstall: (agentId: string, targetId: string, operator: string) => {
+          notes += 1;
+          couplingCalls.push(`install note:${agentId}:${targetId}:${operator}`);
+          return `note-${String(notes)}`;
+        },
+        onOperatorTeamsInstallVoid: (agentId: string, targetId: string, noteId?: string) => {
+          couplingCalls.push(`install void:${agentId}:${targetId}${noteId !== undefined ? `:${noteId}` : ''}`);
+        },
+        teamCoupling: {
+          agentLeftRoom: async (channelType: string, agentId: string, rooms: readonly string[]) => {
+            couplingCalls.push(`left:${channelType}:${agentId}:${rooms.join(',')}`);
+            return [];
+          },
+          agentLeavesService: async (agentId: string) => {
+            const alive = (await store.getAgentById(agentId)) !== undefined;
+            couplingCalls.push(`service:${agentId}:${alive ? 'before' : 'after'} the delete`);
+            return [];
+          },
+        },
+        agentTeams: {
+          listEdges: async () => teamEdges,
+          removeAgent: async (agentId: string) => {
+            const removed = teamEdges.filter((e) => e.leadAgentId === agentId || e.memberAgentId === agentId);
+            teamEdges = teamEdges.filter((e) => !removed.includes(e));
+            return removed;
+          },
+        },
         getRegistry: () => registry as unknown as OrchestratorRegistry,
         getChatSessionStore: () => sessionStore as unknown as ChatSessionStore,
         getAgentGraphStore: () => graph as unknown as AgentGraphStore,
         // #910 — read live, like every other getter here.
         getInstalledRegistry: () => installedPlugins,
+        // #2054 — the reach reads the catalog; per-test fixture, undefined = nothing classified.
+        getPluginCatalog: () => reachCatalog,
         // #1018 — the chats each bot is in; per-test fixture, undefined = no DB.
         getPeerChatDirectory: () => peerChats,
         // …and their names: directory entries + live rosters, both per test.
@@ -823,6 +897,10 @@ describe('createOperatorAgentsRouter', () => {
   });
 
   afterEach(() => {
+    couplingCalls = [];
+    operatorEmail = TEST_OPERATOR.email;
+    notes = 0;
+    reachCatalog = undefined;
     store = new FakeConfigStore();
     graph = new FakeGraphStore();
     registry.reloadCalls = 0;
@@ -830,6 +908,7 @@ describe('createOperatorAgentsRouter', () => {
     registry.owners = new Map();
     registry.instanceDefault = undefined;
     peerChats = undefined;
+    teamEdges = [];
     chatDirectory = undefined;
     chatRosters = undefined;
     rosterRequests = [];
@@ -1053,6 +1132,8 @@ describe('createOperatorAgentsRouter', () => {
       await store.createAgent({ slug: 'public', name: 'Public' });
       const cases: Array<{ path: string; body: Record<string, unknown> }> = [
         { path: 'fast-lane', body: { enabled: false } },
+        { path: 'auto-memory', body: { enabled: false } },
+        { path: 'upload-ingest', body: { upload_ingest: 'off' } },
         { path: 'context-memory', body: { mode: 'members' } },
         { path: 'plugins', body: { plugins: [] } },
         { path: 'bindings', body: { bindings: [] } },
@@ -1076,6 +1157,171 @@ describe('createOperatorAgentsRouter', () => {
       assert.equal(all.revisions['bindings'], 1);
       assert.equal(all.revisions['availability'], 1);
       assert.equal(all.revisions['model_policy'], 0);
+    });
+
+    it('ADR-0428: the automatic memory switch reads as the runtime does and writes the column', async () => {
+      const created = await store.createAgent({ slug: 'public', name: 'Public' });
+      const read = async (): Promise<{ enabled: boolean; revision: number }> =>
+        (await (await fetch(`${baseUrl}/public/auto-memory`)).json()) as { enabled: boolean; revision: number };
+      // A row without the column (pre-0145) is not readable: shown as off,
+      // exactly as the kernel gate treats it.
+      assert.equal((await read()).enabled, false);
+      store.agents.set(created.id, { ...created, autoMemory: true });
+      assert.deepEqual(await read(), { slug: 'public', enabled: true, revision: 0 } as never);
+      const put = (body: unknown): Promise<Response> =>
+        fetch(`${baseUrl}/public/auto-memory`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const off = await put({ enabled: false });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { ok: true, enabled: false, revision: 1 });
+      assert.equal((await store.getAgentBySlug('public'))?.autoMemory, false);
+      assert.equal((await read()).enabled, false);
+      // Strict body: no other field rides along, and the value is a boolean.
+      assert.equal((await put({ enabled: 'false' })).status, 400);
+      assert.equal((await put({ enabled: true, mode: 'x' })).status, 400);
+      assert.equal((await fetch(`${baseUrl}/nobody/auto-memory`)).status, 404);
+    });
+
+    it('ADR-0433: the upload ingest setting reads as a turn does and writes the column', async () => {
+      const created = await store.createAgent({ slug: 'public', name: 'Public' });
+      const read = async (): Promise<{ upload_ingest: string; revision: number }> =>
+        (await (await fetch(`${baseUrl}/public/upload-ingest`)).json()) as { upload_ingest: string; revision: number };
+      // A row without the column is not readable: shown as off, as a turn reads it.
+      assert.equal((await read()).upload_ingest, 'off');
+      store.agents.set(created.id, { ...created, uploadIngest: 'on' });
+      assert.deepEqual(await read(), { slug: 'public', upload_ingest: 'on', revision: 0 } as never);
+      const put = (body: unknown): Promise<Response> =>
+        fetch(`${baseUrl}/public/upload-ingest`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const off = await put({ upload_ingest: 'off' });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { ok: true, upload_ingest: 'off', revision: 1 });
+      assert.equal((await store.getAgentBySlug('public'))?.uploadIngest, 'off');
+      assert.equal((await put({ upload_ingest: 'maybe' })).status, 400);
+      assert.equal((await put({ upload_ingest: 'on', extra: 1 })).status, 400);
+      assert.equal((await fetch(`${baseUrl}/nobody/upload-ingest`)).status, 404);
+    });
+
+    it('ADR-0384: the list names the lead and the members of every agent; deleting an agent ends its teams', async () => {
+      const create = async (slug: string): Promise<string> => {
+        const res = await fetch(`${baseUrl}/`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ slug, name: slug }),
+        });
+        assert.equal(res.status, 201);
+        return (await store.getAgentBySlug(slug))?.id ?? '';
+      };
+      const [management, hr, accounting] = [await create('management'), await create('hr'), await create('accounting')];
+      const at = new Date(0);
+      teamEdges = [
+        { leadAgentId: management, memberAgentId: hr, createdBy: 'op', createdAt: at },
+        { leadAgentId: management, memberAgentId: accounting, createdBy: 'op', createdAt: at },
+      ];
+      const teams = async (): Promise<Record<string, unknown>> => {
+        const list = (await (await fetch(`${baseUrl}/`)).json()) as { agents: Array<{ slug: string; team: unknown }> };
+        return Object.fromEntries(list.agents.map((a) => [a.slug, a.team]));
+      };
+      // The card of each agent comes with the list (no request per agent).
+      const listed = (await (await fetch(`${baseUrl}/`)).json()) as { agents: Array<{ slug: string; identity: unknown }> };
+      assert.deepEqual(listed.agents.find((a) => a.slug === 'hr')?.identity, {
+        display_name: 'hr',
+        short_description: null,
+        accent_color: null,
+        avatar: null,
+      });
+      assert.deepEqual(
+        projectAgentCardIdentity({ slug: 'hr', name: 'hr', description: null }, {
+          agentId: 'x',
+          displayName: 'Hanna',
+          shortDescription: 'HR-Mitarbeiterin',
+          accentColor: '#336699',
+          avatar: { etag: 'abc' },
+        } as never),
+        {
+          display_name: 'Hanna',
+          short_description: 'HR-Mitarbeiterin',
+          accent_color: '#336699',
+          avatar: { etag: 'abc', url: '/api/v1/operator/agents/hr/identity/avatar' },
+        },
+      );
+      const before = await teams();
+      assert.deepEqual(before['management'], { lead: null, leads: [], members: ['accounting', 'hr'] });
+      assert.deepEqual(before['hr'], { lead: 'management', leads: ['management'], members: [] });
+
+      assert.equal((await fetch(`${baseUrl}/management`, { method: 'DELETE' })).status, 200);
+      assert.deepEqual(teamEdges, [], 'the edges of the deleted lead are gone');
+      assert.equal(couplingCalls.filter((c) => c === 'team changed').length, 1, 'the broker and the rooms are told');
+      const afterDelete = await teams();
+      assert.deepEqual(afterDelete['hr'], { lead: null, leads: [], members: [] });
+      assert.equal(afterDelete['management'], undefined);
+    });
+
+    it('ADR-0377: PUT /:slug/area sets, clears and checks the area revision; the list and create carry it', async () => {
+      await store.createAgent({ slug: 'public', name: 'Public' });
+      const put = (body: Record<string, unknown>): Promise<Response> =>
+        fetch(`${baseUrl}/public/area`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const listed = async (slug: string): Promise<unknown> => {
+        const list = (await (await fetch(`${baseUrl}/`)).json()) as { agents: Array<{ slug: string; area: unknown }> };
+        return list.agents.find((a) => a.slug === slug)?.area;
+      };
+      assert.equal(await listed('public'), null);
+
+      const first = await put({ area: '  Vertrieb ', expected_revision: 0 });
+      assert.equal(first.status, 200);
+      assert.deepEqual(await first.json(), { ok: true, area: 'Vertrieb', revision: 1 });
+      assert.equal(await listed('public'), 'Vertrieb');
+
+      // A drag based on the old state conflicts instead of overwriting.
+      const stale = await put({ area: 'Service', expected_revision: 0 });
+      assert.equal(stale.status, 409);
+      assert.deepEqual(
+        { ...((await stale.json()) as Record<string, unknown>), message: undefined },
+        {
+          error: 'config_revision_conflict',
+          code: 'operator_agents.config_revision_conflict',
+          message: undefined,
+          resource: 'area',
+          expected_revision: 0,
+          current_revision: 1,
+        },
+      );
+      assert.equal(await listed('public'), 'Vertrieb');
+
+      // Blank clears; too long and a missing field are 400s that write nothing.
+      assert.equal((await put({ area: 'x'.repeat(61) })).status, 400);
+      assert.equal((await put({})).status, 400);
+      const cleared = await put({ area: ' ', expected_revision: 1 });
+      assert.deepEqual(await cleared.json(), { ok: true, area: null, revision: 2 });
+      assert.equal(await listed('public'), null);
+      const revisions = (await (await fetch(`${baseUrl}/public/config-revisions`)).json()) as {
+        revisions: Record<string, number>;
+      };
+      assert.equal(revisions.revisions['area'], 2);
+      const ghost = await fetch(`${baseUrl}/ghost/area`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ area: 'x' }),
+      });
+      assert.equal(ghost.status, 404);
+
+      const created = await fetch(`${baseUrl}/`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ slug: 'service-desk', name: 'Service Desk', area: ' Service ' }),
+      });
+      assert.equal(created.status, 201);
+      assert.equal(await listed('service-desk'), 'Service');
     });
 
     it('PUT /:slug/agent-to-agent rejects a mode outside the union with 400', async () => {
@@ -1541,6 +1787,31 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(await store.getAgentBySlug('public'), undefined);
   });
 
+  it('ADR-0420: DELETE /:slug removes the agent from direct-message grants first, and deletes nothing when that fails', async () => {
+    const removed: string[] = [];
+    directMessageGrantRemoval = (slug) => {
+      removed.push(slug);
+      return Promise.reject(new Error('database down'));
+    };
+    try {
+      await store.createAgent({ slug: 'belegbert', name: 'Belegbert' });
+      const refused = await fetch(`${baseUrl}/belegbert`, { method: 'DELETE' });
+      assert.equal(refused.status, 503);
+      assert.equal(((await refused.json()) as { error: string }).error, 'direct_message_grants_cleanup_failed');
+      assert.ok(await store.getAgentBySlug('belegbert'), 'fail closed: the agent stays');
+      directMessageGrantRemoval = (slug) => {
+        removed.push(slug);
+        return Promise.resolve(['@acme/pleo']);
+      };
+      const done = await fetch(`${baseUrl}/belegbert`, { method: 'DELETE' });
+      assert.equal(done.status, 200);
+      assert.equal(await store.getAgentBySlug('belegbert'), undefined);
+      assert.deepEqual(removed, ['belegbert', 'belegbert']);
+    } finally {
+      directMessageGrantRemoval = () => Promise.resolve([]);
+    }
+  });
+
   it('#2055: PATCH /:slug may DISABLE the instance default agent (no fallback_protected)', async () => {
     await store.createAgent({ slug: 'standard', name: 'Standard' });
     registry.instanceDefault = 'standard';
@@ -1570,6 +1841,99 @@ describe('createOperatorAgentsRouter', () => {
     const res = await fetch(`${baseUrl}/standard`, { method: 'DELETE' });
     assert.equal(res.status, 200);
     assert.equal(await store.getAgentBySlug('standard'), undefined);
+  });
+
+  it('E2 (#2054, ADR-0384): a lead with a member that holds something becomes available to everyone only with confirmBroadReach', async () => {
+    const lead = await store.createAgent({ slug: 'management', name: 'Management' });
+    const member = await store.createAgent({ slug: 'accounting', name: 'Accounting' });
+    const systems = twoSystems();
+    reachCatalog = systems.catalog;
+    installedPlugins = systems.installed;
+    // One system of two is enough: it is what everyone would reach.
+    await store.upsertAgentPlugin(member.id, { pluginId: TWO_SYSTEMS[0] });
+    teamEdges = [{ leadAgentId: lead.id, memberAgentId: member.id, createdBy: 'op', createdAt: new Date(0) }];
+    const put = (body: Record<string, unknown>): Promise<Response> =>
+      fetch(`${baseUrl}/management/availability`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    // Named people only: nobody is asked.
+    assert.equal((await put({ everyone: false, channels: null, principals: ['user:marta@example.org'] })).status, 200);
+    const refused = await put({ everyone: true, channels: null, principals: [] });
+    assert.equal(refused.status, 409);
+    const body = (await refused.json()) as Record<string, unknown>;
+    assert.equal(body['error'], 'broad_reach_confirmation_required');
+    assert.equal(body['change'], 'lead_available_to_everyone');
+    assert.deepEqual((body['changes'] as { change: string }[]).map((c) => c.change), ['lead_available_to_everyone']);
+    assert.equal(body['lead'], 'management');
+    assert.deepEqual(body['members'], ['accounting']);
+    assert.notEqual((await store.getAgentBySlug('management'))?.availableToEveryone, true, 'nothing was written');
+    assert.equal((await put({ everyone: true, channels: null, principals: [], confirmBroadReach: true })).status, 200);
+    assert.equal((await store.getAgentBySlug('management'))?.availableToEveryone, true);
+    // Already for everyone: saving it again widens nothing and asks nobody.
+    assert.equal((await put({ everyone: true, channels: ['teams'], principals: [] })).status, 200);
+
+    // A grant to a member afterwards asks too: assigning first and granting
+    // later is no way around the confirmation.
+    const late = await store.createAgent({ slug: 'hr', name: 'HR' });
+    teamEdges = [...teamEdges, { leadAgentId: lead.id, memberAgentId: late.id, createdBy: 'op', createdAt: new Date(1) }];
+    const grant = (payload: Record<string, unknown>): Promise<Response> =>
+      fetch(`${baseUrl}/hr/plugins`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    const one = [{ id: TWO_SYSTEMS[1], enabled: true }];
+    const asked = await grant({ plugins: one });
+    assert.equal(asked.status, 409);
+    const askedBody = (await asked.json()) as Record<string, unknown>;
+    assert.equal(askedBody['error'], 'broad_reach_confirmation_required');
+    assert.equal(askedBody['change'], 'member_grant');
+    assert.deepEqual(askedBody['leads'], ['management']);
+    assert.deepEqual(askedBody['exposed'], [
+      { member: 'hr', grants: [`plugin:${TWO_SYSTEMS[1]}`], systems: [{ key: `plugin:${TWO_SYSTEMS[1]}`, name: 'Web search', read: true, write: true }] },
+    ]);
+    assert.equal((await store.listAgentPlugins(late.id)).length, 0, 'nothing was written');
+    assert.deepEqual((askedBody['changes'] as { change: string }[]).map((c) => c.change), ['member_grant']);
+    assert.equal((await grant({ plugins: one, confirmBroadReach: true })).status, 200);
+    assert.equal((await store.listAgentPlugins(late.id)).length, 1);
+
+    // Both checks at once: the second system makes the member reach every
+    // connected system AND opens it to everyone through the lead. The
+    // refusal names both, so one confirmation covers nothing unseen.
+    const all = TWO_SYSTEMS.map((id) => ({ id, enabled: true }));
+    const twice = await grant({ plugins: all });
+    assert.equal(twice.status, 409);
+    const twiceBody = (await twice.json()) as { change: string; changes: { change: string; leads?: string[]; exposed?: { grants: string[] }[] }[] };
+    assert.equal(twiceBody.change, 'grant', 'the first check stays flat, as older clients read it');
+    assert.deepEqual(twiceBody.changes.map((c) => c.change), ['grant', 'member_grant']);
+    assert.deepEqual(twiceBody.changes[1]?.leads, ['management']);
+    assert.deepEqual(twiceBody.changes[1]?.exposed?.[0]?.grants, [`plugin:${TWO_SYSTEMS[0]}`]);
+    assert.equal((await store.listAgentPlugins(late.id)).length, 1, 'nothing was written');
+    // ADR-0388 — the token of the EARLIER refusal (one check) does not confirm
+    // this one (two checks): held again, nothing written.
+    const earlier = askedBody['confirmToken'] as string;
+    const current = (twiceBody as unknown as { confirmToken: string }).confirmToken;
+    assert.notEqual(earlier, current);
+    const stale = await grant({ plugins: all, confirmBroadReach: true, confirmToken: earlier });
+    assert.equal(stale.status, 409);
+    const staleBody = (await stale.json()) as { staleConfirmation: boolean; confirmToken: string; changes: unknown[] };
+    assert.equal(staleBody.staleConfirmation, true);
+    assert.equal(staleBody.confirmToken, current);
+    assert.equal(staleBody.changes.length, 2);
+    assert.equal((await store.listAgentPlugins(late.id)).length, 1, 'nothing was written');
+    assert.equal((await grant({ plugins: all, confirmBroadReach: true, confirmToken: current })).status, 200);
+    assert.equal((await store.listAgentPlugins(late.id)).length, 2);
+    teamEdges = [];
+  });
+
+  it('ADR-0386: DELETE /:slug ends the coupled rooms of the agent while its bots are still known', async () => {
+    const agent = await store.createAgent({ slug: 'management', name: 'Management' });
+    const res = await fetch(`${baseUrl}/management`, { method: 'DELETE' });
+    assert.equal(res.status, 200);
+    // No team edge went with it, so nobody is told that a team changed.
+    assert.deepEqual(couplingCalls, [`service:${agent.id}:before the delete`]);
   });
 
   it('PUT /:slug/plugins replaces the plugin set', async () => {
@@ -3242,6 +3606,7 @@ describe('createOperatorAgentsRouter', () => {
   });
 
   it('POST /:slug/teams records the target and resumes the chain without awaiting it', async () => {
+    operatorEmail = 'olga@example.org';
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
     const res = await fetch(`${baseUrl}/sales/teams`, {
@@ -3283,6 +3648,91 @@ describe('createOperatorAgentsRouter', () => {
         targetKind: 'team',
       },
     ]);
+    assert.deepEqual(
+      couplingCalls,
+      [`install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`],
+      'the install started: the note of who asked for it stands',
+    );
+  });
+
+  it('#2516 — a run that ends voids the note by the id of its own request', async () => {
+    operatorEmail = 'olga@example.org';
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueResult = { status: 'failed', agentId: agent.id, reason: 'error', detail: 'graph said no' };
+    const res = await fetch(`${baseUrl}/sales/teams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+    });
+    assert.equal(res.status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [
+      `install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`,
+      `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-1`,
+    ]);
+  });
+
+  it('#2516 — a request that took no note (no session) voids no note of the room when its run ends', async () => {
+    operatorEmail = undefined;
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueError = new Error('queue down');
+    const res = await fetch(`${baseUrl}/sales/teams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+    });
+    assert.equal(res.status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [], 'no void without a note of its own');
+  });
+
+  it('B9: POST /:slug/teams voids the note of who asked when the install does not start', async () => {
+    operatorEmail = 'olga@example.org';
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueError = new Error('queue down');
+    const res = await fetch(`${baseUrl}/sales/teams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+    });
+    assert.equal(res.status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [
+      `install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`,
+      `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-1`,
+    ]);
+  });
+
+  it('#2459 N4: POST /:slug/teams voids the note when the run ends without installing, keeps it when it installs', async () => {
+    operatorEmail = 'olga@example.org';
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueResult = { status: 'failed', agentId: agent.id, reason: 'error', detail: 'graph said no' };
+    const post = () =>
+      fetch(`${baseUrl}/sales/teams`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+      });
+    const NOTE = `install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`;
+    assert.equal((await post()).status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [NOTE, `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-1`]);
+    couplingCalls.length = 0;
+    teamsRunner.enqueueResult = { status: 'installed', agentId: agent.id };
+    assert.equal((await post()).status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [NOTE], 'an install that happened keeps the note');
+    // #2516 — `installed` for a room that was already recorded installed
+    // nothing: no arrival follows, so the note goes now, not after ten minutes.
+    couplingCalls.length = 0;
+    teamsRunner.enqueueResult = { status: 'installed', agentId: agent.id, alreadyInstalled: true };
+    assert.equal((await post()).status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [NOTE, `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-3`]);
   });
 
   it('POST /:slug/teams is idempotent for the team the agent is already installed in', async () => {
@@ -3489,6 +3939,12 @@ describe('createOperatorAgentsRouter', () => {
       teamsInstalls?.rows.map((row) => row.teamId),
       ['bbbbbbbb-0000-4000-8000-000000000002'],
     );
+    // ADR-0386 — Teams reports no leave for this, so the route says it.
+    assert.deepEqual(couplingCalls, [
+      // …and an install that was undone is nobody's invitation any more (B9).
+      `install void:${agent.id}:aaaaaaaa-0000-4000-8000-000000000001`,
+      `left:teams:${agent.id}:aaaaaaaa-0000-4000-8000-000000000001`,
+    ]);
   });
 
   it('DELETE /:slug/teams/:teamId → 404 for a team this agent is not bound to', async () => {
@@ -3502,6 +3958,7 @@ describe('createOperatorAgentsRouter', () => {
       'team_install_not_found',
     );
     assert.deepEqual(teamsInstalls?.removeCalls, []);
+    assert.deepEqual(couplingCalls, [], 'nothing was removed, nothing ended');
   });
 
   it('POST /:slug/teams: 400 without team_id, 404 unknown agent, 503 without the provisioner', async () => {
@@ -3859,7 +4316,10 @@ describe('createOperatorAgentsRouter', () => {
     fake.error = consent;
 
     const res = await deleteTeam('sales', 'aaaaaaaa-0000-4000-8000-000000000001');
-    assert.notEqual(res.status, 200);
+    // the connector's answer is shown: the operator grants the permission
+    assert.equal(res.status, 502);
+    const body = (await res.json()) as { error: string; message: string };
+    assert.deepEqual([body.error, body.message], ['teams_uninstall_failed', '403 from graph']);
     // Graph first, row second: a failed removal must not make the middleware
     // forget an install that is still live in Teams.
     assert.deepEqual(teamsStore.clearTeamInstalls, []);

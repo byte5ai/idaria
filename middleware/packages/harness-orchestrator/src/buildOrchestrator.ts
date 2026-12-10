@@ -64,6 +64,7 @@ import {
   type ConversationContextLookup,
 } from './conversationContextAgent.js';
 import { wrapChatAgentWithFastPath, type FastPathTriagePort } from './fastPathAgent.js';
+import { uploadIngestDecider, wrapChatAgentWithUploadIngest } from './uploadIngest.js';
 import type { Microsoft365Accessor } from './microsoft365-shim.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { ModelRoutingConfig } from './modelRouter.js';
@@ -81,10 +82,6 @@ import {
   type SecurityPostureSetup,
   type SecurityAuditEvent,
 } from './securityScreener.js';
-import type {
-  McpInputReplayer,
-  PendingMcpInputStore,
-} from './mcp/pendingMcpInput.js';
 import { CliChatAgent } from './cliChatAgent.js';
 import { ToolDispatchService } from './toolDispatchService.js';
 import {
@@ -130,10 +127,13 @@ import type { GuardDirectoryEntry } from './identityGuard/deterministic.js';
 import { IdentityGuard } from './identityGuard/guard.js';
 import { AnswerDetailsMemory, withAnswerDetailsNote, withAnswerDetailsRecall } from './answerDetailsRecall.js';
 import { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
+import type { KernelBuiltMarker } from './kernelBuilt.js';
 import { createLlmIdentityJudge } from './identityGuard/llmJudge.js';
 import { assembleAgentIdentity, identityPreamble } from './agentIdentityLayers.js';
+import { asRemembered, autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 import { AgentAnswerEmitter } from './management/answerEmitter.js';
 import { withSpeaker } from './management/speakingChatAgent.js';
+import type { StatedUpload } from './attachmentBinding.js';
 
 /** A guard check slower than this is logged even when it passes (trace). */
 const IDENTITY_GUARD_SLOW_MS = 1_500;
@@ -311,6 +311,18 @@ export interface AgentRuntimeConfig {
    */
   readonly grantedPluginIds?: readonly string[];
   /**
+   * ADR-0366 — the agent holds the base modules only. `true` for the
+   * registry-less legacy build; the registry passes {@link isInstanceDefault}
+   * instead, because which agent is the instance default changes without a
+   * rebuild.
+   */
+  readonly baseModulesOnly?: boolean;
+  /**
+   * ADR-0366 — asked per grant check with this agent's slug: is it the
+   * instance default agent right now? Set by the registry for every agent.
+   */
+  readonly isInstanceDefault?: (slug: string) => boolean;
+  /**
    * #2088 — the agent's archetype (`agents.archetype`). This factory wires
    * NOTHING the archetype's descriptor omits (`archetypeOmits`). For a
    * `facilitator` that is everything that would make a moderator partial: no
@@ -334,6 +346,15 @@ export interface AgentRuntimeConfig {
  * building).
  */
 export interface OrchestratorDeps {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker for the holders this build makes
+   * (orchestrator, dispatch service, CLI runtime, verifier service, fast-lane
+   * wrapper, identity guard, upload-ingest wrapper). Handed only by kernel
+   * wiring: the bundled agent runtime resolves it from a bundled-only kernel
+   * service. Without it the same objects are built, unmarked, and every
+   * write of kernel turn state they attempt is refused (rule 4).
+   */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly provider: LlmProvider;
   /** #1033 W3 — resolves any provider a model policy names (primary on
    *  another provider, fallback). Absent ⇒ every agent runs on `provider`
@@ -355,17 +376,16 @@ export interface OrchestratorDeps {
    */
   readonly runTraceStats?: RunTraceOutcomeStats;
   /**
-   * W2-1 (#544) — process-shared MCP pending-input store + replayer.
+   * W2-1 (#544) — use the process-shared MCP pending-input store + replayer
+   * (see `OrchestratorOptions.sharedMcpInput`).
    *
-   * Deps, not per-Agent config, for the SAME reason as `runTraceStats`: the
+   * Process-shared, not per Agent, for the SAME reason as `runTraceStats`: the
    * registry replaces an Orchestrator instance on
    * any config diff, and a per-instance store would drop every parked call
    * whenever an operator changed something unrelated — after the user had
-   * already seen the card. Must be the same store instance the kernel's
-   * `McpManager` writes to.
+   * already seen the card.
    */
-  readonly pendingMcpInput?: PendingMcpInputStore;
-  readonly mcpInputReplay?: McpInputReplayer;
+  readonly sharedMcpInput?: boolean;
   /** Late-bound `responseGuard@1` lookup (see `OrchestratorOptions`). */
   readonly responseGuard: () => ResponseGuardService | undefined;
   /** Late-bound `privacy.redact@1` lookup (see `OrchestratorOptions`). */
@@ -452,6 +472,18 @@ export interface OrchestratorDeps {
   readonly contextRetriever?: ContextRetriever;
   readonly sessionBriefing?: SessionBriefingService;
   readonly factExtractor?: FactExtractor;
+  /**
+   * #2582 / ADR-0428 — live read of `agents.auto_memory` by slug, asked before
+   * every fact extraction and auto-promotion of an agent. Absent (no agent
+   * registry: no Postgres) → no automatic memory for any agent (fail closed).
+   */
+  readonly readAutoMemory?: AutoMemoryReader;
+  /**
+   * ADR-0433 — live read of `agents.upload_ingest` by slug, asked when a
+   * turn's message arrives. Absent (no agent registry: no Postgres) → `on`
+   * for every agent (no setting, today's behaviour); a failing read → `off`.
+   */
+  readonly readUploadIngest?: (slug: string) => Promise<'on' | 'off' | undefined>;
   readonly excerptExtractor?: PalaiaExcerptExtractor;
   /** #1815 / ADR-0194 — a fixed client or a per-call resolver. */
   readonly embeddingClient?: EmbeddingClientSource;
@@ -637,6 +669,16 @@ export function rosterAgentNames(input: {
  * `chatAgent` bundle. Each call produces a fully independent instance set —
  * no mutable state is shared between two calls.
  */
+/** ADR-0366 — the live base-only predicate the orchestrator asks per grant check. */
+function baseModulesOnlyOption(
+  config: AgentRuntimeConfig,
+): { baseModulesOnly?: () => boolean } {
+  if (config.baseModulesOnly === true) return { baseModulesOnly: () => true };
+  const isInstanceDefault = config.isInstanceDefault;
+  if (isInstanceDefault === undefined) return {};
+  return { baseModulesOnly: () => isInstanceDefault(config.agentId) };
+}
+
 export function buildOrchestratorForAgent(
   config: AgentRuntimeConfig,
   deps: OrchestratorDeps,
@@ -653,6 +695,9 @@ export function buildOrchestratorForAgent(
   //     the Agent-private `/memories/orchestrators/<slug>/<x>` tree.
   // Spec 2042 §5.11 — a transcript keeps the labels of every turn written
   // into it, so a `memory` read of it (same physical path) carries them.
+  // ADR 0447 rule 2 — marks only with the marker the caller handed; without
+  // one the holders are built unmarked.
+  const markBuilt: KernelBuiltMarker = deps.markKernelBuilt ?? ((holder) => holder);
   const transcriptStore: MemoryStore = deps.discretion
     ? new LabelledMemoryStore(deps.memoryStore, deps.discretion, config.agentId, { labelReads: false })
     : deps.memoryStore;
@@ -662,6 +707,9 @@ export function buildOrchestratorForAgent(
     inner: transcriptStore,
   });
   const chatSessionStore = new ChatSessionStore(transcriptStore);
+  // #2582 / ADR-0428 — the agent's automatic memory switch, read live before
+  // every automatic memory write of this agent (fail closed).
+  const rememberTurns = autoMemoryGate(deps.readAutoMemory, config.agentId);
   const sessionLogger = new SessionLogger(
     transcriptStore,
     deps.knowledgeGraph,
@@ -746,13 +794,19 @@ export function buildOrchestratorForAgent(
           disclose: (answer, input) => orchestrator.discloseCliAnswer(answer, input),
           // #1876 — learned plans and the answer cache are this agent's.
           agentSlug: config.agentId,
+          // ADR-0393 — every tool the triage runs is checked against this
+          // agent's own grants.
+          grants: orchestrator,
           // #2085 — every plan, new or cached, passes this agent's boundaries.
           checkPlan: dataPlanGuard,
           // Criterion 33 — and every summary, new or cached, before release.
           checkSummary: summaryGuard,
-          logSession: (entry) => sessionLogger.log(entry),
+          // ADR-0428 — a fast-lane answer is a turn like any other: with the
+          // agent's automatic memory off it is kept tail-only.
+          logSession: async (entry) => sessionLogger.log(await asRemembered(rememberTurns, entry)),
           privacyGuarded: () => deps.privacyGuard() !== undefined,
           log: (m) => console.log(m),
+          ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
         });
   // Trigger T1 — durable-rules live hook. Wrap the (shared-passthrough)
   // namespacer so writes to `/memories/_rules/` auto-promote into curated
@@ -833,21 +887,26 @@ export function buildOrchestratorForAgent(
   // turn for the model gateway.
   // Criterion 29 — one record per conversation of this agent's last answer.
   const answerDetails = new AnswerDetailsMemory();
+  // ADR-0433 — the turn decides `upload_ingest` once, when its message
+  // arrives, outside everything that reads the message (fast lane, verifier,
+  // identity guard, the runtime).
+  const decideUploadIngest = uploadIngestDecider(deps.readUploadIngest, config.agentId);
   const finalize = (agent: ChatAgent): ChatAgent =>
     withAgentTurnExecution(
-      withSpeaker(
+      wrapChatAgentWithUploadIngest(withSpeaker(
         // Criterion 29 — outside the guard: only what the user received is
         // recalled when they ask "how do you know?".
         withAnswerDetailsRecall(
           withIdentityGuard(
             withConversationContext(withFastPath(withAnswerDetailsNote(agent, answerDetails))),
             emitter,
+            deps.markKernelBuilt,
           ),
           answerDetails,
         ),
         agentSpeaker,
         emitter,
-      ),
+      ), decideUploadIngest, deps.markKernelBuilt),
       config.agentId,
     );
 
@@ -1002,8 +1061,10 @@ export function buildOrchestratorForAgent(
 
   // domainTools is intentionally empty at construct — the kernel registers an
   // Agent's DB-defined sub-agent tools once the registry exists.
-  const orchestrator = new Orchestrator({
+  const orchestrator = markBuilt(new Orchestrator({
     agentId: config.agentId,
+    // #2582 / ADR-0428 — the operator's per-agent switch, read live.
+    memoryExtractionAllowed: rememberTurns,
     // Spec 2042 §6 criterion 1 — every run trace names the agent that answers.
     traceAgentId: agentSpeaker.agentId,
     // Never masked by the privacy shield in this agent's own turn; read per
@@ -1048,6 +1109,7 @@ export function buildOrchestratorForAgent(
     ...(config.grantedPluginIds
       ? { grantedPluginIds: config.grantedPluginIds }
       : {}),
+    ...baseModulesOnlyOption(config),
     nativeToolRegistry: deps.nativeToolRegistry,
     ...memoryAndLearning,
     entityRefBus: deps.entityRefBus,
@@ -1055,14 +1117,7 @@ export function buildOrchestratorForAgent(
     // both tool loops: no choice cards, follow-up chips, roster or attachment
     // tool of the kernel (the engine has its own, bound to the facilitation).
     ...(omits('tool_grant') ? {} : { chatParticipantsTool, askUserChoiceTool }),
-    // W2-1 (#544) — both or neither: a store with no replayer would park calls
-    // the user can answer but nothing can deliver.
-    ...(deps.pendingMcpInput && deps.mcpInputReplay
-      ? {
-          pendingMcpInput: deps.pendingMcpInput,
-          mcpInputReplay: deps.mcpInputReplay,
-        }
-      : {}),
+    ...(deps.sharedMcpInput === true ? { sharedMcpInput: true } : {}),
     ...(omits('tool_grant') ? {} : { suggestFollowUpsTool }),
     ...(findFreeSlotsTool ? { findFreeSlotsTool } : {}),
     ...(bookMeetingTool ? { bookMeetingTool } : {}),
@@ -1138,7 +1193,7 @@ export function buildOrchestratorForAgent(
     ...(deps.attachmentReader && !omits('tool_grant')
       ? { attachmentReader: deps.attachmentReader }
       : {}),
-  });
+  }));
 
   // #309 Shape 3: a tool-less subscription-CLI provider (`claude-cli`) CANNOT
   // drive the in-process tool loop (its `stream()`/`complete()` reject any
@@ -1153,7 +1208,7 @@ export function buildOrchestratorForAgent(
     // Security note (P2-2): the subscription CLI sees the native tool registry
     // via the loopback MCP server, filtered by readiness and (#1598) by this
     // Agent's plugin assignment.
-    const dispatch = new ToolDispatchService({
+    const dispatch = markBuilt(new ToolDispatchService({
       nativeTools: deps.nativeToolRegistry,
       // Live read: sub-agents (ask_<slug>) attach to `orchestrator` post-activate,
       // so the CLI reaches them over the loopback bridge. A sub-agent's own loop
@@ -1172,6 +1227,8 @@ export function buildOrchestratorForAgent(
         : {}),
       // #1598 — and the per-Agent plugin assignment, for the same reason.
       isToolGranted: (name, agentId, scope) => orchestrator.isToolGranted(name, agentId, scope),
+      // ADR 0424 §10 — a scope label in the turn makes every tool call an egress.
+      scopeLabelEgress: (name, input) => orchestrator.guardScopeLabelsAtTool(name, input),
       // A channel turn's routine has to name this Agent, see `initRoutines`.
       agentSlug: config.agentId,
       // #1763 — a templated routine run captures raw tool results here too:
@@ -1180,13 +1237,16 @@ export function buildOrchestratorForAgent(
       captureRawToolResult: (name, result) => {
         turnContext.current()?.captureRawToolResult?.(name, result);
       },
-    });
+    }));
     const cliModel = config.model.replace(/-cli$/, '') || 'sonnet';
     return {
       orchestrator,
       bundle: {
-        agent: finalize(new CliChatAgent({
+        agent: finalize(markBuilt(new CliChatAgent({
           dispatch,
+          // ADR-0393 — a CLI turn is this agent's turn, like an
+          // in-process one.
+          agentGrants: orchestrator,
           // #1102 — surface the choice card / follow-up chips / slot picker a
           // kernel-native tool scheduled this turn on the `done` event, so the
           // subscription-CLI path renders them like the API-key path.
@@ -1208,6 +1268,9 @@ export function buildOrchestratorForAgent(
           // (session log + graph nodes, facts, excerpt, auto-promotion,
           // `onAfterTurn`), so Memory and recall stop being blank here.
           recordTurn: (input, turn) => orchestrator.recordCliTurn(input, turn),
+          // ADR-0404 — a turn that failed after a bridge tool committed keeps
+          // its marker row, as an in-process degraded turn does.
+          recordDegradedTurn: (input, turn) => orchestrator.recordCliDegradedTurn(input, turn),
           // #1391 — and recall from the graph before the spawn, as the
           // in-process turn does before it calls the model.
           recallContext: (input) => orchestrator.recallCliContext(input),
@@ -1219,8 +1282,8 @@ export function buildOrchestratorForAgent(
           discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
           ...(deps.attachmentReader?.bindToCurrentConversation
             ? {
-                bindStatedUpload: (key: string) =>
-                  deps.attachmentReader!.bindToCurrentConversation!(key),
+                bindStatedUpload: (key: string, stated?: StatedUpload) =>
+                  deps.attachmentReader!.bindToCurrentConversation!(key, stated),
               }
             : {}),
           guardAnswer: (answer, input) => orchestrator.guardCliAnswer(answer, input),
@@ -1292,7 +1355,7 @@ export function buildOrchestratorForAgent(
           ...(config.cliTurnSeconds !== undefined && config.cliTurnSeconds > 0
             ? { spawnTimeoutMs: Math.trunc(config.cliTurnSeconds * 1000) }
             : {}),
-        })),
+        }))),
         raw: orchestrator,
         externalToolLoop: true,
         sessionLogger,
@@ -1309,7 +1372,7 @@ export function buildOrchestratorForAgent(
   // Without it the bare Orchestrator IS the chatAgent.
   let agent: ChatAgent = orchestrator;
   if (deps.verifierBundle) {
-    agent = new VerifierService({
+    agent = markBuilt(new VerifierService({
       orchestrator,
       pipeline: deps.verifierBundle.pipeline,
       ...(deps.verifierBundle.store
@@ -1330,7 +1393,7 @@ export function buildOrchestratorForAgent(
       // disclosure locale; this is the fallback when the operator turned the
       // disclosure off (same rule as the turn-incomplete notice).
       ...(deps.aiDisclosure?.locale ? { locale: deps.aiDisclosure.locale } : {}),
-    });
+    }));
   }
 
   return {

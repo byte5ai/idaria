@@ -1,11 +1,12 @@
 import { afterEach, describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import { resetMcpGrantPolicyForTests, isMcpGrantBlocked } from '../src/services/mcpGrantPolicy.js';
+import { isMcpGrantBlocked } from '../src/services/mcpGrantPolicy.js';
 import { rescanAllMcpServers } from '../src/services/mcpRescan.js';
 import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
 
 import type { AgentGraphStore, McpManager, McpServerRow, McpToolVerdictRow } from '@idaria/orchestrator';
+import { mcpGrantPolicy, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
 
 const GOOD = '00000000-0000-4000-8000-0000000000aa';
 const DEAD = '00000000-0000-4000-8000-0000000000bb';
@@ -77,6 +78,7 @@ describe('rescanAllMcpServers (#463)', () => {
       },
     } as unknown as Pick<McpManager, 'listTools'>;
 
+    mcpGrantPolicy.bindGraph(() => graph);
     const result = await rescanAllMcpServers(graph, manager, () => {});
     assert.equal(result.scannedServers, 1);
     assert.equal(result.scannedTools, 2);

@@ -23,10 +23,10 @@ import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateL
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
 import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { VerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
 import { createInProcessClient } from '../support/inProcessHttp.js';
 import { AMOUNT_TEXT, approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
 import { createFakeSecrets } from './testSecrets.js';
+import { VerifierService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const ANSWER = `Der Umsatz beträgt ${AMOUNT_TEXT}.`;
 

@@ -25,6 +25,9 @@ const LIVE_PERSONAL_ROW = {
   owner_kind: 'user',
   owner_ref: 'owner@example.com',
   revoked_at: null,
+  // ADR-0394: askable = an egress declaration set by the owner.
+  created_by: 'owner@example.com',
+  broker_host: 'api.example.com',
 };
 
 function failingPool(message = 'connection terminated unexpectedly'): Pool {
@@ -45,6 +48,7 @@ describe('#578 PostgresCredentialAskStore fails closed on an unreachable databas
       store.createAsk({
         credentialId: 'c1',
         requester: ALICE,
+        agentId: '00000000-0000-4000-8000-0000000000a1',
         owner: OWNER,
         purpose: 'test',
         mode: 'standing',
@@ -89,6 +93,7 @@ describe('#578 PostgresCredentialAskStore fails closed on an unreachable databas
                 credential_id: 'c1',
                 requester_kind: 'user',
                 requester_ref: 'alice@example.com',
+                agent_id: '00000000-0000-4000-8000-0000000000a1',
                 owner_kind: 'user',
                 owner_ref: 'owner@example.com',
                 purpose: 'test',
@@ -111,6 +116,11 @@ describe('#578 PostgresCredentialAskStore fails closed on an unreachable databas
           // "unexpected query" throw at the re-check).
           credentialChecked = true;
           return { rows: [LIVE_PERSONAL_ROW] };
+        }
+        if (sql.includes('UPDATE credential_grants') && sql.includes('revoked_at')) {
+          // ADR-0394 — the approval first replaces an earlier grant of the
+          // same person, credential and agent; there is none here.
+          return { rows: [], rowCount: 0 };
         }
         if (sql.includes('INSERT INTO credential_grants')) {
           // ...but the grant insert fails.
@@ -152,6 +162,7 @@ describe('#578 PostgresCredentialAskStore fails closed on an unreachable databas
         store.createAsk({
           credentialId: 'c1',
           requester: ALICE,
+          agentId: '00000000-0000-4000-8000-0000000000a1',
           purpose: 'test',
           mode: 'standing',
           askExpiresAt: new Date(Date.now() + 60_000),
@@ -180,6 +191,7 @@ describe('#578 PostgresCredentialAskStore fails closed on an unreachable databas
         store.createAsk({
           credentialId: 'c1',
           requester: ALICE,
+          agentId: '00000000-0000-4000-8000-0000000000a1',
           purpose: 'test',
           mode: 'standing',
           requestedGrantExpiresAt: new Date('garbage'),

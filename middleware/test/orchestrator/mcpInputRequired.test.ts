@@ -45,15 +45,14 @@ import {
   AskUserChoiceTool,
   InMemoryPendingMcpInputStore,
   MCP_INPUT_REQUIRED_SENTINEL_PREFIX,
-  McpManager,
   NativeToolRegistry,
-  Orchestrator,
   REPLAY_ARG_KEY,
   formatMcpInputReply,
   mcpNativeHandler,
   type McpInputReplayer,
   type McpServerConfig,
 } from '@idaria/orchestrator';
+import { McpManager, Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 // #644 — the streaming `done.answer` now carries the AI-Act Art. 50 marking,
 // folded at the delivery boundary. These MCP-flow tests assert the model's own

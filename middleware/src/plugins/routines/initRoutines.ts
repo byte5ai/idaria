@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { currentDispatchCaller, turnContext } from '@idaria/orchestrator';
+import { currentDispatchCaller, kernelTurnIdentity, turnContext } from '@idaria/orchestrator';
 
 import type { JobSchedulerLike } from './routineRunner.js';
 import {
@@ -158,13 +158,16 @@ export async function initRoutines(
     resolveContext: () => {
       const ctx = routineTurnContext.current();
       if (!ctx) return undefined;
-      // The CLI runtime has no orchestrator turn scope, only its dispatcher.
-      const agentSlug = turnContext.currentAgentSlug() ?? currentDispatchCaller()?.agentSlug;
+      // #2507 / ADR-0409 — the agent and MCP identity the kernel established
+      // for the turn, never the turn scope's copy. The public MCP path has no
+      // agent turn, only its dispatcher.
+      const identity = kernelTurnIdentity();
+      const agentSlug = identity?.agentSlug ?? currentDispatchCaller()?.agentSlug;
       // #1743 — the creator's zone when the channel reported one.
       const timeZone = turnContext.current()?.userTimeZone;
       // #1907 — the identity the turn's MCP calls act as (session or channel
       // identity, never a client header), so the routine can act as its owner.
-      const mcpUserKey = turnContext.current()?.mcpUserKey;
+      const mcpUserKey = identity?.mcpUserKey;
       return {
         ...ctx,
         ...(agentSlug ? { agentSlug } : {}),

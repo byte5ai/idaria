@@ -31,9 +31,9 @@ import type {
   PluginCatalog,
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const LEGACY_ID = 'de.byte5.integration.stale-manifest';
 

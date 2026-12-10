@@ -6,12 +6,13 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { createRuntimeRouter } from '../src/routes/runtime.js';
-import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
+import { ConfigChangeRefusedError, InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type {
   PluginCatalog,
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
+import { CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * Theme D: post-install credential editing via
@@ -43,6 +44,8 @@ interface HarnessOpts {
   }>;
   /** Initial registry config — simulates non-secret values seeded at install time. */
   initialConfig?: Record<string, unknown>;
+  /** The operator audit log; absent by default. */
+  audit?: { record: (...args: never[]) => Promise<unknown> };
 }
 
 async function makeHarness(opts: HarnessOpts = {}): Promise<Harness> {
@@ -99,6 +102,7 @@ async function makeHarness(opts: HarnessOpts = {}): Promise<Harness> {
     promptContributionRegistry: { labels: () => [], count: () => 0 } as never,
     ...(wireVault ? { vault } : {}),
     ...(catalog ? { catalog } : {}),
+    ...(opts.audit ? { audit: opts.audit as never } : {}),
   });
   app.use('/api/v1/admin/runtime', router);
 
@@ -682,4 +686,137 @@ describe('runtime secrets route — enum setup fields edited after install (#199
     assert.equal(((await res.json()) as { reason: string }).reason, 'required');
     assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['dm_policy'], 'open');
   });
+});
+
+describe('#2727 · a refused config change leaves the vault as it was', () => {
+  let h: Harness | undefined;
+  afterEach(async () => {
+    if (h) await h.close();
+  });
+
+  it('answers install.write_failed (503) with a neutral text; no secret is written', async () => {
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'base_url', type: 'url' },
+      ],
+      initialConfig: { base_url: 'https://a.example' },
+    });
+    const registry = h.registry;
+    registry.updateConfig = () => Promise.reject(new ConfigChangeRefusedError('de.byte5.agent.test'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
+    });
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as { code: string; message: string };
+    assert.equal(body.code, 'install.write_failed');
+    assert.equal(body.message, new ConfigChangeRefusedError('x').message);
+    assert.deepEqual(await h.vault.listKeys('de.byte5.agent.test'), []);
+    assert.equal(registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
+  });
+
+  it('a failed vault write restores the previous config', async () => {
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'base_url', type: 'url' },
+      ],
+      initialConfig: { base_url: 'https://a.example' },
+    });
+    h.vault.setMany = () => Promise.reject(new Error('vault locked'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
+    });
+    assert.equal(res.status, 500);
+    const answer = (await res.json()) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_write_failed');
+    // the vault write had started: a vault applies a batch before it persists it
+    assert.equal(answer.message, CHANGE_FAILED_TEXT);
+    assert.doesNotMatch(answer.message, /vault locked/);
+    assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
+  });
+
+  // #2734 — a delete that fails after setMany keeps the new secret: the
+  // answer must not say nothing was saved.
+  it('a vault delete failing after the set answers that part may be saved', async () => {
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'old_key', type: 'secret' },
+      ],
+    });
+    await h.vault.setMany('de.byte5.agent.test', { old_key: 'o1' });
+    h.vault.deleteKey = () => Promise.reject(new Error('internal-detail: vault file locked'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1' }, delete: ['old_key'] }),
+    });
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /internal-detail/);
+    const answer = JSON.parse(text) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_write_failed');
+    assert.equal(answer.message, CHANGE_FAILED_TEXT);
+    assert.deepEqual((await h.vault.listKeys('de.byte5.agent.test')).sort(), ['api_key', 'old_key']);
+  });
+
+  // #2730 — an error after the setup write (here: reading the key names
+  // back) answers its code and a text that does not claim nothing was saved.
+  it('an error after the write answers runtime.vault_write_failed without claiming nothing was saved', async () => {
+    h = await makeHarness({
+      setupFields: [{ key: 'api_key', type: 'secret' }],
+    });
+    h.vault.listKeys = () => Promise.reject(new Error('internal-detail: vault index unreadable'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1' } }),
+    });
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /internal-detail/);
+    const answer = JSON.parse(text) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_write_failed');
+    // the values were written; only reading the key names back failed
+    assert.equal(answer.message, CHANGE_FAILED_TEXT);
+  });
+
+  it('GET answers runtime.vault_read_failed with a neutral text', async () => {
+    h = await makeHarness({ setupFields: [{ key: 'api_key', type: 'secret' }] });
+    h.vault.listKeys = () => Promise.reject(new Error('internal-detail: vault index unreadable'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`);
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /internal-detail/);
+    const answer = JSON.parse(text) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_read_failed');
+    assert.equal(answer.message, READ_FAILED_TEXT);
+  });
+
+  it('a failing audit write leaves the change whole: config and secret written, no cause in the answer', async () => {
+    // `recordOperatorAudit` logs a failed audit write and carries on.
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'base_url', type: 'url' },
+      ],
+      initialConfig: { base_url: 'https://a.example' },
+      audit: { record: () => Promise.reject(new Error('audit table unavailable')) },
+    });
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
+    });
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(await res.text(), /audit table/);
+    assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://b.example');
+    assert.deepEqual(await h.vault.listKeys('de.byte5.agent.test'), ['api_key']);
+  });
+
 });

@@ -11,12 +11,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { admitModelCall } from '@idaria/llm-provider';
-import {
-  currentExecutionContext,
-  resetModelGatewayForTests,
-  runInExecutionContext,
-  setModelGatewayMode,
-} from '@idaria/usage-telemetry';
+import { currentExecutionContext, runInExecutionContext } from '@idaria/usage-telemetry';
 
 import { InMemoryTaskStore } from '../packages/harness-orchestrator/src/tasks/inMemoryTaskStore.js';
 import { carryTaskContext } from '../packages/harness-orchestrator/src/tasks/taskTypes.js';
@@ -24,6 +19,7 @@ import {
   defineLongRunningTool,
   splitTaskContext,
 } from '../packages/harness-orchestrator/src/tasks/longRunningTool.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 
 afterEach(() => resetModelGatewayForTests());
 

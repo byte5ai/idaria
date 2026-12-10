@@ -20,12 +20,6 @@
  * VerifierService stays kernel-side as the orchestrator-binding wrapper;
  * the kernel late-resolves `verifier@1` after Orchestrator construction
  * and wraps the bundle's pipeline + (optional) store with VerifierService.
- *
- * The `createGraphLookupTool` factory is exported for kernel-side
- * accounting/HR LocalSubAgent construction (it produces a
- * `LocalSubAgentTool` from `@idaria/plugin-api` — no service-
- * capability, just a factory function). The kernel imports it directly
- * from this package's barrel.
  */
 
 export { activate } from './plugin.js';
@@ -84,6 +78,7 @@ export type { BoundVerdict } from './verdictBinding.js';
 
 // correctionPrompt
 export { buildCorrectionPrompt } from './correctionPrompt.js';
+export type { CorrectionPromptOptions } from './correctionPrompt.js';
 
 // DeterministicChecker
 export { DeterministicChecker } from './deterministicChecker.js';
@@ -110,12 +105,6 @@ export { detectFailureReplay } from './failureReplayDetector.js';
 // GraphEvidenceFetcher
 export { GraphEvidenceFetcher } from './graphEvidenceFetcher.js';
 export type { GraphEvidenceFetcherOptions } from './graphEvidenceFetcher.js';
-
-// graphLookupTool — sub-agent tool factory consumed by the accounting/HR
-// LocalSubAgent constructions in the kernel. Returns a
-// `LocalSubAgentTool` (shape lifted to `@idaria/plugin-api` in
-// sub-commit 2a).
-export { createGraphLookupTool } from './graphLookupTool.js';
 
 // triggerRouter
 export { shouldTriggerVerifier } from './triggerRouter.js';

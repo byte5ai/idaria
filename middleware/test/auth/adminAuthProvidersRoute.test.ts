@@ -13,9 +13,11 @@ import {
   ProviderCatalog,
   ProviderRegistry,
 } from '../../src/auth/providerRegistry.js';
+import { createPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { AuthProvider } from '../../src/auth/providers/AuthProvider.js';
 import { createAdminAuthRouter } from '../../src/routes/adminAuth.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 /**
  * Provider-toggle integration test. Stubs the platform-settings KV +
@@ -119,7 +121,7 @@ describe('/api/v1/admin/auth/providers router', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as express.Request).session = session;
+      signIn(req, session);
       next();
     });
     app.use(
@@ -138,6 +140,51 @@ describe('/api/v1/admin/auth/providers router', () => {
 
   after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('GET /password-policy describes the active policy (ADR 0396)', async () => {
+    // No policy is wired in this harness: the router falls back to strict.
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/password-policy`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      password_policy: {
+        mode: 'strict',
+        mode_source: 'node_env',
+        min_length: 15,
+        max_length: 1024,
+        common_passwords: 1197,
+      },
+    });
+  });
+
+  it('GET /password-policy says when the instance runs relaxed, and why', async () => {
+    const app = express();
+    app.use(
+      '/api/v1/admin/auth',
+      createAdminAuthRouter({
+        registry,
+        catalog,
+        settings: settings as unknown as PlatformSettingsStore,
+        audit: audit as unknown as AdminAuditLog,
+        passwordPolicy: createPasswordPolicy({ mode: 'relaxed', modeSource: 'setting' }),
+      }),
+    );
+    const relaxed = await listenLoopback(app);
+    try {
+      const port = (relaxed.address() as AddressInfo).port;
+      const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/auth/password-policy`);
+      assert.deepEqual(await res.json(), {
+        password_policy: {
+          mode: 'relaxed',
+          mode_source: 'setting',
+          min_length: 8,
+          max_length: 1024,
+          common_passwords: 0,
+        },
+      });
+    } finally {
+      await new Promise<void>((resolve) => relaxed.close(() => resolve()));
+    }
   });
 
   it('GET /providers returns catalog with active flags', async () => {

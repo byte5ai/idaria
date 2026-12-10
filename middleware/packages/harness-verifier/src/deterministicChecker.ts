@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type {
   Claim,
   ClaimVerdict,
@@ -5,6 +7,7 @@ import type {
   OdooRecordRef,
 } from './claimTypes.js';
 import { SOFT_ANCHOR_REF_FIELDS, hasOdooRecordAnchor } from './claimTypes.js';
+import { scopedReading, type ScopedReading } from './scopedReading.js';
 import { matchesRecord, type RecordHandle } from './entityHandle.js';
 import {
   claimNamesPeriod,
@@ -74,6 +77,12 @@ export interface GraphReader {
 export interface CheckContext {
   /** #1574 — the Odoo records the checked turn's tools read. */
   readonly turnRecords?: readonly TurnRecord[];
+  /**
+   * ADR 0424 — HR records, read through the HR plugin's scoped tool for the
+   * readers of the checked turn (the kernel's `scopedHrReader`). Absent: HR
+   * models are not read, and a claim that needs them stays unverified.
+   */
+  readonly hrReader?: OdooReader;
 }
 
 export interface DeterministicCheckerOptions {
@@ -160,6 +169,8 @@ export class DeterministicChecker {
   private readonly log: (msg: string) => void;
   private readonly odoo?: OdooReader;
   private readonly graph?: GraphReader;
+  /** The reader of the check running here (one per public entry point). */
+  private readonly readings = new AsyncLocalStorage<ScopedReading>();
 
   constructor(opts: DeterministicCheckerOptions) {
     this.odoo = opts.odoo;
@@ -172,8 +183,29 @@ export class DeterministicChecker {
       });
   }
 
+  /** The Odoo reader of the running check: HR models through `hrReader`
+   *  only, everything else through the configured reader. */
+  private reader(): OdooReader | undefined {
+    return this.readings.getStore()?.reader ?? this.odoo;
+  }
+
+  /**
+   * Runs one check with its own reader and marks a verdict that rests on an
+   * HR read `scoped` (its values are not stored, ADR 0424).
+   */
+  private async scoped<T extends ClaimVerdict>(ctx: CheckContext, run: () => Promise<T>): Promise<T> {
+    if (this.readings.getStore()) return run();
+    const reading = scopedReading(this.odoo, ctx.hrReader);
+    const verdict = await this.readings.run(reading, run);
+    return reading.hr && verdict.status === 'contradicted' ? { ...verdict, scoped: true } : verdict;
+  }
+
   /** Check one claim. Always resolves — never throws. */
   async check(claim: HardClaim, ctx: CheckContext = {}): Promise<ClaimVerdict> {
+    return this.scoped(ctx, () => this.checkUnscoped(claim, ctx));
+  }
+
+  private async checkUnscoped(claim: HardClaim, ctx: CheckContext): Promise<ClaimVerdict> {
     try {
       if (claim.expectedSource === 'odoo') {
         return await this.checkOdoo(claim, ctx);
@@ -203,7 +235,11 @@ export class DeterministicChecker {
    * hands the claim to the judge as before. Always resolves.
    */
   async checkNameAgainstTurnRecords(claim: Claim, ctx: CheckContext): Promise<ClaimVerdict> {
-    if (!this.odoo) return unverified(claim, 'no odoo reader configured');
+    return this.scoped(ctx, () => this.checkNameUnscoped(claim, ctx));
+  }
+
+  private async checkNameUnscoped(claim: Claim, ctx: CheckContext): Promise<ClaimVerdict> {
+    if (!this.reader()) return unverified(claim, 'no odoo reader configured');
     const pinned = claim.odooRecord?.model;
     const byModel = turnRecordIdsByModel(
       ctx.turnRecords,
@@ -241,11 +277,15 @@ export class DeterministicChecker {
    * `client_order_ref`, …). Unknown model ⇒ `unverified`, the judge decides.
    * Always resolves — never throws.
    */
-  async checkRecordExists(claim: Claim): Promise<ClaimVerdict> {
+  async checkRecordExists(claim: Claim, ctx: CheckContext = {}): Promise<ClaimVerdict> {
+    return this.scoped(ctx, () => this.checkRecordExistsUnscoped(claim));
+  }
+
+  private async checkRecordExistsUnscoped(claim: Claim): Promise<ClaimVerdict> {
     if (!hasOdooRecordAnchor(claim)) {
       return unverified(claim, 'claim has no odoo record anchor');
     }
-    if (!this.odoo) return unverified(claim, 'no odoo reader configured');
+    if (!this.reader()) return unverified(claim, 'no odoo reader configured');
     const ref = claim.odooRecord!;
     try {
       if (typeof ref.id === 'number') {
@@ -256,7 +296,7 @@ export class DeterministicChecker {
         return unverified(claim, `no known reference field for ${ref.model}`);
       }
       for (const field of fields) {
-        const ids = (await this.odoo.execute({
+        const ids = (await this.reader()!.execute({
           model: ref.model,
           method: 'search',
           positionalArgs: [[[field, '=', ref.ref]]],
@@ -279,7 +319,7 @@ export class DeterministicChecker {
   // --- Odoo ---------------------------------------------------------------
 
   private async checkOdoo(claim: HardClaim, ctx: CheckContext): Promise<ClaimVerdict> {
-    if (!this.odoo) return unverified(claim, 'no odoo reader configured');
+    if (!this.reader()) return unverified(claim, 'no odoo reader configured');
     const ref = claim.odooRecord;
 
     switch (claim.type) {
@@ -496,7 +536,7 @@ export class DeterministicChecker {
     ids: readonly number[],
     fields: readonly string[],
   ): Promise<Array<Record<string, unknown>>> {
-    const rows = (await this.odoo!.execute({
+    const rows = (await this.reader()!.execute({
       model,
       method: 'read',
       positionalArgs: [[...ids], [...fields]],
@@ -511,7 +551,7 @@ export class DeterministicChecker {
     domain: unknown[],
     fields: readonly string[],
   ): Promise<Array<Record<string, unknown>>> {
-    const rows = (await this.odoo!.execute({
+    const rows = (await this.reader()!.execute({
       model,
       method: 'search_read',
       positionalArgs: [domain, [...fields]],
@@ -530,7 +570,7 @@ export class DeterministicChecker {
     if (!ref) return unverified(claim, 'id claim without odoo model');
 
     if (typeof ref.id === 'number') {
-      const rows = (await this.odoo!.execute({
+      const rows = (await this.reader()!.execute({
         model: ref.model,
         method: 'read',
         positionalArgs: [[ref.id], ['id']],
@@ -552,7 +592,7 @@ export class DeterministicChecker {
       // `unverified`.
       const known = SOFT_ANCHOR_REF_FIELDS[ref.model];
       for (const field of known ?? ['name']) {
-        const ids = (await this.odoo!.execute({
+        const ids = (await this.reader()!.execute({
           model: ref.model,
           method: 'search',
           positionalArgs: [[[field, '=', ref.ref]]],

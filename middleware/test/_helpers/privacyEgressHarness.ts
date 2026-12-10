@@ -13,7 +13,6 @@ import type {
 } from '@idaria/llm-provider';
 import {
   NativeToolRegistry,
-  Orchestrator,
   type ChatStreamEvent,
 } from '@idaria/orchestrator';
 import type {
@@ -21,6 +20,7 @@ import type {
   TurnReceiptRecordInput,
 } from '@idaria/plugin-api';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from './kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,

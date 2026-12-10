@@ -86,6 +86,14 @@ export type ConversationSendOutcome =
    *  `cardMessageId` is the card and the `messageId` of every `card_answer`
    *  event for it. */
   | { outcome: 'delivered'; messageId?: string; cardMessageId?: string }
+  /**
+   * ADR-0406 — what the kernel hands back: `code` is a lower-snake-case
+   * identifier of the failure class (`channel_error` when the channel plugin
+   * gave none). `message` is the channel plugin's fixed sentence, bounded by
+   * the kernel (one line, at most 300 characters, replaced by
+   * `the channel reported <code>` when it looked like a raw error), or the
+   * kernel's own sentence. A channel plugin that threw is never quoted.
+   */
   | { outcome: 'unreachable'; code: string; message: string };
 
 /** What a channel can do with a conversation send, as its plugin declared it. */

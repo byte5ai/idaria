@@ -13,13 +13,26 @@
  * changes), which is the key into this set.
  */
 
+import { consumerHandles } from './bootHandles.js';
+
 let bypassedServerIds: ReadonlySet<string> = new Set();
 
-/** Replace the set of MCP server ids whose tool results bypass Privacy Shield
- *  masking. Called by the middleware on boot and on every MCP-server change. */
-export function setMcpPrivacyBypassServers(ids: Iterable<string>): void {
+/** Replaces the set of MCP server ids whose tool results bypass Privacy
+ *  Shield masking. */
+export type McpServerSetSetter = (ids: Iterable<string>) => void;
+
+/**
+ * #2716 / ADR 0442 — the setter, a boot handle: the kernel's MCP grant policy
+ * takes `grantPolicy` when its module loads and calls it on boot and on every
+ * MCP-server change; `kernel` is the kernel's boot slot. Not in the package
+ * index.
+ */
+export const installMcpPrivacyBypassServers = consumerHandles<
+  'grantPolicy' | 'kernel',
+  McpServerSetSetter
+>('MCP privacy bypass', ['grantPolicy', 'kernel'], (ids) => {
   bypassedServerIds = new Set(ids);
-}
+});
 
 /** True when this MCP server is currently operator-flagged privacy-bypass. */
 export function isMcpServerPrivacyBypassed(serverId: string | undefined): boolean {

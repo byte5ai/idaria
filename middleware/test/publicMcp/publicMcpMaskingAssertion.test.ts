@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { MCP_INVOKE_SCOPE, MCP_LIST_SCOPE } from '@idaria/api-key-auth';
-import { NativeToolRegistry, ToolDispatchService } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { PrivacyTurnHandle, ToolDispatchResult } from '@idaria/orchestrator';
 
 import type {
@@ -20,6 +20,7 @@ import {
   type Harness,
   type HarnessOptions,
 } from './harness.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHolders.js';
 
 /**
  * W4 (finding 2) — `masked()` is an ENFORCED assertion, not documentation.

@@ -4,6 +4,7 @@ import {
   toolErrorFromException,
   type TranscriptionService,
 } from '@idaria/plugin-api';
+import { UPLOADS_WITHHELD_TOOL_ANSWER, uploadsWithheldFromModel } from '../uploadIngest.js';
 import { z } from 'zod';
 
 import { isRecordingAttachment } from '../attachmentExtract.js';
@@ -124,12 +125,21 @@ export interface TranscribeRecordingToolDeps {
   readonly makeSessionLogger: (
     agentSlug: string | undefined,
   ) => SessionLogger | undefined;
+  /**
+   * #2582 / ADR-0428 — the turn's agent's automatic memory switch. Not `true`
+   * (or absent, or rejecting) → the transcript turns are written tail-only:
+   * kept for the conversation, not recalled in other conversations.
+   */
+  readonly rememberTurns?: (agentSlug: string | undefined) => Promise<boolean>;
 }
 
 export class TranscribeRecordingTool {
   constructor(private readonly deps: TranscribeRecordingToolDeps) {}
 
   async handle(input: unknown): Promise<string> {
+    // ADR-0433 — an agent that keeps files from its model transcribes none,
+    // also a recording that is not an upload of this conversation.
+    if (uploadsWithheldFromModel()) return UPLOADS_WITHHELD_TOOL_ANSWER;
     const parsed = TranscribeRecordingInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid transcribe_recording input — ${parsed.error.issues
@@ -215,6 +225,9 @@ export class TranscribeRecordingTool {
     if (!logger) return 0;
     const scope = turn?.sessionScope ?? `transcript-${sanitizeKey(storageKey)}`;
     const userId = turn?.resolvedIdariaUserId ?? turn?.userId;
+    // Read once per recording: its utterances are written in one go.
+    const remembered =
+      (await this.deps.rememberTurns?.(turn?.agentSlug).catch(() => false)) === true;
 
     // Per-utterance timestamps: ingest time + the utterance's offset into the
     // recording. `turnNodeId` is millisecond-keyed, so same-ms entries would
@@ -248,6 +261,7 @@ export class TranscribeRecordingTool {
           // utterances stay out of cross-session recall like any unprotected
           // turn. The session's own tail keeps them.
           unprotected: true,
+          ...(remembered ? {} : { tailOnly: true }),
         });
         written += 1;
       }

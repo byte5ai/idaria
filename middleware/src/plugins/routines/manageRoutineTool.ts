@@ -1,3 +1,4 @@
+import { currentOriginatorCandidate } from '@idaria/orchestrator';
 import {
   JobValidationError,
   buildEmailColdStartTarget,
@@ -313,6 +314,9 @@ export class ManageRoutineTool {
       // #1743 / ADR 0240 — the creator's zone, else the instance's.
       timezone: resolveTimeZone(ctx.timeZone, this.defaultTimeZone),
       ...(ctx.mcpUserKey ? { mcpUserKey: ctx.mcpUserKey } : {}),
+      // ADR 0424 §9 — who answers for the routine's runs: the creating turn's
+      // person, from the kernel's record (never the model's or the plugin's).
+      originator: currentOriginatorCandidate() ?? null,
       ...(originScope ? { originScope } : {}),
     });
     return JSON.stringify({

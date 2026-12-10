@@ -27,7 +27,7 @@ import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buil
 import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
-import { ChannelResolver } from '../packages/harness-orchestrator/src/routing/channelResolver.js';
+import { ChannelResolver, markKernelBuilt } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const MIRA_ID = '0b6f4c6e-1111-4c4a-b3e6-0b51c89c4f01';
 const OTTO_ID = '0b6f4c6e-2222-4c4a-b3e6-0b51c89c4f02';
@@ -61,6 +61,7 @@ function deps(): OrchestratorDeps {
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
+    markKernelBuilt,
   };
 }
 

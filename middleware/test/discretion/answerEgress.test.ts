@@ -18,7 +18,7 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
@@ -27,10 +27,11 @@ import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import {
   NativeToolRegistry as DistNativeToolRegistry,
-  Orchestrator as DistOrchestrator,
   turnContext as distTurnContext,
 } from '@idaria/orchestrator';
 import { RAW_EMAIL, countingService } from '../_helpers/privacyEgressHarness.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { Orchestrator as DistOrchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'Paula verlässt das Unternehmen zum Monatsende';
 
@@ -260,14 +261,18 @@ describe('the answer egress (criterion 18)', () => {
       pendingUserChoice: { question: SECRET },
       surface: { kind: 'canvas' },
       recalled: { plans: [] },
-      contributions: [{ id: 'c1', text: SECRET }],
+      contributions: [
+        { id: 'c1', text: SECRET, status: 'delivered' },
+        { id: 'c2', text: 'Ben konnte gerade nicht antworten.', status: 'failed' },
+      ],
     };
     const guarded = (await turnContext.run({ turnId: 'turn-new', turnDate: '2026-11-20', discretion }, () =>
       (orchestrator as unknown as { guardAnswerEgress(r: unknown, l: string): Promise<Record<string, unknown>> })
         .guardAnswerEgress(full, 'de'),
     )) as Record<string, unknown>;
     assert.equal(JSON.stringify(guarded).includes('Paula'), false);
-    assert.deepEqual(Object.keys(guarded).sort(), ['answer', 'iterations', 'toolCalls', 'turnId']);
+    assert.deepEqual(Object.keys(guarded).sort(), ['answer', 'contributions', 'iterations', 'toolCalls', 'turnId']);
+    assert.deepEqual((guarded['contributions'] as { id: string }[]).map((c) => c.id), ['c2'], 'ADR-0379: only the failure line');
   });
 
   it('a web-chat turn (no origin) keeps its owner as its one reader', async () => {

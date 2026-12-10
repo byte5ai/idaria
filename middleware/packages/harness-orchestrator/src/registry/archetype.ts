@@ -179,20 +179,12 @@ const SEEDED: ReadonlyMap<ArchetypeId, ArchetypeDescriptor> = new Map([
   [FACILITATOR_DESCRIPTOR.id, FACILITATOR_DESCRIPTOR],
 ]);
 
-// One registry per process, also when this package is loaded twice (source
-// and build): a descriptor registered through one copy must hold for the other.
-const REGISTRY_KEY = Symbol.for('idaria.agentArchetypes');
+// #2696 / ADR 0442 — one registry per package instance, module-private: no key
+// in the global symbol registry reaches it. The kernel loads this package once;
+// a second copy (a plugin that bundles it, a test that imports `src` beside
+// `dist`) gets a registry of its own that no kernel reader sees.
 type Registry = Map<ArchetypeId, ArchetypeDescriptor>;
-
-function registry(): Registry {
-  const holder = globalThis as unknown as Record<symbol, Registry | undefined>;
-  let map = holder[REGISTRY_KEY];
-  if (!map) {
-    map = new Map(SEEDED);
-    holder[REGISTRY_KEY] = map;
-  }
-  return map;
-}
+const archetypes: Registry = new Map(SEEDED);
 
 const ARCHETYPE_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
 
@@ -205,7 +197,22 @@ export function isArchetypeId(raw: unknown): raw is ArchetypeId {
  * kernel's own and cannot be redefined. Returns a disposer that removes the
  * descriptor again, after which agents of that archetype omit everything.
  */
-export function registerArchetype(descriptor: ArchetypeDescriptor): () => void {
+export type ArchetypeRegistrar = (descriptor: ArchetypeDescriptor) => () => void;
+
+let registrarInstalled = false;
+
+/**
+ * #2696 / ADR 0442 — the one writer of the archetype registry. The kernel takes
+ * it when its module loads, before any plugin is loaded, and hands it to the
+ * archetype sync only; every later call throws. Not in the package index.
+ */
+export function installArchetypeRegistry(): ArchetypeRegistrar {
+  if (registrarInstalled) throw new Error('the archetype registry writer is already installed');
+  registrarInstalled = true;
+  return registerArchetype;
+}
+
+function registerArchetype(descriptor: ArchetypeDescriptor): () => void {
   if (!isArchetypeId(descriptor.id)) {
     throw new Error(`archetype id '${String(descriptor.id)}' is not valid (lowercase, digits, hyphens)`);
   }
@@ -230,18 +237,18 @@ export function registerArchetype(descriptor: ArchetypeDescriptor): () => void {
     adds: Object.freeze([...(descriptor.adds ?? [])]),
     requires: Object.freeze([...(descriptor.requires ?? [])]),
   });
-  const previous = registry().get(frozen.id);
-  registry().set(frozen.id, frozen);
+  const previous = archetypes.get(frozen.id);
+  archetypes.set(frozen.id, frozen);
   return () => {
-    if (registry().get(frozen.id) !== frozen) return;
+    if (archetypes.get(frozen.id) !== frozen) return;
     // What was there before comes back: for `facilitator` the kernel's seed,
     // which stays the fallback while an engine plugin without a descriptor of
     // its own is still supported. Anything else is gone, and its agents omit
     // everything.
     const seed = SEEDED.get(frozen.id);
-    if (seed) registry().set(frozen.id, seed);
-    else if (previous && previous.source === 'kernel') registry().set(frozen.id, previous);
-    else registry().delete(frozen.id);
+    if (seed) archetypes.set(frozen.id, seed);
+    else if (previous && previous.source === 'kernel') archetypes.set(frozen.id, previous);
+    else archetypes.delete(frozen.id);
   };
 }
 
@@ -260,11 +267,11 @@ export function archetypeRequires(
 }
 
 export function getArchetype(id: ArchetypeId): ArchetypeDescriptor | undefined {
-  return registry().get(id);
+  return archetypes.get(id);
 }
 
 export function listArchetypes(): ArchetypeDescriptor[] {
-  return [...registry().values()];
+  return [...archetypes.values()];
 }
 
 /** What an agent row says about its archetype. */

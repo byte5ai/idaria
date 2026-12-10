@@ -9,7 +9,7 @@ import {
   type SessionSummary,
   type SessionView,
 } from '@idaria/plugin-api';
-import { turnContext } from './turnContext.js';
+import { currentTurnIsShielded } from './turnProtection.js';
 
 const KnowledgeGraphInputSchema = z.object({
   query: z.enum([
@@ -152,7 +152,7 @@ export function graphViewAccess(
         // The own conversation reads in full, like recall's tail.
         return scope === ownScope
           ? graph.getSession(scope)
-          : graph.getSession(scope, { userId });
+          : withoutTailOnlyTurns(await graph.getSession(scope, { userId }));
       },
     };
   }
@@ -167,8 +167,22 @@ export function graphViewAccess(
       : {},
     scopeAllowed: allowed,
     readSession: async (scope) =>
-      allowed(scope) && audience ? graph.getSession(scope, { audienceOwners: audience }) : null,
+      allowed(scope) && audience
+        ? withoutTailOnlyTurns(await graph.getSession(scope, { audienceOwners: audience }))
+        : null,
   };
+}
+
+/**
+ * #2582 / ADR-0428 — a tail-only turn belongs to its own conversation (the
+ * agent's automatic memory was off, or the capture filter kept it as
+ * continuity only). Read from another conversation it is left out, as
+ * `graphNodeAccess` does for nodes and every turn search does.
+ */
+function withoutTailOnlyTurns(view: SessionView | null): SessionView | null {
+  if (!view) return null;
+  const turns = view.turns.filter((t) => t.turn.props['tailOnly'] !== true);
+  return turns.length === view.turns.length ? view : { ...view, turns };
 }
 
 export class KnowledgeGraphTool {
@@ -413,7 +427,6 @@ function truncateForOutput(s: string, max: number): string {
  * result's masking only catches detector-visible spans.
  */
 function shieldedSearch(): { excludeUnprotected?: true } {
-  return turnContext.current()?.privacyHandle !== undefined
-    ? { excludeUnprotected: true }
-    : {};
+  // #2551 — the turn's shield as the kernel recorded it; a scope may add one.
+  return currentTurnIsShielded() ? { excludeUnprotected: true } : {};
 }

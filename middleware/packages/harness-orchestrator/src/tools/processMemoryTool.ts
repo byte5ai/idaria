@@ -14,7 +14,7 @@ import {
 } from '@idaria/plugin-api';
 
 import { currentTurnIsShielded, isCurrentTurnUnprotected } from '../turnProtection.js';
-import { turnContext } from '../turnContext.js';
+import { kernelGraphReadView, kernelTurnIdentity } from '../kernelTurnIdentity.js';
 
 /**
  * Palaia Phase 7 (OB-76) — vier native Orchestrator-Tools, die gegen die
@@ -233,11 +233,13 @@ export type ProcessBoundary = { kind: 'none' } | { kind: 'agent'; prefix: string
 
 /** The current turn's process boundary (see above). */
 export function currentProcessBoundary(): ProcessBoundary {
-  const ctx = turnContext.current();
-  const bound = ctx?.graphReadScope?.value;
-  if (!ctx || !bound) return { kind: 'none' };
+  // #2551 / ADR-0409 — boundary and agent from the kernel's record of the
+  // agent turn, not from the scope a plugin can run code under.
+  const view = kernelGraphReadView();
+  if (!view) return { kind: 'none' };
+  const bound = view.boundary;
   if (bound.kind === 'conversation' || bound.kind === 'members') return { kind: 'none' };
-  return { kind: 'agent', prefix: agentScopePrefix(ctx.agentSlug ?? 'default') };
+  return { kind: 'agent', prefix: agentScopePrefix(view.identity?.agentSlug ?? 'default') };
 }
 
 export function currentProcessReadFilter(
@@ -292,7 +294,8 @@ function recordToBrief(record: ProcessRecord): {
 
 /** #1843 — the canonical idaria user id of the turn's caller, when known. */
 export function creatorOfCurrentTurn(): { createdByIdariaUserId?: string } {
-  const id = turnContext.current()?.resolvedIdariaUserId;
+  // #2507 / ADR-0409 — the person the kernel established for the turn.
+  const id = kernelTurnIdentity()?.resolvedIdariaUserId;
   return id ? { createdByIdariaUserId: id } : {};
 }
 

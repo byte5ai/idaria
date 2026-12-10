@@ -2,6 +2,7 @@ import type {
   CaptureDisclosure,
   MemoryStore,
   TurnAmend,
+  TurnColleagueContribution,
   TurnIdentityGuardVerdict,
   TurnIngest,
 } from '@idaria/plugin-api';
@@ -38,7 +39,7 @@ export interface SessionLogEntry {
   entityRefs?: EntityRef[];
   /**
    * Stable identity of the human behind the turn — Teams AAD object id or the
-   * HTTP `x-user-id` header. Propagated to the graph for per-user filtering.
+   * web session's idaria user id. Propagated to the graph for per-user filtering.
    * Not written into the markdown transcript (privacy/readability).
    */
   userId?: string;
@@ -71,11 +72,20 @@ export interface SessionLogEntry {
    */
   source?: 'recording';
   /**
+   * ADR 0424 §10 — the turn read data of an access scope: it is written as a
+   * session-continuity record only (no embedding, no cross-session recall, no
+   * entity capture). Set by the writer from the discretion state of the turn
+   * it writes (`TurnRecordWriter`), never read from whatever scope the write
+   * happens to run in: a deferred write (verifier) can run in another one.
+   */
+  accessScoped?: boolean;
+  /**
    * #584 WS I — override for the turn timestamp (ISO). Batch transcript
    * ingestion writes many entries in one tick; `turnNodeId(scope, time)` is
    * millisecond-keyed, so same-ms entries would silently upsert into ONE
    * graph turn. Callers ingesting a recording derive per-utterance times from
-   * the segment offsets instead. Absent → `new Date()` exactly as before.
+   * the segment offsets instead. Absent → the clock, moved past the logger's
+   * last stamp when two turns fall into one millisecond (`nextTurnTime`).
    */
   time?: string;
   /**
@@ -87,6 +97,14 @@ export interface SessionLogEntry {
   maskedView?: TurnMaskedView;
   /** #1507 — see `TurnIngest.unprotected`. Handed to the graph only. */
   unprotected?: boolean;
+  /**
+   * #2582 / ADR-0428 — the agent's automatic memory is off: the turn is kept
+   * for the conversation's own tail only (`TurnIngest.tailOnly`: no embedding,
+   * no cross-session recall, no entity edges, never promoted). Handed to the
+   * graph; the transcript block carries only the mark (#2612), so a startup
+   * backfill replays the turn tail-only too.
+   */
+  tailOnly?: boolean;
   /** Spec 2042 — see `TurnIngest.identityGuard`. Handed to the graph only. */
   identityGuard?: TurnIdentityGuardVerdict;
   /**
@@ -95,11 +113,23 @@ export interface SessionLogEntry {
    * the user-visible web-chat mirror keeps the notice instead.
    */
   transcriptAnswer?: string;
+  /**
+   * ADR-0390 — see `TurnIngest.colleagueContributions`. Handed to the graph
+   * only: the markdown transcript and the chat mirror keep what the agent
+   * itself said.
+   */
+  colleagueContributions?: readonly TurnColleagueContribution[];
 }
 
 const USER_MSG_MAX = 1_500;
 const ASSISTANT_MSG_MAX = 6_000;
 const SCOPE_MAX_LEN = 80;
+/**
+ * How far the last turn stamp may be ahead of the clock and still push the
+ * next turn past it (`SessionLogger.nextTurnTime`). A larger gap is a clock
+ * that was set back; it is taken as it is, so stamps follow the clock again.
+ */
+const TURN_STAMP_MAX_AHEAD_MS = 1_000;
 
 /**
  * Appends chronological Q&A transcripts to the memory store so future turns can
@@ -149,17 +179,38 @@ export class SessionLogger {
     readonly runTraceStats: RunTraceOutcomeStats = new RunTraceOutcomeStats(),
   ) {}
 
+  /** The stamp of the last turn this logger timed by the clock (epoch ms). */
+  private lastTurnStampMs = 0;
+
+  /**
+   * The time of a turn that brings none of its own: the clock, or one
+   * millisecond past the last stamp when the clock has not moved on since.
+   * `turnNodeId(scope, time)` is millisecond-keyed and the graph upserts by
+   * it, so two turns of one conversation stamped alike would become ONE
+   * record: the later turn's text and labels over whatever the earlier turn
+   * kept and the later one did not set. Each turn stays its own record.
+   */
+  private nextTurnTime(): Date {
+    const clock = Date.now();
+    const ahead = this.lastTurnStampMs - clock;
+    const stamp = ahead >= 0 && ahead < TURN_STAMP_MAX_AHEAD_MS ? this.lastTurnStampMs + 1 : clock;
+    this.lastTurnStampMs = stamp;
+    return new Date(stamp);
+  }
+
   async log(
     entry: SessionLogEntry,
   ): Promise<{ turnExternalId: string; captureDisclosure?: CaptureDisclosure }> {
     // An unparseable `time` override falls back to the clock rather than
     // throwing out of `toISOString()` — this field is public plugin-api
-    // surface now, and a bad timestamp must not lose the turn.
+    // surface now, and a bad timestamp must not lose the turn. An override is
+    // taken as given: its caller owns the ids (a re-ingest of the same
+    // recording lands on the same turns).
     const override = entry.time !== undefined ? new Date(entry.time) : undefined;
     const now =
       override !== undefined && !Number.isNaN(override.getTime())
         ? override
-        : new Date();
+        : this.nextTurnTime();
     const iso = now.toISOString();
     const day = iso.slice(0, 10);
     // Millisecond-precision time so back-to-back turns have unique ids. Trade
@@ -187,6 +238,10 @@ export class SessionLogger {
         entityRefs,
         ...(entry.speaker !== undefined ? { speaker: entry.speaker } : {}),
         ...(entry.source !== undefined ? { source: entry.source } : {}),
+        // #2612 / ADR-0428 — the turn went to the graph tail-only (switch off,
+        // or a scoped tool read, ADR 0424 §10): the transcript says so, so the
+        // startup backfill does not turn it into recallable knowledge.
+        tailOnly: entry.tailOnly === true || entry.accessScoped === true,
       });
 
       // #1753 (ADR-0322) — append, never read the day's file back: a routine
@@ -237,7 +292,8 @@ export class SessionLogger {
               }
             : {}),
           startedAt,
-          finishedAt: Date.now(),
+          // Never before `startedAt`, which may be a stamp moved past the clock.
+          finishedAt: Math.max(Date.now(), startedAt),
         });
       } catch (err) {
         console.error(
@@ -251,7 +307,13 @@ export class SessionLogger {
       const turnExternalId = turnNodeId(gScope, iso);
       let captureDisclosure: CaptureDisclosure | undefined;
       try {
-        const ingested = await this.graph.ingestTurn(turnIngestOf(entry, gScope, iso, entityRefs));
+        // ADR 0424 §10 — a turn that read a scoped tool is not knowledge: it
+        // stays a session-continuity record (no embedding, no cross-session
+        // recall, no entity capture), so nothing of it becomes knowledge the
+        // graph serves without its label. The writer states it with the row.
+        const scoped = entry.accessScoped === true;
+        const ingest = turnIngestOf(entry, gScope, iso, scoped ? [] : entityRefs);
+        const ingested = await this.graph.ingestTurn(scoped ? { ...ingest, tailOnly: true } : ingest);
         // #1082 — the capture filter wrote this turn for session continuity
         // only. Counted per TURN, with or without a trace: the number of
         // filtered turns is the metric, not a trace outcome. Optional chaining
@@ -326,13 +388,19 @@ function turnIngestOf(entry: SessionLogEntry, gScope: string, iso: string, entit
     assistantAnswer: entry.assistantAnswer,
     toolCalls: entry.toolCalls,
     iterations: entry.iterations,
-    entityRefs,
+    // ADR-0428 — a tail-only turn anchors no entity: entity-anchored recall
+    // is a knowledge path (as the capture filter's own tail-only branch).
+    entityRefs: entry.tailOnly === true ? [] : entityRefs,
+    ...(entry.tailOnly === true ? { tailOnly: true } : {}),
     ...(entry.userId ? { userId: entry.userId } : {}),
     ...(entry.owners !== undefined ? { owners: entry.owners } : {}),
     ...(entry.speaker !== undefined ? { speaker: entry.speaker } : {}),
     ...(entry.maskedView !== undefined ? { maskedView: entry.maskedView } : {}),
     ...(entry.unprotected !== undefined ? { unprotected: entry.unprotected } : {}),
     ...(entry.identityGuard !== undefined ? { identityGuard: entry.identityGuard } : {}),
+    ...(entry.colleagueContributions !== undefined && entry.colleagueContributions.length > 0
+      ? { colleagueContributions: entry.colleagueContributions }
+      : {}),
   };
 }
 
@@ -434,6 +502,13 @@ function speakerLabel(speaker: string | undefined, source: 'recording' | undefin
   return speaker ?? 'User';
 }
 
+/**
+ * #2612 / ADR-0428 — the transcript mark of a turn the graph holds tail-only.
+ * The parser in `@idaria/orchestrator-extras` (`sessionTranscriptParser.ts`)
+ * matches the same literal; the two change together.
+ */
+export const TAIL_ONLY_MARK = '<!-- tail-only -->';
+
 function renderTurn(args: {
   time: string;
   userMessage: string;
@@ -443,6 +518,7 @@ function renderTurn(args: {
   entityRefs: EntityRef[];
   speaker?: string;
   source?: 'recording';
+  tailOnly?: boolean;
 }): string {
   const telemetry =
     args.toolCalls !== undefined || args.iterations !== undefined
@@ -455,8 +531,12 @@ function renderTurn(args: {
     args.entityRefs.length > 0
       ? `\n<!-- entities: ${JSON.stringify(args.entityRefs.map(serialiseRef))} -->\n`
       : '';
+  // #2612 — read back by `parseSessionTranscript` (orchestrator-extras).
+  // Right under the heading, before the answer: the parser splits blocks on
+  // `---`, which an answer may contain; the heading's fragment always keeps it.
   return [
     `### ${args.time}Z`,
+    ...(args.tailOnly === true ? [TAIL_ONLY_MARK] : []),
     '',
     `**${speakerLabel(args.speaker, args.source)}:**`,
     '',

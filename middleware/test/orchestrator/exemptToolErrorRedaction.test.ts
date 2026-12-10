@@ -6,11 +6,10 @@ import type { PrivacyGuardService } from '@idaria/plugin-api';
 
 import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { createFailClosedPrivacyGate } from '../../src/mcp/publicMcpPrivacy.js';
+import { Orchestrator, ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * Intern-exempt self tools (`memory`, `query_processes`, `read_attachment`, …)

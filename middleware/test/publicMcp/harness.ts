@@ -36,7 +36,6 @@ import { createRateLimiter, sha256Hex } from '@idaria/api-key-auth';
 import {
   createPrivacyTurnHandle,
   NativeToolRegistry,
-  ToolDispatchService,
   ToolIdempotencyStore,
 } from '@idaria/orchestrator';
 import type {
@@ -50,17 +49,21 @@ import type { PrivacyGuardService, WriteCapability } from '@idaria/plugin-api';
 
 import { publicPaths, STATIC_PUBLIC_PATHS } from '../../src/auth/publicPaths.js';
 import { createRequireAuth } from '../../src/auth/requireAuth.js';
+import { guardSignedInMounts } from '../../src/auth/signedInMounts.js';
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import {
   createInMemoryPublicMcpKeyBindingStore,
   type PublicMcpKeyBindingStore,
 } from '../../src/mcp/publicMcpKeyBindings.js';
 import { PUBLIC_MCP_PATH } from '../../src/mcp/publicMcpPath.js';
-import { mountPublicMcp, type WirePublicMcpDeps } from '../../src/mcp/wirePublicMcp.js';
+import { type WirePublicMcpDeps } from '../../src/mcp/wirePublicMcp.js';
 import type {
   PublicMcpAuditEntry,
   PublicMcpDispatcher,
 } from '../../src/mcp/publicMcpServer.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHolders.js';
+import { mountPublicMcp } from '../_helpers/kernelBuiltFactories.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 export const MCP_ACCEPT = 'application/json, text/event-stream';
 
@@ -131,6 +134,8 @@ export interface FakeTool {
    * still catch via the operator's `write_tools` list.
    */
   readonly writeCapabilities?: readonly WriteCapability[];
+  /** The plugin the native registration belongs to (`agentId`); omitted ⇒ none. */
+  readonly provider?: string;
 }
 
 /** A minimal `update` capability, enough for `isWriteCapableTool` to fire. */
@@ -234,6 +239,7 @@ export function realDispatcher(
         input_schema: { type: 'object' as const, properties: {} },
       },
       ...(tool.writeCapabilities ? { writeCapabilities: tool.writeCapabilities } : {}),
+      ...(tool.provider !== undefined ? { agentId: tool.provider } : {}),
     });
   }
 
@@ -373,10 +379,13 @@ export async function startHarness(opts: HarnessOptions): Promise<Harness> {
     : publicPaths();
 
   const requireAuth = createRequireAuth({
+    identity: requestIdentity,
     signingKey: SESSION_KEY,
     whitelist: new EmailWhitelist('operator@example.com'),
     publicPaths: allowlist,
   });
+  // ADR 0449 — as index.ts does before its first mount behind the gate.
+  guardSignedInMounts(app, requireAuth);
 
   // (2) The OB-106 line: requireAuth for every /api/* request, whichever router
   // ultimately answers. The trailing router is a stand-in for createChatRouter —

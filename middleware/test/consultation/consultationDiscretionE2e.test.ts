@@ -27,8 +27,8 @@ import {
   MemberBaselineGrantStore,
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   readersOf,
+  ToolReplayLedger,
   turnContext,
   unionLabels,
   type DiscretionAuditEntry,
@@ -40,6 +40,9 @@ import { createConsultationBroker, type ConsultRegistryEntry } from '../../src/c
 import type { ConsultationGrant } from '../../src/consultation/consultationStore.js';
 import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
+import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'P verlässt das Unternehmen zum Monatsende';
 const NOTHING = 'Dazu liegt mir nichts vor.';
@@ -161,6 +164,8 @@ async function consultFromSales(scenario: Scenario) {
     ['ben', entry('b', 'ben', 'Ben', ben)],
   ]);
   const broker = createConsultationBroker({
+    consultationRuns: runAsConsultation,
+    getDelivery: webPersonaDelivery,
     store: {
       getSwitches: async () => ({ consultable: true, mayConsult: true }),
       getGrant: async () => grant(scenario.disclosure),
@@ -214,7 +219,24 @@ async function consultFromSales(scenario: Scenario) {
     },
   } as ChatTurnInput;
   const answer = await turnContext.runWithChatParticipants(participants as never, () => anna.chat(input));
-  return { answer, aRequests, bRequests, audits, recalls: () => recalls };
+  /** The same request once more, as a verifier re-enters it (the ledger replays `consult`). */
+  const reentered = async () => {
+    const ledger = new ToolReplayLedger();
+    const pass = () => {
+      const bound = { ...input };
+      anna.bindToolReplayLedger(bound, ledger);
+      return turnContext.runWithChatParticipants(participants as never, () => anna.runTurn(bound));
+    };
+    const before = bRequests.length;
+    aRequests.length = 0;
+    const first = await pass();
+    const ran = bRequests.length - before;
+    ledger.beginReentry();
+    aRequests.length = 0;
+    const second = await pass();
+    return { first, second, ran, ranAgain: bRequests.length - before - ran };
+  };
+  return { answer, aRequests, bRequests, audits, recalls: () => recalls, reentered };
 }
 
 /** Fields that differ between any two runs (timings, generated ids). */
@@ -251,11 +273,20 @@ describe('discretion across agents through real orchestrators', () => {
     assert.equal(JSON.stringify(run.audits).includes('verlässt'), false, 'the audit carries no content');
   });
 
+  it('ADR-0379: a verifier re-entry keeps the contribution though `consult` does not run again', async () => {
+    const run = await consultFromSales({ hrMemory: false, disclosure: {} });
+    const { first, second, ran, ranAgain } = await run.reentered();
+    assert.equal(ran, 1);
+    assert.equal(ranAgain, 0, 'the ledger replayed the call');
+    assert.equal(first.contributions?.length, 1);
+    assert.deepEqual(second.contributions, first.contributions);
+  });
+
   it('criterion 16: at disclosure level `existence` the contribution says only that Ben can help', async () => {
     const run = await consultFromSales({ hrMemory: true, disclosure: { context: 'existence' } });
     const [contribution] = run.answer.contributions ?? [];
     assert.equal(contribution?.status, 'delivered');
-    assert.equal(contribution?.text, 'Ben kann dazu etwas beitragen, aber nicht hier. Frag Ben am besten direkt.');
+    assert.equal(contribution?.text, 'Ich kann dazu etwas beitragen, aber nicht hier. Frag mich am besten direkt.');
     assert.equal(JSON.stringify(run.answer).includes('verlässt'), false);
     assert.equal(JSON.stringify(run.aRequests).includes('verlässt'), false);
   });

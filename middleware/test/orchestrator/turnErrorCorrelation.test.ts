@@ -30,7 +30,7 @@ import type { LlmProvider, LlmStreamEvent } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -167,9 +167,11 @@ describe('#641 — a failed turn carries a correlation handle', () => {
     assert.notEqual(a, b, 'both turns reported the same correlation id');
   });
 
-  it('the user-facing message itself is unchanged — the id is additive', async () => {
+  it('ADR-0404 — the user-facing message is the public sentence with the id, never the thrown text', async () => {
     const orchestrator = buildOrchestrator(throwingProvider(new Error('provider exploded')));
     const { result: events } = await withCapturedConsoleError(() => runStream(orchestrator));
-    assert.equal(errorEvent(events).message, 'provider exploded');
+    const event = errorEvent(events);
+    assert.doesNotMatch(event.message, /provider exploded/);
+    assert.ok(event.correlationId && event.message.endsWith(`Referenz: ${event.correlationId}`));
   });
 });

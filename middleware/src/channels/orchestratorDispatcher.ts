@@ -9,6 +9,10 @@ import type {
   TurnOrigin,
 } from '@idaria/channel-sdk';
 import type { ChannelKind } from '@idaria/plugin-api';
+import {
+  attestationOf,
+  type RoutedSender,
+} from '@idaria/orchestrator';
 import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@idaria/usage-telemetry';
 
 /**
@@ -29,7 +33,7 @@ import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@ida
  * cannot throw and that `channelType`/`container` cannot be smuggled through
  * as non-strings.
  */
-function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined {
+export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;
   const candidate = raw as Record<string, unknown>;
 
@@ -73,6 +77,13 @@ function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined
       : undefined;
 
   const rawType = candidate['conversationType'];
+  // ADR 0424 §4 — the activity's Entra tenant, from a Teams origin only and
+  // only as a GUID: it decides whether a participant can be an administrator.
+  const rawTenant = candidate['entraTenantId'];
+  const entraTenantId =
+    channelType.trim().toLowerCase() === 'teams' && typeof rawTenant === 'string' && ENTRA_TENANT_ID.test(rawTenant)
+      ? rawTenant.toLowerCase()
+      : undefined;
   return {
     channelType,
     scope: scope as TurnOrigin['scope'],
@@ -80,8 +91,11 @@ function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined
     ...(principal ? { principal } : {}),
     // #2043 — only the two known values pass; anything else stays "unknown".
     ...(rawType === 'group' || rawType === 'direct' ? { conversationType: rawType } : {}),
+    ...(entraTenantId ? { entraTenantId } : {}),
   };
 }
+
+const ENTRA_TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The Public API channel plugin, the one channel that may state an `api` origin. */
 const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';
@@ -132,6 +146,16 @@ function toChannelKind(ref: {
 import type { ChannelManifestBlock } from '../api/admin-v1.js';
 import type { TurnDispatcher } from './coreApi.js';
 import { resolveDispatchService } from './dispatchService.js';
+import { handedTurnOf, runGeneratorAsHandedTurn } from './handedTurn.js';
+
+import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
+import { installRoutedSenders } from '@idaria/orchestrator/dist/routing/routedSender.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+
+/** #2716 / ADR 0442 — the dispatcher's slots of the attester and the routed-sender opener, taken when this module loads. */
+// ADR 0447 rule 3 — both write only for a dispatcher the kernel built.
+const channelAttestationFor = installChannelAttestation('dispatcher');
+const routedSendersFor = installRoutedSenders('dispatcher');
 
 /**
  * Minimal structural dependencies of the orchestrator dispatcher, injected so
@@ -140,6 +164,11 @@ import { resolveDispatchService } from './dispatchService.js';
  * `channelResolver`, and the `serviceRegistry`.
  */
 export interface OrchestratorDispatcherDeps {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts`. Without
+   * it the dispatcher is built unmarked and refuses every turn (rule 4).
+   */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   /** A loaded channel plugin's manifest `channel` block, by channel id. */
   getChannelBlock(channelId: string): ChannelManifestBlock | undefined;
   /** The ChatAgentBundle registered under a bare service key, or undefined. */
@@ -291,7 +320,7 @@ export const NO_AGENT_AVAILABLE_MESSAGE = 'no agent is available for this conver
 export function createOrchestratorDispatcher(
   deps: OrchestratorDispatcherDeps,
 ): TurnDispatcher {
-  return {
+  const dispatcher: TurnDispatcher = {
     async *streamTurn(input) {
       const block = deps.getChannelBlock(input.channelId);
       const dispatchService = resolveDispatchService(block);
@@ -302,6 +331,9 @@ export function createOrchestratorDispatcher(
       /** Spec 2042 §5.10 — the addressed agent's turn, opened around the
        *  channel's service when it takes the turn (set with `handedAgentId`) */
       let handedTurn: ModelExecutionContext | undefined;
+      /** ADR-0382 — the sender the addressed agent was routed for, kept around
+       *  the channel's service as the management layer keeps it around the agent */
+      let handedSender: RoutedSender | undefined;
       /** the turn is answered by a notice or by the channel's own service, not by a model of an agent */
       let modelFree = false;
       const origin = readTurnOrigin(input.metadata?.['origin'], input.channelId);
@@ -319,11 +351,12 @@ export function createOrchestratorDispatcher(
         const channelType =
           input.channelType ?? deps.channelTypeFor?.(input.channelId) ?? input.channelId;
         const channelKey = input.channelKey ?? input.scope;
+        const principal = turnPrincipal(input.userRef, origin?.principal);
         const routed = deps.resolveAgent?.(
           addressedId,
           { channelType, channelKey },
           {
-            principal: turnPrincipal(input.userRef, origin?.principal),
+            principal,
             ...(locale ? { locale } : {}),
           },
         );
@@ -360,6 +393,10 @@ export function createOrchestratorDispatcher(
             // own stream. It is that agent's turn all the same.
             const slug = routed.speaker?.slug ?? addressedId;
             handedTurn = { kind: 'agent_turn', ownerId: slug, agentSlug: slug };
+            // The service bypasses `routed.chatAgent`, which would keep the
+            // sender for the agent's turn: keep it here, so the agent's
+            // consultations see whom they answer (ADR-0382).
+            handedSender = { channelType, ...(principal !== undefined ? { principal } : {}) };
           }
         }
       }
@@ -447,9 +484,28 @@ export function createOrchestratorDispatcher(
         ...(input.target !== undefined ? { target: input.target } : {}),
       };
       const chosen = agent;
-      yield* handedTurn
-        ? runGeneratorInExecutionContext(handedTurn, () => chosen.chatStream(turnInput))
-        : chosen.chatStream(turnInput);
+      // #2525 / ADR-0409 — the sender this turn was accepted with, for a
+      // plugin in its path that passes it on through `chatAgent@1` without
+      // holding the channel (the canvas helper).
+      const handed = handedTurnOf(turnInput);
+      // ADR-0415 — the dispatcher minted the channel identity: it attests the
+      // room and the channel user of this turn (`attestedChannelTurn.ts`).
+      const attestation = attestationOf(turnInput);
+      if (handedTurn && handedSender) {
+        const turn = handedTurn;
+        yield* runGeneratorAsHandedTurn(handed, () =>
+          channelAttestationFor(dispatcher).runGenerator(attestation, () =>
+            routedSendersFor(dispatcher).runGenerator(handedSender, () =>
+              runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+            ),
+          ),
+        );
+        return;
+      }
+      yield* runGeneratorAsHandedTurn(handed, () =>
+        channelAttestationFor(dispatcher).runGenerator(attestation, () => chosen.chatStream(turnInput)),
+      );
     },
   };
+  return deps.markKernelBuilt ? deps.markKernelBuilt(dispatcher) : dispatcher;
 }

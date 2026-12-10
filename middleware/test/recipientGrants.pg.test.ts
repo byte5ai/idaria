@@ -29,7 +29,9 @@ import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.j
 import { createOperatorTriggersRouter } from '../src/routes/operatorTriggers.js';
 import { parseQuietHours } from '../src/triggers/proactiveGate.js';
 import { DEFAULT_TRIGGER_LIMITS } from '../src/triggers/triggerPolicy.js';
-import { wireTriggers, type TriggerWiring } from '../src/triggers/wiring.js';
+import { type TriggerWiring } from '../src/triggers/wiring.js';
+import { wireTriggers } from './_helpers/kernelBuiltFactories.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'recipientGrants',
@@ -150,6 +152,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     });
 
     const app = express();
+    app.use(signedInAs());
     app.use(express.json());
     app.use(
       '/api/v1/operator/triggers',

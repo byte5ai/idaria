@@ -10,6 +10,7 @@ import { createOperatorAuthAccessor } from '../../src/auth/operatorAuthAccessor.
 import { signSession } from '../../src/auth/sessionJwt.js';
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { createInProcessClient, type InProcessClient } from '../support/inProcessHttp.js';
+import { failingCheck } from '../_helpers/failingCheck.js';
 import { createFakeSecrets } from './testSecrets.js';
 
 /** Always-valid stub — used by the CRUD tests below, which exercise the
@@ -298,4 +299,23 @@ describe('channelApi/adminKeysRouter — fails closed without operatorAuth', () 
     });
     assert.equal(res.status, 503);
   });
+});
+
+describe('channelApi/adminKeysRouter — a check that fails', () => {
+  for (const where of ['headers', 'status'] as const) {
+    it(`serves no route (${where})`, async () => {
+      const keys = createApiKeyStore(createFakeSecrets());
+      const app = express();
+      app.use(express.json());
+      app.use(failingCheck(where));
+      for (const auth of [{ hasValidSession: () => Promise.resolve(false) }, undefined]) {
+        app.use('/admin/keys', createAdminKeysRouter(keys, auth));
+      }
+      app.use((_req, res) => void res.sendStatus(404));
+      const client = createInProcessClient(app);
+      const answer = client.fetch('/admin/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      await Promise.race([answer.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 100))]);
+      assert.deepEqual(await keys.list(), []);
+    });
+  }
 });

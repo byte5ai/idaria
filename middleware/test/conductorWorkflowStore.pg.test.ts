@@ -119,4 +119,50 @@ describe('ConductorWorkflowStore.activeVersionNumber (real Postgres)', { skip: !
     await store.removeLogical(workflow.id);
     assert.deepEqual(await schedules.listForWorkflow(workflow.id), []);
   });
+
+  it('stores the zone a cron trigger names and changes it only when named again', async () => {
+    const schedules = new ConductorScheduleStore(pool);
+    const zonedSlug = `zoned-${randomUUID()}`;
+    const cron = '30 9 * * 1-5';
+    const publish = (timezone?: string) => {
+      const graph: WorkflowGraph = {
+        ...GRAPH,
+        triggers: [{ id: 'poll', kind: 'cron', cron, ...(timezone ? { timezone } : {}) }],
+      };
+      return store.createOrPublish({
+        slug: zonedSlug, name: 'Zoned', graph,
+        onPublished: (client, workflowId) => schedules.reconcileOnClient(client, workflowId, graph),
+      });
+    };
+    const { workflow } = await publish('Europe/Berlin');
+    const stored = () => schedules.listForWorkflow(workflow.id);
+    try {
+      assert.deepEqual(await stored(), [{ cron, timezone: 'Europe/Berlin' }]);
+      await publish();
+      assert.deepEqual(await stored(), [{ cron, timezone: 'Europe/Berlin' }]);
+      await publish('America/New_York');
+      assert.deepEqual(await stored(), [{ cron, timezone: 'America/New_York' }]);
+    } finally {
+      await pool.query('DELETE FROM conductor_workflows WHERE id = $1', [workflow.id]);
+    }
+  });
+
+  it('keeps the named zone when the same cron appears with and without one', async () => {
+    const schedules = new ConductorScheduleStore(pool);
+    const cron = '30 9 * * 1-5';
+    const zoned = { id: 'zoned', kind: 'cron' as const, cron, timezone: 'europe/berlin' };
+    const bare = { id: 'bare', kind: 'cron' as const, cron };
+    for (const triggers of [[zoned, bare], [bare, zoned]]) {
+      const graph: WorkflowGraph = { ...GRAPH, triggers };
+      const { workflow } = await store.createOrPublish({
+        slug: `mixed-${randomUUID()}`, name: 'Mixed', graph,
+        onPublished: (client, workflowId) => schedules.reconcileOnClient(client, workflowId, graph),
+      });
+      try {
+        assert.deepEqual(await schedules.listForWorkflow(workflow.id), [{ cron, timezone: 'Europe/Berlin' }]);
+      } finally {
+        await pool.query('DELETE FROM conductor_workflows WHERE id = $1', [workflow.id]);
+      }
+    }
+  });
 });

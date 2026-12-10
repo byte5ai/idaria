@@ -7,7 +7,6 @@ import {
   type PrivacyTurnHandle,
 } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import {
-  ToolDispatchService,
   type ToolDispatchCallerContext,
 } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { currentDispatchCaller } from '../../packages/harness-orchestrator/src/toolCallerContext.js';
@@ -17,6 +16,7 @@ import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/d
 // what the thrown-exception case below pins, so a change in `src/` must turn
 // it red without a rebuild.
 import { createPrivacyGuardService } from '../../packages/harness-plugin-privacy-guard/src/index.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #542 prerequisite — the privacy/trace seam in `ToolDispatchService`.

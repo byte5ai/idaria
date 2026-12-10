@@ -54,6 +54,19 @@ export interface DiagramServiceOptions {
   /** ADR-0187 — called with the key of every render the turn got (cache hit
    *  or fresh), so the kernel can file it under the turn's person and chat. */
   onPersisted?: (key: string) => Promise<void>;
+  /**
+   * ADR-0178 — may the current turn read this brand-asset key? An upload is
+   * readable only in the conversation it was sent in. Absent (an older
+   * kernel without the check) = no brand asset is read.
+   */
+  isKeyReadableHere?: (storageKey: string) => Promise<boolean>;
+  /**
+   * ADR-0433 — `true` on a turn of an agent that keeps uploads from its
+   * model. The brand asset is an upload: the diagram renders without it, as
+   * with no key, instead of asking the user to send a file this agent never
+   * reads.
+   */
+  uploadsWithheld?: () => boolean;
 }
 
 export class DiagramService {
@@ -146,6 +159,23 @@ export class DiagramService {
     if (!BRAND_ASSET_PREFIXES.some((p) => storageKey.startsWith(p))) {
       throw new Error(
         `Brand-asset key rejected (disallowed prefix): ${storageKey.slice(0, 60)}`,
+      );
+    }
+
+    if (this.options.uploadsWithheld?.() === true) {
+      this.options.log?.(
+        `[diagrams] brand-logo placeholder left unchanged: this turn keeps uploads from its model (ADR-0433)`,
+      );
+      return input.source;
+    }
+
+    // ADR-0178 — the key is an upload of some chat; only this chat's own
+    // uploads are readable here (a model could name any key it saw).
+    const readable = (await this.options.isKeyReadableHere?.(storageKey)) === true;
+    if (!readable) {
+      throw new Error(
+        'Brand asset not available in this conversation: the logo file must be uploaded in this chat. ' +
+          'Ask the user to send the logo here, or render the diagram without it.',
       );
     }
 

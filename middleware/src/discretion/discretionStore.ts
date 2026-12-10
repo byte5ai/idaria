@@ -118,6 +118,17 @@ export class DiscretionStore implements DiscretionPort {
     return declared && Object.values(declared).includes('write') ? 'write' : 'unknown';
   }
 
+  /**
+   * ADR-0431 — does this plugin's manifest declare a tool with
+   * `side_effects: write`? Per plugin, from the manifest only. A plugin that
+   * declares nothing, or is not in the catalog, does not count: the member
+   * keeps every label its lead carried (the stricter rule).
+   */
+  pluginMayWrite(system: string): boolean {
+    const declared = this.declaredEffects?.(system);
+    return declared !== undefined && Object.values(declared).includes('write');
+  }
+
   private get pool(): Pool | undefined {
     return typeof this.poolRef === 'function' ? this.poolRef() : this.poolRef;
   }
@@ -228,8 +239,12 @@ export class DiscretionStore implements DiscretionPort {
     if (!pool) return;
     pool
       .query(
-        `INSERT INTO discretion_flow_audit (turn_id, agent_slug, egress, target, allowed, labels, violations)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        // ADR 0438 — a run's decision names the run and the step (conductor migration 0021).
+        entry.runId !== undefined
+          ? `INSERT INTO discretion_flow_audit (turn_id, agent_slug, egress, target, allowed, labels, violations, run_id, step_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+          : `INSERT INTO discretion_flow_audit (turn_id, agent_slug, egress, target, allowed, labels, violations)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           entry.turnId ?? null,
           entry.agentSlug ?? null,
@@ -238,6 +253,7 @@ export class DiscretionStore implements DiscretionPort {
           entry.allowed,
           entry.labels,
           entry.violations,
+          ...(entry.runId !== undefined ? [entry.runId, entry.stepId ?? null] : []),
         ],
       )
       .catch((err: unknown) => this.log(`[discretion] audit insert failed: ${String(err)}`));

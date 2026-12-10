@@ -74,7 +74,7 @@ Tools live in two places, so dispatch tries both in order:
 
 1. **Native registry** (`ctx.tools.invoke`) — integration tools
    (`dynamics_fetchxml`, …) and the orchestrator's own producer tools. Top-level.
-2. **`agentToolInvoker` service** (NEW) — originally for **agent-plugin**
+2. **`agentToolInvoker` service** (retired with #2508; the name is reserved) — originally for **agent-plugin**
    tools, which lived *inside* the `query_<domain>` sub-agent, not the native
    registry. Since S3c (spec 2042 §5.10) there are no agent plugins: the
    service runs one tool a capability plugin registered with the kernel

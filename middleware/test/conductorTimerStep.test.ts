@@ -74,7 +74,7 @@ function makeHarness(graph: WorkflowGraph, opts?: { agentText?: (stepId: string,
   let agentCalls = 0;
   const run: Record<string, unknown> = {
     id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: graph.entryStepId,
-    context: {}, triggerKind: 'agent', triggerSource: null, isDryRun: false,
+    context: {}, triggerKind: 'agent', triggerSource: null,
     startedAt: new Date(0), endedAt: null, cancelRequestedBy: null, cancelRequestedAt: null,
   };
   const awaitRows: Array<Record<string, unknown>> = [];

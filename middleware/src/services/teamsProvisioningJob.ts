@@ -131,6 +131,14 @@ export interface TeamsIdentityJobRecord {
    */
   readonly appObjectId?: string | null;
   /**
+   * The target the row records and its kind (migration 0054). Optional on
+   * this port like the other additive fields; read only to give a request
+   * that carries no kind the one persisted for the same target
+   * ({@link installTargetKindOf}).
+   */
+  readonly teamId?: string | null;
+  readonly targetKind?: TeamsTargetKind;
+  /**
    * Prefix the agent's Entra `uniqueName` and bot handle were created with
    * (migration 0127; legacy on agents provisioned before the rename to
    * idaria). Optional on this port like {@link appObjectId}: the real store
@@ -538,6 +546,21 @@ export interface TeamsProvisionerPort {
     readonly chatId: string;
     readonly teamsAppId: string;
   }): Promise<Idempotent<{ readonly chatId: string; readonly teamsAppId: string }>>;
+
+  /**
+   * #2599 — the counterparts of the two install methods (connector >= 0.4.0
+   * for a team, >= 0.7.0 for a chat). Optional and feature-detected like
+   * them. The runner calls one only to complete a half install: an install
+   * attempt of its own failed, and the next one hears `already-existed`.
+   */
+  uninstallFromTeam?(input: {
+    readonly teamId: string;
+    readonly teamsAppId: string;
+  }): Promise<{ readonly outcome: string }>;
+  uninstallFromChat?(input: {
+    readonly chatId: string;
+    readonly teamsAppId: string;
+  }): Promise<{ readonly outcome: string }>;
 }
 
 /**
@@ -879,8 +902,12 @@ export interface ProvisionTeamsIdentityRequest {
    *     disagree with the one that validated the request — and the endpoint
    *     it picked would then differ from the one the operator was told about.
    *
-   * Defaults to `'team'` when absent, which is what every caller before this
-   * change meant and what every stored row records.
+   * When absent, the identity row's persisted `target_kind` decides if the
+   * row records this same target (the boot resume and the republish pass
+   * only the id), else `'team'`, which is what every caller before this
+   * change meant. Defaulting to `'team'` for a resumed CHAT install sent it
+   * to `POST /teams/{chat-id}/installedApps` (Graph 400 "teamId needs to be a
+   * valid GUID") and failed an agent that was already in the chat.
    */
   readonly targetKind?: TeamsTargetKind;
   /**
@@ -901,7 +928,15 @@ export interface ProvisionTeamsIdentityRequest {
 }
 
 export type ProvisioningRunResult =
-  | { readonly status: 'installed'; readonly agentId: string }
+  | {
+      readonly status: 'installed';
+      readonly agentId: string;
+      /**
+       * #2516 — the room was already recorded as installed: the run had
+       * nothing to install, so no arrival event follows it.
+       */
+      readonly alreadyInstalled?: true;
+    }
   | {
       readonly status: 'halted';
       readonly agentId: string;
@@ -1103,6 +1138,85 @@ const REAL_TIMERS: TimerSeam = {
   clearInterval: (h) => globalThis.clearInterval(h as ReturnType<typeof setInterval>),
 };
 
+/**
+ * Step 5's one call — into a team or a chat, by the kind the runner was asked
+ * for. TWO ENDPOINTS, ONE STEP: a team installs through
+ * `POST /teams/{id}/installedApps`, a chat through
+ * `POST /chats/{id}/installedApps`, different Graph resources with different
+ * permissions, so the branch is here rather than inside the connector:
+ * guessing the kind from the id string is the failure this exists to remove.
+ */
+async function installInto(
+  provisioner: TeamsProvisionerPort,
+  targetKind: TeamsTargetKind,
+  target: string,
+  teamsAppId: string,
+): Promise<IdempotentOutcome> {
+  if (isChatTarget(targetKind)) {
+    const installToChat = provisioner.installToChat;
+    // Feature detection, never an optional call: an older connector must
+    // fail with the actionable sentence of the error below rather than with
+    // a TypeError, and `installToChat?.(…)` would silently resolve to
+    // `undefined` and let the run mark itself installed without installing
+    // anything.
+    if (typeof installToChat !== 'function') {
+      throw new TeamsChatInstallUnsupportedError();
+    }
+    // NOT normalised: a conversation id is not a GUID, and
+    // `normalizeTeamsTeamId` passes it through untouched anyway.
+    const result = await installToChat.call(provisioner, { chatId: target.trim(), teamsAppId });
+    return result.outcome;
+  }
+  // Graph rejects the unhyphenated form Teams itself hands out (see
+  // platform/teamsTeamId). Normalised here as well as at the route, so a row
+  // stored before the route did it still installs instead of dying at the
+  // last step of an otherwise complete chain.
+  const result = await provisioner.installToTeam({ teamId: normalizeTeamsTeamId(target), teamsAppId });
+  return result.outcome;
+}
+
+/**
+ * #2599 — the call that removes the app from the target, bound to it, or
+ * `undefined` when the connector publishes none for this kind.
+ */
+function halfInstallRemover(
+  provisioner: TeamsProvisionerPort,
+  targetKind: TeamsTargetKind,
+  target: string,
+  teamsAppId: string,
+): (() => Promise<{ readonly outcome: string }>) | undefined {
+  if (isChatTarget(targetKind)) {
+    const fromChat = provisioner.uninstallFromChat;
+    return typeof fromChat === 'function'
+      ? () => fromChat.call(provisioner, { chatId: target.trim(), teamsAppId })
+      : undefined;
+  }
+  const fromTeam = provisioner.uninstallFromTeam;
+  return typeof fromTeam === 'function'
+    ? () => fromTeam.call(provisioner, { teamId: normalizeTeamsTeamId(target), teamsAppId })
+    : undefined;
+}
+
+/** #2599 — one key per install target, whatever spelling the request used. */
+function installTargetKey(targetKind: TeamsTargetKind, target: string): string {
+  return isChatTarget(targetKind) ? `chat:${target.trim()}` : `team:${normalizeTeamsTeamId(target)}`;
+}
+
+/**
+ * #2599 — Graph still reports the app installed in the target right after the
+ * runner removed it (a removal Graph has not finished). Retryable: the
+ * chain's backoff gives the removal time, and the next attempt installs only.
+ */
+export class TeamsHalfInstallPendingError extends Error {
+  constructor(where: 'team' | 'chat') {
+    super(
+      `the app was removed from the ${where} to complete an install that had failed, ` +
+        `but Teams still reports it as installed; retrying the install`,
+    );
+    this.name = 'TeamsHalfInstallPendingError';
+  }
+}
+
 export class TeamsProvisioningJobRunner {
   private readonly store: TeamsIdentityJobStore;
   private readonly getProvisioner: () => TeamsProvisionerPort;
@@ -1165,6 +1279,20 @@ export class TeamsProvisioningJobRunner {
    * {@link markSettled}, never left to accumulate.
    */
   private readonly catalogPublishedInRun = new Set<string>();
+  /**
+   * #2599 — install targets (per agent, {@link installTargetKey}) whose
+   * install by this runner threw and never completed since. Graph can create
+   * the installation and still answer the add with an error (seen: 400
+   * `BulkMembershipS2SRequest`, the bot never joined the team); a later
+   * install there hears `already-existed` for a half install. Kept across
+   * runs on purpose, so the operator's retry run is covered too; a target
+   * leaves the set when an install into it completes. Process memory only:
+   * a restart forgets it, and the next `already-existed` is trusted again.
+   */
+  private readonly failedInstallTargets = new Map<string, Set<string>>();
+  /** #2599 — agents whose current run already removed a half install; the
+   *  next attempt only installs again. Cleared per run in {@link markSettled}. */
+  private readonly halfInstallRemovedInRun = new Set<string>();
   /** Replication retries already spent by the current run's install step.
    *  Its OWN budget, deliberately not the chain's `maxAttempts`: this wait is
    *  seconds of eventual consistency, not a failing chain. */
@@ -1475,6 +1603,7 @@ export class TeamsProvisioningJobRunner {
     this.catalogPublishedInRun.delete(agentId);
     this.catalogReplicationRetries.delete(agentId);
     this.appReplicationRetries.delete(agentId);
+    this.halfInstallRemovedInRun.delete(agentId);
   }
 
   /** Stop accepting work and release every pending retry delay. An
@@ -1936,7 +2065,7 @@ export class TeamsProvisioningJobRunner {
       const dead = await this.verifyBot(agentId, this.getProvisioner(), row);
       if (dead) return dead;
       await this.syncTeamsBotsConfig(row);
-      return { status: 'installed', agentId };
+      return { status: 'installed', agentId, alreadyInstalled: true };
     }
     // An `installed` identity with an UNRECORDED team is the additional-team
     // case (migration 0051): the Entra app, the bot and the catalog entry are
@@ -2120,47 +2249,20 @@ export class TeamsProvisioningJobRunner {
     // a bot users could add and that never replied.
     await this.serveBotBeforeInstall(row);
 
-    // Step 5 — install into the target (idempotent on Graph's side).
-    //
-    // TWO ENDPOINTS, ONE STEP. A team installs through
-    // `POST /teams/{id}/installedApps`, a chat through
-    // `POST /chats/{id}/installedApps`. They are different Graph resources
-    // with different permissions, so the branch is here rather than inside
-    // the connector: the runner already knows which kind it was asked for and
-    // guessing from the id string is exactly the failure this feature exists
-    // to remove.
-    const targetKind: TeamsTargetKind = request.targetKind ?? 'team';
+    // Step 5 — install into the target (idempotent on Graph's side, into a
+    // team or a chat: `installInto`). An `already-existed` after a failed
+    // attempt is not trusted (#2599, `completeHalfInstall`).
+    const targetKind = installTargetKindOf(request, row);
     await this.emit(agentId, 'installed', 'started');
     try {
-      if (isChatTarget(targetKind)) {
-        const installToChat = provisioner.installToChat;
-        // Feature detection, never an optional call: an older connector must
-        // fail with the actionable sentence below rather than with a
-        // TypeError, and `installToChat?.(…)` would silently resolve to
-        // `undefined` and let the run mark itself installed without
-        // installing anything.
-        if (typeof installToChat !== 'function') {
-          throw new TeamsChatInstallUnsupportedError();
-        }
-        await installToChat.call(provisioner, {
-          // NOT normalised: a conversation id is not a GUID, and
-          // `normalizeTeamsTeamId` passes it through untouched anyway.
-          // Calling it here would only suggest a reshaping that must never
-          // happen.
-          chatId: request.teamId.trim(),
-          teamsAppId: row.teamsAppId as string,
-        });
-      } else {
-        await provisioner.installToTeam({
-          // Graph rejects the unhyphenated form Teams itself hands out (see
-          // platform/teamsTeamId). Normalised here as well as at the route,
-          // so a row stored before the route did it still installs instead of
-          // dying at the last step of an otherwise complete chain.
-          teamId: normalizeTeamsTeamId(request.teamId),
-          teamsAppId: row.teamsAppId as string,
-        });
+      const outcome = await installInto(provisioner, targetKind, request.teamId, row.teamsAppId as string);
+      if (outcome === 'already-existed' && this.installFailedBefore(agentId, targetKind, request.teamId)) {
+        await this.completeHalfInstall(agentId, provisioner, targetKind, request.teamId, row.teamsAppId as string);
       }
     } catch (err) {
+      // #2599 — whatever the classification below, Graph may have created
+      // the installation before it refused.
+      this.markInstallFailed(agentId, targetKind, request.teamId);
       // `400 ResourceSpecificPermissionsMismatch` is NOT a generic bad
       // request, and reporting it as one sends the operator hunting for a
       // wrong id that is in fact correct. It means this agent's app package
@@ -2195,6 +2297,8 @@ export class TeamsProvisioningJobRunner {
       }
       throw err;
     }
+    // #2599 — Graph holds a complete install in this target now.
+    this.failedInstallTargets.get(agentId)?.delete(installTargetKey(targetKind, request.teamId));
     // #2043 D10 — the install went through, but is the BOT alive? Azure
     // reports a bot resource as healthy that the Bot Connector rejects (a bot
     // re-created under an app id that was used before). Such an identity must
@@ -2230,6 +2334,57 @@ export class TeamsProvisioningJobRunner {
     // write and deliberately unable to change it.
     await this.syncTeamsBotsConfig(row);
     return { status: 'installed', agentId };
+  }
+
+  private installFailedBefore(agentId: string, targetKind: TeamsTargetKind, target: string): boolean {
+    return this.failedInstallTargets.get(agentId)?.has(installTargetKey(targetKind, target)) === true;
+  }
+
+  private markInstallFailed(agentId: string, targetKind: TeamsTargetKind, target: string): void {
+    const targets = this.failedInstallTargets.get(agentId) ?? new Set<string>();
+    targets.add(installTargetKey(targetKind, target));
+    this.failedInstallTargets.set(agentId, targets);
+  }
+
+  /**
+   * #2599 — the install heard `already-existed` in a target where an install
+   * by this runner had failed: what Graph holds may be the half install that
+   * attempt left (the app installed, the bot not in the roster), which Teams
+   * never lists. Remove the app from the target and install it once more, as
+   * an operator would by hand. Once per run: a later attempt of the same run
+   * only installs. Graph may still report the removed app for a while; the
+   * install then throws {@link TeamsHalfInstallPendingError} and the chain's
+   * backoff retries. A connector without the uninstall method keeps the old
+   * outcome, and the log says the install may be incomplete.
+   */
+  private async completeHalfInstall(
+    agentId: string,
+    provisioner: TeamsProvisionerPort,
+    targetKind: TeamsTargetKind,
+    target: string,
+    teamsAppId: string,
+  ): Promise<void> {
+    const where = isChatTarget(targetKind) ? 'chat' : 'team';
+    if (!this.halfInstallRemovedInRun.has(agentId)) {
+      const uninstall = halfInstallRemover(provisioner, targetKind, target, teamsAppId);
+      if (uninstall === undefined) {
+        this.log(
+          `[teams-provisioning] ${agentId} install reported as already existing after a failed attempt; ` +
+            `the connector cannot remove it, so the install may be incomplete. If Teams does not list the bot, ` +
+            `remove the app from the ${where} and install it again.`,
+        );
+        return;
+      }
+      const removed = await uninstall();
+      this.halfInstallRemovedInRun.add(agentId);
+      this.log(
+        `[teams-provisioning] ${agentId} install reported as already existing after a failed attempt; ` +
+          `removed it from the ${where} (${removed.outcome}), installing again`,
+      );
+    }
+    const again = await installInto(provisioner, targetKind, target, teamsAppId);
+    this.log(`[teams-provisioning] ${agentId} install after removing the half install: ${again}`);
+    if (again === 'already-existed') throw new TeamsHalfInstallPendingError(where);
   }
 
   // -------------------------------------------------------------------------
@@ -2730,6 +2885,22 @@ export const RSC_CONSENT_ROLES = {
   team: 'TeamsAppInstallation.ReadWriteAndConsentForTeam.All',
   chat: 'TeamsAppInstallation.ReadWriteAndConsentForChat.All',
 } as const;
+
+/**
+ * The kind of the install target of one run: the request's when it names
+ * one, else the identity row's persisted kind when the row records this
+ * same target (a resume or republish carries only the id), else `'team'`.
+ * Never derived from the id string: a bare 32-hex id is ambiguous.
+ */
+export function installTargetKindOf(
+  request: Pick<ProvisionTeamsIdentityRequest, 'teamId' | 'targetKind'>,
+  row: Pick<TeamsIdentityJobRecord, 'teamId' | 'targetKind'>,
+): TeamsTargetKind {
+  if (request.targetKind !== undefined) return request.targetKind;
+  const recorded = row.teamId?.trim();
+  if (recorded !== undefined && recorded === request.teamId.trim()) return row.targetKind ?? 'team';
+  return 'team';
+}
 
 export function rscPermissionsMismatchDetail(targetKind: TeamsTargetKind): string {
   const role = targetKind === 'team' ? RSC_CONSENT_ROLES.team : RSC_CONSENT_ROLES.chat;

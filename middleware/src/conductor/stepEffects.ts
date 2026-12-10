@@ -3,8 +3,25 @@ import type {
   JsonValue,
   Predicate,
   Step,
-  TriggerKind,
 } from '@idaria/conductor-core';
+
+import type { RunTriggerKind } from './runStore.js';
+import type { WorkflowTriggerOrigin } from './workflowTriggerSource.js';
+
+import type { LabelSet } from '@idaria/orchestrator';
+
+import type { ConductorRunError } from './runError.js';
+import type { StoredActionResult } from './typedActionResult.js';
+
+/** ADR 0417 — an action invoker's answer: the result text, plus a plugin
+ *  handler's `structured` value when it returned one. */
+export interface ActionInvocationResult {
+  text: string;
+  structured?: { kind: string; data: unknown };
+}
+
+/** What an action invoker resolves to; a bare string is a result without `structured`. */
+export type ActionInvocationOutput = string | ActionInvocationResult;
 
 export interface StepExecution {
   /** the step's result, fed to the engine as `stepResult` for guard/postcondition evaluation. */
@@ -19,6 +36,24 @@ export interface StepExecution {
    * override; absent here, the engine's "absent ≡ always met" rule is unchanged.
    */
   defaultPostcondition?: Predicate;
+  /**
+   * ADR 0417 — the typed result of an action whose capability declares
+   * `output_schema: workflowActionResult@1`. Stored with the step row (never in the
+   * run context, which carries only its counts) and expired after the graph's
+   * person-field retention.
+   */
+  typedResult?: StoredActionResult;
+  /**
+   * ADR 0438 — the labels this step adds to the run's set (an agent step's turn,
+   * an action's system). Written with the step row in the same transaction.
+   */
+  addedLabels?: LabelSet;
+  /**
+   * ADR 0438 — a cause recorded on the step although it completed (a refused
+   * `say`): the run goes on, and an unattended run's end opens an incident
+   * (ADR 0419, owner decision 8b).
+   */
+  stepError?: ConductorRunError;
 }
 
 /** Per-call context the executor passes to effects (for session bucketing / tracing). */
@@ -34,11 +69,17 @@ export interface StepMeta {
    * older shape) keeps compiling and keeps its current behaviour: absent means
    * "not channel-triggered", which is what those callers are.
    */
-  triggerKind?: TriggerKind;
+  triggerKind?: RunTriggerKind;
   /** The domain event that started the run (`teams.message.posted`, …), when
    *  it was an event/webhook trigger. Names WHICH channel, so the origin rule
    *  applies only to channels that actually carry an addressed bot. */
   triggerEventId?: string;
+  /**
+   * ADR 0435 — for a run a `workflow` trigger started: the channel origin its chain
+   * carries (null when the chain did not begin on a channel). The origin rule applies
+   * it at every agent step exactly as for the channel-triggered first run.
+   */
+  triggerOrigin?: WorkflowTriggerOrigin | null;
   /**
    * The run's workflow id. A `say` step's floor is derived from it: the target
    * conversation's ephemeral attachment must belong to THIS workflow. Optional
@@ -47,6 +88,12 @@ export interface StepMeta {
    */
   workflowId?: string | null;
   /**
+   * ADR 0424 §9 — the account (`users.id`) that saved the version this run
+   * runs: the originator of an unattended run. Absent: not on record, so the
+   * run holds no access scope.
+   */
+  publishedBy?: string | null;
+  /**
    * #2217 — the step runs inside a draft preview (`previewRun`). An agent
    * effect then runs a real turn WITHOUT tools (`ChatTurnInput.toolsOff`),
    * keeps it out of the session transcript and graph, and neither publishes
@@ -54,6 +101,12 @@ export interface StepMeta {
    * live run would route on, and nobody in a chat sees anything (ADR 0043).
    */
   preview?: boolean;
+  /**
+   * ADR 0438 — the run's discretion label set when the step starts. Absent = a
+   * run without a label record (from before conductor migration 0021): the step
+   * runs by the rules in force before (no seeding, no egress checks).
+   */
+  runLabels?: LabelSet;
 }
 
 /**

@@ -5,7 +5,8 @@
 // share the MCP admin router's auth gate, so a workflow calling an enabled
 // server's tool is the operator calling it. There is no acting end-user in a
 // run, hence only `service`-delegation servers are callable — `per_user` (and
-// anything unknown) fails closed. Results are plain text in the run context,
+// anything unknown) fails closed. A `pluginOnly` server (ADR-0418) is never
+// callable here, whatever its delegation. Results are plain text in the run context,
 // as with every other action step.
 
 import type {
@@ -20,6 +21,8 @@ import { mcpActionId, parseMcpActionId } from './mcpActionId.js';
 interface ActionMetadata {
   id: string;
   requiredInputs?: readonly string[];
+  /** ADR 0417 — the result schema the action's capability declares (`workflowActionResult@1`). */
+  outputSchema?: string;
 }
 
 export interface McpActionEntry extends ActionMetadata {
@@ -30,6 +33,16 @@ export type ActionCatalogEntry = string | (ActionMetadata & { serverName?: strin
 
 export function actionCatalogId(entry: ActionCatalogEntry): string {
   return typeof entry === 'string' ? entry : entry.id;
+}
+
+/** The inputs each catalog action requires, for the publish check's `invalid_action_input`.
+ *  One builder of it for the publish route and the Conductor builder (#2586). */
+export function requiredActionInputsOf(
+  entries: readonly ActionCatalogEntry[],
+): ReadonlyMap<string, readonly string[]> {
+  return new Map(entries.flatMap((entry) =>
+    typeof entry === 'string' || !entry.requiredInputs?.length ? [] : [[entry.id, entry.requiredInputs] as const],
+  ));
 }
 
 /** The one McpManager method we depend on. */
@@ -60,23 +73,55 @@ export interface McpActionInvokerDeps {
   log?: (msg: string) => void;
 }
 
+/**
+ * ADR 0419 — an MCP action that did not deliver a result, with WHY as a typed
+ * status: the call's own outcome (ADR 0206: `auth_required`, `failed`,
+ * `tool_error`, `blocked`, `input_required`, `outcome_unknown`), or `refused`
+ * when the call never left this host (server missing, disabled, not
+ * service-delegated, denied by the scan policy, MCP not wired). The executor
+ * reads `mcpStatus` by `name`, never by `instanceof` and never from the text.
+ */
+export type McpActionFailureStatus = Exclude<McpCallResult['status'], 'ok'> | 'refused';
+
+export class McpActionError extends Error {
+  readonly mcpStatus: McpActionFailureStatus;
+
+  constructor(message: string, mcpStatus: McpActionFailureStatus) {
+    super(message);
+    this.name = 'McpActionError';
+    this.mcpStatus = mcpStatus;
+  }
+}
+
 export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: string, input: unknown) => Promise<string> {
   return async (actionId, input) => {
     const ref = parseMcpActionId(actionId);
     if (!ref) throw new Error(`'${actionId}' is not an mcp action id`);
     const mcp = deps.getMcp();
-    if (!mcp) throw new Error(`action '${actionId}': mcp is not wired on this host`);
+    if (!mcp) throw new McpActionError(`action '${actionId}': mcp is not wired on this host`, 'refused');
 
     const server = (await deps.listServers()).find((s) => s.id === ref.serverId);
-    if (!server) throw new Error(`action '${actionId}': mcp server not found`);
-    if (server.status !== 'enabled') throw new Error(`action '${actionId}': mcp server disabled`);
+    if (!server) throw new McpActionError(`action '${actionId}': mcp server not found`, 'refused');
+    if (server.status !== 'enabled') throw new McpActionError(`action '${actionId}': mcp server disabled`, 'refused');
+    // ADR-0418 — a server reserved for plugins is no Conductor action, also
+    // under `service` delegation. Checked on the live row before anything else
+    // about the call; the runtime call guard refuses it a second time.
+    if (server.pluginOnly === true) {
+      throw new McpActionError(
+        `action '${actionId}': mcp server is reserved for plugins with a granted tool list`,
+        'refused',
+      );
+    }
     // Allowlist, not denylist: a missing/unknown delegation value must not be callable.
     if (server.delegation !== 'service') {
-      throw new Error(`action '${actionId}': mcp server requires service delegation (a Conductor run has no acting user)`);
+      throw new McpActionError(
+        `action '${actionId}': mcp server requires service delegation (a Conductor run has no acting user)`,
+        'refused',
+      );
     }
 
     const denial = deps.dispatchDenial(server.id, ref.toolName);
-    if (denial) throw new Error(`action '${actionId}': ${denial}`);
+    if (denial) throw new McpActionError(`action '${actionId}': ${denial}`, 'refused');
 
     const args = isRecord(input) ? input : {};
     deps.log?.(`[conductor] mcp action → server '${server.name}' (${server.id}) tool '${ref.toolName}'`);
@@ -88,7 +133,7 @@ export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: s
       unattended: true,
     });
     if (result.status !== 'ok') {
-      throw new Error(`action '${actionId}': ${result.text}`);
+      throw new McpActionError(`action '${actionId}': ${result.text}`, result.status);
     }
     return result.text;
   };
@@ -113,6 +158,8 @@ export function listMcpActions(
   const out: McpActionEntry[] = [];
   for (const server of servers) {
     if (server.status !== 'enabled' || server.delegation !== 'service') continue;
+    // ADR-0418 — reserved for plugins: never offered as an action.
+    if (server.pluginOnly === true) continue;
     for (const tool of server.discoveredTools) {
       const name = isRecord(tool) && typeof tool.name === 'string' ? tool.name.trim() : '';
       if (!isRecord(tool) || name.length === 0) continue;

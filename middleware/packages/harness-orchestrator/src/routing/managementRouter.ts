@@ -67,7 +67,100 @@ export interface RouteRequest {
   readonly explicitSlug?: string;
   /** An explicit address by agent id (a canvas or UI picker, #2059). */
   readonly explicitAgentId?: string;
+  /**
+   * ADR-0386 — where the turn happens, when the channel says so: the
+   * conversation and, on a platform that installs bots per container, that
+   * container (Teams: the team). With an agent's own bot `channelKey` is the
+   * bot, so the conversation is known only from here.
+   */
+  readonly room?: RouteRoom;
 }
+
+export interface RouteRoom {
+  readonly conversationId?: string;
+  readonly scopeId?: string;
+}
+
+/**
+ * ADR-0386 — the one exception to "an agent's own availability decides":
+ * in a room a lead was added to, a member that came along may be addressed
+ * by whoever may use that lead. The router knows no team. It asks this
+ * question, the kernel answers it from the co-invitation record, and the
+ * router checks the lead it is given exactly as it checks any agent.
+ *
+ * Returns the agent ids of the leads the addressed agent came along with into
+ * this room; empty = no exception.
+ */
+export type TeamRoomAccess = (agentId: string, channelType: string, room: RouteRoom) => readonly string[];
+
+/**
+ * #2662 — the lookups the kernel installs below are module-private: no key in
+ * the global symbol registry reaches them. The kernel loads this package
+ * once; a second copy has none installed and grants nothing (fail closed).
+ */
+let teamRoomAccess: TeamRoomAccess | undefined;
+
+/** Install (or, with `undefined`, remove) the room exception. Not installed = no exception. Only through {@link installRouterLookups}. */
+function setTeamRoomAccess(access: TeamRoomAccess | undefined): void {
+  teamRoomAccess = access;
+}
+
+function installedTeamRoomAccess(): TeamRoomAccess | undefined {
+  return teamRoomAccess;
+}
+
+/**
+ * ADR-0389 — who gave a person an agent in a room they invited it into.
+ * `givenBy` is the giver's routing principal; absent = the operator gave it,
+ * and it rests on nobody.
+ */
+export interface RoomAccessGiver {
+  readonly givenBy?: string;
+  /**
+   * ADR-0389 item 12 — given by binding this conversation key: counts only
+   * while the binding still names the agent.
+   */
+  readonly boundTo?: string;
+}
+
+/**
+ * ADR-0389 — the room access: a person who may use an agent by its own
+ * availability invited it into a room and gave it to the people there, in
+ * that room only. The router knows no table. It asks this question, the
+ * kernel answers it from its index, and the router checks every giver's own
+ * availability on every turn (item 7): access whose giver lost the agent
+ * counts for nothing, and comes back when the giver gets it back.
+ *
+ * Returns who gave `principal` the agent in this room; empty = nobody.
+ */
+export type RoomAccess = (agentId: string, channelType: string, room: RouteRoom, principal: string) => readonly RoomAccessGiver[];
+
+let roomAccess: RoomAccess | undefined;
+
+/** Install (or, with `undefined`, remove) the room access. Not installed = nobody has any. Only through {@link installRouterLookups}. */
+function setRoomAccess(access: RoomAccess | undefined): void {
+  roomAccess = access;
+}
+
+function installedRoomAccess(): RoomAccess | undefined {
+  return roomAccess;
+}
+
+/**
+ * The room a routed turn happens in, as the router reads it: what the channel
+ * stated, and for every match but the agent's own bot the conversation key
+ * (with its own bot the key is the bot). `undefined` = no room is known.
+ */
+export function routeRoomOf(match: RouteMatch, request: Pick<RouteRequest, 'channelKey' | 'room'>): RouteRoom | undefined {
+  const room: RouteRoom = {
+    ...(match !== 'identity' ? { conversationId: request.channelKey } : {}),
+    ...request.room,
+  };
+  return room.conversationId === undefined && room.scopeId === undefined ? undefined : room;
+}
+
+/** The matches by which a person addresses an agent themselves. */
+const ADDRESSED_BY_THE_PERSON: readonly string[] = ['identity', 'explicit', 'selection'];
 
 export type RouteMatch = 'identity' | 'explicit' | 'selection' | 'binding' | 'default';
 
@@ -93,29 +186,79 @@ export type RoleMembership = (principal: string, roleKey: string) => boolean;
 
 /**
  * The process's role membership (spec 2042 §5.3): the kernel installs the
- * Conductor's role snapshot once it is wired (`setRoleMembership`); every
- * router without an explicit `hasRole` asks it. Kept on `globalThis` under a
- * registered symbol because this package can be loaded twice (source and
- * dist), and both copies must see the one the kernel installed. Before it is
- * installed nobody holds any role (fail closed).
+ * Conductor's role snapshot once it is wired (`setRoleMembership` of the boot
+ * handle, {@link installRouterLookups}); every
+ * router without an explicit `hasRole` asks it. Module-private (#2662).
+ * Before it is installed nobody holds any role (fail closed).
  */
-const ROLE_MEMBERSHIP_KEY = Symbol.for('idaria.routing.roleMembership');
+let roleMembership: RoleMembership | undefined;
 
-type RoleMembershipHolder = Record<symbol, RoleMembership | undefined>;
-
-/** Kernel-only: install (or, with `undefined`, remove) the role membership. */
-export function setRoleMembership(membership: RoleMembership | undefined): void {
-  (globalThis as unknown as RoleMembershipHolder)[ROLE_MEMBERSHIP_KEY] = membership;
+/** Install (or, with `undefined`, remove) the role membership. Only through {@link installRouterLookups}. */
+function setRoleMembership(membership: RoleMembership | undefined): void {
+  roleMembership = membership;
 }
 
 function installedRoleMembership(principal: string, roleKey: string): boolean {
-  return (globalThis as unknown as RoleMembershipHolder)[ROLE_MEMBERSHIP_KEY]?.(principal, roleKey) === true;
+  return roleMembership?.(principal, roleKey) === true;
+}
+
+/**
+ * ADR 0424 — every group a principal holds, with whether the answer is
+ * complete (`partial` when a holder source did not answer or the snapshot is
+ * not loaded yet). The audience floor reads it as its role source.
+ */
+export type PrincipalRoles = (principal: string) => {
+  readonly roles: readonly string[];
+  /** Roles whose holders were not read in full: the person may hold them. */
+  readonly incomplete?: readonly string[];
+  /** Nothing is known yet (the snapshot has not loaded). */
+  readonly partial: boolean;
+};
+
+let principalRoles: PrincipalRoles | undefined;
+
+/** Kernel-only: install (or, with `undefined`, remove) the group lookup by
+ *  principal, from the same Conductor snapshot as {@link setRoleMembership}.
+ *  Only through {@link installRouterLookups}. */
+function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
+  principalRoles = lookup;
+}
+
+/**
+ * #2697 / ADR 0442 — the four setters above, as one handle. The kernel takes it
+ * when its module loads, before any plugin is loaded; every later call throws,
+ * so no other code holding this package instance gets a setter. Not in the
+ * package index.
+ */
+export interface RouterLookupSetters {
+  readonly setTeamRoomAccess: (access: TeamRoomAccess | undefined) => void;
+  readonly setRoomAccess: (access: RoomAccess | undefined) => void;
+  readonly setRoleMembership: (membership: RoleMembership | undefined) => void;
+  readonly setPrincipalRoles: (lookup: PrincipalRoles | undefined) => void;
+}
+
+let lookupsInstalled = false;
+
+export function installRouterLookups(): RouterLookupSetters {
+  if (lookupsInstalled) throw new Error('the router lookups are already installed');
+  lookupsInstalled = true;
+  return Object.freeze({ setTeamRoomAccess, setRoomAccess, setRoleMembership, setPrincipalRoles });
+}
+
+/** The installed group lookup; `undefined` before the kernel installs one
+ *  (an instance without the Conductor has no groups). */
+export function installedPrincipalRoles(): PrincipalRoles | undefined {
+  return principalRoles;
 }
 
 export interface ManagementRouterOptions {
   readonly view: RoutingView;
   /** Overrides the process's installed role membership (tests). */
   readonly hasRole?: RoleMembership;
+  /** Overrides the process's installed room exception (tests). */
+  readonly teamRoomAccess?: TeamRoomAccess;
+  /** Overrides the process's installed room access (tests). */
+  readonly roomAccess?: RoomAccess;
 }
 
 function ref(agent: RoutingAgentRecord): NoticeAgentRef {
@@ -185,10 +328,75 @@ export class ManagementRouter {
     if ((match === 'binding' && !agent.bindable) || (match === 'default' && !agent.defaultable)) {
       return { kind: 'notice', code: 'agent_not_available', agent: ref(agent), match };
     }
-    if (!this.isAvailable(agent, request)) {
+    if (
+      !this.isAvailable(agent, request) &&
+      !this.coveredByRoomAccess(agent, match, request) &&
+      !this.reachedThroughItsLead(agent, match, request)
+    ) {
       return { kind: 'notice', code: 'agent_not_available', agent: ref(agent), match };
     }
     return { kind: 'agent', agentId: agent.id, slug: agent.slug, match, exclusive };
+  }
+
+  /**
+   * ADR-0386 — the agent is not available to the sender itself. Is it a
+   * member that came along with a lead into this room, and may the sender use
+   * that lead? The lead is checked like any routing target: live, enabled,
+   * the channel, then the sender. Without an installed exception, without a
+   * room, or for a match the person did not choose: no.
+   */
+  private reachedThroughItsLead(agent: RoutingAgentRecord, match: RouteMatch, request: RouteRequest): boolean {
+    if (!ADDRESSED_BY_THE_PERSON.includes(match)) return false;
+    const access = this.options.teamRoomAccess ?? installedTeamRoomAccess();
+    if (!access) return false;
+    const room = routeRoomOf(match, request);
+    if (room === undefined) return false;
+    for (const leadId of access(agent.id, request.channelType, room)) {
+      const lead = this.options.view.agentById(leadId);
+      if (!lead || lead.deleted || lead.status !== ADDRESSABLE_STATUS) continue;
+      // ADR-0389 item 6 — the lead counts here also for a person who has it through this room.
+      if (this.isAvailable(lead, request) || this.hasRoomAccess(lead, { ...request, room })) return true;
+    }
+    return false;
+  }
+
+  /**
+   * ADR-0389 item 6 — routing: for the matches by which a person addresses
+   * the agent themselves, and for a binding of that room (item 12). A
+   * default entry never takes this path.
+   */
+  private coveredByRoomAccess(agent: RoutingAgentRecord, match: RouteMatch, request: RouteRequest): boolean {
+    if (!ADDRESSED_BY_THE_PERSON.includes(match) && match !== 'binding') return false;
+    const room = routeRoomOf(match, request);
+    return room !== undefined && this.hasRoomAccess(agent, { ...request, room });
+  }
+
+  /**
+   * ADR-0389 — may this person use the agent in this room because somebody
+   * gave it to them there? The agent's own channel condition holds; every
+   * giver is checked by its OWN availability (never by room access: what was
+   * handed on cannot be handed on again), on every call. The caller checks
+   * that the agent is live and enabled.
+   */
+  hasRoomAccess(
+    agent: RoutingAgentRecord,
+    request: Pick<RouteRequest, 'channelType' | 'principal'> & { readonly room?: RouteRoom | undefined },
+  ): boolean {
+    const { principal, room } = request;
+    if (principal === undefined || room === undefined) return false;
+    if (room.conversationId === undefined && room.scopeId === undefined) return false;
+    if (agent.availableChannels !== null && !agent.availableChannels.includes(request.channelType)) return false;
+    const access = this.options.roomAccess ?? installedRoomAccess();
+    if (!access) return false;
+    for (const giver of access(agent.id, request.channelType, room, principal)) {
+      // A binding's access lives as long as the binding names this agent.
+      if (giver.boundTo !== undefined && this.options.view.bindingOwner(request.channelType, giver.boundTo) !== agent.id) {
+        continue;
+      }
+      if (giver.givenBy === undefined) return true;
+      if (this.isAvailable(agent, { channelType: request.channelType, principal: giver.givenBy })) return true;
+    }
+    return false;
   }
 
   /** Availability (spec §5.3): the channel, then the sender. */

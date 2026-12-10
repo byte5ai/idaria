@@ -24,6 +24,9 @@ export interface KnownIds {
   actionIds?: readonly string[];
   agentIds?: readonly string[];
   actionServerNames?: ReadonlyMap<string, string>;
+  /** #2586 — the inputs each known action requires, for the publish check's
+   *  `invalid_action_input` (same map the publish route builds). */
+  requiredActionInputs?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** Caps: bound the response (a runaway draft) and the prompt (third-party tool names). */

@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { GraphNode, KnowledgeGraph } from '@idaria/plugin-api';
 
 import { PlanScopeCache } from './planScopeCache.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /** Cached `/plans` payload shape: a scope's plans, each with its steps. */
 export type PlanWithSteps = { plan: GraphNode; steps: GraphNode[] };
@@ -29,9 +30,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
     try {
       res.json(await deps.graph.stats());
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -50,9 +49,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
         ...(userId ? { filter: { userId } } : {}),
       });
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -70,9 +67,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
       }
       res.json(view);
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -90,9 +85,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
       }
       res.json(view);
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -106,9 +99,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
       const neighbors = await deps.graph.getNeighbors(nodeId);
       res.json({ nodeId, neighbors });
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -149,9 +140,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
         ...view,
       });
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -166,9 +155,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
       ]);
       res.json({ topics, edges });
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -190,9 +177,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
       );
       res.json({ ...view, ...(status ? { status } : {}) });
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 
@@ -226,9 +211,7 @@ export function createDevGraphRouter(deps: DevGraphDeps): Router {
       planCache.set(scopeParam, plans);
       res.json({ scope: scopeParam, plans });
     } catch (err) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'dev-graph');
     }
   });
 

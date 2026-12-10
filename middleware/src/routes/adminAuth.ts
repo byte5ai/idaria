@@ -2,18 +2,26 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import {
+  defaultPasswordPolicy,
+  describePasswordPolicy,
+  type PasswordPolicy,
+} from '../auth/passwordPolicy.js';
 import type {
   ProviderCatalog,
   ProviderRegistry,
 } from '../auth/providerRegistry.js';
 import type { PlatformSettingsStore } from '../auth/platformSettings.js';
 import { SETTING_AUTH_ACTIVE_PROVIDERS } from '../auth/platformSettings.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 interface AdminAuthDeps {
   registry: ProviderRegistry;
   catalog: ProviderCatalog;
   settings: PlatformSettingsStore;
   audit: AdminAuditLog;
+  /** The active password policy (ADR 0396). Absent → the strict policy. */
+  passwordPolicy?: PasswordPolicy;
 }
 
 interface ProviderRow {
@@ -37,19 +45,31 @@ interface ProviderRow {
  *     admin with a valid session.
  *   - `platform_settings.auth.active_providers` is the **runtime
  *     override** — a subset of the catalog the admin has marked active.
- *     Empty / null = "all whitelisted providers active" (boot default).
+ *     Empty / null, or none of it whitelisted any more (#2619) = "all
+ *     whitelisted providers active" (boot default).
  *
  * Toggle persists immediately and mutates the in-memory registry, so
  * the next /api/v1/auth/providers call reflects the new state without
  * a process restart.
  *
  * Self-lock-out: an admin can never disable the provider their own
- * session was minted by (`req.session.provider`) — without that gate
+ * session was minted by (`sessionOf(req).provider`) — without that gate
  * the admin would log out instantly and have no way back in unless
  * another active provider could authenticate them.
  */
 export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
   const router = Router();
+  const passwordPolicy = deps.passwordPolicy ?? defaultPasswordPolicy();
+
+  // ── GET /admin/auth/password-policy ───────────────────────────────────────
+  // ADR 0396 — the active local password policy: its mode, where the mode
+  // comes from and the two lengths. The user forms read their limits here
+  // and the UI warns while the mode is `relaxed`. Behind the session gate on
+  // purpose: the public /health and /auth/providers do not tell a stranger
+  // that an instance accepts weak passwords (ADR 0148, ADR 0112).
+  router.get('/password-policy', (_req: Request, res: Response) => {
+    res.json({ password_policy: describePasswordPolicy(passwordPolicy) });
+  });
 
   // ── GET /admin/auth/providers ─────────────────────────────────────────────
   router.get('/providers', async (_req: Request, res: Response) => {
@@ -107,7 +127,7 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       res.status(404).json({ code: 'admin_auth.unknown_provider' });
       return;
     }
-    if (req.session?.provider === id) {
+    if (sessionOf(req)?.provider === id) {
       res.status(409).json({
         code: 'admin_auth.self_lockout',
         message:

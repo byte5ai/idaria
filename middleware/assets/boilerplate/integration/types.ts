@@ -60,11 +60,15 @@ export interface PluginContext {
   readonly uiRoutes: {
     register(descriptor: UiRouteDescriptorInput): () => void;
   };
-  /** HTTP client with manifest-enforced outbound allow-listing and
-   *  per-plugin rate limiting (60 requests/min). Present iff the manifest
-   *  declares `permissions.network.outbound` with at least one host. Calls
-   *  to undeclared hosts throw `HttpForbiddenError`; rate-limit breaches
-   *  throw `HttpRateLimitError`.
+  /** HTTP client with manifest-enforced outbound allow-listing and a
+   *  per-plugin request budget: 60 requests/min, or what the manifest
+   *  declares as `permissions.network.rate_limit_per_minute` (the kernel
+   *  caps it at 600). Present iff the manifest declares
+   *  `permissions.network.outbound` with at least one host. Calls to
+   *  undeclared hosts throw `HttpForbiddenError`; budget breaches throw
+   *  `HttpRateLimitError`. TLS is always verified; for a host with a
+   *  private CA the OPERATOR adds the certificate per plugin and host
+   *  (ADR-0395), a plugin cannot.
    *
    *  Prefer `ctx.http.fetch(url, init)` over the global `fetch` so the
    *  plugin stays future-proof — a hardening pass may block global fetch
@@ -140,6 +144,10 @@ export interface PluginContext {
    *  plugin is granted to. Returns a dispose handle; `close()` must call it.
    *  `registerTools.ts` wires every toolkit tool through this. */
   readonly tools: ToolsAccessor;
+  /** ADR 0424 — present only on a host that enforces access scopes at routes
+   *  and tools, for a plugin that declares at least one. The one feature test
+   *  for scoped routes and tools. */
+  readonly accessScopes?: AccessScopesAccessor;
 
   /** Theme D: true only when the kernel activated this plugin for a
    *  smoke probe. False during normal `activate()`. Plugins MAY branch
@@ -274,7 +282,8 @@ export interface UiRouteDescriptorInput {
 // ---------------------------------------------------------------------------
 
 /** Outbound-allowlisted fetch. Same shape as global `fetch`; unknown hosts
- *  throw `HttpForbiddenError`, rate-limit breaches throw `HttpRateLimitError`. */
+ *  throw `HttpForbiddenError`, rate-limit breaches throw `HttpRateLimitError`.
+ *  A redirect is followed only to a host on the allow-list. */
 export interface HttpAccessor {
   fetch(url: string, init?: RequestInit): Promise<Response>;
 }
@@ -411,6 +420,29 @@ export interface RouteRegisterOptions {
   readonly auth?: 'session' | 'public' | 'custom' | 'teams-sso';
   readonly body?: 'json' | 'raw' | 'none';
   readonly bodyLimit?: string;
+  /** ADR 0424 — access scope the caller must hold (`'session'` and
+   *  `'teams-sso'` only, never with `body: 'raw'`). Register a scoped route
+   *  only when `ctx.accessScopes` is present. */
+  readonly scope?: string;
+}
+
+/** Mirror of `RouteScopeCheck` from `@idaria/plugin-api`. */
+export type RouteScopeCheck =
+  | { readonly outcome: 'held'; readonly via: 'binding' | 'administrator' }
+  | { readonly outcome: 'refused'; readonly reason: string };
+
+/** Mirror of `TurnScopeCheck` from `@idaria/plugin-api`. */
+export type TurnScopeCheck =
+  | { readonly outcome: 'held'; readonly by: 'readers' }
+  | { readonly outcome: 'held'; readonly by: 'originator'; readonly run: 'schedule' | 'trigger' | 'workflow' | 'api_key' }
+  | { readonly outcome: 'refused'; readonly reason: string };
+
+/** Mirror of `AccessScopesAccessor` from `@idaria/plugin-api` (ADR 0424):
+ *  the kernel's answers about this plugin's own access scopes. Present only
+ *  on a host that enforces scopes at routes and tools. */
+export interface AccessScopesAccessor {
+  routeCallerHolds(req: unknown, scopeId: string): Promise<RouteScopeCheck>;
+  turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
 }
 
 /** The Teams user of an `auth: 'teams-sso'` route — `req.teamsSsoUser`. */
@@ -449,6 +481,9 @@ export interface ToolRegistrationOptions {
   /** The PII-bearing fields of the result. The Privacy Shield always masks a
    *  declared field, whatever its own classifier says. */
   readonly piiFields?: readonly ToolPIIField[];
+  /** ADR 0424 — access scope the tool's data needs; register a scoped tool
+   *  only when `ctx.accessScopes` is present. */
+  readonly accessScope?: string;
 }
 
 /** Mirror of the `register` part of `ToolsAccessor` from `@idaria/plugin-api`. */

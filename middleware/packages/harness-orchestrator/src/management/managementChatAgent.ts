@@ -20,7 +20,13 @@ import {
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type NoticeAgentRef, type SystemNotice } from '@idaria/plugin-api';
 
+import { installRoutedSenders, type RoutedSender } from '../routing/routedSender.js';
+import type { KernelBuiltMarker } from '../kernelBuilt.js';
 import { buildSystemNotice } from './systemNotices.js';
+
+/** #2716 / ADR 0442 — the management layer's slot of the routed-sender opener, taken when this module loads. */
+/** ADR 0447 rule 3 — writes only for a management agent the kernel built. */
+const routedSendersFor = installRoutedSenders('management');
 
 export interface ManagementTurnContext {
   readonly channelType: string;
@@ -28,6 +34,8 @@ export interface ManagementTurnContext {
   readonly principal?: string;
   readonly locale?: string;
   readonly selection?: AgentSelectionService;
+  /** ADR-0389 — the room the router read for this turn; carried to the routed sender. */
+  readonly room?: RoutedSender['room'];
   /**
    * Spec 2042 §5.3 — the turn arrived through this agent's OWN bot. Routing
    * gives that bot to its agent before any selection, so `/agent` here would
@@ -83,16 +91,25 @@ export function managementChatAgent(
   inner: ChatAgent | undefined,
   context: ManagementTurnContext,
   refusal?: SystemNotice,
+  /** ADR 0447 rule 2 — the kernel's marker; without it the agent is unmarked and states no routed sender (rule 4). */
+  markKernelBuilt?: KernelBuiltMarker,
 ): ChatAgent {
   const fallbackNotice = (): SystemNotice =>
     refusal ?? buildSystemNotice('no_agent', context.locale ? { locale: context.locale } : {});
+  const sender: RoutedSender = {
+    channelType: context.channelType,
+    ...(context.principal !== undefined ? { principal: context.principal } : {}),
+    ...(context.room !== undefined ? { room: context.room } : {}),
+  };
   // The sender's language reaches the agent's own notices (identity guard).
   const withLocale = <I extends { locale?: string }>(input: I): I =>
     input.locale === undefined && context.locale !== undefined ? { ...input, locale: context.locale } : input;
   const chat = async (input: Parameters<ChatAgent['chat']>[0]): Promise<SemanticAnswer> => {
     const notice = await commandNotice(input.userMessage, context);
     if (notice) return systemNoticeAnswer(notice);
-    return inner ? inner.chat(withLocale(input)) : systemNoticeAnswer(fallbackNotice());
+    return inner
+      ? routedSendersFor(agent).run(sender, () => inner.chat(withLocale(input)))
+      : systemNoticeAnswer(fallbackNotice());
   };
   async function* chatStream(
     input: Parameters<ChatAgent['chatStream']>[0],
@@ -107,15 +124,17 @@ export function managementChatAgent(
       yield systemNoticeDone(fallbackNotice());
       return;
     }
-    yield* inner.chatStream(withLocale(input), observer);
+    yield* routedSendersFor(agent).runGenerator(sender, () => inner.chatStream(withLocale(input), observer));
   }
-  if (!inner) return { chat, chatStream };
-  return new Proxy(inner, {
-    get(target, prop, receiver) {
-      if (prop === 'chat') return chat;
-      if (prop === 'chatStream') return chatStream;
-      const value: unknown = Reflect.get(target, prop, receiver);
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-    },
-  });
+  const agent: ChatAgent = !inner
+    ? { chat, chatStream }
+    : new Proxy(inner, {
+        get(target, prop, receiver) {
+          if (prop === 'chat') return chat;
+          if (prop === 'chatStream') return chatStream;
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+  return markKernelBuilt ? markKernelBuilt(agent) : agent;
 }

@@ -13,8 +13,10 @@ import type { Server } from 'node:http';
 import express from 'express';
 
 import { buildSystemNotice, type ChatAgent, type ChatSession, type ChatSessionStore } from '@idaria/orchestrator';
-import { createChatRouter, type WebRouteRequest } from '../src/routes/chat.js';
+import { type WebRouteRequest } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 describe('web chat /agent command', () => {
   let server: Server;
@@ -49,7 +51,7 @@ describe('web chat /agent command', () => {
     app.use(express.json());
     // #1762 — the signed-in account that owns `sess1` (a one-account instance).
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { sub: 'account-1' };
+      signIn(req, { sub: 'account-1' });
       next();
     });
     app.use(

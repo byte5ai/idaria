@@ -1,7 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 
-import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import type { ModelWorkRun, ModelWorkRuns } from '../platform/modelWorkRuns.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
  * Spec 2042 §5.10 — operator jobs and maintenance runs, for the operator:
@@ -21,14 +22,14 @@ export function createModelWorkRouter(deps: { readonly runs: ModelWorkRuns }): R
     try {
       res.json({ runs: (await deps.runs.list(limit)).map(runDto) });
     } catch (err) {
-      res.status(500).json({ code: 'model_work.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'model_work.failed', text: READ_FAILED_TEXT }, err, 'model-work');
     }
   });
 
   router.post('/:id/cancel', (req: Request, res: Response) => {
-    const actor = auditActorFromRequest(req);
+    const operator = signedInEmail(req);
     const id = String(req.params['id'] ?? '');
-    if (!deps.runs.cancel(id, actor.email ?? actor.id ?? 'operator')) {
+    if (!deps.runs.cancel(id, operator)) {
       res.status(404).json({ code: 'model_work.not_running', message: 'no running operator job with this id' });
       return;
     }

@@ -6,7 +6,8 @@
  * call, fresh from the database:
  *  1. both agents exist, neither archetype omits consultation (facilitators);
  *  2. A's `may_consult`, B's `consultable`, the directed grant A→B, its
- *     channel scope;
+ *     channel scope, and B's own identity in A's conversation (ADR-0379:
+ *     without one there is no consultation);
  *  3. the audience floor is active for A's turn;
  *  4. the per-turn and per-day budgets (the day budget atomically with the
  *     call ledger), depth 1.
@@ -19,6 +20,14 @@
  * capped by the grant's disclosure levels (§5.11); a contribution capped at
  * `none` is regenerated from permitted context only (no memory, no tools),
  * so the visible answer cannot tell "withheld" from "does not exist".
+ * What passed goes out as B's own message (`contributionDelivery.ts`); the
+ * agent egress rule it passed is at least as strict as the people egress of
+ * that room (same readers, and no classification at all).
+ *
+ * ADR-0387 — inside a team (A leads B directly, and a person who may use A
+ * asks) the team assignment is the permission: no switch and no grant row is
+ * needed, B's own availability is not asked, B uses its own grants, and A's
+ * model reads B's answer in B's masked wording. Everything else above holds.
  *
  * Cost: B's model calls are recorded under B's own turn id; the call ledger
  * links it to A's turn.
@@ -27,26 +36,34 @@
 import { randomUUID } from 'node:crypto';
 
 import type { AgentSpeaker, Contribution } from '@idaria/plugin-api';
-import { withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer } from '@idaria/channel-sdk';
+import { isChatTurnError, withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer, type TurnOrigin } from '@idaria/channel-sdk';
 import {
   archetypeOmits,
   checkFlow,
   currentConsultation,
+  currentLiveTurnId,
+  currentCallAudience,
+  currentRoutedSender,
+  scopeEgressFor,
+  type CallAudience,
   decideDisclosure,
   existenceText,
   labelSummary,
-  runAsConsultation,
+  outsideAgentTurn,
   turnContext,
   unionLabels,
   violationSummary,
+  type ConsultationRunner,
   type ConsultOutcome,
   type ConsultRefusalReason,
   type ConsultRequest,
   type ConsultTarget,
+  type ContributionModelView,
   type ConsultationPort,
   type ConsultationRunScope,
   type DiscretionAuditEntry,
   type LabelSet,
+  type RoutedSender,
   today,
 } from '@idaria/orchestrator';
 
@@ -55,28 +72,50 @@ import type {
   ConsultationGrant,
   ConsultationStore,
 } from './consultationStore.js';
+import { COLLEAGUE_HIDDEN_MESSAGE, notConnectedMessage, type ColleagueIdentity, type ContributionDelivery } from './contributionDelivery.js';
+import {
+  grantedSystems,
+  heldSystems as heldSystemsOf,
+  speakerOf,
+  type ConsultRegistry,
+  type ConsultRegistryEntry,
+} from './consultRegistry.js';
+import {
+  failedText,
+  frameRequest,
+  incompleteText,
+  ownFailedText,
+  ownIncompleteText,
+  partialText,
+} from './consultationTexts.js';
+import {
+  createTeamConsultation,
+  framePersonMessage,
+  LEAD_READS_MEMBER_ANSWER,
+  NO_ORIGIN_CHANNEL,
+  readThroughTeam,
+  TEAM_CONSULTATION_TERMS,
+  type ConsultationTerms,
+} from './teamConsultation.js';
 
-/** What the broker needs of a registry entry (structural, for tests). */
-export interface ConsultRegistryEntry {
-  readonly agent: {
-    readonly id: string;
-    readonly slug: string;
-    readonly name: string;
-    readonly status?: string;
-    readonly archetype?: string;
-    readonly identityName?: string | null;
-    readonly identityShortDescription?: string | null;
-    readonly identityLanguage?: string | null;
-  };
-  readonly plugins: ReadonlyArray<{ readonly pluginId: string; readonly enabled: boolean }>;
-  readonly built: {
-    readonly bundle: { readonly agent: { chat(input: ChatTurnInput): Promise<SemanticAnswer> } };
-  };
-}
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
 
-export interface ConsultRegistry {
-  get(slug: string): ConsultRegistryEntry | undefined;
-}
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('consultation');
+
+// The broker stays the one entry point of the consultation module: what
+// moved to its parts is still reachable here.
+export type { ConsultRegistry, ConsultRegistryEntry } from './consultRegistry.js';
+export {
+  currentConversationOnly,
+  LEAD_READS_MEMBER_ANSWER,
+  readThroughTeam,
+  TEAM_CONSULTATION_TERMS,
+  WRITE_MEMBER_CURRENT_CONVERSATION,
+} from './teamConsultation.js';
+
+/** ADR 0424 §8 — readers that cannot be established: nothing is held. */
+const NO_AUDIENCE: CallAudience = { kind: 'readers', readers: () => Promise.resolve(undefined) };
 
 export type ConsultationBrokerStore = Pick<
   ConsultationStore,
@@ -85,7 +124,49 @@ export type ConsultationBrokerStore = Pick<
 
 export interface ConsultationBrokerDeps {
   readonly store: ConsultationBrokerStore;
+  /** #2697 / ADR 0442 — the one opener of consultation runs, the boot handle
+   *  `src/index.ts` takes (`installConsultationRuns`). */
+  readonly consultationRuns: ConsultationRunner;
   readonly getRegistry: () => ConsultRegistry | undefined;
+  /** ADR-0379 — where B speaks for itself. `undefined` (not wired yet) = nowhere. */
+  readonly getDelivery: () => ContributionDelivery | undefined;
+  /**
+   * May this sender address the agent (its availability)? With a routed
+   * sender, B is offered and consulted only when this holds (ADR-0382); it
+   * also decides what a refusal tells. Absent = no.
+   */
+  readonly isAvailableTo?: (agentId: string, sender: RoutedSender) => boolean;
+  /**
+   * ADR-0389 item 6 — was the agent given to this sender in the room the
+   * turn was routed in (`sender.room`), by a giver who may still use it?
+   * Asked only with a room; counts wherever the broker asks whether a person
+   * may use an agent: the sender, and every person on a shared room's
+   * roster. Absent = nobody has room access.
+   */
+  readonly hasRoomAccess?: (agentId: string, sender: RoutedSender) => boolean;
+  /**
+   * ADR-0387 — does `leadAgentId` lead `memberAgentId` directly (one edge of
+   * the org chart, this direction)? Read fresh on every call. Absent, `false`
+   * or a failed lookup = no team: ADR-0018 and ADR-0382 apply unchanged.
+   */
+  readonly leadsMember?: (leadAgentId: string, memberAgentId: string) => Promise<boolean>;
+  /** ADR-0387 — every lead → member pair, by slug, for offering `consult`. */
+  readonly listLeadPairs?: () => Promise<readonly { readonly lead: string; readonly member: string }[]>;
+  /**
+   * The plugins that own a base-module tool (`memory`, …). Every standard
+   * agent holds the base modules without a grant row (ADR-0366), so a source
+   * label of such a system is covered for every agent a consultation reaches.
+   */
+  readonly baseModuleSystems?: () => ReadonlySet<string>;
+  /**
+   * ADR-0431 — does this plugin's manifest declare a tool with
+   * `side_effects: write`? Read per call. A plugin that declares nothing does
+   * not count. Absent = no plugin writes: a member keeps every label its lead
+   * carried (the stricter rule).
+   */
+  readonly pluginMayWrite?: (pluginId: string) => boolean;
+  /** Overrides {@link LEAD_READS_MEMBER_ANSWER} (tests). */
+  readonly leadReadsMemberAnswer?: boolean;
   readonly audit?: (entry: DiscretionAuditEntry) => void;
   /** Deadline of B's run. Default 120 s. */
   readonly timeoutMs?: number;
@@ -100,23 +181,31 @@ export interface ConsultationBroker extends ConsultationPort {
 const DEFAULT_TIMEOUT_MS = 120_000;
 /** How long the offering snapshot is trusted before a background refresh. */
 const SNAPSHOT_TTL_MS = 30_000;
-/** Channel type of a turn that names none (web chat, API without origin). */
-const NO_ORIGIN_CHANNEL = 'web';
-
 class ConsultTimeoutError extends Error {}
 
-function speakerOf(entry: ConsultRegistryEntry): AgentSpeaker {
-  return {
-    kind: 'agent',
-    agentId: entry.agent.id,
-    slug: entry.agent.slug,
-    displayName: entry.agent.identityName?.trim() || entry.agent.name,
+/** What B says in the end, and how the call ledger records it. */
+interface Said {
+  readonly text: string;
+  /** What B's own bot posts, when it differs from `text` (a line about B). */
+  readonly ownText?: string;
+  readonly status: Contribution['status'];
+  readonly labels: LabelSet;
+  /** ADR-0387 — what A's model gets instead of `text`, inside a team. */
+  readonly modelView?: ContributionModelView;
+  readonly ledger: {
+    readonly status: 'delivered' | 'withheld' | 'failed';
+    readonly outcome: string;
+    readonly toTurnId: string | undefined;
   };
 }
 
-/** Plugin ids an agent holds an enabled grant for. */
-function grantedSystems(entry: ConsultRegistryEntry): Set<string> {
-  return new Set(entry.plugins.filter((p) => p.enabled).map((p) => p.pluginId));
+/**
+ * B's identity guard or verifier refused its text, or the turn ended in an
+ * error notice: what came back is the harness's, never B's words, and the
+ * masked view still holds what was refused.
+ */
+function isNotColleaguesAnswer(answer: SemanticAnswer): boolean {
+  return answer.speaker?.kind === 'system' || answer.answerIsError === true;
 }
 
 /** `grant.allowed_capabilities ∩ B's grants ∩ A's grants`. */
@@ -128,20 +217,6 @@ export function consultationEnvelope(
   const fromSystems = grantedSystems(from);
   const toSystems = grantedSystems(to);
   return new Set(grant.allowedCapabilities.filter((id) => fromSystems.has(id) && toSystems.has(id)));
-}
-
-function frameRequest(from: AgentSpeaker, request: string): string {
-  return (
-    `Your colleague ${from.displayName} asks you for a contribution. Answer as yourself; ` +
-    `your answer is shown to the people in ${from.displayName}'s conversation, attributed to you.\n\n` +
-    request
-  );
-}
-
-function failedText(speaker: AgentSpeaker, locale: string | undefined): string {
-  return locale?.toLowerCase().startsWith('de')
-    ? `${speaker.displayName} konnte gerade nicht antworten.`
-    : `${speaker.displayName} could not answer right now.`;
 }
 
 export function createConsultationBroker(deps: ConsultationBrokerDeps): ConsultationBroker {
@@ -157,15 +232,35 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     message,
   });
 
+  // ADR-0389 — in the room the turn was routed in, room access counts like
+  // availability; outside it (no room) nothing changes.
+  const isAvailableTo = (agentId: string, sender: RoutedSender): boolean =>
+    deps.isAvailableTo?.(agentId, sender) === true ||
+    (sender.room !== undefined && deps.hasRoomAccess?.(agentId, sender) === true);
+
+  const team = createTeamConsultation(deps, { isAvailableTo, log });
+
+  /** What an agent holds for the flow rule: its grants and the base modules. */
+  const heldSystems = (entry: ConsultRegistryEntry): Set<string> => heldSystemsOf(entry, deps.baseModuleSystems);
+
+  async function finishCall(callId: string, { status, outcome, toTurnId }: Said['ledger']): Promise<void> {
+    await deps.store
+      .finishCall(callId, { status, outcome, ...(toTurnId ? { toTurnId } : {}) })
+      .catch((err: unknown) => log(`[consultation] ledger update failed for ${callId}: ${String(err)}`));
+  }
+
   async function runColleague(
     entry: ConsultRegistryEntry,
     scope: ConsultationRunScope,
     request: ConsultRequest,
     from: AgentSpeaker,
+    personMessage: string | undefined,
+    inTeam: boolean,
   ): Promise<SemanticAnswer> {
     const parent = turnContext.current();
     const turn: ChatTurnInput = {
-      userMessage: frameRequest(from, request.request),
+      userMessage:
+        personMessage !== undefined ? framePersonMessage(from, personMessage) : frameRequest(from, request.request, inTeam),
       // B runs in A's conversation and for A's audience. No `sessionScope`:
       // nothing of the run is logged, ingested or promoted. The user id only
       // with `discreet` memory, where recall needs it.
@@ -198,11 +293,20 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       ...(parent?.audienceFloor ? { audienceFloor: parent.audienceFloor } : {}),
     };
+    // ADR 0424 §8 — the consulted agent answers to whom the asking turn
+    // answers: its audience is taken from the KERNEL's record of the asking
+    // turn here, before that turn is left, and stated for the consulted
+    // agent's turn. No record: nobody, never one computed from the request.
+    const askerAudience: CallAudience = currentCallAudience() ?? NO_AUDIENCE;
     try {
       return await Promise.race([
-        turnContext.run(outer, () =>
-          runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
-        ),
+        // ADR-0393 — the consulted agent's work is its own from the first
+        // step, never the asker's: its turn opens inside, as its own.
+        runWithCallAudience(askerAudience, () => outsideAgentTurn(() =>
+          turnContext.run(outer, () =>
+            deps.consultationRuns(scope, () => entry.built.bundle.agent.chat(turn)),
+          ),
+        )),
         deadline,
       ]);
     } finally {
@@ -214,7 +318,22 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     request: ConsultRequest,
   ): Promise<
     | { ok: false; outcome: ConsultOutcome }
-    | { ok: true; from: ConsultRegistryEntry; to: ConsultRegistryEntry; grant: ConsultationGrant; channelType: string }
+    | {
+        ok: true;
+        from: ConsultRegistryEntry;
+        to: ConsultRegistryEntry;
+        grant: ConsultationTerms;
+        channelType: string;
+        identity: ColleagueIdentity;
+        delivery: ContributionDelivery;
+        /** ADR-0387 — A leads B directly and a person who may use A is asking. */
+        inTeam: boolean;
+        /**
+         * ADR-0387 — set when B gets the person's own message instead of A's
+         * request, and starts with the conversation's labels only.
+         */
+        personMessage: string | undefined;
+      }
   > {
     // Depth 1, enforced here as well as by the tool: no consultation starts
     // inside a consultation run, whichever orchestrator asks.
@@ -226,35 +345,65 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     const from = registry.get(request.fromAgentSlug);
     const to = registry.get(request.toAgentSlug);
     if (!from) return { ok: false, outcome: refused('unavailable', 'your own agent is not active.') };
+    // ADR-0382 — whether a colleague exists, or is a facilitator, is told to
+    // nobody: the same text as for one the person may not address.
     if (!to || to.agent.status === 'disabled') {
-      return { ok: false, outcome: refused('unknown_agent', `there is no active colleague '${request.toAgentSlug}'.`) };
+      return { ok: false, outcome: refused('unknown_agent', COLLEAGUE_HIDDEN_MESSAGE) };
     }
     if (from.agent.id === to.agent.id) {
       return { ok: false, outcome: refused('no_grant', 'an agent cannot consult itself.') };
     }
     if (archetypeOmits(from.agent, 'consultation') || archetypeOmits(to.agent, 'consultation')) {
-      return { ok: false, outcome: refused('archetype', 'facilitators neither consult nor are consulted.') };
+      return { ok: false, outcome: refused('archetype', COLLEAGUE_HIDDEN_MESSAGE) };
     }
-    const [fromSwitches, toSwitches, grant] = await Promise.all([
+    // ADR-0382 — a routed turn consults only colleagues available to its
+    // sender, before anything about B is looked up; an unknown sender (trigger,
+    // routine, API) leaves it to the grant. ADR-0387 — a member of A's own
+    // team is reached through A: there the people in the room must be allowed
+    // to use A, and B's own availability is not asked.
+    const sender = currentRoutedSender();
+    const inTeam = sender !== undefined && (await team.asksOwnTeam(registry, from, to, sender, request));
+    const isAvailable = inTeam || (sender !== undefined && isAvailableTo(to.agent.id, sender));
+    if (sender !== undefined && !isAvailable) {
+      return { ok: false, outcome: refused('not_available', COLLEAGUE_HIDDEN_MESSAGE) };
+    }
+    const [fromSwitches, toSwitches, storedGrant] = await Promise.all([
       deps.store.getSwitches(from.agent.id),
       deps.store.getSwitches(to.agent.id),
       deps.store.getGrant(from.agent.id, to.agent.id),
     ]);
-    if (!fromSwitches?.mayConsult) {
+    // ADR-0387 — the team assignment is the permission: neither switch is
+    // needed, and without a grant row the default terms apply. A grant row of
+    // the operator's still sets the terms (channels, memory, budgets).
+    if (!inTeam && !fromSwitches?.mayConsult) {
       return { ok: false, outcome: refused('may_not_consult', 'you are not allowed to consult colleagues.') };
     }
-    if (!toSwitches?.consultable) {
-      return { ok: false, outcome: refused('not_consultable', `${to.agent.slug} does not take consultations.`) };
+    // ADR-0379 — what a refusal tells about B: an unknown sender learns no
+    // name and no cause.
+    const refusedAbout = (reason: ConsultRefusalReason, message: string) =>
+      ({ ok: false, outcome: refused(reason, isAvailable ? message : COLLEAGUE_HIDDEN_MESSAGE) }) as const;
+    if (!inTeam && !toSwitches?.consultable) {
+      return refusedAbout('not_consultable', `${to.agent.slug} does not take consultations.`);
     }
+    const grant: ConsultationTerms | undefined = storedGrant ?? (inTeam ? TEAM_CONSULTATION_TERMS : undefined);
     if (!grant) {
-      return { ok: false, outcome: refused('no_grant', `you have no grant to consult ${to.agent.slug}.`) };
+      return refusedAbout('no_grant', `you have no grant to consult ${to.agent.slug}.`);
     }
     const channelType = request.origin?.channelType ?? NO_ORIGIN_CHANNEL;
     if (grant.channelScope !== null && !grant.channelScope.includes(channelType)) {
-      return {
-        ok: false,
-        outcome: refused('channel_not_granted', `you may not consult ${to.agent.slug} in this channel.`),
-      };
+      return refusedAbout('channel_not_granted', `you may not consult ${to.agent.slug} in this channel.`);
+    }
+    // ADR-0379 — B answers as itself in this conversation, or is not asked.
+    const delivery = deps.getDelivery();
+    const connection = await delivery?.connect({
+      agentSlug: to.agent.slug,
+      ...(request.origin ? { origin: request.origin } : {}),
+      ...(request.userId !== undefined ? { userId: request.userId } : {}),
+      unattended: turnContext.current()?.mcpUnattended === true,
+    });
+    if (!delivery || connection?.connected !== true) {
+      const cause = connection?.connected === false ? connection.cause : 'no_conversation';
+      return refusedAbout('not_connected', notConnectedMessage(cause, speakerOf(to).displayName));
     }
     // Spec §5.4 step 5 — no consultation without an active audience floor.
     if (!turnContext.current()?.audienceFloor) {
@@ -274,10 +423,24 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     const inbound = checkFlow(request.labels, {
       kind: 'agent',
       agentId: to.agent.id,
-      grantedSystems: grantedSystems(to),
+      grantedSystems: heldSystems(to),
       ...(request.contextKey !== undefined ? { contextKey: request.contextKey } : {}),
       readers: request.readers,
+      // ADR 0424 §10 — B answers into the asking conversation: its readers
+      // (or, in an unattended run, its originator) must hold every scope.
+      ...(await scopeEgressFor(request.labels)),
     });
+    // ADR-0387 — inside a team, sources the member does not hold do not end
+    // the consultation: the member is asked with the person's own message,
+    // which holds nothing the lead's turn read. Anything else (knowledge from
+    // another conversation, a classified field) refuses as before.
+    const personMessage =
+      !inbound.allowed &&
+      inTeam &&
+      request.personMessage?.trim() &&
+      inbound.violations.every((violation) => violation.reason === 'agent_lacks_grant')
+        ? request.personMessage
+        : undefined;
     if (!inbound.allowed) {
       deps.audit?.({
         turnId: request.fromTurnId,
@@ -288,6 +451,8 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         labels: labelSummary(request.labels),
         violations: violationSummary(inbound),
       });
+    }
+    if (!inbound.allowed && personMessage === undefined) {
       return {
         ok: false,
         outcome: refused(
@@ -296,7 +461,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         ),
       };
     }
-    return { ok: true, from, to, grant, channelType };
+    return { ok: true, from, to, grant, channelType, identity: connection.identity, delivery, inTeam, personMessage };
   }
 
   return {
@@ -310,24 +475,48 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         });
       }
       const registry = deps.getRegistry();
+      // ADR-0382 — per turn: a routed sender sees only colleagues available
+      // to it; without one the grant alone decides.
+      const sender = currentRoutedSender();
+      // ADR-0387 — a lead is offered its own team (`teamConsultation.ts`).
+      const members = team.offeredMembers(registry, registry?.get(agentSlug), agentSlug, sender);
+      const granted = pairs.filter((pair) => pair.fromSlug === agentSlug && !members.has(pair.toSlug)).map((pair) => pair.toSlug);
       const targets: ConsultTarget[] = [];
-      for (const pair of pairs) {
-        if (pair.fromSlug !== agentSlug) continue;
-        const entry = registry?.get(pair.toSlug);
+      for (const toSlug of [...granted, ...members]) {
+        const entry = registry?.get(toSlug);
         if (!entry || archetypeOmits(entry.agent, 'consultation')) continue;
+        if (!members.has(toSlug) && sender !== undefined && !isAvailableTo(entry.agent.id, sender)) continue;
         const description = entry.agent.identityShortDescription?.trim();
         targets.push({
           slug: entry.agent.slug,
           displayName: speakerOf(entry).displayName,
           ...(description ? { description } : {}),
+          ...(members.has(toSlug) ? { teamMember: true as const } : {}),
         });
       }
       return targets;
     },
 
+    async teamRoomFor(agentSlug: string, origin: TurnOrigin | undefined): Promise<boolean> {
+      const self = deps.getRegistry()?.get(agentSlug);
+      const sender = currentRoutedSender();
+      if (!self || !sender) return false;
+      return team.teamRoomFor(self, agentSlug, sender, origin);
+    },
+
+    async reachableSystemsFor(agentSlug: string): Promise<ReadonlySet<string>> {
+      const registry = deps.getRegistry();
+      const self = registry?.get(agentSlug);
+      if (!registry || !self) return new Set<string>();
+      const reachable = heldSystems(self);
+      await team.addMemberSystems(registry, agentSlug, reachable);
+      return reachable;
+    },
+
     async refresh(): Promise<void> {
       try {
         pairs = await deps.store.listActivePairs();
+        await team.refreshLeadPairs();
         refreshedAt = Date.now();
       } catch (err) {
         refreshedAt = Date.now();
@@ -342,12 +531,15 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         log(`[consultation] ${request.fromAgentSlug} → ${request.toAgentSlug} refused: ${checked.outcome.kind === 'refused' ? checked.outcome.reason : ''}`);
         return checked.outcome;
       }
-      const { from, to, grant, channelType } = checked;
+      const { from, to, grant, channelType, identity, delivery, inTeam, personMessage } = checked;
       const fromSpeaker = speakerOf(from);
       const toSpeaker = speakerOf(to);
       const locale = to.agent.identityLanguage ?? undefined;
       const callId = randomUUID();
       const id = `c${String(request.sequence)}`;
+      // ADR 0376 — the listed turn of A that asks, stated for B's turn here
+      // and never derived afterwards.
+      const askedByTurn = currentLiveTurnId();
       const started = await deps.store.startCall({
         id: callId,
         fromAgentId: from.agent.id,
@@ -360,20 +552,33 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         return refused('day_budget', `you reached today's limit of consultations of ${to.agent.slug}.`);
       }
 
-      const fromSystems = grantedSystems(from);
+      // ADR-0387 — inside a team the member's own systems count as covered
+      // for the way back: the member reads for the person, and what the lead's
+      // model gets of it is decided below (`modelView`).
+      const fromSystems = inTeam ? new Set([...heldSystems(from), ...grantedSystems(to)]) : heldSystems(from);
+      // Asked with the person's message, B starts with what the conversation
+      // itself holds, not with what A's turn read.
+      const writing = personMessage === undefined ? team.writingMemberLabels(from, to, request, inTeam) : undefined;
+      const initialLabels: LabelSet =
+        writing !== undefined
+          ? writing.kept
+          : { ...request.labels, labels: request.labels.labels.filter((l) => l.kind === 'context' && l.key === request.contextKey) };
+      const leadReads = deps.leadReadsMemberAnswer ?? LEAD_READS_MEMBER_ANSWER;
       const attempt = async (allowed: ReadonlySet<string>, memoryAccess: 'none' | 'discreet') => {
         const scope: ConsultationRunScope = {
           agentSlug: to.agent.slug,
           fromAgentSlug: from.agent.slug,
           fromTurnId: request.fromTurnId,
+          ...(askedByTurn !== undefined ? { askedByTurn } : {}),
           callId,
           allowedPluginIds: allowed,
           memoryAccess,
-          initialLabels: request.labels,
+          initialLabels,
+          ...(writing !== undefined && writing.dropped.labels.length > 0 ? { keptLabels: writing.dropped } : {}),
           readers: request.readers,
           result: {},
         };
-        const answer = await runColleague(to, scope, request, fromSpeaker);
+        const answer = await runColleague(to, scope, request, fromSpeaker, personMessage, inTeam);
         // Fail closed: a run that reported no labels counts as unreadable.
         const labels: LabelSet =
           scope.result.labels ?? { labels: [{ kind: 'context', key: 'unreadable', readers: { kind: 'unknown' } }] };
@@ -383,6 +588,8 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
           grantedSystems: fromSystems,
           ...(request.contextKey !== undefined ? { contextKey: request.contextKey } : {}),
           readers: request.readers,
+          // ADR 0424 §10 — the contribution reaches the asker's readers.
+          ...(await scopeEgressFor(labels)),
         });
         const outcome = decideDisclosure({
           contribution: labels,
@@ -407,89 +614,121 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
           outcome,
           // The masked view exists only when B's shield masked the answer.
           wireAnswer: scope.result.shielded === true ? scope.result.wireAnswer : undefined,
+          wireSurrogateFree: scope.result.shielded === true && scope.result.wireSurrogateFree === true,
           toTurnId: typeof turnId === 'string' ? turnId : undefined,
         };
       };
 
-      const finish = async (
-        status: 'delivered' | 'withheld' | 'failed',
-        outcome: string,
-        toTurnId: string | undefined,
-      ): Promise<void> => {
-        await deps.store
-          .finishCall(callId, { status, outcome, ...(toTurnId ? { toTurnId } : {}) })
-          .catch((err: unknown) => log(`[consultation] ledger update failed for ${callId}: ${String(err)}`));
-      };
-
-      const answered = (contribution: Contribution, labels: LabelSet): ConsultOutcome => ({
-        kind: 'answered',
-        contribution,
-        labels,
+      const failure = (status: 'withheld' | 'failed', outcome: string, toTurnId: string | undefined): Said => ({
+        text: failedText(toSpeaker, locale),
+        ownText: ownFailedText(locale),
+        status: 'failed',
+        labels: request.labels,
+        ledger: { status, outcome, toTurnId },
+      });
+      /** A learns only that B can help: nothing of B's labels joins A's turn. */
+      const existence = (toTurnId: string | undefined): Said => ({
+        text: existenceText(locale),
+        status: 'delivered',
+        labels: request.labels,
+        ledger: { status: 'withheld', outcome: 'existence', toTurnId },
       });
 
-      try {
-        const envelope = consultationEnvelope(grant, from, to);
+      const ask = async (): Promise<Said> => {
+        const envelope = inTeam ? grantedSystems(to) : consultationEnvelope(grant, from, to);
         let run = await attempt(envelope, grant.memoryAccess);
+        // ADR-0404 — B's turn ended degraded: a tool of B committed, a later
+        // step threw. The notice is no contribution, and no second attempt
+        // runs (it could repeat what committed). Shown as failed.
+        if (run.answer.degraded === true) {
+          log(
+            `[consultation] ${from.agent.slug} → ${to.agent.slug} incomplete after committed tools` +
+              `${run.answer.correlationId ? ` (correlationId=${run.answer.correlationId})` : ''}`,
+          );
+          const tools = run.answer.committedTools ?? [];
+          return {
+            ...failure('failed', 'incomplete', run.toTurnId),
+            text: incompleteText(toSpeaker, locale, tools),
+            ownText: ownIncompleteText(locale, tools),
+          };
+        }
         if (run.outcome.kind === 'none') {
           // Regenerate from permitted context only: no memory and no tools.
           // Without tools the second run cannot repeat a write the first one
           // made, and it sees nothing beyond A's request.
           run = await attempt(new Set<string>(), 'none');
-          if (run.outcome.kind !== 'deliver') {
-            await finish('withheld', 'none', run.toTurnId);
-            return answered(
-              { id, speaker: toSpeaker, text: failedText(toSpeaker, locale), status: 'failed' },
-              request.labels,
-            );
-          }
+          if (run.outcome.kind !== 'deliver') return failure('withheld', 'none', run.toTurnId);
         }
-        if (run.outcome.kind === 'existence') {
-          await finish('withheld', 'existence', run.toTurnId);
-          // A learns only that B can help: nothing of B's labels joins A's turn.
-          return answered(
-            { id, speaker: toSpeaker, text: existenceText(toSpeaker.displayName, locale), status: 'delivered' },
-            request.labels,
-          );
-        }
-        if (run.outcome.kind !== 'deliver') {
-          await finish('failed', 'undeliverable', run.toTurnId);
-          return answered(
-            { id, speaker: toSpeaker, text: failedText(toSpeaker, locale), status: 'failed' },
-            request.labels,
-          );
-        }
+        if (run.outcome.kind === 'existence') return existence(run.toTurnId);
+        if (run.outcome.kind !== 'deliver') return failure('failed', 'undeliverable', run.toTurnId);
+        if (isNotColleaguesAnswer(run.answer)) return failure('withheld', 'guard', run.toTurnId);
+        // No masked view (B ran without a shield): `redacted` must not become
+        // `full`, so A learns only that B can help.
+        if (run.outcome.view === 'redacted' && run.wireAnswer === undefined) return existence(run.toTurnId);
         // The contribution carries B's words, not B's AI-disclosure sentence:
-        // A's message is marked once, by A's own disclosure (spec §5.14).
-        const userView = withoutFoldedAiDisclosure(run.answer.text, run.answer.aiDisclosure);
-        if (run.outcome.view === 'redacted' && run.wireAnswer === undefined) {
-          // No masked view (B ran without a shield): `redacted` must not
-          // become `full`, so A learns only that B can help.
-          await finish('withheld', 'existence', run.toTurnId);
-          return answered(
-            { id, speaker: toSpeaker, text: existenceText(toSpeaker.displayName, locale), status: 'delivered' },
-            request.labels,
-          );
+        // a web contribution is marked by A's disclosure (spec §5.14), B's own
+        // post by the rule of own-identity posts.
+        const text =
+          run.outcome.view === 'redacted'
+            ? (run.wireAnswer ?? '')
+            : withoutFoldedAiDisclosure(run.answer.text, run.answer.aiDisclosure);
+        if (!text.trim()) return failure('failed', 'empty', run.toTurnId);
+        const ledger = { status: 'delivered', outcome: run.outcome.view, toTurnId: run.toTurnId } as const;
+        if (inTeam && !leadReads) {
+          // The lead's model reads nothing of it, so nothing of B's labels
+          // joins its turn.
+          return { text, status: 'delivered', labels: request.labels, modelView: { kind: 'withheld' }, ledger };
         }
-        const text = run.outcome.view === 'redacted' ? (run.wireAnswer ?? '') : userView;
-        if (!text.trim()) {
-          await finish('failed', 'empty', run.toTurnId);
-          return answered(
-            { id, speaker: toSpeaker, text: failedText(toSpeaker, locale), status: 'failed' },
-            request.labels,
-          );
-        }
-        await finish('delivered', run.outcome.view, run.toTurnId);
-        return answered({ id, speaker: toSpeaker, text, status: 'delivered' }, unionLabels(request.labels, run.labels));
+        // The readable view is B's answer as B's own model wrote it: it never
+        // held a value B's shield kept from that model. Without a shield there
+        // is no such wording, and A's shield interns the text whole as before.
+        // The same when the wording holds a surrogate of B's shield (item 13):
+        // a surrogate amount or date reads like a real figure, and the lead
+        // would calculate with it.
+        const readable = inTeam && run.wireSurrogateFree && run.wireAnswer?.trim() ? run.wireAnswer : undefined;
+        return {
+          text,
+          status: 'delivered',
+          // ADR-0387 item 9 — what the member read for a lead that does not
+          // hold the system itself stays bound to the team.
+          labels: unionLabels(request.labels, inTeam ? readThroughTeam(run.labels, heldSystems(from)) : run.labels),
+          ...(readable !== undefined ? { modelView: { kind: 'readable', text: readable } as const } : {}),
+          ledger,
+        };
+      };
+
+      const stopTyping = delivery.startTyping(identity);
+      let said: Said;
+      try {
+        said = await ask();
       } catch (err) {
         const reason = err instanceof ConsultTimeoutError ? 'timeout' : 'error';
-        log(`[consultation] ${from.agent.slug} → ${to.agent.slug} ${reason}: ${err instanceof Error ? err.name : 'unknown'}`);
-        await finish('failed', reason, undefined);
-        // A failed delivery is shown as failed, never dropped (spec §5.4 step 4).
-        return answered(
-          { id, speaker: toSpeaker, text: failedText(toSpeaker, locale), status: 'failed' },
-          request.labels,
-        );
+        // ADR-0404 — the reference joins this line to B's `turn failed` line.
+        const reference = isChatTurnError(err) && err.correlationId ? ` (correlationId=${err.correlationId})` : '';
+        log(`[consultation] ${from.agent.slug} → ${to.agent.slug} ${reason}: ${err instanceof Error ? err.name : 'unknown'}${reference}`);
+        // A failed run is shown as failed, never dropped (spec §5.4 step 4).
+        said = failure('failed', reason, undefined);
+      } finally {
+        stopTyping();
       }
+
+      // ADR-0379 — B's words go out as B's own message: in the web chat with
+      // A's answer, where the UI shows them as B's, elsewhere through B's bot
+      // now. A post that fails takes them back entirely: A gets neither the
+      // text nor its labels, and the person sees that B could not answer.
+      const post = identity.kind === 'channel' ? await delivery.post(identity, toSpeaker, said.ownText ?? said.text) : undefined;
+      if (post === 'failed') said = failure('failed', 'undelivered', said.ledger.toTurnId);
+      if (post === 'partial') {
+        said = { ...failure('failed', 'undelivered_part', said.ledger.toTurnId), text: partialText(toSpeaker, locale) };
+      }
+      await finishCall(callId, said.ledger);
+      return {
+        kind: 'answered',
+        contribution: { id, speaker: toSpeaker, text: said.text, status: said.status },
+        labels: said.labels,
+        ...(said.modelView ? { modelView: said.modelView } : {}),
+        via: post === 'delivered' ? 'own_message' : 'answer',
+      };
     },
   };
 }

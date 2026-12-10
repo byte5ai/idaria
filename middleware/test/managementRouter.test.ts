@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import {
   ManagementRouter,
-  setRoleMembership,
+  installRouterLookups,
   type RouteOutcome,
 } from '../packages/harness-orchestrator/src/routing/managementRouter.js';
 import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
@@ -12,6 +12,9 @@ import type {
   ConfigSnapshot,
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+
+// #2697 — the lookup setters are a boot handle; this test process takes it.
+const { setRoleMembership } = installRouterLookups();
 
 /**
  * #2055 / #1880 — the management layer routes deterministically and never
@@ -255,6 +258,18 @@ describe('management router — availability (criterion 40)', () => {
     const outcome = route(snap, { channelType: 'teams', channelKey: 'c', principal: ben, explicitSlug: 'a' });
     assert.equal(noticeOf(outcome), 'agent_not_available');
     assert.equal(outcome.kind === 'notice' && outcome.agent?.slug, 'a');
+  });
+
+  it('ADR-0387: outside a room it came into with its lead, a member addressed directly needs its own availability', () => {
+    // The team consultation adds no reader of the team to routing: `a` may be
+    // a member of a lead Ben can use, Ben still cannot address `a` here. The
+    // room a member was co-invited into is ADR-0386's exception, not meant here.
+    for (const how of [{ explicitSlug: 'a' }, { explicitAgentId: a.id }] as const) {
+      const outcome = route(snap, { channelType: 'teams', channelKey: 'c', principal: ben, ...how });
+      assert.equal(noticeOf(outcome), 'agent_not_available', JSON.stringify(how));
+    }
+    const own = route(snap, { channelType: 'teams', channelKey: 'c', explicitSlug: 'a' });
+    assert.equal(noticeOf(own), 'agent_not_available');
   });
 
   it('criterion 40: Anna addressing A in Slack gets the notice naming A, no other agent answers', () => {

@@ -18,6 +18,7 @@ import type {
 import type { SurfaceStreamEvent, PendingCanvasSurface } from './surface.js';
 import type { EnvelopeProvenance } from './provenance.js';
 import type { TurnOrigin } from './turnOrigin.js';
+import type { ChatTurnErrorStage } from './chatTurnError.js';
 
 /**
  * The closed answer-size scale. Mirrors `ANSWER_VERBOSITY_LEVELS` in the
@@ -428,6 +429,12 @@ export interface RunTracePayload {
    * the agent worked, it never changes who answered.
    */
   workingMode?: { skillId: string; name: string };
+  /**
+   * ADR-0433 — how many files of this turn's message reached the model only
+   * as a placeholder (the agent keeps uploads from its model). Present only
+   * when the turn decided `upload_ingest: off`.
+   */
+  uploadsWithheldFromModel?: number;
 }
 
 /**
@@ -813,10 +820,10 @@ export interface ChatTurnInput {
  */
 export interface ChatTurnResult {
   /**
-   * #2047 (spec 2042 §5.4) — colleagues' delivered contributions, in order:
-   * each consulted agent's own block, delivered by the harness from its
-   * output, never reworded by the speaking agent. `toSemanticAnswer` forwards
-   * it to `SemanticAnswer.contributions`.
+   * #2047 / ADR-0379 — colleagues' contributions that travel with this answer
+   * (web personas, failures), in order, taken by the harness from their own
+   * output. `toSemanticAnswer` forwards it to `SemanticAnswer.contributions`;
+   * see there for how a channel shows them.
    */
   contributions?: readonly Contribution[];
   answer: string;
@@ -957,6 +964,19 @@ export interface ChatTurnResult {
    * ordinary answer, so a client that ignores it keeps today's behaviour.
    */
   answerIsError?: boolean;
+  /**
+   * ADR-0404 — the non-stream result of a DEGRADED turn (a tool call
+   * committed, a later step threw), the sibling of `done.degraded`. `answer`
+   * is the language-free turn-incomplete marker, as persisted; `chat()`
+   * expands it to the localized notice at the delivery boundary.
+   * `toSemanticAnswer` forwards the three fields. See
+   * `SemanticAnswer.degraded`.
+   */
+  degraded?: true;
+  /** ADR-0404 — distinct tool ids in first-commit order; only with {@link degraded}. */
+  committedTools?: readonly string[];
+  /** ADR-0404 — the turn's reference (#641); only with {@link degraded}. */
+  correlationId?: string;
   /**
    * idaria UI canvas surface payload (idaria-canvas-protocol/1.0). Present when a
    * canvas-aware turn produced an initial primitive tree; `toSemanticAnswer`
@@ -1425,7 +1445,7 @@ export type ChatStreamEvent =
        */
       agentsConsulted?: AgentConsultation[];
       /**
-       * #2047 — colleagues' delivered contributions of this turn; the
+       * #2047 — colleagues' contributions that travel with this answer; the
        * streaming twin of {@link ChatTurnResult.contributions}.
        */
       contributions?: readonly Contribution[];
@@ -1493,6 +1513,12 @@ export type ChatStreamEvent =
       type: 'error';
       message: string;
       correlationId?: string;
+      /**
+       * ADR-0404 — where the turn stopped, the same closed set a
+       * `ChatTurnError` carries on the non-stream path. Optional; a client
+       * that ignores it behaves as before.
+       */
+      stage?: ChatTurnErrorStage;
       /** #2045 — the agent whose turn failed (the harness, never a model). */
       speaker?: Speaker;
     }

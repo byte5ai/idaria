@@ -108,6 +108,11 @@ import {
   type PublicMcpRequestState,
 } from './publicMcpRequestState.js';
 
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('publicMcp');
+
 /** Mirrors `LoopbackMcpServer`'s ceiling. See `enforceBodyCap` for why it is
  *  re-checked here instead of being handed to `express.json`. */
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -457,11 +462,11 @@ export class PublicMcpServer {
     };
   }
 
-  /** The express handler. Mount behind `requireApiKey`, which is what
-   *  guarantees `req.apiKey` is present. */
-  handler(): RequestHandler {
+  /** The express handler. Mount behind `requireApiKey`; `principalOf` reads
+   *  the key it verified. */
+  handler(principalOf: (req: Request) => ApiKeyPrincipal | undefined): RequestHandler {
     return (req: Request, res: Response): void => {
-      void this.handleHttp(req, res);
+      void this.handleHttp(req, res, principalOf(req));
     };
   }
 
@@ -494,7 +499,7 @@ export class PublicMcpServer {
     }
   }
 
-  private async handleHttp(req: Request, res: Response): Promise<void> {
+  private async handleHttp(req: Request, res: Response, principal: ApiKeyPrincipal | undefined): Promise<void> {
     // POST only, for the same two reasons `LoopbackMcpServer` gives: the MCP
     // spec makes the standalone GET SSE stream optional and blesses 405 when a
     // server does not offer one, and — decisive here — a per-request transport
@@ -509,7 +514,6 @@ export class PublicMcpServer {
       return;
     }
 
-    const principal = req.apiKey;
     if (!principal) {
       // Unreachable behind `requireApiKey`. Answering 401 rather than throwing
       // means a future mis-mount degrades to "authentication required" instead
@@ -1219,9 +1223,15 @@ export class PublicMcpServer {
       // the ONE agent the key is bound to: its model calls (a tool that asks
       // a model, a sub-agent) run in that agent's turn context, charged to
       // it, and are not refused as calls outside any context.
-      const work = runInExecutionContext(
-        { kind: 'agent_turn', ownerId: binding.agentId, agentSlug: binding.agentId },
-        () => this.dispatchWithPrivacy(dispatcher, name, input, options, gate),
+      // ADR 0424 §9 — an API-key call is an unattended run whose originator is
+      // the key: stated here, by the entry point, from the verified principal.
+      const work = runWithCallAudience(
+        { kind: 'unattended', run: 'api_key', ref: principal.keyId, originator: { apiKeyId: principal.keyId } },
+        () =>
+          runInExecutionContext(
+            { kind: 'agent_turn', ownerId: binding.agentId, agentSlug: binding.agentId },
+            () => this.dispatchWithPrivacy(dispatcher, name, input, options, gate),
+          ),
       );
       // Attached to the WORK, so a post-timeout settle still frees the slot.
       // Both arms, so a late rejection is handled rather than surfacing as an

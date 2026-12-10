@@ -27,7 +27,7 @@ import {
   runStoredProcessToolSpec,
   writeProcessToolSpec,
 } from '@idaria/orchestrator/dist/tools/processMemoryTool.js';
-import { turnContext } from '@idaria/orchestrator';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 // ---------------------------------------------------------------------------
 // FakeProcessMemoryService — programmable stub. Each method records its
@@ -141,7 +141,7 @@ describe('ProcessMemory tool specs', () => {
 
 /** A turn whose graph boundary is bound (no user: this agent's processes). */
 function inTurn<T>(fn: () => Promise<T>): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-1', turnDate: '2026-11-25', graphReadScope: { value: { kind: 'nothing' } } },
     fn,
   );
@@ -149,7 +149,7 @@ function inTurn<T>(fn: () => Promise<T>): Promise<T> {
 
 /** A turn of agent `hr` bound to a user, or context-bound (`enforce-strict`). */
 function inAgentTurn<T>(fn: () => Promise<T>, kind: 'user' | 'conversation' = 'user'): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     {
       turnId: 't-2',
       turnDate: '2026-11-26',
@@ -309,10 +309,9 @@ describe('query_processes handler · agent boundary', () => {
   ];
 
   it('in a turn bound to an agent, the store filters by agent before the limit', async () => {
-    const { turnContext } = await import('@idaria/orchestrator');
     const service = makeFake({ queryResult: ownAndForeign() });
     const handler = createQueryProcessesHandler(service);
-    const result = await turnContext.run(
+    const result = await inKernelAgentTurn(
       {
         turnId: 't1',
         turnDate: '2026-11-25',

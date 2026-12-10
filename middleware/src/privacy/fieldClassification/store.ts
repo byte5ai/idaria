@@ -7,7 +7,8 @@
  * `migrations/0065_privacy_field_classification.sql`;
  * `privacy_field_bulk_batches` (bulk accepts, for undo) and
  * `decision_batch_id` / `relation_info_known` from
- * `0066_privacy_field_auto_approve.sql`. Every
+ * `0066_privacy_field_auto_approve.sql`; `decision_basis` (ADR 0430) from
+ * `0146_privacy_field_decision_basis.sql`. Every
  * statement is parameterized. No column holds a field value.
  *
  * `InMemoryFieldClassificationStore` is the same contract without Postgres,
@@ -22,6 +23,7 @@ import type { FieldObservation, FieldValueShape, ModelPersonalVerdict } from '@i
 
 import type {
   DecisionAction,
+  DecisionBasis,
   FieldReason,
   FieldStatus,
   SampleVerdictSummary,
@@ -36,6 +38,9 @@ export interface CandidateDecision {
   readonly at: string;
   /** The bulk batch the decision belongs to; null / absent for one field. */
   readonly batchId?: string | null;
+  /** ADR 0430 — a confirm taken over from a plugin's declaration, or an
+   *  admin's override of a personal rating; null / absent otherwise. */
+  readonly basis?: DecisionBasis | null;
 }
 
 /**
@@ -207,6 +212,7 @@ interface CandidateRow {
   decided_by_email: string | null;
   decided_at: Date | null;
   decision_batch_id: string | null;
+  decision_basis: DecisionBasis | null;
   first_seen_at: Date;
   last_seen_at: Date;
   seen_count: number;
@@ -216,7 +222,7 @@ interface CandidateRow {
 
 const CANDIDATE_COLS = `id, tool_name, scope, field_path, label, value_shape, relation_models,
   relation_info_known, status, reasons, fingerprint, sample_verdict, masked_preview, decision, decision_fingerprint, decided_by_id,
-  decided_by_email, decided_at, decision_batch_id, first_seen_at, last_seen_at, seen_count, computed_at,
+  decided_by_email, decided_at, decision_batch_id, decision_basis, first_seen_at, last_seen_at, seen_count, computed_at,
   last_status_change_at`;
 
 function toCandidate(row: CandidateRow): FieldCandidate {
@@ -243,6 +249,7 @@ function toCandidate(row: CandidateRow): FieldCandidate {
             byEmail: row.decided_by_email,
             at: row.decided_at.toISOString(),
             batchId: row.decision_batch_id,
+            basis: row.decision_basis,
           }
         : null,
     firstSeenAt: row.first_seen_at.toISOString(),
@@ -403,6 +410,7 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
       decision?.at ?? null,
       status,
       decision?.batchId ?? null,
+      decision?.basis ?? null,
     ];
     let guard = '';
     if (expected !== undefined) {
@@ -422,7 +430,7 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
     const result = await this.pool.query(
       `UPDATE privacy_field_candidates SET
          decision = $2, decision_fingerprint = $3, decided_by_id = $4,
-         decided_by_email = $5, decided_at = $6, decision_batch_id = $8,
+         decided_by_email = $5, decided_at = $6, decision_batch_id = $8, decision_basis = $9,
          last_status_change_at = CASE WHEN status IS DISTINCT FROM $7 THEN NOW() ELSE last_status_change_at END,
          status = $7
        WHERE id = $1${guard}`,

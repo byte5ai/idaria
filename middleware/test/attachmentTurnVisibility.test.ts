@@ -19,12 +19,13 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider'
 import {
   type AttachmentReader,
   NativeToolRegistry,
-  Orchestrator,
   parseXlsx,
   ReadAttachmentTool,
-  runWithToolCallContext,
   turnMayCarryUploads,
 } from '@idaria/orchestrator';
+
+import { inCliToolCall } from './_helpers/cliToolCallBinding.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 function recordingProvider(requests: LlmRequest[]): LlmProvider {
   const response: LlmResponse = {
@@ -134,16 +135,12 @@ describe('#1976 — read_attachment only where an upload can exist', () => {
     assert.ok(toolNames(requests[0]).includes('read_attachment'));
   });
 
-  it('the subscription-CLI carrier counts too (runWithToolCallContext)', () => {
+  it('the subscription-CLI carrier counts too (the CLI tool call binding)', async () => {
     assert.equal(turnMayCarryUploads(), false, 'outside a turn: no');
-    assert.equal(
-      runWithToolCallContext({ agentSlug: 'a', channelType: 'teams' }, () => turnMayCarryUploads()),
-      true,
-    );
-    assert.equal(
-      runWithToolCallContext({ agentSlug: 'a', channelType: 'http' }, () => turnMayCarryUploads()),
-      false,
-    );
+    const turnOn = (channelType: string) =>
+      ({ userMessage: 'x', origin: { channelType, scope: { kind: 'conversation', conversationId: 'c-1' } } }) as never;
+    assert.equal(await inCliToolCall('a', turnOn('teams'), () => turnMayCarryUploads()), true);
+    assert.equal(await inCliToolCall('a', turnOn('http'), () => turnMayCarryUploads()), false);
   });
 
   it('not found: no re-upload request, no internal markup', async () => {

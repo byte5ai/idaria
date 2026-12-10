@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { followRedirects } from './httpRedirect.js';
 import { isPublicIp } from './ssrfGuard.js';
 
 /**
@@ -34,6 +35,12 @@ import { isPublicIp } from './ssrfGuard.js';
  * Modes: `enforce` (the kernel, since the contract step S3b) refuses the
  * request and records it once per plugin, host and reason; `observe` lets
  * it through and records it (the expand step; tests).
+ *
+ * Redirects (#2518): a plugin's `fetch` that would follow redirects is
+ * followed here, hop by hop (`httpRedirect.ts`), and every hop passes the
+ * same check as the first URL before anything is sent to it, as `ctx.http`
+ * does. A caller's own `redirect: 'manual' | 'error'` is kept. The kernel's
+ * own requests are passed on untouched. `node:http(s)` follows no redirect.
  *
  * Not covered (documented, `docs/security-architecture.md`): a plugin that
  * imports its own `undici` or opens sockets with `node:net`/`node:tls`
@@ -207,20 +214,6 @@ function captureStack(): string {
   }
 }
 
-function hostOfFetchInput(input: unknown): string | undefined {
-  try {
-    if (typeof input === 'string') return new URL(input).hostname;
-    if (input instanceof URL) return input.hostname;
-    if (input !== null && typeof input === 'object' && 'url' in input) {
-      const url = (input as { url: unknown }).url;
-      return typeof url === 'string' ? new URL(url).hostname : undefined;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
 function hostOfRequestArgs(args: readonly unknown[]): string | undefined {
   const [first, second] = args;
   if (typeof first === 'string' || first instanceof URL) {
@@ -248,33 +241,42 @@ interface GuardState {
   restore: (() => void) | undefined;
 }
 
-const STATE_SLOT = Symbol.for('idaria.platform.pluginEgressGuard');
+/** #2662 — module-private: no key in the global symbol registry reaches the guard's mode or source. */
+let guardState: GuardState | undefined;
 
 function state(): GuardState {
-  const slots = globalThis as unknown as Record<symbol, GuardState | undefined>;
-  const existing = slots[STATE_SLOT];
-  if (existing) return existing;
-  const created: GuardState = { mode: 'observe', source: undefined, onObservation: undefined, observed: new Map(), restore: undefined };
-  slots[STATE_SLOT] = created;
-  return created;
+  guardState ??= { mode: 'observe', source: undefined, onObservation: undefined, observed: new Map(), restore: undefined };
+  return guardState;
 }
 
 /**
- * The check behind every guarded entry: throws {@link PluginEgressRefusedError}
- * in `enforce` mode, records in `observe` mode, returns otherwise. Any fault
- * of the guard itself lets the request through: the guard never takes the
- * kernel's own network down.
+ * The plugin whose code makes the request now, from the call stack;
+ * `undefined` for the kernel, without an installed guard, and on a fault of
+ * the guard itself: the guard never takes the kernel's own network down.
  */
-function check(host: string | undefined): void {
-  const s = state();
-  const source = s.source;
-  if (!source || host === undefined) return;
-  let refusal: PluginEgressObservation | undefined;
+function attributeCaller(): string | undefined {
+  const source = state().source;
+  if (!source) return undefined;
   try {
     const roots = source.pluginRoots();
-    if (roots.length === 0) return;
-    const pluginId = attributeStack(captureStack(), roots);
-    if (pluginId === undefined) return;
+    if (roots.length === 0) return undefined;
+    return attributeStack(captureStack(), roots);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether `pluginId` may reach `host`: throws {@link PluginEgressRefusedError}
+ * in `enforce` mode, records in `observe` mode, returns otherwise. A fault of
+ * the guard itself lets the request through.
+ */
+function checkHostFor(pluginId: string, host: string): void {
+  const s = state();
+  const source = s.source;
+  if (!source) return;
+  let refusal: PluginEgressObservation;
+  try {
     const permission = source.permissionOf(pluginId) ?? { isModelPlugin: false, hosts: [], publicWeb: false };
     const reason = decideEgress(permission, host, source.modelProviderHosts());
     if (reason === undefined) return;
@@ -292,17 +294,133 @@ function check(host: string | undefined): void {
   if (s.mode === 'enforce') throw new PluginEgressRefusedError(refusal.pluginId, refusal.host, refusal.reason);
 }
 
+/** The check behind `node:http(s)`: throws in `enforce` mode when the
+ *  calling plugin may not reach `host`. */
+function check(host: string | undefined): void {
+  if (host === undefined || !state().source) return;
+  const pluginId = attributeCaller();
+  if (pluginId !== undefined) checkHostFor(pluginId, host);
+}
+
 type AnyFn = (...args: unknown[]) => unknown;
+
+/** undici's own option on `fetch`; the guard hands it on untouched. */
+type UndiciExtras = { readonly dispatcher?: unknown };
+
+/**
+ * A plugin's `fetch`, its input read exactly once: the URL that is checked
+ * is the URL that is sent, and the redirect mode that is decided on is the
+ * mode the client sees.
+ */
+type PluginFetch =
+  | {
+      readonly kind: 'url';
+      readonly target: URL;
+      readonly redirect: string;
+      /** A plain copy of the caller's `init`; only this copy is sent. */
+      readonly init: RequestInit;
+    }
+  | {
+      readonly kind: 'request';
+      readonly target: URL;
+      readonly redirect: string;
+      /** Rebuilt with the platform's constructor: no getter of a subclass is read again. */
+      readonly request: Request;
+      readonly extras: UndiciExtras;
+    };
+
+/**
+ * Read a plugin's `fetch(input, init)` once. `init` is copied member by
+ * member (each read once). A `Request` is rebuilt with the platform's own
+ * constructor, so its URL and redirect mode are its real ones, whatever a
+ * subclass's getters say. Any other input is turned into a string once.
+ */
+function readPluginFetch(input: unknown, init: unknown): PluginFetch {
+  if (init !== undefined && init !== null && typeof init !== 'object') {
+    throw new TypeError('fetch: init must be an object');
+  }
+  const given = { ...(init as RequestInit | null | undefined) } as RequestInit & UndiciExtras;
+  if (input instanceof Request) {
+    const request = new Request(input, given);
+    const extras: UndiciExtras = given.dispatcher === undefined ? {} : { dispatcher: given.dispatcher };
+    return { kind: 'request', target: new URL(request.url), redirect: request.redirect, request, extras };
+  }
+  let target: URL;
+  try {
+    target = new URL(String(input));
+  } catch {
+    throw new TypeError('fetch: the request names no valid URL');
+  }
+  return { kind: 'url', target, redirect: given.redirect ?? 'follow', init: given };
+}
+
+/**
+ * The `init` of the hops after the first for a `Request` input. Its body
+ * is the request's stream: a 303 (or a POST on 301/302) drops it, a
+ * 307/308 with a body cannot be followed, as the Fetch standard says.
+ */
+function hopInitOfRequest(request: Request, extras: UndiciExtras): RequestInit {
+  return {
+    method: request.method,
+    headers: [...request.headers.entries()],
+    signal: request.signal,
+    ...(request.body === null ? {} : { body: request.body, duplex: 'half' }),
+    ...extras,
+  } as RequestInit;
+}
+
+/**
+ * A plugin's `fetch` (#2518): redirects are followed here, hop by hop, and
+ * every hop passes the plugin's network permission before anything is sent
+ * to it. A caller's own `redirect: 'manual' | 'error'` follows nothing.
+ * The first URL has passed already.
+ */
+async function fetchFollowingCheckedHops(
+  originalFetch: typeof globalThis.fetch,
+  self: unknown,
+  pluginId: string,
+  call: PluginFetch,
+): Promise<Response> {
+  const send = (input: URL | Request, init: RequestInit | UndiciExtras): Promise<Response> =>
+    (originalFetch as AnyFn).call(self, input, init) as Promise<Response>;
+  const checkHop = (next: URL): void => {
+    // Another scheme is refused by the hop loop; it is no host to record.
+    if (next.protocol === 'http:' || next.protocol === 'https:') checkHostFor(pluginId, next.hostname);
+  };
+  if (call.kind === 'url') {
+    if (call.redirect !== 'follow') return send(call.target, call.init);
+    return followRedirects({ first: call.target, init: call.init, who: 'fetch', send, checkHop });
+  }
+  const { request, extras } = call;
+  if (call.redirect !== 'follow') return send(request, extras);
+  let firstSent = false;
+  return followRedirects({
+    first: call.target,
+    init: hopInitOfRequest(request, extras),
+    who: 'fetch',
+    // The first request is the caller's own, as the client would build it;
+    // the hops after it are built from what it said.
+    send: (url, hopInit) => {
+      if (firstSent) return send(url, hopInit);
+      firstSent = true;
+      return send(new Request(request, { redirect: 'manual' }), extras);
+    },
+    checkHop,
+  });
+}
+
+/** What the guard is installed with: mode, source and listener. */
+export interface PluginEgressGuardOptions {
+  readonly mode: PluginEgressMode;
+  readonly source: PluginEgressSource;
+  readonly onObservation?: (o: PluginEgressObservation & { readonly mode: PluginEgressMode }) => void;
+}
 
 /**
  * Install the guard on `globalThis.fetch` and `node:http(s)`'s `request` and
  * `get`. Idempotent: a second call only updates mode, source and listener.
  */
-export function installPluginEgressGuard(options: {
-  readonly mode: PluginEgressMode;
-  readonly source: PluginEgressSource;
-  readonly onObservation?: (o: PluginEgressObservation & { readonly mode: PluginEgressMode }) => void;
-}): void {
+function applyPluginEgressGuard(options: PluginEgressGuardOptions): void {
   const s = state();
   s.mode = options.mode;
   s.source = options.source;
@@ -311,12 +429,16 @@ export function installPluginEgressGuard(options: {
 
   const originalFetch = globalThis.fetch;
   const guardedFetch = function fetch(this: unknown, input: unknown, init?: unknown): Promise<Response> {
+    const pluginId = attributeCaller();
+    if (pluginId === undefined) return (originalFetch as AnyFn).call(this, input, init) as Promise<Response>;
+    let call: PluginFetch;
     try {
-      check(hostOfFetchInput(input));
+      call = readPluginFetch(input, init);
+      checkHostFor(pluginId, call.target.hostname);
     } catch (err) {
       return Promise.reject(err);
     }
-    return (originalFetch as AnyFn).call(this, input, init) as Promise<Response>;
+    return fetchFollowingCheckedHops(originalFetch, this, pluginId, call);
   };
   globalThis.fetch = guardedFetch as typeof globalThis.fetch;
 
@@ -351,8 +473,8 @@ export function pluginEgressMode(): PluginEgressMode {
   return state().mode;
 }
 
-/** Tests only: uninstall and forget. */
-export function resetPluginEgressGuardForTests(): void {
+/** Uninstall and forget (a member of the writer, ADR 0447 rule 7). */
+function resetPluginEgressGuard(): void {
   const s = state();
   s.restore?.();
   s.restore = undefined;
@@ -360,4 +482,24 @@ export function resetPluginEgressGuardForTests(): void {
   s.onObservation = undefined;
   s.mode = 'observe';
   s.observed.clear();
+}
+
+/** The writer of the plugin egress guard (ADR 0447 rules 6–7). */
+export interface PluginEgressGuardWriter {
+  /** Installs the guard, or updates its mode, source and listener once installed. */
+  apply(options: PluginEgressGuardOptions): void;
+  /** Uninstalls the guard and forgets what it saw (tests, through the handle helpers). */
+  reset(): void;
+}
+
+let egressGuardTaken = false;
+
+/**
+ * ADR 0447 rule 6 — the one-time handle of the guard's writer. `src/index.ts`
+ * takes it when it loads, before any plugin is loaded; a second take throws.
+ */
+export function installPluginEgressGuard(): PluginEgressGuardWriter {
+  if (egressGuardTaken) throw new Error('the plugin egress guard handle is already taken');
+  egressGuardTaken = true;
+  return { apply: applyPluginEgressGuard, reset: resetPluginEgressGuard };
 }

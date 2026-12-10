@@ -17,6 +17,7 @@ import express from 'express';
 import type { ChatSession, ChatSessionStore } from '@idaria/orchestrator';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const SUMMARY = {
   badge: 'failed',
@@ -66,7 +67,7 @@ describe('chat-session mirror — verifier fields', () => {
     app.use(express.json());
     // #1762 — one signed-in account that owns the chats (a one-account instance).
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { sub: 'account-1' };
+      signIn(req, { sub: 'account-1' });
       next();
     });
     app.use(

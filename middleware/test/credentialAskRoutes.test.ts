@@ -6,7 +6,7 @@
  * pinned by `778RouteMounts.wiring.test.ts`; this file mounts the router
  * itself behind a session stub standing in for `requireAuth`.
  *
- * #778 S1: every caller identity comes from `req.session.idaria_user_id`.
+ * #778 S1: every caller identity comes from `sessionOf(req).idaria_user_id`.
  * The stub sets that claim from the `x-test-user` header, and sets NO
  * session at all when the header is absent, so each case can exercise the
  * 401 path without a second app instance.
@@ -21,7 +21,8 @@ import { InMemoryCredentialStore, makePrincipal, type EncryptedSecretMaterial, t
 import express, { type Express } from 'express';
 
 import { InMemoryCredentialAskStore, type CredentialAskStore } from '../src/credentials/asks.js';
-import { createCredentialAskRouter } from '../src/routes/credentialAsks.js';
+import { createCredentialAskRouter, type CredentialAskRoutesDeps } from '../src/routes/credentialAsks.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 function fakeSeal(plaintext: string): EncryptedSecretMaterial {
   return { iv: 'iv', tag: 'tag', ciphertext: Buffer.from(plaintext, 'utf8').toString('base64') };
@@ -31,6 +32,16 @@ function fakeUnseal(material: EncryptedSecretMaterial): string {
 }
 
 const OWNER_ID = 'owner@example.com';
+/** ADR-0394: an ask names an existing agent; `OTHER_AGENT_ID` exists too, `GHOST_AGENT_ID` does not. */
+const AGENT_ID = '00000000-0000-4000-8000-0000000000a1';
+const OTHER_AGENT_ID = '00000000-0000-4000-8000-0000000000a2';
+const GHOST_AGENT_ID = '00000000-0000-4000-8000-0000000000ff';
+const DETACHED_AGENT_ID = '00000000-0000-4000-8000-0000000000a3';
+/** ADR-0394: askable = an egress declaration set by the owner. */
+const OWNER_DECLARED = {
+  createdBy: OWNER_ID,
+  broker: { host: 'api.example.com', injectionScheme: 'bearer' as const, allowedMethods: ['GET'], pathPrefixes: ['/v1'] },
+};
 const ALICE = makePrincipal('user', 'alice@example.com') as Principal;
 
 interface Running {
@@ -38,7 +49,7 @@ interface Running {
   readonly baseUrl: string;
 }
 
-async function startApp(store: CredentialAskStore): Promise<Running> {
+async function startApp(store: CredentialAskStore, overrides: Partial<CredentialAskRoutesDeps> = {}): Promise<Running> {
   const app: Express = express();
   app.use(express.json());
   app.use('/api/v1/credential-asks', (req, _res, next) => {
@@ -46,15 +57,25 @@ async function startApp(store: CredentialAskStore): Promise<Running> {
     const subOnly = req.header('x-test-sub-only');
     if (subOnly !== undefined) {
       // A real session whose login did not resolve an idaria_user_id.
-      (req as unknown as { session?: Record<string, string> }).session = { sub: subOnly, email: subOnly };
+      signIn(req, { sub: subOnly, email: subOnly });
     } else if (user !== undefined) {
       // Only the claim the router reads — the rest of `SessionClaims` is
       // deliberately absent, so a `sub`/`email` fallback would find nothing.
-      (req as unknown as { session?: { idaria_user_id?: string } }).session = { idaria_user_id: user };
+      signIn(req, { idaria_user_id: user });
     }
     next();
   });
-  app.use('/api/v1/credential-asks', createCredentialAskRouter({ store }));
+  app.use(
+    '/api/v1/credential-asks',
+    createCredentialAskRouter({
+      store,
+      agentById: (id) =>
+        id === AGENT_ID ? { name: 'Clara' } : id === OTHER_AGENT_ID ? { name: 'Ben' } : id === DETACHED_AGENT_ID ? { name: 'Dora' } : undefined,
+      // The operator attached nothing to DETACHED_AGENT_ID.
+      agentHoldsCredential: async (agentId) => agentId !== DETACHED_AGENT_ID,
+      ...overrides,
+    }),
+  );
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -93,7 +114,7 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
       kind: 'personal',
       owner: { kind: 'user', userId: OWNER_ID },
       secret: 'shh',
-      createdBy: 'op',
+      ...OWNER_DECLARED,
     });
     credentialId = cred.id;
     const service = await credStore.createCredential({ name: 'svc', kind: 'service', secret: 's', createdBy: 'op' });
@@ -105,8 +126,9 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
     await stopApp(running);
   });
 
+  /** A create names `AGENT_ID` unless the test states its own `agentId`. */
   const post = (path: string, user: string | undefined, body?: unknown): Promise<JsonResult> =>
-    call(running.baseUrl, 'POST', path, user, body);
+    call(running.baseUrl, 'POST', path, user, path === '/' && typeof body === 'object' && body !== null ? { agentId: AGENT_ID, ...body } : body);
   const get = (path: string, user: string | undefined): Promise<JsonResult> => call(running.baseUrl, 'GET', path, user);
 
   async function freshCredential(): Promise<string> {
@@ -116,7 +138,7 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
       kind: 'personal',
       owner: { kind: 'user', userId: OWNER_ID },
       secret: 'shh',
-      createdBy: 'op',
+      ...OWNER_DECLARED,
     });
     return cred.id;
   }
@@ -240,8 +262,10 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
     assert.equal(approve.status, 403);
     assert.equal(approve.body.code, 'credential_ask.forbidden');
 
+    // No grant of any binding: the lookup by agent alone would not see a
+    // grant bound to another one.
     const mallory = makePrincipal('user', 'mallory@example.com') as Principal;
-    assert.equal(await credStore.activeGrant(credentialId, mallory, new Date()), undefined);
+    assert.deepEqual(await credStore.listGrantsForPrincipal(mallory), []);
 
     const stillPending = await get('/pending', OWNER_ID);
     assert.ok((stillPending.body.asks as Array<Record<string, unknown>>).some((a) => a.id === askId));
@@ -279,8 +303,48 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
     assert.equal(approve.body.resolved_by, 'Owner@Example.com');
     assert.ok(approve.body.grant_id);
 
-    const active = await credStore.activeGrant(credentialId, ALICE, new Date());
+    const active = await credStore.activeGrant(credentialId, ALICE, new Date(), AGENT_ID);
     assert.ok(active, 'the HTTP-level approval must have created a real, usable grant');
+    // ADR-0394: bound to the agent the ask named, and to no other.
+    assert.equal(approve.body.agent_id, AGENT_ID);
+    assert.equal(approve.body.agent_name, 'Clara', 'the owner sees through which agent the permission holds');
+    assert.ok(
+      (pending.body.asks as Array<Record<string, unknown>>).every((a) => a.agent_id === AGENT_ID && a.agent_name === 'Clara'),
+      'the inbox names the agent of every ask',
+    );
+    assert.equal(active.agentId, AGENT_ID);
+    assert.equal(await credStore.activeGrant(credentialId, ALICE, new Date(), OTHER_AGENT_ID), undefined);
+    assert.equal(await credStore.activeGrant(credentialId, ALICE, new Date()), undefined);
+  });
+
+  it('ADR-0394: a create names an existing agent — 400 agent_required / unknown_agent, nothing stored', async () => {
+    const before = ((await get('/mine', 'carol@example.com')).body.asks as unknown[]).length;
+    for (const agentId of [undefined, '', '   ', 42]) {
+      const r = await post('/', 'carol@example.com', { credentialId, purpose: 'x', mode: 'standing', agentId });
+      assert.equal(r.status, 400, `agentId=${JSON.stringify(agentId)}`);
+      assert.equal(r.body.code, 'credential_ask.agent_required');
+    }
+    const ghost = await post('/', 'carol@example.com', { credentialId, purpose: 'x', mode: 'standing', agentId: GHOST_AGENT_ID });
+    assert.equal(ghost.status, 400);
+    assert.equal(ghost.body.code, 'credential_ask.unknown_agent');
+    // An agent the operator did not attach the credential to could not use it anyway.
+    const detached = await post('/', 'carol@example.com', { credentialId, purpose: 'x', mode: 'standing', agentId: DETACHED_AGENT_ID });
+    assert.equal(detached.status, 400);
+    assert.equal(detached.body.code, 'credential_ask.agent_not_granted');
+    assert.equal(((await get('/mine', 'carol@example.com')).body.asks as unknown[]).length, before);
+  });
+
+  it('ADR-0394: a credential without its owner\'s declaration is refused at create (400 create_failed)', async () => {
+    const undeclared = await credStore.createCredential({
+      name: 'personal-undeclared',
+      kind: 'personal',
+      owner: { kind: 'user', userId: OWNER_ID },
+      secret: 'shh',
+      createdBy: OWNER_ID,
+    });
+    const r = await post('/', 'alice@example.com', { credentialId: undeclared.id, purpose: 'x', mode: 'standing' });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.code, 'credential_ask.create_failed');
   });
 
   it('approving after the credential was revoked answers 409, closes the ask as expired, mints no grant', async () => {
@@ -371,6 +435,52 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
   });
 });
 
+describe('ADR-0394 credential ask routes — unreadable agents are not an unknown agent', () => {
+  it('create answers 503 agents_unavailable while the agents cannot be read, and lists still answer', async () => {
+    const credStore = new InMemoryCredentialStore(fakeSeal, fakeUnseal);
+    const cred = await credStore.createCredential({
+      name: 'personal-boot',
+      kind: 'personal',
+      owner: { kind: 'user', userId: OWNER_ID },
+      secret: 'shh',
+      ...OWNER_DECLARED,
+    });
+    const store = new InMemoryCredentialAskStore(credStore);
+    const existing = await store.createAsk({
+      credentialId: cred.id,
+      requester: ALICE,
+      agentId: AGENT_ID,
+      purpose: 'before the reload',
+      mode: 'standing',
+      askExpiresAt: new Date(Date.now() + 60_000),
+    });
+    const running = await startApp(store, {
+      agentById: () => {
+        throw new Error('agent registry is not ready');
+      },
+    });
+    try {
+      const create = await call(running.baseUrl, 'POST', '/', 'alice@example.com', {
+        credentialId: cred.id,
+        purpose: 'x',
+        mode: 'standing',
+        agentId: AGENT_ID,
+      });
+      assert.equal(create.status, 503);
+      assert.equal(create.body.code, 'credential_ask.agents_unavailable');
+      assert.equal((await store.listForRequester(ALICE)).length, 1, 'nothing was stored');
+
+      const pending = await call(running.baseUrl, 'GET', '/pending', OWNER_ID);
+      assert.equal(pending.status, 200);
+      const row = (pending.body.asks as Array<Record<string, unknown>>).find((a) => a.id === existing.id);
+      assert.equal(row?.agent_id, AGENT_ID);
+      assert.equal(row?.agent_name, null, 'the name is only for display');
+    } finally {
+      await stopApp(running);
+    }
+  });
+});
+
 describe('#778 S1 credential ask routes — store failures are not client errors', () => {
   it('a createAsk failure that is not a domain rejection answers 500 without leaking the error text', async () => {
     const credStore = new InMemoryCredentialStore(fakeSeal, fakeUnseal);
@@ -394,6 +504,7 @@ describe('#778 S1 credential ask routes — store failures are not client errors
         credentialId: 'c1',
         purpose: 'x',
         mode: 'standing',
+        agentId: AGENT_ID,
       });
       assert.equal(r.status, 500);
       assert.equal(r.body.code, 'credential_ask.create_failed');

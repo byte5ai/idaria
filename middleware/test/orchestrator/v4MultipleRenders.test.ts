@@ -17,8 +17,9 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
-import { NativeToolRegistry, Orchestrator, today, turnContext } from '@idaria/orchestrator';
+import { NativeToolRegistry, today, turnContext } from '@idaria/orchestrator';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 

@@ -7,8 +7,9 @@
 import {
   currentDiscretion,
   currentDispatchCaller,
+  kernelTurnIdentity,
   fieldClassList,
-  resolvedTurnLabels,
+  labelsToKeep,
   turnContext,
   UNKNOWN_READERS,
   type FieldRightSources,
@@ -38,6 +39,7 @@ import { conversationContextId, TriggerService, type EventSource } from './trigg
 import { TriggerStore } from './triggerStore.js';
 import { createTriggerToolHandler, TRIGGER_TOOL_NAMES, triggerToolSpecs, type TriggerToolTurn } from './triggerTools.js';
 import { TriggerWorker } from './triggerWorker.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 const DAY_MS = 86_400_000;
 const ROUTINE_SWEEP_MS = 3_600_000;
@@ -50,6 +52,8 @@ export const KERNEL_EVENT_SOURCES: readonly EventSource[] = [
 ];
 
 export interface TriggerWiringDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly pool: Pool;
   readonly limits: TriggerLimits;
   readonly recipientDefaults: RecipientProfile;
@@ -123,7 +127,8 @@ export interface TriggerWiring {
 function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
   const ctx = routineTurnContext.current();
   if (!ctx) return undefined;
-  const agentSlug = ctx.agentSlug ?? turnContext.currentAgentSlug() ?? currentDispatchCaller()?.agentSlug;
+  // #2507 / ADR-0409 — the kernel's agent turn, never the turn scope's copy.
+  const agentSlug = ctx.agentSlug ?? kernelTurnIdentity()?.agentSlug ?? currentDispatchCaller()?.agentSlug;
   if (!agentSlug) return undefined;
   const agent = deps.agentBySlug(agentSlug);
   if (!agent) return undefined;
@@ -141,7 +146,7 @@ function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
       // No labelled turn (the claude-cli runtime): nothing was labelled.
       if (!state) return null;
       // A labelled turn without a room: what it read can go nowhere.
-      if (state.contextKey === undefined) return { contextKey: 'unknown', readers: UNKNOWN_READERS, labels: state.labels };
+      if (state.contextKey === undefined) return { contextKey: 'unknown', readers: UNKNOWN_READERS, labels: await labelsToKeep(state) };
       // A turn without origin is its owner's private context; its readers
       // are the owner's only where the trigger delivers into the owner's
       // own web chat. Anywhere else the room is not known: fail closed.
@@ -150,7 +155,8 @@ function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
       // The room's field rights travel with the trigger: its firings post
       // into this conversation and have no audience floor of their own.
       const fieldClasses = fieldClassList(await state.resolveFieldClasses());
-      return { contextKey: state.contextKey, readers, labels: await resolvedTurnLabels(state), fieldClasses };
+      // ADR-0431 — the seed keeps what the turn was spared at its egress.
+      return { contextKey: state.contextKey, readers, labels: await labelsToKeep(state), fieldClasses };
     },
   };
 }
@@ -219,6 +225,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     store,
     limits: deps.limits,
     executors: createKernelExecutors({
+      ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
       store,
       dataActions,
       gate,

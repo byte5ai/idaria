@@ -126,6 +126,62 @@ an, denen der Operator das Plugin gewährt hat.
 Das Plugin baut **keinen** eigenen LLM-Client, keine eigene Anthropic-SDK-
 Instanz, keine eigene Tool-Loop.
 
+**Remote-MCP-Dienste (ADR-0418):** Ein Plugin, das Tools eines MCP-Servers
+aus dem kuratierten Hub-Katalog ruft, deklariert sie im Manifest (braucht
+`permissions.mcp`):
+
+```yaml
+permissions:
+  mcp: true
+mcp_dependencies:
+  - catalog_id: pleo
+    tools: [pleo_search_company_expenses, pleo_get_employees]
+```
+
+`mcp_dependencies` nennt die Katalog-Dienste und die exakten Tool-Namen, die
+das Plugin ruft. Es gewährt selbst nichts: der Operator vergibt eine Tool-Liste
+auf der Zustimmungsfläche des Plugins (`PUT /api/v1/admin/runtime/installed/:id/grants`,
+`mcp_tools`), nie mehr als deklariert. Auf einem Server, der Plugins vorbehalten
+ist (`plugin_only`), ist die Deklaration Pflicht; jedes nicht gelistete Tool wird
+abgelehnt (fail closed). Ein Update, das ein Tool streicht, entzieht dessen Grant.
+
+Welchen verbundenen Server das Plugin nutzt, wählt der Operator über ein
+Setup-Feld vom Typ `mcp_server` (auch das gewährt nichts):
+
+```yaml
+setup:
+  fields:
+    - key: expenses_server
+      type: mcp_server
+      catalog_id: pleo   # nur Server, die aus diesem Katalog-Eintrag entstanden sind
+      label: { en: "Expense server", de: "Spesen-Server" }
+```
+
+Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
+`mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
+
+**Workflow-Schritte, die kein Agent nutzen darf (ADR-0423).** Eine Aktion, die nur ein
+veröffentlichter Workflow ausführen soll (z. B. firmenweite Register lesen, Erinnerungen
+verschicken), deklariert im Manifest `conductor_only: true` neben `deterministic_action: true`
+(nie mit `canvas_output: true`). Der Kernel führt sie dann nur als Aktionsschritt aus; Agenten,
+`ctx.tools.invoke`, Canvas und Tool-Server sehen sie nicht. Setze `compat` auf einen Kernel mit
+plugin-api ≥ 1.131.0 und behalte die eigene Prüfung im Handler, bis nur noch solche Kernel laufen.
+Review-Regel: Die Agent-Tools des Plugins rufen die Logik hinter einer `conductor_only`-Aktion nie
+direkt auf.
+
+```yaml
+capabilities:
+  - id: "acme_send_reminders"
+    deterministic_action: true
+    conductor_only: true
+```
+
+**Dateien, die kein Modell sehen soll (ADR-0433).** Ein Plugin, das Belege o. Ä. über
+`turnUploads@1` weiterreicht, kann `permissions.turn_uploads.requires_upload_ingest_off: true`
+setzen. Dann liest es nur in Turns eines Agenten mit `upload_ingest: off`; sonst antworten `read`
+und `release` mit `model_ingest_on` und `list` ist leer. Der Fall gehört in die Fehlerbehandlung
+des Tools (dem Menschen sagen, dass der Agent Dateien hier nicht annimmt).
+
 ### 7. Kein System-Prompt
 Ein Capability-Plugin hat keine Rolle und keinen Tonfall. Was ein Agent
 wissen muss, steht in den **Tool-Beschreibungen** (was das Tool tut, welche
@@ -208,6 +264,20 @@ Tool-Bridge versteht:
   Probe läuft nur bei Aktivierung und auf Anforderung.
 - `close()`: **5s**. Timer, Sockets, Watches, Intervals **wirklich** freigeben —
   wird beim Uninstall aufgerufen; hängende Handles blockieren Hot-Uninstall.
+- **Registrieren nur, solange die Aktivierung lebt (ADR 0448).** Routen, Services,
+  Tools, Jobs, UI-Routen, Status und Notification-Handler über `ctx` registrieren,
+  solange die Aktivierung läuft oder das Plugin aktiv ist. Nach Rollback, Timeout
+  oder Deactivate (nach `close()`) wirft jeder registrierende `ctx`-Aufruf
+  `ActivationRevokedError` (`code: 'activation_revoked'`); `ctx.status.clear()`
+  und jedes zurückgegebene Dispose-Handle werden dann zum No-op. Nicht aus einem Timer heraus registrieren, der `close()`
+  überlebt. Ein Channel-Plugin hat für `activate()` **30s** (Tool-Plugins 10s).
+- `onMigrate(ctx)` (optional): läuft beim Update auf eine neue Version, **bevor**
+  der Operator deren Kernel-Capabilities bestätigt oder gegrantet hat. Darum gilt
+  dort kein Kernel-Capability-Grant (`permissions.kernel_capabilities`,
+  ADR-0407): `ctx.tools.invoke('execute', …)` und jedes andere Kernel-Tool wird
+  in `onMigrate` abgelehnt, auch wenn die laufende Version den Grant hat. Eine
+  Migration formt Config und Secrets um; was die Sandbox braucht, gehört in
+  `activate()` oder einen Job der neuen Version.
 
 ### 10. Build-Script `scripts/build-zip.mjs`
 Im Template mitgeliefert. Pipeline:
@@ -347,6 +417,11 @@ ctx.log('admin UI mounted at /api/<slug>/admin/ui/');
 `ctx.routes.register(prefix, router)` ist Teil der PluginContext-Surface
 (siehe `pluginContext.ts:74`). Auto-unmount bei `close()`, hot-uninstall-safe.
 
+In einem Plugin **mit** `permissions.access_scopes` gilt das nicht: Dort
+registriert nur Codegen Routen und Tools, je mit Scope. Ein Slot mit
+`ctx.routes.register` / `ctx.tools.register` lehnt Codegen ab
+(`slot_registers_unscoped`); die Seite gehört in `spec.ui_routes`.
+
 #### Der dritte Parameter: `auth` und `body`
 
 ```typescript
@@ -410,6 +485,34 @@ unterhalb **einer** deklarierten und freigegebenen `public_paths`-Zeile. Ein
 Prefix pro Router: der Kernel löst einen freigegebenen Pfad auf **einen**
 Routen-Eintrag auf, mehrere Router unter demselben Prefix also zu einem
 zusammenfassen.
+
+**Zugriffsbereiche (ADR-0424) an Routen.** `'teams-sso'` lässt jedes Mitglied
+des Tenants durch, `'session'` jedes Konto. Eine Route nur für einen Teil der
+Organisation bekommt einen Scope: deklariert in `permissions.access_scopes`
+(`id`, `label`, `reason`), registriert mit `{ auth, scope }` (nur `'session'`
+und `'teams-sso'`, nie mit `body: 'raw'`), gebunden an Personen und Gruppen
+durch den Betreiber. Der Kernel prüft nach der Authentifizierung und antwortet
+ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
+`req.idariaCaller` (`readRouteCaller`, `requireRouteScope`, `routeScopeGuard`).
+Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
+Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
+Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
+vorhanden ist (Kernel mit plugin-api ab 1.135.0); sonst keine Seite mit Daten,
+die nicht jedes Tenant-Mitglied sehen darf, als Teams-Tab ausliefern.
+`compat.core` auf `>=1.135.0`: ein Kernel von 1.126.0 bis 1.134.x lehnt die
+Registrierung ab, die Aktivierung scheitert sichtbar.
+
+**Im Builder** nennt die Spec den Scope, nicht der Code:
+`permissions.access_scopes` deklariert, `tools[].access_scope`,
+`external_reads[].access_scope` und `ui_routes[].access_scope` nennen ihn.
+Codegen schreibt `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, nicht von Hand
+ändern) und hebt `compat.core` auf `>=1.135.0`; `registerToolkit` registriert
+damit und lehnt die Aktivierung ab, wenn die Map ein Tool nennt, das das
+Toolkit nicht hat. Seiten mit Scope prüft der generierte Wächter je Aufruf
+über `ctx.accessScopes.routeCallerHolds`; eine Seite liest nur Tools ihres
+Scopes oder ohne Scope. Slots registrieren in so einem Plugin keine Tools und
+Routen selbst (`slot_registers_unscoped`). Die Vorschau prüft keine
+Zugriffsbereiche und registriert Tools und Seiten mit Scope nicht.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:
@@ -618,7 +721,43 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > die darf es lesen und ändern. Das erste Plugin, das einen deklarierten Baum
 > benutzt, besitzt ihn; jedes andere bekommt `MemoryPathError`. Private
 > Bäume (`orchestrators`, `agents`, `contexts`, `sessions`, `chat-sessions`,
-> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar.
+> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar. Eine Datei,
+> die das Plugin in einem Turn schreibt (auch über `ctx.memory`), behält die
+> Diskretions-Labels des Turns; ein Turn, der sie liest, trägt sie (#2637).
+> Außerhalb eines Turns (Job, `/p/`-Route, `activate`) wirft das Lesen einer
+> gelabelten Datei `MemoryPathError` (Code `memory.labelled_outside_turn`,
+> ADR 0436): Zustand, den das Plugin außerhalb von Turns braucht, nicht in
+> Turns schreiben, oder den Fehler abfangen.
+>
+> **`directoryPeople@1` (ADR-0416)**: Mail-Adressen aus dem angebundenen
+> System gegen das Entra-Verzeichnis bestätigen. Manifest:
+> `optional_requires: [directoryPeople@^1]` **und**
+> `permissions.directory: { resolve: [email] }` (ohne die zweite Zeile:
+> `unavailable: not_declared`). `resolveByEmail` nimmt bis 200 Adressen und
+> antwortet je Adresse `resolved` (`personId`, `tenantId`, `objectId`, sonst
+> nichts) oder einen Grund (`not_found`, `ambiguous`, `inactive`,
+> `invalid_email`); `unavailable` heißt „das Verzeichnis kann nichts sagen“,
+> nie „gibt es nicht“. Verschiedene Adressen je Tag sind begrenzt
+> (`quota_exceeded`): dieselben Leute wiederholt fragen kostet nichts, das
+> Verzeichnis durchprobieren schon. `syncedAt` prüfen: Ist der Stand alt
+> (Sync gescheitert, z. B. Zustimmung entzogen), kann eine ausgeschiedene Person noch
+> `resolved` sein — vor einem Versand in den Bericht damit. Den Absender eines Turns liefert
+> `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
+>
+> **`turnUploads@1` (ADR-0415)**: die Bytes einer Datei, die eine Person dem
+> Agenten gerade geschickt hat (Beleg, unterschriebenes Formular), an das
+> angebundene System weitergeben. Manifest: `optional_requires: [turnUploads@^1]`
+> **und** `permissions.turn_uploads: { media_types: [application/pdf, image/jpeg], max_bytes: 10485760 }`
+> (ohne die zweite Zeile: `not_declared`). Lesbar nur im offenen Turn, der einer
+> Person in einem Kanal antwortet, nur deren Dateien dieser Unterhaltung, die mit
+> dieser Nachricht kamen oder auf eine Nachricht dieses Plugins antworteten.
+> **Review-Regel:** Die Bytes gehen nur in den eigenen Aufruf nach außen — nie
+> in ein Tool-Ergebnis (weder base64 noch extrahierter Text), nie in
+> `ctx.memory`, Wissensgraph, Laufkontext oder Log; auch keine Upload-URL des
+> Zielsystems. Datei mit SHA-256, Name und Größe benennen. Nach erfolgreicher
+> Übergabe `release(uploadId, 'delivered')`. Ohne Freigabe endet die Kopie 14 Tage
+> nach dem ersten Lesen. Schreiben ohne Rückfrage (Ausnahme von ADR-0005) nur
+> unter den fünf Bedingungen von ADR-0415, nie in Gruppenunterhaltungen.
 >
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`
 > und Operator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine
@@ -809,6 +948,15 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
 6. **Kein `any`** — `unknown` + Zod-Parse bei externen Payloads.
 7. **Keine Tests/Docs/PR-Marker** generieren die nicht explizit gefragt sind.
 8. **Keine Feature-Flags / Backwards-Compat-Shims** auf Vorrat.
+9. **Fehlertext an den Kernel (ADR 0406)**: Was ein Plugin dem Kernel als
+   Ergebnis zurückgibt (`message`, `detail`, `statusDetail`), ist ein stabiler
+   `code` plus ein fester, selbst geschriebener Satz. Nie `err.message`, nie
+   ein Antwort-Body, keine URL, kein Token, keine Id der Plattform: das
+   Original gehört mit demselben `code` ins Log (`ctx.log`). Für Kanal-Plugins
+   ist das Vertrag (ADR 0406), für Tool-Ergebnisse gilt ADR 0078. Was der
+   Operator in der Admin-UI liest (der Fehler aus `activate()`, Options-Provider,
+   `verifyConnection`), zeigt der Kernel als Diagnose an: Auch dieser Text
+   enthält nie Secrets, Tokens oder gespeicherte Werte.
 
 ---
 

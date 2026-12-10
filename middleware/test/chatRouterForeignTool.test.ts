@@ -20,13 +20,13 @@ import type { Server } from 'node:http';
 import express from 'express';
 
 import type { ChatAgent } from '@idaria/orchestrator';
-import { createChatRouter } from '../src/routes/chat.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
 import {
   getForeignToolMetrics,
   resetForeignToolMetrics,
 } from '../src/platform/foreignToolMetrics.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 
 const SLUG = 'fallback';
 

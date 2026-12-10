@@ -15,8 +15,11 @@ import {
 
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { LLM_SETUP_HINT } from '../llmSetupHint.js';
+import type { InstanceIdentity } from '../platform/instanceIdentity.js';
 import { chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
 import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliveryEvents.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * CRUD for persisted chat-tab sessions. Mounted at `/api/chat`, so the full
@@ -44,7 +47,16 @@ import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliv
  * #1762 (ADR-0180): a chat belongs to the account that created it. Every
  * route lists or touches only the caller's own chats; another account's chat
  * answers 404 like a missing one. The owner is stamped by the server.
+ *
+ * #2461 (ADR-0397): the list names the installation (`instanceId`) and the
+ * caller (`accountId`), which key the browser's chat cache. A PUT that names
+ * another installation in {@link CHAT_INSTANCE_HEADER} is refused with 409
+ * `instance_mismatch`, so a cache written for another installation at the
+ * same address is never stored here. A PUT without the header is unchanged.
  */
+
+/** #2461 (ADR-0397) — the installation a chat write is meant for. */
+export const CHAT_INSTANCE_HEADER = 'x-idaria-instance';
 
 const IdParam = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 
@@ -103,6 +115,20 @@ const VerifierSummarySchema = z.object({
   mode: z.enum(['shadow', 'enforce']),
 });
 
+const AgentSpeakerSchema = z.object({
+  kind: z.literal('agent'),
+  agentId: z.string().min(1).max(100),
+  slug: z.string().min(1).max(100),
+  displayName: z.string().min(1).max(200),
+  // Only the kernel's own same-origin avatar path: the client stores
+  // this, so it must not become a way to show any URL as an avatar.
+  avatarUrl: z
+    .string()
+    .max(500)
+    .regex(/^\/api\/v1\/operator\/agents\/[A-Za-z0-9_-]+\/identity\/avatar(?:\?v=[A-Za-z0-9._~%-]*)?$/)
+    .optional(),
+});
+
 const MessageSchema = z.object({
   id: z.string().min(1),
   role: z.enum(['user', 'assistant']),
@@ -142,6 +168,7 @@ const MessageSchema = z.object({
       routineName: z.string().max(200).optional(),
       droppedAttachments: z.number().int().nonnegative().optional(),
       droppedInteractive: z.string().max(100).optional(),
+      accessScoped: z.literal(true).optional(),
     })
     .optional(),
 
@@ -150,21 +177,23 @@ const MessageSchema = z.object({
   // malformed value is dropped, never trusted for anything but display.
   speaker: z
     .discriminatedUnion('kind', [
-      z.object({
-        kind: z.literal('agent'),
-        agentId: z.string().min(1).max(100),
-        slug: z.string().min(1).max(100),
-        displayName: z.string().min(1).max(200),
-        // Only the kernel's own same-origin avatar path: the client stores
-        // this, so it must not become a way to show any URL as an avatar.
-        avatarUrl: z
-          .string()
-          .max(500)
-          .regex(/^\/api\/v1\/operator\/agents\/[A-Za-z0-9_-]+\/identity\/avatar(?:\?v=[A-Za-z0-9._~%-]*)?$/)
-          .optional(),
-      }),
+      AgentSpeakerSchema,
       z.object({ kind: z.literal('system') }),
     ])
+    .optional()
+    .catch(undefined),
+  // ADR-0379 — what consulted colleagues answered in this turn; the chat shows
+  // each as that agent's own message. Malformed ⇒ dropped, display only.
+  contributions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(32),
+        speaker: AgentSpeakerSchema,
+        text: z.string().max(100_000),
+        status: z.enum(['delivered', 'failed']),
+      }),
+    )
+    .max(20)
     .optional()
     .catch(undefined),
   systemNotice: z
@@ -258,6 +287,11 @@ interface ChatSessionDeps {
    * events route answers 404 and the web UI keeps its poll.
    */
   deliveries?: ChatDeliveryStreamDeps;
+  /**
+   * #2461 (ADR-0397) — the installation id. Absent = the list carries no
+   * `instanceId` and PUT ignores {@link CHAT_INSTANCE_HEADER}.
+   */
+  instance?: InstanceIdentity;
 }
 
 /** #1757 — what the chat routes need of the routines feature. */
@@ -329,10 +363,16 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
     const store = resolveStore(res);
     if (!store) return;
     try {
-      const sessions = await store.list({ viewer: chatViewer(req), legacyOwner: await legacyOwner() });
-      res.json({ sessions });
+      const viewer = chatViewer(req);
+      const sessions = await store.list({ viewer, legacyOwner: await legacyOwner() });
+      const instanceId = deps.instance ? await deps.instance.get() : undefined;
+      res.json({
+        sessions,
+        ...(instanceId ? { instanceId } : {}),
+        ...(viewer ? { accountId: viewer } : {}),
+      });
     } catch (err) {
-      failure(res, err, '[chat-sessions] list');
+      failure(res, err, 'chat-sessions list');
     }
   });
 
@@ -354,7 +394,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       const { ownerUserId: _owner, ...body } = session;
       res.json(body);
     } catch (err) {
-      failure(res, err, '[chat-sessions] get');
+      failure(res, err, 'chat-sessions get');
     }
   });
 
@@ -377,7 +417,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         return;
       }
     } catch (err) {
-      failure(res, err, '[chat-sessions] events');
+      failure(res, err, 'chat-sessions events');
       return;
     }
     openChatDeliveryStream(req, res, id, deps.deliveries);
@@ -406,6 +446,15 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       return;
     }
     try {
+      const instanceId = deps.instance ? await deps.instance.get() : undefined;
+      const meantFor = req.get(CHAT_INSTANCE_HEADER);
+      if (instanceId && meantFor !== undefined && meantFor !== instanceId) {
+        res.status(409).json({
+          error: 'instance_mismatch',
+          message: 'this chat was cached for another installation',
+        });
+        return;
+      }
       // #1071 — merge, not overwrite: the client PUTs the whole document from
       // a copy hydrated at page load, which would otherwise delete a routine
       // delivery the server appended since.
@@ -414,7 +463,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         legacyOwner: await legacyOwner(),
       });
       const { ownerUserId: _owner, ...session } = stored;
-      res.json({ ok: true, session });
+      res.json({ ok: true, session, ...(instanceId ? { instanceId } : {}), accountId: viewer });
     } catch (err) {
       if (err instanceof InvalidSessionIdError) {
         res.status(400).json({ error: 'invalid_id' });
@@ -434,7 +483,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         res.status(409).json({ error: 'server_mirrored_session' });
         return;
       }
-      failure(res, err, '[chat-sessions] save');
+      failure(res, err, 'chat-sessions save');
     }
   });
 
@@ -447,6 +496,8 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
     const store = resolveStore(res);
     if (!store) return;
     try {
+      // Read before the first change: every step below is for this person.
+      const userId = sessionOf(req)?.idaria_user_id;
       // Idempotent for a missing chat; another account's answers 404.
       const exists = await store.fileExistsFor(id);
       if (exists && !(await ownSession(store, req, id))) {
@@ -461,7 +512,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       // ADR-0187 (#1986) — the caller's records of generated files made in this
       // chat; only their own rows, so it is safe for a chat that never existed.
       // A failure is logged and never fails the delete.
-      await deps.releaseGenerated?.(id, req.session?.idaria_user_id).catch((err: unknown) => {
+      await deps.releaseGenerated?.(id, userId).catch((err: unknown) => {
         console.error('[chat-sessions] generated files not released:', err instanceof Error ? err.message : err);
       });
       if (!existed) {
@@ -477,7 +528,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       if (deps.purgeTranscripts) {
         // ADR-0323 — the graph side keeps to the deleting person's turns: the
         // id was chosen by a client and may share a key with another chat.
-        await deps.purgeTranscripts(id, req.session?.idaria_user_id).then(
+        await deps.purgeTranscripts(id, userId).then(
           () => {
             transcriptsPurged = true;
           },
@@ -498,7 +549,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       const routinesPaused = pausedIds.length;
       res.json({ ok: true, routinesPaused });
     } catch (err) {
-      failure(res, err, '[chat-sessions] delete');
+      failure(res, err, 'chat-sessions delete');
     }
   });
 
@@ -524,7 +575,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       const routines = (await deps.routines?.()?.listForChat(id)) ?? [];
       res.json({ routines: routines.map((r) => ({ id: r.id, name: r.name })) });
     } catch (err) {
-      failure(res, err, '[chat-sessions] routines');
+      failure(res, err, 'chat-sessions routines');
     }
   });
 
@@ -562,7 +613,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         res.status(400).json({ error: 'invalid_id' });
         return;
       }
-      failure(res, err, '[chat-sessions] reset');
+      failure(res, err, 'chat-sessions reset');
     }
   });
 
@@ -594,7 +645,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
           res.status(400).json({ error: 'invalid_id' });
           return;
         }
-        failure(res, err, '[chat-sessions] re-snapshot');
+        failure(res, err, 'chat-sessions re-snapshot');
       }
     },
   );
@@ -602,8 +653,6 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
   return router;
 }
 
-function failure(res: Response, err: unknown, logPrefix: string): void {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`${logPrefix} failure:`, err);
-  res.status(500).json({ error: 'internal_error', message });
+function failure(res: Response, err: unknown, logTag: string): void {
+  answerInternalError(res, { code: 'internal_error', text: failedText(res), extra: { error: 'internal_error' } }, err, logTag);
 }

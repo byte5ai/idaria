@@ -18,7 +18,6 @@ import {
   addTurnLabels,
   buildForAgent,
   NativeToolRegistry,
-  Orchestrator,
   readersOf,
   ToolReplayLedger,
   turnContext,
@@ -30,6 +29,7 @@ import {
 
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import { createDeliverDataHandler, DELIVER_DATA_TOOL_NAME, deliverDataToolSpec } from '../src/triggers/deliverDataTool.js';
+import { Orchestrator, markKernelBuilt } from './_helpers/kernelBuiltHolders.js';
 
 const SECRET_ROW = 'RE-2026-0412';
 const LINE = 'Diese Antwort wurde von einem KI-System erzeugt.';
@@ -244,6 +244,7 @@ describe('#2085 side channel through the orchestrator', () => {
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
       privacyGuard: () => undefined,
+      markKernelBuilt,
     } as unknown as OrchestratorDeps;
     const built = buildForAgent(agentRow, deps, { model: 'test', maxTokens: 1024, maxToolIterations: 3 });
 

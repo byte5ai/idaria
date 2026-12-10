@@ -21,6 +21,7 @@ import {
   isKeylessProvider,
   type EmbeddingProviderCatalog,
 } from './embeddingProviderCatalog.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, describeInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * `/api/v1/admin/embedding-provider` — live switching of the active
@@ -681,10 +682,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
     try {
       res.json(await snapshot());
     } catch (err) {
-      res.status(500).json({
-        code: 'embeddingProvider.read_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { code: 'embeddingProvider.read_failed', text: READ_FAILED_TEXT }, err, 'embedding-provider');
     }
   });
 
@@ -875,9 +873,10 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
           allowEmptyColumnMigration: true,
         });
       } catch (err) {
+        console.error(`[admin-embedding-provider] gate re-evaluation failed: ${describeInternalError(err)}`);
         res.status(500).json({
           code: 'embeddingProvider.gate_reevaluation_failed',
-          message: `'${pluginId}' was reactivated and ${capabilityPublished ? 'IS publishing embeddingClient@1' : 'still publishes nothing'}, but re-evaluating the knowledge-graph model/dimension gate against it failed (${err instanceof Error ? err.message : String(err)}). The graph is still up and its pool is intact, but it is governed by the PREVIOUS verdict — check the middleware log, then retry.`,
+          message: `'${pluginId}' was reactivated and ${capabilityPublished ? 'IS publishing embeddingClient@1' : 'still publishes nothing'}, but re-evaluating the knowledge-graph model/dimension gate against it failed. The graph is still up and its pool is intact, but it is governed by the PREVIOUS verdict — check the middleware log, then retry.`,
           details: { pluginId, capabilityPublished, gateReevaluated: false },
         });
         return;
@@ -1012,32 +1011,29 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
         allowDestructiveMigration: confirmDiscardVectors === true,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
       if (err instanceof GateReevaluationFailed) {
         // The switch itself STUCK — the target owns the capability and the
         // registry is consistent. Reporting a rollback here would be a lie in
         // the other direction, so this is its own code.
         res.status(500).json({
           code: 'embeddingProvider.gate_reevaluation_failed',
-          message,
+          message: err.message,
           details: { switchedTo: pluginId, gateReevaluated: false },
         });
         return;
       }
-      res.status(err instanceof SwitchRolledBack ? 409 : 500).json({
-        code:
-          err instanceof SwitchRolledBack
-            ? 'embeddingProvider.target_unavailable'
-            : 'embeddingProvider.switch_failed',
-        message,
+      if (!(err instanceof SwitchRolledBack)) {
+        answerInternalError(res, { code: 'embeddingProvider.switch_failed', text: CHANGE_FAILED_TEXT, extra: { details: {} } }, err, 'admin-embedding-provider');
+        return;
+      }
+      res.status(409).json({
+        code: 'embeddingProvider.target_unavailable',
+        message: err.message,
         // Only claim a restore that was VERIFIED. A generic throw restores
         // nothing, and a rollback whose own `activate` failed restores nothing
         // either — both used to report `restoredProviderId: previousId`
         // regardless, which sent the operator looking at the wrong provider.
-        details:
-          err instanceof SwitchRolledBack
-            ? { restoredProviderId: err.restoredProviderId }
-            : {},
+        details: { restoredProviderId: err.restoredProviderId },
       });
       return;
     }
@@ -1250,8 +1246,9 @@ async function applySwitch(
   try {
     await reevaluate({ allowDestructiveMigration: opts.allowDestructiveMigration });
   } catch (err) {
+    console.error(`[admin-embedding-provider] gate re-evaluation failed: ${describeInternalError(err)}`);
     throw new GateReevaluationFailed(
-      `the embedding provider was switched to '${targetId}' and IS live, but re-evaluating the knowledge-graph model/dimension gate against it failed (${err instanceof Error ? err.message : String(err)}). The graph is still up and its pool is intact, but it is still governed by the PREVIOUS verdict — check the middleware log, then retry the switch.`,
+      `the embedding provider was switched to '${targetId}' and IS live, but re-evaluating the knowledge-graph model/dimension gate against it failed. The graph is still up and its pool is intact, but it is still governed by the PREVIOUS verdict — check the middleware log, then retry the switch.`,
     );
   }
   return { reevaluated: true };

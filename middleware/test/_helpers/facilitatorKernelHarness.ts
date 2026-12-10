@@ -87,6 +87,7 @@ import { wireExecutionAuthorization, type ExecutionWiring } from '../../src/exec
 import { createAgentEndOfService } from '../../src/platform/agentEndOfService.js';
 import { createSystemNoticeOutbox, type SystemNoticeOutbox } from '../../src/platform/systemNoticeOutbox.js';
 import { createArchetypeRegistrySync } from '../../src/platform/archetypeRegistrySync.js';
+import { markKernelBuilt, registerArchetype, runAsEngineTurn } from './kernelBootHandles.js';
 import { guardArchetypePluginUninstall } from '../../src/platform/archetypeUninstallGuard.js';
 import { attachEngineToFacilitators } from '../../src/platform/facilitatorEngineAttach.js';
 import {
@@ -99,6 +100,7 @@ import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
 import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
 import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
 import { listenLoopback } from './listenLoopback.js';
+import { signedInAs } from './requestIdentity.js';
 import { scriptedModel, type ScriptedModel } from './scriptedModel.js';
 
 import type { FixtureEngine, FixtureProcess, PluginServices, SimulatedChannel } from './facilitatorKernelTypes.js';
@@ -198,6 +200,7 @@ const archetypeSources: { current: () => FacilitationEngineSources; pool?: Pool 
 };
 const archetypeRegistry = createArchetypeRegistrySync({
   sources: () => archetypeSources.current(),
+  register: registerArchetype,
   rows: () => archetypeSources.pool,
 });
 
@@ -246,6 +249,8 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     isEngineDrivenConversation: (slug: string, channelType: string, conversationId: string) =>
       runtimeLookup().isEngineDriven(slug, channelType, conversationId),
     isFacilitationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
+    // ADR 0447 rule 2 — the agents this registry builds are kernel-built holders.
+    markKernelBuilt,
   } as unknown as OrchestratorDeps;
   const registry = new OrchestratorRegistry(store, deps, {
     defaultRuntimeConfig: { model: 'm', maxTokens: 512, maxToolIterations: 6 },
@@ -326,6 +331,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   });
   wiring.messages = messagesWiring;
   publishAgentTurnService({
+    engineTurns: runAsEngineTurn,
     serviceRegistry: services,
     getRegistry,
     messages: messagesWiring.hub,
@@ -539,6 +545,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   const graph = new AgentGraphStore(pool);
   const app = express();
   app.use(express.json());
+  app.use(signedInAs());
   app.use(
     '/agents',
     createOperatorAgentsRouter({
@@ -552,7 +559,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   );
   app.use(
     '/builder',
-    createAgentBuilderRouter({ getConfigStore: () => store, getGraphStore: () => graph, getRegistry }),
+    createAgentBuilderRouter({ getConfigStore: () => store, getGraphStore: () => graph, getRegistry, markKernelBuilt }),
   );
   // #2055 — the default-agent table replaced `PUT /agents/fallback`.
   app.use(

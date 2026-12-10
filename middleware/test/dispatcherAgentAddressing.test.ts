@@ -2,17 +2,14 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { admitModelCall } from '@idaria/llm-provider';
-import {
-  currentExecutionContext,
-  resetModelGatewayForTests,
-  setModelGatewayMode,
-  uncoveredModelCalls,
-} from '@idaria/usage-telemetry';
+import { currentExecutionContext, uncoveredModelCalls } from '@idaria/usage-telemetry';
 
 import type { ChannelResolveResult, ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
+import { currentRoutedSender, type RoutedSender } from '@idaria/orchestrator';
 
 import type { ChannelManifestBlock } from '../src/api/admin-v1.js';
-import { createOrchestratorDispatcher } from '../src/channels/orchestratorDispatcher.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
+import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 /**
  * #2059 — a canvas turn that names an agent reaches THAT agent's envelope,
@@ -153,11 +150,13 @@ describe('createOrchestratorDispatcher — the canvas service takes an addressed
   function harness(opts: { decision?: 'bound' | 'reject'; service?: boolean } = {}) {
     const serviceInputs: ChatTurnInput[] = [];
     const agentInputs: ChatTurnInput[] = [];
+    const serviceSenders: Array<RoutedSender | undefined> = [];
     const service: ChatAgent = {
       chat: () => Promise.resolve({ text: 'service' }),
       async *chatStream(input: ChatTurnInput) {
         await Promise.resolve();
         serviceInputs.push(input);
+        serviceSenders.push(currentRoutedSender());
         yield { type: 'done', answer: 'service', toolCalls: 0, iterations: 1 };
       },
     } as ChatAgent;
@@ -178,7 +177,7 @@ describe('createOrchestratorDispatcher — the canvas service takes an addressed
         chatAgent: routedAgent,
       }),
     });
-    return { dispatcher, serviceInputs, agentInputs };
+    return { dispatcher, serviceInputs, agentInputs, serviceSenders };
   }
 
   const refresh = { basedOnRevision: '3', currentTree: { type: 'container' } };
@@ -194,6 +193,13 @@ describe('createOrchestratorDispatcher — the canvas service takes an addressed
     assert.equal(h.serviceInputs[0]!.locale, 'de');
     assert.equal(h.serviceInputs[0]!.canvasSessionId, 'cs1');
     assert.equal(h.agentInputs.length, 0, 'the agent itself is not called directly');
+  });
+
+  it('ADR-0382: the service runs as the routed sender, so a consultation sees whom it answers', async () => {
+    const h = harness();
+    await collect(h.dispatcher.streamTurn(turnFor('c1', { agentId: 'id-mira' })));
+    assert.deepEqual(h.serviceSenders, [{ channelType: 'canvas', principal: 'user:mara@example.com' }]);
+    assert.equal(currentRoutedSender(), undefined, 'and only inside the turn');
   });
 
   it('a canvas_refresh with empty text reaches the service, never the agent as a model turn', async () => {

@@ -19,7 +19,6 @@ import { ChatSessionStore, turnContext, turnMayCarryUploads, today } from '@idar
 import type { ChatAgent, ChatTurnInput, ChatTurnResult } from '@idaria/orchestrator';
 
 import { InMemoryAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
-import { createChatRouter } from '../src/routes/chat.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import {
   attachmentsInfoBlock,
@@ -39,6 +38,8 @@ import {
 } from '../src/services/generatedObjects.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ANNA = { sub: 'anna@example.test', idaria_user_id: 'u-anna' };
 const BEN = { sub: 'ben@example.test', idaria_user_id: 'u-ben' };
@@ -91,8 +92,7 @@ describe('#2336 — web-chat uploads', () => {
     app.use(express.json());
     app.use((req, _res, next) => {
       const who = req.header('x-test-account');
-      (req as unknown as { session: unknown }).session =
-        who === 'anna' ? ANNA : who === 'ben' ? BEN : undefined;
+      signIn(req, who === 'anna' ? ANNA : who === 'ben' ? BEN : undefined);
       next();
     });
     app.use('/api/chat', createChatSessionsRouter({ getStore: () => chats }));

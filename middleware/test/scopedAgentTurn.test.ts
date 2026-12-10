@@ -12,7 +12,7 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import type { ChatAgent } from '@idaria/channel-sdk';
+import { ChatTurnError, type ChatAgent } from '@idaria/channel-sdk';
 import type {
   AuthorizeActionRequest,
   ExecutionAuthorizationService,
@@ -25,12 +25,13 @@ import { meterModelCalls as builtMeter } from '@idaria/usage-telemetry';
 
 import { admitModelCall, isModelCallNotCovered } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
-import { wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,
   createScopedAgentTurnService,
 } from '../src/agents/agentTurnService.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const ENGINE = '@idaria/agent-facilitator';
 const SCOPE_ID = 'scope-active';
@@ -58,6 +59,10 @@ function harness(options: {
   refuse?: ExecutionRefusalCode;
   scopes?: ExecutionScope[];
   turnThrows?: boolean;
+  /** ADR-0404 — a tool committed, then the turn threw: a degraded answer. */
+  degraded?: boolean;
+  /** ADR-0404 — the turn failed as the kernel reports it: a ChatTurnError. */
+  turnFailsBranded?: boolean;
   /** Only helper calls, which swallow a refusal; no main model call. */
   helpersOnly?: boolean;
   isEngine?: boolean;
@@ -103,6 +108,12 @@ function harness(options: {
       }
       if (!options.helpersOnly) admitModelCall(); // the main model call: not swallowed
       if (options.turnThrows) throw new Error('provider down');
+      if (options.turnFailsBranded) {
+        throw new ChatTurnError({ correlationId: 'ref-10', stage: 'model', cause: new Error('provider down at https://x.internal') });
+      }
+      if (options.degraded) {
+        return { text: 'Dieser Turn wurde nicht abgeschlossen.', degraded: true, committedTools: ['post_vote'], correlationId: 'ref-9' };
+      }
       return { text: 'Three options are on the table.' };
     },
     chatStream: (() => undefined) as never,
@@ -113,6 +124,7 @@ function harness(options: {
     built: { bundle: { agent: wrapFacilitatorAgent(inner, { agentSlug: 'mara' }) } },
   };
   const service = createScopedAgentTurnService({
+    engineTurns: runAsEngineTurn,
     getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => ['teams'] }) as never,
     callerPluginId: ENGINE,
     isEngine: () => options.isEngine !== false,
@@ -183,6 +195,25 @@ describe('#2090 agentTurn@2', () => {
     const outcome = await h.service.runTurn(REQUEST);
     assert.deepEqual(outcome, { outcome: 'failed', message: 'provider down', authorizationId: 'auth-1' });
     assert.deepEqual(h.settled, [{ id: 'auth-1', modelCalls: 2 }]);
+  });
+
+  it('ADR-0404 — a degraded turn fails with tool ids and reference; history keeps the marker', async () => {
+    const h = harness({ degraded: true });
+    const outcome = await h.service.runTurn(REQUEST);
+    assert.equal(outcome.outcome, 'failed');
+    assert.match(outcome.outcome === 'failed' ? outcome.message : '', /post_vote.*ref-9.*do not repeat/);
+    const history = h.history.get('facilitation:mara:fac-7');
+    assert.equal(history.length, 1, 'the next turn learns what ran');
+    assert.equal(history[0]?.assistantAnswer, '<turn-incomplete tools="post_vote" ref="ref-9"></turn-incomplete>');
+  });
+
+  it('ADR-0404 — a failed turn gives the engine the fixed sentence, never the original', async () => {
+    const h = harness({ turnFailsBranded: true });
+    const outcome = await h.service.runTurn(REQUEST);
+    assert.equal(outcome.outcome, 'failed');
+    const message = outcome.outcome === 'failed' ? outcome.message : '';
+    assert.match(message, /ref-10/);
+    assert.doesNotMatch(message, /provider down|internal/);
   });
 
   it('the reservation is a hard cap: the call it does not cover is not made and the turn ends refused', async () => {
@@ -363,6 +394,8 @@ describe('#2090 every provider passes the gate', () => {
     'src/platform/anthropicLlmProvider.ts': 'the plugin `llm` service over the neutral Anthropic provider',
     'src/platform/pluginContext.ts': 'ctx.llm: hands the request to the resolved provider',
     'src/plugins/builder/previewRuntime.ts': 'ctx.llm of a builder preview: hands the request to the provider',
+    'src/workforce/workforcePlanModel.ts':
+      'the workforce planner: hands the request to the provider resolveLlmProvider returns (a gated adapter), inside the operator job WORKFORCE_PLAN',
   };
   const ROOT = new URL('../', import.meta.url);
   const read = (file: string): string => readFileSync(new URL(file, ROOT), 'utf8');

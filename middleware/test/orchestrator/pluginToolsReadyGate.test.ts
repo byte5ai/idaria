@@ -25,8 +25,8 @@ import type { SecretVault } from '../../src/secrets/vault.js';
 import {
   createDomainTool,
   NativeToolRegistry,
-  Orchestrator,
 } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 interface ScriptedStream {
   events: LlmStreamEvent[];

@@ -56,11 +56,43 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 - Zugang zur Admin-UI (lokal `http://localhost:3333`, sonst der Host der eigenen
   idaria-Instanz) für den lokalen Upload.
 - Zum **Publishen** auf den Hub: das `HUB_PUBLISH_TOKEN` (Bearer-Token; liegt im
-  Vercel-Env des Hub-Projekts bzw. lokal in `hub/.env.local` — **write-only,
+  Vercel-Env des Hub-Projekts bzw. lokal in `.env.local` eines Klons des
+  Hub-Repos `byte5ai/idaria-hub` (nicht dieses Repo) — **write-only,
   nie im Chat/Log leaken**).
 - Wenn dein Plugin eine **Nicht-Host-Dependency** braucht (z.B. ein Channel,
   der `@whiskeysockets/baileys` nutzt): zusätzlich `esbuild` als devDependency
   zum Bundlen (siehe §5).
+- **SDK-Pakete von npm (ADR 0405).** `@idaria/plugin-api`, `@idaria/channel-sdk`,
+  `@idaria/plugin-ui-helpers` und `@idaria/llm-provider-api` werden aus dem
+  Core-Release öffentlich auf npm veröffentlicht, sobald die npm-Organisation steht
+  (bis dahin ist der Publish-Job aus; Stand prüfen mit
+  `npm view @idaria/plugin-api versions`). Liegen sie dort, bezieht ein Plugin-Repo sie
+  so, ganz ohne Core-Checkout:
+
+  | Wo | Eintrag |
+  |---|---|
+  | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "1.117.0"`) |
+  | `peerDependencies` | wie bisher (der Host liefert sie zur Laufzeit) |
+  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=1.117.0 <2.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
+  | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
+
+  Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.
+  Kernel-Pakete außerhalb dieser vier (`orchestrator`, `verifier`, `diagrams`, …)
+  liegen nicht auf npm; was ein Plugin davon braucht, wandert ins SDK.
+- Solange die Pakete nicht auf npm liegen, oder für Repos, die noch nicht umgestellt
+  sind: `@idaria/*` aus einem Geschwisterverzeichnis
+  (`../odoo-bot/middleware/packages/*`, teils `../_idaria-main/…`), also ein gebauter
+  Core-Checkout an einem dauerhaften Ort. Anlegen und aktualisieren aus einem
+  Core-Checkout:
+
+  ```bash
+  node scripts/plugin-sdk-setup.mjs --link <Verzeichnis mit den Plugin-Checkouts>
+  # Repos mit ../_idaria-main: --name _idaria-main (wiederholbar, ersetzt den Default odoo-bot)
+  ```
+
+  Das Skript baut nach `~/.idaria/plugin-sdk` (änderbar über
+  `IDARIA_PLUGIN_SDK_DIR`) und setzt den Symlink. Nie auf ein Verzeichnis unter
+  `/tmp` verlinken: nach einem Neustart ist es leer.
 
 ---
 
@@ -87,6 +119,15 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
   genau dieses Agenten oder `undefined`, ohne Modell. Andere Kinds bekommen
   den Service nicht. Ein Plugin, das ihn nutzt, deklariert
   `compat.core: ">=1.83.0 <2.0"`.
+  Ein System-Modul bringt **keine Tools fürs Modell** (ADR 0413): Agenten
+  bekommen Tools nur über den Grant ihres Plugins, und nur Capability-Plugins
+  sind grantbar. Braucht die Infrastruktur eine Modell-Oberfläche, liefert sie
+  ein eigenes `tool`-Plugin, das einen Service des System-Moduls `requires`
+  und pro Agent gegrantet wird (Vorbild: `@idaria/canvas-publish` über
+  `canvasPublish@1` des Canvas-Helfers). Ob dem Modell eines Agenten ein Tool
+  gerade angeboten wird, sagt `offeredToolNames()` des Envelope-Agenten.
+  `ctx.tools.register` eines System-Moduls registriert noch, der Kernel
+  protokolliert es aber einmal pro Tool.
 - **`agent-template`** — nur Vorlagen (siehe unten).
 
 ### Was ein Tool tut: `capabilities[].side_effects`
@@ -125,6 +166,27 @@ ein Plugin, das sich auf die Maskierung verlässt, deklariert
 ```ts
 ctx.tools.register(spec, handler, {
   piiFields: [{ path: '[].name', idPath: '[].id', type: 'PERSON' }],
+});
+```
+
+### Strukturelle Spalten vorschlagen: `nonPersonalFields`
+
+Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.127.0): Spalten, die
+sicher keine Personendaten tragen — Status- und Fehlercodes, Operationsnamen,
+technische Host- oder Modellnamen —, schlägt das Tool bei der Registrierung
+vor. Das ist **nur ein Vorschlag**: der Privacy Shield liest ihn nicht, die
+Spalte bleibt maskiert, bis der Operator auf der Seite der
+Feld-Klassifizierung die Erklärung des Plugins übernimmt (ein Klick je
+Plugin). Felder, die der Klassifizierer als personenbezogen einstuft, übernimmt
+die Sammel-Freigabe nicht. Eine Spalte, die auch in `piiFields` steht, wird nie
+vorgeschlagen. Einträge sind reine Spaltennamen der Ergebniszeilen (`status`,
+`manager.name`), ohne `[ ] , ; : /` und ohne Steuer- oder Formatzeichen. Streicht eine spätere Version eine
+Spalte, bleibt die Freigabe bestehen und wird dem Operator zur Prüfung
+markiert. Nie Spalten mit Freitext oder Namen vorschlagen.
+
+```ts
+ctx.tools.register(spec, handler, {
+  nonPersonalFields: ['status', 'code', 'next_step'],
 });
 ```
 
@@ -178,6 +240,28 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   Allow-List stehen. Der Kern verweigert eine solche Anfrage immer
   (`PluginEgressRefusedError`); `PLUGIN_EGRESS_MODE` gibt es nicht mehr. Was
   der Kern verweigert hat: `GET /api/v1/admin/model-gateway`.
+- **Redirects über `ctx.http`** (plugin-api 1.120.0). `ctx.http` folgt Redirects selbst und prüft
+  jede Station wie die erste URL. Ein Host, auf den ein Redirect führt, muss
+  also ebenfalls in `permissions.network.outbound` stehen (etwa die
+  `www.`-Form eines API-Hosts), sonst wirft der Aufruf `HttpForbiddenError`
+  (im `public-web`-Modus bei einer nicht öffentlichen Adresse
+  `HttpBlockedAddressError`). Höchstens 10 Stationen. Beim Wechsel der Origin
+  gehen `authorization`, `cookie`, `proxy-authorization` und `host` nicht mit;
+  eigene Header (z. B. `x-api-key`) schon. Wer Redirects selbst behandeln
+  will, übergibt `redirect: 'manual'`.
+- **Budget und TLS von `ctx.http`** (ADR-0395, plugin-api 1.119.0). Das Budget
+  pro Minute deklariert das Manifest:
+  `permissions.network.rate_limit_per_minute` (positive Ganzzahl, der Kern
+  deckelt bei 600, ohne Angabe 60). Darüber wirft `ctx.http`
+  `HttpRateLimitError`. TLS wird immer geprüft; ein Plugin kann das nicht
+  abschalten und kein eigenes Zertifikat mitgeben. Für einen Host mit privater
+  CA hinterlegt der Operator das CA-Zertifikat pro installiertem Plugin und
+  Host (Plugin → Freigaben, bzw.
+  `PUT /api/v1/admin/runtime/installed/:id/grants` mit
+  `tls_trust: [{ host, ca_pem }]`); es gilt nur für Hosts, die das Plugin
+  nennt. Anfragen an einen solchen Host laufen über `undici`s eigenes `fetch`:
+  die Antwort ist dessen `Response`-Klasse (kein `instanceof` gegen das
+  globale `Response`).
 
 ---
 
@@ -424,7 +508,9 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
 
 **`core` (CoreApi)** — was der Channel sonst auf dem Kernel aufruft:
 - `handleTurnStream(turn): AsyncIterable<ChatStreamEvent>` (siehe oben),
-- `registerRoute` / `registerRouter` — channel-scoped Express-Routen (auto-503 bei deactivate),
+- `registerRoute` / `registerRouter` — channel-scoped Express-Routen (auto-503 bei deactivate).
+  **Veraltet (ADR 0452):** laufen nur mit Session (außer auf der festen Kernel-Liste); neue Routen
+  über `ctx.routes`, ohne Session nur mit `permissions.public_paths` und Freigabe des Betreibers,
 - `resolveIdentity(ref)`, `log(level, msg, ctx?)`.
 - optional, per `typeof core.x === 'function'` prüfen: u. a. `registerWebSocket`,
   `registerRosterProvider`, `registerTargetedSendProvider`, und
@@ -516,11 +602,13 @@ Hinweise:
 - **Type-only Imports** (`import type { … }`) verschwinden im Bundle von selbst —
   `@idaria/plugin-api` taucht z.B. gar nicht als Runtime-Import auf, wenn nur Typen
   daraus genutzt werden.
-- `typecheck` läuft separat (`tsc --noEmit`). Für ein standalone-Repo, das nicht
-  neben dem Core-Checkout liegt, die `@idaria/*`-Typen via `tsconfig.paths` auf die
-  gebauten `.d.ts` mappen (siehe channel-whatsapp `tsconfig.json`).
-- Peer-`@idaria/*` sind nicht auf npm → `npm install` mit
-  `legacy-peer-deps=true` (`.npmrc`), sonst 404 beim Peer-Auto-Install.
+- `typecheck` läuft separat (`tsc --noEmit`). Die `@idaria/*`-Typen kommen aus den
+  npm-Paketen in `devDependencies` (§0, ADR 0405). Repos, die noch am
+  Geschwisterverzeichnis hängen, mappen sie via `tsconfig.paths` auf die gebauten
+  `.d.ts`; ein `paths`-Eintrag gewinnt vor `node_modules`, also beim Umstellen löschen.
+- Solange die Peer-`@idaria/*` nicht auf npm liegen: `npm install` mit
+  `legacy-peer-deps=true` (`.npmrc`), sonst 404 beim Peer-Auto-Install. Mit den
+  SDK-Paketen als `devDependencies` ist der Peer erfüllt und der Schalter entfällt.
 
 ---
 
@@ -561,17 +649,19 @@ Detailseite → **Jetzt installieren** (Setup-Felder rendern automatisch aus
 
 ## 8. Auf den Hub veröffentlichen (Deployment)
 
-Der Hub (`hub.idaria.ai`) ist eine **dumme Registry**: ein Publish schreibt nur
+Der Hub (Registry `registry.idaria.ai`, Katalog im Browser unter `hub.idaria.ai`) ist eine **dumme Registry**: ein Publish schreibt nur
 Artefakt + `index.json` um, **kein Redeploy**. Der nächste Index-Read enthält das
-Plugin. Versionen sind **immutable**. Contract: `hub/app/api/publish/route.ts`
-(Service-Seite) ↔ `middleware/src/plugins/registryClient.ts` (Core-Konsum).
+Plugin. Versionen sind **immutable**. Contract: `app/api/publish/route.ts` im
+Hub-Repo `byte5ai/idaria-hub` (Service-Seite, eigenes Repository, kein Verzeichnis
+hier) ↔ `middleware/src/plugins/registryClient.ts` (Core-Konsum).
 
 **Schritt für Schritt:**
 
 ```bash
-# 1. Token bereitstellen — NICHT echoen. Aus dem Hub-Env lesen:
-export HUB_PUBLISH_TOKEN="$(grep -E '^HUB_PUBLISH_TOKEN=' hub/.env.local | cut -d= -f2-)"
-export HUB=https://hub.idaria.ai
+# 1. Token bereitstellen — NICHT echoen. Aus dem Env eines idaria-hub-Klons lesen
+#    (HUB_REPO = Pfad dieses Klons):
+export HUB_PUBLISH_TOKEN="$(grep -E '^HUB_PUBLISH_TOKEN=' "$HUB_REPO/.env.local" | cut -d= -f2-)"
+export HUB=https://registry.idaria.ai
 export ZIP=out/idaria-channel-whatsapp-0.1.0.zip
 
 # 2. Publish (multipart):
@@ -599,9 +689,9 @@ curl -sS "$HUB/registry/index.json" | jq '.plugins[].id'
   **exakten** Upload-Bytes und legt/aktualisiert den Index-Eintrag.
 
 > **Prod-Token (CI/headless):** der echte `HUB_PUBLISH_TOKEN` liegt im
-> Vercel-Env des `idaria-hub`-Projekts (das `hub/.env.local` enthält nur den
-> **lokalen** Dev-Token für `localhost:3100`). Ziehen via
-> `cd hub && vercel env pull <tmp> --environment=production --yes`, Wert
+> Vercel-Env des `idaria-hub`-Projekts (das `.env.local` des Hub-Klons enthält nur den
+> **lokalen** Dev-Token für `localhost:3100`). Ziehen im Hub-Klon via
+> `vercel env pull <tmp> --environment=production --yes`, Wert
 > rausgreifen, danach Tmp-File löschen — nie echoen.
 
 Artefakt-URL (host-gepinnt, wird beim Read auf `HUB_PUBLIC_URL` umgeschrieben):
@@ -669,7 +759,7 @@ Vor dem Publish:
 
 ## 9. Im Hub-Tab erscheinen lassen
 
-In der Admin-UI ist die Default-Registry `hub.idaria.ai` bereits geseedet
+In der Admin-UI ist die Default-Registry `registry.idaria.ai` bereits geseedet
 (verwalten unter **Admin → Registries**). **Store → Tab „Hub"** zieht
 `index.json` und zeigt dein Plugin als **Verfügbar** mit dem Badge
 `Hub · <registry>`. „Jetzt installieren" lädt das ZIP, prüft sha256, ingestet es
@@ -713,4 +803,4 @@ lokal und startet dann den normalen Install-Job.
 - Channel-Resolver (Export-Shapes): `middleware/src/channels/dynamicChannelResolver.ts`
 - Turn-Dispatcher (CoreApi → Orchestrator): `middleware/src/channels/coreApi.ts` + `middleware/src/index.ts`
 - Dep-Resolution / Symlink-Bridge: `middleware/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
-- Hub-Publish-Route (Service): `hub/app/api/publish/route.ts`
+- Hub-Publish-Route (Service): `app/api/publish/route.ts` im Repo `byte5ai/idaria-hub`

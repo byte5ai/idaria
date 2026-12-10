@@ -111,17 +111,39 @@ export class ProviderCatalog {
  * Filter a stored "active subset" against the catalog. Anything not in
  * the catalog is silently dropped — protects against an old override
  * referencing a provider the env-var no longer whitelists.
+ *
+ * A subset that names no catalog provider at all counts as no subset: all
+ * whitelisted providers become active (#2619). Otherwise a stored `["entra"]`
+ * whose secrets were removed would boot a kernel nobody can sign in to,
+ * which the admin API never allows at runtime (`last_active_provider`).
  */
 export function resolveActiveProviderIds(
   catalog: ProviderCatalog,
-  storedActive: string[] | null | undefined,
+  storedActive: unknown,
 ): string[] {
-  if (!storedActive || storedActive.length === 0) {
-    // No override → all whitelisted providers are active by default.
-    return catalog.ids();
-  }
-  const allowed = new Set(catalog.ids());
-  return storedActive.filter((id) => allowed.has(id));
+  const active = storedIds(storedActive).filter((id) => catalog.has(id));
+  // No usable override → all whitelisted providers are active by default.
+  return active.length > 0 ? active : catalog.ids();
+}
+
+/**
+ * True when an admin stored a subset but none of it is in the catalog any
+ * more, so `resolveActiveProviderIds` set it aside (#2619). The stored value
+ * stays and applies again once one of its methods is configured.
+ */
+export function storedActiveSubsetIsVoid(
+  catalog: ProviderCatalog,
+  storedActive: unknown,
+): boolean {
+  const ids = storedIds(storedActive);
+  return ids.length > 0 && !ids.some((id) => catalog.has(id));
+}
+
+/** The stored setting as a list of ids; anything that is not one reads as none. */
+function storedIds(storedActive: unknown): string[] {
+  return Array.isArray(storedActive)
+    ? storedActive.filter((id): id is string => typeof id === 'string')
+    : [];
 }
 
 /**
@@ -151,9 +173,11 @@ export interface AdminAllowlistWarningInput {
 /**
  * Whether an empty `ADMIN_ALLOWED_EMAILS` is worth warning about (OM-92).
  *
- * The allowlist only gates the Entra/OAuth path — `EntraProvider` is the sole
- * consumer. `LocalPasswordProvider` authenticates against the users table and
- * never consults it. The boot log nevertheless announced "every sign-in will
+ * The allowlist gates every sign-in provider but `local` (`passesAllowList`,
+ * #2653); today that is `entra` alone, so the warning keys on it. A provider
+ * added later must join this check, or an empty list refuses its sessions
+ * with no boot warning. `LocalPasswordProvider` authenticates against the
+ * users table and never consults the list. The boot log nevertheless announced "every sign-in will
  * 403 until the secret is set" on every desktop start, where the registry two
  * screens further down reports `1 active: local`. A beta tester read that as a
  * broken install and went looking for a secret that does not apply to them.

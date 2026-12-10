@@ -190,6 +190,8 @@ export class OrchestratorRegistry {
   /** #2043 — the grants each active facilitator was BUILT with (see
    *  `withEngineGrantDrift`), by slug. */
   private readonly facilitatorGrants = new Map<string, string>();
+  /** ADR-0366 — the inactive default grants last logged (`logInactiveDefaultGrants`). */
+  private inactiveDefaultGrantsLogged: string | undefined;
   /**
    * Provisioned channel identities from the last snapshot. Flat, not indexed
    * per agent: the lookup is always key → agent and the list is one row per
@@ -205,11 +207,25 @@ export class OrchestratorRegistry {
    */
   private deletedBindings: readonly { readonly binding: ChannelBindingRow; readonly agent: AgentTombstone }[] = [];
 
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: OrchestratorDeps['markKernelBuilt'];
+  private readonly deps: Omit<OrchestratorDeps, 'markKernelBuilt'>;
+
   constructor(
     private readonly store: ConfigStore,
-    private readonly deps: OrchestratorDeps,
+    deps: OrchestratorDeps,
     private options: OrchestratorRegistryOptions,
-  ) {}
+  ) {
+    const { markKernelBuilt, ...rest } = deps;
+    this.deps = rest;
+    this.#markKernelBuilt = markKernelBuilt;
+  }
+
+  /** The build deps with the kernel's marker handed on (ADR 0447 rule 2). */
+  #buildDeps(): OrchestratorDeps {
+    const mark = this.#markKernelBuilt;
+    return mark ? { ...this.deps, markKernelBuilt: mark } : this.deps;
+  }
 
   /**
    * Initial load — call once after the plugin runtime has finished activating
@@ -364,6 +380,32 @@ export class OrchestratorRegistry {
     this.channelIdentities = snap.channelIdentities ?? [];
     this.deletedBindings = bindingsOfTombstones(snap);
     this.adoptSnapshot(snap);
+    this.logInactiveDefaultGrants();
+  }
+
+  /**
+   * ADR-0366 — the instance default agent holds the base modules only. Grant
+   * rows it still has (an instance upgraded from before the rule) stay stored
+   * but are not used; the log names them once per change, so the operator can
+   * move them to a named agent.
+   */
+  private logInactiveDefaultGrants(): void {
+    const slug = this.instanceDefaultSlug();
+    const entry = slug ? this.active.get(slug) : undefined;
+    const inactive = entry
+      ? [
+          ...entry.plugins.filter((p) => p.enabled).map((p) => `plugin:${p.pluginId}`),
+          ...entry.toolGrants.map((g) => `${g.toolKind}:${g.mcpServerId ?? ''}/${g.toolRef}`),
+        ]
+      : [];
+    const key = slug && inactive.length > 0 ? `${slug}\n${inactive.join('\n')}` : undefined;
+    if (key === this.inactiveDefaultGrantsLogged) return;
+    this.inactiveDefaultGrantsLogged = key;
+    if (key === undefined) return;
+    this.log(`registry: instance default agent holds the base modules only — grants inactive (ADR-0366)`, {
+      slug,
+      inactive,
+    });
   }
 
   /** The snapshot routing reads from; the routing view follows it. */
@@ -429,6 +471,8 @@ export class OrchestratorRegistry {
     return {
       ...this.options.defaultRuntimeConfig,
       agentDirectory: () => this.guardDirectory(),
+      // ADR-0366 — read live: changing the instance default needs no rebuild.
+      isInstanceDefault: (slug) => this.instanceDefaultSlug() === slug,
     };
   }
 
@@ -538,7 +582,7 @@ export class OrchestratorRegistry {
         const plugins = pluginsByAgent.get(action.agent.id) ?? [];
         const built = buildForAgent(
           action.agent,
-          this.deps,
+          this.#buildDeps(),
           this.runtimeConfig(),
           personaSkillsFor(graph.personaSkillsByAgent.get(action.agent.id) ?? []),
           this.grantedPluginIdsFor(action.agent, plugins),
@@ -591,7 +635,7 @@ export class OrchestratorRegistry {
         const plugins = pluginsByAgent.get(action.agent.id) ?? [];
         const built = buildForAgent(
           action.agent,
-          this.deps,
+          this.#buildDeps(),
           this.runtimeConfig(),
           personaSkillsFor(graph.personaSkillsByAgent.get(action.agent.id) ?? []),
           this.grantedPluginIdsFor(action.agent, plugins),

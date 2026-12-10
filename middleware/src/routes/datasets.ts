@@ -11,12 +11,14 @@ import {
   importTabularDataset,
   resolveDatasetCellKey,
 } from '@idaria/orchestrator';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #430 — REST surface for structured dataset ingestion (CSV + XLSX import).
  *
  * Mounted under `/api/v1/datasets`, ACL pattern mirrors `/api/v1/memory`
- * (`memory.ts`): `req.session.idaria_user_id` is the sole owner/viewer
+ * (`memory.ts`): `sessionOf(req).idaria_user_id` is the sole owner/viewer
  * identity, no anonymous access. Upload pattern mirrors the package-zip
  * upload route (`packages.ts`): `multer` memory storage, one file per
  * request, mapped error codes on 4xx.
@@ -48,7 +50,7 @@ const ListQuerySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -70,12 +72,10 @@ const PG_INVALID_TEXT_REPRESENTATION = '22P02';
  * `NeonKnowledgeGraph` already refuses a non-uuid id before the query; this
  * is the backstop for any other path into a uuid column.
  */
-function mapErrorToHttp(
-  err: unknown,
-  opts?: { byId?: boolean },
-): { status: number; code: string; message: string } {
+function answerError(res: Response, err: unknown, opts?: { byId?: boolean }): void {
   if (err instanceof DatasetQueryValidationError) {
-    return { status: 400, code: `dataset.${err.code}`, message: err.message };
+    res.status(400).json({ code: `dataset.${err.code}`, message: err.message });
+    return;
   }
   if (
     opts?.byId === true &&
@@ -83,10 +83,10 @@ function mapErrorToHttp(
     err !== null &&
     (err as { code?: unknown }).code === PG_INVALID_TEXT_REPRESENTATION
   ) {
-    return { status: 404, code: 'dataset.not_found', message: 'dataset not found' };
+    res.status(404).json({ code: 'dataset.not_found', message: 'dataset not found' });
+    return;
   }
-  const message = err instanceof Error ? err.message : String(err);
-  return { status: 500, code: 'dataset.internal_error', message };
+  answerInternalError(res, { code: 'dataset.internal_error', text: failedText(res) }, err, 'datasets');
 }
 
 export function createDatasetsRouter(deps: { graph: KnowledgeGraph }): Router {
@@ -196,8 +196,7 @@ export function createDatasetsRouter(deps: { graph: KnowledgeGraph }): Router {
         // handlers below, not Express's default HTML error page. The
         // structured `{ok: false, reason}` not-ok case above is unaffected —
         // this only guards against a thrown exception.
-        const { status, code, message } = mapErrorToHttp(err);
-        res.status(status).json({ code, message });
+        answerError(res, err);
       }
     },
   );
@@ -226,8 +225,7 @@ export function createDatasetsRouter(deps: { graph: KnowledgeGraph }): Router {
       // implementation predates the optional `countDatasets`.
       res.json({ items, ...(totalMatched !== undefined ? { totalMatched } : {}) });
     } catch (err) {
-      const { status, code, message } = mapErrorToHttp(err);
-      res.status(status).json({ code, message });
+      answerError(res, err);
     }
   });
 
@@ -243,8 +241,7 @@ export function createDatasetsRouter(deps: { graph: KnowledgeGraph }): Router {
       }
       res.json(dataset);
     } catch (err) {
-      const { status, code, message } = mapErrorToHttp(err, { byId: true });
-      res.status(status).json({ code, message });
+      answerError(res, err, { byId: true });
     }
   });
 
@@ -284,8 +281,7 @@ export function createDatasetsRouter(deps: { graph: KnowledgeGraph }): Router {
       }
       res.json(result);
     } catch (err) {
-      const { status, code, message } = mapErrorToHttp(err, { byId: true });
-      res.status(status).json({ code, message });
+      answerError(res, err, { byId: true });
     }
   });
 
@@ -303,8 +299,7 @@ export function createDatasetsRouter(deps: { graph: KnowledgeGraph }): Router {
       }
       res.status(204).end();
     } catch (err) {
-      const { status, code, message } = mapErrorToHttp(err, { byId: true });
-      res.status(status).json({ code, message });
+      answerError(res, err, { byId: true });
     }
   });
 

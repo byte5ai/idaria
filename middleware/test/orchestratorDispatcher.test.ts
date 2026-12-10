@@ -4,10 +4,11 @@ import { describe, it } from 'node:test';
 import type { ChatAgentBundle, ChatStreamEvent } from '@idaria/channel-sdk';
 import { buildSystemNotice } from '@idaria/orchestrator';
 
-import { managementChatAgent } from '../packages/harness-orchestrator/src/management/managementChatAgent.js';
 
 import type { ChannelManifestBlock } from '../src/api/admin-v1.js';
-import { NO_AGENT_AVAILABLE_MESSAGE, createOrchestratorDispatcher } from '../src/channels/orchestratorDispatcher.js';
+import { NO_AGENT_AVAILABLE_MESSAGE } from '../src/channels/orchestratorDispatcher.js';
+import { managementChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 /**
  * PR-6 — the orchestrator dispatcher routes a turn to the channel's configured

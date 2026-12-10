@@ -12,6 +12,7 @@ import type { MemoryStore } from '@idaria/plugin-api';
 import { PROMOTION_AUDIT_PATH } from '../src/services/memoryPromote.js';
 import { createMemoryPromoteRouter } from '../src/routes/memoryPromote.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * HTTP integration test for the memory-promotion router
@@ -32,7 +33,7 @@ import { listenLoopback } from './_helpers/listenLoopback.js';
  * `promoteMemory` service — nothing about the promotion is faked.
  *
  * `requireAuth` runs at MOUNT time in prod, not inside the router (same as
- * `memoryPurgeRoute.test.ts`), so the harness injects a `req.session` — or
+ * `memoryPurgeRoute.test.ts`), so the harness states a session — or
  * omits it, to exercise the router's own 401 and the fact that the audited
  * `actor` comes from that session and never from the request body.
  *
@@ -87,9 +88,9 @@ async function makeHarness(options: {
   app.use(express.json());
   if (actor !== null) {
     app.use((req: Request, _res: Response, next: NextFunction) => {
-      (req as unknown as { session: Record<string, string> }).session = {
+      signIn(req, {
         idaria_user_id: actor,
-      };
+      });
       next();
     });
   }
@@ -318,6 +319,7 @@ describe('memory-promote router (HTTP, end-to-end)', () => {
 
       assert.equal(res.status, 500, JSON.stringify(res.body));
       assert.equal(res.body['error'], 'memory_promote_failed');
+      assert.doesNotMatch(JSON.stringify(res.body), /quota exceeded/);
       assert.equal(res.body['partial'], true, 'the ambiguity must be surfaced');
       assert.match(String(res.body['warning']), /partially applied/);
 

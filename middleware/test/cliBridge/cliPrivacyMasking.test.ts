@@ -13,7 +13,6 @@ import { PassThrough } from 'node:stream';
 import {
   CLI_CALLER_MASK_BLOCKED_ANSWER,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
-  CliChatAgent,
   isCliPrivacyRefusal,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
@@ -26,6 +25,7 @@ import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-orchestrator/src/replayedAnswerNote.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const REAL = 'Marc Demo';
 const SURROGATE = 'PLATZHALTER-NAME-1';

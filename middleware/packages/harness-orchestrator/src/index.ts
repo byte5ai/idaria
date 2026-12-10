@@ -27,6 +27,40 @@ export type {
 
 // Per-turn Sonnet/Opus routing config (attached to AgentRuntimeConfig).
 export { routeTurnModel } from './modelRouter.js';
+// ADR-0404 — stage of a failed turn and the detail for operator records.
+export {
+  TurnLimitError,
+  composeTurnFailedText,
+  toChatTurnError,
+  turnErrorStage,
+  turnFailureCauseOf,
+  turnFailureDetail,
+  turnIncompleteMarker,
+} from './turnFailure.js';
+// ADR-0407 — the sandbox of a plugin's operator-granted `execute`.
+export {
+  PLUGIN_SANDBOX_SCOPE_PREFIX,
+  currentPluginSandboxScope,
+  isReservedPluginSandboxScope,
+} from './tools/pluginSandboxScope.js';
+// ADR-0366 — base modules and kernel capabilities.
+export {
+  BASE_MODULE_TOOL_NAMES,
+  KERNEL_CAPABILITY_IDS,
+  KERNEL_CAPABILITY_NAMES,
+  KERNEL_CAPABILITY_TOOLS,
+  SELF_GATED_KERNEL_TOOL_NAMES,
+  classifiedKernelToolNames,
+  isKernelCapabilityGrantId,
+  isKernelToolGranted,
+  kernelCapabilityGrantId,
+  kernelCapabilityEntries,
+  kernelCapabilityOfTool,
+} from './kernelCapabilities.js';
+// ADR-0393 — kernel tools whose registry handler serves one agent's own
+// instances; `ctx.tools.invoke` never runs them.
+export { KERNEL_NATIVE_TOOL_NAMES } from './orchestrator.js';
+export type { KernelCapabilityEntry, KernelCapabilityId, KernelToolGrantInput } from './kernelCapabilities.js';
 export type {
   ModelRoutingConfig,
   RouteResult,
@@ -76,11 +110,19 @@ export {
   ADDRESSABLE_STATUS,
   ManagementRouter,
   defaultEntryFor,
-  setRoleMembership,
+  routeRoomOf,
+  installedPrincipalRoles,
 } from './routing/managementRouter.js';
+// #2697 / ADR 0442 — the lookup setters are one boot handle
+// (`installRouterLookups`), imported from the module; the index exports none.
 export type {
+  RouterLookupSetters,
+  PrincipalRoles,
   RoleMembership,
+  RoomAccess,
+  RoomAccessGiver,
   RouteMatch,
+  RouteRoom,
   RouteOutcome,
   RouteRequest,
   RoutingAgentRecord,
@@ -105,11 +147,13 @@ export {
   identityRules,
   withIdentityRules,
 } from './management/agentIdentityPrompt.js';
-export { IdentityGuard, SentenceGate, IDENTITY_GUARD_JUDGE_TIMEOUT_MS } from './identityGuard/guard.js';
+export { IdentityGuard, JUDGED_PORTION_CHARS, SentenceGate, IDENTITY_GUARD_JUDGE_TIMEOUT_MS } from './identityGuard/guard.js';
 export type { IdentityGuardResult, IdentityJudge } from './identityGuard/guard.js';
 export { checkIdentityDeterministic } from './identityGuard/deterministic.js';
 export type { GuardDirectoryEntry } from './identityGuard/deterministic.js';
 export { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
+// #2716 / ADR 0442 — the gate's opener is a boot handle (`installAnswerRecordGates`), not in the index.
+export { AnswerRecordGate } from './identityGuard/answerRecordGate.js';
 // US8 — per-Agent memory scope.
 export { computeMemoryScope } from './registry/index.js';
 export {
@@ -179,12 +223,14 @@ export {
   isArchetypeId,
   listArchetypes,
   parseArchetype,
-  registerArchetype,
   validateArchetypeAgentSettings,
 } from './registry/archetype.js';
+// #2696 — the registry's writer is a boot handle (`installArchetypeRegistry`),
+// imported from the module; the index exports its type only.
 export type {
   ArchetypeAddition,
   ArchetypeAgentSetting,
+  ArchetypeRegistrar,
   ArchetypeAgentSettingIssue,
   ArchetypeAgentSettingOption,
   ArchetypeAgentSettingType,
@@ -196,19 +242,20 @@ export type {
   ArchetypeId,
   ArchetypeOmission,
 } from './registry/archetype.js';
-// #2043 — kernel-side seams of the facilitator runtime. `runAsEngineTurn` is
-// for the kernel's `agentTurn` service only; it is not a plugin surface.
+// #2043 — kernel-side seams of the facilitator runtime. #2697 — the engine-turn
+// opener is a boot handle (`installEngineTurns`) for the kernel's `agentTurn`
+// service only, imported from the module; it is not in the index.
 export { channelConversationId, conversationIdCandidates } from './channelConversationId.js';
 export {
   currentEngineTurn,
   facilitationNotSetUpText,
   facilitatorRefusalText,
   isGroupTurn,
-  runAsEngineTurn,
   wrapFacilitatorAgent,
 } from './facilitatorAgent.js';
 export type {
   EngineDrivenConversationLookup,
+  EngineTurnRunner,
   EngineTurnScope,
   FacilitatorRuntimeLookup,
   OwnPostCountLookup,
@@ -216,11 +263,13 @@ export type {
   AddressedTurnLookup,
 } from './facilitatorAgent.js';
 export { conversationPrincipal } from './conversationPrincipal.js';
+// #2697 — the binder (`installToolCallContext`) is taken by the CLI runtime
+// when it loads; the index exports the builder and the reader only.
 export {
   buildToolCallContext,
   currentToolCallContext,
-  runWithToolCallContext,
 } from './toolCallContext.js';
+export type { ToolCallContextRunner } from './toolCallContext.js';
 export {
   FACILITATOR_NEUTRALITY_BLOCK,
   FACILITATOR_NEUTRALITY_HEADING,
@@ -260,7 +309,10 @@ export type {
 export {
   AGENT_CONFIG_RESOURCES,
   AGENT_SLUG_RE,
+  isUploadIngest,
+  UPLOAD_INGEST_VALUES,
   AgentConfigRevisionConflictError,
+  claimConfigRevisionWith,
   ConfigStore,
   ConfigValidationError,
   validateModelRef,
@@ -268,6 +320,8 @@ export {
 } from './registry/configStore.js';
 export type {
   AgentConfigResource,
+  UploadIngest,
+  ConfigRevisionQueryable,
   AgentInput,
   AgentPatch,
   AgentPluginInput,
@@ -345,6 +399,14 @@ export {
   mcpToolToLocalSubAgentTool,
   mcpToolToNativeSpec,
   renderToolResult,
+  // #2531 — the kernel splits a stdio command line before it substitutes
+  // config values per argument (`mcpRowToConfig`).
+  splitCommand,
+  // #2530 — a stdio connect fails with this code when the config env cannot
+  // be resolved.
+  McpConfigEnvUnavailableError,
+  MCP_CONFIG_ENV_UNAVAILABLE,
+  isMcpConfigEnvUnavailable,
   // W3-A — the inner half of the timeout hierarchy; see the ORDERING INVARIANT
   // block next to `DEFAULT_MCP_CALL_MAX_TOTAL_TIMEOUT_MS`.
   resolveMcpCallTimeouts,
@@ -362,6 +424,10 @@ export {
   MCP_STDIO_CHILD_SHIM,
   MCP_STDIO_STOP_GRACE_S,
   MCP_STDIO_LOCALE_ENV_KEYS,
+  MCP_STDIO_RESERVED_ENV_KEYS,
+  MCP_STDIO_RESERVED_ENV_PREFIXES,
+  isReservedStdioEnvKey,
+  stdioEnvKeyRefusal,
   MCP_STDIO_RUN_AS_PATTERN,
   MCP_STDIO_SUDO_COMMAND,
   stdioCacheKey,
@@ -413,10 +479,6 @@ export {
   parseMcpInputReply,
   parseMcpInputRequests,
   parseMcpInputSentinel,
-  resetSharedMcpInputWiring,
-  setSharedMcpInputReplayer,
-  sharedMcpInputReplayer,
-  sharedPendingMcpInputStore,
 } from './mcp/pendingMcpInput.js';
 export type {
   InMemoryPendingMcpInputStoreOptions,
@@ -642,7 +704,6 @@ export type {
 } from './requestTurnRecord.js';
 export {
   currentDispatchCaller,
-  runWithDispatchCaller,
 } from './toolCallerContext.js';
 // W2-3 (#542) — the public MCP endpoint dispatches OUTSIDE any turn, so it must
 // build and supply a privacy handle explicitly (the ambient `turnContext`
@@ -659,12 +720,15 @@ export {
   INTERN_EXEMPT_OPERATIONS,
   INTERN_EXEMPT_TOOLS,
   INTERN_FIELD_EXEMPT_TOOLS,
+  PLUGIN_PROVIDED_EXEMPT_TOOLS,
   PROMPT_MASKED_UPLOAD_TOOLS,
   fieldExemptModelCopy,
   hasInternFieldExemption,
+  helperToolProvider,
   isInternExemptCall,
   isInternExemptTool,
   isPromptMaskedUploadCall,
+  recordHelperToolProvider,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
 // Tool errors on their way to a model: the one helper every dispatch seam
@@ -718,7 +782,25 @@ export type {
 // Spec 2042 §5.10 — every agent's chat agent runs its turns as the model
 // gateway's agent-turn context.
 export { innerChatAgent, withAgentTurnExecution } from './agentTurnExecution.js';
-// Spec 2042 §5.10 — the isolated profile of every CLI spawn.
+export {
+  LIVE_TURN_LINGER_MS,
+  LIVE_TURN_MAX_AGE_MS,
+  LiveTurnRegistry,
+  currentLiveTurnId,
+  liveTurnStartOf,
+  liveTurns,
+  noteLiveTurnEvent,
+  runWithLiveTurnOrigin,
+  trackLiveTurn,
+  trackLiveTurnTool,
+  type LiveTurn,
+  type LiveTurnOrigin,
+  type LiveTurnOriginKind,
+  type LiveTurnSnapshot,
+  type LiveTurnTool,
+} from './liveTurns.js';
+// Spec 2042 §5.10 — the isolated profile of every CLI spawn. #2696 — the
+// setter is a boot handle (`installCliProfile`), imported from the module.
 export {
   CLI_PROFILE_INSTRUCTION_FILES,
   CliProfileNotCleanError,
@@ -727,7 +809,6 @@ export {
   cliProfileDir,
   cliProfileInstructionFiles,
   decideCliProfile,
-  setCliProfileDir,
   type CliProfileDecision,
   type CliProfileMode,
 } from './cliProfile.js';
@@ -870,6 +951,48 @@ export type {
   SessionConfigSnapshot,
 } from './chatSessionStore.js';
 
+// ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
+// #2716 / ADR 0442 — stating an acting agent is a boot handle (`installActingAgent`), not in the index.
+export { currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
+// ADR-0420 / ADR-0423 — the Conductor action scope (run, step, action, declaring plugin).
+// #2663 — only readers and the clearing are exported. A scope opens through the
+// handle the kernel takes once at boot (`installConductorActionScope`, imported
+// from the module itself); a second install throws.
+export {
+  currentConductorAction,
+  outsideConductorAction,
+  outsideConductorActionGenerator,
+} from './conductorActionScope.js';
+export type { ConductorAction, ConductorActionOpener, ConductorActionScope } from './conductorActionScope.js';
+export {
+  CONDUCTOR_ONLY_LOG_FOLD_MS,
+  ConductorOnlyError,
+  conductorOnlyHandler,
+  logConductorOnlyRefusal,
+  resetConductorOnlyLogFold,
+} from './conductorOnlyGate.js';
+export type { ConductorOnlyLogSink, ConductorOnlyRefusal, ConductorOnlyRoute } from './conductorOnlyGate.js';
+// #2603 — unattended work as the kernel's entry points state it.
+export { isUnattendedWork, runAsUnattendedWork, runGeneratorAsUnattendedWork } from './unattendedWork.js';
+// #2507 / ADR-0409 — the identity the kernel established for the work in progress.
+export {
+  kernelTurnIdentity,
+  kernelTurnRecord,
+  runAsPluginInvokedHandler,
+  kernelTurnUnattended,
+  // #2551 — the graph read boundary of the work in progress, from the kernel's record.
+  kernelGraphReadView,
+  turnIdentityOf,
+  scopeWithIdentity,
+  scopeWithoutIdentity,
+  runWithKernelIdentity,
+} from './kernelTurnIdentity.js';
+export type { KernelGraphReadView } from './kernelTurnIdentity.js';
+// #2551 — whether the current turn is shielded (kernel record, or the scope adds one).
+export { currentTurnIsShielded } from './turnProtection.js';
+// The fast lane's wrapper, the one place that states an acting agent.
+export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
+export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
 // Per-turn AsyncLocalStorage context
 export {
   turnContext,
@@ -881,8 +1004,23 @@ export {
   buildDateHeader,
   // Teardown failures are reported, never thrown — see `runGeneratorInContext`.
   onTurnTeardownError,
+  // ADR-0393 — kernel-only: which agent's turn a call runs inside. #2716 /
+  // ADR 0442 — opening a turn and writing its record (graph read, access) is a
+  // boot handle (`installAgentTurns`), not in the index.
+  outsideAgentTurn,
+  currentAgentTurn,
+  currentAgentTurnKey,
+  runGeneratorInAgentTurn,
+  // #2525 / ADR-0409 — kernel-only: run a plugin-stated turn outside the plugin's scope.
+  runInTurnScope,
+  runGeneratorInTurnScope,
+  TURN_IDENTITY_FIELDS,
 } from './turnContext.js';
 export type {
+  AgentTurn,
+  AgentTurnGrants,
+  AgentTurnGraphRead,
+  AgentTurnIdentity,
   SubAgentMemoryHandler,
   TurnClock,
   TurnContextValue,
@@ -900,11 +1038,9 @@ export {
   type CollectOutcome,
 } from './turnDataCollector.js';
 export {
-  setMcpPrivacyBypassServers,
   isMcpServerPrivacyBypassed,
 } from './mcpPrivacyBypass.js';
 export {
-  setMcpKgIngestServers,
   isMcpServerKgIngest,
 } from './mcpKgIngest.js';
 export type {
@@ -957,8 +1093,18 @@ export {
   transcribeRecordingToolSpec,
 } from './tools/transcribeRecordingTool.js';
 export type { TranscribeRecordingToolDeps } from './tools/transcribeRecordingTool.js';
-export { createAttachmentReader } from './attachmentReaderFactory.js';
-export type { AttachmentByteStore } from './attachmentReaderFactory.js';
+export {
+  ATTACHMENT_KEY_CHECK_SERVICE,
+  ATTACHMENT_STORE_URLS_SERVICE,
+  createAttachmentKeyCheck,
+  createAttachmentReader,
+  ownStoreUrlMatcher,
+} from './attachmentReaderFactory.js';
+export type {
+  AttachmentByteStore,
+  AttachmentKeyCheck,
+  AttachmentStoreUrls,
+} from './attachmentReaderFactory.js';
 // #575 — the handle→room binding contract. Exported so the kernel can supply a
 // Postgres implementation; the enforcement itself stays inside the reader
 // wrapper, where every resolution path is covered by construction.
@@ -981,11 +1127,23 @@ export {
   bindingForRawScope,
   bindingForScope,
   bindingsEqual,
+  cleanUploadFileName,
+  normaliseMediaType,
 } from './attachmentBinding.js';
 export type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
+  AttachmentUploadFacts,
+  StatedUpload,
 } from './attachmentBinding.js';
+// ADR-0415 — the kernel's record of a turn that answers a person.
+export { uploadTurnFactsOf } from './uploadTurnFacts.js';
+export {
+  attestationOf,
+  currentAttestedChannelTurn,
+} from './attestedChannelTurn.js';
+export type { AttestedChannelTurn } from './attestedChannelTurn.js';
+export type { UploadTurnFacts } from './turnContext.js';
 export {
   QUERY_DATASET_TOOL_NAME,
   QueryDatasetTool,
@@ -1012,7 +1170,6 @@ export {
   linkKeyColumnName,
   normalizeLinkValue,
   resolveDatasetLinkKeySecret,
-  setDatasetVaultKeyFallback,
   LINK_KEY_COLUMN_PREFIX,
   LINK_KEY_LENGTH,
   LINK_KEY_SECRET_ENV,
@@ -1173,17 +1330,68 @@ export * from './discretion/disclosure.js';
 export * from './discretion/port.js';
 export * from './discretion/turnLabels.js';
 export * from './discretion/turnSetup.js';
-export * from './discretion/seededTurn.js';
+export * from './discretion/teamKnowledge.js';
+// #2716 / ADR 0442 — the reader only; the seeder is a boot handle (`installSeededDiscretion`).
+export { seededDiscretionFor, type SeededTurnDiscretion } from './discretion/seededTurn.js';
+// ADR 0442 — the readers only. `installWorkflowStepTurns` and the writers the
+// orchestrator calls (`claimWorkflowStepTurn`, `exportWorkflowStepLabels`) stay
+// out of the index.
+export {
+  isWorkflowStepRunOf,
+  workflowStepFor,
+  type WorkflowStepTurnOpener,
+  type WorkflowStepTurnResult,
+  type WorkflowStepTurnScope,
+} from './discretion/workflowStepTurn.js';
 export * from './discretion/fieldRights.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.
-export * from './consultation/consultationScope.js';
+// #2716 / ADR 0442 — the reader only; the opener is a boot handle (`installRoutedSenders`).
+export { currentRoutedSender, type RoutedSender } from './routing/routedSender.js';
+// ADR 0424 — people present, named in the routing form.
+export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
+// ADR 0424 §8–§10 — whom a tool call is for, and the one check of a scoped tool.
+export type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
+export {
+  ACCESS_SCOPE_TOOL_REFUSAL,
+  carriedScopedData,
+  checkToolAccessScope,
+  currentCallAudience,
+  currentOriginatorCandidate,
+  markScopedResult,
+  parseStoredOriginator,
+  currentWebSessionAccount,
+  statedRunAudience,
+  type ScopeDecision,
+  type ToolAccessAuthority,
+  type WebSessionAccount,
+  type ToolScopeCheck,
+  type UnattendedUse,
+} from './toolAccessScope.js';
+export { callAudienceForTurn } from './turnCallAudience.js';
+export { scopeEgressFor } from './toolAccessScope.js';
+export { guardScopeLabelsAtTool } from './discretion/toolFlow.js';
+// #2697 / ADR 0442 — the readers only. The opener is a boot handle
+// (`installConsultationRuns`) for the consultation broker, imported from the
+// module; it is not in the index.
+export {
+  consultationAllowsTool,
+  consultationToolRefusal,
+  currentConsultation,
+  isConsultationRunOf,
+  type ConsultationMemoryAccess,
+  type ConsultationRunner,
+  type ConsultationRunResult,
+  type ConsultationRunScope,
+} from './consultation/consultationScope.js';
 export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';
 export * from './discretion/labelledProcessMemory.js';
 export * from './discretion/bulkPromotionGate.js';
+// #2582 / ADR-0428 — the per-agent automatic memory switch.
+export * from './autoMemoryGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
-export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
+export { LabelledMemoryStore, canonicalMemoryPath } from './discretion/labelledMemoryStore.js';
 
 // #1983 / #1987 — stored form of transcript entries (marker + chunking).
 export {
@@ -1198,3 +1406,19 @@ export {
 export { turnMayCarryUploads } from './attachmentToolAvailability.js';
 export { wrapChatAgentWithConversationContext } from './conversationContextAgent.js';
 export type { ConversationContextLookup } from './conversationContextAgent.js';
+// ADR-0433 — an agent can keep uploads from its model: the turn's decision.
+export {
+  currentUploadIngest,
+  EARLIER_UPLOAD_NAME_REPLACEMENT,
+  noteUploadNameHandedOut,
+  UPLOADS_WITHHELD_INSTRUCTION,
+  UPLOADS_WITHHELD_TOOL_ANSWER,
+  uploadIngestDecider,
+  uploadIngestDeciderOf,
+  uploadIngestDeciderOrClosed,
+  uploadsWithheldFromModel,
+  withheldUploadsInput,
+  withUploadNamesMasked,
+  wrapChatAgentWithUploadIngest,
+} from './uploadIngest.js';
+export type { UploadIngestDecider, UploadIngestTurn, UploadIngestValue } from './uploadIngest.js';

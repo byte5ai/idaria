@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 
 import { meterModelCalls, type ModelExecutionContext } from '@idaria/usage-telemetry';
 
-import { auditActorFromRequest } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
  * Spec 2042 §5.10 — operator jobs and maintenance runs.
@@ -116,6 +116,14 @@ export interface ModelWorkRuns {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const OPERATOR_JOB_SIGNAL = 'operatorJobSignal';
+
+/** The abort signal of the operator job this request runs in, if any (cancel, deadline). */
+export function operatorJobSignal(res: Response): AbortSignal | undefined {
+  const signal: unknown = res.locals[OPERATOR_JOB_SIGNAL];
+  return signal instanceof AbortSignal ? signal : undefined;
+}
 
 export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRuns {
   const now = options.now ?? (() => new Date());
@@ -246,11 +254,13 @@ export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRun
           next();
           return;
         }
-        const actor = auditActorFromRequest(req);
-        const startedBy = actor.email ?? actor.id;
+        const startedBy = signedInEmail(req);
         let handedOn = false;
-        run(kind, startedBy, ({ id }) => {
+        run(kind, startedBy, ({ id, signal }) => {
           res.setHeader('x-idaria-operator-job', id);
+          // The route may hand the job's abort (cancel, deadline) on to its
+          // own work, e.g. a provider request (`operatorJobSignal`).
+          res.locals[OPERATOR_JOB_SIGNAL] = signal;
           return new Promise<void>((resolve) => {
             res.once('close', resolve);
             handedOn = true;

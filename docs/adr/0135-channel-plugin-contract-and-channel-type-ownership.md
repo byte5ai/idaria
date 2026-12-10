@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0452](0452-a-channel-route-runs-only-with-a-session.md) (the consequence that `registerRouter` applies no authentication of its own)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); per-plugin

@@ -6,7 +6,7 @@
  * `ChatAgent`, so this wrapper is the one place that decides, without a model
  * call, whether a turn reaches the model at all:
  *
- *   - a turn the facilitation ENGINE runs (`runAsEngineTurn`, the `agentTurn`
+ *   - a turn the facilitation ENGINE runs (`installEngineTurns`, the `agentTurn`
  *     service) always does: it is the moderation itself;
  *   - a turn from a GROUP conversation does, when the facilitation engine is
  *     usable: that is where a person asks the facilitator to start, and the
@@ -46,30 +46,28 @@ export interface EngineTurnScope {
 }
 
 /**
- * One store per PROCESS, not per module instance. This package can be loaded
- * twice (the kernel imports the build, a bundled plugin may resolve another
- * copy); a scope entered through one copy must be visible through the other,
- * or an engine turn would be refused as a private request.
+ * #2602 — module-private: no key in the global symbol registry reaches it.
+ * The kernel loads this package once; a second copy (a plugin bundling its
+ * own) gets a store of its own and sees no engine turn, so its turns are
+ * refused as private requests (fail closed).
  */
-export function processWideStore<T>(key: string): AsyncLocalStorage<T> {
-  const registry = globalThis as unknown as Record<symbol, AsyncLocalStorage<T> | undefined>;
-  const symbol = Symbol.for(key);
-  const existing = registry[symbol];
-  if (existing) return existing;
-  const created = new AsyncLocalStorage<T>();
-  registry[symbol] = created;
-  return created;
-}
+const engineTurns = new AsyncLocalStorage<EngineTurnScope>();
 
-const engineTurns = processWideStore<EngineTurnScope>('idaria.facilitator.engineTurn');
+/** Runs `fn` as a turn of the facilitation engine. */
+export type EngineTurnRunner = <T>(scope: EngineTurnScope, fn: () => T) => T;
+
+let engineTurnsInstalled = false;
 
 /**
- * Run `fn` as a turn of the facilitation engine. Kernel-only: the `agentTurn`
- * service is the single caller, after it checked that the calling plugin is
- * the instance's engine. Not exported to plugins.
+ * #2697 / ADR 0442 — the one opener of engine turns. The kernel takes it when
+ * its module loads, before any plugin is loaded, and hands it to the
+ * `agentTurn` service only, which checks that the calling plugin is the
+ * instance's engine. Every later call throws. Not in the package index.
  */
-export function runAsEngineTurn<T>(scope: EngineTurnScope, fn: () => T): T {
-  return engineTurns.run(scope, fn);
+export function installEngineTurns(): EngineTurnRunner {
+  if (engineTurnsInstalled) throw new Error('the engine-turn scope is already installed');
+  engineTurnsInstalled = true;
+  return (scope, fn) => engineTurns.run(scope, fn);
 }
 
 export function currentEngineTurn(): EngineTurnScope | undefined {
@@ -453,7 +451,9 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
         const watch = watchesEnginePosts();
         const before = watch ? ownPosts(input) : 0;
         const answer = await inner.chat(withGroupStatement(input));
-        return watch && enginePostedSince(input, before) ? { ...answer, text: '' } : answer;
+        // ADR-0404 — a degraded notice is never blanked: it is the only
+        // place the person learns what already ran.
+        return watch && answer.degraded !== true && enginePostedSince(input, before) ? { ...answer, text: '' } : answer;
       }
       const fixed = await answerOf(disposition, processAnswer, input);
       return {

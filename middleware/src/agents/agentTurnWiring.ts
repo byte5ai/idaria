@@ -25,6 +25,8 @@ import {
 export function publishAgentTurnService(deps: {
   serviceRegistry: ServiceRegistry;
   getRegistry: () => OrchestratorRegistry | undefined;
+  /** #2697 — the boot handle that opens engine turns. */
+  engineTurns: AgentTurnServiceDeps['engineTurns'];
   messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
   engineSources: () => FacilitationEngineSources;
   /** #2090 — the calling plugin's execution authorization, for `agentTurn@2`.
@@ -45,6 +47,7 @@ export function publishAgentTurnService(deps: {
     const isKernel = caller.pluginId === KERNEL_SERVICE_CALLER.pluginId;
     return {
       getRegistry: deps.getRegistry,
+      engineTurns: deps.engineTurns,
       ...(deps.messages ? { messages: deps.messages } : {}),
       callerPluginId: isKernel ? undefined : caller.pluginId,
       isEngine: () => {

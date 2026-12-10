@@ -13,6 +13,7 @@ import { ACTIVE_RUN_STATUSES, ACTIVE_RUN_STATUS_SQL, ConductorRunStore } from '.
 import type { ConductorRunListEntry } from '../src/conductor/runStore.js';
 import { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
 import type { ConductorWorkflow } from '../src/conductor/workflowStore.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 // The run routes refuse an id that is not uuid-shaped (#1706), so the cancel step needs a real one.
 const RUN_OLD_ID = '3f1c2a4e-8b7d-4c6a-9e2f-1a2b3c4d5e6f';
@@ -49,7 +50,6 @@ function runRow(overrides: Record<string, unknown> = {}): Record<string, unknown
     context: {},
     trigger_kind: 'manual',
     trigger_source: null,
-    is_dry_run: false,
     started_at: new Date('2026-11-01T10:00:00.000Z'),
     ended_at: null,
     cancel_requested_by: null,
@@ -138,6 +138,7 @@ interface Harness {
 
 function waitingRun(overrides: Partial<ConductorRunListEntry> = {}): ConductorRunListEntry {
   return {
+    discretionLabels: null,
     id: RUN_OLD_ID,
     workflowVersionId: 'ver-1',
     workflowVersion: 1,
@@ -146,7 +147,7 @@ function waitingRun(overrides: Partial<ConductorRunListEntry> = {}): ConductorRu
     context: {},
     triggerKind: 'manual',
     triggerSource: null,
-    isDryRun: false,
+   
     startedAt: new Date('2026-11-01T10:00:00.000Z'),
     endedAt: null,
     cancelRequestedBy: null,
@@ -205,6 +206,8 @@ async function makeHarness(): Promise<Harness> {
   } as unknown as ConductorRouterDeps;
 
   const app: Express = express();
+
+  app.use(signedInAs());
   app.use(express.json());
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {

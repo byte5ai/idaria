@@ -16,7 +16,8 @@
  * `sandbox.teardown`, ADR-0100) with scope keys only, never file content.
  *
  * Teardown is `docker rm -f <sandboxRef>` through the same spawn primitive
- * the backend uses. A ref that is not a Docker container name is refused
+ * the backend uses (`removeSandboxContainer`, shared with the clean-up of a
+ * plugin's own sandbox, #2522). A ref that is not a Docker container name is refused
  * before it reaches the CLI. A container Docker no longer knows counts as
  * removed; any other failure keeps the registry row so the next sweep
  * retries it (the reaper's own rule).
@@ -27,6 +28,7 @@ import { Router, type Request, type Response } from 'express';
 import {
   execDockerViaSpawn,
   reapOrphanedSandboxes,
+  removeSandboxContainer,
   type DockerExec,
   type SandboxRegistry,
   type SandboxRegistryEntry,
@@ -47,10 +49,6 @@ const MIN_IDLE_MINUTES = 5;
 const MAX_IDLE_MINUTES = 30 * 24 * 60;
 /** Suggested in the UI; the operator chooses per sweep. */
 export const DEFAULT_IDLE_MINUTES = 24 * 60;
-/** Docker's own container-name charset; also keeps a ref from reading as a flag. */
-const CONTAINER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
-const TEARDOWN_TIMEOUT_MS = 30_000;
-const TEARDOWN_MAX_OUTPUT_BYTES = 65_536;
 
 export interface SandboxDto {
   readonly scope_key: string;
@@ -99,19 +97,7 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
   const now = deps.now ?? (() => new Date());
   const execDocker = deps.execDocker ?? execDockerViaSpawn;
 
-  async function teardown(sandboxRef: string): Promise<void> {
-    if (!CONTAINER_NAME_RE.test(sandboxRef)) {
-      throw new Error('sandbox ref is not a container name');
-    }
-    const result = await execDocker({
-      args: ['rm', '-f', sandboxRef],
-      timeoutMs: TEARDOWN_TIMEOUT_MS,
-      maxOutputBytes: TEARDOWN_MAX_OUTPUT_BYTES,
-    });
-    if (result.exitCode === 0) return;
-    if (/no such container/i.test(result.stderr)) return;
-    throw new Error(`docker rm failed (exit ${String(result.exitCode)})`);
-  }
+  const teardown = (sandboxRef: string): Promise<void> => removeSandboxContainer(sandboxRef, execDocker);
 
   function requireRegistry(res: Response): SandboxRegistry | null {
     if (deps.registry) return deps.registry;

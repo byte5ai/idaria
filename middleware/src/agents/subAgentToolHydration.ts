@@ -27,6 +27,8 @@ import {
   mcpNativeHandler,
   mcpToolNameFromRef,
   mcpToolToNativeSpec,
+  recordHelperToolProvider,
+  splitCommand,
   turnContext,
   MEMORY_TOOL_NAME,
   type DomainTool,
@@ -45,6 +47,7 @@ import {
   type SubAgentRow,
   type ToolGrantRow,
 } from '@idaria/orchestrator';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** Minimal structural view of a BuiltOrchestrator's domain-tool surface. */
 interface DomainToolHost {
@@ -94,6 +97,8 @@ export interface HydrateDeps {
   /** `SUB_AGENT_EFFORT` — absent = no effort sent. */
   readonly defaultEffort?: EffortLevel;
   readonly hostIsCliProvider?: boolean;
+  /** ADR 0447 rule 2 — the kernel's marker for the CLI sub-agents built here. */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly cliModelAlias?: (model: string) => string;
   /** Scan-verdict policy gate (issue #454) — see `mcpGrantPolicy.ts`. Applied
    *  to both the sub-agent grant path and the top-level DomainTool pass. */
@@ -199,8 +204,28 @@ export function substituteMcpConfig(
 ): string {
   if (!config) return value;
   return value.replace(/\{([^}]+)\}/g, (match, key: string) =>
-    key in config && config[key] != null ? String(config[key]) : match,
+    // Own keys only: `{constructor}` must not resolve to Object.prototype's.
+    Object.hasOwn(config, key) && config[key] != null ? String(config[key]) : match,
   );
+}
+
+/**
+ * The `{placeholder}`s of a template that no non-secret config value and no
+ * stored secret fills, read from the template itself: a filled-in VALUE that
+ * contains braces (a JSON argument, say) is data, not an unfilled placeholder.
+ */
+export function unfilledMcpPlaceholders(
+  template: string,
+  config: Record<string, unknown> | undefined,
+  secretsSet: Readonly<Record<string, boolean>>,
+): string[] {
+  const out = new Set<string>();
+  for (const m of template.matchAll(/\{([^}]+)\}/g)) {
+    const key = m[1]!;
+    const filled = config !== undefined && Object.hasOwn(config, key) && config[key] != null;
+    if (!filled && secretsSet[key] !== true) out.add(m[0]);
+  }
+  return [...out];
 }
 
 /** Derive config fields from `{key}` placeholders in an endpoint + header values
@@ -231,9 +256,57 @@ export function deriveMcpConfigSchema(
   );
 }
 
+/**
+ * #2531 — the argv of a stdio command line: the stored command is split FIRST,
+ * then non-secret config values are substituted into each argument. A value
+ * with spaces, quotes or shell characters therefore stays exactly one
+ * argument and cannot change how the command line is split; a value can no
+ * longer stand for several arguments either. An argument that only the
+ * substitution made empty (an optional field left blank) is dropped, as the
+ * old whole-line split dropped it.
+ */
+export function stdioArgvFromRow(
+  endpoint: string,
+  config: Record<string, unknown> | undefined,
+): string[] {
+  return splitCommand(endpoint).flatMap((arg) => {
+    const value = substituteMcpConfig(arg, config);
+    return value === '' && arg !== '' ? [] : [value];
+  });
+}
+
+/**
+ * #2543 — the config a plugin's `ctx.mcp` call connects with. The kernel
+ * builds it from the stored row with `mcpRowToConfig`, like every other call
+ * path, so a plugin call and a runtime call to the same server dial the same
+ * endpoint with the same headers and argv (#2531 for stdio), and the connect
+ * guard checks the URL that is dialled, not the template. Nothing of the
+ * plugin's own config is used but the server id: a plugin cannot supply an
+ * endpoint, headers or argv.
+ *
+ * A row's `privacyBypass` is left out. The config field is not what decides
+ * a bypass: the resolver reads the flagged server ids at dispatch time and
+ * applies them to that server's own tools in a turn (`mcpPrivacyBypass.ts`,
+ * `privacyBypassResolver.ts`). A plugin's `ctx.mcp` result belongs to the
+ * plugin's tool and follows the plugin's own privacy mode (owner decides,
+ * ADR-0092); the plugin's config simply does not carry the flag.
+ *
+ * `undefined`: no such server, or it is disabled; the caller refuses.
+ */
+export function pluginMcpConfig(
+  serverId: string,
+  rows: readonly McpServerRow[],
+): McpServerConfig | undefined {
+  const row = rows.find((candidate) => candidate.id === serverId);
+  if (!row || row.status === 'disabled') return undefined;
+  const { privacyBypass: _operatorFlagForTurns, ...config } = mcpRowToConfig(row);
+  return config;
+}
+
 /** Coerce a `mcp_servers` row into the client config the manager consumes.
  *  Non-secret `{key}` placeholders in the endpoint + headers are substituted
- *  from `row.config`; secret ones are injected as headers at connect time. */
+ *  from `row.config`; secret ones are injected as headers at connect time.
+ *  A stdio row also carries its argv, split before substitution (#2531). */
 export function mcpRowToConfig(row: McpServerRow): McpServerConfig {
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(row.headers ?? {})) {
@@ -244,6 +317,9 @@ export function mcpRowToConfig(row: McpServerRow): McpServerConfig {
     name: row.name,
     transport: row.transport,
     endpoint: row.endpoint ? substituteMcpConfig(row.endpoint, row.config) : row.endpoint,
+    ...(row.transport === 'stdio' && row.endpoint
+      ? { argv: stdioArgvFromRow(row.endpoint, row.config) }
+      : {}),
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
     ...(row.privacyBypass ? { privacyBypass: true } : {}),
   };
@@ -291,7 +367,7 @@ export function adaptNativeToolForSubAgent(
   // check nor read labelling, so it is never granted one.
   if (reg.modelDispatchOnly === true) return undefined;
   const handler = reg.handler;
-  return {
+  const tool: LocalSubAgentTool = {
     spec: {
       name: reg.spec.name,
       description: reg.spec.description,
@@ -303,6 +379,10 @@ export function adaptNativeToolForSubAgent(
     },
     handle: (input: unknown) => handler(input),
   };
+  // #2511 — the Privacy Shield exempts a plugin-provided tool only for its
+  // provider; the helper's dispatch reads which registration this wraps.
+  recordHelperToolProvider(tool, reg.agentId);
+  return tool;
 }
 
 /** Resolve the discovered descriptor for a granted tool from the server row,
@@ -491,6 +571,7 @@ export function registerDbSubAgentTools(
           reservedToolNames: reservedToolNamesOf(built),
           ...(parentBudget ? { parentBudget } : {}),
           ...(deps.parentModelPolicy ? { parentModelPolicy: deps.parentModelPolicy } : {}),
+          ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
           ...(deps.hostIsCliProvider !== undefined
             ? { hostIsCliProvider: deps.hostIsCliProvider }
             : {}),

@@ -19,7 +19,6 @@ import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
 import {
-  CliChatAgent,
   type CliChatAgentDeps,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import { routineTurnContext } from '../../src/plugins/routines/routineTurnContext.js';
@@ -27,6 +26,7 @@ import {
   TurnOwnerMismatchError,
   createRoutineTurnOwnerGuard,
 } from '../../src/plugins/routines/turnOwnerGuard.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 interface CapturedLoopbackDeps {
   readonly runInTurnContext?: <T>(fn: () => T) => T;

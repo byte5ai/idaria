@@ -237,3 +237,45 @@ export * from './batchJobs.js';
 // #1822 — content terms + OR tsquery for full-text recall, shared by both
 // knowledge-graph backends so the lexical leg matches the same turns.
 export * from './recallQuery.js';
+
+// ADR 0405 decision 2 — the `tigrisStore` service contract and its not-found
+// check, moved from `@idaria/diagrams` so plugins compile against the SDK.
+export * from './objectStore.js';
+// ADR 0446 — the typed refusal of a caller-bound kernel service and the
+// read-only catalogues (`uiRouteCatalog@1`, `canvasOutputRegistry@1`).
+export * from './pluginServiceRefusal.js';
+export * from './kernelCatalogs.js';
+
+// ADR 0419 — a plugin's Conductor action names the cause of its failure.
+export * from './conductorActionError.js';
+// ADR 0420 — an operator process lets an agent write a first private message
+// to a directory person (`operatorDirectSend@1`), inside an operator grant.
+export * from './operatorDirectSend.js';
+
+// ADR 0415 — a plugin tool reads the uploads bound to its turn's conversation
+// (`turnUploads@1`); the bytes never reach a model.
+export * from './turnUploads.js';
+
+// ADR 0416 — mail addresses to people of the kernel's directory
+// (`directoryPeople@1`), a facade in the sense of ADR 0408.
+export * from './directoryPeople.js';
+
+// ADR 0427 — the id, the unattended mark and the tool call of the turn a
+// plugin's code runs in (`turnContext@1`), a facade in the sense of ADR 0408.
+export * from './turnContext.js';
+
+// ADR 0417 — typed result of a workflow action (`workflowActionResult@1`).
+export * from './workflowActionResult.js';
+
+// ADR 0424 — access scopes: a plugin declares what needs protecting
+// (`permissions.access_scopes`), the operator binds it to people and groups,
+// the kernel checks it at routes and tool calls. Declaration reader, the
+// caller of a route, the fail-closed helpers and `ctx.accessScopes`.
+export * from './accessScopes.js';
+// ADR-0423 — a capability the kernel runs only as a Conductor action step.
+export * from './conductorOnly.js';
+
+// ADR 0426 — the user purge reaches plugin data: a plugin declares its tables
+// and person keys (`permissions.sql.tables`) and its per-person memory files
+// (`permissions.memory.person_paths`); the kernel stores and executes them.
+export * from './personData.js';

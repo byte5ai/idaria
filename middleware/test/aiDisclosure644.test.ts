@@ -8,7 +8,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { AiDisclosureSetup } from '@idaria/orchestrator';
 import {
   resolveAiDisclosure,
@@ -20,6 +20,7 @@ import {
   type ChatTurnInput,
 } from '@idaria/channel-sdk';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
 

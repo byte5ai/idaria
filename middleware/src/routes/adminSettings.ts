@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import type { InstalledRegistry } from '../plugins/installedRegistry.js';
+import { ConfigChangeRefusedError, type InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
   SETTINGS_CATEGORY_ORDER,
@@ -21,6 +21,7 @@ import {
   deleteSupersededCopies,
   LEGACY_PROVIDER_CREDENTIAL_SCOPES,
 } from '../platform/kernelProviderCredentials.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Operator settings overview — a single editable view of every `.env`-based
@@ -205,8 +206,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
       }));
       res.json({ categories, vault_available: Boolean(deps.vault) });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'settings.read_failed', message });
+      answerInternalError(res, { code: 'settings.read_failed', text: READ_FAILED_TEXT }, err, 'admin-settings');
     }
   });
 
@@ -442,8 +442,15 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
       );
       res.json({ updated, errors });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'settings.write_failed', message, errors });
+      // #2727 — the config change guard (ADR 0446) refused a write: neutral
+      // code and text. Config is written before the vault, so no secret changed.
+      // The settings catalog names no setup field a guard watches today; with
+      // several plugins in one request an earlier one's config would stay.
+      if (err instanceof ConfigChangeRefusedError) {
+        res.status(err.status).json({ code: err.code, message: err.message, errors });
+        return;
+      }
+      answerInternalError(res, { code: 'settings.write_failed', text: CHANGE_FAILED_TEXT, extra: { errors } }, err, 'admin-settings');
     }
   });
 

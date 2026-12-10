@@ -14,10 +14,10 @@ import { describe, it } from 'node:test';
 import { configFlag, isInternalKrokiEndpoint } from '../../packages/harness-diagrams/src/krokiEndpoint.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { ToolSystem } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { CREATE_INVOICE, text, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 type Opts = Parameters<typeof createPluginContext>[0];
 
@@ -77,17 +77,19 @@ describe('Kroki endpoint inside the instance (#2338, ADR-0299)', () => {
 });
 
 describe('effect declared at registration (#2338, ADR-0299)', () => {
+  // A tool name of its own: `render_diagram` is reserved for the bundled
+  // diagrams module (#2511), which this context (no catalogue entry) is not.
   it('reaches the registry through the plugin-facing shim', () => {
     const nativeTools = new NativeToolRegistry();
     const ctx = pluginContext('@idaria/diagrams', nativeTools);
-    ctx.tools.register(spec('render_diagram'), async () => 'ok', { sideEffects: 'none' });
-    assert.equal(nativeTools.get('render_diagram')?.sideEffects, 'none');
+    ctx.tools.register(spec('diagram_probe'), async () => 'ok', { sideEffects: 'none' });
+    assert.equal(nativeTools.get('diagram_probe')?.sideEffects, 'none');
   });
 
   it('the egress sees it; a write capability still wins; nothing declared leaves it to the manifest', () => {
     const nativeTools = new NativeToolRegistry();
     const ctx = pluginContext('@idaria/diagrams', nativeTools);
-    ctx.tools.register(spec('render_diagram'), async () => 'ok', { sideEffects: 'none' });
+    ctx.tools.register(spec('diagram_probe'), async () => 'ok', { sideEffects: 'none' });
     ctx.tools.register(spec('legacy_tool'), async () => 'ok');
     ctx.tools.register(spec('posting_tool'), async () => 'ok', {
       sideEffects: 'none',
@@ -96,7 +98,7 @@ describe('effect declared at registration (#2338, ADR-0299)', () => {
     const { orchestrator } = verifiedTurn({ responses: [text('ok')], verdicts: [approved()], registry: nativeTools });
     const systemOf = (name: string): ToolSystem | undefined =>
       (orchestrator as unknown as { toolSystemOf(n: string): ToolSystem | undefined }).toolSystemOf(name);
-    assert.deepEqual(systemOf('render_diagram'), { system: '@idaria/diagrams', effect: 'none' });
+    assert.deepEqual(systemOf('diagram_probe'), { system: '@idaria/diagrams', effect: 'none' });
     assert.deepEqual(systemOf('legacy_tool'), { system: '@idaria/diagrams', effect: 'unknown' });
     assert.equal(systemOf('posting_tool')?.effect, 'write');
   });

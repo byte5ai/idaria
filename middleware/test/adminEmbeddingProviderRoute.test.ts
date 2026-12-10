@@ -19,6 +19,7 @@ import {
   type Harness,
   type SnapshotResponse,
 } from './adminEmbeddingProvider.harness.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * `/api/v1/admin/embedding-provider` — the live `embeddingClient@1` provider
@@ -598,6 +599,16 @@ describe('POST /switch — in-place gate re-evaluation (F7, repurposed)', () => 
    * that CAN still fail: the in-place re-evaluation itself. Same strength, same
    * "this is not a rollback" reasoning, different failure.
    */
+  it('a failed registry write answers without its cause (#2735)', async () => {
+    harness = await makeHarness([
+      { id: OLLAMA, status: 'active' },
+      { id: OPENAI, status: 'inactive' },
+    ]);
+    harness.registry.register = () => Promise.reject(new Error('cause-marker'));
+    const { status, body } = await harness.postSwitch({ pluginId: OPENAI, confirmDiscardVectors: true });
+    assert.deepEqual([status, body], [500, { code: 'embeddingProvider.switch_failed', message: CHANGE_FAILED_TEXT, details: {} }]);
+  });
+
   it('reports the truth when the in-place re-gate throws', async () => {
     harness = await makeHarness([
       { id: OLLAMA, status: 'active' },

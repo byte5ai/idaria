@@ -11,7 +11,7 @@ Plugin-Autoren brauchen drei Dinge:
 |---|---|
 | `html` | Tagged Template Literal. Interpolationen werden HTML-escaped (Default-XSS-defense). Verschachtelte `html\`...\`` und `safe(...)` Fragments bleiben unescaped. |
 | `htmlDoc({title, body, refreshSeconds?, ...})` | Wraps ein `HtmlFragment` in vollständiges HTML5-Doc mit Tailwind-CDN. `refreshSeconds` triggert `<meta http-equiv="refresh">` — der einfachste „Self-Filling-Tab"-Pfad. |
-| `renderRoute(handler)` | Adapter von `(ctx) → HTML-string` zu Express-`RequestHandler`. Setzt iframe-safe CSP-Header (`frame-ancestors *.teams.microsoft.com / *.office.com`) und `X-Content-Type-Options: nosniff`. |
+| `renderRoute(handler)` | Adapter von `(ctx) → HTML-string` zu Express-`RequestHandler`. Setzt iframe-safe CSP-Header (`frame-ancestors` für Teams, `*.cloud.microsoft`, Outlook und die Microsoft-365-App) und `X-Content-Type-Options: nosniff`. |
 
 ## Minimal-Beispiel
 
@@ -99,7 +99,9 @@ Content-Security-Policy:
   frame-ancestors 'self'
     https://*.teams.microsoft.com
     https://teams.microsoft.com
+    https://*.cloud.microsoft
     https://*.office.com
+    https://outlook.office365.com
     https://*.microsoft365.com
 X-Content-Type-Options: nosniff
 ```

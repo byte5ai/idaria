@@ -30,20 +30,35 @@ import { config, registrySeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
-import type { AttachmentBindingStore } from '@idaria/orchestrator';
+import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
+import {
+  ATTACHMENT_KEY_CHECK_SERVICE,
+  ATTACHMENT_STORE_URLS_SERVICE,
+  createAttachmentKeyCheck,
+  ownStoreUrlMatcher,
+} from '@idaria/orchestrator';
+import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
+import { routineOrchestratorOf } from './plugins/routines/routineOrchestrator.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
+import { createPluginDataService } from './platform/pluginDataService.js';
+import { buildEvidenceIndex } from './platform/pluginDataMigrationScan.js';
+import { createPluginDataPreviewTokens } from './platform/pluginDataPreviewToken.js';
+import { hasSqlData } from './platform/pluginDataInventory.js';
+import type { ObjectDeleter } from './platform/pluginDataPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
+import { urlNamesInternalHost } from './services/ssrfGuard.js';
 import {
   createGeneratedObjectsRegistry,
   InMemoryGeneratedObjectStore,
   PostgresGeneratedObjectStore,
   type GeneratedObjectStore,
+  provideGeneratedObjectsService,
 } from './services/generatedObjects.js';
-import { FILE_LINK_RENEWAL_SERVICE_NAME, GENERATED_OBJECTS_SERVICE_NAME } from '@idaria/plugin-api';
+import { FILE_LINK_RENEWAL_SERVICE_NAME, personPathForm } from '@idaria/plugin-api';
 import { createFileLinkRenewalRegistry } from './services/fileLinkRenewal.js';
 import { createFileLinkRenewRouter } from './routes/fileLinkRenew.js';
 import { createMemoryPromoteRouter } from './routes/memoryPromote.js';
@@ -68,6 +83,7 @@ import {
 } from './platform/agentChannelIdentityService.js';
 import {
   createOperatorAgentsRouter,
+  RESERVED_AGENT_SLUGS,
   type OperatorAgentIdentityStore,
   type OperatorTeamsIdentityDeps,
   type OperatorTeamsIdentityStore,
@@ -85,6 +101,8 @@ import type { DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
 import type { TeamsResetEventSink } from './services/teamsIdentityReset.js';
 import { TeamsDelegatedSignInService } from './services/teamsDelegatedSignInService.js';
 import { createOperatorTeamsSignInRouter } from './routes/operatorTeamsSignIn.js';
+import { createOperatorCapabilitiesRouter, operatorCapabilityProbes } from './routes/operatorCapabilities.js';
+import { registeredChannelTypes } from './routes/registeredChannelTypes.js';
 import { TeamsProvisioningJobRunner } from './services/teamsProvisioningJob.js';
 import {
   dropTeamsBotConfig,
@@ -93,6 +111,7 @@ import {
 import {
   buildTeamsBotMessagingEndpoint,
   getTeamsProvisioner,
+  supportsChatInstall,
   requireTeamsProvisioner,
   supportsTeamLookup,
   TeamsProvisionerUnavailableError,
@@ -104,7 +123,9 @@ import {
 import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
+import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
 import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorRoleStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
+import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/guardConfig.js';
 import {
@@ -119,6 +140,7 @@ import {
   MAINTENANCE_RUN_SERVICE_NAME,
   MODEL_PASSTHROUGH_SERVICE_NAME,
   AGENT_DIRECTORY_SERVICE_NAME,
+  DIRECTORY_PEOPLE_SERVICE_NAME,
   AGENT_NAMES_SERVICE_NAME,
   AGENT_ENVELOPE_SERVICE_NAME,
   OPERATOR_JOBS_SERVICE_NAME,
@@ -147,9 +169,11 @@ import { createOperatorMemoryContextsRouter } from './routes/operatorMemoryConte
 import { createMemberNameResolver } from './services/memberNames.js';
 import { createAgentBuilderRouter } from './routes/agentBuilder.js';
 import {
-  isMcpGrantBlocked,
+  isMcpGrantHiddenFromAgents,
   mcpDispatchDenial,
+  installMcpGrantPolicy,
   refreshMcpGrantPolicy,
+  runtimeMcpCallDenial,
 } from './services/mcpGrantPolicy.js';
 import { rescanAllMcpServers } from './services/mcpRescan.js';
 import { createMcpConnectGuard } from './services/mcpOutboundHostGuard.js';
@@ -166,8 +190,10 @@ import {
   buildSystemNotice,
   ChannelResolver as ManagementChannelResolver,
   KernelAgentSelectionService,
+  ADDRESSABLE_STATUS,
+  ManagementRouter,
+  BASE_MODULE_TOOL_NAMES,
   emitterOf,
-  setRoleMembership,
   speakerFor,
   speakerOf,
 } from '@idaria/orchestrator';
@@ -179,7 +205,6 @@ import type {
 import {
   HUMAN_NAMES_SERVICE,
   RUN_TRACE_STATS_SERVICE,
-  setDatasetVaultKeyFallback,
   TURN_IDENTITY_DIRECTORY_SERVICE,
 } from '@idaria/orchestrator';
 import type { HumanNamesProvider } from '@idaria/orchestrator';
@@ -192,6 +217,7 @@ import { resolveSkillManifestSigningKey } from './services/skillManifestSigningK
 import { createCredentialAskRouter } from './routes/credentialAsks.js';
 import { createAdminCredentialsRouter } from './routes/adminCredentials.js';
 import { createAdminSandboxesRouter } from './routes/adminSandboxes.js';
+import { createPluginSandboxTeardown } from './platform/pluginSandboxTeardown.js';
 import { createAdminPublishRouter } from './routes/adminPublish.js';
 import { listPublishApps } from './services/publishAppCatalog.js';
 import { PostgresPublishStore } from '@idaria/publish';
@@ -248,7 +274,8 @@ import type {
 } from '@idaria/plugin-api';
 import { createHarnessAdminUiRouter } from './routes/harnessAdminUi.js';
 import { createPluginUiStaticRouter } from './routes/pluginUiStatic.js';
-import { createStoreRouter } from './routes/store.js';
+import { createStoreRouter, registryEntryToPlugin } from './routes/store.js';
+import { computeReadiness } from './plugins/readiness.js';
 import { createInstallRouter } from './routes/install.js';
 import { readGrantSnapshot } from './routes/runtimeGrants.js';
 import { createAdminRegistriesRouter } from './routes/adminRegistries.js';
@@ -373,6 +400,9 @@ import {
   type MdnsAdvertisement,
 } from './pairing/mdns.js';
 import { publicPaths } from './auth/publicPaths.js';
+import { hideKernelApp } from './http/kernelAppStandIn.js';
+import { installRequestIdentity, sessionOf } from './auth/requestIdentity.js';
+import { guardSignedInMounts } from './auth/signedInMounts.js';
 import { recordRawBodyBytes } from './http/rawBodySize.js';
 import { createAppServer, createTerminalHandler } from './http/terminalHandler.js';
 import { redactAuditError } from './services/secretRedaction.js';
@@ -401,9 +431,20 @@ import { createOperatorAuthAccessor, LateBoundAdminAudit } from './auth/operator
 import { createChannelIdentityLinks } from './channels/channelIdentityLinks.js';
 import { DirectoryService } from './directory/directoryService.js';
 import { DirectoryStore } from './directory/directoryStore.js';
+import { directoryPeopleService } from './directory/directoryPeopleService.js';
+import { PgDirectoryResolveQuota, readDailyLimit } from './directory/directoryResolveQuota.js';
 import { unlinkPersonIdentities } from './directory/directoryLinks.js';
 import { createDirectoryConnectRedirect, createDirectoryConnectRouter } from './directory/directoryConnectRoutes.js';
-import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from './channels/turnOriginGuard.js';
+import type { KernelChannelResolver } from './channels/pluginServiceFacades.js';
+import { AGENT_RUNTIME_PLUGIN_ID } from './plugins/capabilityPlugins.js';
+import {
+  channelResolverFor,
+  chatAgentBundleFor,
+  guardChatAgent,
+  createOriginTypeCheck,
+  type PluginTurnRules,
+} from './channels/turnOriginGuard.js';
+import { kernelTurnUser } from './channels/handedTurn.js';
 import {
   createConductorWebhooksInboundRouter,
   type ConductorWebhookInboundDeps,
@@ -411,6 +452,7 @@ import {
 import { WEBHOOK_POST_ACTION_ID, invokeWebhookPostAction } from './conductor/webhookPostAction.js';
 import { parseMcpActionId } from './conductor/mcpActionId.js';
 import { mcpRowToConfig } from './agents/subAgentToolHydration.js';
+import { createPluginMcpHostService } from './services/pluginMcpHostService.js';
 import { createMcpInputReplayer } from './services/mcpInputReplayer.js';
 import { createMcpActionInvoker, listMcpActions } from './conductor/mcpActionInvoker.js';
 import { OAuthClient } from './auth/oauthClient.js';
@@ -420,6 +462,7 @@ import { resolveSessionSigningKey } from './auth/sessionSigningKey.js';
 import { SessionRevocationGuard } from './auth/sessionRevocation.js';
 import { runAuthMigrations } from './auth/migrator.js';
 import { runCoreMigrations } from './platform/coreMigrations.js';
+import { createInstanceIdentity } from './platform/instanceIdentity.js';
 import { runProfileStorageMigrations } from './profileStorage/migrator.js';
 import { LiveProfileStorageService } from './profileStorage/liveProfileStorageService.js';
 import { runProfileSnapshotMigrations } from './profileSnapshots/migrator.js';
@@ -439,8 +482,10 @@ import {
   ProviderRegistry,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
+  storedActiveSubsetIsVoid,
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
+import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
 import { LocalPasswordProvider } from './auth/providers/LocalPasswordProvider.js';
 import {
   ENTRA_PROVIDER_ID,
@@ -485,7 +530,8 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokePluginTool, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
 import { PackageUploadService } from './plugins/packageUploadService.js';
@@ -531,18 +577,24 @@ import { createArchetypeDatabase } from './platform/archetypeDatabase.js';
 import { pluginRuntimeOf } from './plugins/pluginRuntimeOf.js';
 import { createAgentEndOfService } from './platform/agentEndOfService.js';
 import { createAgentSlugState } from './platform/agentSlugState.js';
+import { boundUnreachableOutcome, thrownChannelErrorText } from './channels/channelErrorText.js';
 import { createSystemNoticeOutbox } from './platform/systemNoticeOutbox.js';
 import { guardArchetypePluginUninstall } from './platform/archetypeUninstallGuard.js';
 import { createOperatorArchetypesRouter } from './routes/operatorArchetypes.js';
 import { createOperatorAgentArchetypeSettingsRouter } from './routes/operatorAgentArchetypeSettings.js';
 import { createAgentArchetypeSettingsStore } from './platform/agentArchetypeSettingsStore.js';
 import { createOperatorExecutionRouter } from './routes/operatorExecution.js';
-import { createModelCallHaltMirror } from './execution/modelCallHalts.js';
+import { createOperatorTurnsRouter } from './routes/operatorTurns.js';
+import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
 import { createModelWorkRuns } from './platform/modelWorkRuns.js';
 import { createModelWorkRouter } from './routes/modelWork.js';
 import { createOperatorTriggersRouter } from './routes/operatorTriggers.js';
 import { createConversationReaders } from './triggers/conversationReaders.js';
 import { OPERATOR_JOB_ROUTES } from './platform/operatorJobRoutes.js';
+import { createOperatorWorkforceRouter } from './routes/operatorWorkforce.js';
+import { readWorkforceInventory } from './workforce/workforceInventory.js';
+import { teamMemberRequest } from './workforce/workforcePlanCompile.js';
+import { resolveWorkforcePlanModel } from './workforce/workforcePlanModel.js';
 import { createAgentTemplatesRouter } from './routes/agentTemplates.js';
 import { createSetupOptionsResolver } from './plugins/setupOptionsResolver.js';
 import { createModelGatewayStatusRouter } from './routes/modelGatewayStatus.js';
@@ -557,8 +609,23 @@ import {
   PLUGIN_BUILDER_AUTOFIX,
   PLUGIN_BUILDER_PREVIEW,
 } from './platform/modelWorkKinds.js';
-import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
-import { decideCliProfile, setCliProfileDir } from '@idaria/orchestrator';
+import { onUncoveredModelCall } from '@idaria/usage-telemetry';
+import { decideCliProfile } from '@idaria/orchestrator';
+import {
+  claimModelCallGate,
+  closeKernelSlots,
+  installArchetypeRegistry,
+  installCliProfile,
+  installConsultationRuns,
+  installDatasetVaultKeyFallback,
+  installEngineTurns,
+  installKernelBuiltMark,
+  installModelGatewayMode,
+  installPendingMcpInputStore,
+  installRouterLookups,
+  installSharedMcpInputReplayer,
+  installToolAccessAuthority,
+} from './platform/bootHandles.js';
 import type { ConductorDiscussionAdmin } from './conductor/discussionAdmin.js';
 import {
   wireConversationMessages,
@@ -603,7 +670,41 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
+import { createAccessScopeResolver, listHeldScopes, type RoleMembershipReader } from './accessScopes/accessScopeResolver.js';
+import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
+import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
+import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
+import { createToolAccessAuthority } from './accessScopes/toolAuthority.js';
+import { installAccessScopeAnswers } from './accessScopes/facade.js';
+import { createScopeConversationReaders } from './accessScopes/conversationReaders.js';
+import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
+import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
+import { createLazyPersonDataDeclarationStore } from './platform/personDataDeclarationStore.js';
+import { createPluginPersonDataLayer } from './services/pluginPersonDataPurge.js';
+import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
+import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
+import type { DirectSendsPurge, TurnUploadsPurge, WorkflowLabelReaderPurge } from './services/memoryPurgeUser.js';
+import {
+  countTurnUploadsOfUser,
+  publishTurnUploadsService,
+  purgeTurnUploadsOfUser,
+  cachedTurnUploadSettings,
+  readTurnUploadSettings,
+  reserveTurnUploadsName,
+  startTurnUploadSweep,
+  type TurnUploadsOfUserInput,
+} from './turnUploads/wiring.js';
+import { PostgresTurnUploadStore, type TurnUploadStore } from './turnUploads/store.js';
+import type { TurnUploadSettings } from './turnUploads/service.js';
+import {
+  publishOperatorDirectSendService,
+  reserveOperatorDirectSendName,
+  countDirectSendsOfUser,
+  purgeDirectSendsOfUser,
+  startSendLogRetention,
+  type DirectSendsOfUserInput,
+} from './channels/operatorDirectSend/wiring.js';
 import { createPluginRawBodyMount } from './platform/pluginRawBodyMount.js';
 import { createPublicPathMount } from './platform/publicPathMount.js';
 import { buildResolutionChain } from './platform/pluginContext.js';
@@ -613,6 +714,7 @@ import { createPreviewEgressRoots } from './platform/previewEgressRoots.js';
 import { createTeamsSsoAudienceSource } from './platform/teamsSsoAudiences.js';
 import { createTeamsSsoGate } from './auth/teamsSsoGate.js';
 import { createTeamsSsoVerifier } from './auth/teamsSsoVerifier.js';
+import { signedInEmail } from './auth/signedInUser.js';
 import { NotificationRouter } from './platform/notificationRouter.js';
 import { PluginStatusRegistry } from './platform/pluginStatusRegistry.js';
 import { OAuthReadinessTracker } from './plugins/oauth/oauthReadinessTracker.js';
@@ -622,6 +724,7 @@ import { CanvasOutputRegistry } from './platform/canvasOutputRegistry.js';
 import { EventCatalogRegistry } from './platform/eventCatalogRegistry.js';
 import { DeterministicActionRegistry } from './platform/deterministicActionRegistry.js';
 import { ServiceRegistry, KERNEL_SERVICE_CALLER } from './platform/serviceRegistry.js';
+import { provideTurnContextService } from './platform/turnContextService.js';
 import {
   createLateBoundAttachmentBindingStore,
   createLateBoundGrantStore,
@@ -655,8 +758,6 @@ import {
 // W2-1 (#544) — MRTR mid-call user input: the process-shared park store and the
 // replayer registration. See `mcp/pendingMcpInput.ts` for why these are shared.
 import {
-  setSharedMcpInputReplayer,
-  sharedPendingMcpInputStore,
 } from '@idaria/orchestrator';
 import {
   SERVICE_USER_KEY,
@@ -679,6 +780,10 @@ import {
   backfillMcpRegistryTokens,
 } from './services/mcpRegistrySecretService.js';
 import { AgentGraphStore } from '@idaria/orchestrator';
+import { McpCuratedCatalog } from './services/mcpCuratedCatalog.js';
+import { listWorkflowsUsingMcpServer } from './conductor/mcpServerUsage.js';
+import { createPluginMcpToolGrantStore } from './plugins/pluginMcpToolGrants.js';
+import type { McpServerSettingSource } from './plugins/mcpServerSetting.js';
 import { registerDbSubAgentTools } from './agents/subAgentToolHydration.js';
 import {
   DATA_DIR,
@@ -711,12 +816,24 @@ import { ExpressRouteRegistry } from './channels/routeRegistry.js';
 import { WebSocketRegistry } from './channels/webSocketRegistry.js';
 import { createCoreApi } from './channels/coreApi.js';
 import { createAttachmentByteReader, loopbackOriginFor } from './channels/attachmentByteReader.js';
+import { routinesIntegrationFor } from './plugins/routines/scopedRoutinesIntegration.js';
 import { createCoreRoutineTurnScope } from './plugins/routines/coreRoutineTurnScope.js';
 import { agentEndedText, resolveRoutineAgent } from './plugins/routines/routineAgentBinding.js';
 import { WEB_CHAT_DELETED_PAUSE } from './plugins/routines/webChatProactiveSender.js';
 import { purgeConversationRecords } from './plugins/routines/sessionTranscripts.js';
 import { routineOwnerIdsForAccount } from './plugins/routines/accountRoutineOwner.js';
 import { ChannelDirectoryRegistry } from './channels/channelDirectoryRegistry.js';
+import {
+  provideCanvasOutputRegistry,
+  provideChannelDirectoryRegistry,
+  provideConductorAwaitResolverV2,
+  provideTigrisStore,
+  provideUiRouteCatalog,
+} from './platform/callerBoundServicesWiring.js';
+import type { PluginKindFacts } from './platform/pluginKindGate.js';
+import { teamsKeptPrefixRecorder } from './platform/keptObjectKeyPrefixes.js';
+import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
+import { awaitHoldsChannelType, liveChannelPluginOnly, responderHolderIds } from './conductor/awaitResolverV2.js';
 import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
 import { ConversationEventHub } from './channels/conversationEventHub.js';
@@ -737,10 +854,11 @@ import { ObservedConversationInvites } from './platform/observedConversationInvi
 import { PgObservedInvitePersistence } from './platform/observedInvitePersistence.js';
 import { startEphemeralAttachmentSweep } from './platform/ephemeralAttachmentSweep.js';
 import { DefaultChannelRegistry } from './channels/channelRegistry.js';
-import type { AggregateHolderLookup, ChannelRegistry, ChannelBindingResolver, ChatTurnInput } from '@idaria/channel-sdk';
+import type { AggregateHolderLookup, ChannelRegistry, ChannelBindingResolver } from '@idaria/channel-sdk';
 import type {
   AgentIdentityProvider,
   ChannelReadinessProvider,
+  ConversationCoInviteProvider,
   DefaultChannelKeyProvider,
   MeetingSourceProvider,
 } from '@idaria/channel-sdk';
@@ -751,10 +869,26 @@ import { createOrchestratorDispatcher } from './channels/orchestratorDispatcher.
 import { deriveChannelType } from './channels/channelType.js';
 import type { FactExtractor } from '@idaria/orchestrator-extras';
 import { backfillGraph } from '@idaria/orchestrator-extras';
-import { currentDispatchCaller, looksUnauthorized, turnContext } from '@idaria/orchestrator';
+import { currentDispatchCaller, kernelTurnIdentity, looksUnauthorized, turnContext } from '@idaria/orchestrator';
 import { mcpReadToolInvoker } from './triggers/mcpReadTool.js';
 import { ConsultationStore } from './consultation/consultationStore.js';
+import { AgentTeamStore } from './agentTeams/agentTeamStore.js';
+import { CoupledRooms } from './agentTeams/coupledRooms.js';
+import { teamPairsOf } from './agentTeams/teamView.js';
+import { OperatorInstallIntents, operatorOfKernelInstall } from './agentTeams/operatorInstallIntents.js';
+import { TeamCoInvite } from './agentTeams/teamCoInvite.js';
+import { RoomAccess } from './agentTeams/roomAccess.js';
+import { RoomAccessIndex } from './agentTeams/roomAccessIndex.js';
+import { RoomAccessStore } from './agentTeams/roomAccessStore.js';
+import { createOperatorAgentRoomAccessRouter } from './routes/operatorAgentRoomAccess.js';
+import {
+  KERNEL_TEAMS_CO_INVITE_OWNER,
+  TEAMS_CHANNEL_TYPE,
+  createTeamsCoInviteProvider,
+} from './agentTeams/teamsCoInviteProvider.js';
+import { createOperatorAgentTeamsRouter } from './routes/operatorAgentTeams.js';
 import { createConsultationBroker } from './consultation/consultationBroker.js';
+import { createContributionDelivery, type ContributionDelivery } from './consultation/contributionDelivery.js';
 import { DiscretionStore } from './discretion/discretionStore.js';
 import { createOperatorConsultationRouter } from './routes/operatorConsultation.js';
 import type {
@@ -781,6 +915,54 @@ import type {
  * web-ui's catalogue; a missing entry here only costs a fallback to
  * English, never a failure.
  */
+// #2663 — the one handle that opens Conductor action scopes, taken when the
+// kernel module loads, before any uploaded plugin is loaded (`main()`). Only
+// the run executor gets it (`wireConductor`); a later install anywhere in the
+// process throws, so an earlier one fails the boot loudly.
+const conductorActions = installConductorActionScope();
+// ADR 0438 / ADR 0442 — the same for the workflow-step turn scope of agent steps.
+const workflowStepTurns = installWorkflowStepTurns();
+// #2696 / ADR 0442 — the one setter of the CLI profile every spawn uses.
+const setCliProfileDir = installCliProfile();
+// #2696 / ADR 0442 — the one writer of the archetype registry, for the archetype sync.
+const registerArchetype = installArchetypeRegistry();
+// #2697 / ADR 0442 — the router's lookup setters (rooms, team rooms, groups).
+const routerLookups = installRouterLookups();
+// #2697 / ADR 0442 — the openers of engine turns (for the `agentTurn` service)
+// and of consultation runs (for the consultation broker).
+const engineTurns = installEngineTurns();
+const consultationRuns = installConsultationRuns();
+// #2716 / ADR 0442 rule 14 — the setters of the tool access authority, the
+// MCP input replayer and the dataset key fallback, and the kernel slots of the
+// writers whose kernel modules take their own slots when they load.
+const setToolAccessAuthority = installToolAccessAuthority();
+const setSharedMcpInputReplayer = installSharedMcpInputReplayer('kernel');
+const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
+closeKernelSlots();
+// ADR 0447 rules 1–2 — the marker of the holders the kernel builds. Held here
+// and handed only to the kernel's builders (dispatcher, origin guard, chat
+// routes, trigger executors, plugin contexts, MCP managers, the Builder's CLI
+// sub-agents, the agent registry) and, as the bundled-only service
+// `kernelBuiltMark`, to the bundled agent runtime.
+const markKernelBuilt = installKernelBuiltMark();
+// ADR 0449 — the writer of the verified identity of a request. Handed only to
+// the kernel's session and Teams SSO gates.
+const requestIdentity = installRequestIdentity();
+// ADR 0447 rule 6 — the writer of the MCP grant policy (its store binding).
+const mcpGrantPolicy = installMcpGrantPolicy();
+// ADR 0447 rule 6 — the setter of the access-scope answers and the writer of
+// the plugin egress guard.
+const setAccessScopeAnswers = installAccessScopeAnswers();
+const pluginEgressGuard = installPluginEgressGuard();
+// ADR 0447 rule 8 — the MCP manager's slot of the pending MCP input store.
+const pendingMcpInputStore = installPendingMcpInputStore('mcpManager');
+// ADR 0450 — the model gateway: the gate slot holds the kernel's check from here
+// on (a slot somebody else filled fails the boot), and the one setter of the mode.
+claimModelCallGate();
+const setModelGatewayMode = installModelGatewayMode();
+// The factory of the kill-switch mirror, which writes the gateway's halts.
+const createModelCallHaltMirror = installModelCallHaltMirror();
+
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
 const MODEL_CALL_HALT_REFRESH_MS = 10_000;
@@ -828,6 +1010,22 @@ async function main(): Promise<void> {
   // every createPluginContext call) — the others are infrastructure waiting
   // for Phase 1+ consumers (KG, Verifier, uploaded tool/extension packages).
   const serviceRegistry = new ServiceRegistry();
+  // Kernel-held facades (ADR-0408): no plugin may provide, wrap or replace
+  // these names. Reserved before ANY plugin is activated — a plugin that
+  // took the name at boot would make the kernel's own `provide` throw on the
+  // duplicate and end `main()` (review of #2590).
+  //   ADR-0416 — `directoryPeople@1` (a wrapper would see every other
+  //   plugin's addresses).
+  serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
+  //   ADR-0420 — `operatorDirectSend@1` (published further below).
+  reserveOperatorDirectSendName(serviceRegistry);
+  //   ADR-0415 — `turnUploads@1` (a wrapper would see every other plugin's
+  //   uploads; published further below).
+  reserveTurnUploadsName(serviceRegistry);
+  //   ADR-0178 — the binding check of `render_diagram` and the URLs of the
+  //   own object store (a replacement would open every upload).
+  serviceRegistry.decorateOnProvide(ATTACHMENT_KEY_CHECK_SERVICE, (impl) => impl, { providers: [] });
+  serviceRegistry.decorateOnProvide(ATTACHMENT_STORE_URLS_SERVICE, (impl) => impl, { providers: [] });
   const turnHookRegistry = new TurnHookRegistry();
   const backgroundJobRegistry = new BackgroundJobRegistry();
   const chatAgentWrapRegistry = new ChatAgentWrapRegistry<ChatAgent>();
@@ -846,6 +1044,9 @@ async function main(): Promise<void> {
   // plugin would miss those registrations.
   const nativeToolRegistry = new NativeToolRegistry();
   serviceRegistry.provide('nativeToolRegistry', nativeToolRegistry);
+  // ADR 0447 rule 2 — the marker for the bundled agent runtime, which builds
+  // the agents' orchestrators. No plugin contract, so bundled-only (ADR 0444).
+  serviceRegistry.provide('kernelBuiltMark', markKernelBuilt);
   // Spec 2042 §5.10 — the model gateway refuses every model call outside an
   // execution context (the contract step; set before any plugin can make a
   // model call). Each refused call site is logged once.
@@ -933,13 +1134,23 @@ async function main(): Promise<void> {
   // when a new plugin is installed. The orchestrator's `canvas_output_tools`
   // config field remains as an operator override on top.
   const canvasOutputRegistry = new CanvasOutputRegistry();
-  serviceRegistry.provide('canvasOutputRegistry', canvasOutputRegistry);
+  // ADR 0446 — a plugin reads `has` only; the kernel keeps the registry.
+  provideCanvasOutputRegistry(serviceRegistry, canvasOutputRegistry);
   // Deterministic-action autodiscovery (sibling of canvas-output): tools
   // declaring `deterministic_action: true` resolve into this registry on
   // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
   // it lazily. The `deterministic_action_tools` config field stays as override.
   const deterministicActionRegistry = new DeterministicActionRegistry();
-  serviceRegistry.provide('deterministicActionRegistry', deterministicActionRegistry);
+  // ADR-0423 — plugins get a read-only view: the registry decides which
+  // plugin declared an action (`declaringPlugin`), so no plugin may
+  // `register`/`unregister` in it. The kernel uses the instance directly.
+  serviceRegistry.provide(
+    'deterministicActionRegistry',
+    Object.freeze({
+      has: (name: string): boolean => deterministicActionRegistry.has(name),
+      list: (): string[] => deterministicActionRegistry.list(),
+    }),
+  );
   // Event-catalog autodiscovery (US4 Conductor Surface): plugins declaring `event_emit: true`
   // capabilities resolve into this registry on (de)activation from BOTH runtimes (dynamic + tool),
   // so the Designer can list emittable events and ctx.events.emit enforces deny-by-default.
@@ -978,9 +1189,16 @@ async function main(): Promise<void> {
   const teamsSsoGateRef: {
     current?: (source: string) => RequestHandler;
   } = {};
+  // ADR 0424 — the caller and scope step of `'session'`/`'teams-sso'`
+  // routes, assigned right before `toolPluginRuntime.activateAllInstalled()`.
+  // The registry also resolves it per request, so an entry registered before
+  // the assignment still states its caller (and a scoped one refuses with 503
+  // until then) instead of running without the step.
+  const routeAccessRef: { current?: RouteAccess } = {};
   const pluginRouteRegistry = new PluginRouteRegistry({
     sessionAuth: () => kernelRequireAuthRef.current,
     teamsSsoAuth: (source) => teamsSsoGateRef.current?.(source),
+    routeAccess: () => routeAccessRef.current,
   });
   // Epic #470 C4 / H1 — who owns which unauthenticated URL prefix, and which of
   // those the operator has consented to. The registry decides routing; the
@@ -1007,6 +1225,76 @@ async function main(): Promise<void> {
   const sqlGrantStore = createServiceRegistryBackedSqlGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
+  // ADR-0407 — operator grants of kernel capabilities a plugin runs without an
+  // agent. One store for the runtimes (read per call by the invoke gate), the consent route
+  // (write), the install service (purge on uninstall) and the ingest (prune
+  // on update). Late-bound like the two above.
+  const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR 0426 — plugins' person-data declarations: written by both runtimes at
+  // activation, read by the user purge. Late-bound like the stores above.
+  const personDataDeclarationStore = createLazyPersonDataDeclarationStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR 0424 — operator bindings of plugins' access scopes. One store for the
+  // consent route (write), the scope checks (read per check), the install
+  // service (purge) and the ingest (prune). Late-bound like the stores above.
+  const accessScopeGrantStore = createLazyAccessScopeGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR-0420 — operator grants of direct messages (policy per plugin) and the
+  // send log of `operatorDirectSend@1`. Late-bound like the stores above.
+  const directMessageGrantStore = createLazyDirectMessageGrantStore(() => serviceRegistry.get<Pool>('graphPool'));
+  const operatorDirectSendLog = createLazySendLogStore(() => serviceRegistry.get<Pool>('graphPool'));
+  // ADR-0418 — plugin MCP grants with a tool list (consent route, missing[],
+  // update ingest) and the server registry behind `mcp_server` settings.
+  // Late-bound like the stores above; every write refreshes the call guard's
+  // reach policy before it resolves.
+  const lazyMcpGraph = (): AgentGraphStore | undefined => {
+    const pool = serviceRegistry.get<Pool>('graphPool');
+    return pool ? new AgentGraphStore(pool) : undefined;
+  };
+  // ADR 0447 rule 6 — the grant policy reads this store; bound before the MCP
+  // manager is built, so its first refresh (below) reads it.
+  mcpGrantPolicy.bindGraph(lazyMcpGraph);
+  const requireMcpGraph = (): AgentGraphStore => {
+    const graph = lazyMcpGraph();
+    if (!graph) throw new Error('MCP grants require a database — none is configured');
+    return graph;
+  };
+  const mcpToolGrantStore = createPluginMcpToolGrantStore(
+    {
+      listMcpServers: async () => (await lazyMcpGraph()?.listMcpServers()) ?? [],
+      listPluginMcpGrantsForPlugins: async (ids) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids)) ?? [],
+      upsertPluginMcpGrant: (pluginId, serverId, by, tools) =>
+        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools),
+      deletePluginMcpGrant: (pluginId, serverId) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId),
+    },
+    async () => {
+      const graph = lazyMcpGraph();
+      if (graph) await refreshMcpGrantPolicy();
+    },
+  );
+  const mcpServerSettingSource: McpServerSettingSource = {
+    listMcpServers: () => requireMcpGraph().listMcpServers(),
+  };
+  // ADR-0418 — the curated catalog reads the plugin registries' store list,
+  // which is built further down; the operator routes resolve it per request.
+  const mcpCuratedCatalogRef: { current?: McpCuratedCatalog } = {};
+  // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
+  // revoke of `kernel:sandbox`. Same lazy pool as the grant store.
+  let pluginSandboxRegistry: { readonly pool: Pool; readonly registry: PostgresSandboxRegistry } | undefined;
+  const tearDownPluginSandbox = createPluginSandboxTeardown({
+    registry: () => {
+      const pool = serviceRegistry.get<Pool>('graphPool');
+      if (!pool) return undefined;
+      if (pluginSandboxRegistry?.pool !== pool) {
+        pluginSandboxRegistry = { pool, registry: new PostgresSandboxRegistry(pool) };
+      }
+      return pluginSandboxRegistry.registry;
+    },
+  });
   const notificationRouter = new NotificationRouter();
 
   // Phase B+ — directory aggregator for the /operator/channels dashboard.
@@ -1015,7 +1303,26 @@ async function main(): Promise<void> {
   const registryLog = (msg: string, fields?: Record<string, unknown>): void =>
     console.log(`[middleware] ${msg}${fields ? ' ' + JSON.stringify(fields) : ''}`);
   const channelDirectoryRegistry = new ChannelDirectoryRegistry(registryLog);
-  serviceRegistry.provide('channelDirectoryRegistry', channelDirectoryRegistry);
+  // ADR 0446 — what the catalogue says about a calling plugin (rule 4: the
+  // kind gate). Read at resolution time, after the catalogue exists.
+  const pluginKindFacts: PluginKindFacts = {
+    kindOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind,
+    isBundled: (pluginId) => pluginCatalog.get(pluginId)?.origin === 'bundled',
+  };
+  const logCallerBound = (m: string): void => console.warn(m);
+  // ADR 0446 — channel plugins only, each for the channel types it holds
+  // (ADR-0302; a free type is claimed by the call). `originPluginId` is the
+  // caller's kernel-known id; the operator routes read the union as the kernel.
+  provideChannelDirectoryRegistry(
+    serviceRegistry,
+    channelDirectoryRegistry,
+    {
+      kindFacts: pluginKindFacts,
+      holdsChannelType: (pluginId, channelType) =>
+        (channelRegistryRef as DefaultChannelRegistry | undefined)?.claimChannelType?.(pluginId, channelType) ?? false,
+    },
+    logCallerBound,
+  );
 
   // #330 B1 — group-conversation registries. Constructed here (dep-free) so
   // both the conductor block below and the channel runtime at the bottom can
@@ -1090,6 +1397,8 @@ async function main(): Promise<void> {
     'defaultChannelKey',
     registryLog,
   );
+  // ADR-0386 — what a channel can do to bring a team member's bot along.
+  const coInviteProviderRegistry = new ChannelProviderRegistry<ConversationCoInviteProvider>('coInvite', registryLog);
   // #330 C2a — kernel-side invite index: subscribes directly at the hub (before
   // any plugin) and is the scope guard for plugin auto-binds. A plugin can only
   // bind conversations the transport actually reported a group bot_added for.
@@ -1136,7 +1445,9 @@ async function main(): Promise<void> {
   // Tab-Config) can read it via `ctx.services.get<UiRouteCatalog>(
   // 'uiRouteCatalog')`. Published BEFORE any plugin activates so the
   // service is available the moment a consumer asks for it.
-  serviceRegistry.provide('uiRouteCatalog', uiRouteCatalog);
+  // ADR 0446 — a plugin reads `list()` (copies) and registers through
+  // `ctx.uiRoutes`, which binds its id; the kernel keeps the catalogue.
+  provideUiRouteCatalog(serviceRegistry, uiRouteCatalog);
 
   // Spec 004 — kernel store of plugin action statuses (ctx.status). Read by the
   // admin API to surface "Aktion erforderlich" badges/banners in the store UI.
@@ -1212,12 +1523,13 @@ async function main(): Promise<void> {
   // via late-resolve below, after `toolPluginRuntime.activateAllInstalled()`.
   // The Pre-S+8.5 bridge that used to live here is gone.
 
-  // Pre-S+8 bridge: publish the kernel-owned `turnContext` AsyncLocalStorage
-  // accessor so the KG plugin's EntityRefBus can read the active turn id
-  // (per-turn EntityRef correlation). Plugin uses a narrow shim — only
-  // currentTurnId() is consumed. Bridge goes away when turnContext itself
-  // moves into a shared platform package.
-  serviceRegistry.provide('turnContext', turnContext);
+  // #2578 / ADR-0427 — `turnContext@1`: plugins get the facade (turn id,
+  // unattended mark, tool call, from the kernel's record of the turn). The
+  // pre-S+8 bridge stays beside it for now: the same object still carries the
+  // members of the kernel's turn scope accessor, which the KG plugins'
+  // EntityRefBus (`currentTurnId`), the transcription adapter and
+  // idaria-integration-odoo 0.9.0 read. It goes once they ask the facade.
+  provideTurnContextService(serviceRegistry, turnContext);
 
   // KG + EntityRefBus + embedding-backfill construction moved into
   // @idaria/knowledge-graph's activate() (S+8 sub-commit 2b). The
@@ -1410,6 +1722,10 @@ async function main(): Promise<void> {
   // ADR-0225 — the users table for the channel-account links, late-bound for
   // the same reason (attached where the UserStore is constructed).
   const linkableUsers: { current?: UserStore } = {};
+  // ADR 0424 — group membership for access scopes: the Conductor's role
+  // snapshot, the one availability reads. Set once the Conductor is wired;
+  // until then a group binding admits nobody (`unknown`).
+  const accessScopeMembershipRef: { current?: RoleMembershipReader } = {};
   const operatorAuth = createOperatorAuthAccessor({
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
@@ -1421,6 +1737,19 @@ async function main(): Promise<void> {
     INSTALLED_REGISTRY_PATH,
   );
   await installedRegistry.load();
+  // ADR 0446 — the Teams attachment prefix, one source for the Teams key
+  // space of `tigrisStore@1` and the object deletion of ADR-0425/0426: the
+  // plugin's setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`.
+  const teamsAttachmentKeyPrefix = teamsAttachmentKeyPrefixReader(installedRegistry, config.TEAMS_ATTACHMENT_KEY_PREFIX);
+  // ADR 0446 — a prefix that stops being current (field changed, plugin
+  // uninstalled) is recorded for the data purges; a failed record refuses
+  // the change. The pool is published later; resolved per call.
+  const teamsKeptPrefix = teamsKeptPrefixRecorder({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    databaseConfigured: Boolean(config.DATABASE_URL),
+    envPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+  });
+  installedRegistry.setConfigChangeGuard((id, before, after) => teamsKeptPrefix.onConfigChange(id, before, after));
   // Spec 2042 §5.10 — the network sandbox of installed plugins, before any
   // of them activates: their own requests through the global `fetch` and
   // `node:http(s)` are refused outside their network permission, and model
@@ -1428,7 +1757,7 @@ async function main(): Promise<void> {
   // ADR-0017 — Builder previews run in-process too; their extracts are
   // guarded like installed packages (`previewEgressRoots.ts`).
   const previewEgressRoots = createPreviewEgressRoots(BUILDER_PREVIEWS_DIR);
-  installPluginEgressGuard({
+  pluginEgressGuard.apply({
     mode: 'enforce',
     source: createPluginEgressSource({
       catalog: pluginCatalog,
@@ -1447,6 +1776,7 @@ async function main(): Promise<void> {
   // its manifest describes; see `platform/archetypeRegistrySync.ts`.
   const archetypeRegistry = createArchetypeRegistrySync({
     sources: () => ({ installedRegistry, catalog: pluginCatalog }),
+    register: registerArchetype,
     rows: () => serviceRegistry.get<Pool>('graphPool'),
     log: (m) => console.log(m),
   });
@@ -1460,7 +1790,15 @@ async function main(): Promise<void> {
       const provider = conversationSendRegistry.get(channelType);
       // Not up yet (boot, a plugin that starts late): no attempt spent.
       if (!provider) return { delivered: false, reason: `no conversation sender for channel '${channelType}'`, deferred: true };
-      const out = await provider.sendToConversation(conversationId, message);
+      // ADR-0406 — what is stored as the notice's last error is bounded; a throw is never quoted.
+      const source = { channelType, operation: 'system notice' };
+      const log = (line: string): void => console.warn(line);
+      let out: Awaited<ReturnType<typeof provider.sendToConversation>>;
+      try {
+        out = boundUnreachableOutcome(await provider.sendToConversation(conversationId, message), source, log);
+      } catch (err) {
+        return { delivered: false, reason: `channel_error: ${thrownChannelErrorText(err, source, log)}` };
+      }
       return out.outcome === 'delivered' ? { delivered: true } : { delivered: false, reason: `${out.code}: ${out.message}` };
     },
     locale: () => {
@@ -1526,7 +1864,7 @@ async function main(): Promise<void> {
       }),
   });
   teamsSsoGateRef.current = (source) =>
-    createTeamsSsoGate(source, { verifier: teamsSsoVerifier });
+    createTeamsSsoGate(source, { verifier: teamsSsoVerifier, identity: requestIdentity });
   // #1481 — built-ins the operator uninstalled; the boot seeders skip them.
   const builtInOptOuts = new FileBuiltInOptOutStore(
     builtInOptOutsPathFor(INSTALLED_REGISTRY_PATH),
@@ -1722,6 +2060,9 @@ async function main(): Promise<void> {
     : new InMemoryAttachmentBindingStore();
   const attachmentBindings = createLateBoundAttachmentBindingStore(() => attachmentBindingStoreRef);
   serviceRegistry.provide('attachmentBindings', attachmentBindings);
+  // ADR-0178 — the binding check `read_attachment` passes, for kernel tools
+  // that read the object store by a key a model names (`render_diagram`).
+  serviceRegistry.provide(ATTACHMENT_KEY_CHECK_SERVICE, createAttachmentKeyCheck(attachmentBindings));
   // ADR-0187 (#1986) — generated files recorded under the turn's person and
   // chat (migration 0119), released with chat deletion and memory purges.
   // Provided before plugins activate (Office and Diagrams read it then); the
@@ -1740,7 +2081,9 @@ async function main(): Promise<void> {
       };
     },
   });
-  serviceRegistry.provide(GENERATED_OBJECTS_SERVICE_NAME, generatedObjects);
+  // ADR-0408 (#2707) — a plugin gets the contract's two members, bound to its
+  // own producer id; the kernel keeps the registry (release, rows, count).
+  provideGeneratedObjectsService(serviceRegistry, generatedObjects);
   // ADR-0266 (#1964) — Office and Diagrams register a renewer for their signed
   // download links; `POST /api/v1/files/renew` re-signs an expired one.
   const fileLinkRenewal = createFileLinkRenewalRegistry();
@@ -1796,13 +2139,221 @@ async function main(): Promise<void> {
     (system) => pluginCatalog.get(system)?.plugin.tool_side_effects,
   );
   const consultationStore = new ConsultationStore(() => serviceRegistry.get<Pool>('graphPool'));
+  // ADR-0379 — bound further down with the own-identity sends; until then no
+  // colleague counts as connected, so nothing is consulted.
+  const contributionDeliveryRef: { current?: ContributionDelivery } = {};
+  // Availability routing (spec 2042 §5.3), asked outside a routed turn too.
+  const isAgentAvailableTo = (agentId: string, sender: { channelType: string; principal?: string }): boolean => {
+    const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
+    const agent = view?.agentById(agentId);
+    return (
+      view !== undefined &&
+      agent !== undefined &&
+      !agent.deleted &&
+      agent.status === ADDRESSABLE_STATUS &&
+      new ManagementRouter({ view }).isAvailable(agent, sender)
+    );
+  };
+  // ADR-0389 — room access: may this sender use the agent in the room the
+  // turn was routed in because a person who may use it gave it to them
+  // there? Asked by the consultation broker; the router asks the same
+  // installed question itself. Never asked for who may GIVE an agent.
+  const hasRoomAccessTo = (
+    agentId: string,
+    sender: { channelType: string; principal?: string; room?: { conversationId?: string; scopeId?: string } },
+  ): boolean => {
+    const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
+    const agent = view?.agentById(agentId);
+    return (
+      view !== undefined &&
+      agent !== undefined &&
+      !agent.deleted &&
+      agent.status === ADDRESSABLE_STATUS &&
+      new ManagementRouter({ view }).hasRoomAccess(agent, sender)
+    );
+  };
+  // ADR-0384 / ADR-0386 / ADR-0387 — agent teams: read by the operator
+  // routes, by the co-invitation, and by the consultation broker for two
+  // questions: does the asking agent lead the asked one, and which pairs is
+  // `consult` offered for.
+  const agentTeamStore = new AgentTeamStore(() => serviceRegistry.get<Pool>('graphPool'));
+  const leadPairsBySlug = (edges: Parameters<typeof teamPairsOf>[0]): ReturnType<typeof teamPairsOf> => {
+    const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
+    return teamPairsOf(edges, (id) => {
+      const agent = view?.agentById(id);
+      return agent && !agent.deleted ? agent.slug : undefined;
+    });
+  };
+  // The plugins behind the base modules (`memory`, …), which every agent holds.
+  const baseModuleSystems = (): Set<string> =>
+    new Set(
+      [...BASE_MODULE_TOOL_NAMES]
+        .map((name) => nativeToolRegistry.get(name)?.agentId)
+        .filter((owner): owner is string => owner !== undefined),
+    );
   const consultationBroker = createConsultationBroker({
     store: consultationStore,
+    consultationRuns,
+    getDelivery: () => contributionDeliveryRef.current,
+    // The same availability routing applies (spec 2042 §5.3).
+    isAvailableTo: isAgentAvailableTo,
+    hasRoomAccess: hasRoomAccessTo,
+    leadsMember: (lead, member) => agentTeamStore.isLeadOf(lead, member),
+    listLeadPairs: async () => leadPairsBySlug(await agentTeamStore.listEdges()),
+    baseModuleSystems,
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
+    // ADR-0431 — a member that can write starts with this conversation's labels.
+    pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
     log: (m) => console.log(m),
   });
   serviceRegistry.provide('discretion', discretionStore);
+  // ADR-0386 — the rooms in which a member may be addressed by people who may
+  // use its lead. The router asks this one question; the lead it is given is
+  // checked by the router like any agent.
+  const coupledRooms = new CoupledRooms({ store: agentTeamStore, log: (m) => console.log(m) });
+  coupledRooms.start();
+  routerLookups.setTeamRoomAccess((agentId, channelType, room) => coupledRooms.leadsOf(channelType, room, agentId));
+  // ADR-0389 — room access: one in-memory index routing reads (installed
+  // question, like the coupled rooms), and the grant/reconcile/end logic the
+  // co-invitation hands every invitation and membership change to.
+  const roomAccessStore = new RoomAccessStore(() => serviceRegistry.get<Pool>('graphPool'));
+  const roomAccessIndex = new RoomAccessIndex({ store: roomAccessStore, log: (m) => console.log(m) });
+  roomAccessIndex.start();
+  routerLookups.setRoomAccess((agentId, channelType, room, principal) => roomAccessIndex.giversOf(agentId, channelType, room, principal));
+  const roomAccess = new RoomAccess({
+    store: roomAccessStore,
+    // The presence row takes what an invitation came to; it gives nobody anything.
+    presence: {
+      note: (channelType, conversationId, agentId, result) =>
+        agentTeamStore.noteRoomAccess(channelType, conversationId, agentId, result),
+      noteUncovered: (channelType, rooms, agentId, people) =>
+        agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),
+      presentIn: (channelType, rooms) => agentTeamStore.presentIn(channelType, rooms),
+    },
+    getRoster: (channelType, conversationId, opts) => conversationRosterRegistry.getRoster(channelType, conversationId, opts),
+    agentById: (agentId) => {
+      const agent = serviceRegistry
+        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        ?.routingView()
+        .agentById(agentId);
+      return agent && !agent.deleted ? { id: agent.id, slug: agent.slug } : undefined;
+    },
+    ownChannelKey: (slug, channelType) =>
+      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, channelType)
+        ?.channelKey,
+    identityOwnerFor: (channelType, channelKey) =>
+      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
+    // Own availability only: what was handed on cannot be handed on again.
+    mayGive: (agentId, sender) => isAgentAvailableTo(agentId, sender),
+    onChanged: () => roomAccessIndex.refresh(),
+    audit: async (entry) => {
+      await adminAudit?.record(entry);
+    },
+    log: (m) => console.log(m),
+  });
+  // ADR-0386 — the co-invitation of a team when its lead's own bot is added
+  // to a conversation.
+  // ADR-0386 — an install the kernel does for an operator has that operator
+  // as its inviter; Teams reports the installing app.
+  const operatorInstallIntents = new OperatorInstallIntents();
+  const noteOperatorTeamsInstall = (agentId: string, targetId: string, operatorPrincipal: string): string =>
+    operatorInstallIntents.note(agentId, 'teams', targetId, operatorPrincipal);
+  const teamCoInvite = new TeamCoInvite({
+    store: agentTeamStore,
+    // The note counts only while the kernel's own install into that room is
+    // running or recorded. An install that failed left neither, so a person
+    // who adds the agent there afterwards is not taken for the operator.
+    operatorWhoInstalled: (agentId, channelType, rooms) =>
+      operatorOfKernelInstall(
+        operatorInstallIntents,
+        {
+          runningRoom: (id) =>
+            serviceRegistry.get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner')?.runningTeamId(id),
+          recordedRooms: async (id) =>
+            (await serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(id))?.map(
+              (entry) => entry.teamId,
+            ),
+        },
+        agentId,
+        channelType,
+        rooms,
+      ),
+    identityOwnerFor: (channelType, channelKey) =>
+      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
+    agentById: (agentId) => {
+      const agent = serviceRegistry
+        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        ?.routingView()
+        .agentById(agentId);
+      return agent && !agent.deleted ? { id: agent.id, slug: agent.slug } : undefined;
+    },
+    ownChannelKey: (slug, channelType) =>
+      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, channelType)
+        ?.channelKey,
+    isAvailableTo: isAgentAvailableTo,
+    isInService: (agentId) => {
+      const agent = serviceRegistry
+        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        ?.routingView()
+        .agentById(agentId);
+      return agent !== undefined && !agent.deleted && agent.status === ADDRESSABLE_STATUS;
+    },
+    onRoomsChanged: () => coupledRooms.refresh(),
+    roomAccess,
+    providerFor: (channelType) => coInviteProviderRegistry.get(channelType),
+    // ADR-0300 — a Teams person is known by the Entra directory the Teams
+    // plugin feeds; the kernel asks nobody else who an object id is.
+    emailOfChannelUser: async (_channelType, user) => {
+      if (user.kind !== 'teams-aad') return undefined;
+      const person = await directoryStore?.findActiveByObjectId(user.id.toLowerCase());
+      if (!person || !person.accountEnabled) return undefined;
+      return person.mail ?? person.upn ?? undefined;
+    },
+    audit: async (entry) => {
+      await adminAudit?.record(entry);
+    },
+    log: (m) => console.log(m),
+  });
+  teamCoInvite.attach(conversationEventHub);
+  // Removals a platform could not confirm are asked for again, also after a restart.
+  teamCoInvite.startRemovalSweep();
+  // ADR-0386 — Teams apps are provisioned by the kernel (ADR-0134), so the
+  // kernel brings a member's app along itself, through the same store and
+  // runner as the operator's "install into a team". Resolved per call: the
+  // stores and the connector come and go with their plugins.
+  coInviteProviderRegistry.register(
+    KERNEL_TEAMS_CO_INVITE_OWNER,
+    createTeamsCoInviteProvider({
+      agentIdForBotKey: (channelKey) =>
+        serviceRegistry
+          .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+          ?.identityOwnerFor(TEAMS_CHANNEL_TYPE, channelKey),
+      provisioning: () => {
+        const store = serviceRegistry.get<OperatorTeamsIdentityStore>('agentTeamsIdentityStore');
+        const runner = serviceRegistry.get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner');
+        if (!store || !runner) return undefined;
+        const installs = serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore');
+        return {
+          store,
+          runner,
+          ...(installs ? { installs } : {}),
+          uninstall: () => {
+            const provisioner = getTeamsProvisioner(serviceRegistry);
+            const fromTeam = provisioner?.uninstallFromTeam;
+            const fromChat = provisioner?.uninstallFromChat;
+            return {
+              ...(fromTeam ? { fromTeam: (input) => fromTeam.call(provisioner, input) } : {}),
+              ...(fromChat ? { fromChat: (input) => fromChat.call(provisioner, input) } : {}),
+            };
+          },
+          ...(store.clearTeamInstall ? { clearTeamInstall: (agentId: string) => store.clearTeamInstall!(agentId) } : {}),
+          isProvisionerInstalled: () => serviceRegistry.has('teamsProvisioner'),
+          supportsChatInstall: () => supportsChatInstall(getTeamsProvisioner(serviceRegistry)),
+        };
+      },
+    }),
+  );
   // #2194 — a stored process keeps the labels of the turns that wrote it and
   // hands them to every turn that reads it (process tools, plan-runner reuse,
   // context recall), whoever provides `processMemory`.
@@ -1824,21 +2375,42 @@ async function main(): Promise<void> {
   // its declaration), no plugin has claimed anything yet: the manifest-derived
   // type is the same answer it would give.
   const channelTypesOfPluginRef: { current?: (pluginId: string) => readonly string[] } = {};
+  // ADR-0398 — the auth provider registry exists only with Postgres and is
+  // built late in boot; the capability summary reads it through this ref.
+  const authProviderRegistryRef: { current?: ProviderRegistry } = {};
   const channelTypesFor = (pluginId: string): readonly string[] =>
     channelTypesOfPluginRef.current
       ? channelTypesOfPluginRef.current(pluginId)
       : [deriveChannelType(pluginId, { manifest: pluginCatalog.get(pluginId)?.plugin.channel })];
-  const mayStateTurnOrigin = createOriginTypeCheck(channelTypesFor);
+  // #2525 / #2526 / ADR-0409 — and names the turn's user only when it holds
+  // the turn's channel; otherwise the user is the kernel's (the agent turn,
+  // else the turn the dispatcher handed out) or none. `fastLaneCall` is never
+  // taken from a plugin.
+  const pluginTurnRules: PluginTurnRules = {
+    mayState: createOriginTypeCheck(channelTypesFor),
+    isChannelPlugin: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+    kernelUser: kernelTurnUser,
+  };
   const logOriginGuard = (m: string): void => console.warn(m);
+  // #2507 / ADR-0409 — the identity MCP OAuth tokens are keyed to: inside an
+  // agent turn (or a stated acting agent) the one the kernel established,
+  // never the turn scope's copy a plugin handler could change; outside one
+  // (a route, the public MCP path) the scope the kernel's entry point set.
+  const currentMcpUserKey = (): string | undefined => {
+    const identity = kernelTurnIdentity();
+    return identity !== undefined ? identity.mcpUserKey : turnContext.current()?.mcpUserKey;
+  };
   serviceRegistry.decorateOnProvide<{ readonly agent: ChatAgent }>(CHAT_AGENT_SERVICE, (bundle) =>
-    perCallerService((caller) => chatAgentBundleFor(bundle, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as {
+    perCallerService((caller) => chatAgentBundleFor(bundle, caller, pluginTurnRules, logOriginGuard, markKernelBuilt)) as unknown as {
       readonly agent: ChatAgent;
     },
+    { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
-  serviceRegistry.decorateOnProvide<{ resolve(...args: never[]): unknown }>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
-    perCallerService((caller) => channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as {
-      resolve(...args: never[]): unknown;
-    },
+  serviceRegistry.decorateOnProvide<KernelChannelResolver>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
+    perCallerService((caller) =>
+      channelResolverFor(resolver, caller, pluginTurnRules, logOriginGuard, markKernelBuilt),
+    ) as unknown as KernelChannelResolver,
+    { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
   serviceRegistry.provide('consultation', consultationBroker);
   // The offering snapshot is read once the pool exists (after plugin
@@ -1967,36 +2539,6 @@ async function main(): Promise<void> {
   });
   modelCatalogSync.start(config.LLM_MODEL_DISCOVERY_INTERVAL_MS);
 
-  // agentToolInvoker — the kernel half of the deterministic-action fast-path.
-  // Lets the ui-orchestrator run ONE plugin tool by id directly (no model
-  // loop) when a canvas action names a deterministic tool. This deliberately
-  // does NOT add these tools to the main orchestrator's offered-tool list.
-  // Spec 2042 §5.10 — the tools are the ones capability plugins registered
-  // with the kernel; plugin tools have no streaming variant.
-  //
-  // #1598 — the canvas runs on the standard orchestrator (chatAgent@1), so a
-  // tool reached here must belong to a plugin assigned to it. Without a
-  // registry (Postgres-less boot) there is no assignment to check.
-  const standardOrchestratorGrants = (toolId: string): boolean => {
-    const owner = pluginToolOwner(nativeToolRegistry, toolId);
-    if (owner === undefined) return true; // nothing to run — invoke answers undefined
-    const registry =
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
-    if (!registry) return true;
-    // #2055 — the canvas runs on the instance's default agent.
-    const slug = registry.instanceDefaultSlug();
-    const standard = slug ? registry.get(slug)?.built.orchestrator : undefined;
-    return standard?.isToolGranted(toolId, owner) === true;
-  };
-  serviceRegistry.provide('agentToolInvoker', {
-    invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      standardOrchestratorGrants(toolId)
-        ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined),
-    hasStream: (): boolean => false,
-    invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
-  });
-
   // Runtime for capability, model, archetype and system-module plugins
   // (`pluginRuntimeOf` → `tool`). Their activate() registers directly into
   // the kernel's native-tool / route registries.
@@ -2053,6 +2595,9 @@ async function main(): Promise<void> {
   let fieldClassificationTriggerRef: ((reason: string) => void) | undefined;
 
   const toolPluginRuntime = new ToolPluginRuntime({
+    markKernelBuilt,
+    // ADR 0448 — built below; first asked by the boot activation after it.
+    mayActivate: (pluginId) => installService.mayActivate(pluginId),
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
@@ -2063,6 +2608,12 @@ async function main(): Promise<void> {
     // published by a plugin THIS runtime activates, ~600 lines below where the
     // runtime is built, so a store bound here would be permanently null.
     sqlGrantStore,
+    // ADR 0426 — the person-data declaration, stored before `activate()`.
+    personDataDeclarationStore,
+    // ADR-0407 — kernel capabilities a plugin runs without an agent.
+    kernelCapabilityGrantStore,
+    // ADR-0420 — narrowed to the declaration at activation.
+    directMessageGrantStore,
     // #2088 — an archetype plugin's database: own schema, own login roles,
     // never the pool above. The roles connect to the address the kernel
     // itself uses (through the pooler when that is a pooled address).
@@ -2191,6 +2742,12 @@ async function main(): Promise<void> {
   // undefined on the in-memory backend (conductor inert); the install-time
   // template VALIDATION gate runs regardless.
   let conductorTemplateRegistrarRef: PluginTemplateRegistrar | undefined;
+  // ADR 0417 — the user purge reaches typed workflow results; the Conductor is
+  // wired after the purge router, so it is bound late.
+  let workflowResultPurgeRef: WorkflowResultPurge | undefined;
+  // ADR 0438 — the person leaves the reader lists of stored workflow run labels;
+  // bound once the conductor's run store exists.
+  let workflowLabelPurgeRef: WorkflowLabelReaderPurge | undefined;
 
   // Forward reference for the Conductor inbound-webhook router deps (issue #437) —
   // same pattern as the template registrar above. The router itself is mounted
@@ -2259,10 +2816,35 @@ async function main(): Promise<void> {
     isInstalled: (pluginId) => installedRegistry.has(pluginId),
   });
 
+  // #2574 (ADR 0425) — what an uninstalled plugin left behind: inventory,
+  // preview and purge (routes under /api/v1/admin/runtime/plugin-data), and
+  // the leftover check of a first SQL grant. Everything resolved per call: the
+  // pool, the memory store and the attachment store are published later.
+  const pluginData = createPluginDataService({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    catalog: pluginCatalog,
+    installedRegistry,
+    sqlGrantStore,
+    builtInOptOuts,
+    // ADR 0426 D2 — a declared table is evidence (e); the purge deletes the rows.
+    personDataDeclarations: personDataDeclarationStore,
+    memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
+    objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
+    // Only Teams attachment files are deleted with `teams_attachments` rows,
+    // under the prefix the Teams key space uses (ADR 0446).
+    objectKeyPrefix: teamsAttachmentKeyPrefix,
+  });
+  // The preview token is signed with a sub-key of the session signing key.
+  const pluginDataPreviewTokens = createPluginDataPreviewTokens(sessionSigningKey);
+
   const installService = new InstallService({
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
+    // #2574 — a missing SQL grant over leftover data says so in activation_state.
+    hasLeftoverSqlData: async (pluginId) =>
+      pluginData.available() &&
+      hasSqlData(await pluginData.inventory(pluginId, [], { sqlOnly: true }), (other) => other !== pluginId && installedRegistry.has(other)),
     // #478 — lazily resolved: the conductor's composite template catalog is
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.
@@ -2272,6 +2854,14 @@ async function main(): Promise<void> {
     // previous package's database and unauthenticated routes.
     publicPathGrantStore,
     sqlGrantStore,
+    kernelCapabilityGrantStore,
+    accessScopeGrantStore,
+    audit: () => pluginAdminAudit.current,
+    directMessageGrantStore,
+    // ADR-0418 — `missing[]` of declared MCP tools; `mcp_server` settings.
+    mcpToolGrantStore,
+    mcpServerSettingSource,
+    tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
     // #1860 — orchestrator-extras wraps `knowledgeGraph` with `replace`; a hot
@@ -2336,6 +2926,10 @@ async function main(): Promise<void> {
           throw noRuntimeError(agentId, kind);
       }
     },
+    // ADR 0446 — the Teams attachment prefix of its own setup field leaves
+    // with the installed entry; the data purges (ADR 0425/0426) read the
+    // recorded one. Without a database there is nothing to purge later.
+    recordKeptData: (agentId, pluginConfig) => teamsKeptPrefix.onUninstall(agentId, pluginConfig),
     // #2088 — an uninstalled archetype plugin no longer delivers its archetype:
     // the kernel's own descriptor (where it has one) applies again.
     onUninstalled: async (agentId) => {
@@ -2425,9 +3019,11 @@ async function main(): Promise<void> {
       }
       switch (pluginRuntimeOf(pluginCatalog.get(agentId)?.plugin.kind)) {
         case 'channel':
-          if (channelRegistryRef?.isActive(agentId)) {
-            await channelRegistryRef.deactivate(agentId);
-          }
+          // #2733 — unconditional: `deactivate` waits for an activation that
+          // is still running and takes down what it brought up. `isActive`
+          // reads false during that activation, and the channel came up after
+          // its uninstall.
+          await channelRegistryRef?.deactivate(agentId);
           return;
         case 'tool':
           // #2088 — includes kind `archetype`. It used to fall through to the
@@ -2670,6 +3266,7 @@ async function main(): Promise<void> {
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
     sessions: sessionRevocation,
+    identity: requestIdentity,
   };
   const requireAuth = createRequireAuth({
     ...sessionDeps,
@@ -2709,7 +3306,20 @@ async function main(): Promise<void> {
     // Phase 5B: publish so dynamic-imported channel plugins (Teams) can
     // late-resolve the attachment store via ctx.services.get('tigrisStore')
     // instead of constructor-injected Deps.
-    serviceRegistry.provide('tigrisStore', attachmentStore.store);
+    // ADR 0446 — each plugin in its own key space (`plugins/<id>/`; Teams:
+    // its attachment prefix). The kernel and the bundled agent runtime, which
+    // reads a conversation's bound attachments for the kernel (ADR-0178), keep
+    // the store.
+    provideTigrisStore(
+      serviceRegistry,
+      attachmentStore.store,
+      {
+        keepsStore: (pluginId) =>
+          pluginId === AGENT_RUNTIME_PLUGIN_ID && pluginCatalog.get(pluginId)?.origin === 'bundled',
+        recordedPrefix: (pluginId) => (pluginId === TEAMS_CHANNEL_PLUGIN_ID ? teamsAttachmentKeyPrefix() : null),
+      },
+      logCallerBound,
+    );
     // #2336 (ADR-0310) — web-chat uploads are deleted with their chat or person.
     const uploadStore = attachmentStore.store;
     if (uploadStore.delete) {
@@ -2718,6 +3328,16 @@ async function main(): Promise<void> {
     }
   }
   console.log(attachmentStore.message);
+  // ADR-0178 / ADR-0415 — the URLs of the instance's own object store. The
+  // orchestrator's reader refuses to fetch them by URL: an upload is read by
+  // storage key, through its conversation binding.
+  // A redirect target is also refused when it names an internal host (the
+  // SSRF predicate of C13): a channel link must not bounce the fetch inward.
+  const isOwnStoreUrl = ownStoreUrlMatcher(attachmentStore.backend === 's3' ? config.AWS_ENDPOINT_URL_S3 : undefined);
+  serviceRegistry.provide(ATTACHMENT_STORE_URLS_SERVICE, {
+    isOwnStoreUrl,
+    refusesRedirectTo: (url: string) => isOwnStoreUrl(url) || urlNamesInternalHost(url),
+  } satisfies AttachmentStoreUrls);
 
   // enrich_company tool is now contributed by the Odoo integration plugin's
   // activate() via ctx.tools.register — construction moved in phase-2.2-iii.
@@ -2791,6 +3411,66 @@ async function main(): Promise<void> {
       humanNames: () => humanNameDirectory.snapshot(),
     }),
   );
+  // ADR 0424 — access scopes: who holds a plugin's scope (bindings, the
+  // Conductor's groups, administrators) and who the caller of a route is.
+  // Every source is read per call through a late-bound getter, so this is
+  // built here, BEFORE plugins activate (their route registrations bind the
+  // caller step), although the user store, the directory and the Conductor
+  // come further down.
+  const accessScopeIdentity: AccessScopeIdentityDeps = {
+    // ADR 0424 §4 — only an instance whose Entra sign-in is active has a
+    // tenant whose members can be administrators outside the browser.
+    entraSignInTenant: () =>
+      authProviderRegistryRef.current?.get('entra') ? config.MICROSOFT_APP_TENANT_ID : undefined,
+    findEntraAccount: async (oid) => {
+      const users = linkableUsers.current;
+      if (!users) return null;
+      const row = await users.findByProviderUserId('entra', oid);
+      return row ? { id: row.id, email: row.email, status: row.status } : null;
+    },
+    isAllowListed: (email) => emailWhitelist.isAllowed(email),
+    directoryHasSource: (tenantId) =>
+      directoryService
+        .registeredSources()
+        .some((source) => source.source === 'entra' && source.tenantId.toLowerCase() === tenantId.toLowerCase()),
+    findDirectoryPerson: async (tenantId, oid) => {
+      const person = await directoryStore?.findByExternalId('entra', tenantId, oid);
+      return person ? { mail: person.mail, upn: person.upn, status: person.status } : null;
+    },
+  };
+  const accessScopeResolver = createAccessScopeResolver({
+    catalog: () => pluginCatalog,
+    store: accessScopeGrantStore,
+    membership: () => accessScopeMembershipRef.current,
+    adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
+  });
+  routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
+  // ADR 0424 §11 — `ctx.accessScopes` answers from the same resolver; only a
+  // kernel that checks routes AND tools publishes it.
+  setAccessScopeAnswers(accessScopeResolver);
+  // ADR 0424 §9 — read-only key store for the owner of an API key run (the
+  // store has no lookup by id; keys are few).
+  const accessScopeKeyStore = createVerifyOnlyApiKeyStore(secretVault);
+  // ADR 0424 §8–§9 — the kernel's answers for scoped tool calls; without it
+  // the registry's check refuses every scoped tool.
+  setToolAccessAuthority(
+    createToolAccessAuthority({
+      resolver: accessScopeResolver,
+      identity: accessScopeIdentity,
+      findAccount: async (id) => {
+        const row = await linkableUsers.current?.findById(id);
+        return row ? { id: row.id, email: row.email, provider: row.provider, status: row.status } : null;
+      },
+      // A revoked or expired key originates nothing: a routine it created
+      // holds no scope from then on (ADR 0424 §9, "held now").
+      apiKeyOwner: async (keyId) => {
+        const key = (await accessScopeKeyStore.list()).find((candidate) => candidate.id === keyId);
+        return key && isApiKeyActive(key) ? key.createdBy : undefined;
+      },
+      audit: () => pluginAdminAudit.current,
+    }),
+  );
+
   await toolPluginRuntime.activateAllInstalled();
   console.log(
     `[middleware] tool plugin runtime: ${toolPluginRuntime.activeIds().length} tool/extension/integration package(s) active`,
@@ -2842,6 +3522,16 @@ async function main(): Promise<void> {
     );
   }
   const graphPool = serviceRegistry.get<Pool>('graphPool');
+  // #2727 — record the Teams prefix that is current at this boot: a later
+  // restart with another `TEAMS_ATTACHMENT_KEY_PREFIX` keeps it for the purges.
+  {
+    const teams = installedRegistry.get(TEAMS_CHANNEL_PLUGIN_ID);
+    if (graphPool && teams) {
+      await teamsKeptPrefix.onBoot(teams.id, teams.config).catch((err: unknown) => {
+        console.warn('[kept-prefixes] recording the current Teams prefix failed:', err instanceof Error ? err.message : err);
+      });
+    }
+  }
   // #2066 — per-agent archetype settings (migration 0106); none without a database.
   const agentArchetypeSettingsStore = graphPool ? createAgentArchetypeSettingsStore(graphPool) : undefined;
   const graphTenantId = process.env['GRAPH_TENANT_ID'] ?? 'default';
@@ -2895,10 +3585,14 @@ async function main(): Promise<void> {
   // Spec 2042 §5.2 — one agent's envelope for a system module working on its
   // behalf (the canvas presentation helper): a lookup in the live agent
   // registry, resolved per call (the registry is rebuilt on reactivation).
+  // #2550 / ADR-0408 / ADR-0409 — the envelope's agent is a facade with the
+  // `ChatAgent` contract, and its turns follow the rules of `chatAgent@1`.
   serviceRegistry.provide(
     AGENT_ENVELOPE_SERVICE_NAME,
-    agentEnvelopeService(kindOfPlugin, () =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+    agentEnvelopeService<ChatAgent>(
+      kindOfPlugin,
+      () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      (agent, caller) => guardChatAgent(agent, caller.agentId, pluginTurnRules, logOriginGuard, markKernelBuilt),
     ),
   );
   // Spec 2042 §5.3 / criterion 40 — the agents a person may address in a
@@ -2950,9 +3644,18 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
+  // ADR-0415 — the two upload settings (`platform_settings`), cached a minute.
+  const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
+  const readUploadSettings: () => Promise<TurnUploadSettings> = cachedTurnUploadSettings(() =>
+    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m)),
+  );
   attachmentBindingStoreRef = graphPool
-    ? new PostgresAttachmentBindingStore(graphPool)
+    ? new PostgresAttachmentBindingStore(graphPool, async () => (await readUploadSettings()).chatRetentionDays)
     : (attachmentBindingStoreRef ?? new InMemoryAttachmentBindingStore());
+  // ADR-0415 — the reach, first-read, release, retention and purge queries of
+  // `turnUploads@1` over the attachment bindings. Without Postgres there are
+  // no upload facts and the service answers `unavailable`.
+  const turnUploadStore: TurnUploadStore | undefined = graphPool ? new PostgresTurnUploadStore(graphPool) : undefined;
 
   /**
    * Team display-name lookup, feature-detected per call against whatever
@@ -3126,6 +3829,9 @@ async function main(): Promise<void> {
           void teamsProvisioningRunner.enqueue({
             agentId: row.agentId,
             teamId: row.teamId,
+            // The persisted kind, or a resumed chat install goes to the team
+            // endpoint (Graph 400 "teamId needs to be a valid GUID").
+            targetKind: row.targetKind,
           });
         }
         if (rows.length > 0) {
@@ -3252,6 +3958,29 @@ async function main(): Promise<void> {
     mayRegister: (channelId, source) => source === 'entra' && channelTypesFor(channelId).includes('teams'),
     log: (m) => console.log(m),
   });
+  // ADR-0416 — `directoryPeople@1`: a plugin that declares
+  // `permissions.directory.resolve: [email]` confirms mail addresses it holds
+  // against the synced directory. Per caller, a frozen facade (ADR-0408);
+  // reads the store only. Kernel-held: the name is reserved where the
+  // registry is built, before any plugin runs. The daily bound of
+  // distinct addresses is counted in Postgres (migration 0142) and read from
+  // the instance setting `directory_resolve_daily_limit` (platform_settings).
+  const directoryResolveSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
+  serviceRegistry.provide(
+    DIRECTORY_PEOPLE_SERVICE_NAME,
+    directoryPeopleService({
+      store: () => directoryStore,
+      sources: () => directoryService.registeredSources(),
+      declaresResolve: (pluginId) =>
+        pluginId === KERNEL_SERVICE_CALLER.pluginId ||
+        (pluginCatalog.get(pluginId)?.plugin.permissions_summary.directory_resolve ?? []).includes('email'),
+      // ADR-0409 — the kernel's record of the turn, never the plugin-visible scope.
+      turnPersonKey: () => kernelTurnIdentity()?.directoryPersonKey,
+      ...(graphPool ? { quota: new PgDirectoryResolveQuota(graphPool) } : {}),
+      dailyLimit: () => readDailyLimit(directoryResolveSettings, (m) => console.warn(m)),
+    }),
+  );
+
   // #2324 — account status and directory people for the turn owner, read per
   // turn by the orchestrator (`optional_requires`).
   // Handed only to the orchestrator: other plugins learn nothing about who is
@@ -3384,16 +4113,17 @@ async function main(): Promise<void> {
   // 2026-05-26: Default-OFF — the 500+ turn replay was the dominant boot
   // delay (~10 min on prod), and the data it produces is already
   // persistent in KG from the original turn ingestion. Set
-  // BACKFILL_AT_STARTUP=1 to re-enable for one-off corpus-import boots.
+  // BACKFILL_AT_STARTUP=1 to restore turns missing from the graph as
+  // conversation continuity (tail-only, no recall, #2724).
   if (process.env['BACKFILL_AT_STARTUP'] === '1') {
     try {
-      // Spec 2042 §5.10 — the replay embeds every turn it ingests: one
-      // maintenance run (embed only), started by the boot.
+      // Spec 2042 §5.10 — one maintenance run started by the boot. Restored
+      // turns are tail-only (#2724), so the replay schedules no embedding.
       const backfill = await modelWork.run(GRAPH_BACKFILL, 'system:boot', () =>
         backfillGraph(memoryStore, knowledgeGraph),
       );
       console.log(
-        `[graph] backfill: scopes=${String(backfill.scopes)} files=${String(backfill.files)} turns=${String(backfill.turns)} skipped=${String(backfill.skippedFiles.length)}`,
+        `[graph] backfill: scopes=${String(backfill.scopes)} files=${String(backfill.files)} turns=${String(backfill.turns)} existing=${String(backfill.existingTurns)} skipped=${String(backfill.skippedFiles.length)}`,
       );
     } catch (err) {
       console.error(
@@ -3558,7 +4288,7 @@ async function main(): Promise<void> {
     };
     // Generic MCP OAuth (epic #459 W9) wired as the manager's auth provider;
     // the service instance is created at outer scope (shared with the router).
-    const mcpManager: McpManager = new McpManager({
+    const mcpManager: McpManager = markKernelBuilt(new McpManager({
       // #547 / #569 — see `mcpStructuredSink` above (accounting only).
       structuredSink: mcpStructuredSink,
       // Issues #1341 / #1342 — runtime tool calls and the periodic rescan
@@ -3573,7 +4303,7 @@ async function main(): Promise<void> {
       // W2-1 (#544) — where a `resultType: "input_required"` call is parked.
       // The process-shared instance, so the Orchestrator's turn drain reads
       // exactly what this manager wrote.
-      pendingInput: sharedPendingMcpInputStore(),
+      pendingInput: pendingMcpInputStore(),
       ...(mcpAuditStore
         ? {
             onToolCall: (entry: McpCallLogEntry) => {
@@ -3603,8 +4333,9 @@ async function main(): Promise<void> {
           }
         : {}),
       // Dispatch-time policy gate (issue #454): fail-closed on unscanned or
-      // unacknowledged-risk tools, evaluated on every call.
-      guard: mcpDispatchDenial,
+      // unacknowledged-risk tools, evaluated on every call. ADR-0418 adds the
+      // reach check: a `pluginOnly` server answers only a plugin's listed tools.
+      guard: runtimeMcpCallDenial,
       ...(mcpOAuthService && mcpAuditStore
         ? {
             auth: {
@@ -3624,7 +4355,7 @@ async function main(): Promise<void> {
                 // opt-in.
                 const userKey = resolveMcpUserKey(
                   server,
-                  turnContext.current()?.mcpUserKey,
+                  currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
                 if (userKey === null) return null;
@@ -3635,7 +4366,7 @@ async function main(): Promise<void> {
                 if (!server) return null;
                 // W0-1: every audit row names the identity it acted as —
                 // `unresolved` when there was none.
-                return auditIdentity(server, turnContext.current()?.mcpUserKey, mcpOAuthUserKey);
+                return auditIdentity(server, currentMcpUserKey(), mcpOAuthUserKey);
               },
               // #1923 — the server answered 401 to the stored token. Recorded
               // so the MCP Control Center stops calling it authorized.
@@ -3644,7 +4375,7 @@ async function main(): Promise<void> {
                 if (!server) return;
                 const userKey = resolveMcpUserKey(
                   server,
-                  turnContext.current()?.mcpUserKey,
+                  currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
                 if (userKey !== null) {
@@ -3663,11 +4394,13 @@ async function main(): Promise<void> {
                 const server = (await mcpAuditStore.listMcpServers()).find((s) => s.id === cfg.id);
                 if (!server) return null;
                 const ctx = turnContext.current();
-                const userKey = resolveMcpUserKey(server, ctx?.mcpUserKey, mcpOAuthUserKey);
+                const userKey = resolveMcpUserKey(server, currentMcpUserKey(), mcpOAuthUserKey);
                 if (userKey !== null) return null;
                 if (!(await mcpOAuthService.isProtected(server))) return null;
                 const noHuman =
-                  ctx?.mcpUnattended === true || currentDispatchCaller()?.principalKind === 'api_key';
+                  ctx?.mcpUnattended === true ||
+                  kernelTurnIdentity()?.mcpUnattended === true ||
+                  currentDispatchCaller()?.principalKind === 'api_key';
                 return noHuman
                   ? delegationBlockedUnattendedMessage(server.name)
                   : delegationBlockedMessage(server.name);
@@ -3682,7 +4415,7 @@ async function main(): Promise<void> {
                 // removed. Explain instead, and send nothing upstream.
                 const userKey = resolveMcpUserKey(
                   server,
-                  turnContext.current()?.mcpUserKey,
+                  currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
                 if (userKey === null) return delegationBlockedMessage(server.name);
@@ -3742,7 +4475,7 @@ async function main(): Promise<void> {
             },
           }
         : {}),
-    });
+    }));
     // Publish the handle so the operator router can invalidate a changed
     // server and `shutdownBuilder` can close the pooled stdio children.
     runtimeMcpManager = mcpManager;
@@ -3760,20 +4493,15 @@ async function main(): Promise<void> {
     // Host MCP service for plugin ctx.mcp (epic #459 W5, issue #458):
     // resolved lazily by createPluginContext, exactly like the 'llm'
     // provider. Grants are read live per call (deny-by-default).
-    serviceRegistry.provide('mcp', {
-      listTools: (cfg: McpServerConfig) => mcpManager.listTools(cfg),
-      callTool: (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) =>
-        mcpManager.callTool(cfg, toolName, args),
-      listServers: async () => (mcpAuditStore ? mcpAuditStore.listMcpServers() : []),
-      listGrantedServerIds: async (pluginId: string) =>
-        mcpAuditStore ? mcpAuditStore.listGrantedServerIdsForPlugin(pluginId) : [],
-    });
+    // #2531/#2543 — a plugin's call connects with the config the kernel builds
+    // from the stored row, never with the plugin's own (`pluginMcpHostService.ts`).
+    serviceRegistry.provide('mcp', createPluginMcpHostService(mcpManager, mcpAuditStore));
     // Scan-verdict grant policy (issue #454): load once before the initial
     // hydration below so blocked (server, tool) pairs never materialize.
     // The Builder routes refresh it after discover/ack and trigger reloads.
     if (graphPool) {
       try {
-        await refreshMcpGrantPolicy(new AgentGraphStore(graphPool));
+        await refreshMcpGrantPolicy();
       } catch (err) {
         console.warn(
           `[middleware] mcp grant policy initial load failed (continuing warn-only): ${String(err)}`,
@@ -3834,9 +4562,13 @@ async function main(): Promise<void> {
           defaultModel: SUBAGENT_DEFAULT_MODEL,
           ...(config.SUB_AGENT_EFFORT !== undefined ? { defaultEffort: config.SUB_AGENT_EFFORT } : {}),
           hostIsCliProvider: providerId === 'claude-cli',
+          markKernelBuilt,
           cliModelAlias: (model: string): string =>
             model.replace(/-cli$/, '') || 'sonnet',
-          blockedMcpGrant: isMcpGrantBlocked,
+          // ADR-0418 — a `pluginOnly` server's tools never reach an agent's
+          // model context, whatever grant rows still exist; the call guard
+          // refuses them as well.
+          blockedMcpGrant: isMcpGrantHiddenFromAgents,
           // W2-2 (issue #543) — deferred sub-agent dispatch. Empty allowlist
           // (the default) leaves every sub-agent on today's inline path.
           longRunningSubAgentTools: longRunningSubAgentTools,
@@ -4042,24 +4774,9 @@ async function main(): Promise<void> {
       // #1744 / #1745 — the agent a routine is bound to, by id.
       resolveAgent: (routine) =>
         resolveRoutineAgent(routine, serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')),
-      // #1598 — the routine's own orchestrator, with its plugin grants.
-      // #2045 / #2046 — with the agent's emitter and speaker, so a routine's
-      // answer passes the same identity guard and carries the same speaker.
-      getOrchestrator: (agentSlug) => {
-        const bundle = getScopedChatAgentBundle(agentSlug);
-        const raw = bundle?.raw;
-        if (!bundle || !raw) return undefined;
-        const emitter = emitterOf(bundle.agent);
-        const speaker = speakerOf(bundle.agent);
-        return {
-          runTurn: (input) => raw.runTurn(input),
-          // #1763 — on the subscription CLI the tool loop is the CLI's: the
-          // run goes through the agent's chat agent like a chat turn there.
-          ...(bundle.externalToolLoop ? { chat: (input: ChatTurnInput) => bundle.agent.chat(input) } : {}),
-          ...(emitter ? { emitter } : {}),
-          ...(speaker ? { speaker } : {}),
-        };
-      },
+      // #1598 / #2045 / #2046 — the routine's own orchestrator, listed as a
+      // running turn (ADR 0376).
+      getOrchestrator: (agentSlug) => routineOrchestratorOf(getScopedChatAgentBundle(agentSlug), agentSlug),
       requiresAgentSlug: () =>
         serviceRegistry.get('orchestratorRegistry') !== undefined,
       registerNativeTool: (name, handler, options) =>
@@ -4120,7 +4837,30 @@ async function main(): Promise<void> {
           .catch(() => undefined);
       }
     }, graphTenantId);
-    serviceRegistry.provide(ROUTINES_INTEGRATION_SERVICE_NAME, routinesIntegration);
+    // #2552 / ADR-0409 — per calling plugin: only a channel plugin that holds
+    // the channel files routine turns, registers a sender, moves a delivery
+    // ref or presses a card button for it. The kernel keeps the service.
+    const kernelRoutines = routinesIntegration;
+    const routinesHandleForScope = routinesHandle;
+    serviceRegistry.provide(
+      ROUTINES_INTEGRATION_SERVICE_NAME,
+      perCallerService((caller) =>
+        caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
+          ? kernelRoutines
+          : routinesIntegrationFor(
+          kernelRoutines,
+          caller,
+          {
+            isChannelPlugin: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+            holdsChannelType: (pluginId, channelType) =>
+              (channelRegistryRef as DefaultChannelRegistry | undefined)?.claimChannelType?.(pluginId, channelType) ??
+              false,
+            routineChannelOf: async (routineId) => (await routinesHandleForScope.store.get(routineId))?.channel,
+          },
+          (m) => console.warn(m),
+        ),
+      ),
+    );
     console.log(
       '[middleware] routines feature ready (manage_routine tool registered, routinesIntegration published, chat agent resolved live per run)',
     );
@@ -4131,6 +4871,11 @@ async function main(): Promise<void> {
   }
 
   const app = express();
+  // ADR 0447 rule 5 (#2744) — no request or response hands out this app or a
+  // route of it; before the first mount, so it holds for every handler.
+  hideKernelApp(app);
+  // ADR 0449 — what is mounted behind `requireAuth` runs only with a verified session.
+  guardSignedInMounts(app, requireAuth);
   // #1310 / §10o — the request trust boundary. `trust proxy` used to be
   // `true`, which trusts every hop and so made `req.secure` (and with it the
   // auth cookies' `Secure` flag) a value the sender of the request chose. It
@@ -4552,6 +5297,7 @@ async function main(): Promise<void> {
     '/api',
     requireAuth,
     createChatRouter({
+      markKernelBuilt,
       // #2336 — checks the uploads a turn names against their chat binding.
       attachmentBindings,
       // #1756 — routine delivery times in the instance zone (ADR 0240).
@@ -4599,6 +5345,7 @@ async function main(): Promise<void> {
   // inside the router is the actual authentication; the per-key tool allowlist
   // and the per-tool write scopes are the actual authorization.
   mountPublicMcp(app, requireAuth, {
+    markKernelBuilt,
     enabled: config.PUBLIC_MCP_ENABLED,
     appVersion: appVersion.version,
     allowWithoutPrivacyMasking: config.PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING,
@@ -4652,6 +5399,9 @@ async function main(): Promise<void> {
       },
       // #2318 — and is recorded in the admin audit (created later in boot).
       audit: () => adminAudit,
+      // #2461 (ADR-0397) — the installation id keys the browser chat cache;
+      // a write meant for another installation is refused.
+      instance: createInstanceIdentity(graphPool),
       // #2354 — live delivery signals, bound to the session like the
       // builder's event stream (same verdict path as requireAuth).
       deliveries: {
@@ -4682,6 +5432,17 @@ async function main(): Promise<void> {
       catalog: uiRouteCatalog,
       supportedLocales: WEB_UI_LOCALES,
       defaultLocale: WEB_UI_DEFAULT_LOCALE,
+      // ADR 0424 §13 — an entry whose plugin route needs a scope the caller
+      // does not hold is left out. The route behind a plugin-UI entry is the
+      // plugin's own route owning `/p/<id>/ui/`; a literal `/p/…` href names
+      // its route directly; any other href names no plugin route.
+      isVisible: async (req, entry) => {
+        const path = entry.pluginUi ? `/p/${entry.pluginId}/ui/` : entry.href.startsWith('/p/') ? entry.href : undefined;
+        const scope = path !== undefined ? pluginRouteRegistry.scopeAt(entry.pluginId, path) : undefined;
+        if (scope === undefined) return true;
+        const answer = await accessScopeResolver.holds(entry.pluginId, scope, sessionCallerPerson(sessionOf(req)));
+        return answer.outcome === 'held';
+      },
     }),
   );
   console.log('[middleware] ui navigation endpoint ready at /api/v1/ui/navigation');
@@ -4823,6 +5584,17 @@ async function main(): Promise<void> {
     createCredentialAskRouter({
       store: credentialAskStore,
       onResolved: (ask) => credentialBrokerRef.current?.onAskResolved(ask),
+      // ADR-0394: an ask names an existing agent the credential is attached
+      // to; its grant is bound to that agent.
+      agentById: (agentId) => {
+        const registry = getRegistry();
+        if (!registry) throw new Error('agent registry is not ready');
+        return registry.list().find((a) => a.agent.id === agentId)?.agent;
+      },
+      agentHoldsCredential: async (agentId, credentialId) => {
+        const held = await credentialBrokerRef.current?.grants.list(agentId);
+        return held?.some((g) => g.credentialId === credentialId) ?? false;
+      },
     }),
   );
   console.log(
@@ -4921,14 +5693,110 @@ async function main(): Promise<void> {
         }
         return revoked;
       },
+      // ADR 0186 / 0417 — positions of typed workflow results that name the
+      // person by e-mail lose their person fields with the purge.
+      workflowResults: () => workflowResultPurgeRef,
+      workflowLabels: () => workflowLabelPurgeRef,
+      ...(directoryStore ? { directoryAddresses: (ids) => directoryStore.addressesByObjectIds(ids) } : {}),
+      accountEmails: async (accountIds) => {
+        const users = purgeSessionUserStore;
+        if (!users) return [];
+        const records = await Promise.all(accountIds.map((id) => users.findById(id)));
+        return records.flatMap((user) => (user?.email ? [user.email] : []));
+      },
       store: memoryStore,
       ...(knowledgeGraph ? { knowledgeGraph } : {}),
       ...(graphPool ? { graphPool } : {}),
+      // ADR-0420 — the person's rows of the operator direct-send log.
+      ...(directoryStore && knowledgeGraph?.listUserChannelIdentities
+        ? {
+            directSends: ((): DirectSendsPurge => {
+              const input = (idariaUserId: string): DirectSendsOfUserInput => ({
+                idariaUserId,
+                listTeamsObjectIds: async (cluster) =>
+                  ((await knowledgeGraph.listUserChannelIdentities?.(cluster)) ?? [])
+                    .filter((identity) => identity.channelKind === 'teams')
+                    .map((identity) => identity.channelUserId),
+                personIdsOfObjectIds: (objectIds) => directoryStore.idsOfExternalIds(objectIds),
+                sendLog: operatorDirectSendLog,
+              });
+              return {
+                count: (idariaUserId) => countDirectSendsOfUser(input(idariaUserId)),
+                purge: (idariaUserId) => purgeDirectSendsOfUser(input(idariaUserId)),
+              };
+            })(),
+          }
+        : // A send log exists (Postgres) but the person's channel identities
+          // cannot be listed: named in `user_layers_unsupported`, not claimed.
+          directoryStore || graphPool
+          ? { directSends: 'unsupported' as const }
+          : {}),
+      // ADR-0415 — the person's uploads and the `turnUploads@1` audit rows.
+      ...(turnUploadStore && knowledgeGraph?.listUserChannelIdentities
+        ? {
+            turnUploads: ((store: TurnUploadStore): TurnUploadsPurge => {
+              const input = (idariaUserId: string): TurnUploadsOfUserInput => ({
+                idariaUserId,
+                listChannelUserIds: async (cluster) =>
+                  ((await knowledgeGraph.listUserChannelIdentities?.(cluster)) ?? []).map(
+                    (identity) => identity.channelUserId,
+                  ),
+                store,
+                ...(attachmentStore.store ? { objects: attachmentStore.store } : {}),
+                log: (m) => console.warn(m),
+              });
+              return {
+                count: (idariaUserId) => countTurnUploadsOfUser(input(idariaUserId)),
+                purge: (idariaUserId) => purgeTurnUploadsOfUser(input(idariaUserId)),
+              };
+            })(turnUploadStore),
+          }
+        : turnUploadStore
+          ? { turnUploads: 'unsupported' as const }
+          : {}),
       seedDir: config.MEMORY_SEED_DIR,
       tenantId: graphTenantId,
       ...(syncDurableRules ? { syncDurableRules } : {}),
       processMemory: () => serviceRegistry.get<ProcessMemoryService>('processMemory'),
       generatedObjects,
+      // ADR 0426 — the plugin layer of a user purge: declared plugin tables and
+      // the kernel's declarations for teams_* / dev_*, with the attachment
+      // files behind teams_attachments; and declared per-person memory paths.
+      ...(graphPool
+        ? {
+            pluginPersonData: createPluginPersonDataLayer({
+              pool: graphPool,
+              declarations: personDataDeclarationStore,
+              knownPlugins: () =>
+                pluginCatalog.list().flatMap((entry) => {
+                  const sql = entry.plugin.permissions_summary.sql;
+                  return sql ? [{ id: entry.plugin.id, ledger: sql.ledger }] : [];
+                }),
+              // D6 outside the prefix: ADR 0425's migration-file evidence.
+              evidence: () => buildEvidenceIndex(pluginCatalog),
+              objectStore: () => attachmentStore.store,
+              objectKeyPrefix: teamsAttachmentKeyPrefix,
+            }),
+          }
+        : {}),
+      pluginPersonPaths: async () =>
+        graphPool
+          ? (await personDataDeclarationStore.list()).paths
+          : // Without Postgres the installed manifests are the only record (D2).
+            pluginCatalog.list().flatMap((entry) =>
+              installedRegistry.has(entry.plugin.id)
+                ? (entry.plugin.permissions_summary.person_data?.person_paths ?? []).flatMap((template) => {
+                    const form = personPathForm(template);
+                    return form ? [{ pluginId: entry.plugin.id, template, form }] : [];
+                  })
+                : [],
+            ),
+      accountAadObjectIds: async (accountIds) => {
+        const users = purgeSessionUserStore;
+        if (!users) return [];
+        const records = await Promise.all(accountIds.map((id) => users.findById(id)));
+        return records.flatMap((user) => (user?.provider === 'entra' ? [user.providerUserId] : []));
+      },
     }),
   );
 
@@ -4975,7 +5843,7 @@ async function main(): Promise<void> {
       requireAuth,
       createAudienceGrantRouter({
         store: audienceGrantStore,
-        actor: (req) => req.session?.email ?? 'unknown',
+        actor: signedInEmail,
       }),
     );
     console.log(
@@ -5163,6 +6031,8 @@ async function main(): Promise<void> {
     '/api/v1/operator/agents',
     requireAuth,
     createOperatorAgentsRouter({
+      // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
+      roomAccess: () => roomAccess,
       getConfigStore: () =>
         serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
       // #2319 — granted credentials and their declared hosts in the reach.
@@ -5177,12 +6047,26 @@ async function main(): Promise<void> {
       getFacilitationEngineState: () => serviceRegistry.get<unknown>('facilitationEngine'),
       getPluginCatalog: () => pluginCatalog,
       getInstalledRegistry: () => installedRegistry,
+      // ADR-0384 — the team per agent, and its end when an agent is deleted.
+      agentTeams: agentTeamStore,
+      onOperatorTeamsInstall: noteOperatorTeamsInstall,
+      onOperatorTeamsInstallVoid: (agentId, targetId, noteId) =>
+        operatorInstallIntents.forget(agentId, 'teams', targetId, noteId),
+      teamCoupling: teamCoInvite,
+      // A deleted agent's team edges are gone: whom a lead may ask and who is
+      // reached through it in a room follow at once, as after a team edit.
+      onTeamChanged: async () => {
+        await Promise.all([consultationBroker.refresh(), coupledRooms.refresh()]);
+      },
       // #1942 — an assigned plugin whose package is gone shows as such.
       hasPackage: (id: string) => hasPackage(id, packageSources),
       // #2088 — end of service before a disable or a delete; the audit of both.
       endOfService: agentEndOfService,
       // #1881 (ADR-0218) — see `agentSlugState` above.
       slugState: agentSlugState,
+      // ADR-0420 — see the delete route.
+      removeAgentFromDirectMessageGrants: async (agentSlug: string) =>
+        (await directMessageGrantStore.removeAgent?.(agentSlug)) ?? [],
       recordAudit: async (entry) => {
         await adminAudit?.record(entry);
       },
@@ -5360,6 +6244,98 @@ async function main(): Promise<void> {
       },
     }),
   );
+  // ADR-0389 — room access. Same auth gate, a router of its own.
+  app.use(
+    '/api/v1/operator',
+    requireAuth,
+    createOperatorAgentRoomAccessRouter({
+      getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      roomAccess,
+      roomsOf: (agentId) => agentTeamStore.roomAccessOf(agentId),
+      openOf: (agentId) => roomAccessStore.openOfAgent(agentId),
+      // ADR-0389 item 7 — own availability only, as the router checks a giver.
+      giverHolds: (agentId, channelType, principal) => isAgentAvailableTo(agentId, { channelType, principal }),
+    }),
+  );
+  // ADR-0384 — agent teams. Same auth gate, a router of its own.
+  app.use(
+    '/api/v1/operator',
+    requireAuth,
+    createOperatorAgentTeamsRouter({
+      getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      teamStore: agentTeamStore,
+      consultationStore,
+      // A team edit changes whom the lead may ask (ADR-0387) and who is
+      // reached through it in a room (ADR-0386): both follow at once.
+      onTeamChanged: async () => {
+        await Promise.all([consultationBroker.refresh(), coupledRooms.refresh()]);
+      },
+      instanceDefaultSlug: () =>
+        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.instanceDefaultSlug(),
+      teamCoupling: teamCoInvite,
+      listAvailabilityPrincipals: async () =>
+        (await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.routing.listAvailabilityPrincipals()) ?? [],
+      // #2054 / ADR-0384 — the broad-reach confirmation reads the same sources
+      // as the grant routes of the agents router.
+      reachSources: () => ({
+        catalog: pluginCatalog,
+        installed: installedRegistry,
+        graph: graphPool ? new AgentGraphStore(graphPool) : undefined,
+      }),
+      recordAudit: async (entry) => {
+        await adminAudit?.record(entry);
+      },
+    }),
+  );
+  // ADR-0385 — prompt to workforce: a plan from a prompt, checked against the
+  // instance and compiled into calls of the operator routes above. Writes
+  // nothing itself; `/workforce/plan` runs as an operator job.
+  app.use(
+    '/api/v1/operator',
+    requireAuth,
+    createOperatorWorkforceRouter({
+      readInventory: async () => {
+        const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+        const registry = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
+        const identities = serviceRegistry.get<AgentIdentityStore>('agentIdentityStore');
+        if (!store || !registry || !identities) return undefined;
+        return readWorkforceInventory({
+          store,
+          identities,
+          consultation: consultationStore,
+          listPlugins: () => pluginCatalog.list().map((entry) => entry.plugin),
+          installedStatus: (pluginId) => installedRegistry.get(pluginId)?.status,
+          // The same readiness the store shows, so a plan knows which systems
+          // still need the "connect" step. Key names only, never a value.
+          readinessOf: async (plugin) =>
+            (await computeReadiness(plugin, installedRegistry, secretVault, undefined, pluginStatusRegistry)).state,
+          listOfferedPlugins: async () =>
+            registryClient.hasRegistries() ? (await registryClient.listAll()).plugins.map(registryEntryToPlugin) : [],
+          instanceDefaultSlug: () => registry.instanceDefaultSlug(),
+          reservedSlugs: [...RESERVED_AGENT_SLUGS],
+          // ADR-0384 — the team relation as the plan sees it (slugs of live agents).
+          teams: {
+            list: async () => {
+              const slugs = new Map((await store.listAgents()).map((a) => [a.id, a.slug] as const));
+              return teamPairsOf(await agentTeamStore.listEdges(), (id) => slugs.get(id));
+            },
+            // ADR-0387 — this kernel derives the consultation from the team edge.
+            consultationByTeam: true,
+            // ADR-0384 — a member may have several leads on this kernel.
+            multipleLeads: true,
+            // The team routes ask for a confirmation before a broad reach opens.
+            reachConfirmation: true,
+          },
+        });
+      },
+      resolveModel: () =>
+        resolveWorkforcePlanModel({ vault: secretVault, installedRegistry, llmProviderCatalog }),
+      compile: { teamRequest: teamMemberRequest },
+      recordAudit: async (entry) => {
+        await adminAudit?.record(entry);
+      },
+    }),
+  );
   console.log(
     '[middleware] operator-agents endpoints ready at /api/v1/operator/agents/* (auth-gated, incl. teams-identity provisioning)',
   );
@@ -5439,6 +6415,35 @@ async function main(): Promise<void> {
     '[middleware] tenant Teams sign-in ready at /api/v1/operator/teams/sign-in (auth-gated, device-code flow held server-side)',
   );
 
+  // ADR-0398 (#2464) — what this instance can do, for the operator UI: which
+  // Microsoft features (Teams channel, Teams identity, tenant sign-in,
+  // directory, Entra sign-in) it has. Each flag mirrors the check of the
+  // feature's own routes; the UI hides what is missing instead of rendering a
+  // refusal. Resolved per request: plugins come and go while the process runs.
+  app.use(
+    '/api/v1/operator/capabilities',
+    requireAuth,
+    createOperatorCapabilitiesRouter(
+      operatorCapabilityProbes({
+        channelTypes: () =>
+          registeredChannelTypes({
+            catalog: pluginCatalog,
+            installed: installedRegistry,
+            channelTypesOf: channelTypesOfPlugin,
+          }),
+        services: serviceRegistry,
+        teamsProvisioner: () => getTeamsProvisioner(serviceRegistry),
+        directory: directoryStore
+          ? {
+              registeredSourceCount: () => directoryService.registeredSources().length,
+              storedSyncStateCount: async () => (await directoryStore.listSyncStates()).length,
+            }
+          : undefined,
+        authProviders: () => authProviderRegistryRef.current,
+      }),
+    ),
+  );
+
   // Phase B+ — operator channels dashboard.
   // #2088 — the archetypes agents can be created of, for the agent directory.
   app.use(
@@ -5493,6 +6498,15 @@ async function main(): Promise<void> {
       },
     }),
   );
+  // ADR 0368 — the turns agents are working on right now (this process).
+  app.use(
+    '/api/v1/operator/turns',
+    requireAuth,
+    createOperatorTurnsRouter({
+      snapshot: () => liveTurns().snapshot(),
+      toolOwner: (toolName) => pluginToolOwner(nativeToolRegistry, toolName),
+    }),
+  );
   // #2082 — every agent's triggers, their spend and the operator's controls.
   app.use(
     '/api/v1/operator/triggers',
@@ -5521,6 +6535,8 @@ async function main(): Promise<void> {
     '/api/v1/operator/channels',
     requireAuth,
     createOperatorChannelsRouter({
+      // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
+      roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
       getConfigStore: () =>
         serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
@@ -5637,10 +6653,19 @@ async function main(): Promise<void> {
   // waves it through without reading the cookie. Attach the session best-effort
   // so the callback can refuse a completer other than the flow's starter.
   app.use('/api/v1/operator/mcp-oauth/callback', createOptionalSession(sessionDeps));
+  // ADR 0449 — the callback is its own router, outside the session gate.
+  const mcpOAuthCallbackRouter = express.Router();
+  app.use('/api/v1/operator', mcpOAuthCallbackRouter);
   app.use(
     '/api/v1/operator',
     requireAuth,
     createAgentBuilderRouter({
+      mcpOAuthCallbackRouter,
+      markKernelBuilt,
+      // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
+      roomAccess: () => roomAccess,
+      // ADR-0384 — `agent.team` in the graph.
+      agentTeams: agentTeamStore,
       // #2082 — a schedule change arms or ends its trigger right away.
       onSchedulesChanged: () => {
         void scheduleTriggerScheduler?.sync().catch((err: unknown) => {
@@ -5697,6 +6722,11 @@ async function main(): Promise<void> {
           console.warn(`[middleware] mcp pool invalidation failed: ${String(err)}`);
         });
       },
+      // ADR-0418 — curated catalog + the workflows a `plugin_only` switch would break.
+      mcpCatalog: () => mcpCuratedCatalogRef.current,
+      ...(graphPool
+        ? { workflowsUsingMcpServer: (serverId: string) => listWorkflowsUsingMcpServer(graphPool, serverId) }
+        : {}),
       // W7 UX (issue #458): MCP-capable plugins + their manifest servers_hint,
       // for the operator grant surface. Read live from the catalog so a
       // freshly-installed plugin shows up without a restart.
@@ -6024,6 +7054,7 @@ async function main(): Promise<void> {
     // timers with deadline, limits, budget and kill switch. The worker starts
     // after the channels registered their proactive senders.
     triggersRef.current = wireTriggers({
+      markKernelBuilt,
       pool: graphPool,
       limits: {
         ...DEFAULT_TRIGGER_LIMITS,
@@ -6356,7 +7387,43 @@ async function main(): Promise<void> {
     };
     const conductorWiring = await wireConductor({
       pool: graphPool,
+      conductorActions,
+      workflowStepTurns,
       mutualGrant: discussionMutualGrant,
+      // ADR 0438 — a run carries a discretion label set; its steps are
+      // checked against it. The agent egress check runs in the phase the
+      // switch names (default audit).
+      runDiscretion: {
+        port: discretionStore,
+        // Enabled plugins, the base modules and the MCP servers the agent holds
+        // tool grants on (`mcp:<serverId>`, the system an MCP action reads as).
+        grantedSystemsOf: async (agentSlug) => {
+          const entry = getRegistry()?.get(agentSlug);
+          if (!entry) return new Set<string>();
+          return agentGrantedSystems({
+            plugins: entry.plugins,
+            toolGrants: await new AgentGraphStore(graphPool).listToolGrantsForAgent(entry.agent.id),
+            baseModules: baseModuleSystems(),
+          });
+        },
+        fieldClassesOf: (readers) => {
+          const grants = serviceRegistry.get<GrantStore>('audienceGrants');
+          return fieldClassesOfReaders(readers, grants ? { grants, roles: new RoleSourceRegistry() } : undefined);
+        },
+        conversationLabelReaders: createConversationReaders({
+          getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+          knowledgeGraph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph'),
+          channelKindOf: (channel) => CHANNEL_KIND_BY_ORIGIN[channel],
+          log: (m) => console.log(m),
+        }),
+        agentEgressMode: config.CONDUCTOR_AGENT_EGRESS_MODE,
+      },
+      // ADR 0424 §8 — the readers of the conversation a channel-triggered run
+      // came from, read again at every scoped tool call.
+      conversationReaders: createScopeConversationReaders({
+        getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+        log: (m) => console.warn(m),
+      }),
       // #2090 — one reservation per conversation, shared by agent discussions
       // and native facilitations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
@@ -6408,14 +7475,22 @@ async function main(): Promise<void> {
             ? invokeMcpAction(toolId, input)
             : // S3c — only what `listActions` offers: a plugin tool that declares
               // `deterministic_action: true`. Any other id runs nothing.
-              deterministicActionRegistry.has(toolId)
-              ? invokePluginTool(nativeToolRegistry, toolId, input)
-              : Promise.resolve(undefined),
+              // ADR 0417 — the handler's `structured` result travels with its text.
+              // ADR-0423 — and only the tool of the plugin that declared the
+              // action: another plugin's tool of the same name runs nothing.
+              // `getAction` is the one lookup that finds a `conductor_only`
+              // tool; its handler runs only inside this step's action scope.
+              invokeDeclaredAction(nativeToolRegistry, deterministicActionRegistry, toolId, input),
+      declaringPluginOf: (toolId) => deterministicActionRegistry.declaringPlugin(toolId),
+      actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [
         WEBHOOK_POST_ACTION_ID,
         ...deterministicActionRegistry.list().map((id) => {
-          const requiredInputs = nativeToolRegistry.get(id)?.spec?.input_schema.required;
-          return requiredInputs?.length ? { id, requiredInputs } : id;
+          const requiredInputs = nativeToolRegistry.getAction(id)?.spec?.input_schema.required;
+          const outputSchema = deterministicActionRegistry.outputSchema(id);
+          return requiredInputs?.length || outputSchema
+            ? { id, ...(requiredInputs?.length ? { requiredInputs } : {}), ...(outputSchema ? { outputSchema } : {}) }
+            : id;
         }),
         ...listMcpActions(await conductorMcpServerStore.listMcpServers(), mcpDispatchDenial),
       ],
@@ -6473,6 +7548,11 @@ async function main(): Promise<void> {
     // Issue #437 — resolve the inbound-webhook forward reference mounted earlier
     // (before express.json()); requests arriving from here on reach the real deps.
     conductorWebhookInboundDepsRef = conductorWiring.webhookInboundDeps;
+    workflowResultPurgeRef = createWorkflowResultPurge(conductorWiring.runStore);
+    workflowLabelPurgeRef = {
+      count: (idariaUserId) => conductorWiring.runStore.countLabelReaderRows(idariaUserId),
+      purge: (idariaUserId) => conductorWiring.runStore.removeLabelReader(idariaUserId),
+    };
     discussionAdminRef.current = conductorWiring.discussionAdmin;
     // Expose the event router so plugin contexts (ctx.events.emit) resolve it lazily — US4.
     serviceRegistry.provide('conductorEventRouter', conductorWiring.eventRouter);
@@ -6483,29 +7563,67 @@ async function main(): Promise<void> {
     });
     // Expose the channel-binding store so the routines turn-capture hook can populate it — US5.
     serviceRegistry.provide('conductorChannelBindings', conductorWiring.channelBindingStore);
-    // Expose await resolution so a channel plugin can resolve a human approval in-process when the
-    // user clicks an approve/reject card button — no HTTP round-trip. `approved` maps to the engine's
-    // fail-open response shape ({ approved }); resolveAwait records the response + resumes the run.
-    serviceRegistry.provide('conductorAwaitResolver', {
-      resolve: async (
-        awaitId: string,
-        responderId: string,
-        approved: boolean,
-      ): Promise<'resumed' | 'recorded' | 'already_resolved' | 'not_a_holder'> => {
-        try {
-          const run = await conductorWiring.executor.resolveAwait(awaitId, responderId, { approved });
-          // 'waiting' ⇒ vote recorded but a quorum='all' await still needs other holders.
-          return run.status === 'waiting' ? 'recorded' : 'resumed';
-        } catch (err) {
-          if (err instanceof AwaitResponderNotHolderError) return 'not_a_holder';
-          // stale card / double-click. #1706 split the "no such await row" case out
-          // of AwaitNotPendingError for the operator route's 404; from a card button
-          // both still mean "nothing left to answer here".
-          if (err instanceof AwaitNotFoundError || err instanceof AwaitNotPendingError) return 'already_resolved';
-          throw err;
-        }
+    // ADR 0446 — `conductorAwaitResolver@2`: a channel plugin reports a person's answer to a
+    // pending human step, for an await of a channel type it holds; it names the channel user and the
+    // kernel resolves the person (directory or account link). `approved` maps to the engine's
+    // fail-open response shape ({ approved }). The first major (a responder id the plugin stated) is
+    // retired with this release and no longer registered: a read of it answers `undefined`.
+    const awaitStoreForResolver = conductorWiring.awaitStore;
+    provideConductorAwaitResolverV2(
+      serviceRegistry,
+      pluginKindFacts,
+      {
+        pendingAwaitChannelType: async (awaitId) => {
+          const aw = await awaitStoreForResolver.get(awaitId);
+          return aw && aw.status === 'waiting' ? aw.channelType : undefined;
+        },
+        // ADR-0302 — what the plugin claimed, else what its manifest derives while no other plugin
+        // claimed the type; never a claim.
+        holdsChannelType: liveChannelPluginOnly(
+          awaitHoldsChannelType(pluginTurnRules.mayState, (channelType) =>
+            (channelRegistryRef as DefaultChannelRegistry | undefined)?.channelTypeOwner?.(channelType),
+          ),
+          (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+          (pluginId) => (channelRegistryRef as DefaultChannelRegistry | undefined)?.hasLiveActivation(pluginId) ?? false,
+        ),
+        responderHolderIds: (channelType, ref) =>
+          responderHolderIds(
+            {
+              knowledgeGraph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph'),
+              activeAccountEmail: async (userId) => {
+                const user = await linkableUsers.current?.findById(userId);
+                return user && user.status === 'active' ? user.email : undefined;
+              },
+              activePersonById: async (personId) => {
+                const person = await directoryStore?.findById(personId);
+                return person?.status === 'active' && person.accountEnabled ? person : undefined;
+              },
+              activePersonByObjectId: async (aadObjectId) => {
+                const person = await directoryStore?.findActiveByObjectId(aadObjectId);
+                return person?.accountEnabled ? person : undefined;
+              },
+            },
+            channelType,
+            ref,
+            logCallerBound,
+          ),
+        resolve: async (awaitId, responderIds, approved) => {
+          try {
+            const run = await conductorWiring.executor.resolveAwait(awaitId, responderIds, { approved });
+            // 'waiting' ⇒ vote recorded but a quorum='all' await still needs other holders.
+            return run.status === 'waiting' ? 'recorded' : 'resumed';
+          } catch (err) {
+            if (err instanceof AwaitResponderNotHolderError) return 'not_a_holder';
+            // stale card / double-click. #1706 split the "no such await row" case out
+            // of AwaitNotPendingError for the operator route's 404; from a card button
+            // both still mean "nothing left to answer here".
+            if (err instanceof AwaitNotFoundError || err instanceof AwaitNotPendingError) return 'already_resolved';
+            throw err;
+          }
+        },
       },
-    });
+      logCallerBound,
+    );
     // #330 — agent-facing create+start seam for ephemeral (JIT) workflows.
     // Deny-by-default like every kernel service: a plugin only reaches it after
     // declaring the service name in its manifest (pluginServiceGrants catalog).
@@ -6560,7 +7678,15 @@ async function main(): Promise<void> {
     targetedRoleResolver = (roleKey) => conductorWiring.roleHolderRegistry.resolveHolders(roleKey);
     // Spec 2042 §5.3 — availability entries `role:<key>` are answered by the
     // same registry, from the Conductor's role snapshot (every router asks it).
-    setRoleMembership(conductorWiring.roleMembership.hasRole);
+    routerLookups.setRoleMembership(conductorWiring.roleMembership.hasRole);
+    // ADR 0424 — and access-scope group bindings and the audience floor's
+    // role source, from the same snapshot: one membership source.
+    accessScopeMembershipRef.current = conductorWiring.roleMembership.membership;
+    // Installed once the snapshot has loaded: before that every lookup is
+    // partial and would close the floor of every shared room for the boot.
+    void conductorWiring.roleMembership
+      .whenLoaded()
+      .then(() => routerLookups.setPrincipalRoles(conductorWiring.roleMembership.rolesOf));
     targetedBindingLookup = (principalIds, channelType) =>
       conductorWiring.channelBindingStore.getMany(principalIds, channelType);
     // #478 — plugin-borne workflow templates: hand the composite catalog's
@@ -6683,11 +7809,23 @@ async function main(): Promise<void> {
     // this users table; every user write reloads the snapshot.
     humanNameDirectory.attach(userStore);
 
+    // ADR 0396 — the one password policy of this process, resolved before
+    // anything can set a password. Strict loads the shipped common-password
+    // list and stops the boot when it is missing.
+    const passwordPolicy = createBootPasswordPolicy({
+      configured: config.AUTH_PASSWORD_POLICY,
+      nodeEnv: process.env['NODE_ENV'],
+      publicBaseUrl: config.PUBLIC_BASE_URL,
+      log: (m) => console.log(m),
+      warn: (m) => console.warn(m),
+    });
+
     const bootstrapResult = await runAuthBootstrap({
       userStore,
       bootstrapEmail: config.ADMIN_BOOTSTRAP_EMAIL,
       bootstrapPassword: config.ADMIN_BOOTSTRAP_PASSWORD,
       bootstrapDisplayName: config.ADMIN_BOOTSTRAP_DISPLAY_NAME,
+      passwordPolicy,
       log: (m) => console.log(m),
     });
     // Operator authorisation for the /setup wizard (auth/setupToken.ts):
@@ -6711,7 +7849,9 @@ async function main(): Promise<void> {
     const providerCatalog = new ProviderCatalog();
     for (const id of requestedProviders) {
       if (id === 'local') {
-        providerCatalog.add(new LocalPasswordProvider(userStore));
+        providerCatalog.add(
+          new LocalPasswordProvider(userStore, { policy: passwordPolicy }),
+        );
       } else if (id === 'entra') {
         if (!oauthClient) {
           console.log(
@@ -6741,7 +7881,15 @@ async function main(): Promise<void> {
       SETTING_AUTH_ACTIVE_PROVIDERS,
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
+    if (storedActiveSubsetIsVoid(providerCatalog, storedActive)) {
+      console.warn(
+        providerCatalog.size() > 0
+          ? `[auth] none of the stored active sign-in methods is available — all allowed methods are active until one of them is configured again (#2619)`
+          : `[auth] none of the stored active sign-in methods is available, and no allowed method is configured either`,
+      );
+    }
     const providerRegistry = new ProviderRegistry();
+    authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(
       activeIds
         .map((id) => providerCatalog.get(id))
@@ -6777,12 +7925,21 @@ async function main(): Promise<void> {
         registry: providerRegistry,
         userStore,
         signingKey: sessionSigningKey,
+        whitelist: emailWhitelist,
+        // ADR 0424 §13 — the scopes the signed-in account holds.
+        accessScopesOf: (session) =>
+          listHeldScopes(
+            accessScopeResolver,
+            installedRegistry.list().map((entry) => entry.id),
+            sessionCallerPerson(session),
+          ),
         publicBaseUrl: config.PUBLIC_BASE_URL,
         defaultReturnPath: config.AUTH_DEFAULT_RETURN_PATH,
         setupAllowed: bootstrapResult.setupRequired,
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,
+        passwordPolicy,
         // #965 — explicit session renewal ("I'm still here"): re-checks the
         // principal, audits every renewal, bounded by an absolute cap from
         // the original sign-in.
@@ -6905,7 +8062,7 @@ async function main(): Promise<void> {
         );
         app.use(
           '/api/v1/directory/connect',
-          createTeamsSsoGate('directory-connect', { verifier: teamsSsoVerifier }),
+          createTeamsSsoGate('directory-connect', { verifier: teamsSsoVerifier, identity: requestIdentity }),
           createDirectoryConnectRouter({
             store: directoryStore,
             listServers: () => mcpStore.listMcpServers(),
@@ -6924,6 +8081,7 @@ async function main(): Promise<void> {
       createAdminUsersRouter({
         userStore,
         audit: adminAudit,
+        passwordPolicy,
         // #1765 — a deleted account takes its routines with it.
         // The account resolves to the person's routine owner ids (their
         // `idaria_user_id` cluster, when this is their only web login).
@@ -6978,6 +8136,7 @@ async function main(): Promise<void> {
         catalog: providerCatalog,
         settings: platformSettings,
         audit: adminAudit,
+        passwordPolicy,
       }),
     );
     console.log(
@@ -7007,7 +8166,7 @@ async function main(): Promise<void> {
   // (Postgres) when a graphPool is present, else an in-memory KV (DB-less boot
   // re-seeds the default each start). Bearer tokens live in the encrypted
   // vault. Seeded on first boot only (#1483) from REGISTRY_URLS ('[]' = none),
-  // else the public default hub.idaria.ai. The live RegistryClient is reloaded from the store here and
+  // else the public default registry.idaria.ai. The live RegistryClient is reloaded from the store here and
   // again after every admin mutation, so changes apply without a restart.
   const registrySettings: RegistrySettingsKV = graphPool
     ? new PlatformSettingsStore(graphPool)
@@ -7021,6 +8180,12 @@ async function main(): Promise<void> {
     registrySeedFromEnv(config.REGISTRY_URLS),
     (m) => console.log(m),
   );
+  // ADR-0418 — `/registry/mcp-catalog.json` of the same registries; only the
+  // idaria Hub's entries are vouched for (`mcpCuratedCatalog.ts`).
+  mcpCuratedCatalogRef.current = new McpCuratedCatalog({
+    listSources: () => registryConfigStore.list(),
+    log: (m) => console.log(m),
+  });
   const registryClient = new RegistryClient({
     registries: await registryConfigStore.list(),
     timeoutMs: config.REGISTRY_FETCH_TIMEOUT_MS,
@@ -7103,17 +8268,34 @@ async function main(): Promise<void> {
     },
   });
 
+  // ADR 0449 — the callback is its own router, outside the session gate.
+  const oauthCallbackRouter = express.Router();
+  app.use('/api/v1/install', oauthCallbackRouter);
   app.use(
     '/api/v1/install',
     requireAuth,
     createInstallRouter({
+      oauthCallbackRouter,
       service: installService,
       oauthBroker,
+      // #2650 (ADR 0441) — a reinstall asks before it adopts kept memory,
+      // owned kernel rows and object files.
+      keptData: (pluginId) => pluginData.keptData(pluginId),
       // #1347 — install/uninstall rows; the uninstall row lists the grants
       // that leave with the plugin.
       ...(adminAudit ? { audit: adminAudit } : {}),
       grantsOf: (pluginId) =>
-        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore }, pluginId),
+        readGrantSnapshot(
+          {
+            publicPathGrantStore,
+            sqlGrantStore,
+            installedRegistry,
+            kernelCapabilityGrantStore,
+            directMessageGrantStore,
+            accessScopeGrantStore,
+          },
+          pluginId,
+        ),
       // #1463 — a capability the local catalog cannot provide may be provided
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through
@@ -7225,6 +8407,7 @@ async function main(): Promise<void> {
       ...workspaceDependencies,
     };
     const migrationRunner = new MigrationRunner({
+      markKernelBuilt,
       vault: secretVault,
       registry: installedRegistry,
       catalog: pluginCatalog,
@@ -7238,6 +8421,25 @@ async function main(): Promise<void> {
     });
     packageUploadService = new PackageUploadService({
       store: uploadedPackageStore,
+      // ADR-0423 — the agents a `removes_conductor_only` update would hand the tools.
+      agentsHoldingPlugin: async (pluginId) => {
+        const snapshot = await agentPluginBindingStore()?.loadSnapshot();
+        if (!snapshot) return [];
+        const holders = new Set(
+          snapshot.agentPlugins.filter((row) => row.enabled && row.pluginId === pluginId).map((row) => row.agentId),
+        );
+        return snapshot.agents.filter((agent) => holders.has(agent.id)).map((agent) => agent.slug);
+      },
+      // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
+      kernelCapabilityGrantStore,
+      // ADR 0424 — and the access-scope bindings of scopes it does not keep.
+      accessScopeGrantStore,
+      audit: () => pluginAdminAudit.current,
+      // ADR-0420 — and narrows the direct-message grant to what both versions declare.
+      directMessageGrantStore,
+      // ADR-0418 — and the MCP tools it no longer declares.
+      mcpToolGrantStore,
+      tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
       limits: {
@@ -7291,8 +8493,9 @@ async function main(): Promise<void> {
             // the PRE-UPDATE `dist/plugin.js` for a channel that is currently
             // down (no handle → `isActive` false). Skipping the call there let
             // `activate()` re-activate the old module and, now that the caller
-            // records the verdict, file it as a fresh success. `deactivate`
-            // returns early for a channel without a handle, so this is cheap.
+            // records the verdict, file it as a fresh success. For a channel
+            // without a handle `deactivate` only releases by plugin id, which
+            // is cheap; it also waits for an activation still running (#2733).
             await channelRegistryRef.deactivate(agentId);
             await channelRegistryRef.activate(agentId);
             // `channelRegistry.activate()` warns and returns when the resolver
@@ -7309,9 +8512,11 @@ async function main(): Promise<void> {
             return;
           }
           case 'tool': {
-            if (toolPluginRuntime.isActive(agentId)) {
-              await toolPluginRuntime.deactivate(agentId);
-            }
+            // #2733 — unconditional: `deactivate` waits for a running
+            // activation of the old version first. `isActive` reads false
+            // during it, and `activate` below would join it and report the
+            // old version as the new one.
+            await toolPluginRuntime.deactivate(agentId);
             // #2088 — an update may be the version that turns the plugin into
             // an archetype plugin, or one that changes its descriptor. Same
             // order as a first install: the registry first, whatever the
@@ -7439,6 +8644,8 @@ async function main(): Promise<void> {
         ...(adminAudit ? { audit: adminAudit } : {}),
         recompute: () => fieldClassificationScheduler.runNow(),
         editor: nonPersonalFieldsEditor,
+        // ADR 0430 — the columns plugins declare not personal, read live.
+        declaringTools: nativeToolRegistry,
       }),
     );
     console.log(
@@ -7478,8 +8685,29 @@ async function main(): Promise<void> {
       publicPathGrants,
       // Epic #470 C16 (#817) — the half C7 shipped a gate for but no answer to.
       sqlGrantStore,
+      // ADR-0407 — the third grant of the consent surface.
+      kernelCapabilityGrantStore,
+      // ADR 0424 — access-scope bindings, on the same surface.
+      accessScopeGrantStore,
+      // ADR-0420 — direct messages with a policy, and whom they reached.
+      directMessageGrantStore,
+      agentExists: (agentSlug: string) => {
+        const registry = getRegistry();
+        // No registry yet: no agent is known, so nothing is granted (fail closed).
+        return registry ? registry.get(agentSlug) !== undefined : false;
+      },
+      ...(directoryStore ? { knownPersonIds: (ids: readonly string[]) => directoryStore.existingIds(ids) } : {}),
+      operatorDirectSendLog,
+      // ADR-0418 — MCP tool lists on the same surface; `mcp_server` settings.
+      mcpToolGrantStore,
+      mcpServerSettingSource,
+      // #2522 — revoking `kernel:sandbox` removes the plugin's own sandbox.
+      tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // #2574 (ADR 0425) — plugin data inventory, preview and purge.
+      pluginData,
+      pluginDataPreviewTokens,
       // #1556 follow-up — the posture banner's open field count.
       ...(fieldClassificationStore
         ? {
@@ -7896,6 +9124,8 @@ async function main(): Promise<void> {
       catalog: pluginCatalog,
       registry: installedRegistry,
       builtInOptOuts,
+      // #2650 (ADR 0441) — a plugin with kept data is skipped, not adopted.
+      keptData: (pluginId) => pluginData.keptData(pluginId),
       // #2054 — profile apply attaches nothing to any agent (INV-8); the
       // apply dialog offers the capability plugins it installed for a grant.
       ...(liveProfileStorage ? { liveStorage: liveProfileStorage } : {}),
@@ -8034,6 +9264,7 @@ async function main(): Promise<void> {
   };
 
   const previewChatService = new PreviewChatService({
+    markKernelBuilt,
     resolveProvider: resolveBuilderProvider,
     draftStore,
     draftAgents: previewDraftAgents,
@@ -8175,7 +9406,14 @@ async function main(): Promise<void> {
     `idaria platform: ${builderPlatformPkg.name ?? 'idaria-middleware'} ` +
     `${builderPlatformPkg.version ?? '0.0.0'} (process booted ${new Date().toISOString()})`;
 
+  // ADR 0446 — a draft may not take the id of a module the image ships.
+  const builderBundledPluginIds = (): readonly string[] =>
+    pluginCatalog
+      .list()
+      .map((entry) => entry.plugin.id)
+      .filter((id) => pluginCatalog.isBundledId(id));
   const builderAgent = new BuilderAgent({
+    markKernelBuilt,
     resolveProvider: resolveBuilderProvider,
     draftStore,
     bus: builderSpecBus,
@@ -8183,8 +9421,10 @@ async function main(): Promise<void> {
       schedule: (userEmail: string, draftId: string) =>
         builderRebuildScheduler.schedule(userEmail, draftId),
     },
-    catalogToolNames: () => nativeToolRegistry.list(),
+    // ADR-0423 — a name is taken by a `conductor_only` tool too.
+    catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
+    bundledPluginIds: builderBundledPluginIds,
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in
     // paths.ts. It is now data-driven from the live PluginCatalog so every
@@ -8324,6 +9564,7 @@ async function main(): Promise<void> {
             builderRebuildScheduler.schedule(userEmail, draftId),
         },
         knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
+        bundledPluginIds: builderBundledPluginIds,
       },
       // Issue #56 — paginated audit-log surface
       audit: { draftStore },
@@ -8454,7 +9695,13 @@ async function main(): Promise<void> {
   // Channel runtime (Slice 2.2 scaffold — strict agnostic, no channel
   // plugin implementations registered yet; Teams & Telegram land in 2.3/2.4)
   // ────────────────────────────────────────────────────────────────────────
-  const routeRegistry = new ExpressRouteRegistry(app);
+  // ADR 0452 — every channel route runs only with a verified session unless
+  // its path is on the kernel's public path list or the closed transition list.
+  // The same session check as the plugin route registry's (no public-path
+  // short-circuit), built above.
+  const routeRegistry = new ExpressRouteRegistry(app, {
+    sessionGate: () => kernelRequireAuthRef.current,
+  });
 
   // Real TurnDispatcher: drive a ChatAgent (published as a ChatAgentBundle)
   // and stream its events straight back to the channel adapter. The orchestrator
@@ -8476,6 +9723,7 @@ async function main(): Promise<void> {
     });
 
   const orchestratorDispatcher: TurnDispatcher = createOrchestratorDispatcher({
+    markKernelBuilt,
     getChannelBlock: (channelId) =>
       pluginCatalog.get(channelId)?.plugin.channel,
     // #1598 — the shared `chatAgent` is the grant-less legacy bundle; with a
@@ -8551,11 +9799,22 @@ async function main(): Promise<void> {
       seen: new InMemoryDisclosureSeenStore(),
     },
   };
+  // ADR-0379 — a consulted colleague speaks through its own bot, or (web chat)
+  // as its own persona; nowhere else is it consulted.
+  contributionDeliveryRef.current = createContributionDelivery({
+    providers: conversationSendRegistry,
+    identityFor: ownIdentitySend.identityFor,
+    ...(graphPool ? { botPresence: createBotPresenceStore(graphPool, (m) => console.log(m)) } : {}),
+    getRoster: ownIdentitySend.getRoster,
+    disclosure: ownIdentitySend.disclosure,
+    log: (m) => console.log(m),
+  });
   // #2043 — 'agentTurn@2': the engine runs a turn as a facilitator, as an
   // authorized action under an execution scope, and gets the text back unposted.
   publishAgentTurnService({
     serviceRegistry,
     getRegistry,
+    engineTurns,
     ...(conversationMessages ? { messages: conversationMessages.hub } : {}),
     engineSources: facilitationEngineSources,
     executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),
@@ -8611,6 +9870,45 @@ async function main(): Promise<void> {
       log: (m) => console.log(m),
     },
   });
+  // ADR-0420 — 'operatorDirectSend@1': an operator process lets an agent write
+  // to a directory person, inside the policy the operator granted the plugin.
+  publishOperatorDirectSendService({
+    serviceRegistry,
+    deps: {
+      grants: directMessageGrantStore,
+      sendLog: operatorDirectSendLog,
+      declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.direct_messages ?? null,
+      findPerson: directoryStore ? (personId) => directoryStore.findById(personId) : undefined,
+      providers: targetedSendRegistry,
+      identityFor: ownIdentitySend.identityFor,
+      disclosure: ownIdentitySend.disclosure,
+      ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
+      log: (m) => console.log(m),
+    },
+  });
+  startSendLogRetention(() => (graphPool ? operatorDirectSendLog : undefined), (m) => console.log(m));
+  // ADR-0415 — 'turnUploads@1': a plugin tool reads the bytes of a file the
+  // person its agent's turn answers just handed over (or sent in answer to
+  // the plugin's own message). The bytes never reach a model.
+  publishTurnUploadsService({
+    serviceRegistry,
+    deps: {
+      store: () => turnUploadStore,
+      objects: () => attachmentStore.store,
+      declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.turn_uploads ?? null,
+      // The live agent's id: the registry serves no deleted agent.
+      agentIdOf: (slug) =>
+        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.get(slug)?.agent.id,
+      settings: readUploadSettings,
+      log: (m) => console.warn(m),
+    },
+  });
+  startTurnUploadSweep({
+    store: () => turnUploadStore,
+    objects: () => attachmentStore.store,
+    settings: readUploadSettings,
+    log: (m) => console.log(m),
+  });
 
   const channelCoreApi = createCoreApi({
     dispatcher: orchestratorDispatcher,
@@ -8646,6 +9944,7 @@ async function main(): Promise<void> {
     meetingSources: meetingSourceRegistry,
     agentIdentities: agentIdentityProviderRegistry,
     defaultChannelKeys: defaultChannelKeyRegistry,
+    coInvites: coInviteProviderRegistry,
     sessionCapabilities: sessionCapabilityHub,
     // #1086 — the channel-agnostic producer of the routines principal, for
     // every channel that drives its turn through `handleTurnStream` (in-tree:
@@ -8693,6 +9992,8 @@ async function main(): Promise<void> {
     builtInStore: builtInPackageStore,
   });
   const channelRegistry = new DefaultChannelRegistry({
+    markKernelBuilt,
+    mayActivate: (pluginId) => installService.mayActivate(pluginId),
     catalog: pluginCatalog,
     installedRegistry,
     vault: secretVault,
@@ -8716,6 +10017,10 @@ async function main(): Promise<void> {
     // idaria#838 — channels that declare `permissions.sql` get the grant
     // check and kernel-run migrations of ADR-0050, like the tool runtime.
     sqlGrantStore,
+    personDataDeclarationStore,
+    // ADR-0407 — and the operator grants of kernel capabilities.
+    kernelCapabilityGrantStore,
+    directMessageGrantStore,
     packagePathOf: (agentId) => channelPluginResolver.packagePathOf(agentId),
     coreApi: channelCoreApi,
     routes: routeRegistry,
@@ -8723,15 +10028,34 @@ async function main(): Promise<void> {
     rosterRegistry: conversationRosterRegistry,
     peopleDirectories: peopleDirectoryRegistry,
     directories: directoryService,
+    channelKeyDirectories: channelDirectoryRegistry,
     targetedSends: targetedSendRegistry,
     conversationSends: conversationSendRegistry,
     readinessProviders: readinessProviderRegistry,
     meetingSources: meetingSourceRegistry,
     agentIdentities: agentIdentityProviderRegistry,
     defaultChannelKeys: defaultChannelKeyRegistry,
+    coInvites: coInviteProviderRegistry,
   });
   channelPluginIdsRef.current = () => channelRegistry.activeIds();
   channelRegistryRef = channelRegistry;
+  // ADR-0389 — the room access and coupled-room indexes load before any
+  // channel takes a turn. Their boot loop started before the database was up
+  // (one "no database" line) and retries every two seconds; without this a
+  // turn in that gap is refused for a person who has access.
+  const [roomAccessReady, coupledRoomsReady] = await Promise.all([
+    roomAccessIndex.ensureLoaded(),
+    coupledRooms.ensureLoaded(),
+  ]);
+  const notReady = [
+    ...(roomAccessReady ? [] : ['room access']),
+    ...(coupledRoomsReady ? [] : ['coupled rooms']),
+  ];
+  if (notReady.length > 0) {
+    console.warn(
+      `[middleware] channels start before the ${notReady.join(' and ')} loaded: nobody is let in on it until the retry succeeds`,
+    );
+  }
   await channelRegistry.activateAllInstalled();
   // #2043 — every plugin had its chance to activate: from here on the kernel
   // may end message subscriptions whose ground is gone (engine plugin not

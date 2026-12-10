@@ -198,6 +198,7 @@ export class VerifierService implements ChatAgent {
         console.error(msg);
       });
     this.judge = new VerifierJudge({
+      holder: this,
       pipeline: opts.pipeline,
       ...(opts.store ? { store: opts.store } : {}),
       mode: this.mode,
@@ -205,6 +206,14 @@ export class VerifierService implements ChatAgent {
       log: this.log,
       agent: opts.orchestrator.agentId,
       offeredToolNames: () => opts.orchestrator.offeredToolNames(),
+      // ADR 0424 — HR records for the readers of the checked pass only.
+      // Feature-detected like `host`: a stand-in orchestrator without them
+      // verifies without HR records.
+      takeVerificationContext: (input) => opts.orchestrator.takeVerificationContext?.(input),
+      ...(typeof opts.orchestrator.scopedHrReader === 'function'
+        ? { scopedHrReader: () => opts.orchestrator.scopedHrReader() }
+        : {}),
+      keepVerificationLabels: (input, labels) => opts.orchestrator.keepVerificationLabels?.(input, labels),
     });
     this.turnHookRegistry = opts.turnHookRegistry;
     this.locale = opts.locale;
@@ -357,6 +366,14 @@ export class VerifierService implements ChatAgent {
     // does (`releasesWithoutVerification`).
     // #1877 — a turn that did not run (the `model_unavailable` notice) has
     // nothing to check either; the notice goes out as it is.
+    // ADR-0404 — a degraded turn (a tool committed, a later step threw) is
+    // no answer to judge and never retried: a retry would run the committed
+    // call again. Its marker becomes the localized notice, as in `chat()`.
+    if (isUnverifiedDegraded(first.result)) {
+      return toSemanticAnswer(
+        this.orchestrator.expandDegradedResult(await this.delivered(first, ledger, egress), input),
+      );
+    }
     if (
       first.result.pendingUserChoice ||
       first.result.systemNotice !== undefined ||
@@ -470,7 +487,7 @@ export class VerifierService implements ChatAgent {
       return deliverWithoutRetry();
     }
 
-    const secondVerdict = await this.judge.verdictFor(runId, input, retry.result, retry.egress);
+    const secondVerdict = await this.judge.verdictFor(runId, input, retry.result, retry.egress, retryInput);
     // `enforce` never gets `undefined` (an unverifiable retry is
     // `privacy_shield`); kept for the type.
     if (secondVerdict === undefined) return deliverWithoutRetry();
@@ -621,6 +638,13 @@ export class VerifierService implements ChatAgent {
  *  handed over, and which pass it was (`FIRST_PASS`, then 1, 2, …). */
 interface PassTurn extends EgressTurn {
   readonly pass: number;
+}
+
+/** ADR-0404 — a degraded first pass, delivered as it is in every mode. The
+ *  exception is the stream's too (`releasesWithoutVerification`): an answer
+ *  Privacy Shield v4 already rendered is a real answer and is judged. */
+function isUnverifiedDegraded(result: ChatTurnResult): boolean {
+  return result.degraded === true && result.answerSource !== 'privacy-render';
 }
 
 /** Runs one pass through the egress ledger (mark held → run → collect). */

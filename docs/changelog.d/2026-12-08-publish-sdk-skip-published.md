@@ -1,0 +1,3 @@
+### Fixed — publish-sdk skips a version npm already has (2026-12-08)
+
+When two pull requests bumped an SDK shortly after each other, both release runs tried to publish the same version and the second failed with npm E409 ("Cannot publish over previously staged version"), turning `main` red although the package was on npm (seen with `@idaria/channel-sdk` 0.3.32). `sdk-packages.mjs publish` already checked `npm view` before and after the publish; it now also treats an E409 answer to the publish itself as "already on npm", logs `<pkg>@<version> already on npm, skipping` and continues. Every other publish error still fails the job (ADR 0405).

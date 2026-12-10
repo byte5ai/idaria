@@ -1,7 +1,7 @@
 // Conductor draft-graph patch algebra (US7 conversational builder).
 //
 // The conversational builder agent authors a Conductor workflow by emitting a small,
-// closed set of structured patches over a draft `WorkflowGraph`. These seven ops are the
+// closed set of structured patches over a draft `WorkflowGraph`. These nine ops are the
 // complete basis for mutating a graph: anything else is a composition of them. Application
 // is a pure function — no I/O, no validation — so it is trivially unit-testable. The caller
 // (the builder agent / route) runs `@idaria/conductor-core` `validate()` on the *result*;
@@ -12,7 +12,8 @@
 // patches are an LLM-authoring concern, not an execution concern, so the engine's surface
 // stays minimal (validate + nextStep).
 
-import type { Step, Transition, Trigger, WorkflowGraph } from '@idaria/conductor-core';
+import { REFUSED_TRIGGER_KINDS } from '@idaria/conductor-core';
+import type { Step, Transition, Trigger, WorkflowGraph, WorkflowPhase } from '@idaria/conductor-core';
 
 export type GraphPatch =
   | { op: 'add_step'; step: Step }
@@ -20,8 +21,13 @@ export type GraphPatch =
   | { op: 'remove_step'; id: string }
   | { op: 'add_transition'; transition: Transition }
   | { op: 'remove_transition'; id: string }
+  /** ADR 0417 — change an edge in place (its `label`, `guard`); the id never changes. */
+  | { op: 'update_transition'; id: string; patch: Partial<Transition> }
   | { op: 'set_trigger'; trigger: Trigger }
-  | { op: 'set_entry'; stepId: string };
+  | { op: 'set_entry'; stepId: string }
+  /** ADR 0417 — replace the graph's display bands (order = display order). An empty
+   *  list removes them; steps keep their `phase`, which validation then reports. */
+  | { op: 'set_phases'; phases: WorkflowPhase[] };
 
 export interface ApplyResult {
   graph: WorkflowGraph;
@@ -150,10 +156,30 @@ export function applyGraphPatches(base: WorkflowGraph, patches: readonly GraphPa
         applied += 1;
         break;
       }
+      case 'update_transition': {
+        const idx = graph.transitions.findIndex((t) => t.id === patch.id);
+        const existing = idx === -1 ? undefined : graph.transitions[idx];
+        if (!existing) {
+          errors.push(`update_transition: transition '${patch.id}' not found`);
+          break;
+        }
+        const fields = isObject(patch.patch) ? (patch.patch as Partial<Transition>) : {};
+        graph.transitions[idx] = { ...existing, ...fields, id: existing.id };
+        applied += 1;
+        break;
+      }
       case 'set_trigger': {
         const tr = patch.trigger;
         if (!isObject(tr) || typeof tr.id !== 'string' || typeof tr.kind !== 'string') {
           errors.push('set_trigger: trigger.id and trigger.kind are required');
+          break;
+        }
+        // ADR 0435 — `channel` and `agent` never started a run; refused here as in validate().
+        if ((REFUSED_TRIGGER_KINDS as readonly string[]).includes(tr.kind)) {
+          errors.push(
+            `set_trigger: unsupported_trigger_kind '${tr.kind}' — use 'manual', 'event', 'cron' or 'workflow' ` +
+              "(a message to a bot starts a workflow through an 'event' trigger on the channel's event)",
+          );
           break;
         }
         // The Designer models a single trigger; keep parity by replacing rather than appending.
@@ -167,6 +193,18 @@ export function applyGraphPatches(base: WorkflowGraph, patches: readonly GraphPa
           break;
         }
         graph.entryStepId = patch.stepId; // validate() flags an unknown entry — not enforced here
+        applied += 1;
+        break;
+      }
+      case 'set_phases': {
+        const phases: unknown = patch.phases;
+        if (!Array.isArray(phases) || !phases.every((p) => isObject(p) && typeof p.id === 'string' && p.id)) {
+          errors.push('set_phases: phases must be an array of { id, label, description? }');
+          break;
+        }
+        // Shape and text are validate()'s job; an empty list drops the key entirely.
+        if (phases.length === 0) delete graph.phases;
+        else graph.phases = phases as WorkflowPhase[];
         applied += 1;
         break;
       }

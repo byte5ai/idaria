@@ -37,8 +37,8 @@ import type {
 import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import {
   badgeFor,
-  VerifierService,
 } from '../packages/harness-orchestrator/src/verifierService.js';
+import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 interface RawClaim {
   text: string;

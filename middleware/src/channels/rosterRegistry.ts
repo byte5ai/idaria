@@ -11,6 +11,8 @@ import type {
   ConversationRosterRequest,
 } from '@idaria/channel-sdk';
 
+import { boundChannelErrorCode, boundChannelErrorText } from './channelErrorText.js';
+
 export class ConversationRosterRegistry {
   private readonly providers = new Map<string, ConversationRosterProvider>();
   /** Which channel plugin (catalog id) registered which channelType — so a
@@ -77,9 +79,11 @@ export class ConversationRosterRegistry {
         ...(opts?.asChannelKey !== undefined && opts.asChannelKey !== '' ? { asChannelKey: opts.asChannelKey } : {}),
         ...(opts?.fresh === true ? { fresh: true } : {}),
       };
-      return Object.keys(request).length > 0
-        ? await provider.getRoster(conversationId, request)
-        : await provider.getRoster(conversationId);
+      const roster =
+        Object.keys(request).length > 0
+          ? await provider.getRoster(conversationId, request)
+          : await provider.getRoster(conversationId);
+      return roster ? this.bounded(channelType, roster) : roster;
     } catch (err) {
       this.log(`rosterRegistry: ${channelType} getRoster FAILED — treating as unknown`, {
         channelType,
@@ -87,5 +91,19 @@ export class ConversationRosterRegistry {
       });
       return undefined;
     }
+  }
+
+  /** ADR-0406 — the roster's failure text is bounded once, for every reader. */
+  private bounded(channelType: string, roster: ConversationRoster): ConversationRoster {
+    if (roster.statusDetail === undefined && roster.statusCode === undefined) return roster;
+    const code = boundChannelErrorCode(roster.statusCode ?? roster.status ?? 'unknown');
+    const source = { channelType, operation: 'roster' };
+    return {
+      ...roster,
+      ...(roster.statusCode !== undefined ? { statusCode: code } : {}),
+      ...(roster.statusDetail !== undefined
+        ? { statusDetail: boundChannelErrorText(roster.statusDetail, code, source, (line) => this.log(line)) }
+        : {}),
+    };
   }
 }

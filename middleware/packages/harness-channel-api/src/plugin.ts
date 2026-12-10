@@ -10,9 +10,11 @@
  *                            exempted in `publicPaths.ts`, and (as of the
  *                            issue #438 follow-up) actually enforced: gated
  *                            by `ctx.operatorAuth` inside
- *                            `adminKeysRouter.ts` itself, since
- *                            `core.registerRouter` applies no auth of its
- *                            own — see that file's doc comment.
+ *                            `adminKeysRouter.ts` itself — see that file's
+ *                            doc comment. Since ADR 0452 the kernel also
+ *                            puts its session check into the mount of every
+ *                            `core.registerRouter` path that is not on the
+ *                            kernel's public path list.
  *
  * Follows the same "built-in package, activate(ctx, core)" shape as
  * `@idaria/ui-channel` (byte5ai/idaria-ui-support) — see that package for the

@@ -27,6 +27,10 @@ export type LabelSubjectKind = 'turn' | 'memorable' | 'memory_file' | 'process';
 
 export interface DiscretionAuditEntry {
   readonly turnId?: string;
+  /** ADR 0438 — the conductor run a flow decision of a run belongs to. */
+  readonly runId?: string;
+  /** ADR 0438 — the step of that run. */
+  readonly stepId?: string;
   readonly agentSlug?: string;
   readonly egress: 'people' | 'agent' | 'memory' | 'integration';
   /** Agent slug, integration id or conversation key; never content. */

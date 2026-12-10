@@ -24,6 +24,7 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createFieldClassificationRoutes } from '../src/privacy/fieldClassification/routes.js';
 import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
 import { candidateFingerprint } from '../src/privacy/fieldClassification/engine.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const GUARD_ID = '@idaria/plugin-privacy-guard';
 const DATASET = '0f5c1c3a-1111-4222-8333-444455556666';
@@ -119,11 +120,11 @@ async function makeHarness(
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as express.Request & { session?: unknown }).session = {
+    signIn(req, {
       sub: 'admin@example.com',
       uid: USER_ID,
       email: 'admin@example.com',
-    } as never;
+    });
     next();
   });
   app.use(
@@ -440,12 +441,12 @@ describe('field-classification routes', () => {
     assert.equal(harness.audits.length, 4);
   });
 
-  it('a personal field can only be kept masked', async () => {
+  it('a personal field can only be kept masked without an override (ADR 0430)', async () => {
     harness = await makeHarness();
     const { id, fingerprint } = await seed(harness.store, 'partner_id', 'res.partner');
     const res = await decide(id, 'confirm', fingerprint);
     assert.equal(res.status, 409);
-    assert.deepEqual(await res.json(), { error: 'action_not_allowed', status: 'personal' });
+    assert.deepEqual(await res.json(), { error: 'action_not_allowed', status: 'personal', overridable: true });
     assert.equal(npf(), undefined);
   });
 

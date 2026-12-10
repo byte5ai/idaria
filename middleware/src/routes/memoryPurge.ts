@@ -32,9 +32,27 @@ import {
   purgeUserData,
   resolveUserSelector,
   unsupportedUserLayers,
+  type DirectSendsPurge,
+  type TurnUploadsPurge,
+  type WorkflowLabelReaderPurge,
   type ResolvedPurgeUser,
+  type UserDataCounts,
 } from '../services/memoryPurgeUser.js';
 import type { GeneratedObjectFilter, GeneratedObjectsRegistry } from '../services/generatedObjects.js';
+import type { WorkflowResultPurge } from '../conductor/typedResultPurge.js';
+import {
+  executedPluginCounts,
+  planPluginLayer,
+  plannedPluginCounts,
+  pluginDeleteBody,
+  pluginPreviewBody,
+  pluginWarnings,
+  type PluginDataRouterDeps,
+  type PluginLayerPlan,
+} from './memoryPurgePluginData.js';
+import { PLUGIN_DATA_BUSY, PluginDataPurgeError } from '../services/pluginPersonDataPurge.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Danger-Zone memory purge — operator-facing admin endpoints.
@@ -54,6 +72,11 @@ import type { GeneratedObjectFilter, GeneratedObjectsRegistry } from '../service
  *   - Knowledge-Graph conversation history (#1334) — Turns, Sessions, Runs,
  *     agent invocations, tool calls, plans and the Facts derived from the
  *     turns — `count/purgeConversationHistory`
+ *   - ADR 0426, `user` axis only, FIRST — plugin data: the declared person
+ *     tables of every plugin (installed or not) and the kernel's own
+ *     declarations for the plugin-owned kernel tables, in one transaction;
+ *     a failure there stops the purge before any other layer ran. Declared
+ *     per-person memory paths join the scratch targets.
  *
  * ONE plan ({@link planPurge}) feeds both endpoints, so the preview counts
  * exactly what the delete removes (#1335). Warnings travel as codes plus
@@ -88,7 +111,7 @@ const CONFIRM_ALL = 'DELETE ALL MEMORY';
  *  the confirmation, short enough that the counts are still the ones seen. */
 export const PREVIEW_TOKEN_TTL_MS = 10 * 60 * 1000;
 
-export interface MemoryPurgeDeps {
+export interface MemoryPurgeDeps extends PluginDataRouterDeps {
   store: MemoryStore;
   /** Optional — absent on a KG-less boot. The purge then runs the scratch leg
    *  only and reports zero Knowledge-Graph counts. */
@@ -109,6 +132,15 @@ export interface MemoryPurgeDeps {
   /** #1843 — the processes a person created go with a user purge. Resolved
    *  per call: the provider can change at runtime. */
   processMemory?: () => ProcessMemoryService | undefined;
+  /** ADR-0420 — the person's rows of the operator direct-send log go with a
+   *  user purge (ADR-0186). */
+  directSends?: DirectSendsPurge;
+  /** ADR-0415 — the person's uploads and their `turnUploads@1` audit rows go
+   *  with a user purge (ADR-0186). */
+  turnUploads?: TurnUploadsPurge;
+  /** ADR 0438 — the person leaves the reader lists of stored workflow run labels.
+   *  Late-bound: the conductor is wired after this route. */
+  workflowLabels?: () => WorkflowLabelReaderPurge | undefined;
   /** #1986 (ADR-0187) — generated Office/Diagram files: the user axis
    *  releases the person's, axis `all` every record. */
   generatedObjects?: GeneratedObjectsRegistry;
@@ -123,6 +155,17 @@ export interface MemoryPurgeDeps {
    * `sessions_not_revoked`.
    */
   revokeAccountSessions?: (accountIds: readonly string[]) => Promise<number>;
+  /**
+   * ADR 0186 / ADR 0417 — positions of typed workflow results that name the
+   * person by e-mail lose their person fields with a user purge. Resolved per
+   * call (the Conductor is wired after this router). Absent ⇒ not reached.
+   */
+  workflowResults?: () => WorkflowResultPurge | undefined;
+  /** The e-mail addresses of these accounts (`users.email`), for `workflowResults`. */
+  accountEmails?: (accountIds: readonly string[]) => Promise<string[]>;
+  /** ADR 0300 — directory mail and UPN of the people with these AAD object ids
+   *  (the ids of the person's Teams identities), for `workflowResults`. */
+  directoryAddresses?: (aadObjectIds: readonly string[]) => Promise<string[]>;
 }
 
 /** A warning the UI translates: `adminDangerZone.warnings.<code>`. */
@@ -139,7 +182,23 @@ export interface PurgeWarning {
     | 'user_unknown'
     | 'user_layers_unsupported'
     | 'generated_files_pending'
-    | 'sessions_not_revoked';
+    | 'sessions_not_revoked'
+    /** ADR 0417 — typed workflow results that kept changing during the purge. */
+    | 'workflow_results_skipped'
+    /** ADR 0426 — plugins whose tables nobody declared; tables the purge skipped;
+     *  prose columns it does not search; attachment files that stayed. */
+    | 'plugin_data_undeclared'
+    | 'plugin_data_unreachable'
+    | 'plugin_free_text_not_searched'
+    | 'plugin_files_left'
+    /** ADR 0426 — a count of the plan failed (timeout, privilege); the delete still runs. */
+    | 'plugin_count_failed'
+    /** ADR 0426 — a plugin's current declaration is not stored yet; the purge used the stored one. */
+    | 'plugin_data_declarations_pending'
+    /** ADR 0426 D6 — a plugin's ledger or the catalog's migration evidence
+     *  could not be read; the purge runs without it. */
+    | 'plugin_ledger_unreadable'
+    | 'plugin_evidence_unavailable';
   params?: Record<string, string>;
 }
 
@@ -155,6 +214,11 @@ interface PurgePlan {
   /** #2292 — the person's accounts (`users.id` of their `web` identities),
    *  read before the identity step deletes the links. */
   accountIds: readonly string[];
+  /** ADR 0417 — the person's e-mail addresses (`email` identities, account
+   *  e-mails), read before the identity step; they find workflow positions. */
+  personEmails: readonly string[];
+  /** ADR 0426 — the plugin layer (`user` axis), resolved with the rest. */
+  plugin: PluginLayerPlan | null;
 }
 
 /**
@@ -327,11 +391,29 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         if (!scratchTargets.includes(target)) scratchTargets.push(target);
       }
     }
+    const accountIds = accountIdsOf(user, selector, identities);
+    const personEmails = user ? await personEmailsOf(identities, accountIds) : [];
+    // ADR 0426 — what the person left in plugin tables and plugin memory trees.
+    const plugin =
+      axis === 'user'
+        ? await planPluginLayer(deps, deps.store, {
+            selector,
+            ...(user ? { idariaUserId: user.idariaUserId } : {}),
+            identities,
+            accountIds,
+            emails: personEmails,
+          })
+        : null;
+    for (const target of plugin?.memoryTargets ?? []) {
+      if (!scratchTargets.includes(target)) scratchTargets.push(target);
+    }
     const base = {
       scratchTargets,
       reseedEntries,
       user,
-      accountIds: accountIdsOf(user, selector, identities),
+      accountIds,
+      personEmails,
+      plugin,
       generated: null,
       ...kgFilters(axis, user?.idariaUserId ?? selector, tenantId, actorIdariaUserId),
     };
@@ -345,11 +427,44 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     return null;
   }
 
+  /**
+   * ADR 0417 — the person's addresses, compared without case: their accounts'
+   * e-mails, every linked channel identity whose id is an address (`email`
+   * identities), and the directory mail and UPN behind each Teams identity
+   * (`teams:<AAD object id>`, ADR 0300), also of a deprovisioned person.
+   */
+  async function personEmailsOf(
+    identities: readonly UserChannelIdentity[],
+    accountIds: readonly string[],
+  ): Promise<string[]> {
+    const emails = identities.map((i) => i.channelUserId).filter((id) => id.includes('@'));
+    if (accountIds.length > 0 && deps.accountEmails) emails.push(...(await deps.accountEmails(accountIds)));
+    const objectIds = identities.filter((i) => i.channelKind === 'teams').map((i) => i.channelUserId);
+    if (objectIds.length > 0 && deps.directoryAddresses) emails.push(...(await deps.directoryAddresses(objectIds)));
+    return [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))];
+  }
+
+  /** ADR 0417 — what the purge would strip from typed workflow results. */
+  async function workflowResultCounts(
+    plan: PurgePlan,
+  ): Promise<Pick<MemoryPurgeCounts, 'workflowPositions' | 'workflowMessages'>> {
+    const workflowResults = deps.workflowResults?.();
+    if (!workflowResults || plan.personEmails.length === 0) return {};
+    const counts = await workflowResults.count(plan.personEmails);
+    return { workflowPositions: counts.positions, workflowMessages: counts.messages };
+  }
+
   function userDataDeps(): Parameters<typeof countUserData>[0] {
     const processMemory = deps.processMemory?.();
     return {
       ...(deps.knowledgeGraph ? { kg: deps.knowledgeGraph } : {}),
       ...(processMemory ? { processMemory } : {}),
+      ...(deps.directSends ? { directSends: deps.directSends } : {}),
+      ...(deps.turnUploads ? { turnUploads: deps.turnUploads } : {}),
+      ...((): { workflowLabels?: WorkflowLabelReaderPurge } => {
+        const workflowLabels = deps.workflowLabels?.();
+        return workflowLabels ? { workflowLabels } : {};
+      })(),
     };
   }
 
@@ -393,7 +508,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         deps.generatedObjects && plan.generated
           ? (await deps.generatedObjects.count(plan.generated)).objects
           : 0,
+      ...(await workflowResultCounts(plan)),
       ...(plan.accountIds.length > 0 ? { sessionsRevoked: plan.accountIds.length } : {}),
+      ...plannedPluginCounts(plan.plugin),
     };
   }
 
@@ -402,7 +519,19 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
   async function executePlan(plan: PurgePlan, deleted: MemoryPurgeCounts): Promise<void> {
     const kg = deps.knowledgeGraph;
     const history = historyPrimitives();
+    // ADR 0426 (owner decision 4) — the plugin layer runs FIRST, in one
+    // transaction. A failure there rolls it back and throws before any other
+    // layer deleted anything; the purge can be repeated.
+    if (plan.plugin) {
+      const outcome =
+        plan.plugin.data && deps.pluginPersonData
+          ? await deps.pluginPersonData.execute(plan.plugin.data, plan.plugin.values)
+          : null;
+      Object.assign(deleted, executedPluginCounts(plan.plugin, outcome));
+    }
     deleted.scratch = await deletePurgeTargets(deps.store, plan.scratchTargets);
+    // The plugins' memory paths are scratch targets: deleted only now.
+    if (plan.plugin) deleted.pluginMemoryPaths = plan.plugin.memoryTargets.length;
     if (kg && plan.mkFilter) {
       const mk = await kg.purgeMemorableKnowledge(plan.mkFilter);
       deleted.kg = mk.deletedNodes;
@@ -420,8 +549,17 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       deleted.generatedFiles = released.deleted;
       deleted.generatedPending = released.pending;
     }
+    // ADR 0417 — before the identity step, like the files: keyed by the e-mails
+    // the plan read while the identities still existed.
+    const workflowResults = deps.workflowResults?.();
+    if (workflowResults && plan.personEmails.length > 0) {
+      const removed = await workflowResults.purge(plan.personEmails);
+      deleted.workflowPositions = removed.positions;
+      deleted.workflowMessages = removed.messages;
+      if (removed.skippedRows) deleted.workflowRowsSkipped = removed.skippedRows;
+    }
     if (erasesUserData(plan)) {
-      const userData = { datasets: 0, processes: 0, identity: 0 };
+      const userData: UserDataCounts = { datasets: 0, processes: 0, identity: 0 };
       try {
         await purgeUserData(userDataDeps(), plan.user.idariaUserId, userData);
       } finally {
@@ -454,6 +592,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     if ((counts.generatedPending ?? 0) > 0) {
       warnings.push({ code: 'generated_files_pending', params: { count: String(counts.generatedPending) } });
     }
+    if ((counts.workflowRowsSkipped ?? 0) > 0) {
+      warnings.push({ code: 'workflow_results_skipped', params: { count: String(counts.workflowRowsSkipped) } });
+    }
     if (plan && erasesUserData(plan)) {
       const missing = unsupportedUserLayers(userDataDeps());
       if (missing.length > 0) {
@@ -479,6 +620,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       const w = userAxisWarning(counts.scratch, graphSide);
       if (w) warnings.push(w);
     }
+    warnings.push(...pluginWarnings(counts, plan?.plugin ?? null));
     if (!auditStore) warnings.push({ code: 'audit_unavailable' });
     return warnings;
   }
@@ -508,16 +650,34 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         identityCount: counts.identity ?? 0,
         generatedFileCount: counts.generatedFiles ?? 0,
         sessionAccountCount: counts.sessionsRevoked ?? 0,
+        workflowPositionCount: counts.workflowPositions ?? 0,
+        workflowMessageCount: counts.workflowMessages ?? 0,
+        // ADR-0420 — only when the send log was counted (user axis, a log the
+        // backend can reach); absent otherwise, which is not zero.
+        ...(counts.directSends !== undefined ? { directSendCount: counts.directSends } : {}),
+        // ADR-0415 — likewise only when counted.
+        ...(counts.turnUploads !== undefined ? { turnUploadCount: counts.turnUploads } : {}),
+        // ADR 0438 — likewise only when counted.
+        ...(counts.workflowLabels !== undefined ? { workflowLabelRowCount: counts.workflowLabels } : {}),
         ...(plan.user ? { resolvedUser: plan.user } : {}),
+        ...pluginPreviewBody(counts, plan.plugin),
         reseedEntries: plan.reseedEntries,
         warnings: planWarnings(axis, counts, plan),
         previewToken: token,
         previewExpiresAt: new Date(expiresAt).toISOString(),
       });
     } catch (err) {
-      res
-        .status(400)
-        .json({ error: errorCode(err) ?? 'memory_purge_preview_failed', message: errorMessage(err) });
+      const code = errorCode(err);
+      if (!code) {
+        answerInternalError(
+          res,
+          { code: 'memory_purge_preview_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_preview_failed' } },
+          err,
+          'memory-purge',
+        );
+        return;
+      }
+      res.status(400).json({ error: code, message: errorMessage(err) });
     }
   });
 
@@ -567,10 +727,21 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     let plan: PurgePlan;
     let planned: MemoryPurgeCounts;
     try {
-      plan = await planPurge(axis, selector, reseed, req.session?.idaria_user_id);
+      plan = await planPurge(axis, selector, reseed, sessionOf(req)?.idaria_user_id);
       planned = await countPlan(plan);
     } catch (err) {
-      res.status(400).json({ error: errorCode(err) ?? 'memory_purge_failed', message: errorMessage(err) });
+      const code = errorCode(err);
+      if (!code) {
+        // Planning only reads: nothing was deleted.
+        answerInternalError(
+          res,
+          { code: 'memory_purge_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_failed' } },
+          err,
+          'memory-purge',
+        );
+        return;
+      }
+      res.status(400).json({ error: code, message: errorMessage(err) });
       return;
     }
 
@@ -586,8 +757,13 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
           planned: { ...planned, reseedEntries: plan.reseedEntries },
         });
       } catch (err) {
-        console.error('[memory-purge] audit write failed, purge refused:', errorMessage(err));
-        res.status(500).json({ error: 'audit_write_failed', message: errorMessage(err) });
+        // Refused: nothing was deleted.
+        answerInternalError(
+          res,
+          { code: 'audit_write_failed', text: WRITE_FAILED_TEXT, extra: { error: 'audit_write_failed' } },
+          err,
+          'memory-purge',
+        );
         return;
       }
     } else {
@@ -616,7 +792,17 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
             console.error('[memory-purge] audit outcome write failed:', errorMessage(auditErr));
           });
       }
-      res.status(500).json({ error: errorCode(err) ?? 'memory_purge_failed', message: errorMessage(err) });
+      if (!(err instanceof PluginDataPurgeError)) {
+        answerInternalError(
+          res,
+          { code: 'memory_purge_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'memory_purge_failed' } },
+          err,
+          'memory-purge',
+        );
+        return;
+      }
+      // ADR 0426 — a plugin's lock is held elsewhere: nothing was deleted, try again.
+      res.status(err.code === PLUGIN_DATA_BUSY ? 409 : 500).json({ error: err.code, message: err.message });
       return;
     }
 
@@ -663,6 +849,12 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       identityDeleted: deleted.identity ?? 0,
       generatedFilesDeleted: deleted.generatedFiles ?? 0,
       sessionsRevoked: deleted.sessionsRevoked ?? 0,
+      workflowPositionsCleared: deleted.workflowPositions ?? 0,
+      workflowMessagesCleared: deleted.workflowMessages ?? 0,
+      ...(deleted.directSends !== undefined ? { directSendsDeleted: deleted.directSends } : {}),
+      ...(deleted.turnUploads !== undefined ? { turnUploadsDeleted: deleted.turnUploads } : {}),
+      ...(deleted.workflowLabels !== undefined ? { workflowLabelRowsCleared: deleted.workflowLabels } : {}),
+      ...pluginDeleteBody(deleted, plan.plugin),
       ...(reseededFiles !== undefined ? { reseededFiles } : {}),
       ...(auditId ? { auditId } : {}),
       warnings,

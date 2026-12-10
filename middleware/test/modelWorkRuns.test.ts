@@ -18,7 +18,6 @@ import express from 'express';
 import type { Pool } from 'pg';
 
 import { admitModelCall, isModelCallNotCovered } from '@idaria/llm-provider';
-import { resetModelGatewayForTests, setModelGatewayMode } from '@idaria/usage-telemetry';
 
 import { ModelWorkBudgetError, createModelWorkRuns, type ModelWorkKind } from '../src/platform/modelWorkRuns.js';
 import {
@@ -30,6 +29,8 @@ import {
   TOPIC_REGROUPING,
 } from '../src/platform/modelWorkKinds.js';
 import { rawModelServiceAccess } from '../src/platform/pluginServiceGrants.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 afterEach(() => resetModelGatewayForTests());
 
@@ -208,7 +209,7 @@ describe('raw model services', () => {
 describe('operator jobs — the route middleware', () => {
   async function serve(runs: ReturnType<typeof createModelWorkRuns>, handler: express.RequestHandler): Promise<{ url: string; close: () => Promise<void> }> {
     const app = express();
-    app.post('/job', runs.middleware(job(5)), handler);
+    app.post('/job', signedInAs(), runs.middleware(job(5)), handler);
     const server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });

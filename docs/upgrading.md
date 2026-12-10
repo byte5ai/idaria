@@ -1,7 +1,9 @@
 # Upgrade and migration guide
 
 How to move an idaria deployment from one version to the next.
-[`CHANGELOG.md`](CHANGELOG.md) records *what* changed; this guide covers *how
+[`CHANGELOG.md`](CHANGELOG.md) and the GitHub Release notes record *what*
+changed (entries not folded yet sit in [`changelog.d/`](changelog.d/README.md));
+this guide covers *how
 to migrate*: renamed environment variables, schema changes, removed config
 keys, and shifts in the plugin API.
 
@@ -17,7 +19,8 @@ keys, and shifts in the plugin API.
 ## General upgrade steps
 
 1. Read the section for your target version below, plus the
-   [`CHANGELOG.md`](CHANGELOG.md) entries since your current one.
+   [`CHANGELOG.md`](CHANGELOG.md) entries (or GitHub Release notes) since your
+   current one.
 2. Back up your Postgres volume, your `VAULT_KEY` and your
    `CREDENTIAL_KEYCHAIN_KEY`.
 3. Pull the new image. Pin a release with `IDARIA_VERSION`, see the
@@ -356,6 +359,182 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
+
+- **Behaviour change for existing workflows.** An `action` step that **throws** (an MCP call
+  that answers `auth_required`, `failed`, `tool_error`, `blocked`, `input_required` or
+  `outcome_unknown`, a plugin action that throws, an action the host cannot run, a step
+  timeout) now takes the step's `fallbackTransitionId` when it declares one, exactly like an
+  unmet postcondition. Until now such a run ended `failed` at that step, whatever the graph
+  said. Affected are only action steps **with** a fallback; check those workflows: their
+  error path now also runs when the action itself fails, and the run can end `completed`.
+  The failed step's result is `{ ok: false, error: { code, category, message } }`, so the
+  error path can branch on `steps.<id>.error.category` (for example `auth`); `message` is the
+  kernel's fixed sentence for the code, the service's own text is only on the step row (run
+  trace) and in the server log. Agent steps are
+  unchanged: a failed turn still fails the run. A fallback that leads back to the same action is
+  bounded: the third throw of a step ends the run `failed`. Retrying over the fallback is safe
+  only for an idempotent action; after `action_outcome_unknown` the call may already have
+  taken effect.
+- **Plugin authors.** A deterministic action can name its cause by throwing plugin-api's
+  `ConductorActionError` with `code` `auth_required`, `unreachable`, `refused` or `tool_error`
+  (`@idaria/plugin-api`, from this release); the kernel reads it by `name` and `code` and keeps
+  its sentence only when it is one plain line (ADR 0406). Any other throw is recorded as
+  `action_plugin_error`.
+- **New run error codes.** `error_code` of runs and steps can now be `action_auth_required`,
+  `action_unreachable`, `action_outcome_unknown`, `action_refused`, `action_tool_error`,
+  `action_plugin_error`, `action_result_invalid` (ADR 0417; all instead of `effect_threw` for
+  these actions) and `start_failed`. Their messages on the step row and the incident are bounded
+  like a channel plugin's failure text (ADR 0406: one line, 300 characters, the kernel's
+  sentence in place of anything exception-shaped or carrying a URL or credential). `webhook.post` throws keep
+  `effect_threw`. A reader that switches on `error_code` should add them; an unknown code is
+  still read as "cause not recorded".
+- **Incidents.** Conductor migration `0017_workflow_incidents.sql` (applied at boot) adds
+  `conductor_workflow_incidents`. A non-manual run of a library workflow that fails, or
+  completes only through a failed action's fallback, opens one incident per workflow; so does
+  a scheduled start that fails before a run exists. The next clean run closes it. Each
+  incident names the failed step and action (`stepId`, `actionId`, and `mcpServerId` for an
+  MCP action). Resolved incidents are deleted 90 days after they were resolved.
+  `GET /api/v1/operator/conductors` now carries `incident` (or `null`) on every workflow;
+  new are `GET /api/v1/operator/conductors/incidents` and
+  `POST /api/v1/operator/conductors/:slug/incident/acknowledge` (admin audit
+  `conductor.incident_acknowledged`).
+- **Reserved slug.** `incidents` is now a reserved workflow slug. A workflow that already uses
+  it can no longer be opened by `GET /conductors/incidents`; rename it.
+- No new environment variable.
+
+## Next release — canvas publishing is a grant (ADR 0413)
+
+A system module brings no model-facing tools
+([ADR-0413](adr/0413-a-system-module-brings-no-model-facing-tools.md)): only capability plugins
+can be granted to an agent, so a system module's tools reached no agent that could be granted them
+(idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
+`canvas_publish_lumen`) move from the canvas helper into the capability plugin
+`@idaria/canvas-publish` (`idaria-ui-support`).
+
+- **Canvas operators.** Update `ui-orchestrator` to 0.7.0, install `@idaria/canvas-publish`,
+  and grant it to every agent a canvas is bound to. The instance default agent holds the base
+  modules only ([ADR-0366](adr/0366-the-instance-default-agent-holds-only-the-base-modules.md))
+  and cannot fill canvas views; bind the canvas to a named agent. An agent offered no
+  canvas-output tool answers a new canvas view as plain chat, and the canvas says which grant
+  is missing; deterministic actions of other plugins and refreshes keep working. Grant rows
+  for `@idaria/ui-orchestrator` from before #2054 stop giving the tools once the helper is on
+  0.7.0. Older helper versions keep working on the new kernel as before.
+- **Plugin authors.** A system module that calls `ctx.tools.register` still gets its tool
+  registered, and the kernel log names it once: `system module '…' registered the
+  model-facing tool '…'`. Move such a tool into a capability plugin that requires a service of
+  the system module. To learn whether an agent's model is offered a tool right now (registered,
+  active and granted), a system module reads `offeredToolNames()` of the envelope's agent.
+- No migration, no new environment variable.
+
+## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)
+
+plugin-api 1.118.0. A plugin's `ctx.tools.invoke` now runs a tool only when a grant covers
+the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
+
+- **Update the canvas helper first, then the kernel.** `ui-orchestrator` (the
+  "UI Presentation Helper" from `idaria-ui-support`) needs the version built for plugin-api
+  1.118.0, which names the agent a canvas turn belongs to. That version also runs on an older
+  kernel, so the order is: (1) update the plugin, (2) update the kernel. With an older plugin
+  version on the new kernel, canvas turns are still answered by the agent, but the canvas
+  fast path, canvas refresh, row details and native deterministic actions stop; an action may
+  end without a visible answer. The kernel log then carries one line per activation:
+  `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
+- **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
+  the call runs only for tools that agent itself may call, and only for a plugin that agent
+  holds (or a system module). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
+  `depends_on` (directly or through the dependency chain). A system module that runs a tool for an agent names it:
+  `ctx.tools.invoke(name, input, { agentId })` with the id from `AgentEnvelope.agentId`. The
+  kernel's question cards, calendar, roster and graph tools never run through
+  `ctx.tools.invoke`. A refused call rejects with an error named `ToolInvokePermissionError`.
+- **Services.** `nativeToolRegistry` and `orchestratorRegistry` are no longer resolvable by a
+  plugin that is not bundled, whatever its manifest declares
+  (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
+- No migration, no new environment variable.
+
+## Next release — helper and MCP tool names are reserved (#2554)
+
+- **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` also refuse every name
+  that starts with `ask_` (the kernel's helper tools) or `mcp__` (MCP tools), for bundled modules
+  too; the activation fails with `ReservedKernelToolNameError`, and the Builder refuses such an
+  id in a spec. Rename the tool; no plugin in the idaria repositories is affected.
+- **Channel plugins (ADR 0406).** The kernel bounds the failure text a channel plugin returns
+  (one line, 300 characters, withheld when it looks like a raw error or carries a URL), keeps
+  only lower-snake-case codes and never quotes a provider that throws. Return a stable `code`
+  and a fixed sentence; log the original. `@idaria/channel-sdk` 0.3.29 adds the optional
+  `ConversationRoster.statusCode`.
+- No migration, no new environment variable.
+
+## Next release — kernel tool names are reserved (#2511)
+
+- **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` refuse a name the
+  kernel registers itself (for example `memory`, `ask_user_choice`, `consult`, `execute`,
+  `publish`, `manage_routine`, `book_meeting`), also before the first agent is built. The
+  plugin's activation fails with an error named `ReservedKernelToolNameError`, and the Builder
+  refuses such a tool id in a spec. Rename the tool; no plugin in the idaria repositories is
+  affected. The bundled memory providers, which provide `memory` by design, are unchanged; a
+  local-dev package (`PLUGIN_DEV_DIR`) that reuses their id is refused like an upload.
+- No migration, no new environment variable.
+
+## Next release — `agentToolInvoker@1` is gone (#2508)
+
+- **Canvas helper.** The kernel no longer publishes `agentToolInvoker@1`, the service the
+  canvas' deterministic actions fell back to. It checked a tool against the instance default
+  agent, which holds the base modules only since ADR 0366, so no deterministic action ran
+  through it; nothing that works today stops. `ui-orchestrator` 0.6.2 (the "UI Presentation
+  Helper" from `idaria-ui-support`) no longer reads it. Older versions still declare it under
+  `optional_requires`, activate as before and get nothing back: the name is reserved, no plugin
+  may publish it. Update the plugin anyway.
+- **Plugin authors.** Run a tool for an agent with `ctx.tools.invoke(name, input, { agentId })`
+  (system modules, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` answers
+  `undefined`, and `ctx.services.provide('agentToolInvoker', …)` throws.
+- No migration, no new environment variable.
+
+## Next release — stdio MCP config keys are checked (ADR 0402)
+
+- The config fields of a stdio MCP server are environment variables of its process. Saving
+  them (`PUT /api/v1/operator/mcp-servers/:id/config`) now refuses a key that is not a variable
+  name (`[A-Za-z_][A-Za-z0-9_]*`) or a `{placeholder}` of the command line, a duplicate key, and a
+  reserved runtime, loader or shell variable (`MCP_STDIO_RESERVED_ENV_KEYS` and
+  `MCP_STDIO_RESERVED_ENV_PREFIXES` in `@idaria/orchestrator`): **400
+  `invalid_mcp_config_schema`** with `code` and `key`.
+- A stdio server that already carries such a key no longer starts: Discover and tool calls fail
+  with `stdio config field "<key>" cannot be set as an environment variable`. Open the server in
+  the operator UI, remove the field from its environment variables and save. Before the update:
+  `SELECT name, config_schema FROM mcp_servers WHERE transport = 'stdio'` lists the keys.
+- Removing a stdio field, or clearing its secret flag, now deletes its Vault secret.
+
+## Next release — stdio MCP command lines take config values per argument (#2529–#2532)
+
+- A `{placeholder}` in a stdio command line is now filled into its own argument after the line
+  is split. A value with spaces or quotes stays one argument. A value can no longer stand for
+  several arguments: a command `server {args}` with `args = "--a --b"` now passes one argument
+  `--a --b`. Write each flag into the command line with its own placeholder instead. An
+  argument that only an empty optional value made empty is left out, as before.
+- When the config environment of a stdio server cannot be read (for example the Vault is not
+  reachable), no new process is started: Discover answers `502` with
+  `code: "config_env_unavailable"`, a tool call fails. A process that is already running is
+  still used.
+- Importing a stdio server from a registry checks its environment variables like a manual save:
+  a reserved or malformed name is refused with **422 `invalid_mcp_config_schema`** (`code`,
+  `key`) and nothing is stored. Discover answers the same for an earlier import whose registry
+  entry declares such a name.
+- The MCP server list carries `refusedEnvKeys` for every stored stdio key the check refuses.
+- No migration, no new environment variable.
+
+## Next release — plugin UIs: no inline styles, no own page title (ADR 0367)
+
+- The plugin UI bundle (`/p/<id>/ui/…`) is served with `style-src 'self'`; `'unsafe-inline'`
+  is gone. A `style` attribute or `<style>` element in a plugin UI no longer applies. Styles
+  set through the CSSOM (`element.style.x = …`, React's `style` prop) still work.
+- Package ingest refuses a `ui/` bundle with a `style` attribute, a `<style>` element or an
+  `<h1>` in its HTML, or `setAttribute('style', …)` in its scripts: **422
+  `package.ui_markup`** with `params.offenders` (file, line, token). An installed plugin
+  keeps running; its next upload needs the fix.
+- The operator UI themes plugin UIs from its own design tokens and sets `data-theme`,
+  `data-palette` and `lang` on the plugin document itself. See
+  `specs/470-dev-platform-plugin/plugin-ui-vocabulary.md`, "Host theme".
+
 ## Upgrading past v0.245.1 — the operator UI is built from its own repository
 
 The operator UI now lives in
@@ -372,7 +551,7 @@ tag as the middleware.
 - **Building from source** (`docker-compose.build.yaml`, the desktop app): the
   repository no longer contains `web-ui/`. Run `node scripts/admin-ui-checkout.mjs`
   from the repository root first; it checks out the pinned commit into `./web-ui`.
-  While the admin repository is private this needs GitHub access to it.
+  The admin repository is public; the checkout needs no credentials.
 
 ## Upgrading past v0.210.0 — stdio MCP servers run as their own OS user
 
@@ -628,7 +807,6 @@ install like any other plugin, from the Hub or as a ZIP, under their old ids:
 |---|---|---|
 | `@idaria/ui-channel` | 0.2.0 | the canvas WebSocket (`/idaria-ui/canvas`) the desktop app and canvas hosts connect to |
 | `@idaria/ui-orchestrator` | 0.2.0 | `canvasChatAgent@1`, which answers every canvas turn |
-| `@idaria/canvas-core` | 0.3.0 | only a plugin that requires `canvasValidator@1` |
 
 The channel and the orchestrator work only together: install both.
 
@@ -650,6 +828,10 @@ and keeps advertising the canvas `wsUrl`), but the canvas connection fails: the
 WebSocket upgrade is a 404.
 
 **A new instance** has no canvas until both plugins are installed.
+
+An old `@idaria/canvas-core` registry entry is a leftover: it is a library in
+`idaria-ui-support` now, not a plugin. Uninstall the entry; the boot warning for
+it gives no install hint on purpose.
 
 ## Upgrading past v0.181.1 — one error contract for plugin uploads, Hub installs and the builder
 

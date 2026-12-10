@@ -24,28 +24,28 @@ import type {
   NativeToolCallContext,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { CliChatAgent } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
 import {
   currentEngineTurn,
-  runAsEngineTurn,
   wrapFacilitatorAgent,
-} from '../packages/harness-orchestrator/src/facilitatorAgent.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { getArchetype, registerArchetype } from '../packages/harness-orchestrator/src/registry/archetype.js';
+} from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { isUnattendedWork } from '@idaria/orchestrator/dist/unattendedWork.js';
+import { liveTurnStartOf, type LiveTurnOrigin } from '@idaria/orchestrator/dist/liveTurns.js';
+import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
+import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
+import type { AgentRow } from '@idaria/orchestrator/dist/registry/configStore.js';
+import { getArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
 import {
   buildToolCallContext,
   currentToolCallContext,
-  runWithToolCallContext,
-} from '../packages/harness-orchestrator/src/toolCallContext.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '@idaria/orchestrator/dist/toolCallContext.js';
+import { turnContext } from '@idaria/orchestrator/dist/turnContext.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,
+  ATTENDED_INBOUND_EVENT_MS,
   createAgentTurnService,
+  inboundEventIsAttended,
 } from '../src/agents/agentTurnService.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
 import {
@@ -55,6 +55,9 @@ import {
   messageEvent,
   readAll,
 } from './_helpers/conversationMessagesFixture.js';
+import { cliTurnToolCallContext } from './_helpers/cliToolCallBinding.js';
+import { openAgentTurn, registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
+import { ToolDispatchService } from './_helpers/kernelBuiltHolders.js';
 
 /** The process of the engine that runs the turns of this suite. */
 const PROCESS = 'facilitation-7';
@@ -169,29 +172,34 @@ describe('NativeToolCallContext', () => {
       dispatchTool(n: string, i: unknown, o?: unknown, m?: unknown): Promise<string>;
     };
     const toolCall = buildToolCallContext('mara', groupTurn);
-    await turnContext.run({ turnId: 't1', turnDate: '2026-11-18', toolCall }, () =>
-      orchestrator.dispatchTool('facilitation_status', {}),
+    // The kernel's record of the agent turn carries it, as the orchestrator
+    // opens its turns.
+    const turn = openAgentTurn(built.orchestrator as never, undefined, { turnId: 't1', toolCall });
+    await turn.run(() =>
+      turnContext.run({ turnId: 't1', turnDate: '2026-11-18', toolCall }, () =>
+        orchestrator.dispatchTool('facilitation_status', {}),
+      ),
     );
     // Outside any turn the handler still learns which agent dispatched it.
     await orchestrator.dispatchTool('facilitation_status', {});
-    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
+    // #2716 — a turn scope's copy without the kernel's record states nothing.
+    await turnContext.run({ turnId: 't2', turnDate: '2026-11-18', toolCall }, () =>
+      orchestrator.dispatchTool('facilitation_status', {}),
+    );
+    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }, { agentSlug: 'mara' }]);
   });
 
   it('reaches the handler on the subscription-CLI dispatch path too', async () => {
     const { registry, seen } = setup();
     const dispatch = new ToolDispatchService({ nativeTools: registry, agentSlug: 'mara' });
     const toolCall = buildToolCallContext('mara', groupTurn);
-    await runWithToolCallContext(toolCall, () => dispatch.dispatch('facilitation_status', {}));
+    // The CLI runtime restores a snapshot before a loopback dispatch; the
+    // context is bound inside it (#2697: only the CLI runtime binds it).
+    const runInCliTurn = await cliTurnToolCallContext('mara', groupTurn);
+    await runInCliTurn(() => dispatch.dispatch('facilitation_status', {}));
     await dispatch.dispatch('facilitation_status', {});
     assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
-
-    // The CLI runtime restores a snapshot before a loopback dispatch; the
-    // context is bound inside it.
-    const agent = new CliChatAgent({ dispatch } as never) as unknown as {
-      captureTurnContext(input: ChatTurnInput): { runInTurnContext<T>(fn: () => T): T };
-    };
-    const captured = agent.captureTurnContext(groupTurn);
-    assert.deepEqual(captured.runInTurnContext(() => currentToolCallContext()), toolCall);
+    assert.deepEqual(runInCliTurn(() => currentToolCallContext()), toolCall);
     assert.equal(currentToolCallContext(), undefined);
   });
 });
@@ -199,8 +207,12 @@ describe('NativeToolCallContext', () => {
 describe('agentTurn service', () => {
   interface Seen {
     input: ChatTurnInput;
+    origin: LiveTurnOrigin | undefined;
     engine: ReturnType<typeof currentEngineTurn>;
     toolCall: NativeToolCallContext;
+    unattended: boolean;
+    /** What the MCP client and the consultation checks read: the turn scope's mark. */
+    scopeUnattended: boolean;
   }
 
   async function setup(
@@ -211,6 +223,7 @@ describe('agentTurn service', () => {
       perMinute?: number;
       channels?: string[];
       archetypeSettings?: (agentId: string) => Promise<Record<string, unknown>>;
+      now?: () => number;
     } = {},
   ) {
     const f = hubFixture(new InMemoryConversationMessageStore());
@@ -222,7 +235,14 @@ describe('agentTurn service', () => {
     let nextDisclosure: AiDisclosure | undefined;
     const inner: ChatAgent = {
       chat: (input) => {
-        seen.push({ input, engine: currentEngineTurn(), toolCall: buildToolCallContext('mara', input) });
+        seen.push({
+          input,
+          origin: liveTurnStartOf('mara', input).origin,
+          engine: currentEngineTurn(),
+          toolCall: buildToolCallContext('mara', input),
+          unattended: isUnattendedWork(),
+          scopeUnattended: turnContext.current()?.mcpUnattended === true,
+        });
         return typeof nextAnswer === 'string'
           ? Promise.resolve({ text: nextAnswer, ...(nextDisclosure ? { aiDisclosure: nextDisclosure } : {}) })
           : Promise.reject(nextAnswer);
@@ -238,12 +258,14 @@ describe('agentTurn service', () => {
       built: { bundle: { agent: bundleAgent } },
     };
     const guarded = createAgentTurnService({
+      engineTurns: runAsEngineTurn,
       getRegistry: () =>
         ({
           get: (slug: string) => (slug === 'mara' ? entry : undefined),
           channelTypesWithIdentity: () => options.channels ?? ['teams'],
         }) as never,
       ...(options.archetypeSettings ? { archetypeSettings: options.archetypeSettings } : {}),
+      ...(options.now ? { now: options.now } : {}),
       // The turn looks its inbound event up among the events of its process.
       messages: f.hub,
       callerPluginId: ENGINE,
@@ -293,6 +315,49 @@ describe('agentTurn service', () => {
     assert.deepEqual(seen[1]!.input.priorTurns, [
       { userMessage: request.input, assistantAnswer: 'Recorded for you: A > C > B.' },
     ]);
+  });
+
+  it('an engine turn without an inbound event is unattended work, one with an event is not (#2603)', async () => {
+    const { service, request, seen } = await setup();
+    assert.equal((await service.runTurn(request)).outcome, 'completed');
+    assert.equal((await service.runTurn({ ...request, inboundEventId: undefined, input: 'Timer.' })).outcome, 'completed');
+    assert.deepEqual(seen.map((s) => s.unattended), [false, true]);
+    // The turn scope carries it too, for readers that do not ask the record.
+    assert.deepEqual(seen.map((s) => s.scopeUnattended), [false, true]);
+    // ADR 0442 — and the timer turn's input is unattended: no interactive tools.
+    assert.deepEqual(seen.map((s) => s.input.unattended === true), [false, true]);
+  });
+
+  it('an inbound event past the attended bound answers as unattended work, keeping its caller (#2698)', async () => {
+    const late = Date.now() + ATTENDED_INBOUND_EVENT_MS + 60_000;
+    const { service, request, seen, stored } = await setup({ now: () => late });
+    assert.equal((await service.runTurn(request)).outcome, 'completed', 'not refused');
+    assert.equal(seen[0]?.unattended, true);
+    assert.equal(seen[0]?.scopeUnattended, true, 'MCP prompts are not parked, no team-lead consultation');
+    assert.equal(seen[0]?.input.unattended, true, 'no interactive tools, the unattended directive');
+    // Still the event the turn answers: its author stays the caller.
+    assert.equal(seen[0]?.toolCall.inboundEventId, stored.eventId);
+    assert.equal(seen[0]?.toolCall.callerPrincipalId, 'user:aad-anna');
+  });
+
+  it('the attended bound is measured from when the kernel stored the event (#2698)', () => {
+    const receivedAt = '2026-12-09T10:00:00.000Z';
+    const at = Date.parse(receivedAt);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS + 1), false);
+    // A store clock somewhat ahead of this process's is skew, not an old event;
+    // a stamp further ahead than the bound is not attended.
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - 60_000), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - ATTENDED_INBOUND_EVENT_MS), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - ATTENDED_INBOUND_EVENT_MS - 1), false);
+    assert.equal(inboundEventIsAttended({ receivedAt: 'not a date' }, at), false);
+  });
+
+  it('states the facilitation process as the origin of its listed turn (ADR 0376)', async () => {
+    const { service, request, seen } = await setup();
+    assert.equal((await service.runTurn(request)).outcome, 'completed');
+    assert.deepEqual(seen[0]?.origin, { kind: 'discussion', ref: PROCESS });
   });
 
   it('runs one turn as the facilitator and returns the text', async () => {

@@ -19,10 +19,10 @@ import type { AgentSpeaker, TurnAmend } from '@idaria/plugin-api';
 import { withoutAnswer } from '../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withIdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
 import type { SessionLogEntry, SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
 import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
+import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const clippy: AgentSpeaker = { kind: 'agent', agentId: 'id-clippy', slug: 'clippy', displayName: 'Dark Clippy' };
 const directory: GuardDirectoryEntry[] = [
@@ -184,6 +184,8 @@ describe('identity guard — facts are learned only from a kept answer', () => {
             return Promise.resolve();
           },
         } as never,
+        // ADR-0428 — the agent's automatic memory switch is on.
+        memoryExtractionAllowed: () => Promise.resolve(true),
       });
       const emitter = new AgentAnswerEmitter({
         speaker: clippy,

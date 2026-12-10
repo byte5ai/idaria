@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 
 import type { LocalSubAgentTool } from '@idaria/plugin-api';
 
-import { createCliSubAgent } from '../../packages/harness-orchestrator/src/cliSubAgent.js';
 import type {
   CliChatAgentDeps,
   CliChatHooks,
@@ -17,6 +16,7 @@ import type {
   AskObserver,
   AskOptions,
 } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { createCliSubAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 describe('createCliSubAgent', () => {
   /**
@@ -169,6 +169,8 @@ interface SpawnScript {
   readonly usage?: CliUsage;
   readonly answer?: string;
   readonly throws?: Error;
+  /** ADR-0404 — the turn ended degraded after these tools ran. */
+  readonly degraded?: readonly string[];
 }
 
 function usage(input: number, output: number): CliUsage {
@@ -204,6 +206,14 @@ function scriptedSubAgent(
           for (const ev of script.events ?? []) hooks?.onEvent?.(ev);
           if (script.throws) throw script.throws;
           if (script.usage) hooks?.onUsage?.(script.usage);
+          if (script.degraded) {
+            return {
+              text: 'Dieser Turn wurde nicht abgeschlossen.',
+              degraded: true,
+              committedTools: script.degraded,
+              correlationId: 'ref-sub-1',
+            };
+          }
           return { text: script.answer ?? '' };
         },
       } as never;
@@ -613,5 +623,18 @@ describe('createCliSubAgent AskOptions.signal (#2214)', () => {
       { name: 'AbortError' },
     );
     assert.equal(inputs.length, 1);
+  });
+});
+
+describe('createCliSubAgent — a degraded turn (ADR-0404)', () => {
+  it('tells the calling model what ran, in English, and never re-prompts', async () => {
+    const { agent, inputs } = scriptedSubAgent([{ degraded: ['create_routine'] }]);
+    const result = await agent.ask('Lege die Routine an.', undefined, { expectedTurnToolUse: 'fill_slot' });
+    assert.equal(inputs.length, 1, 'no second spawn after a degraded first pass');
+    assert.match(result, /^Sub-agent builder-test did not finish its answer\./);
+    assert.match(result, /create_routine/);
+    assert.match(result, /reference ref-sub-1/);
+    assert.match(result, /Do not ask it to repeat them/);
+    assert.doesNotMatch(result, /^Error:/, 'the call took effect: not an error result (#506)');
   });
 });

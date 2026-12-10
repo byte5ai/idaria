@@ -23,13 +23,13 @@ import {
   loadManifestFromPath,
   type PluginCatalog,
 } from '../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import {
   BUNDLED_LEGACY_SERVICE_GRANTS_2026_08_20,
   legacyServiceGrantsFor,
 } from '../src/platform/pluginServiceGrants.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const MIDDLEWARE_ROOT = path.resolve(import.meta.dirname, '..');
 const ORCH = '@idaria/orchestrator';

@@ -15,10 +15,10 @@ const DRAFT: WorkflowGraph = {
   entryStepId: 'fetch',
   steps: [
     { id: 'fetch', kind: 'action', actionId: 'pleo.list_missing_receipts' },
-    { id: 'notify', kind: 'human', human: { principal: { kind: 'user', ref: 'Teresita Biel' }, channel: 'teams', message: 'Beleg?' } },
+    { id: 'notify', kind: 'human', human: { principal: { kind: 'user', ref: 'Henrike Quast' }, channel: 'teams', message: 'Beleg?' } },
     { id: 'verify', kind: 'agent', agentId: 'fallback' },
     { id: 'attach', kind: 'action', actionId: 'mcp:srv-1:attach_receipt' },
-    { id: 'escalate', kind: 'human', human: { principal: { kind: 'user', ref: 'teresita biel' }, channel: 'teams', message: 'Eskalation' } },
+    { id: 'escalate', kind: 'human', human: { principal: { kind: 'user', ref: 'henrike quast' }, channel: 'teams', message: 'Eskalation' } },
     { id: 'cc', kind: 'human', human: { principal: { kind: 'user', ref: 'boss@byte5.de' }, channel: 'teams', message: 'cc' } },
     { id: 'approve', kind: 'human', human: { principal: { kind: 'role', ref: 'Finance Lead' }, channel: 'teams', message: 'ok?' } },
     { id: 'ghost', kind: 'agent', agentId: 'no-such-agent' },
@@ -70,21 +70,21 @@ describe('collectPersonSuggestions', () => {
     const queries: string[] = [];
     const out = await collectPersonSuggestions(DRAFT, async (q) => {
       queries.push(q);
-      return { people: [{ principalRef: 'teresita.biel@byte5.de', displayName: 'Teresita Biel', channelType: 'teams', email: 'teresita.biel@byte5.de' }], partial: false };
+      return { people: [{ principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast', channelType: 'teams', email: 'henrike.quast@example.com' }], partial: false };
     });
-    assert.deepEqual(queries, ['Teresita Biel']);
+    assert.deepEqual(queries, ['Henrike Quast']);
     assert.deepEqual(out.map((s) => [s.stepId, s.query, s.candidates.length, s.partial]), [
-      ['notify', 'Teresita Biel', 1, false],
-      ['escalate', 'Teresita Biel', 1, false],
+      ['notify', 'Henrike Quast', 1, false],
+      ['escalate', 'Henrike Quast', 1, false],
     ]);
     assert.equal(isUnresolvedUserRef('boss@byte5.de'), false);
     assert.equal(isUnresolvedUserRef('x'), false);
     assert.equal(isUnresolvedUserRef('U04ABC9XY'), false, 'Slack member id is a resolved ref');
     assert.equal(isUnresolvedUserRef('3f2a1b4c-0000-4000-8000-000000000000'), false, 'AAD oid is a resolved ref');
-    assert.equal(isUnresolvedUserRef('Teresita Biel'), true);
+    assert.equal(isUnresolvedUserRef('Henrike Quast'), true);
     assert.equal(isUnresolvedUserRef('{{steps.fetch.ownerEmail}}'), false, 'template expression is dynamic');
     assert.equal(isUnresolvedUserRef('stepResult.employee'), false, 'dotted run-context path is dynamic');
-    assert.equal(isUnresolvedUserRef('Dr. Biel'), true, 'a dotted NAME with a space is still looked up');
+    assert.equal(isUnresolvedUserRef('Dr. Quast'), true, 'a dotted NAME with a space is still looked up');
   });
 
   it('keeps a zero-candidate suggestion and propagates partial', async () => {
@@ -128,7 +128,7 @@ describe('ConductorBuilderAgent capability + people fields', () => {
     reply: 'Pleo is not connected yet.',
     patches: [
       { op: 'add_step', step: { id: 'fetch', kind: 'action', actionId: 'pleo.list_missing_receipts' } },
-      { op: 'add_step', step: { id: 'notify', kind: 'human', human: { principal: { kind: 'user', ref: 'Teresita Biel' }, channel: 'teams', message: 'Beleg?' } } },
+      { op: 'add_step', step: { id: 'notify', kind: 'human', human: { principal: { kind: 'user', ref: 'Henrike Quast' }, channel: 'teams', message: 'Beleg?' } } },
       { op: 'add_transition', transition: { id: 't1', source: 'fetch', target: 'notify' } },
     ],
   });
@@ -139,24 +139,24 @@ describe('ConductorBuilderAgent capability + people fields', () => {
       getRegistry: registryReturning(reply, calls),
       listActions: async () => ['webhook.post', 'mcp:srv-1:attach_receipt'],
       listAgents: () => ['fallback'],
-      searchPeople: async () => ({ people: [{ principalRef: 'teresita.biel@byte5.de', displayName: 'Teresita Biel', channelType: 'teams' }], partial: false }),
+      searchPeople: async () => ({ people: [{ principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast', channelType: 'teams' }], partial: false }),
     });
-    const res = await agent.runTurn({ message: 'Pleo reminder' });
+    const res = await agent.runTurn({ viewer: 'operator', message: 'Pleo reminder' });
     assert.equal(res.validation.ok, true, 'unknown action must NOT be a validation error for drafts');
     assert.equal(res.graph.steps.find((s) => s.id === 'fetch')?.actionId, 'pleo.list_missing_receipts');
     assert.deepEqual(res.missingCapabilities, [{ stepId: 'fetch', kind: 'action', ref: 'pleo.list_missing_receipts', suggestedQuery: 'pleo' }]);
-    assert.equal(res.personSuggestions?.[0]?.candidates[0]?.principalRef, 'teresita.biel@byte5.de');
-    assert.equal(res.graph.steps.find((s) => s.id === 'notify')?.human?.principal.ref, 'Teresita Biel', 'server never rewrites the ref');
+    assert.equal(res.personSuggestions?.[0]?.candidates[0]?.principalRef, 'henrike.quast@example.com');
+    assert.equal(res.graph.steps.find((s) => s.id === 'notify')?.human?.principal.ref, 'Henrike Quast', 'server never rewrites the ref');
     assert.equal(calls.length, 1, 'a missing connector must not trigger the self-correction retry');
     assert.match(calls[0] ?? '', /KNOWN ACTION IDS[^\n]*mcp:srv-1:attach_receipt/);
     assert.match(calls[0] ?? '', /KNOWN AGENT SLUGS[^\n]*fallback/);
-    assert.equal((calls[0] ?? '').includes('teresita.biel@byte5.de'), false, 'directory candidates never reach the LLM');
+    assert.equal((calls[0] ?? '').includes('henrike.quast@example.com'), false, 'directory candidates never reach the LLM');
   });
 
   it('omits both keys when nothing is missing and nothing is unresolved (v1 wire shape)', async () => {
     const clean = JSON.stringify({ reply: 'ok', patches: [{ op: 'add_step', step: { id: 'a', kind: 'agent', agentId: 'fallback' } }] });
     const agent = new ConductorBuilderAgent({ getRegistry: registryReturning(clean), listActions: () => [], listAgents: () => ['fallback'], searchPeople: async () => ({ people: [], partial: false }) });
-    const res = await agent.runTurn({ message: 'x' });
+    const res = await agent.runTurn({ viewer: 'operator', message: 'x' });
     assert.equal('missingCapabilities' in res, false);
     assert.equal('personSuggestions' in res, false);
   });
@@ -167,7 +167,7 @@ describe('ConductorBuilderAgent capability + people fields', () => {
       listActions: async () => { throw new Error('store down'); },
       searchPeople: async () => { throw new Error('graph down'); },
     });
-    const res = await agent.runTurn({ message: 'x' });
+    const res = await agent.runTurn({ viewer: 'operator', message: 'x' });
     assert.equal(res.graph.steps.length, 2);
     assert.equal('missingCapabilities' in res, false);
     assert.equal('personSuggestions' in res, false);

@@ -20,6 +20,7 @@ import {
   type PreviewPluginContext,
 } from '../../src/plugins/builder/previewRuntime.js';
 import { PreviewStore } from '../../src/plugins/builder/previewStore.js';
+import { operatorText } from '../../src/plugins/builder/previewDraftFailure.js';
 
 describe('PreviewRuntime', () => {
   let tmp: string;
@@ -336,7 +337,7 @@ describe('PreviewRuntime', () => {
       // Read-through to the host registry, for what the manifest declares,
       // asked as the draft plugin.
       assert.equal(captured!.services.get('odoo.client'), odooClient);
-      assert.deepEqual(callers, [{ agentId: 'de.byte5.agent.test', pluginId: 'de.byte5.agent.test' }]);
+      assert.deepEqual(callers, [{ agentId: 'builder-preview:d1', pluginId: 'builder-preview:d1' }]);
       assert.equal(captured!.services.has('odoo.client'), true);
       assert.equal(captured!.services.get('reports.store'), undefined, 'declared, nobody provides it');
       // Agent-provided services stay preview-local and do NOT mutate the host
@@ -760,6 +761,17 @@ describe('PreviewRuntime', () => {
       });
       assert.ok(capturedCtx);
       await assert.rejects(() => capturedCtx!.secrets.require('NOT_SET'));
+    });
+
+    it("releases the draft's own error, without the server path (#2735)", async () => {
+      const root = freshRoot('shown-error');
+      const thrown = new Error(`no module x in ${path.join(root, 'd1-1')}/dist`);
+      const runtime = buildRuntime({ previewsRoot: root, activateThrows: thrown });
+      await assert.rejects(() =>
+        runtime.activate({ zipBuffer: Buffer.alloc(0), draftId: 'd1', rev: 1, configValues: {}, secretValues: {} }),
+      );
+      assert.equal(operatorText(thrown), 'no module x in <draft>/dist');
+      assert.equal(operatorText(new Error('any other')), undefined);
     });
 
     it('cleans up the preview directory when activate throws', async () => {

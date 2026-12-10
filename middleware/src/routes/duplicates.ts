@@ -17,6 +17,8 @@ import type {
   MergeCandidateStatus,
   PalaiaExcerptNode,
 } from '@idaria/plugin-api';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Slice 10 — REST surface for near-duplicate MK workflow. Mounted at
@@ -50,7 +52,7 @@ const BulkDetectBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -168,8 +170,7 @@ export function createDuplicatesRouter(deps: {
       const preview = await deps.bulkDetect.preview();
       res.json(preview);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.bulk_preview_failed', message });
+      answerInternalError(res, { code: 'duplicates.bulk_preview_failed', text: READ_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -196,8 +197,7 @@ export function createDuplicatesRouter(deps: {
       );
       res.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.bulk_run_failed', message });
+      answerInternalError(res, { code: 'duplicates.bulk_run_failed', text: CHANGE_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -255,8 +255,7 @@ export function createDuplicatesRouter(deps: {
       );
       res.json({ items: hydrated });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.excerpt_list_failed', message });
+      answerInternalError(res, { code: 'duplicates.excerpt_list_failed', text: READ_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -327,8 +326,7 @@ export function createDuplicatesRouter(deps: {
       const stats = await deps.detector.detectFor(parsed.data.mkId);
       res.json(stats);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.detect_failed', message });
+      answerInternalError(res, { code: 'duplicates.detect_failed', text: CHANGE_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -349,10 +347,7 @@ export function createDuplicatesRouter(deps: {
     try {
       res.json(await deps.bulkExcerptDetect.preview());
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res
-        .status(500)
-        .json({ code: 'duplicates.excerpt_bulk_preview_failed', message });
+      answerInternalError(res, { code: 'duplicates.excerpt_bulk_preview_failed', text: READ_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -379,8 +374,7 @@ export function createDuplicatesRouter(deps: {
       );
       res.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.excerpt_bulk_run_failed', message });
+      answerInternalError(res, { code: 'duplicates.excerpt_bulk_run_failed', text: CHANGE_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -405,8 +399,7 @@ export function createDuplicatesRouter(deps: {
       const stats = await deps.detector.detectForExcerpt(parsed.data.excerptId);
       res.json(stats);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.excerpt_detect_failed', message });
+      answerInternalError(res, { code: 'duplicates.excerpt_detect_failed', text: CHANGE_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -423,8 +416,7 @@ export function createDuplicatesRouter(deps: {
       const hydrated = await hydrateExcerptDetail(deps.graph, mc, sessionUserId);
       res.json(hydrated);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.excerpt_get_failed', message });
+      answerInternalError(res, { code: 'duplicates.excerpt_get_failed', text: READ_FAILED_TEXT }, err, 'duplicates');
     }
   });
 
@@ -465,8 +457,7 @@ export function createDuplicatesRouter(deps: {
           return;
         }
       }
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'duplicates.excerpt_resolve_failed', message });
+      answerInternalError(res, { code: 'duplicates.excerpt_resolve_failed', text: CHANGE_FAILED_TEXT }, err, 'duplicates');
     }
   });
 

@@ -24,9 +24,9 @@ import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import { createPreviewLlmAccessor } from '../../src/plugins/builder/previewRuntime.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { noopSlotTypechecker } from '../builder/fixtures/noopSlotTypechecker.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 /**
  * #1390 / #1392 — LLM calls the cost ledger used to miss or could not attribute:

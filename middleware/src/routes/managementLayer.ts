@@ -31,6 +31,10 @@ import { requireBroadReachConfirmation } from '../agents/broadReachGate.js';
 import type { ReachSources } from '../agents/agentReachSources.js';
 import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+import { assertSignedIn } from '../auth/signedInUser.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -51,6 +55,8 @@ const DefaultEntrySchema = z.object({
   agent_slug: z.string().min(1).max(64).nullable(),
   /** #2054 — confirms making an agent with every connected system a default agent. */
   confirmBroadReach: z.boolean().optional(),
+  /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
+  confirmToken: z.string().max(200).optional(),
 });
 
 const DirectoryQuerySchema = z.object({
@@ -89,7 +95,7 @@ function badRequest(res: Response, err: unknown): void {
     });
     return;
   }
-  res.status(500).json({ error: 'internal', message: err instanceof Error ? err.message : String(err) });
+  answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'management-layer');
 }
 
 function entryDto(entry: DefaultAgentEntryRow, registry: OrchestratorRegistry): Record<string, unknown> {
@@ -155,7 +161,8 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
     }
   });
 
-  router.put('/', async (req: Request, res: Response) => {
+  router.put('/', withBroadReachLock(async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const svc = live(options);
     if (!svc) return unavailable(res);
     try {
@@ -189,13 +196,25 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
       // connected system is confirmed explicitly, and audited.
       let broadReachAudit: AuditEntryInput | undefined;
       if (agentId !== null && options.reachSources) {
+        // ADR-0366 — the instance entry: that agent holds the base modules
+        // only. Re-saving the agent that already is the instance default
+        // widens nothing (an upgraded default may still carry inactive rows).
+        const isInstanceEntry = principal === null && body.channel_type === null;
+        const currentInstanceAgent = isInstanceEntry
+          ? (await svc.store.routing.listDefaultEntries()).find((e) => e.principal === null && e.channelType === null)
+              ?.agentId
+          : undefined;
         const gate = await requireBroadReachConfirmation({
           sources: options.reachSources(),
           agent: { id: agentId, slug: body.agent_slug ?? '' },
           change: 'default_agent',
           currentPlugins: await svc.store.listAgentPlugins(agentId),
           confirmed: body.confirmBroadReach === true,
+          confirmToken: body.confirmToken,
           actor,
+          instanceDefault: isInstanceEntry && currentInstanceAgent !== agentId,
+          // ADR-0410 — the confirmation binds the entry it was shown for.
+          target: { principal, channel_type: body.channel_type },
         });
         if (!gate.ok) {
           res.status(gate.status).json(gate.body);
@@ -225,7 +244,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   router.delete('/:id', async (req: Request, res: Response) => {
     const svc = live(options);
@@ -255,7 +274,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
 
 /** The signed-in user as a principal (e-mail first, as channels name people). */
 export function requestPrincipal(req: Request): string | undefined {
-  const ref = req.session?.email || req.session?.sub;
+  const ref = sessionOf(req)?.email || sessionOf(req)?.sub;
   const principal = ref ? makePrincipal('user', ref) : undefined;
   return principal ? formatPrincipal(principal) : undefined;
 }

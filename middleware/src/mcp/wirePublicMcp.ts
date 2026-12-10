@@ -25,6 +25,7 @@ import {
   createPrivacyTurnHandle,
   ToolDispatchService,
   ToolIdempotencyStore,
+  uploadIngestDeciderOrClosed,
 } from '@idaria/orchestrator';
 import type {
   NativeToolRegistry,
@@ -45,6 +46,12 @@ import {
 } from './publicMcpRequestState.js';
 import { createPublicMcpRouter } from './publicMcpRouter.js';
 import type { PublicMcpAuditEntry, PublicMcpDispatcher } from './publicMcpServer.js';
+
+import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+
+/** #2716 / ADR 0442 — the public MCP endpoint's slot of the upload-ingest runners, taken when this module loads. */
+const runCallWithUploadIngest = installUploadIngest('publicMcp').runCall;
 
 /**
  * The vault namespace holding API-key records.
@@ -135,6 +142,8 @@ function requireVault(deps: WirePublicMcpDeps): SecretVault {
 }
 
 export interface WirePublicMcpDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly enabled: boolean;
   /** See `PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING`. */
   readonly allowWithoutPrivacyMasking: boolean;
@@ -215,6 +224,8 @@ function makeDispatcherResolver(
   // correct answer anyway. Process-LOCAL: see the README's idempotency section
   // for what an external consumer may rely on (less than they would assume).
   const idempotency = deps.idempotency ?? new ToolIdempotencyStore();
+  // ADR 0447 rule 2 — the endpoint's dispatch services are the kernel's.
+  const markBuilt: KernelBuiltMarker = deps.markKernelBuilt ?? ((holder) => holder);
 
   return (agentId) => {
     const entry = getRegistry()?.get(agentId);
@@ -228,7 +239,7 @@ function makeDispatcherResolver(
     // `finally` so a leaked handle cannot outlive its dispatch.
     let slot: PrivacyTurnHandle | undefined;
 
-    const dispatch = new ToolDispatchService({
+    const dispatch = markBuilt(new ToolDispatchService({
       nativeTools: nativeToolRegistry,
       domainToolsProvider: () => entry.built.orchestrator.listDomainTools(),
       // #1598 — a key binding names exact tools, but only tools of plugins
@@ -256,10 +267,16 @@ function makeDispatcherResolver(
           )} principal=${caller?.principal ?? 'unknown'}`,
         );
       },
-    });
+    }));
+
+    // ADR-0433 — a call here is no turn, but it is the bound agent's: with
+    // its `upload_ingest` off, `transcribe_recording` and every kernel reader
+    // of uploads refuse here as in its turns. Decided per call.
+    const decideUploadIngest = uploadIngestDeciderOrClosed(entry.built.bundle.agent, `public MCP '${agentId}'`);
 
     return {
-      dispatch: (name, input, options) => dispatch.dispatch(name, input, options),
+      dispatch: (name, input, options) =>
+        runCallWithUploadIngest(decideUploadIngest, () => dispatch.dispatch(name, input, options)),
       listDispatchableToolSpecs: () => dispatch.listDispatchableToolSpecs(),
       isWriteCapable: (name) => dispatch.isWriteCapable(name),
       async withPrivacy(handle, fn) {

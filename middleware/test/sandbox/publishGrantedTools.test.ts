@@ -210,3 +210,71 @@ describe('createGrantCheckedPublishRollbackHandler', () => {
     assert.equal((await store.getPointer('todo-app'))!.currentVersion, 2);
   });
 });
+
+describe('#2521 — the ownership rule holds without a GrantStore', () => {
+  async function twoVersionStore(): Promise<InMemoryPublishStore> {
+    const store = await seededStore('personal:owner');
+    await store.createVersion({ appId: 'todo-app', name: 'Todo', entrypoint: 'server.js', dirHash: 'h2', sourceScopeKey: 'personal:owner', now: new Date() });
+    await store.setPointer('todo-app', 2, new Date());
+    return store;
+  }
+
+  it('the owner can still roll back its own app', async () => {
+    const store = await twoVersionStore();
+    const handler = createGrantCheckedPublishRollbackHandler({ store });
+    const raw = await runInTurn('personal:owner', () => handler({ appId: 'todo-app', version: 1 }));
+    assert.equal((JSON.parse(raw) as { currentVersion: number }).currentVersion, 1);
+  });
+
+  it('another scope is refused rollback and the pointer never moves', async () => {
+    const store = await twoVersionStore();
+    const handler = createGrantCheckedPublishRollbackHandler({ store });
+    const result = await runInTurn('personal:stranger', () => handler({ appId: 'todo-app', version: 1 }));
+    assert.match(result, /^Error: publish_rollback — refused: this scope does not own app 'todo-app', and this deployment has no sharing configured/);
+    assert.equal((await store.getPointer('todo-app'))!.currentVersion, 2);
+  });
+
+  it('another scope is refused a redeploy, before any sandbox or runtime call', async () => {
+    const store = await seededStore('personal:owner');
+    const backend = new StubBackend();
+    const runtime = spyRuntime();
+    const handler = createGrantCheckedPublishHandler({ sandboxBackend: backend, runtime, store });
+    const result = await runInTurn('personal:stranger', () => handler(PUBLISH_INPUT));
+    assert.match(result, /^Error: publish — refused: this scope does not own app 'todo-app'/);
+    assert.equal(backend.provisionCalls.length, 0);
+    assert.equal(runtime.deployCalls.length, 0);
+  });
+
+  it('the first publish of a fresh appId establishes ownership', async () => {
+    const store = new InMemoryPublishStore();
+    const handler = createGrantCheckedPublishHandler({ sandboxBackend: new StubBackend(), runtime: spyRuntime(), store });
+    const raw = await runInTurn('personal:owner', () => handler(PUBLISH_INPUT));
+    assert.equal((JSON.parse(raw) as { version: number }).version, 1);
+    assert.equal((await store.getVersion('todo-app', 1))!.sourceScopeKey, 'personal:owner');
+  });
+});
+
+describe('#2521 — turn-less calls share no scope', () => {
+  it('a rollback outside any turn is refused, with or without sharing, and the pointer never moves', async () => {
+    const store = await seededStore('unscoped:no-turn');
+    await store.createVersion({ appId: 'todo-app', name: 'Todo', entrypoint: 'server.js', dirHash: 'h2', sourceScopeKey: 'unscoped:no-turn', now: new Date() });
+    await store.setPointer('todo-app', 2, new Date());
+    const sharing = { grants: new InMemoryGrantStore(), roles: new RoleSourceRegistry() };
+    for (const handler of [
+      createGrantCheckedPublishRollbackHandler({ store }),
+      createGrantCheckedPublishRollbackHandler({ store, sharing }),
+    ]) {
+      const result = await handler({ appId: 'todo-app', version: 1 });
+      assert.match(result, /^Error: publish_rollback — refused: this call runs outside a conversation/);
+    }
+    assert.equal((await store.getPointer('todo-app'))!.currentVersion, 2);
+  });
+
+  it('a publish outside any turn is refused, before any sandbox call', async () => {
+    const backend = new StubBackend();
+    const handler = createGrantCheckedPublishHandler({ sandboxBackend: backend, runtime: spyRuntime(), store: new InMemoryPublishStore() });
+    const result = await handler(PUBLISH_INPUT);
+    assert.match(result, /^Error: publish — refused: this call runs outside a conversation/);
+    assert.equal(backend.provisionCalls.length, 0);
+  });
+});

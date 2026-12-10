@@ -49,6 +49,8 @@ const ACTIVATION_ERROR_CODES: ReadonlySet<string> = new Set<ActivationErrorCode>
   'target_unreachable',
   'database_not_available',
   'kind_retired',
+  'update_confirmation_required',
+  'person_data_invalid',
   'unknown',
 ]);
 
@@ -78,6 +80,9 @@ const BY_NAME: Readonly<Record<string, ActivationErrorCode>> = {
   NetForbiddenError: 'network_not_permitted',
   ArchetypeDatabaseError: 'database_not_available',
   RetiredPluginKindError: 'kind_retired',
+  UpdateConfirmationRequiredError: 'update_confirmation_required',
+  // ADR 0426 — the manifest's person-data declaration is malformed.
+  PluginPersonDataError: 'person_data_invalid',
 };
 
 function readField(value: unknown, key: string): unknown {

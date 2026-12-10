@@ -25,6 +25,11 @@ import type {
 import { isInstallableKind } from '../api/admin-v1.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import type { AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
   activationErrorCodeOf,
@@ -56,6 +61,9 @@ import {
   compileSetupPattern,
 } from './setupFieldPattern.js';
 import { enumOption, normalizeLocalized, resolveLocalized } from './manifestLocalized.js';
+import { readSetupCatalogId } from './mcpDependencies.js';
+import { checkMcpServerSetting, UUID_RE, type McpServerSettingSource } from './mcpServerSetting.js';
+import type { PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 
 export interface AgentPluginBindingStore {
   deleteAgentPluginsForPlugin(pluginId: string): Promise<number>;
@@ -160,12 +168,35 @@ export interface InstallServiceDeps {
    */
   publicPathGrantStore?: PublicPathGrantStore;
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — kernel capabilities granted without an agent; purged on
+   *  uninstall so a reinstall is asked again. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — access-scope bindings; purged on uninstall and dropped before
+   *  a fresh install, so a reinstall is bound again. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR 0424 — where a removed binding is recorded (late-bound). */
+  audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
+  /** ADR-0420 — removed at uninstall and before a fresh install. */
+  directMessageGrantStore?: DirectMessageGrantStore;
+  /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
+   *  real uninstall. Best effort; never throws. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
+  /** #2574 (ADR 0425, D4) — whether an earlier installation of the plugin
+   *  left SQL data. Marks a missing SQL grant in `activation_state` with
+   *  `existing_data: true`, so the grant is known to need `adopt_existing_data`. */
+  hasLeftoverSqlData?: (pluginId: string) => Promise<boolean>;
   /** OM-95 — late-resolved orchestrator config store. Bindings are purged only
    *  on real uninstall; `onUninstall` also runs during `reactivate()`. */
   agentPluginBindingStore?: () => AgentPluginBindingStore | undefined;
   /** #2088 — after a real uninstall, once the registry entry is gone. A
    *  failure is logged; the uninstall is complete. */
   onUninstalled?: (agentId: string) => Promise<void>;
+  /** ADR 0446 — what a later data purge needs of the installed entry (the
+   *  object key prefix from the plugin's own setup field), recorded before
+   *  anything is torn down. A failed write refuses the uninstall
+   *  (`install.write_failed`, 503), so the purge never reads less than the
+   *  plugin wrote under. */
+  recordKeptData?: (agentId: string, config: Readonly<Record<string, unknown>>) => Promise<void>;
   /** #1481 — uninstalling a package that ships in the image records the id
    *  here so the boot seeders stop re-installing it; installing it again
    *  clears the mark. Optional: without it built-ins come back at boot. */
@@ -176,6 +207,11 @@ export interface InstallServiceDeps {
    * Tests pin it.
    */
   hostPluginApiVersion?: string;
+  /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: such
+   *  a field accepts no value (fail closed). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list, for `missing[]`. */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /**
@@ -216,6 +252,9 @@ export class InstallService {
   /** #1860 — plugins whose reactivation was deferred to the next start.
    *  Process-local on purpose: the restart that applies the values clears it. */
   private readonly deferredUntilRestart = new Set<string>();
+  /** ADR 0448 — uninstalls in progress, until the registry entry is gone: no
+   *  activation starts meanwhile, and a second uninstall joins the first. */
+  private readonly uninstalling = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: InstallServiceDeps) {}
 
@@ -229,6 +268,37 @@ export class InstallService {
    * `archetype`, ignored for every other kind.
    */
   create(pluginId: string, opts: { readonly confirmedArchetype?: boolean } = {}): InstallJob {
+    const entry = this.assertInstallable(pluginId, opts);
+    const setupSchema = extractSetupSchema(entry);
+
+    const now = new Date().toISOString();
+    const job: InstallJob = {
+      id: randomUUID(),
+      plugin_id: pluginId,
+      plugin_version: entry.plugin.version,
+      state: 'awaiting_config',
+      current_step: 'Warte auf Konfiguration',
+      step_code: 'awaiting_config',
+      error: null,
+      setup_schema: setupSchema,
+      activation_state: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.jobs.set(job.id, job);
+    return job;
+  }
+
+  /**
+   * Every gate `create` applies, without creating a job. #2650 (ADR 0441):
+   * the install route runs these first, then asks about kept data, so the
+   * kept-data question never comes before a refusal the operator could not
+   * get past anyway. Throws `InstallError`; returns the catalog entry.
+   */
+  assertInstallable(
+    pluginId: string,
+    opts: { readonly confirmedArchetype?: boolean } = {},
+  ): PluginCatalogEntry {
     const entry = this.deps.catalog.get(pluginId);
     if (!entry) {
       throw new InstallError(
@@ -380,25 +450,7 @@ export class InstallService {
         chain,
       );
     }
-
-    const setupSchema = extractSetupSchema(entry);
-
-    const now = new Date().toISOString();
-    const job: InstallJob = {
-      id: randomUUID(),
-      plugin_id: pluginId,
-      plugin_version: entry.plugin.version,
-      state: 'awaiting_config',
-      current_step: 'Warte auf Konfiguration',
-      step_code: 'awaiting_config',
-      error: null,
-      setup_schema: setupSchema,
-      activation_state: null,
-      created_at: now,
-      updated_at: now,
-    };
-    this.jobs.set(job.id, job);
-    return job;
+    return entry;
   }
 
   // -------------------------------------------------------------------------
@@ -490,7 +542,7 @@ export class InstallService {
       }
     }
 
-    const validated = await validateValues(schema, values);
+    const validated = await validateValues(schema, values, this.deps.mcpServerSettingSource);
     if (validated.errors.length > 0) {
       this.rejectInput(job, {
         code: 'install.validation_failed',
@@ -543,6 +595,18 @@ export class InstallService {
     let hookError: ActivationFailure | undefined;
 
     try {
+      // ADR-0407 — a fresh install starts with no kernel-capability grant,
+      // whatever an earlier install under this id left behind (a purge at
+      // uninstall is best effort). Strict: a failure fails the install.
+      await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
+      // ADR 0424 — nor with bindings of an earlier install under this id.
+      if (this.deps.accessScopeGrantStore) {
+        await cleanUpBindings(this.deps.accessScopeGrantStore, job.plugin_id, [], 'install', this.deps.audit?.());
+      }
+      // ADR-0420 — and with no direct-message grant either.
+      await this.deps.directMessageGrantStore?.revoke(job.plugin_id);
+      // #2522 — and with no sandbox of an earlier install under this id.
+      await this.deps.tearDownPluginSandbox?.(job.plugin_id, 'install');
       if (Object.keys(secrets).length > 0) {
         await this.deps.vault.setMany(job.plugin_id, secrets);
       }
@@ -649,7 +713,10 @@ export class InstallService {
       this.transition(job, 'active', 'Installation abgeschlossen', 'completed');
       return;
     }
-    if (activation.missing.length > 0) {
+    // ADR-0407 — an ungranted kernel capability never stops an activation,
+    // so it is not why one failed: granting it would not help.
+    const blocking = activation.missing.filter((grant) => grant.kind !== 'kernel_capability');
+    if (blocking.length > 0) {
       this.transition(
         job,
         'errored',
@@ -727,6 +794,7 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
+    missing = await this.markExistingSqlData(pluginId, missing);
 
     return {
       state,
@@ -744,6 +812,26 @@ export class InstallService {
             : (hookError?.code ?? 'unknown'),
       missing,
     };
+  }
+
+  /** #2574 — a missing SQL grant over data an earlier installation left says
+   *  so. A failed read leaves `missing` as it is: this is a hint, never a
+   *  reason to fail an install. */
+  private async markExistingSqlData(
+    pluginId: string,
+    missing: InstallActivationState['missing'],
+  ): Promise<InstallActivationState['missing']> {
+    if (!this.deps.hasLeftoverSqlData || !missing.some((m) => m.kind === 'sql')) return missing;
+    try {
+      if (!(await this.deps.hasLeftoverSqlData(pluginId))) return missing;
+    } catch (err) {
+      console.error(
+        `[install] leftover-data read failed for ${pluginId}:`,
+        err instanceof Error ? err.message : err,
+      );
+      return missing;
+    }
+    return missing.map((m) => (m.kind === 'sql' ? { ...m, existing_data: true as const } : m));
   }
 
   // -------------------------------------------------------------------------
@@ -870,6 +958,15 @@ export class InstallService {
     }
   }
 
+  /**
+   * ADR 0448 — whether a runtime may start an activation of the plugin: it is
+   * installed and no uninstall of it is running. The runtimes ask right before
+   * they start one, so a restart an uninstall overtook stays down.
+   */
+  mayActivate(agentId: string): boolean {
+    return this.deps.registry.has(agentId) && !this.uninstalling.has(agentId);
+  }
+
   /** #1860 — did a reactivation of `agentId` wait for the next restart? */
   restartPending(agentId: string): boolean {
     return this.deferredUntilRestart.has(agentId);
@@ -878,7 +975,7 @@ export class InstallService {
   private async reactivateOne(
     agentId: string,
   ): Promise<InstalledAgent['status'] | undefined> {
-    if (!this.deps.registry.has(agentId)) return undefined;
+    if (!this.mayActivate(agentId)) return undefined;
     // #1860 — a hot restart would fail half-way (the old service stays
     // registered under the wrapper) and record the plugin `errored`. Leave
     // the running instance alone; the saved values apply at the next start.
@@ -899,6 +996,8 @@ export class InstallService {
         );
       }
     }
+    // An uninstall started meanwhile: nothing to bring back, no outcome to record.
+    if (!this.mayActivate(agentId)) return undefined;
     if (!this.deps.onInstalled) {
       // NO HOOK MEANS NOTHING WAS ACTIVATED, SO THERE IS NO SUCCESS TO RECORD.
       //
@@ -966,6 +1065,23 @@ export class InstallService {
       );
     }
 
+    if (this.deps.recordKeptData) {
+      const config = this.deps.registry.get(agentId)?.config ?? {};
+      try {
+        await this.deps.recordKeptData(agentId, config);
+      } catch (err) {
+        console.error(
+          `[install] recording kept data for ${agentId} failed, uninstall refused:`,
+          err instanceof Error ? err.message : err,
+        );
+        throw new InstallError(
+          'install.write_failed',
+          `cannot uninstall '${agentId}' — what its data purge needs could not be recorded`,
+          503,
+        );
+      }
+    }
+
     // Remove from all open jobs so the re-install path is clean. Jobs that
     // already reached a terminal INSTALLED state are kept, so a client still
     // polling one keeps getting its final answer instead of a 404.
@@ -980,6 +1096,34 @@ export class InstallService {
       }
     }
 
+    const running = this.uninstalling.get(agentId);
+    if (running) return running;
+    const removal = this.removeInstalled(agentId).finally(() => {
+      // Once the entry is gone `registry.has` refuses on its own, and a
+      // reinstall must be able to activate. A failed removal lifts it too.
+      this.uninstalling.delete(agentId);
+    });
+    this.uninstalling.set(agentId, removal);
+    await removal;
+    await this.recordBuiltInOptOut(agentId);
+    // #2088 — the plugin is no longer installed NOW; whoever derives state
+    // from the set of installed plugins (the archetype registry) reads it
+    // here, not in `onUninstall`, which runs while the entry still exists.
+    if (this.deps.onUninstalled) {
+      try {
+        await this.deps.onUninstalled(agentId);
+      } catch (err) {
+        console.error(
+          `[install] onUninstalled hook failed for ${agentId}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+  }
+
+  /** Stop the plugin, drop what belongs to it, remove the registry entry.
+   *  Runs under the `uninstalling` mark. */
+  private async removeInstalled(agentId: string): Promise<void> {
     // The removed plugin may own the orchestrator store. Clean its bindings
     // before runtime teardown makes that store unavailable.
     await purgePluginAgentBindings(agentId, this.deps.agentPluginBindingStore);
@@ -1008,23 +1152,11 @@ export class InstallService {
     // un-granted; anything else is consent the operator gave to a package that
     // is no longer there.
     await this.purgeGrants(agentId);
+    // #2522 — the plugin's own sandbox leaves with its kernel-capability grant.
+    await this.deps.tearDownPluginSandbox?.(agentId, 'uninstall');
     // #478 — contributed workflow templates leave the catalog with the plugin.
     this.deps.conductorTemplates?.()?.unregisterPluginTemplates(agentId);
     await this.deps.registry.remove(agentId);
-    await this.recordBuiltInOptOut(agentId);
-    // #2088 — the plugin is no longer installed NOW; whoever derives state
-    // from the set of installed plugins (the archetype registry) reads it
-    // here, not in `onUninstall`, which runs while the entry still exists.
-    if (this.deps.onUninstalled) {
-      try {
-        await this.deps.onUninstalled(agentId);
-      } catch (err) {
-        console.error(
-          `[install] onUninstalled hook failed for ${agentId}:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
-    }
   }
 
   /**
@@ -1089,6 +1221,40 @@ export class InstallService {
     } catch (err) {
       console.error(
         `[install] SQL grant purge failed for ${agentId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    try {
+      const removed = await this.deps.kernelCapabilityGrantStore?.revokeAllForPlugin(agentId);
+      if (removed) {
+        console.log(`[install] removed ${String(removed)} kernel-capability grant(s) for ${agentId}`);
+      }
+    } catch (err) {
+      console.error(
+        `[install] kernel-capability grant purge failed for ${agentId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    try {
+      if (await this.deps.directMessageGrantStore?.revoke(agentId)) {
+        console.log(`[install] removed the direct-message grant for ${agentId}`);
+      }
+    } catch (err) {
+      console.error(
+        `[install] direct-message grant purge failed for ${agentId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    try {
+      const removed = this.deps.accessScopeGrantStore
+        ? await cleanUpBindings(this.deps.accessScopeGrantStore, agentId, [], 'uninstall', this.deps.audit?.())
+        : 0;
+      if (removed) {
+        console.log(`[install] removed ${String(removed)} access-scope binding(s) for ${agentId}`);
+      }
+    } catch (err) {
+      console.error(
+        `[install] access-scope binding purge failed for ${agentId}:`,
         err instanceof Error ? err.message : err,
       );
     }
@@ -1322,6 +1488,11 @@ export function extractSetupSchema(
         field.pattern_unavailable = true;
       }
     }
+    if (type === 'mcp_server') {
+      // ADR-0418 — same reader as the catalog projection (manifestLoader).
+      const catalogId = readSetupCatalogId(f['catalog_id'], `install/${key}`);
+      if (catalogId) field.catalog_id = catalogId;
+    }
     if ((type === 'string' || type === 'secret') && f['multiline'] === true) {
       field.multiline = true;
     }
@@ -1493,6 +1664,7 @@ interface ValidationResult {
 async function validateValues(
   schema: InstallSetupSchema,
   incoming: Record<string, unknown>,
+  mcpServerSettingSource?: McpServerSettingSource,
 ): Promise<ValidationResult> {
   const values: Record<string, unknown> = {};
   const errors: InstallFieldError[] = [];
@@ -1544,6 +1716,19 @@ async function validateValues(
         ...(coerced.error.params ? { params: coerced.error.params } : {}),
       });
       continue;
+    }
+    if (field.type === 'mcp_server' && typeof coerced.value === 'string') {
+      // ADR-0418 — the server must exist (and come from the field's catalog entry).
+      const refusal = await checkMcpServerSetting(field, coerced.value, mcpServerSettingSource);
+      if (refusal) {
+        errors.push({
+          key: field.key,
+          code: refusal.code,
+          message: refusal.message,
+          ...(refusal.params ? { params: { ...refusal.params } } : {}),
+        });
+        continue;
+      }
     }
 
     if (typeof coerced.value === 'string') {
@@ -1636,6 +1821,17 @@ export function coerceSetupFieldValue(
           message: `"${label}" wird hochgeladen, nicht eingegeben — es kann nicht direkt gesetzt werden.`,
         },
       };
+    case 'mcp_server':
+      // ADR-0418 — the id of a connected server. Existence and catalog match
+      // need the registry and are checked by the caller (`checkMcpServerSetting`).
+      return typeof raw === 'string' && UUID_RE.test(raw)
+        ? { value: raw.toLowerCase() }
+        : {
+            error: {
+              code: 'wrong_type',
+              message: `"${label}" muss die ID eines verbundenen MCP-Servers sein.`,
+            },
+          };
     case 'string':
     case 'secret':
       return typeof raw === 'string'
@@ -1814,6 +2010,8 @@ const SUPPORTED_TYPES = new Set<string>([
   // HERE does not error: `isSupportedType` simply skips the field, so the upload
   // disappears from the install wizard with no diagnostic at all.
   'json_file',
+  // ADR-0418 — the id of a connected MCP server.
+  'mcp_server',
 ]);
 
 function isSupportedType(t: string): t is InstallSetupField['type'] {

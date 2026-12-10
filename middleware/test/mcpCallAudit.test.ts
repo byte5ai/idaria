@@ -2,11 +2,11 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
-  McpManager,
   turnContext,
   type McpCallLogEntry,
   type McpServerConfig,
 } from '@idaria/orchestrator';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 const UNREACHABLE: McpServerConfig = {
   id: '00000000-0000-4000-8000-0000000000ab',

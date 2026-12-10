@@ -16,6 +16,7 @@ import type {
   ISO8601,
   PluginInstallOrigin,
 } from '../api/admin-v1.js';
+import type { StoredTlsTrustEntry } from '../platform/pluginTlsTrust.js';
 import { toActivationFailure, type ActivationFailure } from './activationFailure.js';
 
 /**
@@ -81,6 +82,18 @@ export interface InstalledAgent {
    *  meantime) and the entry can be auto-reset to 'active'. Cleared
    *  on success or via `clearActivationError`. */
   unresolved_requires?: string[];
+  /** ADR-0395 — operator-set TLS trust of `ctx.http`, one entry per host.
+   *  Deliberately NOT inside `config`: `ctx.config` reads and writes only
+   *  `config`, so a plugin can neither see nor change which certificates the
+   *  operator trusts for it. Written only by the grants route
+   *  (`routes/runtimeGrants.ts`), read through `readStoredTlsTrust`
+   *  (`platform/pluginTlsTrust.ts`), gone with the entry on uninstall. */
+  http_tls_trust?: StoredTlsTrustEntry[];
+  /** ADR-0423 — the `conductor_only` tools of the version an operator last
+   *  ran or confirmed. A version that declares fewer is not activated until an
+   *  operator confirms (`update_confirmation_required`). Absent = none recorded
+   *  yet (entries written before the field existed): nothing to compare. */
+  conductor_only_tools?: string[];
 }
 
 /** Number of consecutive activation failures tolerated before the entry is
@@ -120,6 +133,10 @@ export interface InstalledRegistry {
   /** Record a successful activation. Clears failure count + last error +
    *  unresolved_requires. */
   markActivationSucceeded(id: AgentId): Promise<void>;
+  /** ADR-0423 — record the `conductor_only` tools an operator accepted for
+   *  this entry (on a successful activation, and on a confirmed update).
+   *  Optional so test doubles keep compiling. */
+  acceptConductorOnlyTools?(id: AgentId, tools: readonly string[]): Promise<void>;
   /** Lift the `errored` circuit-breaker state of an entry without going
    *  through a full activation. Use case: bootstrap-time auto-reset when
    *  the operator has either fixed the plugin's source/manifest
@@ -294,6 +311,20 @@ export async function recordActivationSuccess(
   await registry.markActivationSucceeded(id);
 }
 
+/**
+ * #2727 — the config change guard refused a change. The message is neutral on
+ * purpose: routes answer it to the operator as `install.write_failed` (503).
+ * The cause (a database error text) stays in the server log.
+ */
+export class ConfigChangeRefusedError extends Error {
+  readonly code = 'install.write_failed';
+  readonly status = 503;
+  constructor(readonly pluginId: AgentId) {
+    super('the change could not be recorded; try again later');
+    this.name = 'ConfigChangeRefusedError';
+  }
+}
+
 export class InMemoryInstalledRegistry implements InstalledRegistry {
   private readonly agents = new Map<AgentId, InstalledAgent>();
 
@@ -356,6 +387,12 @@ export class InMemoryInstalledRegistry implements InstalledRegistry {
     const current = this.agents.get(id);
     if (!current) return;
     this.agents.set(id, liftErrored(current));
+  }
+
+  async acceptConductorOnlyTools(id: AgentId, tools: readonly string[]): Promise<void> {
+    const current = this.agents.get(id);
+    if (!current) return;
+    this.agents.set(id, { ...current, conductor_only_tools: [...tools].sort() });
   }
 
   async updateConfig(

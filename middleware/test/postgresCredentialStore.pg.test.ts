@@ -73,7 +73,10 @@ CREATE TABLE IF NOT EXISTS credential_grants (
   revoked_at     TIMESTAMPTZ,
   revoked_by     TEXT,
   CONSTRAINT credential_grants_once_has_expiry_test CHECK (mode = 'standing' OR expires_at IS NOT NULL)
-);`;
+);
+-- Migration 0136 (ADR-0394): the one agent a grant may be used through.
+ALTER TABLE credential_grants ADD COLUMN IF NOT EXISTS agent_id TEXT
+  CHECK (agent_id IS NULL OR length(trim(agent_id)) > 0);`;
 
 const KEY = Buffer.alloc(32, 5);
 
@@ -151,6 +154,56 @@ describe('#578 PostgresCredentialStore against a real Postgres', { skip: !pgAvai
     const found = await store.activeGrant(cred.id, shouty, new Date());
     assert.ok(found, 'canonicalisation must make this match');
     assert.equal(found?.purpose, 'sync job');
+  });
+
+  it('ADR-0394: activeGrant matches the agent binding exactly — bound only for its agent, unbound only without one', async () => {
+    const cred = await store.createCredential({ name: `bound-${mark}`, kind: 'service', secret: 's', createdBy: 'op' });
+    const agentA = randomUUID();
+    const agentB = randomUUID();
+    const bound = await store.createGrant({
+      credentialId: cred.id,
+      principal: alice,
+      mode: 'standing',
+      purpose: 'through agent A',
+      grantedBy: 'owner@example.com',
+      agentId: agentA,
+    });
+    assert.equal(bound.agentId, agentA);
+    assert.equal((await store.getGrant(bound.id))?.agentId, agentA);
+    const now = new Date();
+    assert.equal((await store.activeGrant(cred.id, alice, now, agentA))?.id, bound.id);
+    assert.equal(await store.activeGrant(cred.id, alice, now, agentB), undefined, 'never for another agent');
+    assert.equal(await store.activeGrant(cred.id, alice, now), undefined, 'never for a call naming no agent');
+
+    const unbound = await store.createGrant({
+      credentialId: cred.id,
+      principal: alice,
+      mode: 'standing',
+      purpose: 'no agent',
+      grantedBy: 'operator@example.com',
+    });
+    assert.equal(unbound.agentId, undefined);
+    assert.equal((await store.activeGrant(cred.id, alice, now))?.id, unbound.id);
+    assert.equal((await store.activeGrant(cred.id, alice, now, agentA))?.id, bound.id, 'an unbound grant does not stand in for a bound one');
+    assert.equal(await store.activeGrant(cred.id, alice, now, agentB), undefined, 'an unbound grant is not found for an agent');
+    await assert.rejects(
+      () => store.createGrant({ credentialId: cred.id, principal: alice, mode: 'standing', purpose: 'p', grantedBy: 'op', agentId: '  ' }),
+      /agentId/,
+    );
+  });
+
+  it('markGrantConsumed refuses a grant that was revoked or has expired: the consume is the last gate', async () => {
+    const cred = await store.createCredential({ name: `consume-gate-${mark}`, kind: 'service', secret: 's', createdBy: 'op' });
+    const once = (expiresAt: Date) =>
+      store.createGrant({ credentialId: cred.id, principal: alice, mode: 'once', purpose: 'p', grantedBy: 'op', expiresAt });
+    const revoked = await once(new Date(Date.now() + 60_000));
+    await store.revokeGrant(revoked.id, 'op');
+    assert.equal(await store.markGrantConsumed(revoked.id, new Date()), false);
+    const expired = await once(new Date(Date.now() + 1_000));
+    assert.equal(await store.markGrantConsumed(expired.id, new Date(Date.now() + 5_000)), false);
+    const live = await once(new Date(Date.now() + 60_000));
+    assert.equal(await store.markGrantConsumed(live.id, new Date()), true);
+    assert.equal(await store.markGrantConsumed(live.id, new Date()), false);
   });
 
   it('activeGrant ignores an expired grant even though the row itself is not revoked', async () => {

@@ -6,10 +6,9 @@ import { HttpForbiddenError, HttpRateLimitError } from '@idaria/plugin-api';
 import { createHttpAccessor } from '../src/platform/httpAccessor.js';
 import {
   PluginEgressRefusedError,
-  installPluginEgressGuard,
-  resetPluginEgressGuardForTests,
 } from '../src/platform/pluginEgressGuard.js';
 import { HttpBlockedAddressError, isPublicIp } from '../src/platform/ssrfGuard.js';
+import { pluginEgressGuard } from './_helpers/kernelModuleHandles.js';
 
 // ---------------------------------------------------------------------------
 // isPublicIp — the SSRF classifier
@@ -170,7 +169,7 @@ describe('createHttpAccessor — public-web', () => {
       // The kernel's network sandbox knows the installed model providers; the
       // plugin itself is not installed from a directory here (no roots), so
       // only ctx.http's own check can refuse the request.
-      installPluginEgressGuard({
+      pluginEgressGuard.apply({
         mode: 'enforce',
         source: {
           pluginRoots: () => [],
@@ -179,7 +178,7 @@ describe('createHttpAccessor — public-web', () => {
         },
       });
     });
-    afterEach(() => resetPluginEgressGuardForTests());
+    afterEach(() => pluginEgressGuard.reset());
 
     function scanner(seen: string[]): ReturnType<typeof createHttpAccessor> {
       return createHttpAccessor({

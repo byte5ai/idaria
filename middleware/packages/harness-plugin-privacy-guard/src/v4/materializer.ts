@@ -23,12 +23,13 @@
  * Contract: specs/001-privacy-shield-v4/contracts/verb-api.md §4
  */
 
-import type {
-  Dataset,
-  DatasetStore,
-  FieldClassification,
-  RenderColumn,
-  RenderDirective,
+import {
+  MASKED_PLACEHOLDER,
+  type Dataset,
+  type DatasetStore,
+  type FieldClassification,
+  type RenderColumn,
+  type RenderDirective,
 } from './types.js';
 
 /** Raised when a render directive cannot be honoured. */
@@ -64,6 +65,14 @@ export interface MaterializeOptions {
 /** Result of materialization — the channel-bound answer body. */
 export interface MaterializeResult {
   readonly text: string;
+  /**
+   * #2598 — `text` as the turn's model may see it: the same prose, labels,
+   * footer and `safe-cleartext` cells, every cell of a `sensitive-masked`
+   * column as {@link MASKED_PLACEHOLDER} (an empty one too: the Digest never
+   * says which rows of such a column hold a value). Never holds a value the
+   * shield kept from the model.
+   */
+  readonly modelText: string;
   /** Rows the answer is ABOUT, not the number shown: the dataset's rows, or
    *  the envelope's full match count when the tool returned one page of a
    *  larger result (#1848). */
@@ -511,13 +520,42 @@ function resolveMaxRows(opts: MaterializeOptions | undefined): number {
 }
 
 function renderScalar(
-  dataset: Dataset,
+  rows: ReadonlyArray<Dataset['rows'][number]>,
   columns: ReadonlyArray<ResolvedRenderColumn>,
 ): string {
-  const first = dataset.rows[0];
+  const first = rows[0];
   const col = columns[0];
   if (first === undefined || col === undefined) return '(no result)';
   return fieldCell(first[col.render.field], col.field);
+}
+
+/** The body of a render in `format` — no prose, no footer. */
+function renderBody(
+  format: RenderDirective['format'],
+  rows: ReadonlyArray<Dataset['rows'][number]>,
+  columns: ReadonlyArray<ResolvedRenderColumn>,
+  rankColumn: string | undefined,
+): string {
+  if (format === 'table') return renderTable(rows, columns, rankColumn);
+  if (format === 'list') return renderList(rows, columns);
+  return renderScalar(rows, columns);
+}
+
+/**
+ * #2598 — the rows as the turn's model may see them: each value of a
+ * rendered `sensitive-masked` column replaced by the Digest's placeholder.
+ * `safe-cleartext` values stay; the Digest may show them to the model.
+ */
+function modelViewRows(
+  rows: ReadonlyArray<Dataset['rows'][number]>,
+  renderedColumns: ReadonlyArray<ResolvedRenderColumn>,
+): ReadonlyArray<Dataset['rows'][number]> {
+  const masked = renderedColumns
+    .filter((c) => c.field.classification === 'sensitive-masked')
+    .map((c) => c.render.field);
+  if (masked.length === 0) return rows;
+  const placeholders = Object.fromEntries(masked.map((field) => [field, MASKED_PLACEHOLDER]));
+  return rows.map((row) => ({ ...row, ...placeholders }));
 }
 
 /**
@@ -619,6 +657,7 @@ export function materialize(
     // without inventing a second resolution path.
     return {
       text: withProse(directive.prose, '(no rows)'),
+      modelText: withProse(directive.prose, '(no rows)'),
       rowCount: 0,
       renderedRowCount: 0,
       maskedValues: [],
@@ -634,46 +673,42 @@ export function materialize(
   const shown = directive.format === 'scalar' ? held : Math.min(held, maxRows);
   const rows = dataset.rows.slice(0, shown);
 
-  let body: string;
-  let renderedColumns: ReadonlyArray<ResolvedRenderColumn>;
-  let structuredTable: StructuredTable | undefined;
-  switch (directive.format) {
-    case 'table':
-      body = renderTable(rows, resolvedColumns, directive.rankColumn);
-      renderedColumns = resolvedColumns;
-      structuredTable = buildStructuredTable(
-        rows,
-        resolvedColumns,
-        directive.rankColumn,
-      );
-      break;
-    case 'list':
-      body = renderList(rows, resolvedColumns);
-      renderedColumns = resolvedColumns;
-      // `list` is intentionally prose-only: it is not a tabular UI primitive.
-      break;
-    case 'scalar':
-      body = renderScalar(dataset, resolvedColumns);
-      // Only the first column ever reaches the rendered scalar.
-      renderedColumns = resolvedColumns.slice(0, 1);
-      // `scalar` is intentionally prose-only: it is not a tabular UI primitive.
-      break;
-    default:
-      throw new MaterializerError(
-        `render directive has an unsupported format "${String(directive.format)}"`,
-      );
+  if (
+    directive.format !== 'table' &&
+    directive.format !== 'list' &&
+    directive.format !== 'scalar'
+  ) {
+    throw new MaterializerError(
+      `render directive has an unsupported format "${String(directive.format)}"`,
+    );
   }
-  if (directive.format !== 'scalar' && shown < total) {
-    body = `${body}\n\n${truncationNote(total, shown, held, opts?.fileExportAvailable === true)}`;
+  const format = directive.format;
+  // Only the first column ever reaches a rendered scalar.
+  const renderedColumns =
+    format === 'scalar' ? resolvedColumns.slice(0, 1) : resolvedColumns;
+  // `list` and `scalar` are intentionally prose-only: not tabular UI primitives.
+  const structuredTable =
+    format === 'table'
+      ? buildStructuredTable(rows, resolvedColumns, directive.rankColumn)
+      : undefined;
+  let footer = '';
+  if (format !== 'scalar' && shown < total) {
+    footer = `\n\n${truncationNote(total, shown, held, opts?.fileExportAvailable === true)}`;
   }
   const unrenderedColumns = collectUnrenderedColumns(
-    directive.format === 'scalar' ? rows.slice(0, 1) : rows,
+    format === 'scalar' ? rows.slice(0, 1) : rows,
     renderedColumns,
   );
-  if (unrenderedColumns.length > 0) body = `${body}\n\n${unrenderedNote(unrenderedColumns)}`;
+  if (unrenderedColumns.length > 0) footer = `${footer}\n\n${unrenderedNote(unrenderedColumns)}`;
+  const render = (cells: ReadonlyArray<Dataset['rows'][number]>): string =>
+    withProse(
+      directive.prose,
+      `${renderBody(format, cells, resolvedColumns, directive.rankColumn)}${footer}`,
+    );
 
   return {
-    text: withProse(directive.prose, body),
+    text: render(rows),
+    modelText: render(modelViewRows(rows, renderedColumns)),
     rowCount: total,
     renderedRowCount: shown,
     // Only what was rendered: a value the footer left out never reached the

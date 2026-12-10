@@ -25,7 +25,6 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { InMemoryMemoryStore } from '@idaria/memory';
 import {
   NativeToolRegistry,
-  Orchestrator,
   SessionLogger,
   steeringBus,
 } from '@idaria/orchestrator';
@@ -44,6 +43,7 @@ import type {
   TurnIngest,
 } from '@idaria/plugin-api';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,
@@ -196,6 +196,8 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger,
       factExtractor: new FactExtractor({ llm: factLlm(factRequests), graph }),
+      // ADR-0428 — the agent's automatic memory switch is on.
+      memoryExtractionAllowed: () => Promise.resolve(true),
       privacyGuard: () => maskingService(),
     });
 

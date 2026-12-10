@@ -10,6 +10,7 @@ import {
   type AgentReach,
   type ReachEnvironment,
   type ReachGrants,
+  type ReachOptions,
 } from './agentReach.js';
 
 /**
@@ -28,6 +29,13 @@ export interface ReachSources {
         'listMcpServers' | 'listToolGrantsForAgent' | 'listPluginMcpGrantsForPlugins'
       >
     | undefined;
+  /**
+   * ADR-0384 — the slugs of the agent's leads that are available to
+   * everyone. With it, a grant to a team member of such a lead asks for the
+   * confirmation too: through the lead, everyone gets what the member holds.
+   * Absent: the agent's teams cannot be read, and nothing is asked for them.
+   */
+  readonly leadsForEveryone?: ((agentId: string) => Promise<readonly string[]>) | undefined;
 }
 
 /** One `agent_plugins` row, as far as reach needs it. */
@@ -101,12 +109,13 @@ export async function loadAgentReach(
   env: ReachEnvironment,
   agentId: string,
   pluginRows: readonly ReachPluginRow[],
+  options: ReachOptions = {},
 ): Promise<AgentReach> {
-  return computeAgentReach(env, await loadReachGrants(sources, env, agentId, pluginRows));
+  return computeAgentReach(env, await loadReachGrants(sources, env, agentId, pluginRows), options);
 }
 
 /** The reach as the operator API answers it. */
-export function reachDto(reach: AgentReach): {
+export interface ReachDto {
   systems: Array<{
     key: string;
     type: 'plugin' | 'mcp_server';
@@ -120,7 +129,23 @@ export function reachDto(reach: AgentReach): {
   connected_systems: number;
   covers_every_system: boolean;
   broad: boolean;
-} {
+  /** ADR-0366 — granted kernel capabilities, next to the systems. */
+  kernel_capabilities: Array<{ id: string; name: string; tools: string[] }>;
+  /** ADR-0366 — the tools every agent holds without a grant. */
+  base_modules: string[];
+  /** ADR-0366 — the agent is the instance default: base modules only, `systems` empty. */
+  instance_default: boolean;
+  /** ADR-0366 — grants the instance default has stored but does not use. */
+  inactive_grants: Array<{
+    key: string;
+    type: 'plugin' | 'kernel_capability' | 'mcp_tool';
+    ref: string;
+    name: string;
+    tool?: string;
+  }>;
+}
+
+export function reachDto(reach: AgentReach): ReachDto {
   return {
     systems: reach.systems.map((s) => ({
       key: s.key,
@@ -135,5 +160,15 @@ export function reachDto(reach: AgentReach): {
     connected_systems: reach.connectedSystems,
     covers_every_system: reach.coversEverySystem,
     broad: reach.broad,
+    kernel_capabilities: reach.kernelCapabilities.map((c) => ({ id: c.id, name: c.name, tools: [...c.tools] })),
+    base_modules: [...reach.baseModules],
+    instance_default: reach.instanceDefault,
+    inactive_grants: reach.inactiveGrants.map((g) => ({
+      key: g.key,
+      type: g.type,
+      ref: g.ref,
+      name: g.name,
+      ...(g.tool !== undefined ? { tool: g.tool } : {}),
+    })),
   };
 }

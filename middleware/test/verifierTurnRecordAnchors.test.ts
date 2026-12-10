@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import { withHrRecords } from './_helpers/hrRecordsChecker.js';
 import { strict as assert } from 'node:assert';
 import {
   ClaimExtractor,
@@ -94,7 +95,10 @@ const TURN_15: TurnRecord[] = [
 ];
 
 function checker(tables: Tables = { 'hr.leave': LEAVES, 'hr.employee': EMPLOYEES }, calls?: Call[]): DeterministicChecker {
-  return new DeterministicChecker({ odoo: odooOver(tables, calls), log: () => {} });
+  // ADR 0424 — HR records come through the reader the kernel hands out for
+  // readers who hold the HR scope; the same stub stands in for it here.
+  const odoo = odooOver(tables, calls);
+  return withHrRecords(new DeterministicChecker({ odoo, log: () => {} }), odoo);
 }
 
 describe('#1575 — aggregate compared with the records it is about', () => {
@@ -356,13 +360,13 @@ describe('a record reference on a model without known reference fields', () => {
 
   it('is still verified when the name matches', async () => {
     const odoo: OdooReader = { execute: () => Promise.resolve([101]) };
-    const verdict = await new DeterministicChecker({ odoo, log: () => {} }).check(period);
+    const verdict = await withHrRecords(new DeterministicChecker({ odoo, log: () => {} }), odoo).check(period);
     assert.equal(verdict.status, 'verified');
   });
 
   it('a document number that does not exist is still contradicted', async () => {
     const odoo: OdooReader = { execute: () => Promise.resolve([]) };
-    const verdict = await new DeterministicChecker({ odoo, log: () => {} }).check({
+    const verdict = await withHrRecords(new DeterministicChecker({ odoo, log: () => {} }), odoo).check({
       ...period,
       text: 'INV/2026/9999',
       odooRecord: { model: 'account.move', ref: 'INV/2026/9999' },

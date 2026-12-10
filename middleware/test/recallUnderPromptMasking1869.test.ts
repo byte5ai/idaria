@@ -23,7 +23,6 @@ import type { LlmRequest } from '@idaria/llm-provider';
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   type OrchestratorOptions,
 } from '../packages/harness-orchestrator/src/orchestrator.js';
 import {
@@ -32,6 +31,7 @@ import {
 } from '@idaria/orchestrator-extras';
 import { promptMaskingPrivacy, surrogate } from './_helpers/promptMaskingPrivacy.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
+import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const ADDRESS = 'falkenstein@kunde.example';
 const USER = 'user-1869';

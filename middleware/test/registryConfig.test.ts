@@ -20,6 +20,7 @@ import { createAdminRegistriesRouter } from '../src/routes/adminRegistries.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { registrySeedFromEnv } from '../src/config.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 function freshStore(): {
   store: VaultBackedRegistryConfigStore;
@@ -239,10 +240,10 @@ describe('createAdminRegistriesRouter', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = {
+      signIn(req, {
         uid: '11111111-2222-4333-8444-555555555555',
         email: 'admin@example.com',
-      };
+      });
       next();
     });
     app.use(

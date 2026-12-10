@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { removedConductorOnlyTools } from '../plugins/archetypeUpdateConfirmation.js';
 import type { Request, Response } from 'express';
 
 import { isDeepStrictEqual } from 'node:util';
@@ -22,7 +23,13 @@ import type { InstallSetupField, PluginActivationResult, SetupOption } from '../
 import { SetupOptionsResolveError, type SetupOptionsResolver } from '../plugins/setupOptionsResolver.js';
 import type { ConnectionProbeOutcome } from '../plugins/connectionProbe.js';
 import { coerceSetupFieldValue, extractSetupSchema } from '../plugins/installService.js';
-import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
+import { checkMcpServerSetting, type McpServerSettingSource } from '../plugins/mcpServerSetting.js';
+import type { PluginMcpToolGrantStore } from '../plugins/pluginMcpToolGrants.js';
+import {
+  ConfigChangeRefusedError,
+  type InstalledAgent,
+  type InstalledRegistry,
+} from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { pluginLlmProviderId } from '../platform/llmProviderManifest.js';
 import {
@@ -45,6 +52,12 @@ import { extractFromJsonFile } from '../plugins/setupJsonFile.js';
 import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJsonFile.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
+import { registerDirectSendLogRoute } from './runtimeDirectSends.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
@@ -52,8 +65,13 @@ import {
   declaredPublicPathsOf,
   registerGrantRoutes,
 } from './runtimeGrants.js';
+import { registerPluginDataRoutes } from './pluginData.js';
+import type { PluginDataService } from '../platform/pluginDataService.js';
+import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** Per-call budget for invoking a plugin's dynamic options provider. */
 const SETUP_OPTIONS_TIMEOUT_MS = 8_000;
@@ -125,6 +143,20 @@ interface RuntimeDeps {
    *  503 for an `sql: true` request when it is absent, and reports the SQL grant
    *  as ungranted (the fail-closed reading the activation path already uses). */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — operator bindings of a plugin's access scopes. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR-0420 — operator grants of direct messages, with their policy. */
+  directMessageGrantStore?: DirectMessageGrantStore;
+  /** ADR-0420 — see `DirectMessageGrantDeps.agentExists`. */
+  agentExists?: (agentSlug: string) => boolean;
+  /** ADR-0420 — see `DirectMessageGrantDeps.knownPersonIds`. */
+  knownPersonIds?: (personIds: readonly string[]) => Promise<ReadonlySet<string>>;
+  /** ADR-0420 — the send log behind `GET /installed/:id/direct-sends`. */
+  operatorDirectSendLog?: SendLogStore;
+  /** #2522 — see `GrantRouteDeps.tearDownPluginSandbox`. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
   audit?: Pick<AdminAuditLog, 'record'>;
   /** #1453 — the plugins' pushed `ctx.status`, so `GET /installed` can report
@@ -147,6 +179,17 @@ interface RuntimeDeps {
    *  "auto-approved since your last visit" count. Absent on the in-memory
    *  backend: the posture reports zeros. */
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
+  /** #2574 (ADR 0425) — inventory and purge of what an uninstalled plugin
+   *  left. Absent: the `/plugin-data` routes answer 503, and a SQL grant is
+   *  not checked for leftover data. */
+  pluginData?: PluginDataService;
+  /** #2574 — signs the purge preview token. Absent: no purge. */
+  pluginDataPreviewTokens?: PreviewTokens;
+  /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: an
+   *  edit of such a field is refused (fail closed). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools` on the grants surface). */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /** `status` of an installed entry without a package in `GET /installed`. */
@@ -199,7 +242,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       : null;
     const openFields = await readOpenFieldClassification(
       deps.countOpenFieldClassification,
-      req.session ? fieldVisitorKey(req) : undefined,
+      sessionOf(req) ? fieldVisitorKey(req) : undefined,
     );
     res.json({ ...posture, name_detector: nameDetector, ...openFields });
   });
@@ -240,6 +283,71 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       last_activation_error_at: entry.last_activation_error_at ?? null,
       last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
     });
+  });
+
+  // POST /installed/:id/confirm-update — ADR-0423. The installed package
+  // stopped declaring tools `conductor_only` (a bundled reconcile, or a path
+  // that asked no one); it does not start until an operator confirms that
+  // agents holding the plugin may now reach them. Records the current
+  // declaration as accepted and reactivates.
+  router.post('/installed/:id/confirm-update', async (req: Request, res: Response) => {
+    const id = readId(req);
+    if (!id) {
+      res.status(400).json({ code: 'runtime.invalid_id', message: 'missing id' });
+      return;
+    }
+    const entry = deps.installedRegistry.get(id);
+    if (!entry) {
+      res.status(404).json({ code: 'runtime.not_installed', message: `agent '${id}' is not installed` });
+      return;
+    }
+    const plugin = deps.catalog?.get(id)?.plugin;
+    if (!plugin || !deps.installedRegistry.acceptConductorOnlyTools) {
+      res.status(503).json({ code: 'runtime.confirm_unavailable', message: 'no catalog or registry to confirm against' });
+      return;
+    }
+    const dropped = removedConductorOnlyTools(entry, plugin);
+    if (dropped.length === 0) {
+      res.status(409).json({ code: 'runtime.nothing_to_confirm', message: `agent '${id}' has no update waiting for confirmation` });
+      return;
+    }
+    // The operator confirms the version they saw: a different one (a newer
+    // bundle after a restart) is not confirmed by this click.
+    const toVersion = (req.body as { to_version?: unknown } | undefined)?.to_version;
+    if (toVersion !== plugin.version) {
+      res.status(409).json({
+        code: 'runtime.version_mismatch',
+        message: `confirm the version that waits: '${plugin.version}'`,
+        details: { to_version: plugin.version, conductor_only_removed: dropped },
+      });
+      return;
+    }
+    await deps.installedRegistry.acceptConductorOnlyTools(id, plugin.conductor_only_tools ?? []);
+    await recordOperatorAudit(deps.audit, req, {
+      action: 'plugin.conductor_only_removed',
+      target: 'plugin:' + id,
+      before: { conductor_only_tools: entry.conductor_only_tools ?? [] },
+      after: { conductor_only_tools: plugin.conductor_only_tools ?? [], removed: dropped, to_version: plugin.version },
+    });
+    console.warn(`[security-audit] conductor_only removed confirmed for ${id} ${plugin.version}: ${dropped.join(', ')}`);
+    // A plugin an operator set inactive stays so; the confirmation only lets it start.
+    if (entry.status === 'inactive') {
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false });
+      return;
+    }
+    await deps.installedRegistry.clearActivationError(id);
+    if (!deps.reactivate) {
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false, restart_pending: true });
+      return;
+    }
+    try {
+      await deps.reactivate(id);
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: true });
+    } catch (err) {
+      // A plugin that does not start is recorded on its entry, not thrown.
+      const details = { confirmed: true, conductor_only_removed: dropped, to_version: plugin.version };
+      answerInternalError(res, { status: 502, code: 'runtime.reactivate_failed', text: CHANGE_FAILED_TEXT, extra: { details } }, err, 'runtime');
+    }
   });
 
   // POST /installed/:id/verify — #1453. Re-run the plugin's OWN credential
@@ -286,10 +394,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       // `runConnectionProbe` never rejects, so reaching this means the kernel
       // wiring itself failed, not the plugin's check. Still not a 500 story
       // about the credentials: say what is unknown.
-      res.status(502).json({
-        code: 'runtime.verify_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { status: 502, code: 'runtime.verify_failed', text: REQUEST_FAILED_TEXT }, err, 'runtime');
       return;
     }
 
@@ -412,10 +517,8 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           res.status(500).json(dependentRebuildFailure(err));
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
-        res
-          .status(500)
-          .json({ code: 'runtime.update_failed', message });
+        if (answerConfigChangeRefused(res, err)) return;
+        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
       }
     },
   );
@@ -503,6 +606,17 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // identity from the session, and why the plugin is re-activated in-process
   // rather than the operator being told to restart the middleware.
   registerGrantRoutes(router, deps);
+  // ADR-0420 — whom a plugin let an agent write to (no text).
+  registerDirectSendLogRoute(router, deps);
+
+  // ── #2574 (ADR 0425) — data an uninstalled plugin left behind ─────────────
+  // GET /plugin-data, GET|DELETE /plugin-data/:id — see `pluginData.ts`.
+  registerPluginDataRoutes(router, {
+    installedRegistry: deps.installedRegistry,
+    ...(deps.pluginData ? { pluginData: deps.pluginData } : {}),
+    ...(deps.pluginDataPreviewTokens ? { previewTokens: deps.pluginDataPreviewTokens } : {}),
+    ...(deps.sqlGrantStore ? { sqlGrantStore: deps.sqlGrantStore } : {}),
+  });
 
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //
@@ -648,8 +762,8 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         }
         res.json({ id, audit_mode: mode });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        res.status(500).json({ code: 'runtime.update_failed', message });
+        if (answerConfigChangeRefused(res, err)) return;
+        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
       }
     },
   );
@@ -705,8 +819,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           config_values: configValues,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        res.status(500).json({ code: 'runtime.vault_read_failed', message });
+        answerInternalError(res, { code: 'runtime.vault_read_failed', text: READ_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
       }
     },
   );
@@ -956,6 +1069,30 @@ const JSON_FILE_ERROR_CODES: Record<JsonFileFailureCode, string> = {
   invalid_spec: 'runtime.json_file_invalid_spec',
 };
 
+/**
+ * #2727 — the audit or a vault write after the config write failed; the
+ * config was restored. Neutral text; the cause is in the server log.
+ * `vaultTouched`: a vault write or delete had started, so part of the change
+ * may be kept (a vault applies a batch in memory before it persists it, and
+ * a delete after a `setMany` keeps the new secrets).
+ */
+class SetupValuesWriteError extends Error {
+  constructor(readonly vaultTouched: boolean) {
+    super(vaultTouched ? CHANGE_FAILED_TEXT : WRITE_FAILED_TEXT);
+    this.name = 'SetupValuesWriteError';
+  }
+}
+
+/**
+ * #2727 — the config change guard (ADR 0446) refused the write: a neutral
+ * code and text, never the cause. Returns whether it answered.
+ */
+function answerConfigChangeRefused(res: Response, err: unknown): boolean {
+  if (!(err instanceof ConfigChangeRefusedError)) return false;
+  res.status(err.status).json({ code: err.code, message: err.message });
+  return true;
+}
+
 function readId(req: Request): string | null {
   const raw = req.params['id'];
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
@@ -1170,6 +1307,20 @@ async function applySetupValues(
       });
       return;
     }
+    if (field.type === 'mcp_server' && typeof coerced.value === 'string') {
+      // ADR-0418 — the server must exist and match the field's catalog entry.
+      const refusal = await checkMcpServerSetting(field, coerced.value, deps.mcpServerSettingSource);
+      if (refusal) {
+        res.status(400).json({
+          code: 'runtime.setup_field_invalid',
+          message: refusal.message,
+          field: k,
+          reason: refusal.code,
+          ...(refusal.params ? { params: refusal.params } : {}),
+        });
+        return;
+      }
+    }
     typedValues[k] = coerced.value;
   }
 
@@ -1203,28 +1354,13 @@ async function applySetupValues(
       }
     }
 
-    if (Object.keys(vaultSet).length > 0) {
-      await vault.setMany(id, vaultSet);
-      await recordOperatorAudit(deps.audit, req, {
-        action: 'plugin.secret_change',
-        target: 'plugin:' + id,
-        after: { operation: 'set', count: Object.keys(vaultSet).length },
-      });
-    }
-    for (const key of vaultDelete) {
-      await vault.deleteKey(id, key);
-      if (storedVaultKeys.has(key)) {
-        await recordOperatorAudit(deps.audit, req, {
-          action: 'plugin.secret_change',
-          target: 'plugin:' + id,
-          before: { present: true },
-          after: { operation: 'delete', present: false },
-        });
-      }
-    }
+    // #2727 — the config first: its write runs the config change guard
+    // (ADR 0446), and a refusal there must leave the vault as it was.
+    // A failed vault write then restores the previous config.
     let providerChanged = false;
     const providerWritten =
       Object.hasOwn(configSet, 'llm_provider') || configDelete.includes('llm_provider');
+    let writtenConfig: Record<string, unknown> | undefined;
     if (Object.keys(configSet).length > 0 || configDelete.length > 0) {
       const nextConfig: Record<string, unknown> = {
         ...installed.config,
@@ -1232,8 +1368,54 @@ async function applySetupValues(
       };
       for (const k of configDelete) delete nextConfig[k];
       await deps.installedRegistry.updateConfig(id, nextConfig);
-      await auditPluginConfigChange(deps, req, id, installed.config ?? {}, nextConfig);
       providerChanged = isEffectiveProviderChange(installed.config, nextConfig);
+      writtenConfig = nextConfig;
+    }
+    // Known partial states: a vault delete that fails after `setMany` keeps
+    // the new secrets; a config change by another request between the write
+    // above and the restore below is overwritten by the restore.
+    let configAudited = false;
+    let vaultTouched = false;
+    try {
+      if (writtenConfig) {
+        await auditPluginConfigChange(deps, req, id, installed.config ?? {}, writtenConfig);
+        configAudited = true;
+      }
+      if (Object.keys(vaultSet).length > 0) {
+        vaultTouched = true;
+        await vault.setMany(id, vaultSet);
+        await recordOperatorAudit(deps.audit, req, {
+          action: 'plugin.secret_change',
+          target: 'plugin:' + id,
+          after: { operation: 'set', count: Object.keys(vaultSet).length },
+        });
+      }
+      for (const key of vaultDelete) {
+        vaultTouched = true;
+        await vault.deleteKey(id, key);
+        if (storedVaultKeys.has(key)) {
+          await recordOperatorAudit(deps.audit, req, {
+            action: 'plugin.secret_change',
+            target: 'plugin:' + id,
+            before: { present: true },
+            after: { operation: 'delete', present: false },
+          });
+        }
+      }
+    } catch (err) {
+      console.error(`[runtime] writing the setup values of ${id} failed:`, err instanceof Error ? err.message : err);
+      if (writtenConfig) {
+        try {
+          await deps.installedRegistry.updateConfig(id, installed.config ?? {});
+          if (configAudited) await auditPluginConfigChange(deps, req, id, writtenConfig, installed.config ?? {});
+        } catch (restoreErr) {
+          console.error(
+            `[runtime] restoring the config of ${id} after a failed write failed:`,
+            restoreErr instanceof Error ? restoreErr.message : restoreErr,
+          );
+        }
+      }
+      throw new SetupValuesWriteError(vaultTouched);
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the
@@ -1266,8 +1448,14 @@ async function applySetupValues(
       res.status(500).json(dependentRebuildFailure(err));
       return;
     }
-    const message = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ code: 'runtime.vault_write_failed', message });
+    if (answerConfigChangeRefused(res, err)) return;
+    if (err instanceof SetupValuesWriteError) {
+      // Logged where it was thrown. The config was restored; the text says
+      // whether a vault write had started (see SetupValuesWriteError).
+      res.status(500).json({ code: 'runtime.vault_write_failed', message: err.message });
+      return;
+    }
+    answerInternalError(res, { code: 'runtime.vault_write_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
   }
 }
 
@@ -1317,7 +1505,10 @@ function resolveTypedFields(
   const schema = entry ? extractSetupSchema(entry) : null;
   return new Map(
     (schema?.fields ?? [])
-      .filter((f) => f.type === 'boolean' || f.type === 'integer' || f.type === 'enum')
+      .filter(
+        (f) =>
+          f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' || f.type === 'mcp_server',
+      )
       .map((f) => [f.key, f]),
   );
 }
@@ -1325,6 +1516,7 @@ function resolveTypedFields(
 /** English (no request locale) tail of the 400 message for a typed field. */
 function typedValueExpectation(field: InstallSetupField): string {
   if (field.type === 'boolean') return "must be 'true' or 'false'";
+  if (field.type === 'mcp_server') return 'must be the id of a connected MCP server';
   if (field.type === 'enum') {
     return `must be one of: ${(field.enum ?? []).map((o) => o.value).join(', ')}`;
   }

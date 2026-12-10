@@ -1,27 +1,53 @@
 import { randomUUID } from 'node:crypto';
 
-import { nextStep, parseIsoDurationMs } from '@idaria/conductor-core';
+import { checkHumanResponse, nextStep, parseIsoDurationMs, personalDataRetentionDays } from '@idaria/conductor-core';
 import type { JsonObject, JsonValue, Step, WorkflowGraph } from '@idaria/conductor-core';
+import { EMPTY_LABEL_SET, outsideAgentTurn, readersOf, UNKNOWN_READERS, type LabelSet, type Readers } from '@idaria/orchestrator';
 
 import type { ConductorWorkflowStore } from './workflowStore.js';
-import type { ConductorRun, ConductorRunStore, TriggerKind } from './runStore.js';
+import type { ConductorRun, ConductorRunStore, RunAdmission, RunTriggerKind } from './runStore.js';
 import { RunLeaseLostError } from './runStore.js';
 import { isTimerAwait } from './awaitStore.js';
 import type { ConductorAwaitStore } from './awaitStore.js';
 import type { StepEffects } from './stepEffects.js';
+import type { StoredActionResult } from './typedActionResult.js';
 import { canonicalizePrincipalId } from './principalId.js';
 import {
+  actionRunError,
   runError,
+  runErrorCategory,
   runErrorFromThrow,
+  runErrorSentence,
   stepNotInGraphError,
   timerMisconfiguredError,
+  type ActionKind,
   type ConductorRunError,
 } from './runError.js';
+import { MCP_ACTION_PREFIX } from './mcpActionId.js';
+import { WEBHOOK_POST_ACTION_ID } from './webhookPostActionId.js';
 import { appendTranscript } from './transcript.js';
 import { sanitizeRunContext } from './runContext.js';
+import { workflowRunOrigin, type WorkflowTriggerOrigin } from './workflowTriggerSource.js';
 import { renderAwaitMessage } from './runInterpolation.js';
 import type { RoleHolderResolver } from './roleHolderResolver.js';
 import type { AggregateHolderLookup } from '@idaria/channel-sdk';
+import { growRunLabels, type RunDiscretion } from './runDiscretion.js';
+
+/** ADR 0438 — what a human step shows when the run's labels may not reach its holders. */
+export const WITHHELD_AWAIT_MESSAGE =
+  'A workflow step is waiting for your response. Its details are withheld here; open the run to see them.';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * ADR 0438 — the holders of a human step as readers. Holder ids are free text
+ * (an e-mail, a channel id, a user id); only a list of idaria user ids (uuids)
+ * names readers. Anything else is not known: fails closed.
+ */
+export function holderReaders(holders: readonly string[]): Readers {
+  if (holders.length === 0 || !holders.every((h) => UUID_RE.test(h))) return UNKNOWN_READERS;
+  return readersOf(holders.map((h) => h.toLowerCase()));
+}
 
 export class WorkflowNotFoundError extends Error {}
 export class WorkflowDisabledError extends Error {}
@@ -34,6 +60,17 @@ export class AwaitNotPendingError extends Error {}
 export class AwaitNotFoundError extends Error {}
 /** A responder who is not a current holder tried to resolve an await (authorization gate). */
 export class AwaitResponderNotHolderError extends Error {}
+/** #2639 — a response does not match the human step's `responseSchema`; nothing
+ *  is recorded and the await stays open. `problems` name paths and rules only. */
+export class AwaitResponseInvalidError extends Error {
+  constructor(
+    awaitId: string,
+    readonly problems: readonly string[],
+  ) {
+    super(`response to await '${awaitId}' does not match the step's responseSchema: ${problems.join('; ')}`);
+    this.name = 'AwaitResponseInvalidError';
+  }
+}
 /** #759 — cancel asked for a run that is already terminal (surfaced as 409). */
 export class RunAlreadyEndedError extends Error {}
 
@@ -56,6 +93,9 @@ export type PreviewResult =
   | { status: 'failed'; steps: PreviewStep[]; context: JsonObject; error: ConductorRunError };
 
 const MAX_STEPS = 1000;
+/** ADR 0419 — the throw of an action step that ends the run even when the
+ *  step has a fallback (the first ones take it). */
+export const MAX_ACTION_FAILURES_PER_STEP = 3;
 /**
  * #2217 — a preview runs agent steps as real (tool-less) model turns inside one
  * HTTP request. A loop guarded on agent output used to end instantly on
@@ -145,6 +185,8 @@ export class ConductorRunExecutor {
    *  not stall run driving. In the narrow expire-vs-cancel race the notification can
    *  fire twice for one run; subscribers must treat run-ended as at-least-once. */
   private readonly notifyRunEnded?: (run: ConductorRun) => void;
+  /** ADR 0438 — the flow rule at the run's egresses the executor owns (a human step). */
+  private readonly discretion?: RunDiscretion;
   private readonly log: (msg: string) => void;
 
   constructor(deps: {
@@ -154,6 +196,7 @@ export class ConductorRunExecutor {
     effects: StepEffects;
     resolveRoleHolders: RoleHolderResolver;
     notifyRunEnded?: (run: ConductorRun) => void;
+    discretion?: RunDiscretion;
     log?: (msg: string) => void;
   }) {
     this.workflowStore = deps.workflowStore;
@@ -162,16 +205,22 @@ export class ConductorRunExecutor {
     this.effects = deps.effects;
     this.resolveRoleHolders = deps.resolveRoleHolders;
     this.notifyRunEnded = deps.notifyRunEnded;
+    if (deps.discretion) this.discretion = deps.discretion;
     this.log = deps.log ?? (() => undefined);
   }
 
   async startRun(input: {
     slug: string;
     payload: JsonObject;
-    triggerKind?: TriggerKind;
+    triggerKind?: RunTriggerKind;
     triggerSource?: JsonValue | null;
-    isDryRun?: boolean;
     awaitCompletion?: boolean;
+    /** ADR 0435 — checked in the run INSERT's transaction (a follow-up's at-most-once and
+     *  rate bound). A refusal throws `RunAdmissionRefusedError`; no run is written. */
+    admit?: RunAdmission;
+    /** ADR 0438 — the label set the run starts with (a channel message's conversation,
+     *  the starting agent turn's labels, an inherited set). Absent = empty. */
+    discretionLabels?: LabelSet;
   }): Promise<ConductorRun> {
     // #1702 — the initial context is caller-supplied, but the executor-owned keys
     // inside it are not up for grabs: a trigger payload that seeded
@@ -196,8 +245,9 @@ export class ConductorRunExecutor {
       context: payload,
       triggerKind: input.triggerKind ?? 'manual',
       triggerSource: input.triggerSource ?? null,
-      isDryRun: input.isDryRun ?? false,
       claimedBy: lease,
+      ...(input.admit ? { admit: input.admit } : {}),
+      discretionLabels: input.discretionLabels ?? EMPTY_LABEL_SET,
     });
 
     if (input.awaitCompletion) {
@@ -221,7 +271,13 @@ export class ConductorRunExecutor {
    */
   private async triggerMetaFor(
     runId: string,
-  ): Promise<{ triggerKind?: TriggerKind; triggerEventId?: string; workflowId?: string | null }> {
+  ): Promise<{
+    triggerKind?: RunTriggerKind;
+    triggerEventId?: string;
+    triggerOrigin?: WorkflowTriggerOrigin | null;
+    workflowId?: string | null;
+    publishedBy?: string | null;
+  }> {
     const run = await this.runStore.get(runId);
     if (!run) return {};
     const source = run.triggerSource;
@@ -232,22 +288,21 @@ export class ConductorRunExecutor {
     // The workflow behind the run's version — a `say` step's floor is checked
     // against it. Same tolerance as above: an unreadable version yields null,
     // and the say service then finds no matching attachment and stays silent
-    // rather than posting on an unproven authority.
-    // A dry run rehearses; it must not speak into a live conversation. Leaving
-    // the workflow id off is how that is enforced — the say service refuses a
-    // turn that belongs to no workflow.
-    const workflowId = run.isDryRun
-      ? null
-      : await this.workflowStore
-          .getVersion(run.workflowVersionId)
-          .then((v) => v?.workflowId ?? null)
-          .catch(() => null);
+    // rather than posting on an unproven authority. (A preview never reaches
+    // here: it stores no run and runs agent steps as tool-less turns, ADR 0043.)
+    // ADR 0424 §9 — the version also names who published it.
+    const version = await this.workflowStore.getVersion(run.workflowVersionId).catch(() => null);
+    const workflowId = version?.workflowId ?? null;
     return {
       ...(run.triggerKind ? { triggerKind: run.triggerKind } : {}),
       ...(typeof eventId === 'string' && eventId !== ''
         ? { triggerEventId: eventId }
         : {}),
+      // ADR 0435 — a follow-up carries its chain's channel origin to the step rule.
+      ...(run.triggerKind === 'workflow' ? { triggerOrigin: workflowRunOrigin(source) } : {}),
       workflowId,
+      // ADR 0424 §9 — who answers for the run's scoped tools.
+      ...(version?.publishedBy ? { publishedBy: version.publishedBy } : {}),
     };
   }
 
@@ -256,8 +311,22 @@ export class ConductorRunExecutor {
    * write is fenced on `lease` (the driver's claimed_by token): if a resume worker has taken the
    * run over (because this drive stalled past staleMs), the next write throws RunLeaseLostError and
    * this superseded driver stops — the new owner is now driving, so the run is never double-driven.
+   *
+   * ADR 0424 §8 — a run is no part of the agent turn it may have been started or resumed from
+   * (a tool, an answer to an await): it is driven outside every agent turn, so whom its steps
+   * are for is what its effects state for the run, never the readers of that turn.
    */
-  private async driveFrom(
+  private driveFrom(
+    runId: string,
+    graph: WorkflowGraph,
+    startStepId: string,
+    startContext: JsonObject,
+    lease: string,
+  ): Promise<ConductorRun> {
+    return outsideAgentTurn(() => this.driveRun(runId, graph, startStepId, startContext, lease));
+  }
+
+  private async driveRun(
     runId: string,
     graph: WorkflowGraph,
     startStepId: string,
@@ -276,6 +345,9 @@ export class ConductorRunExecutor {
     // human or a schedule started: only the first has an addressed identity
     // whose permissions the work must stay inside.
     const triggerMeta = await this.triggerMetaFor(runId);
+    // ADR 0438 — the run's label set, read with the run and grown by each step;
+    // null for a run without a label record (from before conductor migration 0021).
+    let runLabels: LabelSet | null = await this.runLabelsOf(runId);
 
     try {
       while (currentStepId && seq < MAX_STEPS) {
@@ -344,6 +416,7 @@ export class ConductorRunExecutor {
             reminderIntervalMs: null,
             deadlineAt: new Date(Date.now() + durationMs),
             fallbackTransitionId: step.fallbackTransitionId,
+            notifyOnOpen: false, // a timer has nobody to tell (#2569)
           });
           await this.runStore.park(runId, step.id, context, lease);
           // Same cancel-vs-park race close as the human park (#759).
@@ -356,7 +429,7 @@ export class ConductorRunExecutor {
 
         // Human step → durable await + park; resolveAwait/expireAwait resume the run.
         if (step.kind === 'human') {
-          const parked = await this.openHumanAwait(runId, step, context, lease);
+          const parked = await this.openHumanAwait(runId, step, context, lease, runLabels);
           if (parked) {
             // #759 — close the cancel-vs-park race: a cancel landing between
             // the loop-head check and this park would otherwise strand a
@@ -392,24 +465,70 @@ export class ConductorRunExecutor {
         }
 
         let exec;
+        const stepMeta = { runId, ...triggerMeta, ...(runLabels !== null ? { runLabels } : {}) };
         try {
           exec = step.kind === 'agent'
-            ? await this.effects.runAgentStep(step, context, { runId, ...triggerMeta })
-            : await this.effects.runActionStep(step, context, { runId, ...triggerMeta });
+            ? await this.effects.runAgentStep(step, context, stepMeta)
+            : await this.effects.runActionStep(step, context, stepMeta);
         } catch (err) {
-          this.log(`[conductor] run ${runId} step '${stepId}' threw: ${err instanceof Error ? err.message : String(err)}`);
+          this.log(`[conductor] run ${runId} step '${stepId}' threw: ${thrownText(err)}`);
+          const ref = step.agentId ?? step.actionId ?? null;
+          // The message is redacted and truncated by `runError` — a provider
+          // error (the reported 429) carries both credentials and correlation
+          // handles, which is why it could not simply be stored verbatim.
+          // ADR 0419 — an action's cause is typed (sign-in expired, service
+          // unreachable, refused, service error, plugin error).
+          const cause = step.kind === 'action'
+            ? actionRunError(err, actionKindOf(step.actionId), { stepKind: step.kind, ref })
+            : runErrorFromThrow(err, { stepKind: step.kind, ref });
+          // ADR 0419 — a failed ACTION takes the step's fallback (the graph's
+          // error path, ADR 0131), exactly like an unmet postcondition. The
+          // step's result is the typed failure, so the error path can read
+          // `steps.<id>.error.category`. The cause is recorded on the step even
+          // though the run goes on (as for `no_role_holder`). Agent steps keep
+          // failing the run: their turn reports its own failure (ADR 0404).
+          // A fallback that leads back to the same action is bounded: the
+          // MAX_ACTION_FAILURES_PER_STEP-th throw of a step ends the run, so a
+          // service failing on sign-in is not called up to MAX_STEPS times.
+          // ADR 0438 — a refused flow of the run is a typed step error that takes
+          // the step's fallback, for an agent step too (its agent did not run).
+          const takesFallback = step.kind === 'action' || cause.code === 'discretion_refused';
+          let failures = 0;
+          if (takesFallback) {
+            context = this.bumpStepFailure(context, stepId);
+            failures = asObject(context.stepFailures)[stepId] as number;
+          }
+          const budgetLeft = failures < MAX_ACTION_FAILURES_PER_STEP;
+          const fb = takesFallback && step.fallbackTransitionId && budgetLeft
+            ? graph.transitions.find((tr) => tr.id === step.fallbackTransitionId)
+            : undefined;
+          if (fb) {
+            const result = actionFailureResult(cause);
+            context = this.accumulate(context, stepId, result);
+            context = appendTranscript(context, step, result);
+            await this.runStore.recordStepAndAdvance({
+              runId, seq, stepId, actor: { kind: step.kind, ref, failed: true },
+              postconditionOutcome: 'unmet', transitionTaken: fb.id, nextStepId: fb.target, context, status: 'running',
+              claimedBy: lease, startedAt: stepStartedAt,
+              error: { ...cause, detail: { ...(cause.detail ?? {}), fallbackTransitionId: fb.id, failures } },
+            });
+            this.log(`[conductor] run ${runId} action '${stepId}' failed (${cause.code}) → fallback '${fb.id}'`);
+            currentStepId = fb.target;
+            seq += 1;
+            continue;
+          }
+          const exhausted = takesFallback && Boolean(step.fallbackTransitionId) && !budgetLeft;
           await this.runStore.recordStepAndAdvance({
-            runId, seq, stepId, actor: { kind: step.kind, ref: step.agentId ?? step.actionId ?? null },
+            runId, seq, stepId, actor: { kind: step.kind, ref },
             postconditionOutcome: 'n/a', transitionTaken: null, nextStepId: null, context, status: 'failed', claimedBy: lease,
             startedAt: stepStartedAt,
-            // The message is redacted and truncated by `runError` — a provider
-            // error (the reported 429) carries both credentials and correlation
-            // handles, which is why it could not simply be stored verbatim.
-            error: runErrorFromThrow(err, {
-              stepKind: step.kind,
-              ref: step.agentId ?? step.actionId ?? null,
-            }),
+            error: exhausted
+              ? { ...cause, detail: { ...(cause.detail ?? {}), failures, maxFailures: MAX_ACTION_FAILURES_PER_STEP } }
+              : cause,
           });
+          if (exhausted) {
+            this.log(`[conductor] run ${runId} action '${stepId}' failed ${String(failures)} times — run ends (${cause.code})`);
+          }
           break;
         }
 
@@ -420,7 +539,23 @@ export class ConductorRunExecutor {
         });
         context = this.accumulate(context, stepId, exec.result);
         context = appendTranscript(context, step, exec.result);
-        currentStepId = await this.applyDecision(runId, seq, stepId, exec.actor, decision, context, lease, stepStartedAt);
+        // ADR 0417 — the typed result goes to the step row with the graph's
+        // person-field retention; the context above holds only its counts.
+        const typed: TypedStepRecord | undefined = exec.typedResult
+          ? { result: exec.typedResult, personalDataDays: personalDataRetentionDays(graph) }
+          : undefined;
+        // ADR 0438 — what the step added joins the run's set, written with the step
+        // row in one transaction (the checkpoint of ADR 0128). A run without a label
+        // record gains none.
+        const labelled: LabelledStepRecord | undefined =
+          runLabels !== null
+            ? { runLabels: growRunLabels(runLabels, exec.addedLabels), ...(exec.addedLabels ? { stepLabels: exec.addedLabels } : {}) }
+            : undefined;
+        currentStepId = await this.applyDecision(
+          runId, seq, stepId, exec.actor, decision, context, lease, stepStartedAt, typed,
+          labelled, exec.stepError,
+        );
+        if (labelled) runLabels = labelled.runLabels;
         if (currentStepId) seq += 1;
       }
 
@@ -475,7 +610,6 @@ export class ConductorRunExecutor {
     // webhook consumer watching for run end must not wait forever on a run an
     // operator killed.
     if (
-      !run.isDryRun &&
       (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled')
     ) {
       try {
@@ -570,8 +704,14 @@ export class ConductorRunExecutor {
     return this.finalizeIfEnded((await this.runStore.get(runId)) ?? run);
   }
 
-  /** A human responded — resolve the await and resume the run. */
-  async resolveAwait(awaitId: string, responderId: string, response: JsonValue): Promise<ConductorRun> {
+  /**
+   * A human responded — resolve the await and resume the run.
+   *
+   * ADR 0446 — `responderId` may list the addresses of one person (a directory
+   * person's mail and UPN): the first that is a current holder answers, and
+   * none is the same refusal as a single non-holder.
+   */
+  async resolveAwait(awaitId: string, responderId: string | readonly string[], response: JsonValue): Promise<ConductorRun> {
     const aw = await this.awaitStore.get(awaitId);
     if (!aw) throw new AwaitNotFoundError(`await '${awaitId}' not found`);
     if (aw.status !== 'waiting') throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
@@ -591,21 +731,30 @@ export class ConductorRunExecutor {
     const required = [...roleHolders.holders].map(canonicalizePrincipalId);
     const holdersPartial = roleHolders.partial;
     const requiredSet = new Set(required);
-    const responder = canonicalizePrincipalId(responderId);
+    const candidates = (typeof responderId === 'string' ? [responderId] : [...responderId]).map(canonicalizePrincipalId);
+    // ADR 0446 — the candidates are the addresses of ONE person (mail, UPN). Every one a holder is
+    // written with counts as answered, so a role that lists the person twice completes 'all'.
+    const answering = [...new Set(candidates.filter((id) => requiredSet.has(id)))];
+    const responder = answering[0];
 
     // Authorization gate: only a current holder may resolve an await. Without this, the Action.Submit
     // payload (client-controllable, carries only awaitId) let any recipient of the card resolve a step
     // they don't own — including non-holders in a shared chat (review: Forge HIGH-1 / Claude M1).
-    if (!requiredSet.has(responder)) {
-      throw new AwaitResponderNotHolderError(`responder '${responderId}' is not a holder of await '${awaitId}'`);
+    if (responder === undefined) {
+      throw new AwaitResponderNotHolderError(`responder '${candidates.join(', ')}' is not a holder of await '${awaitId}'`);
     }
 
-    await this.awaitStore.recordResponse(awaitId, responder, response);
-
-    // Loaded before quorum aggregation (not only for the resume below) because the step's
-    // #759 `strictApproval` flag changes how responses are interpreted.
+    // Loaded before the response is recorded: the step's #2639 `responseSchema` decides
+    // whether it may be, and its #759 `strictApproval` flag how responses are interpreted.
     const { graph, run } = await this.loadRunGraph(aw.runId);
-    const strict = graph.steps.find((s) => s.id === aw.stepId)?.human?.strictApproval === true;
+    const human = graph.steps.find((s) => s.id === aw.stepId)?.human;
+    const strict = human?.strictApproval === true;
+    if (human?.responseSchema !== undefined) {
+      const check = checkHumanResponse(human.responseSchema, response);
+      if (!check.ok) throw new AwaitResponseInvalidError(awaitId, check.problems);
+    }
+
+    for (const id of answering) await this.awaitStore.recordResponse(awaitId, id, response);
 
     // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
     // response and resumes only once EVERY current holder has answered — holders resolved live, so a
@@ -750,6 +899,9 @@ export class ConductorRunExecutor {
     let error: ConductorRunError | undefined;
     let guard = MAX_STEPS;
     let agentStepsLeft = MAX_PREVIEW_AGENT_STEPS;
+    // ADR 0438 — a preview keeps its label set in memory with the same rules; it
+    // stores no run and performs no egress.
+    let previewLabels: LabelSet = EMPTY_LABEL_SET;
 
     while (currentStepId && guard-- > 0) {
       const stepId: string = currentStepId;
@@ -804,8 +956,13 @@ export class ConductorRunExecutor {
         // #2217 — a real, tool-less turn (the effect honours `preview`). A
         // rehearsal must report a throwing agent step, not 500 the preview route.
         try {
-          const exec = await this.effects.runAgentStep(step, context, { runId: `preview:${slug}`, preview: true });
+          const exec = await this.effects.runAgentStep(step, context, {
+            runId: `preview:${slug}`,
+            preview: true,
+            runLabels: previewLabels,
+          });
           result = exec.result;
+          previewLabels = growRunLabels(previewLabels, exec.addedLabels);
         } catch (err) {
           error = runErrorFromThrow(err, { stepKind: step.kind, ref: step.agentId ?? null });
           this.log(`[conductor] preview '${slug}' step '${stepId}' threw: ${error.message ?? '(no message)'}`);
@@ -857,10 +1014,18 @@ export class ConductorRunExecutor {
   /** Opens a durable await + parks the run. Returns false (without parking) when a role principal has
    *  NO current holder — nobody could answer, so the caller takes the step's fallback instead of
    *  hanging the run forever (FR-024). */
-  private async openHumanAwait(runId: string, step: Step, context: JsonObject, lease: string): Promise<boolean> {
+  private async openHumanAwait(
+    runId: string,
+    step: Step,
+    context: JsonObject,
+    lease: string,
+    runLabels: LabelSet | null,
+  ): Promise<boolean> {
     const h = step.human;
+    let holders: readonly string[] = h?.principal.kind === 'user' ? [h.principal.ref] : [];
     if (h?.principal.kind === 'role') {
       const lookup = await this.resolveRoleHolders(h.principal.ref);
+      holders = lookup.partial ? [] : lookup.holders;
       // #333 phase 3 — "no holders" may only trigger the fallback when we actually KNOW there are
       // none. On a partial lookup an empty list means "we could not ask", and taking the fallback
       // there would skip the human step altogether — an approval silently bypassed by a directory
@@ -890,15 +1055,50 @@ export class ConductorRunExecutor {
       // and the reminder worker all read, so an unrendered message would reach a
       // person through every one of them. (A row written BEFORE this fix still holds
       // raw template text; awaitStore renders those on read.)
-      message: renderAwaitMessage(h?.message ?? '', context),
+      // ADR 0438 §5 — a people egress: the holders get the step without rendered run
+      // content when the run's labels may not reach them. The step still opens.
+      message: (await this.awaitMayRender(runId, step.id, runLabels, holders))
+        ? renderAwaitMessage(h?.message ?? '', context)
+        : WITHHELD_AWAIT_MESSAGE,
       quorum: h?.quorum ?? 'any',
       reminderIntervalMs: reminderMs,
       deadlineAt: deadlineMs ? new Date(Date.now() + deadlineMs) : null,
       fallbackTransitionId: step.fallbackTransitionId ?? null,
+      // #2569 (ADR 0422) — the await worker tells the holders on its next tick; a step can opt out.
+      notifyOnOpen: h?.notifyOnOpen !== false,
     });
     await this.runStore.park(runId, step.id, context, lease);
     this.log(`[conductor] run ${runId} awaiting human at step '${step.id}' (${h?.principal.kind}:${h?.principal.ref})`);
     return true;
+  }
+
+  /** ADR 0438 — the run's stored label set; null = no label record (or no run). */
+  private async runLabelsOf(runId: string): Promise<LabelSet | null> {
+    const run = await this.runStore.get(runId);
+    return run?.discretionLabels ?? null;
+  }
+
+  /**
+   * ADR 0438 §5 — may a human step's message render run content for its holders?
+   * A run without a label record, or with an empty set, renders as before. Without
+   * the flow rule wired a labelled run renders nothing (fail closed).
+   */
+  private async awaitMayRender(
+    runId: string,
+    stepId: string,
+    runLabels: LabelSet | null,
+    holders: readonly string[],
+  ): Promise<boolean> {
+    if (runLabels === null || runLabels.labels.length === 0) return true;
+    if (!this.discretion) return false;
+    try {
+      const readers = holderReaders(holders);
+      const target = await this.discretion.peopleTarget(readers);
+      return this.discretion.checkPeople(runLabels, target, { runId, stepId }).allowed;
+    } catch (err) {
+      this.log(`[conductor] run ${runId} human step '${stepId}': discretion check failed, details withheld: ${thrownText(err)}`);
+      return false;
+    }
   }
 
   private accumulate(context: JsonObject, stepId: string, result: JsonValue): JsonObject {
@@ -919,6 +1119,15 @@ export class ConductorRunExecutor {
     return { ...context, stepAttempts: { ...prev, [stepId]: before + 1 } };
   }
 
+  /** ADR 0419 — `ctx.stepFailures[stepId]`: how often an action step threw in
+   *  this run; bounds a fallback that loops back to the same action. */
+  private bumpStepFailure(context: JsonObject, stepId: string): JsonObject {
+    const prev = asObject(context.stepFailures);
+    const raw = prev[stepId];
+    const before = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : 0;
+    return { ...context, stepFailures: { ...prev, [stepId]: before + 1 } };
+  }
+
   /** Persist a step's decision; returns the next step id to drive, or null if the run ended/parked. */
   private async applyDecision(
     runId: string,
@@ -931,25 +1140,33 @@ export class ConductorRunExecutor {
     /** #1699 — when the step this decision closes began (the drive loop's capture,
      *  or an await's `created_at` for a human step that was parked meanwhile). */
     startedAt?: Date,
+    /** ADR 0417 — an action's typed result, stored with the step row. */
+    typed?: TypedStepRecord,
+    /** ADR 0438 — the run's grown label set and the step's addition. */
+    labelled?: LabelledStepRecord,
+    /** ADR 0438 — a cause recorded on a step that completed (a refused `say`). */
+    stepError?: ConductorRunError,
   ): Promise<string | null> {
     if (decision.kind === 'advance') {
       await this.runStore.recordStepAndAdvance({
         runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: decision.transitionId,
-        nextStepId: decision.targetStepId, context, status: 'running', claimedBy: lease, startedAt,
+        nextStepId: decision.targetStepId, context, status: 'running', claimedBy: lease, startedAt, ...typed, ...labelled,
+        ...(stepError ? { error: stepError } : {}),
       });
       return decision.targetStepId;
     }
     if (decision.kind === 'complete') {
       await this.runStore.recordStepAndAdvance({
         runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: null,
-        nextStepId: null, context, status: 'completed', claimedBy: lease, startedAt,
+        nextStepId: null, context, status: 'completed', claimedBy: lease, startedAt, ...typed, ...labelled,
+        ...(stepError ? { error: stepError } : {}),
       });
       return null;
     }
     this.log(`[conductor] run ${runId} stuck at '${stepId}': ${decision.message}`);
     await this.runStore.recordStepAndAdvance({
       runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: null,
-      nextStepId: stepId, context, status: 'failed', claimedBy: lease, startedAt,
+      nextStepId: stepId, context, status: 'failed', claimedBy: lease, startedAt, ...typed, ...labelled,
       // #1699 — the engine already classifies WHY advancement failed (ambiguous
       // guards vs. no fallback vs. a dangling fallback id) and names the nodes;
       // that classification used to reach the log line above and nothing else.
@@ -971,4 +1188,45 @@ export class ConductorRunExecutor {
     if (!run) throw new WorkflowNotFoundError(`run '${runId}' not found`);
     return run;
   }
+}
+
+/** ADR 0419 — where an action id points, for typing a throw that carries no status. */
+function actionKindOf(actionId: string | undefined): ActionKind {
+  if (actionId?.startsWith(MCP_ACTION_PREFIX)) return 'mcp';
+  if (actionId === WEBHOOK_POST_ACTION_ID) return 'webhook';
+  return 'plugin';
+}
+
+/**
+ * ADR 0419 — the result a failed action leaves in `ctx.steps.<id>` when its
+ * fallback runs: code, category and the KERNEL's fixed sentence for the code,
+ * never the service's or the plugin's text (the context reaches later agent
+ * steps). The step row keeps the redacted message for the operator.
+ */
+function actionFailureResult(cause: ConductorRunError): JsonObject {
+  return {
+    ok: false,
+    error: { code: cause.code, category: runErrorCategory(cause.code), message: runErrorSentence(cause.code) },
+  };
+}
+
+/** A thrown value for the server log; reading it never throws (ADR 0419). */
+function thrownText(err: unknown): string {
+  try {
+    return err instanceof Error ? err.message : String(err);
+  } catch {
+    return '(unreadable thrown value)';
+  }
+}
+
+/** ADR 0417 — the typed-result columns of a step row. */
+interface TypedStepRecord {
+  result: StoredActionResult;
+  personalDataDays: number;
+}
+
+/** ADR 0438 — the label columns written with a step row. */
+interface LabelledStepRecord {
+  runLabels: LabelSet;
+  stepLabels?: LabelSet;
 }

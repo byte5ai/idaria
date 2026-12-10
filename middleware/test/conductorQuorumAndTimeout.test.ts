@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import { RealStepEffects, StepTimeoutError, DEFAULT_STEP_TIMEOUT_MS } from '../src/conductor/realStepEffects.js';
 import { DEFAULT_RESUME_STALE_MS } from '../src/conductor/runResumeWorker.js';
-import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
+import { AwaitResponderNotHolderError, ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 
 describe('resume-safety invariant', () => {
   it('the default per-step timeout is strictly less than the resume worker stale window', () => {
@@ -58,6 +58,8 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     onClose: () => void;
     /** #333 phase 3 — simulates a holder source that could not answer. */
     partial?: boolean;
+    /** Keep what `recordResponse` writes, so `listResponses` reads it back. */
+    recording?: boolean;
   }) {
     const responses = opts.responders.map((id) => ({ responderId: id, response: { approved: true } }));
     const awaitRow = {
@@ -67,11 +69,13 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     };
     const run = {
       id: 'run1', workflowVersionId: 'v1', status: 'waiting', currentStepId: 'h1', context: {},
-      triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+      triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
     };
     const awaitStore = {
       async get() { return awaitRow; },
-      async recordResponse() {},
+      async recordResponse(_awaitId: string, responderId: string, response: unknown) {
+        if (opts.recording) responses.push({ responderId, response: response as { approved: boolean } });
+      },
       async listResponses() { return responses; },
       async close() { opts.onClose(); return true; },
     };
@@ -108,6 +112,34 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     const exec = makeExecutor({ responders: ['alice'], holders: ['alice', 'bob'], onClose: () => { closed = true; } });
     await exec.resolveAwait('aw1', 'alice', { approved: true });
     assert.equal(closed, false);
+  });
+
+  // ADR 0446 — the kernel passes the addresses of one resolved person; the first holder answers.
+  it('takes the first of a person\'s addresses that is a current holder, and refuses when none is', async () => {
+    let closed = false;
+    const exec = makeExecutor({ responders: ['alice', 'bob'], holders: ['alice', 'bob'], onClose: () => { closed = true; } });
+    await exec.resolveAwait('aw1', ['bob.upn@contoso.example', 'BOB'], { approved: true });
+    assert.equal(closed, true);
+    await assert.rejects(
+      () => makeExecutor({ responders: [], holders: ['alice'], onClose: () => {} }).resolveAwait('aw1', ['mallory', 'eve'], { approved: true }),
+      AwaitResponderNotHolderError,
+    );
+    await assert.rejects(
+      () => makeExecutor({ responders: [], holders: ['alice'], onClose: () => {} }).resolveAwait('aw1', [], { approved: true }),
+      AwaitResponderNotHolderError,
+    );
+  });
+
+  it('counts every address of the one person a role lists twice (mail and UPN)', async () => {
+    let closed = false;
+    const exec = makeExecutor({
+      responders: [],
+      holders: ['bob@contoso.example', 'bob.upn@contoso.example'],
+      recording: true,
+      onClose: () => { closed = true; },
+    });
+    await exec.resolveAwait('aw1', ['bob@contoso.example', 'bob.upn@contoso.example'], { approved: true });
+    assert.equal(closed, true);
   });
 
   it('closes + resumes once every current holder has responded', async () => {
@@ -172,7 +204,7 @@ describe('ConductorRunExecutor.startRun — no-holder fallback fires on resolved
     let awaitCreateCount = 0;
     const run = {
       id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: 'h1', context: {},
-      triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+      triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
     };
     const workflowStore = {
       async getBySlug() { return { id: 'w1', slug: 'wf', status: 'published', activeVersionId: 'v1' }; },

@@ -14,10 +14,19 @@ import {
 import type { ChatTriageOutcome, ChatTriageRequest } from '@idaria/fast-path';
 import type { CaptureDisclosure, DataPayload, DataPlanGuard } from '@idaria/plugin-api';
 
+import { installActingAgent } from './actingAgent.js';
+import type { KernelBuiltMarker } from './kernelBuilt.js';
+import { turnIdentityOf } from './kernelTurnIdentity.js';
+import { turnContext, type AgentTurnGrants } from './turnContext.js';
+import { carriedScopedData, currentCallAudience } from './toolAccessScope.js';
+import { carriesAccessScopeLabel } from './turnRecordWriter.js';
 import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
 import type { SessionLogEntry } from './sessionLogger.js';
 import type { SummaryBoundaryGuard } from './summaryBoundaryGuard.js';
+
+/** #2716 / ADR 0442 — the fast lane's slot of the acting-agent opener, taken when this module loads. */
+const actingAgentFor = installActingAgent('fastPath');
 
 /**
  * Deterministic fast path for every NON-canvas channel (web chat, HTTP API,
@@ -55,6 +64,12 @@ export interface FastPathTriagePort {
 }
 
 export interface FastPathAgentDeps {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker, handed by the builder that wires
+   * this agent. Without it the wrapper is built unmarked and its triage
+   * refuses to act for the agent (rule 4).
+   */
+  markKernelBuilt?: KernelBuiltMarker;
   /** the `fastPath@1` service, resolved lazily per turn */
   fastPath: () => FastPathTriagePort | undefined;
   /** the tools the wrapped agent itself offers its model now — the fast
@@ -83,6 +98,11 @@ export interface FastPathAgentDeps {
   /** #1876 — the agent whose fast lane this is: learned plans and the answer
    *  cache are keyed by it. */
   agentSlug?: string;
+  /** ADR-0393 — that agent's own grant check (`Orchestrator.isToolGranted`).
+   *  The kernel asks it for every tool the triage runs. Absent: the triage
+   *  acts for no agent, and the kernel refuses its calls to other plugins'
+   *  tools. */
+  grants?: AgentTurnGrants;
   /** #2085 — the agent's boundary check, applied to every plan (new or
    *  cached) before it runs (spec 2042 §5.13 1a). */
   checkPlan?: DataPlanGuard;
@@ -121,6 +141,9 @@ export function passThroughReason(input: ChatTurnInput): string | undefined {
   if (text.length === 0) return 'empty';
   if (text.startsWith('/')) return 'command';
   if ((input.attachments?.length ?? 0) > 0) return 'attachments';
+  // ADR-0433 — stored uploads are bound (and, for an agent that keeps them
+  // from its model, marked) by the agent's ingest: never answered here.
+  if ((input.storedAttachments?.length ?? 0) > 0) return 'stored_attachments';
   if (input.sessionScope === undefined || SYSTEM_SCOPE.test(input.sessionScope)) return 'system';
   // #2317 (ADR-0278) — `conversationContextHint` (a chat's recent routine
   // deliveries) is NOT a reason: it is context, not an instruction for this
@@ -208,6 +231,13 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
   ): Promise<{ turnId: string; captureDisclosure?: CaptureDisclosure } | undefined> {
     if (!deps.logSession || input.sessionScope === undefined) return undefined;
     const guarded = deps.privacyGuarded();
+    // ADR 0424 §10 — the triage ran in this call, so this call's record says
+    // whether a scoped tool's data is in the answer: the turn's label set, or
+    // the run that stated the audience (a routine has no label set).
+    const audience = currentCallAudience();
+    const scoped =
+      carriesAccessScopeLabel(turnContext.current()?.discretion) ||
+      (audience !== undefined && carriedScopedData(audience));
     try {
       const { turnExternalId, captureDisclosure } = await deps.logSession({
         scope: input.sessionScope,
@@ -220,6 +250,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
         // a capture decorator to send nothing to a model of its own.
         ...(guarded ? { maskedView: { userMessage: '', assistantAnswer: '' } } : {}),
         unprotected: !guarded,
+        ...(scoped ? { accessScoped: true } : {}),
       });
       return { turnId: turnExternalId, ...(captureDisclosure ? { captureDisclosure } : {}) };
     } catch (err) {
@@ -251,7 +282,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
     }
     let outcome: ChatTriageOutcome;
     try {
-      outcome = await fp.triageChatTurn({
+      const request: ChatTriageRequest = {
         channel,
         permittedTools,
         ...(toolDefinitions !== undefined ? { toolDefinitions } : {}),
@@ -260,7 +291,21 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
         ...(deps.checkPlan !== undefined ? { checkPlan: deps.checkPlan } : {}),
         ...(deps.checkSummary !== undefined ? { checkSummary: deps.checkSummary } : {}),
         userMessage: input.userMessage,
-      });
+      };
+      // ADR-0393 — the triage runs a tool for this agent before its turn
+      // exists; stating the agent lets the kernel check its grant on the call.
+      // #2507 / ADR-0409 — and the identity it acts for: this agent, the
+      // turn's user, the rest from the scope the turn was called in (the
+      // kernel's: the `chatAgent@1` facade drops a plugin scope's identity).
+      const grants = deps.grants;
+      outcome =
+        grants !== undefined
+          ? await actingAgentFor(agent).run(
+              grants,
+              () => fp.triageChatTurn(request),
+              turnIdentityOf(deps.agentSlug ?? 'default', turnContext.current(), input.userId),
+            )
+          : await fp.triageChatTurn(request);
     } catch (err) {
       deps.log(`[fast-path] miss channel=${channel} reason=triage-threw: ${err instanceof Error ? err.message : String(err)}`);
       return { kind: 'agent', input };
@@ -354,5 +399,5 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
       ? { holdsContentUntilVerdict: inner.holdsContentUntilVerdict }
       : {}),
   };
-  return agent;
+  return deps.markKernelBuilt ? deps.markKernelBuilt(agent) : agent;
 }

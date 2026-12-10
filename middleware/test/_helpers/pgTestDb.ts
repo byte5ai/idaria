@@ -100,3 +100,26 @@ export async function probePgTest(opts: {
     await probe.end().catch(() => undefined);
   }
 }
+
+/**
+ * End a pool and wait until every one of its sessions is gone. `pool.end()`
+ * resolves as soon as it has asked its idle clients to end, before the server
+ * closed their sessions; a `DROP DATABASE ... WITH (FORCE)` right after it
+ * terminates them, and the FATAL 57P01 each one receives is emitted as an
+ * `'error'` of a pool nobody listens on: an uncaught exception, reported
+ * against the last test of the file. Use it for every pool connected to a
+ * database the suite drops.
+ */
+export async function endAndDisconnect(pool: Pool): Promise<void> {
+  const open = pool.totalCount;
+  let closed = 0;
+  const disconnected = new Promise<void>((resolve) => {
+    if (open === 0) resolve();
+    pool.on('remove', () => {
+      closed += 1;
+      if (closed >= open) resolve();
+    });
+  });
+  await pool.end();
+  await disconnected;
+}

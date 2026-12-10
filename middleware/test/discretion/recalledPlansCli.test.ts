@@ -17,9 +17,9 @@ import { PassThrough } from 'node:stream';
 import type { KnowledgeGraph, ProcessMemoryService, ProcessRecord, RecalledContext } from '@idaria/plugin-api';
 
 import type { ChatStreamEvent, ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { CliChatAgent, type CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+import { type CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import type { DiscretionAuditEntry, DiscretionPort, LabelSubjectKind } from '../../packages/harness-orchestrator/src/discretion/port.js';
@@ -38,6 +38,8 @@ import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
 import { enforcedVerifiedStream } from '../../packages/harness-orchestrator/src/verifierDelivery.js';
 import { answerWithheldText } from '../../packages/harness-orchestrator/src/discretion/disclosure.js';
+import { inKernelAgentTurn } from '../_helpers/kernelAgentTurnSrc.js';
+import { CliChatAgent, Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_DM = 'teams:dm-hr';
 const hrReaders = readersOf(['hr-mgr', 'p']);
@@ -219,7 +221,7 @@ describe('recalled plans and processes carry discretion labels (#2194)', () => {
       history: async () => [record],
     } as unknown as ProcessMemoryService;
     const inTurn = <T>(contextKey: string, readers: ReturnType<typeof readersOf>, fn: () => Promise<T>) =>
-      turnContext.run(
+      inKernelAgentTurn(
         {
           turnId: `t-${contextKey}`,
           turnDate: '2026-11-24',
@@ -409,6 +411,35 @@ describe('a CLI turn runs with the in-process discretion state (#2194)', () => {
     } finally {
       cliLines = CLI_LINES;
     }
+  });
+
+  it('ADR-0379: a CLI turn knows where it runs for a consultation and carries its contributions', async () => {
+    const { orchestrator } = build(planFromHr);
+    const contribution = {
+      id: 'c1',
+      speaker: { kind: 'agent', agentId: 'b', slug: 'ben', displayName: 'Ben' },
+      text: 'ok',
+      status: 'delivered',
+    } as const;
+    const origins: unknown[] = [];
+    const agent = cliAgentFor(orchestrator, true, {
+      discretionTurnFields: async (input) => {
+        const fields = await orchestrator.cliDiscretionTurnFields(input);
+        origins.push(fields.consultation?.origin);
+        fields.consultation?.contributions.push(contribution);
+        return fields;
+      },
+    });
+    const { input, participants } = groupTurn(['hr-mgr', 'p']);
+    const answer = await turnContext.runWithChatParticipants(participants as never, () => agent.chat(input));
+    assert.deepEqual(origins, [input.origin]);
+    assert.deepEqual(answer.contributions, [contribution]);
+    const events: ChatStreamEvent[] = [];
+    await turnContext.runWithChatParticipants(participants as never, async () => {
+      for await (const ev of agent.chatStream(input)) events.push(ev);
+    });
+    const done = events.find((e) => e.type === 'done');
+    assert.deepEqual(done?.type === 'done' && done.contributions, [contribution]);
   });
 
   it('chat() of a CLI turn returns the withheld line too', async () => {

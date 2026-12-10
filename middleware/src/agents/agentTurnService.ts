@@ -17,6 +17,7 @@
 
 import {
   formatPrincipal,
+  isChatTurnError,
   makePrincipal,
   withoutFoldedAiDisclosure,
   type ChatTurnInput,
@@ -29,9 +30,14 @@ import {
   getArchetype,
   type ArchetypeAgentSettingValue,
   chatParticipantsFromRoster,
-  runAsEngineTurn,
+  runWithLiveTurnOrigin,
+  today,
   turnContext,
+  turnFailureDetail,
+  turnIncompleteMarker,
+  type EngineTurnRunner,
   type OrchestratorRegistry,
+  runAsUnattendedWork,
 } from '@idaria/orchestrator';
 import type {
   ExecutionAuthorizationService,
@@ -53,8 +59,32 @@ const HISTORY_TURNS = 20;
 const HISTORY_SESSIONS = 500;
 const MINUTE_MS = 60_000;
 
+/**
+ * #2698 / ADR 0442 addendum — how long after the kernel stored an inbound event
+ * a turn that answers it counts as attended. Past it, the person who wrote is
+ * not assumed to be waiting: the turn still answers the event, as unattended
+ * work (no parked MCP sign-in or input request, no interactive tools).
+ */
+export const ATTENDED_INBOUND_EVENT_MS = 10 * MINUTE_MS;
+
+/**
+ * Was `event` stored recently enough for a person to still be there?
+ * `receivedAt` is the store's own stamp (the database clock with Postgres),
+ * never a plugin's or a platform's, so a stamp somewhat ahead of this
+ * process's clock is clock skew and counts as fresh. One further ahead than
+ * the bound itself is no plausible skew and counts as not attended.
+ */
+export function inboundEventIsAttended(event: Pick<ConversationMessageRecord, 'receivedAt'>, nowMs: number): boolean {
+  const receivedMs = Date.parse(event.receivedAt);
+  if (!Number.isFinite(receivedMs)) return false;
+  return Math.abs(nowMs - receivedMs) <= ATTENDED_INBOUND_EVENT_MS;
+}
+
 export interface AgentTurnServiceDeps {
   readonly getRegistry: () => OrchestratorRegistry | undefined;
+  /** #2697 / ADR 0442 — the one opener of engine turns, the boot handle
+   *  `src/index.ts` takes (`installEngineTurns`). */
+  readonly engineTurns: EngineTurnRunner;
   /** For the stored inbound event a turn answers. Absent = no database; a
    *  request naming an inbound event is then refused. */
   readonly messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
@@ -82,6 +112,8 @@ export interface AgentTurnServiceDeps {
    * (no database) = none: the plugin's instance settings apply.
    */
   readonly archetypeSettings?: (agentId: string) => Promise<Readonly<Record<string, unknown>>>;
+  /** The clock the attended bound of an inbound event is read against (tests). */
+  readonly now?: () => number;
   readonly log?: (message: string) => void;
 }
 
@@ -159,8 +191,17 @@ export interface GuardedAgentTurnService {
   getProfile(agentSlug: string): Promise<AgentProfile | undefined>;
 }
 
+/** Unattended work on the kernel's record, with `mcpUnattended` on the turn scope (ADR 0442 rule 7). */
+function runUnattendedEngineTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const open = turnContext.current();
+  return runAsUnattendedWork(() =>
+    turnContext.run({ ...(open ?? { turnId: '', turnDate: today(), turnIdIsPlaceholder: true }), mcpUnattended: true }, fn),
+  );
+}
+
 export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgentTurnService {
   const log = deps.log ?? (() => undefined);
+  const now = deps.now ?? Date.now;
 
   /** The registry entry when the caller may run this agent, else a refusal. */
   function bound(agentSlug: string): { entry: NonNullable<ReturnType<OrchestratorRegistry['get']>> } | AgentTurnOutcome {
@@ -231,6 +272,15 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         return refused('budget_exceeded', `agent '${request.agentSlug}' reached its turn budget for this minute`);
       }
 
+      // #2698 / ADR 0442 — an inbound event makes the turn attended only while
+      // it is recent. An older one is still the event the turn answers (its
+      // author stays the caller), but nobody is assumed to be waiting.
+      const attended = inbound !== undefined && inboundEventIsAttended(inbound, now());
+      if (inbound && !attended) {
+        log(
+          `[agent-turn] inbound event ${inbound.eventId} of '${request.agentSlug}' is older than the attended bound; the turn runs as unattended work`,
+        );
+      }
       const principal = inbound ? makePrincipal('user', inbound.author.id) : undefined;
       const sessionScope = `facilitation:${request.agentSlug}:${request.sessionKey}`;
       const turn: ChatTurnInput = {
@@ -239,6 +289,9 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         priorTurns: deps.history.get(sessionScope),
         ...(request.engineContext?.trim() ? { extraSystemHint: request.engineContext } : {}),
         ...(inbound ? { userId: inbound.author.id } : {}),
+        // ADR 0442 — without a recent inbound event nobody can answer: the
+        // turn offers no interactive tool and carries the unattended directive.
+        ...(attended ? {} : { unattended: true }),
         origin: {
           channelType: request.channelType,
           scope: { kind: 'conversation', conversationId: request.conversationId },
@@ -246,7 +299,14 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         },
       };
       try {
-        const answer = await runAsEngineTurn(
+        // #2603 — an engine turn without an inbound event (a timer, a phase
+        // change) has nobody to answer: unattended work on the kernel's record.
+        // #2698 — the same for an event past the attended bound. Like a
+        // Conductor agent step, the turn scope gains `mcpUnattended` too: the
+        // MCP client, the team-lead check and the consultation broker read the
+        // scope, and the CLI runtime does not derive it from the record.
+        const asEngineTurn = attended ? <T>(fn: () => Promise<T>): Promise<T> => fn() : runUnattendedEngineTurn;
+        const answer = await asEngineTurn(() => deps.engineTurns(
           {
             pluginId,
             toolContext: {
@@ -266,7 +326,11 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
             },
           },
           () => {
-            const run = () => resolved.entry.built.bundle.agent.chat(turn);
+            // ADR 0376 — a facilitation turn, named by the engine's process.
+            const run = () =>
+              runWithLiveTurnOrigin({ kind: 'discussion', ref: processId }, () =>
+                resolved.entry.built.bundle.agent.chat(turn),
+              );
             const readRoster = deps.roster;
             if (!readRoster) return run();
             return turnContext.runWithChatParticipants(
@@ -276,7 +340,27 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
               run,
             );
           },
-        );
+        ));
+        // ADR-0404 — a tool committed and a later step threw: the notice is
+        // no answer for the engine to post or keep in its history. Failed,
+        // with tool ids and the reference; the engine must not repeat it.
+        if (answer.degraded === true) {
+          const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
+          const reference = answer.correlationId ? `, reference ${answer.correlationId}` : '';
+          log(`[agent-turn] turn as '${request.agentSlug}' incomplete after committed tools (${tools})${reference}`);
+          // #506 — the next engine turn's model must know the tools ran, or
+          // it calls them again: the history keeps the language-free marker
+          // the session log keeps for a degraded turn.
+          deps.history.append(
+            sessionScope,
+            request.input,
+            turnIncompleteMarker(answer.committedTools ?? [], answer.correlationId),
+          );
+          return {
+            outcome: 'failed',
+            message: `the turn did not finish after tools had already run (${tools})${reference}; do not repeat it`,
+          };
+        }
         // The engine gets the text WITHOUT the AI disclosure sentence a turn
         // folds into its answer. It posts this text through an own-identity
         // send, and the marking is decided there: the channel's AI label, or
@@ -299,8 +383,12 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
           ...(typeof turnId === 'string' ? { turnId } : {}),
         };
       } catch (err) {
+        // ADR-0404 — the log keeps the original; the plugin gets the error's
+        // own message, which for a failed turn is the fixed sentence with the
+        // reference (never the provider's text).
         const message = err instanceof Error ? err.message : String(err);
-        log(`[agent-turn] turn as '${request.agentSlug}' failed: ${message}`);
+        const reference = isChatTurnError(err) && err.correlationId ? ` (correlationId=${err.correlationId})` : '';
+        log(`[agent-turn] turn as '${request.agentSlug}' failed${reference}: ${turnFailureDetail(err)}`);
         return { outcome: 'failed', message };
       }
   };

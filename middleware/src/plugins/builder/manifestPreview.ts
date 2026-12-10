@@ -1,6 +1,13 @@
 import type { AgentSpecSkeleton } from './types.js';
-import { parseAgentSpec, type AgentSpec } from './agentSpec.js';
-import { generate } from './codegen.js';
+import { AgentSpecInvalidError, parseAgentSpec, type AgentSpec } from './agentSpec.js';
+import { CodegenError, generate } from './codegen.js';
+
+/** What the draft itself is missing for a manifest; `undefined` for any other failure. */
+export function draftProblem(err: unknown): string | undefined {
+  if (err instanceof AgentSpecInvalidError) return err.message;
+  if (err instanceof CodegenError) return [err.message, ...err.issues.map((issue) => `${issue.code}: ${issue.detail}`)].join('; ');
+  return undefined;
+}
 
 /** Generate the reviewed manifest without a sandbox build. */
 export async function renderManifestPreview(

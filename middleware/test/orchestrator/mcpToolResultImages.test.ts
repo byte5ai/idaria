@@ -14,13 +14,13 @@ import {
   withModelImages,
 } from '../../packages/harness-orchestrator/src/mcp/mcpBinaryContent.js';
 import { renderToolResult } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { setMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   type OrchestratorOptions,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { setMcpPrivacyBypassServers } from '../_helpers/kernelBootHandlesSrc.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1920 / ADR-0272 — an MCP image reaches the model as an image block only

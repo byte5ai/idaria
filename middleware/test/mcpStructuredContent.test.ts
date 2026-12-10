@@ -31,7 +31,6 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import {
-  McpManager,
   extractStructured,
   mcpNativeHandler,
   renderToolResult,
@@ -40,6 +39,7 @@ import {
   type McpSidecarPayload,
   type McpToolDescriptor,
 } from '@idaria/orchestrator';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 // ── 1. renderToolResult golden suite ────────────────────────────────────────
 

@@ -82,6 +82,7 @@ if (pgUp) {
       const scorer = makeFakeScorer();
       const { kg, createCalls } = makeFakeKg();
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool,
         tenantId: 'default',
         kg,
@@ -140,6 +141,7 @@ if (pgUp) {
       } as unknown as KnowledgeGraph;
 
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool,
         tenantId: 'default',
         kg: throwingKg,
@@ -180,6 +182,7 @@ if (pgUp) {
       const scorer = makeFakeScorer();
       const { kg, createCalls } = makeFakeKg();
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool,
         tenantId: 'default',
         kg,
@@ -235,6 +238,7 @@ if (pgUp) {
       const scorer = makeFakeScorer();
       const { kg, createCalls } = makeFakeKg();
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool,
         tenantId: 'default',
         kg,
@@ -284,6 +288,7 @@ if (pgUp) {
       }
       const { kg, createCalls } = makeFakeKg();
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool,
         tenantId: 'default',
         kg,
@@ -337,6 +342,7 @@ if (pgUp) {
       }
       const { kg, createCalls } = makeFakeKg();
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool,
         tenantId: 'default',
         kg,

@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import multer from 'multer';
-import type { StoredTurnAttachment } from '@idaria/channel-sdk';
+import { attachmentsInfoBlock, type StoredTurnAttachment } from '@idaria/channel-sdk';
 import { bindingForRawScope, bindingsEqual } from '@idaria/orchestrator';
 import type { AttachmentBindingStore, ChatSessionStore } from '@idaria/orchestrator';
 
 import { uploadContentMatches } from './chatUploadContent.js';
 import { chatSessionRefusal, chatSessionUse, type LegacyChatOwner } from './chatSessionAccess.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #2336 (ADR-0310) — file uploads of the web chat.
@@ -242,7 +243,7 @@ export function createChatUploadsRouter(deps: ChatUploadDeps): Router {
 
 async function removeUpload(req: Request, deps: ChatUploadDeps): Promise<UploadRefusal | undefined> {
   const notFound: UploadRefusal = { status: 404, code: 'not_found', message: 'upload not found' };
-  const owner = req.session?.idaria_user_id;
+  const owner = sessionOf(req)?.idaria_user_id;
   if (typeof owner !== 'string' || owner === '') {
     return { status: 401, code: 'chat_upload.no_account', message: 'sign in with an account' };
   }
@@ -260,7 +261,7 @@ async function removeUpload(req: Request, deps: ChatUploadDeps): Promise<UploadR
 }
 
 async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatUpload | UploadRefusal> {
-  const owner = req.session?.idaria_user_id;
+  const owner = sessionOf(req)?.idaria_user_id;
   if (typeof owner !== 'string' || owner === '') {
     return { status: 401, code: 'chat_upload.no_account', message: 'sign in with an account to upload' };
   }
@@ -392,16 +393,5 @@ export async function resolveTurnUploads(
  * learns the `storage_key` that `read_attachment` and `transcribe_recording`
  * take.
  */
-export function attachmentsInfoBlock(stored: readonly StoredTurnAttachment[]): string {
-  if (stored.length === 0) return '';
-  const lines = [
-    '',
-    '---',
-    `[attachments-info] ${String(stored.length)} Datei(en) in diesem Turn hochgeladen + persistiert:`,
-  ];
-  for (const a of stored) {
-    const size = typeof a.sizeBytes === 'number' ? `, ${String(Math.round(a.sizeBytes / 1024))} KB` : '';
-    lines.push(`- ${a.fileName} (${a.contentType}${size}) · storage_key=${a.storageKey}`);
-  }
-  return lines.join('\n');
-}
+// ADR-0433 — the builder lives in the channel SDK; re-exported for existing callers.
+export { attachmentsInfoBlock } from '@idaria/channel-sdk';

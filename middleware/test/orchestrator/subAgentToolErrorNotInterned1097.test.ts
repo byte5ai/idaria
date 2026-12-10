@@ -31,10 +31,10 @@ import type { PrivacyToolErrorRequest } from '@idaria/plugin-api';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { createDomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { createPrivacyGuardService } from '../../packages/harness-plugin-privacy-guard/src/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const EMAIL = 'erika.mustermann@example.com';
 const THROWN_PII = `Fault: Invalid field 'x' on record {"email":"${EMAIL}"}`;
@@ -395,7 +395,7 @@ describe('sub-agent bridge — no tool error text reaches the parent model', () 
     mock.restoreAll();
   });
 
-  const HR_ROWS = JSON.stringify([{ employee: 'Anna Rüsche', days: 30 }]);
+  const HR_ROWS = JSON.stringify([{ employee: 'Matthias Bärwald', days: 30 }]);
 
   function questionCall(): LlmResponse {
     return {
@@ -451,7 +451,7 @@ describe('sub-agent bridge — no tool error text reaches the parent model', () 
     assert.match(handedOn, /A sub-agent fetched data/, 'the dataset bridge ran');
     assert.equal(handedOn.includes(EMAIL), false, 'the thrown text reached the parent model');
     assert.equal(handedOn.includes('Invalid field'), false);
-    assert.equal(handedOn.includes('Anna Rüsche'), false, 'the interned row stays server-side');
+    assert.equal(handedOn.includes('Matthias Bärwald'), false, 'the interned row stays server-side');
   });
 
   it("the sub-agent's own failure (a provider error) after a dataset was interned", async () => {

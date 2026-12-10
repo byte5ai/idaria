@@ -44,6 +44,7 @@ import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js
 import type { PrivacyTurnHandle } from '../packages/harness-orchestrator/src/privacyHandle.js';
 import { createDatasetsRouter } from '../src/routes/datasets.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const SECRET = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8');
 const KEY = { key: resolveDatasetCellKey({ [LINK_KEY_SECRET_ENV]: SECRET.toString('utf8') })!, ownerIdariaUserId: 'user-1' };
@@ -71,9 +72,17 @@ describe('cell crypto primitive', () => {
     const t = encryptCell(KEY, 'E-Mail', 'anna@example.com');
     assert.equal(decryptCell({ ...KEY, ownerIdariaUserId: 'user-2' }, 'E-Mail', t), undefined);
     assert.equal(decryptCell(KEY, 'Telefon', t), undefined);
-    const body = t.slice(ENCRYPTED_CELL_PREFIX.length);
-    const flipped = body.slice(0, -2) + (body.endsWith('A') ? 'BB' : 'AA');
-    assert.equal(decryptCell(KEY, 'E-Mail', `${ENCRYPTED_CELL_PREFIX}${flipped}`), undefined);
+    // Flip bits in the decoded bytes, not in the base64 text: the last base64
+    // character may carry padding bits the decoder ignores (#2505).
+    const raw = Buffer.from(t.slice(ENCRYPTED_CELL_PREFIX.length), 'base64url');
+    const tamper = (index: number): string => {
+      const copy = Buffer.from(raw);
+      copy[index] = (copy[index] ?? 0) ^ 0x01;
+      return `${ENCRYPTED_CELL_PREFIX}${copy.toString('base64url')}`;
+    };
+    assert.equal(decryptCell(KEY, 'E-Mail', tamper(raw.length - 1)), undefined, 'ciphertext');
+    assert.equal(decryptCell(KEY, 'E-Mail', tamper(12)), undefined, 'auth tag');
+    assert.equal(decryptCell(KEY, 'E-Mail', tamper(0)), undefined, 'IV');
     assert.equal(decryptCell(KEY, 'E-Mail', 'enc1:tooshort'), undefined);
     assert.equal(decryptCell(KEY, 'E-Mail', 'plain'), undefined);
   });
@@ -134,7 +143,7 @@ describe('buildDatasetFromCsv — encryption at rest', () => {
 
 function withSession(userId: string) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    (req as unknown as { session?: unknown }).session = { idaria_user_id: userId };
+    signIn(req, { idaria_user_id: userId });
     next();
   };
 }

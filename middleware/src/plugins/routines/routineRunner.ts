@@ -7,8 +7,19 @@ import type {
   SemanticAnswer,
   TurnOrigin,
 } from '@idaria/channel-sdk';
-import { toSemanticAnswer } from '@idaria/channel-sdk';
-import { turnContext, today, webAccountOrigin } from '@idaria/orchestrator';
+import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
+import {
+  carriedScopedData,
+  runWithLiveTurnOrigin,
+  turnContext,
+  today,
+  turnFailureDetail,
+  webAccountOrigin,
+  type CallAudience,
+  runAsUnattendedWork,
+} from '@idaria/orchestrator';
+
+import { redactRunErrorMessage } from '../../conductor/runError.js';
 import { meterUsageCost, runInExecutionContext } from '@idaria/usage-telemetry';
 import {
   SYSTEM_SPEAKER,
@@ -81,6 +92,12 @@ export function routineOrigin(routine: Pick<Routine, 'channel' | 'userId'>): { o
 export interface OrchestratorLike {
   runTurn(input: ChatTurnInput): Promise<ChatTurnResult>;
   /**
+   * ADR-0404 — turns a degraded `runTurn` result's marker into the notice in
+   * the turn's language, as `chat()` does. Absent in tests and on the
+   * legacy boot; the runner then delivers the result as it is.
+   */
+  expandDegraded?(result: ChatTurnResult, input: ChatTurnInput): ChatTurnResult;
+  /**
    * #2045 / #2046 — the agent's single typed emitter. A routine's answer is
    * this agent's prose: it is published through the emitter (identity guard,
    * speaker), never straight from the turn. Absent only on the registry-less
@@ -114,6 +131,9 @@ export async function publishRoutineAnswer(
   // layer's notice goes out as it is, never stamped as the agent's prose.
   if (result.systemNotice) return answer;
   const { emitter, speaker } = orchestrator;
+  // ADR-0404 — a degraded turn's notice is the harness's text about the
+  // agent's turn: the agent's answer, not prose for its guard to rewrite.
+  if (result.degraded === true) return speaker ? { ...answer, speaker } : answer;
   if (!emitter || !speaker) return answer;
   const outcome = await emitter.emit({
     type: 'prose',
@@ -141,6 +161,11 @@ import {
   type RoutineRunStatus,
   type RoutineStore,
 } from './routineStore.js';
+
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('routines');
 
 /**
  * Stable agent id under which the runner registers every routine job in
@@ -941,6 +966,7 @@ export class RoutineRunner {
     let status: RoutineRunStatus = 'ok';
     let errorMessage: string | null = null;
     let result: ChatTurnResult | null = null;
+    let accessScoped = false;
     let cardBody: readonly unknown[] | undefined;
     let prompt = routine.prompt;
     let tenant = routine.tenant;
@@ -1073,9 +1099,12 @@ export class RoutineRunner {
       // A withheld answer is a notice: the template's card must not go out
       // beside it (it carries the very data the notice withholds).
       if (isWithheld(answer)) cardBody = undefined;
+      accessScoped = lastRunCarriedScopedData(fresh);
       await sender.send({
         conversationRef: fresh.conversationRef,
         message: answer,
+        // ADR 0424 §10 — a delivery with scoped data is not context later.
+        ...(accessScoped ? { accessScoped: true } : {}),
         routine: {
           id: fresh.id,
           name: fresh.name,
@@ -1083,9 +1112,15 @@ export class RoutineRunner {
         },
         ...(cardBody ? { cardBody } : {}),
       });
+      // ADR-0404 — delivered, but the turn did not finish: a tool committed
+      // and a later step threw. Recorded as an error; nothing re-runs it.
+      if (finished.degraded === true) {
+        status = 'error';
+        errorMessage = degradedRunRecord(finished);
+      }
     } catch (err) {
       status = signal.aborted ? abortedStatus(signal) : 'error';
-      errorMessage = signal.aborted ? abortMessage(signal, errMsg(err)) : errMsg(err);
+      errorMessage = signal.aborted ? abortMessage(signal, routineFailureRecord(err)) : routineFailureRecord(err);
       if (err instanceof ProactiveTargetGoneError) {
         errorMessage = await this.pauseOrphanedRoutine(routine.id, errorMessage);
       } else if (err instanceof OwnBotDeliveryRefusedError) {
@@ -1121,6 +1156,7 @@ export class RoutineRunner {
           toolCalls: countsKnown ? (result?.toolCalls ?? null) : null,
           runTrace: result?.runTrace ?? null,
           costUsd,
+          accessScoped,
         });
         if (trigger === 'manual' && costUsd !== null && costUsd > 0) {
           await this.bookManualRunCost?.(routine.id, costUsd).catch((err: unknown) => {
@@ -1243,12 +1279,16 @@ export class RoutineRunner {
       // templated branch, which does open one, would behave differently for the
       // same routine. Same routine, same owner, two identities, decided by
       // whether an output template happens to be configured.
+      // #2603 — a routine run is unattended work on the kernel's record too.
       const plain = await routineTurnContext.outside(() =>
-        turnContext.run(
-          { ...routineTurnScope(routine), abortSignal: signal },
-          () => runAgentTurn(orchestrator, input(routine.prompt)),
+        runAsUnattendedWork(() =>
+          turnContext.run(
+            { ...routineTurnScope(routine), abortSignal: signal },
+            () => runAgentTurn(orchestrator, input(routine.prompt), routine),
+          ),
         ),
       );
+      if (plain.result.degraded === true) return plain;
       return isNothingToSay(plain.result.answer) ? { ...plain, silent: true } : plain;
     }
 
@@ -1268,7 +1308,7 @@ export class RoutineRunner {
     const llmTurn = await routineTurnContext.outside(() => routineTurnContext.withRawToolResults(
       rawToolResults,
       () =>
-        turnContext.run(
+        runAsUnattendedWork(() => turnContext.run(
           {
             // Placeholder turnId/turnDate — `orchestrator.runTurn`
             // builds its own child scope; it inherits our
@@ -1278,10 +1318,13 @@ export class RoutineRunner {
             captureRawToolResult,
             abortSignal: signal,
           },
-          () => runAgentTurn(orchestrator, input(augmentedPrompt)),
-        ),
+          () => runAgentTurn(orchestrator, input(augmentedPrompt), routine),
+        )),
     ));
 
+    // ADR-0404 — a degraded turn has no slots to fill: its notice goes out
+    // instead of the template, and the run is recorded as incomplete.
+    if (llmTurn.result.degraded === true) return llmTurn;
     if (isNothingToSay(llmTurn.result.answer)) return { ...llmTurn, silent: true };
     const composed = this.composeTemplatedAnswer(
       routine,
@@ -1442,11 +1485,56 @@ function isWithheld(answer: SemanticAnswer): boolean {
  * outside the kernel (subscription CLI), else `runTurn` on its orchestrator,
  * which keeps the run trace.
  */
-async function runAgentTurn(orchestrator: OrchestratorLike, input: ChatTurnInput): Promise<RoutineTurn> {
-  if (!orchestrator.chat) return { result: await orchestrator.runTurn(input) };
-  const published = await orchestrator.chat(input);
+/** ADR 0424 §10 — the audience of each routine object's last run, so the
+ *  runner can tell whether the run's output carries scoped data. */
+const runAudiences = new WeakMap<object, CallAudience>();
+
+/** Whether the last run of `routine` brought scoped data into its output. */
+function lastRunCarriedScopedData(routine: object): boolean {
+  const audience = runAudiences.get(routine);
+  return audience !== undefined && carriedScopedData(audience);
+}
+
+async function runAgentTurn(
+  orchestrator: OrchestratorLike,
+  input: ChatTurnInput,
+  routine: Pick<Routine, 'id' | 'originator'>,
+): Promise<RoutineTurn> {
+  // ADR 0376 — the routine states what starts the turn, also when it runs in
+  // its owner's web room.
+  const origin = { kind: 'routine', ref: routine.id } as const;
+  // ADR 0424 §9 — a routine run is unattended in the web chat and on every
+  // channel alike: a scoped tool runs only when its creator holds the scope.
+  const audience: CallAudience = {
+    kind: 'unattended',
+    run: 'schedule',
+    ref: routine.id,
+    ...(routine.originator ? { originator: routine.originator } : {}),
+  };
+  runAudiences.set(routine, audience);
+  const stated = <T>(fn: () => T): T => runWithCallAudience(audience, () => runWithLiveTurnOrigin(origin, fn));
+  const { chat } = orchestrator;
+  if (!chat) {
+    const result = await stated(() => orchestrator.runTurn(input));
+    // ADR-0404 — the marker becomes the notice before anything reads it.
+    return {
+      result: result.degraded === true ? (orchestrator.expandDegraded?.(result, input) ?? result) : result,
+    };
+  }
+  const published = await stated(() => chat.call(orchestrator, input));
   return {
-    result: { answer: published.text, toolCalls: 0, iterations: 0 },
+    result: {
+      answer: published.text,
+      toolCalls: 0,
+      iterations: 0,
+      ...(published.degraded === true
+        ? {
+            degraded: true as const,
+            committedTools: published.committedTools ?? [],
+            ...(published.correlationId ? { correlationId: published.correlationId } : {}),
+          }
+        : {}),
+    },
     published,
   };
 }
@@ -1508,4 +1596,23 @@ function isSameRoutineRequest(
 function errMsg(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
+}
+
+/** ADR-0404 — a failed run's record: the original detail plus the reference
+ *  for a failed turn (`ChatTurnError`), else the error's own message. */
+function routineFailureRecord(err: unknown): string {
+  if (!isChatTurnError(err)) return errMsg(err);
+  // Redacted like a workflow run error: `last_run_error` reaches the
+  // `manage_routine` tool result, so credentials and provider handles never
+  // land in it (`redactRunErrorMessage`).
+  return redactRunErrorMessage(
+    `${turnFailureDetail(err)}${err.correlationId ? ` (reference ${err.correlationId})` : ''}`,
+  );
+}
+
+/** ADR-0404 — a degraded run's record: tool ids and reference, no notice text. */
+function degradedRunRecord(result: ChatTurnResult): string {
+  const tools = (result.committedTools ?? []).join(', ') || 'unknown';
+  const reference = result.correlationId ? `, reference ${result.correlationId}` : '';
+  return `the turn did not finish after tools had already run (${tools})${reference}`;
 }

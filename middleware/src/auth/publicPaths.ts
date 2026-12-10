@@ -113,7 +113,8 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // route needs an entry here to be reachable at all, and every entry is a
   // new unauthenticated-until-the-handler-says-otherwise surface. Add the
   // narrowest regex that covers the one route, never a prefix that also
-  // catches its siblings.
+  // catches its siblings. The entry alone does not serve the route: mount it
+  // outside `requireAuth`, or mark it `selfAuthenticated` (ADR 0449).
   /^\/api\/public\/v1\/chat(?:\/|$|\?)/,
   // W2-3 (issue #542) — the public, stateless MCP endpoint. Follows the NOTE
   // directly above to the letter: built from the SHARED `PUBLIC_MCP_PATH`

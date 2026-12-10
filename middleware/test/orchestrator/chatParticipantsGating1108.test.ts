@@ -27,7 +27,6 @@ import type {
 import {
   ChatParticipantsTool,
   NativeToolRegistry,
-  Orchestrator,
   turnContext,
 } from '../../packages/harness-orchestrator/src/index.js';
 import type { ChatParticipant } from '../../packages/harness-orchestrator/src/index.js';
@@ -36,6 +35,7 @@ import {
   CHAT_PARTICIPANTS_FETCH_FAILED_REASON,
   CHAT_PARTICIPANTS_NO_ROSTER_REASON,
 } from '../../packages/harness-orchestrator/src/tools/chatParticipantsTool.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const providerCapabilities = {
   tools: true,

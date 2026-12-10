@@ -28,6 +28,17 @@ import {
   type SkillOwnerScope,
 } from './skillLifecycle.js';
 
+/** A promotion the skill's own state does not allow; the message says why. */
+export class SkillPromotionRefusedError extends Error {
+  override readonly name = 'SkillPromotionRefusedError';
+  constructor(
+    readonly reason: 'not_found' | 'not_eligible',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface SkillOwnershipLifecycleRow {
   readonly id: string;
   readonly slug: string;
@@ -263,12 +274,12 @@ export class PgSkillOwnershipLifecycleStore {
   ): Promise<SkillOwnershipLifecycleRow> {
     assertHumanActor(opts.actorScope);
     const row = await this.getSkill(skillId);
-    if (!row) throw new Error(`skill ${skillId} not found`);
+    if (!row) throw new SkillPromotionRefusedError('not_found', `skill ${skillId} not found`);
     if (row.ownerScope === null) {
-      throw new Error(`skill ${skillId} has no owner scope yet — assign one before promoting`);
+      throw new SkillPromotionRefusedError('not_eligible', `skill ${skillId} has no owner scope yet — assign one before promoting`);
     }
     if (row.lifecycleStatus !== 'published') {
-      throw new Error(`skill ${skillId} is not published (status: ${row.lifecycleStatus}) — only a published skill may be promoted`);
+      throw new SkillPromotionRefusedError('not_eligible', `skill ${skillId} is not published (status: ${row.lifecycleStatus}) — only a published skill may be promoted`);
     }
 
     const newOwnerScope = formatSessionScope(targetScope);

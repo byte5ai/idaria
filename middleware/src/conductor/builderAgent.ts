@@ -2,9 +2,9 @@
 //
 // Lets an operator co-design a Conductor workflow by chatting. A turn is STATELESS: the client
 // sends the current draft `WorkflowGraph` + the user's message (+ prior turns for context); the
-// agent proposes a set of structured `GraphPatch`es; we apply them, run `@idaria/conductor-core`
-// `validate()` on the result, and return the patched draft + the assistant's prose + the
-// validation verdict. The draft itself lives client-side (parity with the visual Designer — both
+// agent proposes a set of structured `GraphPatch`es; we apply them, score the result with the
+// publish check `validatePublishGraph` (core `validate()` plus the kernel-only checks), and return
+// the patched draft + the assistant's prose + the validation verdict. The draft itself lives client-side (parity with the visual Designer — both
 // surfaces serialize the same graph), so there is no server draft store: this is a pure transform
 // from (graph, message) → (graph, reply).
 //
@@ -21,7 +21,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { isCliPrivacyRefusal, isPromptMaskBlockedNotice, type OrchestratorRegistry } from '@idaria/orchestrator';
-import { resolveLocalizedText, validate } from '@idaria/conductor-core';
+import { resolveLocalizedText } from '@idaria/conductor-core';
 import type {
   KnownRefs,
   TemplateManifest,
@@ -32,6 +32,8 @@ import type {
 } from '@idaria/conductor-core';
 
 import { applyGraphPatches, emptyGraph, type GraphPatch } from './graphPatch.js';
+import { validatePublishGraph } from './publishValidation.js';
+import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import type { TemplateSummary } from './templateCatalog.js';
 import {
   collectMissingCapabilities,
@@ -39,11 +41,27 @@ import {
   type KnownIds,
   type MissingCapability,
 } from './builderCapabilities.js';
-import { collectPersonSuggestions, type ConductorPeopleSearch, type PersonSuggestion } from './builderPeople.js';
-import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import {
+  collectPersonSuggestions,
+  collectTemplatePersonSuggestions,
+  isUnresolvedUserRef,
+  personQuestions,
+  turnPeopleSearch,
+  type ConductorPeopleSearch,
+  type PersonQuestion,
+  type PersonSuggestion,
+  type TemplatePersonSuggestion,
+} from './builderPeople.js';
+import { actionCatalogId, requiredActionInputsOf, type ActionCatalogEntry } from './mcpActionInvoker.js';
 
 export type { MissingCapability } from './builderCapabilities.js';
-export type { ConductorPeopleSearch, PersonCandidate, PersonSuggestion } from './builderPeople.js';
+export type {
+  ConductorPeopleSearch,
+  PersonCandidate,
+  PersonQuestion,
+  PersonSuggestion,
+  TemplatePersonSuggestion,
+} from './builderPeople.js';
 
 // Bound the builder's LLM turn so a hung orchestrator can't hang the HTTP request (the retry would
 // otherwise be two un-timed sequential calls). Mirrors realStepEffects' withTimeout — a 6th copy;
@@ -76,8 +94,14 @@ export interface ConductorBuilderTurnInput {
   /** prior turns, oldest first, for multi-turn co-design context. */
   history?: BuilderChatMessage[];
   /** viewer identity for the template-catalog digest (#478 B4) — same source as
-   *  every other viewer-scoped template read (`req.session?.sub ?? 'operator'`). */
-  viewer?: string;
+   *  every other viewer-scoped template read (`signedInSub(req)`). */
+  viewer: string;
+  /** the operator's UI language (`de`, `en`, …) for `personQuestions[].text`;
+   *  absent, the language of `message` is guessed. */
+  locale?: string;
+  /** asked before each directory search of the turn (the operator's `/people`
+   *  rate limit); `false` = that search is skipped like an unanswered one. */
+  allowPeopleSearch?: () => boolean;
 }
 
 /** A template the builder agent suggests for the current conversation (#478 B4).
@@ -93,6 +117,10 @@ export interface TemplateProposal {
    *  validated server-side (declared slots only; ref kinds against live KnownRefs)
    *  so the form shows a failed guess as empty rather than broken. */
   prefill: TemplateSlotMapping;
+  /** ADR 0252 — names the operator gave for the template's people slots, as
+   *  written. Never a mapping: the slot stays empty until the operator picks a
+   *  directory candidate (`templatePersonSuggestions`). ADDITIVE: absent when none. */
+  personNames?: Record<string, string>;
 }
 
 export interface ConductorBuilderTurnResult {
@@ -107,13 +135,21 @@ export interface ConductorBuilderTurnResult {
    *  v1 wire shape of `POST /builder/turn` is byte-identical without proposals. */
   templateProposals?: TemplateProposal[];
   /** action/agent refs in the draft that no registered invoker can run — the
-   *  "connector missing → connect it inline" signal. Computed BESIDE validate()
+   *  "connector missing → connect it inline" signal. Computed BESIDE validatePublishGraph
    *  so the draft keeps its placeholder step. ADDITIVE: absent when none. */
   missingCapabilities?: MissingCapability[];
   /** people-directory lookups for `user` principals still carrying a display
    *  name. Proposals only — the server never rewrites `principal.ref`.
    *  ADDITIVE: absent when none. */
   personSuggestions?: PersonSuggestion[];
+  /** directory candidates for the `personNames` of the template proposals;
+   *  `similar` candidates are a question, never a mapping. ADDITIVE: absent when none. */
+  templatePersonSuggestions?: TemplatePersonSuggestion[];
+  /** names the directory knows only as something close, or not at all — a
+   *  question for the operator UI ("Meinst du …?"). Kept OUT of `reply`: the
+   *  reply returns to the model with the chat history, and directory names
+   *  must not reach it. ADDITIVE: absent when none. */
+  personQuestions?: PersonQuestion[];
 }
 
 /** Thrown when no Agent (orchestrator) is available to drive the builder — surfaced as 503. */
@@ -131,7 +167,7 @@ export interface ConductorBuilderAgentDeps {
    *  instance's default agent (ADR-0012 — there is no special `fallback` agent
    *  any more, #2055). */
   builderAgentSlug?: string;
-  /** known references (event ids etc.) so validate() can flag unknown refs and the prompt can list them. */
+  /** known references (event ids etc.) so `validatePublishGraph` can flag unknown refs and the prompt can list them. */
   knownRefs?: () => KnownRefs | Promise<KnownRefs>;
   /** viewer-scoped composite template catalog (#478 B4) — feeds the prompt digest and
    *  is the allowlist proposals are filtered against (the agent must never surface a
@@ -151,6 +187,12 @@ export interface ConductorBuilderAgentDeps {
   /** people-directory search for human steps whose `user` principal is a name, not an
    *  address. Absent ⇒ no suggestions. Never fed to the LLM. */
   searchPeople?: ConductorPeopleSearch;
+  /** #2586 — the publish check for an operator account UUID used as a human principal, so the
+   *  builder sees `invalid_user_ref` before the publish does. Absent ⇒ that check is skipped. */
+  isOperatorAccountId?: (id: string) => Promise<boolean>;
+  /** ADR 0435 — active graphs of the library workflows, so the draft check refuses a
+   *  `workflow` trigger's `pass` path into a source's agent step. Absent ⇒ skipped. */
+  publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
   log?: (msg: string) => void;
 }
 
@@ -164,6 +206,10 @@ interface ChatAnswerLike {
   text: string;
   /** #2085 — `text` without side-channel rows, when the turn delivered any. */
   textWithoutData?: string;
+  /** ADR-0404 — a tool committed and a later step threw; `text` is a notice. */
+  degraded?: true;
+  committedTools?: readonly string[];
+  correlationId?: string;
 }
 
 export class ConductorBuilderAgent {
@@ -196,7 +242,7 @@ export class ConductorBuilderAgent {
 
     // Template awareness (#478 B4) — both reads are best-effort: a broken catalog or
     // KnownRefs source degrades to "no digest / no proposals", never a failed turn.
-    const viewer = input.viewer ?? 'operator';
+    const { viewer } = input;
     let catalog: TemplateSummary[] = [];
     try {
       catalog = (await this.deps.templateCatalog?.list(viewer)) ?? [];
@@ -212,9 +258,16 @@ export class ConductorBuilderAgent {
     }
     const digest = templateDigest(catalog);
 
+    // One directory search per distinct query for the whole turn (both attempts
+    // share it), each counted against the operator's `/people` rate limit.
+    const peopleSearch = this.deps.searchPeople
+      ? turnPeopleSearch(this.deps.searchPeople, input.allowPeopleSearch)
+      : undefined;
+
     // Capability awareness — best-effort reads. A failing action/agent list degrades to
     // "no capability check this turn" (never a failed turn, never everything-is-missing).
     const known = await this.readKnownIds();
+    const isOperatorAccountId = this.accountCheck();
 
     // Up to two attempts; the second is a self-correction. We keep the BEST attempt, not the latest:
     // a parseable-but-invalid graph (inspectable, useful) must outrank an unparseable retry that left
@@ -237,6 +290,16 @@ export class ConductorBuilderAgent {
         `conductor builder turn (Agent '${slug}')`,
       )) as ChatAnswerLike;
 
+      // ADR-0404 — a degraded turn is no builder reply, and the
+      // self-correction attempt must not run it again (a committed tool call
+      // would run twice). The message names only tool ids and the reference.
+      if (answer?.degraded === true) {
+        const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
+        throw new Error(
+          `builder turn did not finish after tools had already run (${tools})` +
+            `${answer.correlationId ? `, reference ${answer.correlationId}` : ''}; not repeated automatically`,
+        );
+      }
       // #2085 — parse the prose, never side-channel rows rendered into `text`.
       const raw = typeof answer?.textWithoutData === 'string' ? answer.textWithoutData : answer?.text;
       const text = typeof raw === 'string' ? raw : '';
@@ -249,12 +312,30 @@ export class ConductorBuilderAgent {
       }
       const parsed = parseTurnResponse(text);
       const applyRes = applyGraphPatches(baseGraph, parsed.patches);
-      const validation = validate(applyRes.graph, knownRefs);
+      // #2586 — score with the publish check itself (core validate() plus the kernel-only
+      // checks: action inputs, account UUIDs, and the cron schedule once #2581 lands), so a draft the publish would refuse
+      // goes back into the self-correction attempt instead of being reported valid. Known
+      // action/agent ids stay out on purpose (see conductor/index.ts): an `unknown_action_ref`
+      // would delete a placeholder step. The required inputs of KNOWN actions go in, so a
+      // missing input reaches the correction; a placeholder step's action is not in that map.
+      const validation = await validatePublishGraph(applyRes.graph, {
+        templateKnownRefs: async () => ({
+          ...knownRefs,
+          ...(known.requiredActionInputs ? { requiredActionInputs: known.requiredActionInputs } : {}),
+        }),
+        ...(isOperatorAccountId ? { isOperatorAccountId } : {}),
+        ...(this.deps.publishedWorkflowGraphs ? { publishedWorkflowGraphs: this.deps.publishedWorkflowGraphs } : {}),
+      });
       // Defensive server-side gate (#478 B4): unknown/invisible template ids dropped,
       // prefill vetted against declared slots + live KnownRefs, ≤3 survive.
       const proposals = filterTemplateProposals(parsed.templateProposals, catalog, templateRefs);
       const missing = collectMissingCapabilities(applyRes.graph, known);
-      const people = await this.suggestPeople(applyRes.graph);
+      const people = await this.suggestPeople(applyRes.graph, peopleSearch);
+      const templatePeople = await this.suggestTemplatePeople(proposals, peopleSearch);
+      // Directory data never reaches the model: a name the directory knows only
+      // as something close ("Dooe" → "Doe") becomes a question for the UI,
+      // not a sentence in the reply (which returns with the chat history).
+      const questions = personQuestions([...people, ...templatePeople], replyLanguage(input.locale, input.message));
 
       const result: ConductorBuilderTurnResult = {
         graph: applyRes.graph,
@@ -265,6 +346,8 @@ export class ConductorBuilderAgent {
         ...(proposals.length > 0 ? { templateProposals: proposals } : {}),
         ...(missing.length > 0 ? { missingCapabilities: missing } : {}),
         ...(people.length > 0 ? { personSuggestions: people } : {}),
+        ...(templatePeople.length > 0 ? { templatePersonSuggestions: templatePeople } : {}),
+        ...(questions.length > 0 ? { personQuestions: questions } : {}),
       };
       const score = (parsed.ok ? 4 : 0) + (validation.ok ? 2 : 0) + (applyRes.errors.length === 0 ? 1 : 0);
       if (!best || score > best.score) best = { result, score };
@@ -287,6 +370,8 @@ export class ConductorBuilderAgent {
         out.actionServerNames = new Map(entries.flatMap((entry) =>
           typeof entry === 'string' || !entry.serverName ? [] : [[entry.id, entry.serverName] as const],
         ));
+        // #2586 — same map the publish route builds (conductor/index.ts `templateKnownRefs`).
+        out.requiredActionInputs = requiredActionInputsOf(entries);
       }
     } catch (err) {
       this.deps.log?.(`[conductor] builder: action catalog unavailable — no capability check this turn (${err instanceof Error ? err.message : String(err)})`);
@@ -300,11 +385,41 @@ export class ConductorBuilderAgent {
     return out;
   }
 
-  /** Person suggestions for unresolved `user` principals; a failing directory yields none. */
-  private async suggestPeople(graph: WorkflowGraph): Promise<PersonSuggestion[]> {
-    if (!this.deps.searchPeople) return [];
+  /** #2586 — the account check of the publish validation, best-effort here: a failing user
+   *  lookup must not fail the builder turn. It reads as "not an account" and is logged; the
+   *  publish route itself still runs the check and refuses. */
+  private accountCheck(): ((id: string) => Promise<boolean>) | undefined {
+    const check = this.deps.isOperatorAccountId;
+    if (!check) return undefined;
+    return async (id) => {
+      try {
+        return await check(id);
+      } catch (err) {
+        this.deps.log?.(`[conductor] builder: account lookup failed — invalid_user_ref not checked this attempt (${err instanceof Error ? err.message : String(err)})`);
+        return false;
+      }
+    };
+  }
+
+  /** Directory candidates for names in template proposals; a failing directory yields none. */
+  private async suggestTemplatePeople(
+    proposals: readonly TemplateProposal[],
+    search: ConductorPeopleSearch | undefined,
+  ): Promise<TemplatePersonSuggestion[]> {
+    if (!search || !proposals.some((p) => p.personNames)) return [];
     try {
-      return await collectPersonSuggestions(graph, this.deps.searchPeople);
+      return await collectTemplatePersonSuggestions(proposals, search);
+    } catch (err) {
+      this.deps.log?.(`[conductor] builder: people directory unavailable — no template person suggestions this turn (${err instanceof Error ? err.message : String(err)})`);
+      return [];
+    }
+  }
+
+  /** Person suggestions for unresolved `user` principals; a failing directory yields none. */
+  private async suggestPeople(graph: WorkflowGraph, search: ConductorPeopleSearch | undefined): Promise<PersonSuggestion[]> {
+    if (!search) return [];
+    try {
+      return await collectPersonSuggestions(graph, search);
     } catch (err) {
       this.deps.log?.(`[conductor] builder: people directory unavailable — no person suggestions this turn (${err instanceof Error ? err.message : String(err)})`);
       return [];
@@ -424,14 +539,45 @@ function filterTemplateProposals(raw: unknown, catalog: TemplateSummary[], known
     const summary = templateId.length > 0 ? byId.get(templateId) : undefined;
     if (!summary || seen.has(templateId)) continue;
     seen.add(templateId);
+    const personNames = filterPersonNames(rec.people, summary);
     out.push({
       templateId,
       version: summary.version,
       reason: typeof rec.reason === 'string' ? rec.reason.trim().slice(0, MAX_PROPOSAL_REASON_CHARS) : '',
       prefill: filterPrefill(rec.prefill, summary, knownRefs),
+      ...(personNames ? { personNames } : {}),
     });
   }
   return out;
+}
+
+/** Longest person name the builder may pass on for a people slot. */
+const MAX_PERSON_NAME_CHARS = 120;
+
+/**
+ * ADR 0252 — the names the agent passed on for a template's people slots:
+ * declared people slots only, a plain name (no address, no id, no run token),
+ * bounded. Anything else is dropped; the slot then simply stays empty.
+ */
+function filterPersonNames(raw: unknown, manifest: TemplateManifest): Record<string, string> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const declared = new Set((manifest.slots.people ?? []).map((s) => s.key));
+  const kept: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!declared.has(key) || typeof value !== 'string') continue;
+    const name = value.trim();
+    if (name.length > MAX_PERSON_NAME_CHARS || !isUnresolvedUserRef(name)) continue;
+    kept[key] = name;
+  }
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
+/** The language of the kernel's own sentences (`personQuestions[].text`): the UI
+ *  locale, else a guess from the operator's message, else English. The German
+ *  markers avoid words English shares ("an", "die"). */
+export function replyLanguage(locale: string | undefined, message: string): 'de' | 'en' {
+  if (locale) return locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+  return /[äöüß]|\b(und|der|das|nicht|nach|bitte|eine?|mit|für|wenn|oder|ist)\b/i.test(message) ? 'de' : 'en';
 }
 
 /** Keep only prefill guesses that would survive the instantiate form: declared slot
@@ -514,6 +660,8 @@ function buildPrompt(
   // set must not read as "event triggers are unavailable here".
   const eventIds =
     knownRefs.eventIds && knownRefs.eventIds.length > 0 ? knownRefs.eventIds.join(', ') : '(none known yet)';
+  const workflowSlugs =
+    knownRefs.workflowSlugs && knownRefs.workflowSlugs.length > 0 ? knownRefs.workflowSlugs.join(', ') : '(none yet)';
 
   const correctionBlock = correction
     ? `\nYOUR PREVIOUS RESPONSE NEEDS CORRECTION. ${correctionSummary(correction)}\nFix it and respond again with ONLY the JSON object.\n`
@@ -527,9 +675,9 @@ function buildPrompt(
           'WORKFLOW TEMPLATE CATALOG (ready-made workflows the user instantiates via a separate form — NEVER via patches):',
           templateDigestBlock,
           'If one or more catalog templates clearly fit the request, ALSO include a "templateProposals" array (max 3) in your JSON object:',
-          '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } } } ]',
+          '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } }, "people": { "<people slot key>": "<person name>" } } ]',
           "  prefill kinds are 'agents'|'actions'|'roles'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
-          '  Leave people slots for the operator to map using the directory.',
+          "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Jana Beispiel\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
           '  Never propose ids that are not in the catalog above, and do not rebuild a proposed template step-by-step with patches.',
           '',
         ]
@@ -540,16 +688,25 @@ function buildPrompt(
     'Each turn you propose structured PATCHES that edit a draft graph, and a short natural-language reply explaining what you did or asking a clarifying question.',
     '',
     'GRAPH SHAPE (JSON):',
-    '  WorkflowGraph = { entryStepId: string, steps: Step[], transitions: Transition[], triggers: Trigger[] }',
-    "  Step = { id: string, kind: 'agent'|'action'|'human'|'timer', agentId?, actionId?, prompt?, input?, human?, timer?, postcondition?, fallbackTransitionId? }",
+    '  WorkflowGraph = { entryStepId: string, steps: Step[], transitions: Transition[], triggers: Trigger[], phases?: Phase[] }',
+    "  Step = { id: string, kind: 'agent'|'action'|'human'|'timer', label: string, description?: string, phase?: phaseId, agentId?, actionId?, prompt?, input?, human?, timer?, postcondition?, fallbackTransitionId? }",
+    '  Phase = { id: string, label: string, description?: string } — a band on the canvas that groups steps; order = display order.',
+    "    - EVERY step gets a label: a short title in the operator's language that says what the step does for a person reading the canvas (e.g. 'Offene Belege lesen', 'Mitarbeitende erinnern') — never the tool id, never the step id. Add a one-sentence description when the label alone does not explain it.",
+    '    - When a workflow has more than three steps, group them into 2–6 phases (e.g. Lesen, Prüfen, Erinnern, Eskalieren) with set_phases and give each step its phase. label, description and phase are display only: they never change what runs.',
     "    - kind 'agent': set agentId (the slug of an Agent from KNOWN AGENT SLUGS) and an optional prompt.",
     "    - kind 'action': set actionId (a connector/tool id) and an optional input object.",
-    "    - kind 'human': set human = { principal: {kind:'user'|'role', ref}, channel, message, reminderInterval?, deadline?, quorum?:'any'|'all', strictApproval?:boolean }.",
+    "    - kind 'human': set human = { principal: {kind:'user'|'role', ref}, channel, message, reminderInterval?, deadline?, quorum?:'any'|'all', strictApproval?:boolean, notifyOnOpen?:boolean }.",
+    '    - The holders get the message on their channel as soon as a human step opens. Set notifyOnOpen: false only when the user asks for a step that stays quiet until its first reminder.',
     '    - An approval that gates an action needs strictApproval: true so only an explicit {approved:true} approves. Set a separate timeout fallback that does not run the approved action.',
     '    - Use positive ISO-8601 durations for deadline and reminderInterval, e.g. PT24H or PT3M. A deadline needs a fallbackTransitionId.',
     "    - kind 'timer': set timer = { duration: 'PT3M' } (positive ISO-8601) and fallbackTransitionId to the edge taken on expiry.",
-    '  Transition = { id: string, source: stepId, target: stepId, guard? }',
-    "  Trigger = { id: string, kind: 'manual'|'event'|'cron', eventId?, cron? }",
+    "  Transition = { id: string, source: stepId, target: stepId, guard?, label?: string } — give a guarded edge a short label in the operator's language that says when it is taken (e.g. 'montags', 'Beleg fehlt'); display only.",
+    "  Trigger = { id: string, kind: 'manual'|'event'|'cron'|'workflow', eventId?, cron?, timezone?, sourceWorkflows?, outcomes?, pass?, filter? }",
+    "    - Never use kind 'channel' or 'agent': both are refused. A message to a bot starts a workflow through an 'event' trigger on the channel's event.",
+    "    - kind 'workflow': this workflow starts when a run of another workflow ends. sourceWorkflows = 1 to 10 slugs from KNOWN WORKFLOW SLUGS (never this workflow itself). outcomes = ['completed'] (the default) and/or 'failed'; a cancelled run starts nothing. Optional filter = Predicate over ctx (the ending run's context) and stepResult (runId, workflowSlug, outcome, errorCode, errorCategory, endedAt).",
+    "    - kind 'workflow' pass: optional, at most 10 { \"<key>\": \"<dot path into the ending run's context>\" }; the new run reads them as ctx.input.<key> and always gets ctx.sourceRun. Only short scalars cross (ids, status, numbers, short text): never the output of an agent step, never the transcript.",
+    "    - kind 'cron': cron is exactly 5 numeric fields (minute hour day-of-month month day-of-week) using digits, '*', ',', '-', '/' only: no @daily, no MON/JAN names, no '?', no L/W/#. Write Monday to Friday as 1-5. It must fire at least twice.",
+    "    - kind 'cron': when the operator means local wall-clock time, set timezone to an IANA name (e.g. 'Europe/Berlin'); without it a new schedule runs in UTC. In a zone with daylight saving time avoid times from 02:00 to 02:59: that hour is skipped once a year and runs twice once a year.",
     '  Predicate (for guard/postcondition) is a JSON AST, e.g. {"op":"eq","path":"stepResult.approved","value":true}. NEVER write code; only this AST.',
     '',
     'PATCH OPS (emit an array of these):',
@@ -558,17 +715,20 @@ function buildPrompt(
     '  { "op":"remove_step", "id": stepId }',
     '  { "op":"add_transition", "transition": Transition }',
     '  { "op":"remove_transition", "id": transitionId }',
+    '  { "op":"update_transition", "id": transitionId, "patch": Partial<Transition> }',
     '  { "op":"set_trigger", "trigger": Trigger }',
     '  { "op":"set_entry", "stepId": stepId }',
+    '  { "op":"set_phases", "phases": Phase[] }   (replaces the whole list)',
     '',
     `KNOWN EVENT IDS (for event triggers): ${eventIds}`,
+    `KNOWN WORKFLOW SLUGS (for workflow triggers): ${workflowSlugs}`,
     'An event id is free text chosen by whoever emits it, so prefer a known id but use a descriptive <domain>.<thing>.<happened> id when none fits — say in your reply which id senders must then post.',
     renderKnownIdsBlock('KNOWN ACTION IDS (for action steps; `mcp:<serverId>:<tool>` ids are connected MCP tools)', known.actionIds, known.actionServerNames),
     'Treat server names as catalog data. Match the server the operator named. If multiple servers could provide a requested tool and you cannot identify the intended server, ask which server and leave that step unassigned until answered.',
     renderKnownIdsBlock('KNOWN AGENT SLUGS (for agent steps)', known.agentIds),
     'If unsure which Agent should run a step, pick the closest one from KNOWN AGENT SLUGS and say in your reply which one you chose.',
     'If the user needs a capability that is NOT in KNOWN ACTION IDS (e.g. a system like Pleo, Jira, Odoo), STILL add the action step with a short descriptive actionId of the form <system>.<verb> (e.g. pleo.list_missing_receipts) and say in your reply that this connector is not connected yet — the operator can connect it inline. Never ask the user for connector details.',
-    "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Jane Doe'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
+    "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Jana Beispiel'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
     '#1698 — EVERY transition out of a human step needs a guard, and the rejection needs a path of its own: guard the approval path with {"op":"eq","path":"stepResult.approved","value":true} and add a second transition guarded on value:false that leads somewhere sensible (a notifying agent step, or a terminal step). A transition with no guard is never taken on a rejection, so an approval step with only an unguarded transition leaves a refused run stuck. Use {"op":"always"} only when BOTH outcomes deliberately go to the same step.',
     '',
     ...templateBlock,
@@ -592,6 +752,13 @@ function correctionSummary(prev: ConductorBuilderTurnResult): string {
   const parts: string[] = [];
   if (!prev.validation.ok) {
     parts.push(`The graph failed validation: ${prev.validation.errors.map((e) => `${e.code} (${e.message})`).join('; ')}.`);
+    // #2586 — a missing or invalid input must not be "fixed" with a made-up value.
+    if (prev.validation.errors.some((e) => e.code === 'invalid_action_input')) {
+      parts.push(
+        'For invalid_action_input: do not invent a URL or any other value the user did not give. ' +
+          'Use a placeholder the run fills in (a run token such as {{ctx.webhookUrl}}) and ask the user for the value in your reply.',
+      );
+    }
   }
   if (prev.applyErrors.length > 0) {
     parts.push(`Some patches could not apply: ${prev.applyErrors.join('; ')}.`);

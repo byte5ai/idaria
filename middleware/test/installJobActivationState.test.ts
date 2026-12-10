@@ -106,7 +106,7 @@ function makePathStore(rows: Map<string, PublicPathGrantRow>): PublicPathGrantSt
 
 // ── harness ────────────────────────────────────────────────────────────────
 
-function makeCatalog(): PluginCatalog {
+function makeCatalog(declareCaps: readonly string[] = []): PluginCatalog {
   const entry = {
     plugin: {
       id: PLUGIN,
@@ -124,6 +124,7 @@ function makeCatalog(): PluginCatalog {
       permissions_summary: {
         sql: { ledger: LEDGER },
         public_paths: [PATH_ONE],
+        kernel_capabilities: [...declareCaps],
       },
     },
     manifest: {},
@@ -163,6 +164,12 @@ function makeHarness(
     grantSql?: boolean;
     grantPath?: boolean;
     activationThrows?: string;
+    /** ADR-0407 — declared kernel capabilities (never granted here). */
+    declareCaps?: readonly string[];
+    /** ADR-0407 — kernel-capability grant rows on record before the install. */
+    capRows?: Set<string>;
+    /** #2522 — collects the plugin-sandbox teardowns the install asked for. */
+    sandboxTeardowns?: Array<readonly [string, string]>;
     withHook?: boolean;
     afterActivate?: (agentId: string, harness: Harness) => Promise<void>;
   } = {},
@@ -172,7 +179,7 @@ function makeHarness(
   const sqlStore = makeSqlStore(sqlRows);
   const pathStore = makePathStore(pathRows);
   const registry = new InMemoryInstalledRegistry();
-  const catalog = makeCatalog();
+  const catalog = makeCatalog(opts.declareCaps);
 
   if (opts.grantSql) {
     sqlRows.set(PLUGIN, {
@@ -215,6 +222,29 @@ function makeHarness(
     vault,
     sqlGrantStore: sqlStore,
     publicPathGrantStore: pathStore,
+    ...(opts.capRows
+      ? {
+          kernelCapabilityGrantStore: {
+            listForPlugin: () => Promise.resolve(new Set(opts.capRows)),
+            grant: () => Promise.resolve(),
+            revoke: () => Promise.resolve(false),
+            revokeAllForPlugin: () => Promise.resolve(0),
+            revokeAllExcept: (_id: string, keep: readonly string[]) => {
+              const removed = [...(opts.capRows ?? [])].filter((c) => !keep.includes(c));
+              for (const c of removed) opts.capRows?.delete(c);
+              return Promise.resolve(removed);
+            },
+          },
+        }
+      : {}),
+    ...(opts.sandboxTeardowns
+      ? {
+          tearDownPluginSandbox: (pluginId: string, cause: string) => {
+            opts.sandboxTeardowns?.push([pluginId, cause]);
+            return Promise.resolve();
+          },
+        }
+      : {}),
     onUninstall: () => Promise.resolve(),
     ...(opts.withHook === false
       ? {}
@@ -527,6 +557,40 @@ void describe('#825 — errored and failed stay different answers', () => {
       'nothing is ungranted, so the operator has no grant to give — missing must not invent one',
     );
     assert.match(String(job.activation_state?.error), /boom/);
+  });
+
+  void it('ADR-0407: an ungranted kernel capability is listed but is not why an activation failed', async () => {
+    const h = makeHarness({
+      grantSql: true,
+      grantPath: true,
+      declareCaps: ['kernel:sandbox'],
+      activationThrows: 'boom: the plugin threw on its own account',
+    });
+    const job = await install(h);
+
+    assert.equal(job.state, 'errored');
+    assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
+    assert.equal(job.step_code, 'installed_activation_failed');
+  });
+
+  void it('ADR-0407: an ungranted kernel capability does not stop the plugin from coming up', async () => {
+    const h = makeHarness({ grantSql: true, grantPath: true, declareCaps: ['kernel:sandbox'] });
+    const job = await install(h);
+    assert.equal(job.state, 'active');
+    assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
+  });
+
+  void it('ADR-0407: a fresh install starts with no kernel-capability grant an earlier install left', async () => {
+    const capRows = new Set(['kernel:sandbox']);
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = makeHarness({ grantSql: true, grantPath: true, declareCaps: ['kernel:sandbox'], capRows, sandboxTeardowns });
+    const job = await install(h);
+    assert.equal(job.state, 'active');
+    assert.equal(capRows.size, 0);
+    // #2522 — nor with a sandbox an earlier install under this id left.
+    assert.equal(sandboxTeardowns.length, 1);
+    assert.equal(sandboxTeardowns[0]![1], 'install');
+    assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
   });
 
   void it('a validation failure is still failed, with no activation_state', async () => {

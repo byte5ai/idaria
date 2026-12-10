@@ -8,25 +8,56 @@
  * without trusting what a model wrote.
  *
  * Two tool loops, two carriers. The in-process loop reads it from the
- * orchestrator's turn context (`TurnContextValue.toolCall`). The
+ * kernel's record of the agent turn the orchestrator opened (#2716; the turn
+ * scope's `toolCall` is a copy, not the record). The
  * subscription-CLI runtime has no such context: it binds this module's own
  * store inside the snapshot it restores before a loopback dispatch
- * (`CliChatAgent.captureTurnContext`).
+ * (`CliChatAgent.captureTurnContext`). ADR 0447 rule 9: the binding answers
+ * only while the kernel's record agrees with it.
  */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { formatPrincipal, type ChatTurnInput } from '@idaria/channel-sdk';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 
 import { channelConversationId } from './channelConversationId.js';
 import { conversationPrincipal } from './conversationPrincipal.js';
-import { currentEngineTurn, processWideStore } from './facilitatorAgent.js';
-import { turnContext } from './turnContext.js';
+import { currentEngineTurn } from './facilitatorAgent.js';
+import { kernelRecordAgreesWith, kernelTurnRecord } from './kernelTurnIdentity.js';
+import type { HeldWriter } from './bootHandles.js';
+import { assertKernelBuilt } from './kernelBuilt.js';
+import { currentAgentTurnKey } from './turnContext.js';
 
-const toolCalls = processWideStore<NativeToolCallContext>('idaria.toolCallContext');
+/**
+ * #2602 — module-private: no key in the global symbol registry reaches it, so
+ * only the binder of `installToolCallContext` (held by the CLI runtime) sets
+ * what a handler is told
+ * about its call (and what `turnContext@1.toolCall()` reports on the
+ * subscription-CLI path).
+ */
+const toolCalls = new AsyncLocalStorage<ToolCallBinding>();
 
-/** The context of the turn this code runs in, if it runs in one. */
+/** A bound context and the agent turn it was bound in (ADR 0447 rule 9). */
+interface ToolCallBinding {
+  readonly context: NativeToolCallContext;
+  readonly boundIn: object | null | undefined;
+}
+
+/**
+ * The context of the turn this code runs in, if it runs in one. #2716 / ADR
+ * 0442 rule 14 — the in-process loop's context comes from the kernel's record
+ * of the agent turn (`kernelTurnRecord`), not from the turn scope's copy. No record (a plugin-started handler, another
+ * agent's acting scope, no agent turn): no context.
+ *
+ * ADR 0447 rule 9 — the CLI runtime's binding answers only while the record
+ * agrees with it ({@link kernelRecordAgreesWith}); otherwise the record
+ * answers, as on the in-process path.
+ */
 export function currentToolCallContext(): NativeToolCallContext | undefined {
-  return toolCalls.getStore() ?? turnContext.current()?.toolCall;
+  const bound = toolCalls.getStore();
+  if (bound !== undefined && kernelRecordAgreesWith(bound.boundIn)) return bound.context;
+  return kernelTurnRecord()?.toolCall;
 }
 
 /**
@@ -81,6 +112,10 @@ export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): N
       : input.channelIdentity
         ? { kind: input.channelIdentity.channelKind, id: input.channelIdentity.channelUserId }
         : undefined);
+  // ADR-0415 — the platform id the turn's message replied to, as the channel
+  // stated it (`TurnOrigin.replyToMessageId`); an engine turn answers no reply.
+  const replyTo = currentEngineTurn() === undefined ? input.origin?.replyToMessageId : undefined;
+  const replyToMessageId = typeof replyTo === 'string' && replyTo !== '' ? replyTo : undefined;
   return {
     agentSlug,
     ...(channelType !== undefined ? { channelType } : {}),
@@ -88,13 +123,35 @@ export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): N
     ...(engine.inboundEventId !== undefined ? { inboundEventId: engine.inboundEventId } : {}),
     ...(callerPrincipalId !== undefined ? { callerPrincipalId } : {}),
     ...(callerUserRef !== undefined ? { callerUserRef } : {}),
+    ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
   };
 }
 
 /**
- * Run `fn` with the turn's tool call context bound. Used by the turn entry
+ * Runs `fn` with the turn's tool call context bound. Used by the turn entry
  * points; a generator entry point calls it around every advance.
  */
-export function runWithToolCallContext<T>(context: NativeToolCallContext, fn: () => T): T {
-  return toolCalls.run(context, fn);
+export type ToolCallContextRunner = <T>(context: NativeToolCallContext, fn: () => T) => T;
+
+let toolCallsInstalled = false;
+
+const bindToolCallContext: ToolCallContextRunner = (context, fn) =>
+  toolCalls.run({ context, boundIn: currentAgentTurnKey() }, fn);
+
+/**
+ * #2697 / ADR 0442 — the one binder of the tool call context. The CLI turn
+ * runtime (`cliChatAgent.ts`) takes it when its module loads, which is when
+ * the kernel loads this package, before any plugin is loaded. Every later
+ * call throws. Not in the package index.
+ *
+ * ADR 0447 rules 3 and 9 — the binder writes only for a CLI runtime the
+ * kernel built, and records the agent turn it binds in.
+ */
+export function installToolCallContext(): HeldWriter<ToolCallContextRunner> {
+  if (toolCallsInstalled) throw new Error('the tool call context is already installed');
+  toolCallsInstalled = true;
+  return (holder) => {
+    assertKernelBuilt(holder, 'CLI runtime');
+    return bindToolCallContext;
+  };
 }

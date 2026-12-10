@@ -17,7 +17,6 @@ import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provi
 import {
   NativeToolRegistry,
   AnswerTextAccumulator,
-  Orchestrator,
   type DomainTool,
   type TurnAnnotation,
   type TurnHookPayload,
@@ -30,6 +29,7 @@ import {
   SubToolOutcomeTally,
 } from '../../packages/harness-orchestrator/src/toolCallOutcome.js';
 import { passesBeforeVerdict } from '../../packages/harness-orchestrator/src/verifierDelivery.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 type Block =
   { type: 'text'; text: string } | { type: 'tool_call'; id: string; name: string; input: unknown };

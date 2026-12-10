@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 describe('ToolDispatchService', () => {
   it('routes to native handlers first', async () => {

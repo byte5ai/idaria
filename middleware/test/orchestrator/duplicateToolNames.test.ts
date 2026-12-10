@@ -26,9 +26,9 @@ import {
   AskUserChoiceTool,
   ChatParticipantsTool,
   NativeToolRegistry,
-  Orchestrator,
   turnContext,
 } from '../../packages/harness-orchestrator/src/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const TOOL = 'get_chat_participants';
 const PLUGIN_DESCRIPTION = 'plugin-provided roster tool';

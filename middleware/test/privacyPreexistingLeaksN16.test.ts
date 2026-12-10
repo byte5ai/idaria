@@ -63,6 +63,7 @@ import {
   PreviewChatService,
 } from '../src/plugins/builder/previewChatService.js';
 import { fakePreviewDraftAgents } from './_helpers/fakePreviewDraftAgents.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurnSrc.js';
 
 // --- shared fakes -----------------------------------------------------------
 
@@ -92,7 +93,7 @@ function inTurn<T>(
   handle: { hasBypassed?: () => boolean } | undefined,
   fn: () => Promise<T>,
 ): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     {
       turnId: 't-1',
       turnDate: '2026-10-28',
@@ -321,6 +322,7 @@ describe('#1540 · raw-store readers carry the mark over', () => {
     const scored: string[] = [];
     const created: MemorableKnowledgeIngest[] = [];
     const reaper = createScratchPromotionReaper({
+      memoryAllowed: () => Promise.resolve(true),
       pool,
       tenantId: 'default',
       kg: {

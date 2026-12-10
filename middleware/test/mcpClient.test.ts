@@ -11,7 +11,6 @@ import type { AddressInfo } from 'node:net';
 
 import {
   LoopbackMcpServer,
-  McpManager,
   isTransportUnauthorized,
   type McpServerConfig,
 } from '@idaria/orchestrator';
@@ -21,6 +20,7 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * W0-5 — the first REAL `McpManager` → MCP-server round trip in the repo.

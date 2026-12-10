@@ -17,7 +17,7 @@ import { postWebhook } from './webhookOutbound.js';
  * criteria, not authenticated delivery).
  */
 
-export const WEBHOOK_POST_ACTION_ID = 'webhook.post';
+export { WEBHOOK_POST_ACTION_ID } from './webhookPostActionId.js';
 
 /**
  * Issue #1703 — the exit postcondition a `webhook.post` step gets when its author

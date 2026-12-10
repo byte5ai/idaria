@@ -20,10 +20,9 @@ import type {
 } from '@idaria/llm-provider';
 import {
   NativeToolRegistry,
-  Orchestrator,
-  ToolDispatchService,
   isOfferedThisTurn,
 } from '../../packages/harness-orchestrator/src/index.js';
+import { Orchestrator, ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const finalTextStream: LlmStreamEvent[] = [
   { type: 'text_delta', text: 'done' },

@@ -66,6 +66,8 @@ import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/na
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import { createDomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { markKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 import { parseAgentToolAllowList } from '../packages/harness-plugin-fast-path/src/service.js';
 
 // ── fixtures: real-world shaped plugin tool definitions ──────────────────
@@ -465,6 +467,7 @@ function orchestratorDeps(fastPath: () => FastPathTriagePort, nativeEntries: rea
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     fastPath,
+    markKernelBuilt,
   };
 }
 
@@ -612,9 +615,17 @@ describe('sub-agent tools — orchestrator wiring', () => {
     const def = built.bundle.raw.offeredToolDefinitions().find((d) => d.name === 'dynamics_query');
     assert.equal(def?.via, VIA);
     assert.equal(def?.agentId, AGENT_ID);
-    assert.equal(await def?.invoke?.({ entity: 'accounts' }), '[]');
+    // ADR-0408 — like an MCP read: only with an attributable caller
+    await assert.rejects(() => def!.invoke!({ entity: 'accounts' }), /no attributable caller/);
+    const inTurn = { turnId: 't1', turnDate: '2026-12-07', mcpUserKey: 'user:a' };
+    assert.equal(await turnContext.run(inTurn, () => def!.invoke!({ entity: 'accounts' })), '[]');
     assert.deepEqual(handled, [{ entity: 'accounts' }]);
     assert.deepEqual(asked, [], 'no sub-agent model loop');
+    // ADR-0408 — the direct invoke checks its domain tool like a model turn
+    // would: once that tool is gone, the old definition no longer runs.
+    assert.equal(built.bundle.raw.unregisterDomainTool(VIA), true);
+    await assert.rejects(() => turnContext.run(inTurn, () => def!.invoke!({ entity: 'accounts' })), /no longer offered/);
+    assert.equal(handled.length, 1);
   });
 });
 

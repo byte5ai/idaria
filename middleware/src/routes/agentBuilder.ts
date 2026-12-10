@@ -51,7 +51,9 @@ import { assertWorkingModeAllowed } from '../services/workingModeContract.js';
 
 import {
   isDeprecatedMcpTransport,
+  isMcpConfigEnvUnavailable,
   looksUnauthorized,
+  stdioEnvKeyRefusal,
   McpManager,
   mcpNativeToolName,
   mcpNativeToolNameCollision,
@@ -63,13 +65,20 @@ import {
 import { Router, type Request, type Response } from 'express';
 
 import { auditActorFromRequest, readOperatorAuditState, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
-import { requireBroadReachConfirmation } from '../agents/broadReachGate.js';
+import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
+import {
+  evaluateBroadReach,
+  requireBroadReachConfirmation,
+  unconfirmedRefusal,
+  type BroadReachCheck,
+} from '../agents/broadReachGate.js';
 import type { ReachSources } from '../agents/agentReachSources.js';
 
 import {
   parseRequiresTools,
   mcpRowToConfig,
   substituteMcpConfig,
+  unfilledMcpPlaceholders,
   deriveMcpConfigSchema,
 } from '../agents/subAgentToolHydration.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
@@ -80,6 +89,7 @@ import {
   resolveMcpUserKey,
 } from '../services/mcpDelegation.js';
 import { DISCOVERY_UNAVAILABLE, McpAuthDiscoveryError } from '../services/mcpAuthDiscovery.js';
+import { McpOAuthError } from '../services/mcpOAuthClient.js';
 import type { McpRevocationOutcome } from '../services/mcpOAuthService.js';
 import {
   checkOperatorOutboundUrl,
@@ -96,6 +106,12 @@ import {
   validateHeaderInput,
   viewHeaders,
 } from '../services/mcpStaticHeaders.js';
+import {
+  droppedStdioSecretKeys,
+  isStdioSchemaRefusal,
+  validateStdioConfigSchema,
+  type StdioSchemaRefusal,
+} from '../services/mcpStdioConfigSchema.js';
 import {
   checkMcpName,
   isMcpInputRefusal,
@@ -140,7 +156,19 @@ import {
   type BindingExistenceCheck,
   type OperatorSessionCheck,
 } from './publicMcpBindingsRouter.js';
+import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
+import { NO_TEAM, teamViewOf, type AgentTeamView } from '../agentTeams/teamView.js';
 import type { PublicMcpKeyBindingAdminStore } from '../mcp/publicMcpKeyBindingsAdmin.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
+import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
+
+/** #2459 2g — `confirmTokenIn` already answered 400. */
+const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
 
 /** Fields a working-mode request could use to bring an identity along. */
 const WORKING_MODE_IDENTITY_FIELDS = [
@@ -156,8 +184,14 @@ const WORKING_MODE_IDENTITY_FIELDS = [
 ] as const;
 
 export interface AgentBuilderRouterOptions {
+  /** ADR 0447 rule 2 — the kernel's marker for the MCP manager these routes build (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
+  /** ADR-0384 — the agent's team in its graph (`agent.team`); absent = none. */
+  readonly agentTeams?: Pick<AgentTeamStore, 'membersOf' | 'leadsOf'>;
   /** #2082 — a schedule was created or deleted: arm or end its trigger now. */
   readonly onSchedulesChanged?: () => void;
+  /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
+  readonly roomAccess?: () => BindingRoomAccess | undefined;
   /** #2082 — re-enable a schedule with a fresh deadline (ADR-0020). */
   readonly renewSchedule?: (scheduleId: string, by: string) => Promise<ScheduleRow | undefined>;
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -190,6 +224,11 @@ export interface AgentBuilderRouterOptions {
    *  is how the runtime `McpManager` in `index.ts` (a different instance, with
    *  a different auth provider) gets told to drop this server's too. */
   readonly onMcpServerChanged?: (serverId: string) => void;
+  /** ADR-0418 — the curated MCP catalog (plugin registries' `mcp-catalog.json`). */
+  readonly mcpCatalog?: () => McpCuratedCatalog | undefined;
+  /** ADR-0418 — published workflows with a step `mcp:<serverId>:*`, named in
+   *  the 409 of the `plugin_only` switch. */
+  readonly workflowsUsingMcpServer?: (serverId: string) => Promise<readonly { slug: string; name: string }[]>;
   /** Epic #459 W7 (issue #458 UX): lists installed plugins so the operator
    *  grant surface can show which plugins declare `permissions.mcp` and their
    *  manifest `servers_hint`. Returns the plugin id, display name, the mcp
@@ -273,6 +312,10 @@ export interface AgentBuilderRouterOptions {
    * that carries a DIFFERENT session is still refused.
    */
   readonly mcpOAuthSessionlessCallback?: boolean;
+  /** ADR 0449 — the router that gets `GET /mcp-oauth/callback`, which serves a
+   *  public path. The kernel mounts it outside the session gate. Default: the
+   *  returned router. */
+  readonly mcpOAuthCallbackRouter?: Router;
   /** Schema-driven MCP config with Vault-backed secrets (epic #459). */
   readonly mcpConfig?: {
     getSecret(serverId: string, key: string): Promise<string | undefined>;
@@ -427,7 +470,8 @@ export function createAgentBuilderRouter(
   );
 
   const mcpStdioEnabled = options.mcpStdioEnabled ?? true;
-  const mcp = new McpManager({
+  const markBuiltMcp: KernelBuiltMarker = options.markKernelBuilt ?? ((holder) => holder);
+  const mcp = markBuiltMcp(new McpManager({
     ...(options.mcpCallObserver ? { onToolCall: options.mcpCallObserver } : {}),
     // Issues #1341 / #1342 — every Discover, test-call and Re-scan all connect
     // passes the operator outbound host rule and the stdio switch first.
@@ -522,7 +566,7 @@ export function createAgentBuilderRouter(
           }
         : {}),
     },
-  });
+  }));
   /** #1315 — the one actor rule for an audit row: users.id (uid claim) and the
    *  session email, not the knowledge-graph id. The sub only stands in when the
    *  session carries no email. */
@@ -713,7 +757,12 @@ export function createAgentBuilderRouter(
   async function resolveServerConfigSchema(
     graph: AgentGraphStore,
     row: McpServerRow,
-  ): Promise<{ schema: readonly McpConfigField[]; missing: string[] }> {
+  ): Promise<{
+    schema: readonly McpConfigField[];
+    missing: string[];
+    /** #2532 — the registry schema the self-heal refused, when it did. */
+    refusal?: StdioSchemaRefusal;
+  }> {
     // #1912 — for http/sse the fields ARE the endpoint/header placeholders, so
     // a stored schema is reconciled with them (new placeholders appear, gone
     // ones drop). A stdio schema declares environment variables and is kept.
@@ -723,6 +772,7 @@ export function createAgentBuilderRouter(
         : row.configSchema.length > 0
           ? row.configSchema
           : deriveMcpConfigSchema(row.endpoint, row.headers);
+    let refusal: StdioSchemaRefusal | undefined;
     // Registry fallback only for stdio: an http/sse schema IS its placeholders,
     // and re-reading env fields from the registry would churn on every read.
     if (
@@ -736,8 +786,15 @@ export function createAgentBuilderRouter(
         if (registry) {
           const entry = await mcpRegistryClient.resolve(await toRegistryConfig(registry), row.name);
           if (entry.configSchema && entry.configSchema.length > 0) {
-            schema = entry.configSchema;
-            await graph.setMcpServerConfigSchema(row.id, schema as never);
+            // #2532 / ADR-0402 — registry names pass the same check as an
+            // operator save; a refused schema is not stored.
+            const checked = validateStdioConfigSchema(entry.configSchema, row.endpoint);
+            if (isStdioSchemaRefusal(checked)) {
+              refusal = checked;
+            } else {
+              schema = checked;
+              await graph.setMcpServerConfigSchema(row.id, schema as never);
+            }
           }
         }
       } catch {
@@ -753,7 +810,7 @@ export function createAgentBuilderRouter(
         f.secret ? !secretsSet[f.key] : row.config[f.key] == null || row.config[f.key] === '',
       )
       .map((f) => f.key);
-    return { schema, missing };
+    return { schema, missing, ...(refusal ? { refusal } : {}) };
   }
 
   function live(res: Response): Live | undefined {
@@ -780,14 +837,19 @@ export function createAgentBuilderRouter(
     added: readonly { mcpServerId: string; toolName: string }[],
   ): Promise<AuditEntryInput | null | undefined> {
     if (added.length === 0) return null;
+    const token = confirmTokenIn(req, res);
+    if (token === INVALID_TOKEN) return undefined;
     const gate = await requireBroadReachConfirmation({
-      sources: { ...(options.getReachPluginSources?.() ?? {}), graph: l.graph },
+      sources: reachSourcesOf(l),
       agent,
       change: 'grant',
       currentPlugins: await l.config.listAgentPlugins(agent.id),
       proposed: { addMcpToolGrants: added },
       confirmed: (req.body as { confirmBroadReach?: unknown } | undefined)?.confirmBroadReach === true,
+      confirmToken: token,
       actor: auditActorFromRequest(req),
+      // ADR-0366 — the instance default agent holds the base modules only.
+      instanceDefault: l.registry?.instanceDefaultSlug() === agent.slug,
     });
     if (!gate.ok) {
       res.status(gate.status).json(gate.body);
@@ -809,34 +871,56 @@ export function createAgentBuilderRouter(
     pluginId: string,
     mcpServerId: string,
   ): Promise<AuditEntryInput[] | undefined> {
+    const token = confirmTokenIn(req, res);
+    if (token === INVALID_TOKEN) return undefined;
     const [agents, rows] = await Promise.all([l.config.listAgents(), l.config.listAllAgentPlugins()]);
+    // The instance default is asked about like every holder (ADR-0401): it
+    // does not use its stored rows now (ADR-0366), but they become live the
+    // moment another agent becomes the instance default, and that move runs
+    // no grant check of its own.
     const holders = agents.filter((a) => rows.some((r) => r.agentId === a.id && r.pluginId === pluginId && r.enabled));
     const confirmed = (req.body as { confirmBroadReach?: unknown } | undefined)?.confirmBroadReach === true;
-    const audits: AuditEntryInput[] = [];
+    // One pass, for every agent that holds the plugin: one confirmation
+    // covers them all, so the refusal names every check of every one of
+    // them, the token is over all of them (ADR-0388), and the audits come
+    // from the same state the checks were taken from.
     const refusedSlugs: string[] = [];
-    let refusal: unknown;
+    const checks: BroadReachCheck[] = [];
+    const audits: AuditEntryInput[] = [];
     for (const agent of holders) {
-      const gate = await requireBroadReachConfirmation({
-        sources: { ...(options.getReachPluginSources?.() ?? {}), graph: l.graph },
+      const evaluation = await evaluateBroadReach({
+        sources: reachSourcesOf(l),
         agent,
         change: 'grant',
         currentPlugins: rows.filter((r) => r.agentId === agent.id),
         proposed: { addPluginMcpGrants: [{ pluginId, mcpServerId }] },
-        confirmed,
         actor: auditActorFromRequest(req),
       });
-      if (!gate.ok) {
-        refusedSlugs.push(agent.slug);
-        refusal ??= gate.body;
-      } else if (gate.audit) {
-        audits.push(gate.audit);
-      }
+      // Refused outright only with `instanceDefault`, which is not passed here.
+      if (!evaluation.ok) continue;
+      if (evaluation.checks.length > 0) refusedSlugs.push(agent.slug);
+      checks.push(...evaluation.checks);
+      if (evaluation.audit) audits.push(evaluation.audit);
     }
-    if (refusedSlugs.length > 0) {
-      res.status(409).json({ ...(refusal as Record<string, unknown>), slugs: refusedSlugs });
+    const refusal = unconfirmedRefusal(checks, confirmed, token);
+    if (refusal) {
+      res.status(409).json({ ...refusal, slugs: refusedSlugs });
       return undefined;
     }
     return audits;
+  }
+
+  /**
+   * ADR-0388 — the `confirmToken` a confirmation sends back. A token that is
+   * there but no string or longer than 200 characters answers 400, like the
+   * zod-validated routes (#2459 2g): it must not confirm unbound.
+   */
+  function confirmTokenIn(req: Request, res: Response): string | undefined | typeof INVALID_TOKEN {
+    const token = (req.body as { confirmToken?: unknown } | undefined)?.confirmToken;
+    if (token === undefined) return undefined;
+    if (typeof token === 'string' && token.length <= 200) return token;
+    res.status(400).json({ error: 'invalid_confirm_token', message: 'confirmToken must be a string of at most 200 characters' });
+    return INVALID_TOKEN;
   }
 
   async function recordBroadReachAudit(entry: AuditEntryInput | null): Promise<void> {
@@ -877,6 +961,39 @@ export function createAgentBuilderRouter(
     return agent;
   }
 
+  /** #2054 — what the grant confirmation reads, with the agent's leads that everyone may use (ADR-0384). */
+  function reachSourcesOf(l: Live): ReachSources {
+    return {
+      ...(options.getReachPluginSources?.() ?? {}),
+      graph: l.graph,
+      leadsForEveryone: async (agentId: string) => {
+        if (!options.agentTeams) return [];
+        const slugs: string[] = [];
+        for (const edge of await options.agentTeams.leadsOf(agentId)) {
+          const lead = await l.config.getAgentById(edge.leadAgentId);
+          if (lead?.availableToEveryone === true) slugs.push(lead.slug);
+        }
+        return slugs;
+      },
+    };
+  }
+
+  /** ADR-0384 — the agent's leads and members as slugs; grouping only. */
+  async function teamOf(l: Live, agentId: string): Promise<AgentTeamView> {
+    if (!options.agentTeams) return NO_TEAM;
+    const [members, leads] = await Promise.all([
+      options.agentTeams.membersOf(agentId),
+      options.agentTeams.leadsOf(agentId),
+    ]);
+    const edges = [...members, ...leads];
+    const slugs = new Map<string, string>();
+    for (const id of new Set(edges.flatMap((edge) => [edge.leadAgentId, edge.memberAgentId]))) {
+      const other = await l.config.getAgentById(id);
+      if (other) slugs.set(id, other.slug);
+    }
+    return teamViewOf(agentId, edges, (id) => slugs.get(id));
+  }
+
   // ── GET graph ──────────────────────────────────────────────────────────
   router.get('/agents/:slug/graph', async (req: Request, res: Response) => {
     const l = live(res);
@@ -894,8 +1011,7 @@ export function createAgentBuilderRouter(
           l.graph.listSchedulesForAgent(agent.id),
           l.graph.listPersonaSkills(agent.id),
         ]);
-      res.json(
-        assembleGraph(
+      const graph = assembleGraph(
           agent,
           bindings,
           subAgents,
@@ -914,15 +1030,16 @@ export function createAgentBuilderRouter(
               reservedToolNames: reservedToolNamesFor(l, agent),
             },
           ),
-        ),
-      );
+        );
+      // ADR-0384 — the lead and the members, for the org chart only.
+      res.json({ ...graph, agent: { ...graph.agent, team: await teamOf(l, agent.id) } });
     } catch (err) {
       fail(res, err);
     }
   });
 
   // ── edges ──────────────────────────────────────────────────────────────
-  router.post('/agents/:slug/graph/edges', async (req: Request, res: Response) => {
+  router.post('/agents/:slug/graph/edges', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -939,11 +1056,16 @@ export function createAgentBuilderRouter(
       const edge = await createEdge(l, agent, req.body ?? {}, (entry) => auditMutation(req, entry));
       await recordBroadReachAudit(audit);
       const diff = await reload(l);
-      res.json({ edge, diff });
+      // ADR-0389 item 12 — a line from a room to the agent gives the room's people the agent.
+      const bound = edge.kind === 'channel_bind' ? parseChannel(edge.source) : undefined;
+      const roomAccess = bound
+        ? await giveBoundRoom(options.roomAccess?.(), req, bound.channelType, bound.channelKey, agent)
+        : undefined;
+      res.json({ edge, diff, ...roomAccessView(roomAccess) });
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete(
     '/agents/:slug/graph/edges/:id',
@@ -957,6 +1079,12 @@ export function createAgentBuilderRouter(
         await deleteEdge(l, agent, str(req.params.id), kind,
           options.recordAudit ? (entry) => auditMutation(req, entry) : undefined);
         await reload(l);
+        if (kind === 'channel_bind') {
+          // ADR-0389 item 12 — the binding is gone: its access there ends.
+          const rest = str(req.params.id).slice('channel_bind:'.length);
+          const sep = rest.indexOf(':');
+          if (sep >= 0) await endBoundRoom(options.roomAccess?.(), req, rest.slice(0, sep), rest.slice(sep + 1), agent.id);
+        }
         res.status(204).end();
       } catch (err) {
         fail(res, err);
@@ -1363,7 +1491,7 @@ export function createAgentBuilderRouter(
         res.status(409).json({ error: 'skill_not_hashed', id });
         return;
       }
-      const actor = req.session?.sub || req.session?.email;
+      const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
       if (!actor) {
         res.status(401).json({ error: 'unauthenticated' });
         return;
@@ -1689,7 +1817,41 @@ export function createAgentBuilderRouter(
 
   // ── mcp servers ───────────────────────────────────────────────────────────
   // #1955 — a non-UUID `:id` is a 404 before any handler, not a pg 500.
-  router.use('/mcp-servers', requireUuidMcpId(new Set(['rescan-all', 'from-registry'])));
+  router.use('/mcp-servers', requireUuidMcpId(new Set(['rescan-all', 'from-registry', 'from-catalog'])));
+
+  // ADR-0418 — curated catalog, metadata check, creation from an entry, the
+  // `plugin_only` switch and the wizard's read-only test route.
+  registerMcpCatalogRoutes(router, {
+    catalog: () => options.mcpCatalog?.(),
+    graph: (res) => live(res)?.graph,
+    agentSlugs: async () => {
+      const config = options.getConfigStore();
+      const agents = config ? await config.listAgents() : [];
+      return new Map(agents.map((a) => [a.id, a.slug]));
+    },
+    ...(options.workflowsUsingMcpServer ? { workflowsUsingServer: options.workflowsUsingMcpServer } : {}),
+    audit: (req, serverId, action, before, after) => auditMcpServer(req, serverId, action, before, after),
+    afterReachChange: async (serverId) => {
+      const l = { graph: options.getGraphStore(), registry: options.getRegistry() };
+      if (!l.graph) return;
+      // Same recipe as a status change: the call guard (policy refresh) and
+      // the visible tool surface (epoch bumps + rebuild) both follow.
+      await refreshMcpGrantPolicy();
+      await l.graph.bumpMcpGrantEpoch(serverId);
+      await l.graph.bumpSkillBindingEpoch(serverId);
+      if (l.registry) {
+        try {
+          await l.registry.reload();
+        } catch {
+          // a failed rebuild keeps the previous registry; the call guard still bites
+        }
+      }
+    },
+    callTool: (cfg, toolName, args) => mcp.callToolResult(cfg, toolName, args),
+    toConfig: toMcpConfig,
+    node: mcpNode,
+    fail,
+  });
   router.use('/mcp-registries', requireUuidMcpId(new Set()));
 
   router.get('/mcp-servers', async (_req: Request, res: Response) => {
@@ -1870,7 +2032,7 @@ export function createAgentBuilderRouter(
       }
       // Status changes must reach both enforcement layers: the dispatch guard
       // (policy refresh) and the visible tool surface (epoch bump + rebuild).
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(id);
       await l.graph.bumpSkillBindingEpoch(id);
       await reload(l);
@@ -1961,6 +2123,8 @@ export function createAgentBuilderRouter(
       turnDate: today(),
       ...(discoverIdentity ? { mcpUserKey: discoverIdentity } : {}),
     });
+    // Only what the connection itself reports is shown to the operator.
+    let connecting = false;
     try {
       const servers = await l.graph.listMcpServers();
       const row = servers.find((s) => s.id === str(req.params.id));
@@ -1975,15 +2139,14 @@ export function createAgentBuilderRouter(
       // #1912 — a SECRET field with a value in the Vault is configured too: it
       // is filled into the endpoint at connect time (`getConfigEndpoint`).
       const secretsSet = options.mcpConfig ? await options.mcpConfig.secretsSet(row) : {};
-      const placeholders = (
-        substituteMcpConfig(row.endpoint ?? '', row.config).match(/\{[^}]+\}/g) ?? []
-      ).filter((p) => secretsSet[p.slice(1, -1)] !== true);
+      // #2531 — read from the template: a filled value may contain braces.
+      const placeholders = unfilledMcpPlaceholders(row.endpoint ?? '', row.config, secretsSet);
       if (placeholders.length > 0) {
         res.status(422).json({
           error: 'mcp_endpoint_placeholder',
           serverId: row.id,
           serverName: row.name,
-          placeholders: [...new Set(placeholders)],
+          placeholders,
         });
         return;
       }
@@ -1992,7 +2155,13 @@ export function createAgentBuilderRouter(
       // Self-heal the schema for pre-capture imports and prompt the config form
       // with a clear 422 instead of letting the process crash into an opaque
       // 502 — "nicht erst gegen einen Fehler laufen lassen" (issue #459).
-      const { missing } = await resolveServerConfigSchema(l.graph, row);
+      const { missing, refusal } = await resolveServerConfigSchema(l.graph, row);
+      // #2532 — the registry declares a name ADR-0402 refuses: nothing was
+      // stored, and the server is not started without the fields it needs.
+      if (refusal) {
+        res.status(422).json({ error: 'invalid_mcp_config_schema', serverId: row.id, ...refusal });
+        return;
+      }
       if (missing.length > 0) {
         res.status(422).json({
           error: 'mcp_config_required',
@@ -2004,7 +2173,9 @@ export function createAgentBuilderRouter(
       }
       // #545 — Discovery bypasses the tool-list cache: what gets scanned and
       // persisted below must be what the server exposes NOW, not a cached view.
+      connecting = true;
       const tools = await mcp.listTools(toMcpConfig(row), { fresh: true });
+      connecting = false;
       // Scan gate (epic #459 W1, issue #454): every discovered tool is scanned
       // and its verdict persisted BEFORE the tool list itself is stored, so no
       // unscanned tool ever becomes visible or grantable.
@@ -2029,7 +2200,7 @@ export function createAgentBuilderRouter(
       // alone are invisible to the graph signature (codex finding). The
       // dispatch guard in McpManager enforces the new policy immediately
       // either way; the rebuild re-aligns the visible tool surface.
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(row.id);
       await l.graph.bumpSkillBindingEpoch(row.id);
       await reload(l);
@@ -2037,11 +2208,25 @@ export function createAgentBuilderRouter(
       const [decorated] = await withToolVerdicts(l, [updated ?? row]);
       res.json(mcpNode(decorated ?? updated ?? row));
     } catch (err) {
+      if (!connecting) {
+        answerInternalError(
+          res,
+          { code: 'mcp_discover_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'mcp_discover_failed' } },
+          err,
+          'agent-builder',
+        );
+        return;
+      }
       const raw = msg(err);
       // Refused by the connect guard (#1341 / #1342): nothing was dialled. The
       // auth branch below is skipped on purpose — `describeAuth` would fetch
       // OAuth metadata from the very host that was just refused.
       if (isMcpEndpointRefusal(err)) {
+        res.status(502).json({ error: 'mcp_discover_failed', code: err.code, message: err.message });
+        return;
+      }
+      // #2530 — the stdio config env could not be resolved: nothing was started.
+      if (isMcpConfigEnvUnavailable(err)) {
         res.status(502).json({ error: 'mcp_discover_failed', code: err.code, message: err.message });
         return;
       }
@@ -2146,7 +2331,7 @@ export function createAgentBuilderRouter(
       await auditMcpServer(req, id, 'mcp_server.config_change',
         { headers: Object.keys(row.headers ?? {}) },
         { headers: Object.keys(changed.headers ?? {}) });
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(id);
       // The live connection still carries the old headers.
       await invalidateMcpServer(id);
@@ -2176,6 +2361,17 @@ export function createAgentBuilderRouter(
         config?: unknown;
         secrets?: unknown;
       };
+      // #2414 — a stdio schema declares environment variables; check it
+      // before anything is written.
+      let stdioSchema: McpConfigField[] | undefined;
+      if (row.transport === 'stdio' && Array.isArray(body.schema)) {
+        const checked = validateStdioConfigSchema(body.schema, row.endpoint);
+        if (isStdioSchemaRefusal(checked)) {
+          res.status(400).json({ error: 'invalid_mcp_config_schema', ...checked });
+          return;
+        }
+        stdioSchema = checked;
+      }
       const before = {
         fields: Object.keys(row.config ?? {}).length,
         schemaFields: row.configSchema?.length ?? 0,
@@ -2190,9 +2386,15 @@ export function createAgentBuilderRouter(
           // a field the form still sends after its placeholder went is dropped
           // and its Vault secret deleted.
           const posted = body.schema as McpConfigField[];
-          if (row.transport === 'stdio') {
-            await l.graph.setMcpServerConfigSchema(id, posted as never);
-            after.schemaFields = posted.length;
+          if (stdioSchema) {
+            // A removed (or no longer secret) field must not leave its secret
+            // behind in the Vault; deleted first, so a failure leaves the
+            // stored schema as it was.
+            for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) {
+              await options.mcpConfig?.deleteSecret(id, key);
+            }
+            await l.graph.setMcpServerConfigSchema(id, stdioSchema as never);
+            after.schemaFields = stdioSchema.length;
           } else {
             const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
             await l.graph.setMcpServerConfigSchema(id, schema as never);
@@ -2213,7 +2415,13 @@ export function createAgentBuilderRouter(
           configWritten = true;
         }
         if (body.secrets && typeof body.secrets === 'object' && options.mcpConfig) {
+          // stdio: only a declared secret field takes a Vault value.
+          const secretKeys =
+            row.transport === 'stdio'
+              ? new Set((stdioSchema ?? row.configSchema).filter((f) => f.secret).map((f) => f.key))
+              : undefined;
           for (const [k, v] of Object.entries(body.secrets as Record<string, unknown>)) {
+            if (secretKeys && !secretKeys.has(k)) continue;
             if (typeof v === 'string' && v.length > 0) {
               await options.mcpConfig.setSecret(id, k, v);
               after.secretsWritten++;
@@ -2227,7 +2435,7 @@ export function createAgentBuilderRouter(
         }
       }
       // Config feeds connect-time substitution — refresh + reload so it applies.
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(id);
       // …and drop the live connection, which still holds the OLD env/headers.
       await invalidateMcpServer(id);
@@ -2258,7 +2466,7 @@ export function createAgentBuilderRouter(
           res.status(404).json({ error: 'mcp_tool_verdict_not_found', serverId: id, toolName });
           return;
         }
-        const actor = req.session?.sub || req.session?.email;
+        const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
         if (!actor) {
           res.status(401).json({ error: 'unauthenticated' });
           return;
@@ -2280,7 +2488,7 @@ export function createAgentBuilderRouter(
         // dispatch guard allows immediately), then bump the grant epoch +
         // reload so hydration re-materializes the previously-filtered tool
         // spec without a restart.
-        await refreshMcpGrantPolicy(l.graph);
+        await refreshMcpGrantPolicy();
         await l.graph.bumpMcpGrantEpoch(id);
         await l.graph.bumpSkillBindingEpoch(id);
         await reload(l);
@@ -2360,7 +2568,7 @@ export function createAgentBuilderRouter(
   /** Server-level grant (issue #458): explicit and auditable, never ambient.
    *  Per-tool safety comes from the dispatch guard, which applies to plugin
    *  calls unchanged (unscanned or unacked-risk tools are denied). */
-  router.put('/plugin-mcp-grants', async (req: Request, res: Response) => {
+  router.put('/plugin-mcp-grants', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -2386,7 +2594,21 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
       }
-      const actor = req.session?.sub || req.session?.email;
+      // ADR-0418 — this route writes a server-wide grant, which a server
+      // reserved for plugins does not take. Its tools are granted by name
+      // through the plugin's consent surface (`PUT /installed/:id/grants`,
+      // `mcp_tools`), bounded by the plugin's `mcp_dependencies`.
+      if (server.pluginOnly === true) {
+        res.status(409).json({ error: 'mcp_server_plugin_only', code: 'use_plugin_grants', serverId: mcpServerId });
+        return;
+      }
+      // A grant that already names tools is not widened to the whole server here.
+      const existing = await l.graph.getPluginMcpGrant(pluginId, mcpServerId);
+      if (existing && Array.isArray(existing.tools) && existing.tools.length > 0) {
+        res.status(409).json({ error: 'plugin_grant_has_tool_list', code: 'use_plugin_grants', serverId: mcpServerId });
+        return;
+      }
+      const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
       if (!actor) {
         res.status(401).json({ error: 'unauthenticated' });
         return;
@@ -2407,7 +2629,7 @@ export function createAgentBuilderRouter(
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete('/plugin-mcp-grants', async (req: Request, res: Response) => {
     const l = live(res);
@@ -2550,6 +2772,7 @@ export function createAgentBuilderRouter(
 
   /** Start the OAuth flow — returns the authorize URL to open. */
   router.post('/mcp-servers/:id/authorize', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -2595,6 +2818,11 @@ export function createAgentBuilderRouter(
         // server's problem, not an internal error.
         if (err instanceof McpAuthDiscoveryError) {
           res.status(422).json({ error: 'mcp_oauth_discovery_failed', code: err.code, message: err.message });
+          return;
+        }
+        // the provider's registration endpoint gave no answer
+        if (err instanceof McpOAuthError) {
+          res.status(502).json({ code: 'mcp_oauth_registration_failed', error: 'mcp_oauth_registration_failed', message: redactSecrets(err.message) });
           return;
         }
         throw err;
@@ -2744,7 +2972,7 @@ export function createAgentBuilderRouter(
    *  ADR-0175). The path is public (no 401 before the handler), so the session
    *  is attached best-effort by `attachOptionalSession` in index.ts.
    *  Successful token writes are audited with the initiator from the flow. */
-  router.get('/mcp-oauth/callback', async (req: Request, res: Response) => {
+  (options.mcpOAuthCallbackRouter ?? router).get('/mcp-oauth/callback', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     // #1959 — localized; the detail (provider error text) is escaped (codex
@@ -2801,7 +3029,7 @@ export function createAgentBuilderRouter(
         serverId: string;
         userKey: string;
       }): Promise<string | null> => {
-        if (!req.session) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
+        if (!sessionOf(req)) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
         const server = (await l.graph.listMcpServers()).find((s) => s.id === flow.serverId);
         return server ? oauthUserKeyFor(req, server) : null;
       };
@@ -2832,7 +3060,14 @@ export function createAgentBuilderRouter(
           );
         return;
       }
-      res.status(400).send(donePage(false, 'failed', redactSecrets(msg(err))));
+      // What the provider answered or idaria worded itself; a store or vault
+      // failure stays in the log (#2735).
+      if (err instanceof McpOAuthError || (err instanceof Error && err.name === 'McpOAuthNeedsClientError')) {
+        res.status(400).send(donePage(false, 'failed', redactSecrets(err.message)));
+        return;
+      }
+      console.error(`[agent-builder] mcp oauth callback failed: ${redactSecrets(describeInternalError(err))}`);
+      res.status(400).send(donePage(false, 'failed'));
     }
   });
 
@@ -2867,7 +3102,7 @@ export function createAgentBuilderRouter(
    *  (`mcp_servers.delegation`, resolved at dispatch by `resolveMcpUserKey`) —
    *  a true per-assignment mode would need a schema migration, so the response
    *  reports the actual scope via `delegationScope: 'server'`. */
-  router.put('/mcp-grants', async (req: Request, res: Response) => {
+  router.put('/mcp-grants', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -2992,7 +3227,7 @@ export function createAgentBuilderRouter(
         // Same recipe as server status/ack changes: policy refresh + epoch
         // bump so the reload below actually rebuilds the agents whose MCP
         // tool surface changed.
-        await refreshMcpGrantPolicy(l.graph);
+        await refreshMcpGrantPolicy();
         await l.graph.bumpMcpGrantEpoch(mcpServerId);
       }
       await reload(l);
@@ -3012,7 +3247,7 @@ export function createAgentBuilderRouter(
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete('/mcp-grants/:grantId', async (req: Request, res: Response) => {
     const l = live(res);
@@ -3042,7 +3277,7 @@ export function createAgentBuilderRouter(
         // A revoke changes the holder's tool surface: refresh the dispatch
         // policy and bump the server's grant epoch so the reload rebuilds the
         // affected agents (a bare reload can miss config-only deltas).
-        await refreshMcpGrantPolicy(l.graph);
+        await refreshMcpGrantPolicy();
         await l.graph.bumpMcpGrantEpoch(grant.mcpServerId);
       }
       await reload(l);
@@ -3124,7 +3359,7 @@ export function createAgentBuilderRouter(
           res.status(404).json({ error: 'contract_not_declared', contract });
           return;
         }
-        const actor = req.session?.sub || req.session?.email;
+        const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
         if (!actor) {
           res.status(401).json({ error: 'unauthenticated' });
           return;
@@ -3365,6 +3600,18 @@ export function createAgentBuilderRouter(
         });
         return;
       }
+      // #2532 / ADR-0402 — a stdio entry's fields become environment
+      // variables: its schema passes the operator-save check before anything
+      // is stored, so a reserved name is refused here, not at the first spawn.
+      let configSchema: readonly McpConfigField[] = entry.configSchema ?? [];
+      if (entry.transport === 'stdio') {
+        const checked = validateStdioConfigSchema(configSchema, entry.endpoint);
+        if (isStdioSchemaRefusal(checked)) {
+          res.status(422).json({ error: 'invalid_mcp_config_schema', ...checked });
+          return;
+        }
+        configSchema = checked;
+      }
       const row = await l.graph.createMcpServer({
         name: entry.name,
         transport: entry.transport,
@@ -3375,7 +3622,7 @@ export function createAgentBuilderRouter(
         license: entry.license,
         author: entry.author,
         sourceUrl: entry.sourceUrl,
-        configSchema: entry.configSchema ?? [],
+        configSchema,
       });
       if (row.transport === 'stdio') await recordStdioServerSaved(req, row, 'marketplace');
       else await auditMcpServer(req, row.id, 'mcp_server.create', null, mcpServerAuditView(row));
@@ -3663,6 +3910,7 @@ export function createAgentBuilderRouter(
   // #2082 — a schedule runs to a deadline; when it passed, the schedule is
   // disabled until an operator renews it here (another full period).
   router.post('/agents/:slug/schedules/:id/renew', async (req: Request, res: Response) => {
+    const operator = signedInSub(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -3674,7 +3922,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
       }
-      const row = await options.renewSchedule(id, req.session?.sub || req.session?.email || 'operator');
+      const row = await options.renewSchedule(id, operator);
       if (!row) {
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
@@ -3736,6 +3984,16 @@ async function assertMcpToolAllowed(
   const server = (await l.graph.listMcpServers()).find((s) => s.id === mcpServerId);
   if (!server) {
     throw new ConfigValidationError(`mcp server ${mcpServerId} not found`);
+  }
+  // ADR-0418 — a server reserved for plugins takes no agent, helper or skill
+  // grant. One gate for the toolbox edge, `PUT /mcp-grants` and the skill
+  // binding; revoking an old grant does not pass here and stays possible.
+  if (server.pluginOnly === true) {
+    throw new ConfigValidationError(
+      `mcp_server_plugin_only: server "${server.name}" is reserved for plugins with a granted tool list; agents cannot hold its tools`,
+      'config.mcp_server_plugin_only',
+      { mcpServerId },
+    );
   }
   const toolName = mcpToolNameFromRef(toolRef, server.name);
   const verdict = await l.graph.getMcpToolVerdict(
@@ -4173,6 +4431,8 @@ export function agentNode(a: AgentRow, registry: OrchestratorRegistry | undefine
     modelPolicy: a.modelPolicy ?? DEFAULT_MODEL_POLICY,
     effectiveFallback: effectiveFallbackOf(a.modelPolicy, built?.effectiveModel ?? null),
     position: a.canvasPosition ?? null,
+    // ADR-0377 — grouping only; `null` = no area.
+    area: a.area ?? null,
   };
 }
 
@@ -4340,6 +4600,10 @@ export function mcpNode(s: McpServerRow) {
     sourceUrl: s.sourceUrl,
     privacyBypass: s.privacyBypass,
     kgIngest: s.kgIngest,
+    /** ADR-0418 — the curated catalog entry the server was created from. */
+    catalogId: s.catalogId ?? null,
+    /** ADR-0418 — reserved for plugins with a granted tool list. */
+    pluginOnly: s.pluginOnly === true,
     // Declared config fields, derived from endpoint/header placeholders when the
     // operator hasn't saved a schema yet (epic #459).
     configSchema:
@@ -4348,7 +4612,23 @@ export function mcpNode(s: McpServerRow) {
         : s.configSchema.length > 0
           ? s.configSchema
           : deriveMcpConfigSchema(s.endpoint, s.headers),
+    /** #2529 / ADR-0402 — stored stdio config keys the spawn check refuses
+     *  (saved before the check, or imported). Once such a key has a value the
+     *  server does not start, and the config form cannot be saved until the
+     *  operator removes the field. Always empty for http/sse. */
+    refusedEnvKeys: stdioRefusedEnvKeys(s),
   };
+}
+
+/** #2529 — the stored stdio config keys `stdioEnvKeyRefusal` refuses, with why. */
+export function stdioRefusedEnvKeys(
+  s: Pick<McpServerRow, 'transport' | 'configSchema'>,
+): Array<{ key: string; reason: 'reserved' | 'invalid' }> {
+  if (s.transport !== 'stdio') return [];
+  return s.configSchema.flatMap((f) => {
+    const reason = stdioEnvKeyRefusal(f.key);
+    return reason ? [{ key: f.key, reason }] : [];
+  });
 }
 
 function scheduleNode(s: ScheduleRow) {
@@ -4410,7 +4690,7 @@ function fail(res: Response, err: unknown): void {
     });
     return;
   }
-  res.status(500).json({ error: 'internal', message: msg(err) });
+  answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'agent-builder');
 }
 
 function sendRefusal(res: Response, refusal: McpInputRefusal): void {

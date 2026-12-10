@@ -23,6 +23,7 @@
 
 import type { TargetedDeliveryOutcome } from '@idaria/channel-sdk';
 
+import { boundChannelErrorText, thrownChannelErrorText } from '../channels/channelErrorText.js';
 import type { ConversationSendRegistry } from '../channels/conversationSendRegistry.js';
 import type { EphemeralAttachment } from './ephemeralAttachmentsStore.js';
 
@@ -79,7 +80,9 @@ export type ConductorSayOutcome =
         | 'no_identity'
         | 'peer_disabled'
         | 'not_granted'
-        | 'channel_error';
+        | 'channel_error'
+        /** ADR 0438 — the run's labels may not reach this conversation's readers. */
+        | 'discretion';
       message: string;
     };
 
@@ -316,15 +319,26 @@ export class ConductorSayService {
         { asChannelKey: identity.channelKey },
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.deps.log?.(`[conductor] say by '${input.agentSlug}' threw: ${message}`);
+      // ADR-0406 — a throw is logged, never quoted.
+      const message = thrownChannelErrorText(
+        err,
+        { channelType: input.channelType, operation: `say by '${input.agentSlug}'` },
+        (line) => this.deps.log?.(line),
+      );
       return { said: false, reason: 'channel_error', message };
     }
     if (outcome.outcome !== 'delivered') {
       this.deps.log?.(
         `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${conversationId} undelivered (${outcome.code}): ${outcome.message}`,
       );
-      return { said: false, reason: 'channel_error', message: outcome.message };
+      // ADR-0406 — the plugin's sentence is bounded before the run reads it.
+      const message = boundChannelErrorText(
+        outcome.message,
+        outcome.code,
+        { channelType: input.channelType, operation: 'say' },
+        (line) => this.deps.log?.(line),
+      );
+      return { said: false, reason: 'channel_error', message };
     }
     this.deps.log?.(
       `[conductor] say by '${input.agentSlug}' delivered into ${input.channelType}/${conversationId} as ${identity.channelKey} (run ${input.runId})`,

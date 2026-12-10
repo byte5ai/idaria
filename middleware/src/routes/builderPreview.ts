@@ -15,12 +15,15 @@ import type {
 import type { PreviewRebuildScheduler } from '../plugins/builder/previewRebuildScheduler.js';
 import type { PreviewSecretBuffer } from '../plugins/builder/previewSecretBuffer.js';
 import type { SpecEventBus } from '../plugins/builder/specEventBus.js';
+import { operatorText } from '../plugins/builder/previewDraftFailure.js';
 import {
   missingSetupValueKey,
   warmPreview,
 } from '../plugins/builder/previewWarmBuild.js';
 import { BuilderModelRegistry } from '../plugins/builder/modelRegistry.js';
 import type { BuilderModelId } from '../plugins/builder/types.js';
+import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder preview-surface routes (Phase B.3-4).
@@ -252,7 +255,6 @@ export function registerBuilderPreviewRoutes(
             message: err instanceof Error ? err.message : String(err),
           });
         } else {
-          const message = err instanceof Error ? err.message : String(err);
           console.error(
             `[builder/preview/chat] turn failed for ${email}/${draftId}:`,
             err,
@@ -268,7 +270,7 @@ export function registerBuilderPreviewRoutes(
           write({
             type: 'error',
             code: 'builder.preview_chat_failed',
-            message,
+            message: operatorText(err) ?? REQUEST_FAILED_TEXT,
           });
         }
       } finally {
@@ -852,7 +854,7 @@ function extractBuildFailureDetail(cause: unknown): {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 
@@ -888,7 +890,12 @@ function sendError(res: Response, err: unknown, fallbackCode: string): void {
     typeof err === 'object' && err !== null && 'status' in err
       ? Number((err as { status: number }).status) || 500
       : 500;
-  const message = err instanceof Error ? err.message : String(err);
+  const shown = operatorText(err);
+  if (status >= 500 && shown === undefined) {
+    answerInternalError(res, { code: fallbackCode, text: REQUEST_FAILED_TEXT }, err, 'builder-preview');
+    return;
+  }
+  const message = shown ?? (err instanceof Error ? err.message : String(err));
   sendJson(res, status, {
     code: status === 401 ? 'auth.missing' : fallbackCode,
     message,

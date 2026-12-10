@@ -14,6 +14,7 @@ import {
   type AgentBuilderRouterOptions,
 } from '../src/routes/agentBuilder.js';
 import { MCP_STDIO_DISABLED_MESSAGE } from '../src/services/mcpOutboundHostGuard.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * Route tests for issues #1341 / #1342: the operator outbound host rule at
@@ -123,6 +124,7 @@ async function makeHarness(
   };
   const app: Express = express();
   app.use(express.json());
+  app.use(signedInAs());
   app.use('/api/v1/operator', createAgentBuilderRouter(options));
   const httpServer: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -381,14 +383,18 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
   /** The router's registry client captures `globalThis.fetch` at creation, so
    *  the catalog stub is installed before the harness and delegates all other
    *  requests (the test's own HTTP calls) to the real fetch. */
-  async function harnessWithCatalog(stdioEnabled?: boolean): Promise<Harness> {
+  async function harnessWithCatalog(
+    stdioEnabled?: boolean,
+    body: Record<string, unknown> = catalog,
+    rows?: ReadonlyArray<Record<string, unknown>>,
+  ): Promise<Harness> {
     const realFetch = globalThis.fetch;
     originalFetch = realFetch;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.startsWith('http://registry.test')) {
+      if (url.startsWith('http://192.0.2.10')) {
         return Promise.resolve(
-          new Response(JSON.stringify(catalog), {
+          new Response(JSON.stringify(body), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           }),
@@ -398,8 +404,9 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
     }) as typeof fetch;
     return makeHarness({
       ...(stdioEnabled !== undefined ? { stdioEnabled } : {}),
+      ...(rows ? { rows } : {}),
       registries: [
-        { id: REGISTRY_ID, name: 'test', url: 'http://registry.test/', authKind: 'none', kind: 'generic' },
+        { id: REGISTRY_ID, name: 'test', url: 'http://192.0.2.10/', authKind: 'none', kind: 'generic' },
       ],
     });
   }
@@ -430,5 +437,93 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
     assert.equal(h.audits.length, 1);
     assert.equal(h.audits[0]?.['source'], 'marketplace');
     assert.doesNotMatch(JSON.stringify(h.audits[0]), /npx/);
+  });
+
+  /** A stdio catalog entry whose package declares these environment variables. */
+  function catalogWithEnv(names: readonly string[]): Record<string, unknown> {
+    return {
+      servers: [
+        {
+          name: 'io.github.example/stdio-server',
+          description: 'stdio only',
+          packages: [
+            {
+              registry_type: 'npm',
+              identifier: 'example-mcp-server',
+              environmentVariables: names.map((name) => ({ name, isRequired: true })),
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  // #2532 / ADR-0402 — the reserved-name check runs at import, not first spawn.
+  for (const reserved of ['NODE_OPTIONS', 'LD_PRELOAD', 'PATH']) {
+    it(`refuses an entry that declares ${reserved} with 422 and stores nothing (#2532)`, async () => {
+      h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', reserved]));
+      const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
+        registryId: REGISTRY_ID,
+        catalogEntryId: 'io.github.example/stdio-server',
+      });
+      assert.equal(res.status, 422);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body['error'], 'invalid_mcp_config_schema');
+      assert.equal(body['code'], 'config_key_reserved');
+      assert.equal(body['key'], reserved);
+      assert.equal(h.created.servers.length, 0);
+      assert.equal(h.audits.length, 0);
+    });
+  }
+
+  it('refuses an entry whose variable name is malformed (#2532)', async () => {
+    h = await harnessWithCatalog(undefined, catalogWithEnv(['BAD=NAME']));
+    const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
+      registryId: REGISTRY_ID,
+      catalogEntryId: 'io.github.example/stdio-server',
+    });
+    assert.equal(res.status, 422);
+    assert.equal(((await res.json()) as Record<string, unknown>)['code'], 'config_key_invalid');
+    assert.equal(h.created.servers.length, 0);
+  });
+
+  it('imports an entry with ordinary variables and stores the checked schema (#2532)', async () => {
+    h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', 'npm_config_cache']));
+    const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
+      registryId: REGISTRY_ID,
+      catalogEntryId: 'io.github.example/stdio-server',
+    });
+    assert.equal(res.status, 200);
+    const schema = h.created.servers[0]?.['configSchema'] as ReadonlyArray<Record<string, unknown>>;
+    assert.deepEqual(
+      schema.map((f) => f['key']),
+      ['API_KEY', 'npm_config_cache'],
+    );
+  });
+
+  it('Discover refuses an old import whose registry schema declares a reserved name (#2532)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mcp-stdio-selfheal-'));
+    const marker = join(dir, 'spawned');
+    try {
+      const stored = serverRow(STDIO_ID, {
+        name: 'io.github.example/stdio-server',
+        transport: 'stdio',
+        endpoint: `touch ${marker}`,
+        source: 'marketplace',
+        registryId: REGISTRY_ID,
+        configSchema: [],
+      });
+      h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', 'NODE_OPTIONS']), [stored]);
+      const res = await post(`${h.baseUrl}/mcp-servers/${STDIO_ID}/discover`);
+      assert.equal(res.status, 422);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body['error'], 'invalid_mcp_config_schema');
+      assert.equal(body['code'], 'config_key_reserved');
+      assert.equal(body['key'], 'NODE_OPTIONS');
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(existsSync(marker), false, 'no child process may be spawned');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

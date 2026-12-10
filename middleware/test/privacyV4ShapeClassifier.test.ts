@@ -92,7 +92,7 @@ describe('ShapeClassifier — deny-by-default masking', () => {
   it('masks unique-per-row multi-word human names', () => {
     const s = classifyRows([
       { employee: 'Marvin Vomberg' },
-      { employee: 'Anna Rüsche' },
+      { employee: 'Matthias Bärwald' },
       { employee: 'Thomas Görres' },
     ]);
     assert.equal(field(s, 'employee').type, 'string');
@@ -172,7 +172,7 @@ describe('ShapeClassifier — realistic shapes', () => {
   it('classifies the hr.leave ranking shape correctly', () => {
     const s = classifyRows([
       { employee: 'Marvin Vomberg', employee_id: '4471', days: 24 },
-      { employee: 'Anna Rüsche', employee_id: '5582', days: 30 },
+      { employee: 'Matthias Bärwald', employee_id: '5582', days: 30 },
       { employee: 'Thomas Görres', employee_id: '6693', days: 18 },
     ]);
     assert.equal(field(s, 'employee').classification, 'sensitive-masked');

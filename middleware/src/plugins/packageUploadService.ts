@@ -26,7 +26,19 @@ import {
   recordActivationSuccess,
   type InstalledRegistry,
 } from './installedRegistry.js';
-import { archetypeUpdateReasons } from './archetypeUpdateConfirmation.js';
+import {
+  addedDirectMessageChannels,
+  removedConductorOnlyTools,
+  addedKernelCapabilities,
+  updateConfirmationReasons,
+} from './archetypeUpdateConfirmation.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import type { AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
+import { kernelCapabilityGrantId } from '@idaria/orchestrator';
+import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath } from './manifestLoader.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -42,6 +54,7 @@ import {
   formatArbitraryValueOffenders,
   scanForArbitraryTailwindValues,
 } from './tailwindArbitraryValueScan.js';
+import { formatMarkupOffenders, scanPluginUiMarkup } from './pluginUiMarkupScan.js';
 
 /**
  * Accepts an uploaded zip, validates it and registers the contained agent
@@ -178,6 +191,26 @@ export const INGEST_CONFLICT_CODES: ReadonlySet<string> = new Set([
 
 export interface PackageUploadServiceDeps {
   store: UploadedPackageStore;
+  /** ADR-0423 — slugs of the agents that hold `pluginId` (enabled), named by
+   *  the `removes_conductor_only` confirmation. Absent = not named. */
+  agentsHoldingPlugin?: (pluginId: string) => Promise<string[]>;
+  /** ADR-0407 — kernel-capability grants a new version no longer declares are
+   *  removed when it replaces the installed one, so an old confirmation never
+   *  covers a later version that asks again. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — access-scope bindings of scopes a new version no longer
+   *  declares, or declares anew, are removed when it replaces the installed one. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR 0424 — where a removed binding is recorded (late-bound). */
+  audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
+  /** ADR-0420 — the operator's direct-message grants; narrowed at ingest. */
+  directMessageGrantStore?: DirectMessageGrantStore;
+  /** ADR-0418 — MCP tools a new version no longer declares in
+   *  `mcp_dependencies` are dropped from the plugin's tool-listed grants. */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
+  /** #2522 — removes the plugin's own sandbox when a version change ends its
+   *  `kernel:sandbox` grant. Best effort; never throws. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   catalog: PluginCatalog;
   /** Absolute paths: root for uploads + staging-root + index-path (logging only). */
   packagesDir: string;
@@ -470,6 +503,27 @@ export class PackageUploadService {
         );
       }
 
+      // --- 8c. UI bundle: no inline styles, no page title of its own --------
+      // ADR 0367. The host themes plugin UIs through role variables and shows
+      // the page title above the frame. Inline styles never follow the host
+      // (and the serving CSP no longer runs them); a plugin `<h1>` doubles the
+      // host's title. `pluginUiMarkupScan.ts` documents what it checks and its
+      // known limits.
+      const markupOffenders = scanPluginUiMarkup([
+        ...(await readUiBundleScripts(packageRoot, ['.html', '.htm'])),
+        ...(await readUiBundleScripts(packageRoot)),
+      ]);
+      if (markupOffenders.length > 0) {
+        return fail(
+          'package.ui_markup',
+          'The ui/ bundle styles inline or renders its own page title. Plugin UIs ' +
+            'style only through the vocabulary core serves and leave the page title ' +
+            'to the host (ADR 0367, plugin-ui-vocabulary.md "Host theme").\n' +
+            formatMarkupOffenders(markupOffenders),
+          { offenders: markupOffenders },
+        );
+      }
+
       // --- 9. ID-Konflikt-Check --------------------------------------------
       const previousSwap = this.swaps.get(plugin.id);
       let finishSwap!: () => void;
@@ -587,8 +641,26 @@ export class PackageUploadService {
       // Only for a plugin that is installed: `onPackageReady` swaps its
       // running instance further down, with no install job (where a fresh
       // install is confirmed) in between.
-      if (catalogEntry && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
-        const reasons = archetypeUpdateReasons(catalogEntry.plugin, plugin);
+      // ADR-0407 — also when the new version asks for a kernel capability
+      // without an agent the installed one did not: the update dialog names
+      // it (`kernel_capabilities`); confirming grants nothing.
+      // ADR-0416 — also when it newly declares `permissions.directory`
+      // (`adds_directory`, details `directory_resolve`).
+      // ADR-0423 — what the operator last accepted counts too: a bundled
+      // reconcile may have left a dropped flag waiting for confirmation.
+      const installedDeclaration = catalogEntry
+        ? {
+            ...catalogEntry.plugin,
+            conductor_only_tools: [
+              ...new Set([
+                ...(catalogEntry.plugin.conductor_only_tools ?? []),
+                ...(this.deps.registry?.get(plugin.id)?.conductor_only_tools ?? []),
+              ]),
+            ],
+          }
+        : undefined;
+      if (catalogEntry && installedDeclaration && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
+        const reasons = updateConfirmationReasons(installedDeclaration, plugin);
         if (reasons.length > 0) {
           return fail(
             'package.archetype_confirmation_required',
@@ -596,10 +668,158 @@ export class PackageUploadService {
             {
               reasons,
               archetype: plugin.archetype ?? null,
+              ...(reasons.includes('adds_kernel_capabilities')
+                ? { kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin) }
+                : {}),
+              // ADR-0416 — what the new version declares for `directoryPeople@1`.
+              ...(reasons.includes('adds_directory')
+                ? { directory_resolve: [...(plugin.permissions_summary.directory_resolve ?? [])] }
+                : {}),
+              ...(reasons.includes('adds_direct_messages')
+                ? { direct_message_channels: addedDirectMessageChannels(catalogEntry.plugin, plugin) }
+                : {}),
+              // ADR-0415 — what the new version declares for `turnUploads@1`.
+              ...(reasons.includes('adds_turn_uploads')
+                ? { turn_uploads: plugin.permissions_summary.turn_uploads ?? null }
+                : {}),
+              // ADR-0423 — the tools that stop being workflow-only, and the
+              // agents holding the plugin that would gain them.
+              ...(reasons.includes('removes_conductor_only')
+                ? {
+                    conductor_only_removed: removedConductorOnlyTools(installedDeclaration, plugin),
+                    ...(this.deps.agentsHoldingPlugin
+                      ? { agents_gaining_tools: await this.deps.agentsHoldingPlugin(plugin.id) }
+                      : {}),
+                  }
+                : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
             },
             { pluginId: plugin.id, fromVersion: catalogEntry.plugin.version, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a'''. A confirmed `removes_conductor_only` (ADR-0423) -----------
+      // The operator confirmed it here (upload, or Hub install with
+      // `confirm_archetype`). Recorded right before the activation that
+      // follows the swap (see there), so an ingest that fails before it
+      // records nothing.
+      const acceptConductorOnly =
+        installedDeclaration !== undefined &&
+        input.confirmArchetype === true &&
+        removedConductorOnlyTools(installedDeclaration, plugin).length > 0;
+
+      // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
+      // A grant survives a version change only for a capability BOTH versions
+      // declare. Rows for capabilities the new version drops, and for ones it
+      // newly asks for (a leftover row from an earlier version must not answer
+      // a new request), are deleted before the swap; for a plugin that is not
+      // installed every row of its id goes. A failed delete fails the ingest:
+      // swapping in a version on top of a grant the operator never gave it is
+      // worse than asking the operator to retry.
+      if (this.deps.kernelCapabilityGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextDeclared = plugin.permissions_summary.kernel_capabilities ?? [];
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.kernel_capabilities ?? []).filter((capability) =>
+              nextDeclared.includes(capability),
+            )
+          : [];
+        try {
+          const removed = await this.deps.kernelCapabilityGrantStore.revokeAllExcept(plugin.id, keep);
+          if (removed.length > 0) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed kernel-capability grant(s) ${removed.join(', ')} — version ${plugin.version} asks anew or no longer asks`,
+            );
+          }
+          if (removed.includes(kernelCapabilityGrantId('sandbox'))) {
+            await this.deps.tearDownPluginSandbox?.(plugin.id, 'revoke');
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: kernel-capability grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The kernel-capability grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a'''. The direct-message grant follows the declaration (ADR-0420)
+      // Like 9a'': the grant survives a version change only for channel types
+      // BOTH versions declare; a version that drops the declaration ends it, a
+      // plugin that is not installed keeps none. A failed write fails the
+      // ingest for the same reason.
+      if (this.deps.directMessageGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextChannels = plugin.permissions_summary.direct_messages?.channels ?? [];
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.direct_messages?.channels ?? []).filter((channel) =>
+              nextChannels.includes(channel),
+            )
+          : [];
+        try {
+          if (keep.length === 0) {
+            if (await this.deps.directMessageGrantStore.revoke(plugin.id)) {
+              console.log(
+                `[package-upload] ${plugin.id}: removed the direct-message grant — version ${plugin.version} asks anew or no longer asks`,
+              );
+            }
+          } else {
+            const removed = await this.deps.directMessageGrantStore.narrowChannels(plugin.id, keep);
+            if (removed.length > 0) {
+              console.log(
+                `[package-upload] ${plugin.id}: direct-message grant no longer covers ${removed.join(', ')} — version ${plugin.version} drops them`,
+              );
+            }
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: direct-message grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The direct-message grant of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a''''. MCP tool grants follow `mcp_dependencies` (ADR-0418) -------
+      // Same rule as 9a'': a tool stays granted only when BOTH versions declare
+      // it for the server's catalog entry; a newly declared tool is asked anew.
+      // A failed write fails the ingest, for the same reason.
+      if (this.deps.mcpToolGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        try {
+          const pruned = await pruneMcpToolGrantsForVersion(
+            this.deps.mcpToolGrantStore,
+            plugin.id,
+            installedNow ? (catalogEntry.plugin.mcp_dependencies ?? []) : null,
+            plugin.mcp_dependencies ?? [],
+          );
+          for (const change of pruned) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed MCP tool grant(s) ${change.removed.join(', ')} on server ${change.serverId} — version ${plugin.version} asks anew or no longer asks`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: MCP tool grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The MCP tool grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
           );
         }
       }
@@ -646,6 +866,48 @@ export class PackageUploadService {
         // No runner injected (e.g. bare-bones setup) → handle like opt-in
         // without hook: carry old config over unchanged, bump version.
         migratedConfig = installedBefore.config;
+      }
+
+      // --- 9c. Access-scope bindings follow the declaration (ADR 0424) -----
+      // After a successful onMigrate, so a failed hook leaves the bindings as
+      // they were. Same rule as the kernel-capability grants: a binding
+      // survives a version change only for a scope BOTH versions declare, so
+      // a binding left from an older version never answers a scope a later
+      // one declares anew. What goes is recorded (`access_scope.revoke`, the
+      // kernel as actor). A failed delete fails the ingest before the swap.
+      if (this.deps.accessScopeGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextDeclared = (plugin.permissions_summary.access_scopes ?? []).map((scope) => scope.id);
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.access_scopes ?? [])
+              .map((scope) => scope.id)
+              .filter((scope) => nextDeclared.includes(scope))
+          : [];
+        try {
+          const removed = await cleanUpBindings(
+            this.deps.accessScopeGrantStore,
+            plugin.id,
+            keep,
+            'update',
+            this.deps.audit?.(),
+          );
+          if (removed > 0) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed ${String(removed)} access-scope binding(s) — version ${plugin.version} declares their scope anew or no longer`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: access-scope binding clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The access-scope bindings of ${plugin.id} could not be brought in line with version ${plugin.version}; the new version was not installed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
       }
 
       // --- 10. Atomic rename into the final directory ----------------------
@@ -761,6 +1023,11 @@ export class PackageUploadService {
       // the last SUCCESSFUL activation and readiness kept answering `ready`.
       // Same bug the install path had in #799 / #825, on the path an operator
       // uses far more often: the update button.
+      // ADR-0423 — the confirmed declaration, now that the new version is
+      // the installed one; the activation below compares with it.
+      if (acceptConductorOnly) {
+        await this.deps.registry?.acceptConductorOnlyTools?.(plugin.id, plugin.conductor_only_tools ?? []);
+      }
       let activationError: string | undefined;
       const reactivated =
         this.deps.onPackageReady !== undefined && this.shouldReactivate(plugin.id);
@@ -1049,6 +1316,7 @@ const UI_SCAN_MAX_BYTES = 8 * 1024 * 1024;
 
 async function readUiBundleScripts(
   packageRoot: string,
+  extensions: readonly string[] = ['.js', '.mjs'],
 ): Promise<Array<{ path: string; content: string }>> {
   const uiRoot = path.join(packageRoot, 'ui');
   const out: Array<{ path: string; content: string }> = [];
@@ -1072,7 +1340,7 @@ async function readUiBundleScripts(
       }
       if (!entry.isFile()) continue;
       const ext = path.extname(entry.name).toLowerCase();
-      if (ext !== '.js' && ext !== '.mjs') continue;
+      if (!extensions.includes(ext)) continue;
       let content: string;
       try {
         content = await fs.readFile(abs, 'utf-8');

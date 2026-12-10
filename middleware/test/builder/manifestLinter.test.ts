@@ -278,6 +278,20 @@ describe('manifestLinter.validateSpec — reserved id checks', () => {
     assert.equal(result.violations[0]?.kind, 'reserved_id');
   });
 
+  it("flags the kernel's own id (ADR 0446)", () => {
+    const result = validateSpec({ ...validSpec, id: '@idaria/core' }, { knownPluginIds: knownPlugins });
+    assert.equal(result.violations[0]?.kind, 'reserved_id');
+    const sibling = validateSpec({ ...validSpec, id: '@idaria/core-tools' }, { knownPluginIds: knownPlugins });
+    assert.equal(sibling.violations.some((v) => v.kind === 'reserved_id'), false);
+  });
+
+  it("flags a bundled module's id; an installed plugin's id stays editable (ADR 0446)", () => {
+    const opts = { knownPluginIds: knownPlugins, bundledPluginIds: () => ['@idaria/orchestrator'] };
+    assert.equal(validateSpec({ ...validSpec, id: '@idaria/orchestrator' }, opts).violations[0]?.kind, 'reserved_id');
+    const installed = validateSpec({ ...validSpec, id: 'de.byte5.integration.openweather' }, opts);
+    assert.equal(installed.violations.some((v) => v.kind === 'reserved_id'), false);
+  });
+
   it('respects custom reservedIdPrefixes override', () => {
     const result = validateSpec(
       { ...validSpec, id: 'foo.bar' },

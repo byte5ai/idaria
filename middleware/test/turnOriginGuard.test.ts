@@ -10,12 +10,11 @@ import type { ChatAgent, ChatTurnInput, CoreApi, IncomingTurn } from '@idaria/ch
 
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import {
-  chatAgentBundleFor,
-  channelResolverFor,
   createOriginTypeCheck,
   PUBLIC_API_CHANNEL_ID,
 } from '../src/channels/turnOriginGuard.js';
 import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
+import { channelResolverFor, chatAgentBundleFor } from './_helpers/kernelBuiltFactories.js';
 
 const TEAMS = '@idaria/channel-teams';
 const OTHER = '@acme/sneaky-tool';
@@ -56,7 +55,7 @@ describe('ADR-0302 · chatAgent@1 per calling plugin', () => {
     assert.equal(seen[0]?.origin?.channelType, 'teams');
   });
 
-  it('drops the origin another plugin states, and logs it', async () => {
+  it('drops the origin another plugin states, and the user that came with it, and logs it', async () => {
     const { agent, seen } = recordingAgent();
     const logs: string[] = [];
     const bundle = chatAgentBundleFor({ agent }, caller(OTHER), mayState, (m) => logs.push(m));
@@ -64,8 +63,12 @@ describe('ADR-0302 · chatAgent@1 per calling plugin', () => {
     for await (const _ of bundle.agent.chatStream(teamsInput)) void _;
     assert.equal(seen[0]?.origin, undefined);
     assert.equal(seen[1]?.origin, undefined);
-    assert.equal(seen[0]?.userId, teamsInput.userId);
+    // #2525 / ADR-0409 — the user of a channel the caller does not hold is
+    // not taken either (before, it ran context-free under that user id)
+    assert.equal(seen[0]?.userId, undefined);
+    assert.equal(seen[1]?.userId, undefined);
     assert.match(logs[0] ?? '', /security-audit/);
+    assert.ok(logs.some((l) => /named the user of a turn whose channel it does not hold/.test(l)));
   });
 
   it('never lets a plugin state http, and api only for the Public API channel', async () => {
@@ -108,7 +111,7 @@ describe('ADR-0302 · channelResolver@1 answers', () => {
     const { agent, seen } = recordingAgent();
     const resolver = { resolve: () => ({ decision: 'bound', chatAgent: agent }) };
     const scoped = channelResolverFor(resolver, caller(OTHER), mayState, () => undefined);
-    const answer = scoped.resolve() as { chatAgent: ChatAgent };
+    const answer = scoped.resolve('teams', 'k') as { chatAgent: ChatAgent };
     await answer.chatAgent.chat(teamsInput);
     assert.equal(seen[0]?.origin, undefined);
   });
@@ -134,14 +137,23 @@ describe('ADR-0302 · CoreApi.handleTurnStream', () => {
       ...over,
     }) as IncomingTurn;
 
-  it('stamps the plugin id and drops a foreign origin', async () => {
+  it('stamps the plugin id', async () => {
+    const { core, turns } = scopedCore('@idaria/channel-telegram', new ChannelTypeClaims());
+    for await (const _ of core.handleTurnStream(turn({ metadata: { origin: { channelType: 'telegram' }, keep: 1 } })))
+      void _;
+    assert.equal(turns[0]?.channelId, '@idaria/channel-telegram');
+    assert.deepEqual(turns[0]?.metadata, { origin: { channelType: 'telegram' }, keep: 1 });
+  });
+
+  it('refuses a turn that states a foreign origin: its sender is not taken without it (#2525)', async () => {
     const claims = new ChannelTypeClaims();
     claims.claim(TEAMS, 'teams');
     const { core, turns } = scopedCore('@idaria/channel-telegram', claims);
-    for await (const _ of core.handleTurnStream(turn({ metadata: { origin: { channelType: 'teams' }, keep: 1 } })))
-      void _;
-    assert.equal(turns[0]?.channelId, '@idaria/channel-telegram');
-    assert.deepEqual(turns[0]?.metadata, { keep: 1 });
+    await assert.rejects(async () => {
+      for await (const _ of core.handleTurnStream(turn({ metadata: { origin: { channelType: 'teams' }, keep: 1 } })))
+        void _;
+    }, /belongs to another channel/);
+    assert.equal(turns.length, 0);
   });
 
   it('refuses a sender of another channel kind', async () => {

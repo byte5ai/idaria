@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, QueryResult, QueryResultRow } from 'pg';
 
 import { resolveModelRef } from '@idaria/llm-provider';
 import type { ProfileQualityConfig } from '@idaria/plugin-api';
@@ -89,6 +89,13 @@ export interface AgentRow {
   /** Cosmetic canvas coordinate; `null`/absent until first laid out. */
   readonly canvasPosition?: CanvasPosition | null;
   /**
+   * ADR-0377 — the area ("Bereich") the operator files the agent under, for
+   * grouping the workforce (`agents.area`, migration 0129); `null`/absent =
+   * none. Ordering only: no runtime path reads it — not routing, rights,
+   * prompts or availability. Not a team, not a role, not a supervisor.
+   */
+  readonly area?: string | null;
+  /**
    * W5 memory-ACL — per-agent rollout switch for chat-context-scoped memory
    * (`agents.context_memory`, migration 0050). Lifted into
    * `AgentRuntimeConfig.contextMemory`, where the `MemoryBinder` consumes it.
@@ -119,6 +126,22 @@ export interface AgentRow {
    * predates 0096, which reads as on (today's behaviour).
    */
   readonly fastLane?: boolean;
+  /**
+   * #2582 / ADR-0428 — the agent's automatic memory switch
+   * (`agents.auto_memory`, migration 0145): may fact extraction and
+   * auto-promotion write what its turns said into long-term memory? Absent on
+   * a DB that predates 0145. Display only: the runtime never reads this
+   * snapshot, it asks {@link ConfigStore.readAutoMemory} before each
+   * extraction and treats anything but `true` as off.
+   */
+  readonly autoMemory?: boolean;
+  /**
+   * ADR-0433 — may the agent's model read files people send
+   * (`agents.upload_ingest`, migration 0143)? Absent on a DB that predates
+   * 0143. Display only: a turn asks {@link ConfigStore.readUploadIngest} when
+   * its message arrives and records the value.
+   */
+  readonly uploadIngest?: UploadIngest;
   /**
    * #1033 — the agent's model policy (`agents.model_policy`, migration 0059),
    * narrowed deny-default by {@link parseModelPolicy}: absent column or an
@@ -275,6 +298,8 @@ export interface AgentInput {
   readonly status?: AgentStatus;
   /** #2088 — only settable here: the archetype is fixed at creation. */
   readonly archetype?: ArchetypeId;
+  /** ADR-0377 — normalised by the caller (`normalizeAgentArea`). */
+  readonly area?: string | null;
 }
 
 export interface AgentPatch {
@@ -297,6 +322,10 @@ export interface AgentPatch {
   readonly agentToAgent?: AgentToAgentMode;
   /** #1876 — same COALESCE contract: absent leaves the fast lane switch. */
   readonly fastLane?: boolean;
+  /** #2582 / ADR-0428 — same COALESCE contract: absent leaves the switch. */
+  readonly autoMemory?: boolean;
+  /** ADR-0433 — same COALESCE contract: absent leaves the setting. */
+  readonly uploadIngest?: UploadIngest;
   /** #1033 — validated by the caller ({@link validateModelPolicy}); absent leaves it. */
   readonly modelPolicy?: ModelPolicy;
 }
@@ -312,6 +341,11 @@ export interface ChannelBindingInput {
   readonly channelKey: string;
 }
 
+/** ADR-0433 — may the agent's model read files people send? */
+export const UPLOAD_INGEST_VALUES = ['on', 'off'] as const;
+export type UploadIngest = (typeof UPLOAD_INGEST_VALUES)[number];
+export const isUploadIngest = (value: unknown): value is UploadIngest => value === 'on' || value === 'off';
+
 /**
  * #2315 (ADR-0277) — the replace-style agent config writes that carry an
  * `expected_revision`, each with its own counter (`agents.config_revisions`,
@@ -323,10 +357,56 @@ export const AGENT_CONFIG_RESOURCES = [
   'model_policy',
   'context_memory',
   'fast_lane',
+  // ADR-0428 — `PUT /:slug/auto-memory`.
+  'auto_memory',
+  // ADR-0433 — `PUT /:slug/upload-ingest`.
+  'upload_ingest',
   'agent_to_agent',
   'availability',
+  // ADR-0377 — `PUT /:slug/area`.
+  'area',
+  // ADR-0384 — the members of the team this agent leads.
+  'team',
 ] as const;
 export type AgentConfigResource = (typeof AGENT_CONFIG_RESOURCES)[number];
+
+/** Anything that runs a query: the pool, or a client inside a transaction. */
+export interface ConfigRevisionQueryable {
+  query<R extends QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
+}
+
+/**
+ * {@link ConfigStore.claimConfigRevision} on a given connection. #2515 — a
+ * store that writes the resource in its own transaction claims the revision
+ * on that transaction's client, so a write it refuses, or that rolls back,
+ * moves no revision (ADR-0277). Throws like `claimConfigRevision`.
+ */
+export async function claimConfigRevisionWith(
+  db: ConfigRevisionQueryable,
+  agentId: string,
+  resource: AgentConfigResource,
+  expected?: number,
+): Promise<number> {
+  const { rows } = await db.query<{ revision: number }>(
+    `UPDATE agents
+        SET config_revisions = jsonb_set(
+              config_revisions, ARRAY[$2::text],
+              to_jsonb(COALESCE((config_revisions ->> $2)::int, 0) + 1))
+      WHERE id = $1
+        AND ($3::int IS NULL OR COALESCE((config_revisions ->> $2)::int, 0) = $3::int)
+      RETURNING (config_revisions ->> $2)::int AS revision`,
+    [agentId, resource, expected ?? null],
+  );
+  const row = rows[0];
+  if (row) return row.revision;
+  if (expected === undefined) throw new ConfigValidationError(`agent ${agentId} not found`);
+  const { rows: current } = await db.query<{ revision: number | null }>(
+    `SELECT (config_revisions ->> $2)::int AS revision FROM agents WHERE id = $1`,
+    [agentId, resource],
+  );
+  const n = Number(current[0]?.revision ?? 0);
+  throw new AgentConfigRevisionConflictError(resource, expected, Number.isInteger(n) && n >= 0 ? n : 0);
+}
 
 /** #2315 — a write named a revision the resource has moved past. */
 export class AgentConfigRevisionConflictError extends Error {
@@ -457,6 +537,8 @@ interface AgentDbRow {
   archetype?: string | null;
   model_routing: Record<string, unknown> | null;
   canvas_position: CanvasPosition | null;
+  /** ADR-0377 — `agents.area`; absent on a DB that predates migration 0129. */
+  area?: string | null;
   /** W5 — `agents.context_memory`; absent on a DB that predates migration 0050. */
   context_memory?: string | null;
   /** #2290 — `agents.context_memory_switched_at`; absent before migration 0122. */
@@ -465,6 +547,10 @@ interface AgentDbRow {
   agent_to_agent?: string | null;
   /** #1876 — `agents.fast_lane`; absent on a DB that predates 0096. */
   fast_lane?: boolean | null;
+  /** #2582 — `agents.auto_memory`; absent on a DB that predates 0145. */
+  auto_memory?: boolean | null;
+  /** ADR-0433 — `agents.upload_ingest`; absent on a DB that predates 0143. */
+  upload_ingest?: string | null;
   /** #1033 — `agents.model_policy`; absent on a DB that predates 0059. */
   model_policy?: unknown;
   /** #1033 — `agent_identities.composed_prompts`, joined by the read queries. */
@@ -578,12 +664,15 @@ function mapAgent(row: AgentDbRow): AgentRow {
     archetype: parseArchetype(row.archetype),
     modelRouting: row.model_routing ?? null,
     canvasPosition: row.canvas_position ?? null,
+    area: row.area ?? null,
     contextMemory: parseContextMemoryMode(row.context_memory),
     contextMemorySwitchedAt: row.context_memory_switched_at
       ? row.context_memory_switched_at.toISOString()
       : null,
     agentToAgent: parseAgentToAgentMode(row.agent_to_agent),
     fastLane: row.fast_lane !== false,
+    ...(typeof row.auto_memory === 'boolean' ? { autoMemory: row.auto_memory } : {}),
+    ...(isUploadIngest(row.upload_ingest) ? { uploadIngest: row.upload_ingest } : {}),
     modelPolicy: parseModelPolicy(row.model_policy),
     ...(row.identity_composed_prompts && typeof row.identity_composed_prompts === 'object'
       ? {
@@ -703,6 +792,37 @@ export class ConfigStore {
     return rows[0] ? mapAgent(rows[0]) : undefined;
   }
 
+  /**
+   * ADR-0433 — the live value of `agents.upload_ingest` for one agent, read
+   * when a turn's message arrives. `undefined` when there is no live agent
+   * row or the column holds no known value; a failing query rejects. The
+   * caller treats both as `off` (the file does not reach the model).
+   */
+  async readUploadIngest(slug: string): Promise<UploadIngest | undefined> {
+    const { rows } = await this.pool.query<{ upload_ingest: unknown }>(
+      `SELECT a.upload_ingest FROM agents a WHERE ${liveAgentRow('a')} AND a.slug = $1`,
+      [slug],
+    );
+    const value = rows[0]?.upload_ingest;
+    return isUploadIngest(value) ? value : undefined;
+  }
+
+  /**
+   * #2582 / ADR-0428 — the live value of `agents.auto_memory` for one agent,
+   * read before every automatic memory write (fact extraction,
+   * auto-promotion). One column, no join: it runs once per extraction.
+   * `undefined` when there is no live agent row or the column holds no
+   * boolean; a failing query rejects. The caller treats both as "off".
+   */
+  async readAutoMemory(slug: string): Promise<boolean | undefined> {
+    const { rows } = await this.pool.query<{ auto_memory: unknown }>(
+      `SELECT a.auto_memory FROM agents a WHERE ${liveAgentRow('a')} AND a.slug = $1`,
+      [slug],
+    );
+    const value = rows[0]?.auto_memory;
+    return typeof value === 'boolean' ? value : undefined;
+  }
+
   async getAgentById(id: string): Promise<AgentRow | undefined> {
     const { rows } = await this.pool.query<AgentDbRow>(
       `${AGENT_SELECT} AND a.id = $1`,
@@ -718,9 +838,12 @@ export class ConfigStore {
       );
     }
     try {
+      // ADR-0377 — `area` is named only when set, so an insert without one
+      // runs on a table that predates migration 0129 as it did before.
+      const area = input.area ?? null;
       const { rows } = await this.pool.query<AgentDbRow>(
-        `INSERT INTO agents (slug, name, description, privacy_profile, status, archetype)
-         VALUES ($1, $2, $3, COALESCE($4, 'default'), COALESCE($5, 'enabled'), COALESCE($6, 'standard'))
+        `INSERT INTO agents (slug, name, description, privacy_profile, status, archetype${area !== null ? ', area' : ''})
+         VALUES ($1, $2, $3, COALESCE($4, 'default'), COALESCE($5, 'enabled'), COALESCE($6, 'standard')${area !== null ? ', $7' : ''})
          RETURNING *`,
         [
           input.slug,
@@ -729,6 +852,7 @@ export class ConfigStore {
           input.privacyProfile ?? null,
           input.status ?? null,
           input.archetype ?? null,
+          ...(area !== null ? [area] : []),
         ],
       );
       // INSERT ... RETURNING with non-zero rowcount always yields exactly
@@ -765,6 +889,8 @@ export class ConfigStore {
          agent_to_agent  = COALESCE($9, agent_to_agent),
          model_policy    = COALESCE($10::jsonb, model_policy),
          fast_lane       = COALESCE($11, fast_lane),
+         auto_memory     = COALESCE($12, auto_memory),
+         upload_ingest   = COALESCE($13, upload_ingest),
          updated_at      = now()
        WHERE id = $1
        RETURNING *`,
@@ -780,7 +906,26 @@ export class ConfigStore {
         patch.agentToAgent ?? null,
         patch.modelPolicy ? JSON.stringify(patch.modelPolicy) : null,
         patch.fastLane ?? null,
+        patch.autoMemory ?? null,
+        patch.uploadIngest ?? null,
       ],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new ConfigValidationError(`agent ${id} not found`);
+    }
+    return mapAgent(row);
+  }
+
+  /**
+   * ADR-0377 — set or clear the agent's area. A plain column write: the
+   * caller normalised the value and claimed the `area` revision. Nothing at
+   * run time reads the column, so no registry reload follows.
+   */
+  async setAgentArea(id: string, area: string | null): Promise<AgentRow> {
+    const { rows } = await this.pool.query<AgentDbRow>(
+      `UPDATE agents SET area = $2, updated_at = now() WHERE id = $1 RETURNING *`,
+      [id, area],
     );
     const row = rows[0];
     if (!row) {
@@ -818,21 +963,7 @@ export class ConfigStore {
     resource: AgentConfigResource,
     expected?: number,
   ): Promise<number> {
-    const { rows } = await this.pool.query<{ revision: number }>(
-      `UPDATE agents
-          SET config_revisions = jsonb_set(
-                config_revisions, ARRAY[$2::text],
-                to_jsonb(COALESCE((config_revisions ->> $2)::int, 0) + 1))
-        WHERE id = $1
-          AND ($3::int IS NULL OR COALESCE((config_revisions ->> $2)::int, 0) = $3::int)
-        RETURNING (config_revisions ->> $2)::int AS revision`,
-      [agentId, resource, expected ?? null],
-    );
-    const row = rows[0];
-    if (row) return row.revision;
-    const current = (await this.configRevisions(agentId))[resource];
-    if (expected === undefined) throw new ConfigValidationError(`agent ${agentId} not found`);
-    throw new AgentConfigRevisionConflictError(resource, expected, current);
+    return claimConfigRevisionWith(this.pool, agentId, resource, expected);
   }
 
   // ── #1018 — per-(channel, agent) peer policies (migration 0058) ──────

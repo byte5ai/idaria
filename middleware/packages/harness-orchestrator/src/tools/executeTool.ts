@@ -1,12 +1,6 @@
 import { z } from 'zod';
 
-import {
-  decideCommand,
-  defaultCommandPolicy,
-  formatSessionScope,
-  parseSessionScope,
-  type CommandPolicy,
-} from '@idaria/channel-sdk';
+import { decideCommand, defaultCommandPolicy, type CommandPolicy } from '@idaria/channel-sdk';
 import type { NativeTextToolHandler, NativeToolSpec } from '@idaria/plugin-api';
 import {
   resolveAgentComputerProfile,
@@ -15,7 +9,7 @@ import {
 } from '@idaria/sandbox';
 
 import { recordCommandPolicyOutcome } from '../commandPolicyMetrics.js';
-import { turnContext } from '../turnContext.js';
+import { resolveSandboxScopeKey, sandboxScopeRefusalText } from './sandboxScopeKey.js';
 
 /**
  * Issue #576 P2 — the `execute` native tool: runs a shell command inside the
@@ -126,18 +120,6 @@ function audit(sink: (event: ExecuteToolAuditEvent) => void, event: ExecuteToolA
   }
 }
 
-/** Resolves the scope key `execute` provisions its sandbox under. Falls back
- *  to a turn-unique key for an unscoped turn rather than a shared literal —
- *  the #445 lesson: two unrelated unscoped turns must not land in the same
- *  bucket. */
-function resolveScopeKey(): string {
-  const raw = turnContext.current()?.sessionScope;
-  const scope = parseSessionScope(raw);
-  if (scope.kind !== 'unscoped') return formatSessionScope(scope);
-  const turnId = turnContext.current()?.turnId;
-  return `unscoped:${turnId && turnId.length > 0 ? turnId : 'no-turn'}`;
-}
-
 export function createExecuteHandler(options: CreateExecuteHandlerOptions): NativeTextToolHandler {
   const resolvePolicy = options.resolveCommandPolicy ?? defaultCommandPolicy;
   const auditSink = options.auditSink ?? defaultAuditSink;
@@ -185,7 +167,11 @@ export function createExecuteHandler(options: CreateExecuteHandlerOptions): Nati
     }
     recordCommandPolicyOutcome('allowed');
 
-    const scopeKey = resolveScopeKey();
+    const scope = resolveSandboxScopeKey();
+    if (!scope.ok) {
+      return `Error: execute — refused: ${sandboxScopeRefusalText(scope.reason)}. It was NOT run.`;
+    }
+    const { scopeKey } = scope;
     try {
       const sandbox = await options.backend.provision({ scopeKey, profile });
       const result = await sandbox.run(parsed.data.command, {

@@ -9,11 +9,12 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { isModelCallNotCovered } from '@idaria/llm-provider';
-import { currentExecutionContext, resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from '@idaria/usage-telemetry';
+import { currentExecutionContext } from '@idaria/usage-telemetry';
 
 import { ModelPassthroughError, createModelPassthrough, systemModuleOnlyService, withoutCredential } from '../src/platform/modelPassthrough.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { createModelWorkRuns } from '../src/platform/modelWorkRuns.js';
+import { resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 
 afterEach(() => resetModelGatewayForTests());
 

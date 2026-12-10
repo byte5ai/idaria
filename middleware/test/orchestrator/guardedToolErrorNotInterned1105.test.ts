@@ -26,7 +26,8 @@ import { format, inspect } from 'node:util';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
 import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const EMAIL = 'erika.mustermann@example.com';
 

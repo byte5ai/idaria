@@ -25,8 +25,8 @@ import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestr
 import {
   badgeFor,
   mergeBadges,
-  VerifierService,
 } from '../packages/harness-orchestrator/src/verifierService.js';
+import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const AMOUNT = {
   id: 'c_1',

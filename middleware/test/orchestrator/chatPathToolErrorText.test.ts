@@ -6,7 +6,8 @@ import type {
   PrivacyGuardService,
   PrivacyToolErrorRequest,
 } from '@idaria/plugin-api';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /**
  * The chat path's handling of a THROWN tool exception.

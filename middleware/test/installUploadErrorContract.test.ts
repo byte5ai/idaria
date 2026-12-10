@@ -29,6 +29,7 @@ import {
 } from '../src/plugins/uploadedPackageStore.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * Sweep 2 / N02 — one error contract for the three doors into the ingest
@@ -104,6 +105,7 @@ describe('ingest error contract (#1477)', () => {
       'package.duplicate_version',
       'package.downgrade_blocked',
       'package.incompatible_core',
+      'package.grant_cleanup_failed',
     ]) {
       assert.equal(ingestFailureStatus(code), 409, code);
     }
@@ -168,6 +170,7 @@ describe('ZIP upload route — non-zip, multipart and path-escape answers', () =
     );
     await store.load();
     const app = express();
+    app.use(signedInAs());
     app.use(
       '/packages',
       createPackagesRouter({
@@ -369,6 +372,7 @@ describe('Hub install route — same contract as the upload, idempotent re-click
     ingests: IngestInput[];
   }): Promise<{ base: string; close: () => Promise<void> }> {
     const app = express();
+    app.use(signedInAs());
     app.use(
       '/registry',
       createRegistryInstallRouter({

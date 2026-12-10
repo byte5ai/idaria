@@ -45,9 +45,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import {
-  McpManager,
   NativeToolRegistry,
-  Orchestrator,
   steeringBus,
   turnContext,
   type McpCallLogEntry,
@@ -56,6 +54,7 @@ import {
 } from '@idaria/orchestrator';
 
 import { UNRESOLVED_IDENTITY, auditIdentity } from '../../src/services/mcpDelegation.js';
+import { McpManager, Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 // ── fake MCP server ─────────────────────────────────────────────────────────
 

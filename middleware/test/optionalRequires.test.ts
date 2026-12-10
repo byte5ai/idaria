@@ -42,7 +42,6 @@ import { describe, it } from 'node:test';
 import { ServiceNotDeclaredError } from '@idaria/plugin-api';
 
 import type { Plugin } from '../src/api/admin-v1.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import {
   classifyServiceGrant,
@@ -62,6 +61,7 @@ import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import type { SecretVault } from '../src/secrets/vault.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 // --- fixtures --------------------------------------------------------------
 
@@ -288,8 +288,12 @@ describe('#795 services gate — optional_requires is a declaration', () => {
     const impl = { currentTurnId: (): string => 'turn-1' };
     registry.provide('turnContext', impl);
 
-    assert.equal(ctx.services.getOptional('turnContext'), impl);
-    assert.equal(ctx.services.get('turnContext'), impl);
+    // ADR 0424 — a plugin that is no channel gets `turnContext` in its
+    // read-only form (`readOnlyTurnContext.ts`): it reads through to the
+    // provider, through both accessors alike.
+    type TurnIdReader = { currentTurnId(): string | undefined };
+    assert.equal(ctx.services.getOptional<TurnIdReader>('turnContext')?.currentTurnId(), 'turn-1');
+    assert.equal(ctx.services.get<TurnIdReader>('turnContext')?.currentTurnId(), 'turn-1');
     assert.equal(ctx.services.has('turnContext'), true);
   });
 

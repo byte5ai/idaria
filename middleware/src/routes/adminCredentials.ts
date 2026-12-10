@@ -40,6 +40,7 @@ import {
 } from '@idaria/channel-sdk';
 
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface AdminCredentialsRouteDeps {
   /** Metadata reads and the two revocations — never `getSecretMaterial`. */
@@ -73,6 +74,8 @@ export interface CredentialGrantDto {
   readonly id: string;
   readonly credential_id: string;
   readonly principal: string;
+  /** ADR-0394 — the one agent the grant may be used through; null = none. */
+  readonly agent_id: string | null;
   readonly mode: CredentialGrant['mode'];
   readonly purpose: string;
   readonly granted_by: string;
@@ -124,6 +127,7 @@ function toGrantDto(grant: CredentialGrant): CredentialGrantDto {
     id: grant.id,
     credential_id: grant.credentialId,
     principal: principalLabel(grant.principal),
+    agent_id: grant.agentId ?? null,
     mode: grant.mode,
     purpose: grant.purpose,
     granted_by: grant.grantedBy,
@@ -142,7 +146,7 @@ interface SessionCaller {
 
 /** `idaria_user_id` only — the identity rule of `credentialAsks.ts`. */
 function requireSessionCaller(req: Request, res: Response): SessionCaller | null {
-  const raw = req.session?.idaria_user_id;
+  const raw = sessionOf(req)?.idaria_user_id;
   const userId = typeof raw === 'string' ? raw.trim() : '';
   const principal = userId ? makePrincipal('user', userId) : undefined;
   if (!principal) {

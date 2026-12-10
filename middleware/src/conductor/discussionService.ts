@@ -11,6 +11,7 @@ import type { ConductorEphemeralAttachmentsStore } from './ephemeralAttachmentsS
 import type { ConductorEphemeralRunService, EphemeralRunHandle } from './ephemeralRunService.js';
 import { DiscussionNotGrantedError, DiscussionPeerDisabledError } from './discussionHere.js';
 import type { AgentChannelIdentityResolver } from './sayService.js';
+import type { LabelSet } from '@idaria/orchestrator';
 
 export const DISCUSSION_PATTERN_ID = 'discussion';
 
@@ -83,6 +84,8 @@ export interface StartDiscussionInput {
   /** Ceiling on contributions. Clamped to [2, DISCUSSION_MAX_TURNS_CEILING]. */
   maxTurns?: number;
   ttlMs?: number;
+  /** ADR 0438 — the run's start labels; absent: the starting agent turn's (see `CreateEphemeralRunInput`). */
+  discretionLabels?: LabelSet;
 }
 
 export interface DiscussionServiceDeps {
@@ -245,6 +248,7 @@ export class ConductorDiscussionService {
     const handle = await this.deps.ephemeralRuns.createEphemeralRun({
       agentId: agentA,
       patternId: DISCUSSION_PATTERN_ID,
+      ...(input.discretionLabels ? { discretionLabels: input.discretionLabels } : {}),
       slots: {
         channels: { discussion: channelType },
       },

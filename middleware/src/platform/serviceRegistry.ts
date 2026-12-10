@@ -57,6 +57,16 @@ export const KERNEL_SERVICE_CALLER: ServiceCaller = Object.freeze({
   pluginId: '@idaria/core',
 });
 
+/**
+ * #2707 — the capability name a registry key stands for: `chatAgent@1` and
+ * `chatAgent@^1` are `chatAgent`. A key without a version suffix is its own
+ * name (a leading `@`, as in a package id, is not a version).
+ */
+function capabilityNameOf(key: string): string {
+  const match = /^(.+?)@[^@]*$/.exec(key);
+  return match?.[1] ?? key;
+}
+
 /** The known well-known service names. An open string union so future
  *  additions (e.g. 'diagrams', 'attachments', 'memory') don't require a
  *  cross-module refactor — a provider calls `provide('diagrams', impl)` and
@@ -127,21 +137,33 @@ export class ServiceRegistry {
   private readonly ownProvides = new Map<ServiceName, { owner: string; impl: unknown }>();
   /** Kernel decorators applied to a provider as it registers (#2194). */
   private readonly decorators = new Map<ServiceName, (impl: unknown) => unknown>();
+  /**
+   * ADR-0408 — the plugins that may `provide` a decorated name, when the
+   * decorator names them. The kernel's own reads of such a name get the
+   * provider's object, so a name nobody holds yet must not be claimable by
+   * any plugin.
+   */
+  private readonly decoratedProviders = new Map<ServiceName, ReadonlySet<string>>();
 
   /**
    * Spec 2042 §5.11 / #2194 — kernel-only: wrap whatever provider registers
    * `name` from now on, before any consumer can `get` it. Used to put the
    * discretion labels around `processMemory`, which a plugin provides and
    * several plugins read (a consumer caches the object at activation, so a
-   * later `replace` would not reach it). Applies to `provide`, not to
-   * `replace`: a replacing wrapper decorates what is already decorated.
+   * later `replace` would not reach it). Applies to `provide`; a plugin may
+   * not `replace` a decorated name at all (ADR-0408), only the kernel may.
    * Register before plugin activation; one decorator per name.
    */
-  decorateOnProvide<T>(name: ServiceName, decorate: (impl: T) => T): void {
+  decorateOnProvide<T>(
+    name: ServiceName,
+    decorate: (impl: T) => T,
+    options: { readonly providers?: readonly string[] } = {},
+  ): void {
     if (this.decorators.has(name)) {
       throw new Error(`ServiceRegistry: '${String(name)}' already has a decorator`);
     }
     this.decorators.set(name, decorate as (impl: unknown) => unknown);
+    if (options.providers !== undefined) this.decoratedProviders.set(name, new Set(options.providers));
   }
 
   /** Register a provider. Throws on duplicate — if two plugins both provide
@@ -151,7 +173,22 @@ export class ServiceRegistry {
    *  supplies it from the kernel-known id, so attribution never comes from
    *  the caller. Omitted for core's own registrations. */
   provide<T>(name: ServiceName, rawImpl: T, owner?: string): () => void {
+    // #2707 — a plugin cannot sit a decorated name under a versioned key
+    // (`chatAgent@1`) next to the decorated one: the decorator would not
+    // see it, and the facade it builds would not be the one a reader gets.
+    const base = capabilityNameOf(String(name));
+    if (owner !== undefined && base !== String(name) && this.decorators.has(base)) {
+      throw new Error(
+        `ServiceRegistry: '${String(name)}' is decorated by the kernel as '${base}' — a plugin cannot provide it under another key (ADR-0408)`,
+      );
+    }
     // Spec 2042 §5.10 — a model service is only ever held through the gate.
+    const allowed = this.decoratedProviders.get(name);
+    if (owner !== undefined && allowed !== undefined && !allowed.has(owner)) {
+      throw new Error(
+        `ServiceRegistry: '${String(name)}' is provided only by ${[...allowed].join(', ')} — refused for ${owner} (ADR-0408)`,
+      );
+    }
     const gated = gateModelService(name, rawImpl);
     const decorate = this.decorators.get(name);
     const impl = decorate && gated !== null && gated !== undefined ? decorate(gated) : gated;
@@ -202,6 +239,15 @@ export class ServiceRegistry {
    * Stacking multiple replacements is supported (LIFO restore).
    */
   replace<T>(name: ServiceName, rawImpl: T, owner?: string): () => void {
+    // ADR-0408 — a name the kernel decorates (per-caller facades, discretion
+    // gates) is handed to plugins only through that decorator. A plugin's
+    // `replace` would put an undecorated object in front of every consumer,
+    // the kernel's own reads included, so only the kernel may replace it.
+    if (owner !== undefined && (this.decorators.has(name) || this.decorators.has(capabilityNameOf(String(name))))) {
+      throw new Error(
+        `ServiceRegistry: '${String(name)}' is decorated by the kernel — a plugin cannot replace it (ADR-0408)`,
+      );
+    }
     const impl = gateModelService(name, rawImpl);
     const previous = this.providers.get(name);
     if (previous === undefined) {

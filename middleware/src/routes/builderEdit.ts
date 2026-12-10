@@ -21,6 +21,7 @@ import type {
   AgentSpecSkeleton,
   BuilderModelId,
 } from '../plugins/builder/types.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder inline-edit routes (Phase B.4-4).
@@ -50,6 +51,8 @@ export interface BuilderEditDeps {
    *  the same provider the builder's `patch_spec` tool uses. Omitted: the
    *  linter still runs, without the resolvability check. */
   knownPluginIds?: () => readonly string[];
+  /** ADR 0446 — ids of the bundled modules; the linter refuses them as a draft id. */
+  bundledPluginIds?: () => readonly string[];
 }
 
 export function registerBuilderEditRoutes(
@@ -110,7 +113,10 @@ export function registerBuilderEditRoutes(
     // #1795 — the same manifest-linter gate as the builder's `patch_spec`
     // tool, so the Spec tab cannot store what the model is refused (e.g. an
     // IP literal in network.outbound). Nothing is persisted on failure.
-    const lint = validateSpec(nextSpec, { knownPluginIds: deps.knownPluginIds });
+    const lint = validateSpec(nextSpec, {
+      knownPluginIds: deps.knownPluginIds,
+      ...(deps.bundledPluginIds ? { bundledPluginIds: deps.bundledPluginIds } : {}),
+    });
     if (!lint.ok) {
       return sendJson(res, 422, {
         code: 'builder.manifest_lint_failed',
@@ -246,7 +252,7 @@ export function registerBuilderEditRoutes(
 // ---------------------------------------------------------------------------
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

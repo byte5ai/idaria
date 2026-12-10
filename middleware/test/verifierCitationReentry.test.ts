@@ -19,10 +19,8 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
 import { knowledgeGraphRefsOf } from '../packages/harness-orchestrator/src/runTraceCollector.js';
-import { VerifierService } from '../packages/harness-orchestrator/src/verifierService.js';
 import {
   VerifierPipeline,
   type ClaimExtraction,
@@ -31,6 +29,7 @@ import {
   type EvidenceJudge,
 } from '../packages/harness-verifier/src/index.js';
 import { REQUEST, scriptedModel, text, toolCalls, toolResultContents } from './_helpers/replayTurnFixture.js';
+import { Orchestrator, VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** The graph tool reads the asker's own chats with the agent (#2204). */
 const ASKER: ChatTurnInput = { ...REQUEST, userId: 'user-anna-asker' };

@@ -1,4 +1,4 @@
-# Release workflow — edge images on every push to main; npm publish gated.
+# Release workflow — edge images on every push to main.
 #
 # Image publishing is centralized in the reusable publish-images.yml:
 #   - this file (push to `main`)      -> :edge + :sha-<short>
@@ -10,8 +10,8 @@
 # releases. So auto-release calls publish-images directly, in the same run.
 # docker-compose.yaml pulls these by ${IDARIA_VERSION:-latest}.
 #
-# npm package publishing stays gated (`if: false`) until the npm-scope
-# decision (OB-30 Block 2, item 1) lands — out of scope for the image story.
+# The SDK packages are published to npm from auto-release.yml, after a
+# release is published (ADR 0405), not from here: an edge build is no release.
 
 name: Release
 
@@ -32,42 +32,3 @@ jobs:
     uses: ./.github/workflows/publish-images.yml
     secrets:
       IDARIA_ADMIN_DEPLOY_KEY: ${{ secrets.IDARIA_ADMIN_DEPLOY_KEY }}
-
-  # ──────────────────────────────────────────────────────────────────
-  # npm package publishing — GATED OFF until the npm-scope decision
-  # (OB-30 Block 2, item 1) lands. Out of scope for the image story.
-  # ──────────────────────────────────────────────────────────────────
-  npm-publish:
-    name: npm publish (gated off)
-    runs-on: ubuntu-latest
-    if: false
-    permissions:
-      contents: read
-      id-token: write   # OIDC for npm provenance once wired
-    defaults:
-      run:
-        working-directory: middleware
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
-          cache: 'npm'
-          cache-dependency-path: middleware/package-lock.json
-      - name: npm ci + build
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-      - name: npm publish (--provenance, --access public)
-        # TODO: pick exact workspaces once the npm scope is named. Today
-        # every workspace ships with `"private": true` — flip that
-        # for the publish-target subset before the first publish.
-        run: |
-          # Example pattern:
-          # npm publish -w @idaria/plugin-api --provenance --access public
-          # npm publish -w @idaria/channel-sdk --provenance --access public
-          echo "TODO: wire workspace publish list"
-          exit 1
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

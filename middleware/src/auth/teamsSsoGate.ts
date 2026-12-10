@@ -1,21 +1,8 @@
 import type { RequestHandler } from 'express';
 
-import type { TeamsSsoUser } from '@idaria/plugin-api';
-
+import type { RequestIdentityWriter } from './requestIdentity.js';
 import { bearerToken, TeamsSsoError } from './teamsSsoVerifier.js';
 import type { TeamsSsoVerifier } from './teamsSsoVerifier.js';
-
-/**
- * `auth: 'teams-sso'` exposes the verified Teams user here (#1620).
- *
- * Set by {@link createTeamsSsoGate} and by nothing else; present on every
- * request a `'teams-sso'` route's handler sees, absent everywhere else.
- */
-declare module 'express-serve-static-core' {
-  interface Request {
-    teamsSsoUser?: TeamsSsoUser;
-  }
-}
 
 const UNAUTHORIZED_BODY = {
   code: 'auth.teams_sso_required',
@@ -24,6 +11,8 @@ const UNAUTHORIZED_BODY = {
 
 export interface TeamsSsoGateOptions {
   readonly verifier: TeamsSsoVerifier;
+  /** The writer of the kernel's record of the request (ADR 0449). */
+  readonly identity: Pick<RequestIdentityWriter, 'teamsSsoUser'>;
   /** Server-side diagnostics for a refusal: the reason and the route source.
    *  Never the token. Defaults to `console.warn`. */
   readonly onRefuse?: (reason: string, source: string) => void;
@@ -43,8 +32,8 @@ export interface TeamsSsoGateOptions {
  * log, never to the caller: those answers are a free oracle for someone
  * crafting tokens. A verifier crash is a refusal too, never a pass.
  *
- * Any `teamsSsoUser` a caller managed to put on the request before this gate
- * runs is deleted first, so a handler can only ever see the gate's own value.
+ * The verified user goes to the kernel's record of the request (ADR 0449);
+ * `req.teamsSsoUser`, which a plugin's handler reads, is a view of it.
  */
 export function createTeamsSsoGate(
   source: string,
@@ -56,7 +45,7 @@ export function createTeamsSsoGate(
       console.warn(`[teams-sso] refused a request for '${from}': ${reason}`));
 
   return (req, res, next) => {
-    delete req.teamsSsoUser;
+    opts.identity.teamsSsoUser(req, undefined);
     // The answer depends on the bearer, so no cache may reuse it across users.
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Vary', 'Authorization');
@@ -76,12 +65,12 @@ export function createTeamsSsoGate(
     }
     opts.verifier.verify(token).then(
       (principal) => {
-        req.teamsSsoUser = {
+        opts.identity.teamsSsoUser(req, {
           oid: principal.objectId,
           tenantId: principal.tenantId,
           appId: principal.appId,
           ...(principal.upn ? { upn: principal.upn } : {}),
-        };
+        });
         next();
       },
       (err: unknown) => {

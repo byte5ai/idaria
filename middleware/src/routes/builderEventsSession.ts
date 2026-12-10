@@ -14,6 +14,7 @@ import {
   MAX_TIMER_MS,
   WS_SESSION_CHECK_TIMEOUT_MS,
 } from '../channels/channelSessionLifetime.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Session lifetime of a server-sent-events stream: the stream stays open
@@ -200,7 +201,7 @@ function describe(err: unknown): string {
 export function readStreamSession(req: Request): StreamSession | null {
   const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
   const token = cookies?.[SESSION_COOKIE];
-  const claims = req.session as { provider?: unknown; sub?: unknown; exp?: unknown } | undefined;
+  const claims = sessionOf(req) as { provider?: unknown; sub?: unknown; exp?: unknown } | undefined;
   if (typeof token !== 'string' || token.length === 0 || !claims) return null;
   const { provider, sub, exp } = claims;
   if (typeof provider !== 'string' || typeof sub !== 'string') return null;

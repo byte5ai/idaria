@@ -14,10 +14,10 @@ import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/ind
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', employee_id: '4471', days: 24 },
-  { employee: 'Anna Rüsche', employee_id: '5582', days: 30 },
+  { employee: 'Matthias Bärwald', employee_id: '5582', days: 30 },
   { employee: 'Thomas Görres', employee_id: '6693', days: 18 },
 ];
-const REAL_NAMES = ['Vomberg', 'Rüsche', 'Görres', 'Marvin', 'Anna', 'Thomas'];
+const REAL_NAMES = ['Vomberg', 'Bärwald', 'Görres', 'Marvin', 'Matthias', 'Thomas'];
 
 describe('PrivacyGuardService.internToolResultV4', () => {
   it('returns an identity-free digest text', async () => {
@@ -190,7 +190,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
     assert.ok(answer);
     // Real, complete names in correct rank order: 30 > 24 > 18.
     assert.ok(
-      answer.text.indexOf('Anna Rüsche') < answer.text.indexOf('Marvin Vomberg'),
+      answer.text.indexOf('Matthias Bärwald') < answer.text.indexOf('Marvin Vomberg'),
     );
     assert.ok(
       answer.text.indexOf('Marvin Vomberg') <
@@ -200,7 +200,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
     // channels can highlight them.
     assert.deepEqual(
       [...answer.maskedValues].sort(),
-      ['Anna Rüsche', 'Marvin Vomberg', 'Thomas Görres'],
+      ['Marvin Vomberg', 'Matthias Bärwald', 'Thomas Görres'],
     );
 
     // The turn receipt reports what the data-plane boundary did.
@@ -332,7 +332,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
     const withProse = await render('t-prose', 'Urlaub nach Tagen:');
     assert.equal(withProse?.prose, 'Urlaub nach Tagen:');
     assert.ok(withProse?.text.startsWith('Urlaub nach Tagen:'));
-    assert.ok(withProse?.text.includes('Anna Rüsche'));
+    assert.ok(withProse?.text.includes('Matthias Bärwald'));
 
     // Always reported: '' says "no prose" — absent would read as a provider
     // that predates the field, which the kernel fails closed on.

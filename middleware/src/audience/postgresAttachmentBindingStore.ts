@@ -25,29 +25,88 @@
 
 import type { Pool } from 'pg';
 
+import { PLUGIN_READ_RETENTION_DAYS } from '../turnUploads/service.js';
+
 import type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
+  AttachmentUploadFacts,
 } from '@idaria/orchestrator';
 
+/**
+ * ADR-0415 — `chat_upload_retention_days` as the kernel reads it (1–365), or
+ * `null` when unset. Asked on every `get` (the kernel caches the setting for
+ * a minute), so a binding past a retention is unreadable without waiting for
+ * the next sweep.
+ */
+export type ChatUploadRetention = () => Promise<number | null>;
+
 export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly chatRetentionDays: ChatUploadRetention = () => Promise.resolve(null),
+  ) {}
 
   async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
-    const result = await this.pool.query<{ scope_kind: string; scope_ref: string }>(
-      `SELECT scope_kind, scope_ref FROM attachment_scope_bindings WHERE storage_key = $1`,
-      [storageKey],
+    // Released, or past a retention the sweep has not reached yet:
+    // `PLUGIN_READ_RETENTION_DAYS` after a plugin's first read, and `chat_upload_retention_days` after
+    // the binding (ADR-0415). ADR-0433 — and the mark "withheld from models".
+    const result = await this.pool.query<{ scope_kind: string; scope_ref: string; released: boolean; withheld_from_models: boolean }>(
+      `SELECT scope_kind, scope_ref, withheld_from_models,
+              (released_at IS NOT NULL
+               OR (first_plugin_read_at IS NOT NULL AND first_plugin_read_at <= now() - make_interval(days => $3::int))
+               OR ($2::int IS NOT NULL AND bound_at <= now() - make_interval(days => $2::int))) AS released
+         FROM attachment_scope_bindings WHERE storage_key = $1`,
+      [storageKey, await this.chatRetentionDays(), PLUGIN_READ_RETENTION_DAYS],
     );
     const row = result.rows[0];
-    return row ? { scopeKind: row.scope_kind, scopeRef: row.scope_ref } : undefined;
+    if (!row) return undefined;
+    return {
+      scopeKind: row.scope_kind,
+      scopeRef: row.scope_ref,
+      ...(row.released ? { released: true } : {}),
+      ...(row.withheld_from_models === true ? { withheldFromModels: true as const } : {}),
+    };
   }
 
-  async bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
+  /** ADR-0433 — only ever sets the mark. */
+  async markWithheldFromModels(storageKey: string): Promise<void> {
     await this.pool.query(
-      `INSERT INTO attachment_scope_bindings (storage_key, scope_kind, scope_ref)
-       VALUES ($1, $2, $3)
+      `UPDATE attachment_scope_bindings SET withheld_from_models = TRUE
+        WHERE storage_key = $1 AND withheld_from_models = FALSE`,
+      [storageKey],
+    );
+  }
+
+  async bindIfAbsent(
+    storageKey: string,
+    binding: AttachmentScopeBinding,
+    upload?: AttachmentUploadFacts,
+  ): Promise<void> {
+    // ADR-0415 — the upload facts go in with the row or not at all: a second
+    // sighting (a quoted file, a re-entry) neither re-binds nor re-attributes.
+    await this.pool.query(
+      `INSERT INTO attachment_scope_bindings
+         (storage_key, scope_kind, scope_ref, upload_id, sender_principal, turn_key,
+          message_id, reply_to_message_id, channel_conversation_id, file_name, media_type, size_bytes,
+          withheld_from_models)
+       VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (storage_key) DO NOTHING`,
-      [storageKey, binding.scopeKind, binding.scopeRef],
+      [
+        storageKey,
+        binding.scopeKind,
+        binding.scopeRef,
+        upload?.uploadId ?? null,
+        upload?.senderPrincipal ?? null,
+        upload?.turnKey ?? null,
+        upload?.messageId ?? null,
+        upload?.replyToMessageId ?? null,
+        upload?.channelConversationId ?? null,
+        upload?.fileName ?? null,
+        upload?.mediaType ?? null,
+        upload?.sizeBytes ?? null,
+        binding.withheldFromModels === true,
+      ],
     );
   }
 }
@@ -56,6 +115,8 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
  * #1960 (ADR-0178) — the same pins without Postgres (dev, single-instance
  * desktop). Lives for the process lifetime: after a restart no upload is
  * readable again until a channel states it anew, which is the safe side.
+ * ADR-0415: it keeps no upload facts; `turnUploads@1` answers `unavailable`
+ * without Postgres.
  */
 export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
   readonly #bindings = new Map<string, AttachmentScopeBinding>();
@@ -65,7 +126,21 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
   }
 
   bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
-    if (!this.#bindings.has(storageKey)) this.#bindings.set(storageKey, binding);
+    if (!this.#bindings.has(storageKey)) {
+      this.#bindings.set(storageKey, {
+        scopeKind: binding.scopeKind,
+        scopeRef: binding.scopeRef,
+        // ADR-0433 — the mark is written with the binding, as in Postgres.
+        ...(binding.withheldFromModels === true ? { withheldFromModels: true as const } : {}),
+      });
+    }
+    return Promise.resolve();
+  }
+
+  /** ADR-0433 — only ever sets the mark. */
+  markWithheldFromModels(storageKey: string): Promise<void> {
+    const current = this.#bindings.get(storageKey);
+    if (current !== undefined) this.#bindings.set(storageKey, { ...current, withheldFromModels: true });
     return Promise.resolve();
   }
 }

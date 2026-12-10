@@ -9,6 +9,7 @@ import { NativeToolRegistry } from './nativeToolRegistry.js';
 import { ToolDispatchService } from './toolDispatchService.js';
 import type { DomainTool, DomainToolSpec } from './tools/domainQueryTool.js';
 import { throwIfAskAborted, type AskObserver, type AskOptions, type Askable } from './tools/domainQueryTool.js';
+import type { KernelBuiltMarker } from './kernelBuilt.js';
 
 export interface CliSubAgentOptions {
   /** Sub-agent label for logs/domains, e.g. the short agent name. */
@@ -39,6 +40,12 @@ export interface CliSubAgentOptions {
   readonly onForeignToolUse?: (toolName: string) => void;
   /** Test seam: override CliChatAgent construction (inject fake spawn/loopback). */
   readonly createCliAgent?: (deps: CliChatAgentDeps) => CliChatAgent;
+  /**
+   * ADR 0447 rule 2 — the kernel's marker, handed by the kernel module that
+   * wires the sub-agent (the Builder). Without it the runtime is built
+   * unmarked and refuses to bind its turns (rule 4).
+   */
+  readonly markKernelBuilt?: KernelBuiltMarker;
 }
 
 /**
@@ -56,14 +63,18 @@ export interface CliSubAgentOptions {
  * post-turn check plus exactly one re-prompt (see `Askable`).
  */
 export function createCliSubAgent(options: CliSubAgentOptions): Askable {
-  const dispatch = new ToolDispatchService({
-    nativeTools: new NativeToolRegistry(),
-    domainTools: options.tools.map((tool) => adaptSubAgentTool(tool)),
-  });
+  const markBuilt: KernelBuiltMarker = options.markKernelBuilt ?? ((holder) => holder);
+  const dispatch = markBuilt(
+    new ToolDispatchService({
+      nativeTools: new NativeToolRegistry(),
+      domainTools: options.tools.map((tool) => adaptSubAgentTool(tool)),
+    }),
+  );
   const make =
     options.createCliAgent ??
     ((deps: CliChatAgentDeps) => new CliChatAgent(deps));
-  const agent = make({
+  const build = (deps: CliChatAgentDeps): CliChatAgent => markBuilt(make(deps));
+  const agent = build({
     dispatch,
     model: options.model,
     systemPrompt: options.systemPrompt,
@@ -73,14 +84,22 @@ export function createCliSubAgent(options: CliSubAgentOptions): Askable {
   });
   const label = options.name;
 
-  const runSpawn = async (bridge: CliObserverBridge, userMessage: string): Promise<string> => {
+  const runSpawn = async (
+    bridge: CliObserverBridge,
+    userMessage: string,
+  ): Promise<{ readonly text: string; readonly degraded: boolean }> => {
     const hooks = bridge.beginSpawn();
     const answer = await agent.chat({ userMessage }, hooks);
     bridge.endSpawn();
     // #2377 — the sub-agent's turn drained its own connect requests onto its
     // answer; hand them to the calling turn, or its Connect card never shows.
     recordPendingMcpConnects(answer.mcpConnectRequired);
-    return answer.text;
+    // ADR-0404 — a degraded turn is no answer: the calling model learns
+    // what already ran, so it does not ask for it again.
+    if (answer.degraded === true) {
+      return { text: degradedSubAgentResult(label, answer.committedTools ?? [], answer.correlationId), degraded: true };
+    }
+    return { text: answer.text, degraded: false };
   };
 
   return {
@@ -98,7 +117,10 @@ export function createCliSubAgent(options: CliSubAgentOptions): Askable {
         // #2214 — a stopped caller gets no (further) spawn. A spawn already
         // running is not cut off; the caller's tools refuse its calls.
         throwIfAskAborted(askOptions, `cli-sub-agent ${label}`);
-        const first = await runSpawn(bridge, question);
+        const firstSpawn = await runSpawn(bridge, question);
+        const first = firstSpawn.text;
+        // A degraded first pass is never re-prompted: what ran stays done.
+        if (firstSpawn.degraded) return first;
         throwIfAskAborted(askOptions, `cli-sub-agent ${label}`);
         const expected = bareToolName(askOptions?.expectedTurnToolUse);
         const budget = askOptions?.maxEscalations ?? 1;
@@ -118,7 +140,7 @@ export function createCliSubAgent(options: CliSubAgentOptions): Askable {
         // side effects remain) and which tools it ran.
         let second: string;
         try {
-          second = await runSpawn(bridge, reprompt);
+          second = (await runSpawn(bridge, reprompt)).text;
         } catch (err) {
           throw rePromptError(label, expected, [...bridge.calledTools], err);
         }
@@ -219,4 +241,24 @@ function adaptSubAgentTool(tool: LocalSubAgentTool): DomainTool {
       return typeof raw === 'string' ? raw : raw.output;
     },
   };
+}
+
+/**
+ * ADR-0404 — what the calling model reads when a CLI sub-agent's turn ended
+ * degraded (its tools ran, a later step failed): the tool ids and the
+ * reference, and that they must not run again. Model-facing, so English.
+ * Deliberately not an `Error:` result: the call did take effect, and the
+ * calling turn must count it as committed (#506).
+ */
+export function degradedSubAgentResult(
+  label: string,
+  committedTools: readonly string[],
+  correlationId: string | undefined,
+): string {
+  const tools = committedTools.length > 0 ? committedTools.join(', ') : 'some of its tools';
+  return (
+    `Sub-agent ${label} did not finish its answer. These tools had already run and took effect: ` +
+    `${tools}. Do not ask it to repeat them; tell the user what ran and that the answer is missing` +
+    `${correlationId ? ` (reference ${correlationId})` : ''}.`
+  );
 }

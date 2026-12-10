@@ -17,12 +17,13 @@ import type { ExecutionAuthorizationService, ScopedAgentTurnRequest } from '@ida
 
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
-import { wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
 import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
 import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const OTHER_PLUGIN = '@acme/other-archetype';
 
@@ -64,6 +65,7 @@ function setup() {
   } as unknown as ExecutionAuthorizationService;
   const turnService = (callerPluginId = ENGINE) =>
     createScopedAgentTurnService({
+      engineTurns: runAsEngineTurn,
       getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => ['teams'] }) as never,
       callerPluginId,
       isEngine: () => true,

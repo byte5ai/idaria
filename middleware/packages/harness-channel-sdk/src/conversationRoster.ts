@@ -45,8 +45,19 @@ export interface ConversationRoster {
   /** When the platform answered, ISO 8601 in UTC. A cached answer keeps the
    *  time of the original read. */
   readAt?: string;
-  /** Why the roster is `partial` or `unknown`, for an operator to read. */
+  /**
+   * Why the roster is `partial` or `unknown`, for an operator to read.
+   * ADR-0406 — a fixed sentence the plugin wrote for {@link statusCode}, plus
+   * at most an HTTP status. No text of the platform's error, no response
+   * body, no URL, token or id; those go to the plugin's log.
+   */
   statusDetail?: string;
+  /**
+   * ADR-0406 — stable identifier of why the roster is not `complete` (lower
+   * snake case, for example `forbidden`, `rate_limited`, `platform_error`).
+   * Absent on a provider that predates the field.
+   */
+  statusCode?: string;
 }
 
 export type ConversationRosterStatus = 'complete' | 'partial' | 'unknown';

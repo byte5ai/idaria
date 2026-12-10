@@ -22,6 +22,7 @@ import { WebSocketRegistry } from '../../src/channels/webSocketRegistry.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * Live channel WebSockets follow the session that opened them, end to end:
@@ -152,11 +153,12 @@ async function start(): Promise<Harness> {
   app.use(express.json());
   app.use(
     '/api',
-    createRequireAuth({ signingKey: KEY, whitelist, sessions, publicPaths: publicPaths() }),
+    createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist, sessions, publicPaths: publicPaths() }),
   );
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      whitelist: { isAllowed: () => false },
       registry,
       userStore,
       signingKey: KEY,

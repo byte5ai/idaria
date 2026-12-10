@@ -12,6 +12,7 @@ import type { UploadedPackageStore } from '../plugins/uploadedPackageStore.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import { isTruthyFlag } from '../http/requestFlags.js';
 import { auditActorFromRequest, recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
  * Zip-upload endpoints for agent packages.
@@ -91,6 +92,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
       });
     },
     async (req: Request, res: Response) => {
+      const uploadedBy = signedInEmail(req);
       const file = (req as Request & { file?: Express.Multer.File }).file;
       if (!file) {
         res.status(400).json({
@@ -99,9 +101,6 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
         });
         return;
       }
-      const session = (req as Request & { session?: { email: string } })
-        .session;
-      const uploadedBy = session?.email ?? 'unknown';
 
       // #1455 — an older zip of an installed plugin is refused unless the
       // operator confirms. The consent travels as a multipart text field (what
@@ -173,6 +172,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
   const log = deps.log ?? ((msg: string) => console.log(msg));
 
   router.delete('/:id', async (req: Request, res: Response) => {
+    const removedBy = signedInEmail(req);
     const rawId = req.params['id'];
     const id = typeof rawId === 'string' ? rawId : '';
     if (!id) {
@@ -209,7 +209,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
     // #1490 — the removal used to leave no trace at all.
     const actor = auditActorFromRequest(req);
     log(
-      `[upload] package removed id=${id} version=${removed?.version ?? '?'} by=${actor.email ?? actor.id ?? 'unknown'}`,
+      `[upload] package removed id=${id} version=${removed?.version ?? '?'} by=${removedBy}`,
     );
     if (deps.audit) {
       try {

@@ -13,12 +13,12 @@ import { describe, it } from 'node:test';
 import { CapabilityParseError, ServiceNotDeclaredError } from '@idaria/plugin-api';
 
 import {
-  createPluginContext,
   type CreatePluginContextOptions,
 } from '../src/platform/pluginContext.js';
 import { declaresServiceMajor, versionedServiceRef } from '../src/platform/pluginServiceGrants.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { adaptManifestV1, type PluginCatalog } from '../src/plugins/manifestLoader.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const PLUGIN = '@acme/consumer';
 

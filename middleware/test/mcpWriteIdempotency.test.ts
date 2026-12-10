@@ -17,18 +17,17 @@ import type { AddressInfo } from 'node:net';
 // reaches the transport layer. That failure looks exactly like a broken feature.
 import { LoopbackMcpServer } from '../packages/harness-orchestrator/src/loopbackMcpServer.js';
 import {
-  McpManager,
   mcpNativeHandler,
   type McpCallLogEntry,
   type McpServerConfig,
 } from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
 import { ToolIdempotencyStore } from '../packages/harness-orchestrator/src/toolIdempotency.js';
 import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import type { WriteCapability } from '../packages/plugin-api/src/writeCapabilities.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
+import { McpManager, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #542 prerequisite — duplicate-write protection across the MCP transport retry.

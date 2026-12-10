@@ -26,7 +26,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
 
 import { createApiKeyStore } from '../../packages/harness-api-key-auth/src/apiKeyStore.js';
@@ -35,6 +35,7 @@ import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateL
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
 import { createInProcessClient, type InProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,
@@ -217,7 +218,7 @@ describe('channelApi/chatRouter — #1105 answerSource on a server-rendered turn
   });
 
   it('leaves answerIsError unset when the render is an ordinary answer', async () => {
-    const { client, apiKeys } = buildClient('Anna Rüsche: 30 Tage', false);
+    const { client, apiKeys } = buildClient('Matthias Bärwald: 30 Tage', false);
     const { done } = await runTurn(client, apiKeys);
 
     assert.equal(done['answerSource'], 'privacy-render');

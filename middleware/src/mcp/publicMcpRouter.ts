@@ -24,8 +24,10 @@ import { Router } from 'express';
 import type { RequestHandler } from 'express';
 
 import type { ApiKeyStore, AuditLog, RateLimiter } from '@idaria/api-key-auth';
-import { requireApiKey } from '@idaria/api-key-auth';
+import { apiKeyPrincipalOf, requireApiKey } from '@idaria/api-key-auth';
 import { AI_PROVENANCE_HEADER, AI_PROVENANCE_HEADER_VALUE } from '@idaria/channel-sdk';
+
+import { selfAuthenticated } from '../auth/signedInMounts.js';
 
 import { PUBLIC_MCP_PATH } from './publicMcpPath.js';
 import { PublicMcpServer, type PublicMcpServerDeps } from './publicMcpServer.js';
@@ -87,8 +89,9 @@ export function createPublicMcpRouter(deps: PublicMcpRouterDeps): Router {
       routeLabel: PUBLIC_MCP_PATH,
     }),
     setProvenanceHeader,
-    server.handler(),
+    server.handler((req) => apiKeyPrincipalOf(req, deps.apiKeys)),
   );
 
-  return router;
+  // ADR 0449 — served without a session: `requireApiKey` checks the caller.
+  return selfAuthenticated(router);
 }

@@ -22,7 +22,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { TurnIdentityGuardVerdict } from '@idaria/plugin-api';
 
+import { consumerHandles } from '../bootHandles.js';
+import { runGeneratorInStore } from '../generatorInStore.js';
 import type { SessionLogEntry } from '../sessionLogger.js';
+
+import type { IdentityRewriteCause, IdentityRewriteCheck } from './identityRewrite.js';
 
 /** What the guard decided about the turn's answer. */
 export interface AnswerVerdict {
@@ -34,10 +38,81 @@ export interface AnswerVerdict {
 /** Rewrites one recorded row with the verdict. Expected not to throw. */
 export type RecordedRowAmend = (verdict: AnswerVerdict) => Promise<void>;
 
+/** What a colleague wrote in the turn, in the wording its own model produced (masked). */
+export interface ColleagueMessage {
+  readonly name: string;
+  readonly text: string;
+}
+
 export class AnswerRecordGate {
   readonly #rows: RecordedRowAmend[] = [];
   readonly #held: Array<() => void> = [];
+  readonly #consulted = new Set<string>();
+  readonly #messages: ColleagueMessage[] = [];
+  readonly #teamKnowledge: string[] = [];
   #verdict: AnswerVerdict | undefined;
+  #rewriteCheck: IdentityRewriteCheck | undefined;
+  #rewriteAsked = false;
+
+  /** ADR-0391 — the guard offers the loop a check of its draft (once per turn). */
+  offerIdentityRewrite(check: IdentityRewriteCheck): void {
+    this.#rewriteCheck = check;
+  }
+
+  /**
+   * ADR-0391 — the loop's last step before it ends a turn: undefined when the
+   * draft may stand (or the turn's one rewrite is used, or no guard offered a
+   * check), else why the guard blocked it. A rewrite is granted once; a later
+   * call, also from a verifier re-entry of the same turn, gets undefined.
+   */
+  async identityRewrite(answer: string): Promise<IdentityRewriteCause | undefined> {
+    const check = this.#rewriteCheck;
+    if (!check || this.#rewriteAsked || this.#verdict) return undefined;
+    const cause = await check(answer);
+    if (cause) this.#rewriteAsked = true;
+    return cause;
+  }
+
+  /**
+   * ADR-0379 — the agent asked this colleague in the turn. Its answer may talk
+   * about the colleague without naming it, so the guard judges all of it.
+   */
+  noteConsulted(displayName: string): void {
+    this.#consulted.add(displayName);
+  }
+
+  /**
+   * ADR-0387 — a colleague's message the agent could read and may build on
+   * (a member of its team). The guard judges the answer against it.
+   */
+  noteColleagueMessage(displayName: string, text: string): void {
+    this.#messages.push({ name: displayName, text });
+  }
+
+  /**
+   * ADR-0387 item 10 — something the agent kept from what its team read for
+   * it and reused in this turn (a note, recalled context), while its basis
+   * holds. The guard judges the answer against it: the agent may say what its
+   * team reported, and nothing its memory does not hold.
+   */
+  noteTeamKnowledge(text: string): void {
+    if (text.trim().length > 0 && !this.#teamKnowledge.includes(text)) this.#teamKnowledge.push(text);
+  }
+
+  /** What the agent reused of its team's earlier reports in this turn, in order. */
+  get teamKnowledge(): readonly string[] {
+    return [...this.#teamKnowledge];
+  }
+
+  /** The readable messages of colleagues in this turn, in order. */
+  get colleagueMessages(): readonly ColleagueMessage[] {
+    return [...this.#messages];
+  }
+
+  /** The colleagues asked so far, by display name. */
+  get consulted(): readonly string[] {
+    return [...this.#consulted];
+  }
 
   /** A row of this turn was written; it is amended once the guard decides. */
   recorded(amend: RecordedRowAmend): void {
@@ -70,11 +145,14 @@ export class AnswerRecordGate {
 }
 
 /** The row of a withheld answer: the user's message, no answer (nor its
- *  masked twin) for the agent's memory. The notice the user saw is the
+ *  masked twin, nor a colleague's contribution) for the agent's memory. The notice the user saw is the
  *  channel's: only the user-visible web-chat mirror keeps it. */
 export function withoutAnswer(entry: SessionLogEntry, notice?: string): SessionLogEntry {
+  // ADR-0390 — what colleagues contributed goes with the answer: a turn whose
+  // labels the room may not read keeps nothing a later turn could show.
+  const { colleagueContributions: _dropped, ...rest } = entry;
   return {
-    ...entry,
+    ...rest,
     assistantAnswer: '',
     ...(entry.maskedView !== undefined ? { maskedView: { ...entry.maskedView, assistantAnswer: '' } } : {}),
     ...(notice !== undefined ? { transcriptAnswer: notice } : {}),
@@ -88,34 +166,25 @@ export function currentAnswerRecordGate(): AnswerRecordGate | undefined {
   return storage.getStore();
 }
 
-/** Runs `fn` with `gate` as the turn's record gate. */
-export function runWithAnswerRecordGate<T>(gate: AnswerRecordGate, fn: () => Promise<T>): Promise<T> {
-  return storage.run(gate, fn);
+/** Runs work with a gate as the turn's record gate. */
+export interface AnswerRecordGateRunners {
+  run<T>(gate: AnswerRecordGate, fn: () => Promise<T>): Promise<T>;
+  /** The generator twin of `run`: every step of the inner stream runs with
+   *  `gate` (an async generator resumes in its caller's context otherwise). */
+  runGenerator<T>(gate: AnswerRecordGate, make: () => AsyncIterable<T>): AsyncGenerator<T>;
 }
 
-/** The generator twin of {@link runWithAnswerRecordGate}: every step of the
- *  inner stream runs with `gate` (an async generator resumes in its caller's
- *  context otherwise). */
-export async function* runGeneratorWithAnswerRecordGate<T>(
-  gate: AnswerRecordGate,
-  make: () => AsyncIterable<T>,
-): AsyncGenerator<T> {
-  const inner = storage.run(gate, () => make()[Symbol.asyncIterator]());
-  let exhausted = false;
-  try {
-    for (;;) {
-      const step = await storage.run(gate, () => inner.next());
-      if (step.done) {
-        exhausted = true;
-        return;
-      }
-      yield step.value;
-    }
-  } finally {
-    if (!exhausted && inner.return) {
-      await storage.run(gate, async () => {
-        await inner.return?.(undefined);
-      });
-    }
-  }
-}
+/**
+ * #2716 / ADR 0442 — the opener, a boot handle. Slots: the identity guard
+ * takes `guard` when its module loads; `kernel` is the kernel's, closed at
+ * boot. Not in the package index.
+ */
+export const installAnswerRecordGates = consumerHandles<'guard' | 'kernel', AnswerRecordGateRunners, 'guard'>(
+  'answer record gate',
+  ['guard', 'kernel'],
+  {
+    run: (gate, fn) => storage.run(gate, fn),
+    runGenerator: <T>(gate: AnswerRecordGate, make: () => AsyncIterable<T>) => runGeneratorInStore(storage, gate, make),
+  },
+  { guard: 'identity guard' },
+);

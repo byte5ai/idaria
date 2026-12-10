@@ -24,7 +24,6 @@ import type { PrivacyGuardService } from '@idaria/plugin-api';
 import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   type OrchestratorOptions,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
@@ -41,6 +40,7 @@ import {
   verifiedTurn,
 } from '../_helpers/replayTurnFixture.js';
 import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const ROW = `{"customer":"K-1001","contact":"${EMAIL}"}`;
 const NOTICE = /^Error: tool `lookup_customer` ran, but the privacy boundary could not process its result, so the result was withheld\./;

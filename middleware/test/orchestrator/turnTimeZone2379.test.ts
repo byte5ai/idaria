@@ -19,7 +19,6 @@ import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
 import {
-  buildOrchestratorForAgent,
   type OrchestratorDeps,
 } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
@@ -32,6 +31,7 @@ import {
   turnClock,
   turnContext,
 } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { buildOrchestratorForAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 describe('#2379 · resolveTurnTimeZone falls back safely', () => {
   it('keeps a valid IANA zone', () => {

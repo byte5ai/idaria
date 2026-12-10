@@ -13,6 +13,7 @@ import { renderTableText, type ChatTurnInput, type SemanticAnswer } from '@idari
 
 import {
   answerWithheldText,
+  isUnattendedWork,
   readersOf,
   seededDiscretionFor,
   unionLabels,
@@ -22,11 +23,12 @@ import {
 import { recordUsage } from '../packages/harness-usage-telemetry/src/index.js';
 import { ConductorEventRouter } from '../src/conductor/eventRouter.js';
 import { columnsOf, createDataActionRunner, extractRows, toTableData } from '../src/triggers/dataActions.js';
-import { createKernelExecutors, NOTHING_TO_SAY, triggerTurnHint } from '../src/triggers/kernelExecutors.js';
+import { NOTHING_TO_SAY, triggerTurnHint } from '../src/triggers/kernelExecutors.js';
 import { parseQuietHours, quietUntil, recipientKey } from '../src/triggers/proactiveGate.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import { conversationIdOf, triggerSummary } from '../src/triggers/triggerTools.js';
 import type { Trigger } from '../src/triggers/types.js';
+import { createKernelExecutors } from './_helpers/kernelBuiltFactories.js';
 
 const trigger = (over: Partial<Trigger> = {}): Trigger => ({
   id: '11111111-1111-1111-1111-111111111111',
@@ -180,6 +182,24 @@ describe('#2082 trigger turn', () => {
     assert.equal(out.delivered, false);
     assert.equal(out.error, undefined);
     assert.equal(sent.length, before);
+  });
+
+  it('a firing turn is unattended work on the kernel record (#2603)', async () => {
+    let unattended: boolean | undefined;
+    const exec = createKernelExecutors({
+      store,
+      dataActions: createDataActionRunner(() => new Map()),
+      gate,
+      agentChat: () => ({
+        chat: async () => {
+          unattended = isUnattendedWork();
+          return { text: NOTHING_TO_SAY };
+        },
+      }),
+    });
+    await exec.turn(trigger(), 'go', status);
+    assert.equal(unattended, true);
+    assert.equal(isUnattendedWork(), false);
   });
 
   it('a throwing turn is a failure that still reports what it spent', async () => {

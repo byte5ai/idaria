@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { LlmProvider } from '@idaria/llm-provider';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import { resolveClaudeCliBin } from '../../platform/cliBinary.js';
 import {
   LocalSubAgent,
@@ -26,6 +27,9 @@ import type { DraftStore } from './draftStore.js';
 import { PreviewDraftAgentUnavailableError, type PreviewDraftAgentRef } from './previewDraftAgents.js';
 import type { PreviewHandle, PreviewToolDescriptor } from './previewRuntime.js';
 import type { AgentSpecSkeleton, TranscriptEntry } from './types.js';
+import { showToOperator } from './previewDraftFailure.js';
+import { describeInternalError } from '../../routes/internalErrorAnswer.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
  * PreviewChatService — the Plugin Builder's preview chat against an active
@@ -86,6 +90,8 @@ interface Askable {
 }
 
 export interface SubAgentBuildOptions {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   name: string;
   /** OM-101 — absent on the subscription path; the CLI owns the loop there. */
   provider?: LlmProvider;
@@ -104,6 +110,8 @@ export interface PreviewDraftAgentSource {
 }
 
 export interface PreviewChatServiceDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   resolveProvider: BuilderProviderResolver;
   draftStore: DraftStore;
   /** Spec 2042 §5.10 — every preview turn is a turn of a draft agent row. */
@@ -168,7 +176,10 @@ export class PreviewChatService {
     this.draftStore = deps.draftStore;
     this.draftAgents = deps.draftAgents;
     this.systemPromptFor = deps.systemPromptFor ?? previewDraftAgentPrompt;
-    this.buildSubAgent = deps.buildSubAgent ?? defaultBuildSubAgent;
+    // ADR 0447 rule 2 — the marker stays in this closure, never on the instance.
+    const build = deps.buildSubAgent ?? defaultBuildSubAgent;
+    const markKernelBuilt = deps.markKernelBuilt;
+    this.buildSubAgent = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
     this.maxTokens = deps.subAgentMaxTokens ?? DEFAULT_MAX_TOKENS;
     this.maxIterations = deps.subAgentMaxIterations ?? DEFAULT_MAX_ITERATIONS;
     this.log = deps.logger ?? (() => {});
@@ -212,11 +223,12 @@ export class PreviewChatService {
     try {
       draftAgent = await this.draftAgents.ensure(draftId, (draft.spec.name || opts.handle.agentId).trim());
     } catch (err) {
-      yield {
-        type: 'error',
-        code: err instanceof PreviewDraftAgentUnavailableError ? err.code : 'builder.preview_draft_agent_failed',
-        message: err instanceof Error ? err.message : String(err),
-      };
+      if (err instanceof PreviewDraftAgentUnavailableError) {
+        yield { type: 'error', code: err.code, message: err.message };
+        return;
+      }
+      console.error(`[preview-chat] draft agent of ${draftId} failed: ${describeInternalError(err)}`);
+      yield { type: 'error', code: 'builder.preview_draft_agent_failed', message: 'the preview could not be started; try again later' };
       return;
     }
 
@@ -343,7 +355,7 @@ export class PreviewChatService {
       return;
     }
     if (askError) {
-      throw askError;
+      throw showToOperator(askError);
     }
 
     yield { type: 'chat_message', role: 'assistant', text: assistantText };
@@ -365,6 +377,14 @@ export class PreviewChatService {
   }
 
   async runDirectTool(opts: RunDirectToolOptions): Promise<DirectToolResult> {
+    // ADR-0423 — a `conductor_only` tool runs only as a workflow action step.
+    if (opts.handle.toolkit.conductorOnly?.has(opts.toolId) === true) {
+      logConductorOnlyRefusal({ tool: opts.toolId, owner: opts.handle.agentId, route: 'builder_preview' });
+      return {
+        result: { error: `${opts.toolId} runs only as a workflow action step (conductor_only)` },
+        isError: true,
+      };
+    }
     const tool = opts.handle.toolkit.tools.find((t) => t.id === opts.toolId);
     if (!tool) {
       return {
@@ -434,6 +454,7 @@ function defaultBuildSubAgent(opts: SubAgentBuildOptions): Askable {
   // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
     return createCliSubAgent({
+      ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
       name: opts.name,
       systemPrompt: opts.systemPrompt,
       model: opts.cliModel,

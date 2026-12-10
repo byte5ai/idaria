@@ -10,6 +10,8 @@ import { InMemoryCredentialStore, makePrincipal, type EncryptedSecretMaterial, t
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { turnContext, type TurnContextValue } from '@idaria/orchestrator';
 
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
+
 import { InMemoryCredentialAskStore } from '../src/credentials/asks.js';
 import {
   AgentCredentialGrantSnapshot,
@@ -116,12 +118,20 @@ async function serviceCredential(h: Harness, name = 'github'): Promise<string> {
 }
 
 async function personalCredential(h: Harness, name = 'otto-token'): Promise<string> {
-  const cred = await h.credentials.createCredential({ name, kind: 'personal', owner: OWNER, secret: SECRET, createdBy: 'op' });
+  // ADR-0394: askable = an egress declaration set by the owner.
+  const cred = await h.credentials.createCredential({
+    name,
+    kind: 'personal',
+    owner: OWNER,
+    secret: SECRET,
+    createdBy: 'acct-cluster-otto',
+    broker: { host: 'api.example.com', injectionScheme: 'bearer', allowedMethods: ['GET'], pathPrefixes: ['/v1'] },
+  });
   return cred.id;
 }
 
 function inTurn<T>(fn: () => Promise<T>, extra: Partial<TurnContextValue> = {}): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't1', turnDate: '2026-11-28', agentSlug: AGENT.slug, accountUserId: ACCOUNT, ...extra } as TurnContextValue,
     fn,
   );

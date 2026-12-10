@@ -11,11 +11,12 @@
  *  - `memoryAccess: 'discreet'`: recall and the knowledge graph only, and only
  *    when B runs `members` context memory with A's audience; `'none'`: none.
  *
- * A process-wide store (like `runAsEngineTurn`): this package can be loaded
- * twice, and a scope entered through one copy must be visible to the other.
+ * A module-private store (like the engine-turn scope, #2662): the kernel loads
+ * this package once; a second copy sees no consultation run (fail closed).
  */
 
-import { processWideStore } from '../facilitatorAgent.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { LabelSet, Readers } from '../discretion/labels.js';
 
 export type ConsultationMemoryAccess = 'none' | 'discreet';
@@ -26,6 +27,11 @@ export interface ConsultationRunScope {
   /** A: the consulting agent. */
   readonly fromAgentSlug: string;
   readonly fromTurnId: string;
+  /**
+   * ADR 0376 — A's turn in the list of running turns (`liveTurns`), taken by
+   * the broker when A asks. Absent when A's turn is not listed.
+   */
+  readonly askedByTurn?: string;
   readonly callId: string;
   /** Plugin ids (or `mcp:<serverId>`) whose tools B may use in this run. */
   readonly allowedPluginIds: ReadonlySet<string>;
@@ -36,6 +42,12 @@ export interface ConsultationRunScope {
    * B (an integration write of B is checked against A's labels too).
    */
   readonly initialLabels?: LabelSet;
+  /**
+   * ADR-0431 — the labels of A's turn that B's run does not start with (the
+   * context labels of other conversations, for a team member that can write).
+   * B's egress checks do not see them; everything B's run stores keeps them.
+   */
+  readonly keptLabels?: LabelSet;
   /**
    * Who reads A's conversation. B answers into that room (it runs with A's
    * origin but carries no sender), so its label of the conversation carries
@@ -55,6 +67,12 @@ export interface ConsultationRunScope {
 export interface ConsultationRunResult {
   labels?: LabelSet;
   wireAnswer?: string;
+  /**
+   * ADR-0387 item 13 — true only when B's shield vouched that the wire answer
+   * holds none of its surrogates (a surrogate amount or date reads like a
+   * real figure). Anything else: A's model does not read the wording.
+   */
+  wireSurrogateFree?: boolean;
   /** True when B's turn ran with a privacy shield (the wire answer is masked). */
   shielded?: boolean;
   /**
@@ -64,11 +82,23 @@ export interface ConsultationRunResult {
   expired?: boolean;
 }
 
-const consultationRuns = processWideStore<ConsultationRunScope>('idaria.consultation.run');
+/** #2662 — module-private: only the consultation broker enters it. */
+const consultationRuns = new AsyncLocalStorage<ConsultationRunScope>();
 
-/** Kernel-only: the consultation broker is the single caller. */
-export function runAsConsultation<T>(scope: ConsultationRunScope, fn: () => T): T {
-  return consultationRuns.run(scope, fn);
+/** Runs `fn` as the consulted agent's run of `scope`. */
+export type ConsultationRunner = <T>(scope: ConsultationRunScope, fn: () => T) => T;
+
+let consultationRunsInstalled = false;
+
+/**
+ * #2697 / ADR 0442 — the one opener of consultation runs. The kernel takes it
+ * when its module loads, before any plugin is loaded, and hands it to the
+ * consultation broker only. Every later call throws. Not in the package index.
+ */
+export function installConsultationRuns(): ConsultationRunner {
+  if (consultationRunsInstalled) throw new Error('the consultation run scope is already installed');
+  consultationRunsInstalled = true;
+  return (scope, fn) => consultationRuns.run(scope, fn);
 }
 
 export function currentConsultation(): ConsultationRunScope | undefined {

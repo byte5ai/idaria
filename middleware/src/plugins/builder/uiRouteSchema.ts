@@ -27,6 +27,7 @@
  */
 
 import { z } from 'zod';
+import { ACCESS_SCOPE_ID_MAX_LENGTH, ACCESS_SCOPE_ID_PATTERN } from '@idaria/plugin-api';
 
 // Route-id is slug-style — lowercase letters/digits/dashes, must start
 // with a letter. Maps to slot keys (`ui-<id>-component`) and to the
@@ -138,6 +139,18 @@ export const UiRouteSchema = z
      * (`(x) => x`) wenn nicht gesetzt.
      */
     output_transform_slot: z.string().optional(),
+    /**
+     * ADR 0424 — the access scope the page's data needs, declared in
+     * `permissions.access_scopes`. Codegen guards the page (browser and
+     * Teams tab) with the kernel's answer for the caller, and registers it
+     * only on a host that enforces scopes. A page whose `data_binding` tool
+     * has an access scope must carry the same one.
+     */
+    access_scope: z
+      .string()
+      .max(ACCESS_SCOPE_ID_MAX_LENGTH)
+      .regex(ACCESS_SCOPE_ID_PATTERN, 'access scope id: lower-case dotted segments, e.g. "hr.absences"')
+      .optional(),
   })
   .strict();
 

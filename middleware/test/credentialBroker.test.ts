@@ -273,7 +273,7 @@ describe('#578 CredentialBroker', () => {
     );
   });
 
-  it('denies: a `personal` credential — the broker only serves `service` credentials', async () => {
+  it('denies: a `personal` credential without an egress declaration (ADR-0394)', async () => {
     const cred = await store.createCredential({
       name: 'personal-cred',
       kind: 'personal',
@@ -283,7 +283,7 @@ describe('#578 CredentialBroker', () => {
     });
     await assert.rejects(
       () => broker.request(cred.id, ALICE, { host: 'api.example.com', method: 'GET', path: '/v1/x' }),
-      (err: unknown) => err instanceof BrokerDenialError && err.reason === 'not-a-service-credential',
+      (err: unknown) => err instanceof BrokerDenialError && err.reason === 'no-egress-declaration',
     );
   });
 
@@ -292,7 +292,7 @@ describe('#578 CredentialBroker', () => {
     await grant(store, { credentialId: cred.id });
     await assert.rejects(
       () => broker.request(cred.id, ALICE, { host: 'api.example.com', method: 'GET', path: '/v1/x' }),
-      (err: unknown) => err instanceof BrokerDenialError && err.reason === 'not-a-service-credential',
+      (err: unknown) => err instanceof BrokerDenialError && err.reason === 'no-egress-declaration',
     );
   });
 

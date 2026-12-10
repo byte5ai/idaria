@@ -84,6 +84,9 @@ export type TargetedDeliveryOutcome =
         | 'not_permitted'
         | 'app_not_installed'
         | 'blocked';
+      /** ADR-0406 — a fixed sentence the channel plugin wrote for `code`: no
+       *  text of the platform's error, no response body, no URL, token or id.
+       *  The original goes to the plugin's log; the kernel bounds what it gets. */
       message: string;
     };
 

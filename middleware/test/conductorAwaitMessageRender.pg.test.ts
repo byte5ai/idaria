@@ -78,6 +78,7 @@ describe('ConductorAwaitStore — stored message rendering (pg)', { skip: !pgAva
     const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'noop' }], transitions: [] };
     const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
     const run = await runStore.create({
+      discretionLabels: { labels: [] },
       workflowVersionId: version.id,
       entryStepId: 's1',
       context: context as never,
@@ -179,6 +180,7 @@ describe('ConductorAwaitStore — stored message rendering (pg)', { skip: !pgAva
       reminderIntervalMs: null,
       deadlineAt: null,
       fallbackTransitionId: null,
+      notifyOnOpen: true,
     });
     assert.equal(created.message, RENDERED);
     assert.equal((await awaitStore.get(created.id))?.message, RENDERED);

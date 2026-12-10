@@ -78,6 +78,7 @@ import type {
 import type { McpAuthPromptMint } from './mcp/mcpAuthPromptMint.js';
 import type { PrivacyTurnHandle } from './privacyHandle.js';
 import { turnContext } from './turnContext.js';
+import { withUploadNamesMasked } from './uploadIngest.js';
 
 /**
  * Longest returned error body (after the `Error:` prefix) that is redacted.
@@ -345,7 +346,8 @@ export async function withholdThrownToolError(input: {
       privacy === undefined
         ? readable.text
         : await guardControlFlowResult({ toolName, result: readable.text, privacy, site });
-    return { text, withheld: false, refused: readable.refused };
+    // ADR-0433 — the name net covers a refusal's readable text too.
+    return { text: withUploadNamesMasked(text), withheld: false, refused: readable.refused };
   }
   const message = messageOf(err);
   const withhold = privacy !== undefined;
@@ -356,7 +358,7 @@ export async function withholdThrownToolError(input: {
   );
   if (!withhold) {
     const format = input.formatRaw ?? ((m: string): string => `${TOOL_ERROR_PREFIX} ${m}`);
-    return { text: format(message), withheld: false, refused: false };
+    return { text: withUploadNamesMasked(format(message)), withheld: false, refused: false };
   }
   await recordSafely(
     privacy,

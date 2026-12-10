@@ -10,8 +10,10 @@ import type {
 import type { PrivacyGuardService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { SessionLogEntry } from '../../packages/harness-orchestrator/src/sessionLogger.js';
+import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { causeOf } from '../_helpers/turnFailureCause.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #644 — the streaming `done` event's `answer` now carries the AI-Act Art. 50
 // marking, folded at the delivery boundary; the session log records the RAW
@@ -269,10 +271,13 @@ describe('Issue #506 — report success when a tool already committed', () => {
         'error',
         'the run trace still claims success for a turn that threw',
       );
+      // ADR-0404 — the event leaves the kernel without the failure text;
+      // the cause rides it for server-side readers (status card) only.
+      assert.equal(done.runTrace?.error, undefined, 'the failure text went out on the wire');
       assert.equal(
-        done.runTrace?.error,
+        (turnFailureCauseOf(done) as Error | undefined)?.message,
         'boom: provider hard-failed',
-        'the run trace records the failure without its cause',
+        'the server-side cause is missing',
       );
       // No hardcoded prose in the orchestrator: the catch block emits a
       // language-free marker and the DELIVERED wording is composed at the
@@ -365,7 +370,10 @@ describe('Issue #506 — report success when a tool already committed', () => {
     const error = errorEvents[0];
     assert.ok(error && error.type === 'error');
     if (error && error.type === 'error') {
-      assert.match(error.message, /boom: provider hard-failed/);
+      // ADR-0404 — the public sentence; the original is the server's.
+      assert.doesNotMatch(error.message, /boom/);
+      assert.equal(error.stage, 'model');
+      assert.match(String(causeOf(turnFailureCauseOf(error))), /boom: provider hard-failed/);
     }
 
     // A genuine failure with nothing committed must NOT persist a session

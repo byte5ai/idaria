@@ -11,6 +11,7 @@ import { throwIfAskAborted, type AskObserver, type AskOptions } from './tools/do
 import {
   fieldExemptModelCopy,
   internFailedNotice,
+  helperToolProvider,
   isInternExemptCall,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
@@ -29,6 +30,7 @@ import {
   type SubAgentExecution,
 } from './subAgentModelFallback.js';
 import { type SubAgentEffortFor } from './subAgentEffort.js';
+import { withUploadNamesMasked } from './uploadIngest.js';
 import { SubAgentRefusalError } from './subAgentRefusal.js';
 import {
   UnknownOutcomeCalls,
@@ -51,7 +53,7 @@ import { personalFieldsWithheld } from './discretion/fieldRights.js';
 
 // `LocalSubAgentTool` and `LocalSubAgentToolSpec` were inlined here
 // pre-S+9.3. They have moved to `@idaria/plugin-api` so plugin-side
-// tool factories (e.g. `createGraphLookupTool` in `@idaria/verifier`)
+// tool factories (e.g. the `query_graph` factory in integration-odoo)
 // can produce values of those shapes without reaching back into kernel
 // source. Re-exported for kernel-internal consumers that previously
 // imported from `./localSubAgent.js`.
@@ -699,7 +701,8 @@ export class LocalSubAgent {
     // Plugin self-extension (Layer 1) — fold the runtime limit note into the
     // result string so it survives every downstream return path (bypass,
     // fall-through). PII-free + deterministic, safe through the data-plane.
-    const result = appendLimitSignalNote(rawOutput, limitSignal);
+    // ADR-0433 §4 — the name net, as on `Orchestrator.dispatchTool`.
+    const result = withUploadNamesMasked(appendLimitSignalNote(rawOutput, limitSignal));
     const postcondition = typeof raw === 'string' ? undefined : raw.postcondition;
     // Carried by every return below. A wrapper that caught the exception
     // itself (the tool bridges, `toolErrorFromException`) returns the withheld
@@ -734,7 +737,7 @@ export class LocalSubAgent {
       // first so it wins over every other branch. The exemption covers the
       // normal result only: an exempt tool's `Error:` text takes the same
       // redaction as below, like on the orchestrator's dispatch.
-      if (isInternExemptCall(toolName, input)) {
+      if (isInternExemptCall(toolName, input, helperToolProvider(tool))) {
         if (isGuardedControlFlowResult(result, authPromptMint)) {
           return {
             output: await guardControlFlowResult({

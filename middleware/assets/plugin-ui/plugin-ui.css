@@ -2495,10 +2495,10 @@
   --step-kind-badge-fg: #0B0B0B;
   --canvas-edge: light-dark(#B1B1B7, #8D919C);
   --canvas-edge-selected: light-dark(#555555, #D2D5DD);
-  --accent: light-dark(#1F8FA3, #6FC8D6);
-  --accent-hover: light-dark(#197D90, #88D2DE);
-  --accent-active: light-dark(#146B7C, #A1DCE6);
-  --accent-subtle: light-dark(rgba(31, 143, 163, 0.12), rgba(111, 200, 214, 0.20));
+  --accent: light-dark(#1B8092, #6FC8D6);
+  --accent-hover: light-dark(#006F81, #88D2DE);
+  --accent-active: light-dark(#005E6E, #A1DCE6);
+  --accent-subtle: light-dark(rgba(27, 128, 146, 0.12), rgba(111, 200, 214, 0.20));
   --accent-glow: light-dark(rgba(60, 175, 195, 0.32), rgba(111, 200, 214, 0.32));
   --accent-glow-strong: light-dark(rgba(60, 175, 195, 0.48), rgba(111, 200, 214, 0.48));
   --accent-glow-core: light-dark(rgba(180, 238, 248, 0.60), rgba(210, 245, 250, 0.50));
@@ -2609,22 +2609,22 @@
 @property --accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #1F8FA3;
+  initial-value: #1B8092;
 }
 @property --accent-hover {
   syntax: '<color>';
   inherits: true;
-  initial-value: #197D90;
+  initial-value: #006F81;
 }
 @property --accent-active {
   syntax: '<color>';
   inherits: true;
-  initial-value: #146B7C;
+  initial-value: #005E6E;
 }
 @property --accent-subtle {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(31, 143, 163, 0.12);
+  initial-value: rgba(27, 128, 146, 0.12);
 }
 @property --accent-glow {
   syntax: '<color>';
@@ -2645,10 +2645,10 @@ html.lume-xfade {
   transition: --accent 200ms cubic-bezier(0.22, 0.61, 0.36, 1), --accent-hover 200ms cubic-bezier(0.22, 0.61, 0.36, 1), --accent-active 200ms cubic-bezier(0.22, 0.61, 0.36, 1), --accent-subtle 200ms cubic-bezier(0.22, 0.61, 0.36, 1), --accent-glow 200ms cubic-bezier(0.22, 0.61, 0.36, 1), --accent-glow-strong 200ms cubic-bezier(0.22, 0.61, 0.36, 1), --accent-glow-core 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 :root[data-palette='lagoon'] {
-  --accent: light-dark(#1F8FA3, #6FC8D6);
-  --accent-hover: light-dark(#197D90, #88D2DE);
-  --accent-active: light-dark(#146B7C, #A1DCE6);
-  --accent-subtle: light-dark(rgba(31, 143, 163, 0.12), rgba(111, 200, 214, 0.20));
+  --accent: light-dark(#1B8092, #6FC8D6);
+  --accent-hover: light-dark(#006F81, #88D2DE);
+  --accent-active: light-dark(#005E6E, #A1DCE6);
+  --accent-subtle: light-dark(rgba(27, 128, 146, 0.12), rgba(111, 200, 214, 0.20));
   --accent-glow: light-dark(rgba(60, 175, 195, 0.32), rgba(111, 200, 214, 0.32));
   --accent-glow-strong: light-dark(rgba(60, 175, 195, 0.48), rgba(111, 200, 214, 0.48));
   --accent-glow-core: light-dark(rgba(180, 238, 248, 0.60), rgba(210, 245, 250, 0.50));
@@ -2663,12 +2663,12 @@ html.lume-xfade {
   --accent-glow-core: light-dark(rgba(165, 215, 240, 0.55), rgba(197, 229, 245, 0.45));
 }
 :root[data-palette='atelier'] {
-  --accent: light-dark(#B36B2E, #E0A26B);
-  --accent-hover: light-dark(#9F5C26, #E5B080);
-  --accent-active: light-dark(#8A4E1F, #EBBE93);
-  --accent-subtle: light-dark(rgba(179, 107, 46, 0.10), rgba(224, 162, 107, 0.18));
-  --accent-glow: light-dark(rgba(179, 107, 46, 0.24), rgba(224, 162, 107, 0.30));
-  --accent-glow-strong: light-dark(rgba(179, 107, 46, 0.38), rgba(224, 162, 107, 0.46));
+  --accent: light-dark(#AB6325, #E0A26B);
+  --accent-hover: light-dark(#97541C, #E5B080);
+  --accent-active: light-dark(#824717, #EBBE93);
+  --accent-subtle: light-dark(rgba(171, 99, 37, 0.10), rgba(224, 162, 107, 0.18));
+  --accent-glow: light-dark(rgba(171, 99, 37, 0.24), rgba(224, 162, 107, 0.30));
+  --accent-glow-strong: light-dark(rgba(171, 99, 37, 0.38), rgba(224, 162, 107, 0.46));
   --accent-glow-core: light-dark(rgba(245, 215, 175, 0.55), rgba(250, 228, 200, 0.45));
 }
 @layer base {
@@ -2818,6 +2818,9 @@ html.lume-xfade {
     color: var(--fg-muted);
     text-align: center;
   }
+  .harness-empty:not(:first-child) {
+    margin-top: 0.85rem;
+  }
   .harness-btn {
     display: inline-flex;
     align-items: center;
@@ -2836,7 +2839,7 @@ html.lume-xfade {
   .harness-btn--primary {
     border-color: var(--accent);
     background: var(--accent);
-    color: var(--bg);
+    color: var(--accent-fg);
   }
   .harness-btn--primary:hover {
     border-color: var(--accent-hover);
@@ -3023,10 +3026,10 @@ html.lume-xfade {
 @layer properties {
   @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
     :root, :host {
-      --accent: #1F8FA3;
-      --accent-hover: #197D90;
-      --accent-active: #146B7C;
-      --accent-subtle: rgba(31, 143, 163, 0.12);
+      --accent: #1B8092;
+      --accent-hover: #006F81;
+      --accent-active: #005E6E;
+      --accent-subtle: rgba(27, 128, 146, 0.12);
       --accent-glow: rgba(60, 175, 195, 0.32);
       --accent-glow-strong: rgba(60, 175, 195, 0.48);
       --accent-glow-core: rgba(180, 238, 248, 0.60);

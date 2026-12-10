@@ -155,11 +155,12 @@ describe('src/index.ts publishes the selection and reports it on /health', () =>
     assert.match(live, /const (\w+) = selectAttachmentStore\(config\);/);
   });
 
-  it('provides the selected store as the tigrisStore service', () => {
+  it('provides the selected store as the tigrisStore service, bound per caller (ADR 0446)', () => {
     const selection = /const (\w+) = selectAttachmentStore\(config\);/.exec(live)?.[1];
     assert.ok(selection);
-    assert.ok(
-      live.includes(`serviceRegistry.provide('tigrisStore', ${selection}.store)`),
+    assert.match(
+      live,
+      new RegExp(`provideTigrisStore\\(\\s*serviceRegistry,\\s*${selection}\\.store,`),
       'the selected store must be what consumers resolve as tigrisStore',
     );
   });

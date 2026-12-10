@@ -47,12 +47,10 @@ import type {
 } from '@idaria/orchestrator';
 import {
   NativeToolRegistry,
-  Orchestrator,
   turnContext,
 } from '@idaria/orchestrator';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
-import { createChatRouter } from '../../src/routes/chat.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import {
   UNRESOLVED_IDENTITY,
@@ -60,6 +58,9 @@ import {
   delegationBlockedMessage,
   resolveMcpUserKey,
 } from '../../src/services/mcpDelegation.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 // ── the production decision, reproduced ─────────────────────────────────────
 
@@ -134,7 +135,7 @@ interface HttpHarness {
 }
 
 /** Mounts the real chat router behind a session-injecting middleware — the
- *  same shape `requireAuth` produces (`req.session = claims`). */
+ *  same record `requireAuth` states. */
 async function mountChat(): Promise<HttpHarness> {
   const probes: Probe[] = [];
   const app = express();
@@ -142,7 +143,7 @@ async function mountChat(): Promise<HttpHarness> {
   app.use((req, _res, next) => {
     const sub = req.header('x-test-session-sub');
     if (sub !== undefined && sub !== '') {
-      (req as express.Request).session = { sub } as NonNullable<express.Request['session']>;
+      signIn(req, { sub });
     }
     next();
   });
@@ -261,9 +262,6 @@ describe('W4-1 producer — HTTP chat routes', () => {
   });
 
   it('W0-1 preserved: the client-controlled x-user-id header is NOT an identity', async () => {
-    // `resolveUserId` accepts this header, and it reaches the orchestrator as
-    // `input.userId`. If either producer keyed MCP tokens on it, any caller
-    // could act as any user. Belt and braces: assert it does not.
     const h = await mountChat();
     try {
       const res = await fetch(`${h.baseUrl}/chat`, {
@@ -546,9 +544,8 @@ describe('W4-1 producer — channel turns (orchestrator, option (b))', () => {
 
   it('W0-1 preserved: a turn with NO channelIdentity never borrows input.userId', async () => {
     // This is the gate. Without `channelIdentity`, `resolveTurnOwnerIdentity`
-    // returns `input.userId` verbatim — and on the HTTP path that id can come
-    // straight from the client-supplied `x-user-id` header. Keying MCP tokens
-    // on it would re-open the confused deputy one door along.
+    // returns `input.userId` verbatim, whatever the adapter took it from.
+    // Keying MCP tokens on it would re-open the confused deputy one door along.
     const h = channelHarness();
     await drainStream(h, {
       userMessage: 'los',

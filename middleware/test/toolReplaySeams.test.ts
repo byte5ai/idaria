@@ -24,8 +24,6 @@ import type {
 } from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import { LocalSubAgent } from '../packages/harness-orchestrator/src/localSubAgent.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
 import { sendsEachCallOnce } from '../packages/harness-orchestrator/src/toolIdempotency.js';
 import {
   ToolReplayAbortError,
@@ -39,6 +37,7 @@ import {
   text,
   toolCalls,
 } from './_helpers/replayTurnFixture.js';
+import { Orchestrator, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const TICKET = { title: 'Drucker defekt' };
 const CREATED = 'Ticket T-7 angelegt.';

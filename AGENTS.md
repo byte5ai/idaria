@@ -16,22 +16,74 @@ Ohne Doku-Update ist eine Änderung **nicht fertig**, selbst wenn der Build grü
 |---|---|---|
 | Neue Feature / Architektur-Entscheidung | `docs/middleware-agent-handoff.md` aktualisieren | Abschnitts-Level |
 | Architektur-Entscheidung (Regel, Vertrag, Default, bewusst akzeptiertes Restrisiko) | neues ADR in `docs/adr/` + Zeile im Index und in der Themenlandkarte von `docs/adr/README.md` — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
-| Bugfix / Ops-Vorfall / Build-Problem | `docs/CHANGELOG.md` Eintrag anhängen | Datum + ein Absatz |
+| Bugfix / Ops-Vorfall / Build-Problem | Fragment `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` anlegen (ADR 0380) — **nie** direkt in `docs/CHANGELOG.md` schreiben | `###`-Überschrift + ein Absatz |
 | Security-Entscheidung / Credential-Verschiebung | `docs/security-architecture.md` aktualisieren | Abschnitt |
 | Neue ENV-Variable / Secret | `middleware/.env.example` + `docs/middleware-agent-handoff.md` §10 | Zeile + Erklärung |
 | Neue Route / Tool / Sub-Agent | `docs/middleware-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
-| Neue SQL-Migration | Datei in `middleware/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** CHANGELOG-Eintrag mit ID und Zweck | Migration-ID |
-| Neue Skill-Version | `skills/<name>/SKILL.md` + CHANGELOG | Skill-Name + Kurzzusammenfassung |
+| Neue SQL-Migration | Datei in `middleware/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
+| Neue Skill-Version | `skills/<name>/SKILL.md` + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
 | Offener Punkt / Backlog / TODO | `docs/middleware-agent-handoff.md` §13 Roadmap | Bullet |
 
-Wenn die Zuordnung unklar ist: lieber in CHANGELOG notieren als gar nicht — später konsolidieren.
+Wenn die Zuordnung unklar ist: lieber in einem Changelog-Fragment notieren als gar nicht — später konsolidieren.
+
+**Changelog = Fragmente (ADR 0380).** Jeder PR legt seinen Eintrag als eigene Datei `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` an (Datum des Schreibens + Branch-Slug; Inhalt wie früher ein `[Unreleased]`-Abschnitt: `###`-Überschrift + Absatz; Anleitung in `docs/changelog.d/README.md`). `docs/CHANGELOG.md` schreibt nur ein Fold-PR (`node .github/scripts/generate-changelog.mjs fold`, Label `changelog-fold`). Der CI-Job `changelog fragment` lässt einen direkten Eintrag in `docs/CHANGELOG.md` scheitern und warnt bei Code ohne Fragment (Label `no-changelog`, wenn nichts zu notieren ist). Zwei PRs mit je einem Fragment kollidieren nie; zwei PRs unter `[Unreleased]` kollidierten immer.
+
+## Setup für Agenten (Core + Operator-UI)
+
+Das Produkt besteht aus zwei Repos (ADR 0364): `byte5ai/idaria` (dieses, Backend) und
+`byte5ai/idaria-admin` (Operator-UI). Der Core pinnt in `admin-ui.json` den UI-Commit, den er
+ausliefert. Ein Agent kann die Entwicklungsumgebung vollständig selbst aufsetzen; die Schritte
+sind so geschrieben, dass sie ohne Rückfrage durchlaufen.
+
+**Voraussetzungen prüfen, nicht annehmen:** `node -v` (22.22.x, siehe `.nvmrc`),
+`docker compose version` (v2), `git --version`. Fehlt etwas: stoppen und melden, nichts
+systemweit installieren.
+
+**Stack aus dem Quelltext starten** (aus dem Repo-Root, in einem Worktree oder frischen Klon):
+
+~~~bash
+node scripts/admin-ui-checkout.mjs      # klont byte5ai/idaria-admin am Pin nach ./web-ui (gitignored)
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+docker compose ps                       # middleware und web-ui müssen "healthy" werden
+curl -fsS http://localhost:8080/health  # Kernel, meldet version
+curl -fsS http://localhost:3333/health  # UI, meldet service "idaria-admin"
+docker compose logs middleware | grep "setup token"
+~~~
+
+- `middleware/.env` ist optional (`cp middleware/.env.example middleware/.env`); der Kernel startet
+  ohne LLM-Key. Secrets nie ausgeben, nie committen.
+- Den ersten Admin legt der Mensch im Browser an (`http://localhost:3333`, Setup-Token aus dem
+  Log). Der Agent meldet Token-Zeile und URLs und stoppt dort.
+- Ports sind an `127.0.0.1` gebunden. Sind 3333, 8080 oder 5432 belegt: melden, keine fremden
+  Prozesse beenden.
+- Aufräumen: `docker compose down` (Daten bleiben) bzw. `down -v` nur auf ausdrücklichen Wunsch.
+
+**Nur am Kernel arbeiten:** `cd middleware && npm install && npm run dev` (Port aus `PORT`,
+Default 3979; Postgres z. B. über `docker compose up -d postgres`). Gates vor einem PR:
+`npm run lint`, `npm run typecheck`, `npm test` in `middleware/`.
+Lokal laufen höchstens zwei schwere Läufe (`npm test`, `test:pg`, `build`) gleichzeitig über alle
+Worktrees (`middleware/scripts/heavy-run.mjs`, weitere warten), daher beim Arbeiten gezielt
+`npm run test:file -- <testdateien>` und die volle Suite der CI des PRs überlassen (CI-first).
+
+**An der UI arbeiten:** nie in `./web-ui` dieses Repos committen (das ist ein Checkout am Pin).
+Eigener Klon bzw. Worktree von `byte5ai/idaria-admin`, dort `cp .env.example .env.local`
+(`MIDDLEWARE_URL` zeigt auf den laufenden Kernel, ohne `/api`), `npm install`, `npm run dev`
+(Port 3400). Regeln und Gates stehen in dessen `AGENTS.md`/`CLAUDE.md`.
+
+**End-to-end lokal prüfen (Kernel + UI-Worktree + Seed + Teams-Dev-Bot):**
+`scripts/dev-env/idaria-dev` mit eigenem Compose-Projekt und eigenen Ports, Runbook
+[`docs/local-dev.md`](docs/local-dev.md).
+
+**UI-Änderung ausliefern:** (1) PR in `idaria-admin` mergen, (2) hier einen PR öffnen, der `ref`
+in `admin-ui.json` auf den vollen 40-stelligen Commit setzt. Der CI-Job `admin-ui pin` baut das
+UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein Fragment in `docs/changelog.d/`), überspringt `ci.yml` die Core-Suiten (ADR 0369); die beiden `audit`-Checks warten dann auf `admin-ui pin` und sind rot, wenn das UI-Image nicht baut. Mit `feat:`/`fix:` im Titel entsteht daraus ein Release.
 
 ## Einstiegsreihenfolge für eine neue Session
 
 1. `AGENTS.md` (dieses Dokument)
 2. `docs/README.md` — Index aller Docs
 3. `docs/middleware-agent-handoff.md` — Architektur + Tech-Stack + Commands
-4. `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten)
+4. Die neuesten Fragmente in `docs/changelog.d/` (`ls -r docs/changelog.d | head -20`), dann `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten). Einträge vom 2026-07-06 bis 2026-12-03 stehen eingefroren in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`.
 5. `docs/adr/README.md` — Themenlandkarte der ADRs; die ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
 6. Spezifisches Doc für den aktuellen Task (Security, Graph, Frontend, …)
 
@@ -169,25 +221,24 @@ Build artefacts (`target/`, `node_modules/`, etc.) live per worktree — first b
 
 ## Parallele Arbeit — Kollisionen vermeiden
 
-- **Fly-Deploys sind nicht atomar.** Wenn ein anderer Agent gerade deployt, abwarten, sonst trittst du ihm auf den Zeh. Der gemeinsame Lock `/tmp/idaria-fly-deploy.lock` regelt das (siehe unten).
-- **Secrets-Rotation synchronisieren.** Nicht unangekündigt Secrets überschreiben — ein Agent deployt einen Proxy-Token-Rename, ein anderer Agent hält noch den alten im Skill. Kommuniziere solche Änderungen im CHANGELOG, bevor du die `fly secrets set`-Kommandos tippst.
+- **Die Hauptinstanz gehört allen.** `idaria.byte5.net` ist byte5s eigene Instanz (siehe unten). Ein Update dort ist für alle sichtbar und nicht atomar: nicht parallel zu einem anderen Agenten aktualisieren, Plugins installieren oder Konfiguration ändern, ohne das in einem Changelog-Fragment oder im Task anzukündigen.
+- **Secrets-Rotation synchronisieren.** Nicht unangekündigt Secrets überschreiben — ein Agent deployt einen Proxy-Token-Rename, ein anderer Agent hält noch den alten im Skill. Kommuniziere solche Änderungen in einem Changelog-Fragment, bevor du das Secret im Key Vault oder im Vault der Instanz änderst.
+- **GitHub per REST abfragen, nicht per GraphQL.** Parallele Sessions teilen sich das GraphQL-Kontingent (5.000 Punkte/Stunde pro Account); am 2026-12-03 war es zweimal erschöpft, und dann scheitern auch `gh pr ready`, `gh pr merge` und `gh pr view` (`gh pr merge` wird zum Landen nicht mehr benutzt, ADR 0437). Lesen daher über `gh api repos/byte5ai/<repo>/…` (REST, eigenes Kontingent), z. B. `gh api repos/byte5ai/idaria/pulls/<n>`, `…/commits/<sha>/check-runs`, `…/actions/runs?branch=<b>`, Listen mit `--paginate`; Squash-Merge über `gh api -X PUT repos/byte5ai/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<head>`. `gh pr`/`gh issue`-Unterbefehle und `gh api graphql` nur, wo es keinen REST-Weg gibt (Draft→ready); Stand vorher mit `gh api rate_limit --jq .resources.graphql` prüfen.
 - **Git-Workflow ernst nehmen.** Das Repo liegt seit `2026-05` öffentlich auf `github.com/byte5ai/idaria`. Keine direkten Pushes auf `main` (lokal vom `.hooks/pre-push`-Guard blockiert, serverseitig von Branch Protection). Alle Änderungen über Feature-Branch + PR. Conventional-Commits-Konvention gilt (siehe unten). Niemals zwei große Änderungen in einem Commit mischen — kleine, verifizierbare Schritte sind weiterhin Pflicht.
 
-### Deploy unserer Fly-Instanz
+### Unsere Hauptinstanz: `idaria.byte5.net`
 
-**Einziger Weg:** `scripts/fly-deploy.sh` aus einem sauberen, verlinkten Worktree, nie aus `~/sources/idaria-main`. Doku: [`docs/fly-deploy.md`](docs/fly-deploy.md). Das Skript nimmt den Lock, baut aus einem frischen detached Worktree am Ziel-Commit, stempelt `IDARIA_VERSION=sha-<8>`, verweigert bei Config-Diff (`middleware/sidecars`, `fly/`, `middleware/.env.example`) seit dem Live-Sha und verifiziert `/health`-Version, `wss://` und `Secure`-Cookies auf beiden Apps.
+byte5s eigene Instanz läuft seit dem 2026-11-30 auf Azure (UI `https://idaria.byte5.net`, API `https://api.idaria.byte5.net`), siehe [ADR-0363](docs/adr/0363-byte5s-own-instance-runs-released-images-on-azure.md). Die frühere Fly-Instanz (`odoo-bot-*`) ist abgeschaltet; `scripts/fly-deploy.sh` und `docs/fly-deploy.md` gibt es nicht mehr.
 
-```bash
-scripts/fly-deploy.sh --dry-run      # erst ansehen
-scripts/fly-deploy.sh                # origin/main deployen + verifizieren
-scripts/fly-deploy.sh --only-verify  # nur Live-Checks
-```
-
-Handgetippte `fly deploy`-Aufrufe für `odoo-bot-middleware` / `odoo-bot-harness` sind nicht mehr vorgesehen: ohne Build-Arg meldet `/health` `version: "unknown"` (Oktober 2026 mehrfach passiert), und der Build-Log zeigt dann einen `WARNING: IDARIA_VERSION build arg is EMPTY`-Banner.
+- **Es läuft nur, was veröffentlicht ist.** Die Instanz zieht die Release-Images (`ghcr.io/byte5ai/idaria-*`). Ein Fix ist erst live, wenn er auf `main` gemergt, von `auto-release` getaggt und auf der Instanz eingespielt ist. Einen Commit-Stand (`sha-<8>`) direkt zu deployen ist nicht mehr vorgesehen.
+- **Ab wann installierbar:** Ein Release wird veröffentlicht, sobald seine drei Images in der Registry liegen (`publish-release` in `auto-release.yml`, ADR-0372); der Update-Check nimmt die höchste veröffentlichte Version aus der Release-Liste. Desktop-Installer entstehen nur auf Anfrage (`gh workflow run desktop-apps.yml -f tag=vX.Y.Z`), und nur sie bewegen GitHubs Latest-Flag.
+- **Update:** Admin → Update (Self-Updater mit Health-Gate und Rollback, ADR-0156). Danach prüfen: `curl -s https://api.idaria.byte5.net/health` meldet `status: "ok"` und die erwartete `version`.
+- **Infrastruktur:** Bicep, cloud-init und das Betriebs-Runbook liegen lokal unter `infra/azure/` (gitignored, nicht im öffentlichen Repo). Secrets liegen im Azure Key Vault der Instanz.
+- **Fly bleibt ein Deploy-Ziel des Produkts** ([`fly/deploy.sh`](fly/deploy.sh), [`docs/deployment.md`](docs/deployment.md), Fly-Engine des Updaters). Das ist Code für Betreiber und hat mit der abgeschalteten byte5-Instanz nichts zu tun.
 
 ## Anti-Pattern, die wir schon bezahlt haben
 
-- **Doc-less Schema-Änderung**: v20-Build hat `CLAUDE_AGENT_ID` aus dem Zod-Schema entfernt, das Deployment enthielt aber noch das alte Config-Verhalten — Crashloop. Fix: Schema-Änderungen ab jetzt immer zusammen mit CHANGELOG-Eintrag + `.env.example`-Update.
+- **Doc-less Schema-Änderung**: v20-Build hat `CLAUDE_AGENT_ID` aus dem Zod-Schema entfernt, das Deployment enthielt aber noch das alte Config-Verhalten — Crashloop. Fix: Schema-Änderungen ab jetzt immer zusammen mit Changelog-Fragment + `.env.example`-Update.
 - **Token in Agent-Config-YAML**: Bearer-Tokens dürfen nie im System-Prompt einer Agent-Config landen. Policy: Credentials gehören **ausschließlich** in den Deployment-Vault — siehe `docs/security-architecture.md` §1.
 - **Build-Artefakt vergessen**: `tsc` kopiert keine `.sql`-Files. Fix via `middleware/scripts/copy-build-assets.mjs`. Generell: Non-TS-Assets brauchen immer einen expliziten Build-Schritt.
 
@@ -222,10 +273,11 @@ ALLOW_PUSH_TO_MAIN=1 git push origin main
 - PR-Titel < 70 Zeichen, Conventional-Prefix.
 - Eine logische Änderung pro PR — kein "While I'm at it…"-Stacking.
 - CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Operator-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
-- Squash-Merge ist Default; der PR-Titel wird zur Commit-Subject-Zeile.
+- Squash-Merge ist Default; der PR-Titel wird zur Commit-Subject-Zeile (Repo-Einstellung `PR_TITLE`, ADR 0158/0437).
+- **Landen (ADR 0437): grün + reviewed → REST-Squash-Merge, kein Nachziehen auf `main`.** Seit 2026-12-08 verlangt `main` nicht mehr „up to date“ (`strict` aus im Ruleset „Protect Main“ und in der klassischen Branch Protection); die fünf Required Checks, die PR-Pflicht und `enforce_admins` bleiben. Gemergt wird per `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, nicht über `gh pr merge`. Eine koordinierende Session landet seriell: nur mit grünen Required Checks auf dem aktuellen Head (`sha`-Guard), nie bei `mergeable_state` `dirty` oder `blocked`, nie mit `update-branch`, etwa 30 s Abstand zwischen zwei Merges. **Die Merge Queue (ADR 0381, abgelöst durch ADR 0437) ist aus** (Owner-Entscheidung 2026-12-08): Einreihen geht nur über GraphQL und scheiterte bei parallelen Sessions am sekundären GraphQL-Limit. Restrisiko: zwei einzeln grüne PRs können zusammen `main` brechen — nach jedem Schub den `push`-Lauf auf `main` prüfen; ist `main` rot, stoppt das Landen sofort und ein Fix-PR geht vor. Bypass nur durch den Owner im Notfall, mit Changelog-Fragment.
 
 ## Meta
 
-Dieses Dokument wird selbst im CHANGELOG geführt, wenn sich die Regeln ändern. Kein stilles Ändern der Regeln ohne Doku.
+Dieses Dokument wird selbst im Changelog geführt (Fragment), wenn sich die Regeln ändern. Kein stilles Ändern der Regeln ohne Doku.
 
 — Stand 2026-05-17, byte5

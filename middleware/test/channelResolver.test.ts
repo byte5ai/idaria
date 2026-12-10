@@ -33,7 +33,7 @@ import {
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
 import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
-import { ChannelResolver } from '../packages/harness-orchestrator/src/routing/channelResolver.js';
+import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
   const names = new Set<string>();
@@ -378,4 +378,31 @@ test('#2088: a conversation bound to a deleted agent is refused; the default age
   // The refusal survives a reload: the binding is kept until somebody changes the target.
   await registry.reload();
   assert.equal(registry.deletedBindingOwnerFor('teams', '19:sales-team@thread.v2')?.name, 'Mira');
+});
+
+test('ADR-0433: a bound route states the agent’s upload_ingest, read when called; the chat agent exposes its decider', async () => {
+  const settings = new Map<string, 'on' | 'off'>([['public', 'off'], ['general', 'on']]);
+  const registry = new OrchestratorRegistry(
+    fakeStore(twoAgentSnap),
+    { ...deps(), readUploadIngest: (slug: string) => Promise.resolve(settings.get(slug)) },
+    { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },
+  );
+  await registry.start();
+  const resolver = new ChannelResolver({ registry });
+
+  const teams = resolver.resolve('teams', '28:public-bot');
+  assert.equal(await teams.uploadIngest?.(), 'off');
+  const telegram = resolver.resolve('telegram', '@idaria_general_bot');
+  assert.equal(await telegram.uploadIngest?.(), 'on');
+  // Read when called, not when routed.
+  settings.set('general', 'off');
+  assert.equal(await telegram.uploadIngest?.(), 'off');
+  // The finished chat agent (all outer layers are proxies) exposes the decider,
+  // which the routine runner and the public MCP endpoint use.
+  const { uploadIngestDeciderOf } = await import('../packages/harness-orchestrator/src/uploadIngest.js');
+  assert.equal(await uploadIngestDeciderOf(teams.agent?.built.bundle.agent)?.(), 'off');
+  // A reject states nothing.
+  const rejected = new ChannelResolver({ registry: await buildRegistry({ ...twoAgentSnap, defaultEntries: [] }) }).resolve('teams', '28:unbound');
+  assert.equal(rejected.decision, 'reject');
+  assert.equal(rejected.uploadIngest, undefined);
 });

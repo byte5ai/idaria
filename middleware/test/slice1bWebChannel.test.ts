@@ -16,8 +16,7 @@ import {
  *   2. Old tokens without the field still verify (backward-compat).
  *   3. Empty / non-string values are normalised to undefined.
  *
- * The chat.ts precedence (req.session.idaria_user_id > x-user-id
- * header) is exercised by the live login smoke
+ * That chat.ts takes the turn's user from the session is exercised by the live login smoke
  * (`scripts/smoke/slice-1b-web-login.ts`) and not here — that path
  * threads through Express middleware + cookie parsing, which is what
  * the smoke is for.

@@ -9,7 +9,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import {
   LlmScreener,
   HttpProxyScreener,
@@ -44,6 +44,7 @@ import {
 // exports); the test pins both the wire value and the number itself.
 import { SCREENER_MAX_TOKENS } from '../packages/harness-orchestrator/src/classifierBudgets.js';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
 

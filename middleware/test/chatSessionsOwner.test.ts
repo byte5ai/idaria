@@ -16,11 +16,12 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import { ChatSessionStore, steeringBus } from '@idaria/orchestrator';
 import type { ChatAgent, ChatSession, ChatTurnResult } from '@idaria/orchestrator';
 
-import { createChatRouter } from '../src/routes/chat.js';
 import { soleAccountLegacyOwner } from '../src/routes/chatSessionAccess.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ANNA = 'account-anna';
 const BEN = 'account-ben';
@@ -56,7 +57,7 @@ describe('#1762 — web chats are owned by the account that created them', () =>
     // The signed-in account comes from the test header (requireAuth's `sub`).
     app.use((req, _res, next) => {
       const sub = req.header('x-test-account');
-      (req as unknown as { session: unknown }).session = sub ? { sub } : undefined;
+      signIn(req, sub ? { sub } : undefined);
       next();
     });
     const legacyOwner = (): Promise<string | undefined> => Promise.resolve(legacy);

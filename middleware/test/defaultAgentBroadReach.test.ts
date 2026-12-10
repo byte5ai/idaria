@@ -19,6 +19,7 @@ import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createOperatorDefaultAgentsRouter } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 const ODOO = '@acme/integration-odoo';
 const SEARCH = '@acme/web-search';
@@ -78,6 +79,7 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
   const installed = { list: () => [ODOO, SEARCH].map((id) => ({ id, status: 'active' })) } as unknown as InstalledRegistry;
   const app = express();
   app.use(express.json());
+  app.use(signedInAs());
   app.use(
     '/default-agents',
     createOperatorDefaultAgentsRouter({
@@ -104,6 +106,9 @@ async function put(h: Harness, body: Record<string, unknown>) {
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };
 }
 
+// ADR-0366 — the broad-reach confirmation binds per-user and per-channel
+// defaults; the instance entry holds the base modules only (below).
+const CHANNEL = { principal: null, channel_type: 'teams', agent_slug: 'mira' };
 const INSTANCE = { principal: null, channel_type: null, agent_slug: 'mira' };
 
 describe('#2054 — a default agent with every connected system is confirmed and audited', () => {
@@ -115,13 +120,13 @@ describe('#2054 — a default agent with every connected system is confirmed and
 
   it('409 without confirmation; confirmed: set and audited as agent.broad_reach_default', async () => {
     h = await harness([ODOO, SEARCH]);
-    const refused = await put(h, INSTANCE);
+    const refused = await put(h, CHANNEL);
     assert.equal(refused.status, 409, JSON.stringify(refused.json));
     assert.equal(refused.json['error'], 'broad_reach_confirmation_required');
     assert.equal(refused.json['change'], 'default_agent');
     assert.deepEqual(h.upserts, [], 'nothing written');
 
-    const ok = await put(h, { ...INSTANCE, confirmBroadReach: true });
+    const ok = await put(h, { ...CHANNEL, confirmBroadReach: true });
     assert.equal(ok.status, 200, JSON.stringify(ok.json));
     assert.deepEqual(h.upserts, [{ agentId: 'a-mira' }]);
     assert.deepEqual(
@@ -130,10 +135,71 @@ describe('#2054 — a default agent with every connected system is confirmed and
     );
   });
 
+  it('#2513 — the refusal names the entry, and its token binds it (ADR-0410)', async () => {
+    h = await harness([ODOO, SEARCH]);
+    const teams = await put(h, CHANNEL);
+    assert.equal(teams.status, 409);
+    assert.deepEqual(teams.json['target'], { principal: null, channel_type: 'teams' });
+    const changes = teams.json['changes'] as Array<Record<string, unknown>>;
+    assert.deepEqual(changes[0]?.['target'], { principal: null, channel_type: 'teams' });
+    assert.match(String(teams.json['message']), /in channel "teams"/);
+    const token = String(teams.json['confirmToken']);
+    assert.match(token, /^brc3:[0-9a-f]{64}$/);
+
+    // The confirmation shown for the Teams entry, sent with another entry of the same agent.
+    const OTHER = { principal: 'user:anna@example.com', channel_type: 'teams', agent_slug: 'mira' };
+    const moved = await put(h, { ...OTHER, confirmBroadReach: true, confirmToken: token });
+    assert.equal(moved.status, 409, JSON.stringify(moved.json));
+    assert.equal(moved.json['staleConfirmation'], true);
+    assert.deepEqual(moved.json['target'], { principal: 'user:anna@example.com', channel_type: 'teams' });
+    assert.notEqual(moved.json['confirmToken'], token);
+    assert.deepEqual(h.upserts, [], 'nothing written');
+
+    const ok = await put(h, { ...CHANNEL, confirmBroadReach: true, confirmToken: token });
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    const audit = h.audits.find((a) => a.action === 'agent.broad_reach_default');
+    assert.deepEqual((audit?.after as Record<string, unknown> | undefined)?.['target'], {
+      principal: null,
+      channel_type: 'teams',
+    });
+  });
+
+  it('#2513 — a token of the previous format (`brc2:`) is answered with a fresh refusal', async () => {
+    h = await harness([ODOO, SEARCH]);
+    const stale = await put(h, { ...CHANNEL, confirmBroadReach: true, confirmToken: 'brc2:' + '0'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json['staleConfirmation'], true);
+    assert.deepEqual(h.upserts, []);
+  });
+
   it('an agent short of everything, or `off`, is set without asking', async () => {
     h = await harness([ODOO]);
+    assert.equal((await put(h, CHANNEL)).status, 200);
+    assert.equal((await put(h, { ...CHANNEL, agent_slug: null })).status, 200);
+    assert.equal(h.audits.some((a) => a.action === 'agent.broad_reach_default'), false);
+  });
+});
+
+describe('ADR-0366 — the instance default agent holds the base modules only', () => {
+  let h: Harness | undefined;
+  afterEach(async () => {
+    await h?.close();
+    h = undefined;
+  });
+
+  it('an agent with any grant cannot become the instance default, confirmed or not', async () => {
+    h = await harness([ODOO]);
+    const refused = await put(h, { ...INSTANCE, confirmBroadReach: true });
+    assert.equal(refused.status, 409, JSON.stringify(refused.json));
+    assert.equal(refused.json['error'], 'default_agent_base_only');
+    assert.deepEqual(refused.json['grants'], [`plugin:${ODOO}`]);
+    assert.deepEqual(h.upserts, [], 'nothing written');
+  });
+
+  it('an agent without grants, or `off`, becomes the instance default', async () => {
+    h = await harness([]);
     assert.equal((await put(h, INSTANCE)).status, 200);
     assert.equal((await put(h, { ...INSTANCE, agent_slug: null })).status, 200);
-    assert.equal(h.audits.some((a) => a.action === 'agent.broad_reach_default'), false);
+    assert.deepEqual(h.upserts, [{ agentId: 'a-mira' }, { agentId: null }]);
   });
 });

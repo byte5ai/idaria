@@ -1,9 +1,11 @@
 import type { SqlPermission } from '@idaria/plugin-api';
 
 import type { MissingGrant } from '../api/admin-v1.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginCatalog } from './manifestLoader.js';
+import { mcpToolGap, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 
 /**
  * Epic #470 C16 (issue #825) — the ONE derivation of "what did the manifest ask
@@ -39,6 +41,10 @@ export interface GrantGapDeps {
   catalog?: PluginCatalog;
   publicPathGrantStore?: PublicPathGrantStore;
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0418 — plugin MCP grants with a tool list. */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /** Everything the consent surfaces read, resolved once. */
@@ -55,6 +61,11 @@ export interface GrantGap {
    *  manifest. A grant for a ledger the plugin no longer declares is not
    *  consent to the one it declares now. */
   readonly sqlEffective: boolean;
+  /** ADR-0407 — `permissions.kernel_capabilities` of the installed manifest. */
+  readonly declaredKernelCapabilities: readonly string[];
+  /** Every kernel-capability grant on record, INCLUDING ones the manifest no
+   *  longer declares — in effect is only declared ∩ granted. */
+  readonly grantedKernelCapabilities: ReadonlySet<string>;
   /** What the manifest asks for and the operator has not granted. */
   readonly missing: readonly MissingGrant[];
 }
@@ -73,11 +84,19 @@ export function declaredPublicPathsOf(
   return deps.catalog?.get(id)?.plugin.permissions_summary?.public_paths ?? [];
 }
 
+/** ADR-0407 — `permissions.kernel_capabilities` of the installed manifest. */
+export function declaredKernelCapabilitiesOf(
+  deps: GrantGapDeps,
+  id: string,
+): readonly string[] {
+  return deps.catalog?.get(id)?.plugin.permissions_summary?.kernel_capabilities ?? [];
+}
+
 /**
- * Read the manifest's declarations and both grant tables, and derive the gap
- * between them.
+ * Read the manifest's declarations and the three grant tables, and derive the
+ * gap between them.
  *
- * Never throws: both stores already fail closed on read (a lookup that cannot
+ * Never throws: the stores already fail closed on read (a lookup that cannot
  * be satisfied answers "no grant"), and a derivation that threw would take down
  * the very surfaces that exist to explain a broken install.
  */
@@ -94,6 +113,10 @@ export async function readGrantGap(
   const grantedPaths = deps.publicPathGrantStore
     ? await deps.publicPathGrantStore.listForPlugin(id)
     : new Set<string>();
+  const declaredKernelCapabilities = declaredKernelCapabilitiesOf(deps, id);
+  const grantedKernelCapabilities = deps.kernelCapabilityGrantStore
+    ? await deps.kernelCapabilityGrantStore.listForPlugin(id)
+    : new Set<string>();
 
   const sqlEffective =
     declaredSql !== null && sqlRow?.ledger === declaredSql.ledger;
@@ -105,6 +128,15 @@ export async function readGrantGap(
   for (const path of declaredPaths) {
     if (!grantedPaths.has(path)) missing.push({ kind: 'public_path', path });
   }
+  for (const capability of declaredKernelCapabilities) {
+    if (!grantedKernelCapabilities.has(capability)) {
+      missing.push({ kind: 'kernel_capability', capability });
+    }
+  }
+  // ADR-0418 — declared MCP tools without an operator grant.
+  missing.push(
+    ...(await mcpToolGap(deps.mcpToolGrantStore, id, deps.catalog?.get(id)?.plugin.mcp_dependencies ?? [])),
+  );
 
   return {
     declaredSql,
@@ -112,6 +144,8 @@ export async function readGrantGap(
     grantedPaths,
     sqlLedger: sqlRow?.ledger ?? null,
     sqlEffective,
+    declaredKernelCapabilities,
+    grantedKernelCapabilities,
     missing,
   };
 }

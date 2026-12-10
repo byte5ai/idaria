@@ -62,6 +62,8 @@ export type {
   AssembledHit,
   AssembledHitReason,
   AssembledExclusion,
+  RecallSubjects,
+  RecallSubjectsLeftOut,
 } from './contextRetriever.js';
 // Cross-session recall payload types are canonically defined in
 // @idaria/plugin-api; re-exported here for back-compat with consumers that
@@ -108,6 +110,8 @@ export type {
   TopicDetectorOptions,
 } from './topicDetector.js';
 
+export { agentAutoMemoryGate } from './agentAutoMemory.js';
+export type { AgentMemoryAllowed, AutoMemoryReaderSource } from './agentAutoMemory.js';
 export { backfillGraph } from './graphBackfill.js';
 export type { BackfillResult } from './graphBackfill.js';
 

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { UPLOADS_WITHHELD_TOOL_ANSWER, uploadsWithheldFromModel } from '../uploadIngest.js';
 import {
   detectTabularFormat,
   extractAttachmentText,
   type TabularFormat,
 } from '../attachmentExtract.js';
+import type { StatedUpload } from '../attachmentBinding.js';
 
 export const READ_ATTACHMENT_TOOL_NAME = 'read_attachment';
 
@@ -35,9 +37,11 @@ export interface AttachmentReader {
    * #1960 (ADR-0178) — bind an adapter-stated upload to the conversation of
    * the current turn. This is the minting: `readByStorageKey` serves only keys
    * bound to the conversation it runs in. Optional so a bare reader (tests,
-   * a host without a binding store) stays usable.
+   * a host without a binding store) stays usable. ADR-0415: with `stated`,
+   * in a turn that answers a person, the binding also records the sender,
+   * the message and the file as the channel stated it.
    */
-  bindToCurrentConversation?(storageKey: string): Promise<void>;
+  bindToCurrentConversation?(storageKey: string, stated?: StatedUpload): Promise<void>;
 }
 
 const ReadAttachmentInputSchema = z.object({
@@ -107,6 +111,9 @@ export class ReadAttachmentTool {
   constructor(private readonly reader: AttachmentReader) {}
 
   async handle(input: unknown): Promise<string> {
+    // ADR-0433 — refused for every key on a turn that keeps uploads from its
+    // model, whichever dispatcher reached here (loop, helper, CLI, server).
+    if (uploadsWithheldFromModel()) return UPLOADS_WITHHELD_TOOL_ANSWER;
     const parsed = ReadAttachmentInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid read_attachment input — ${parsed.error.issues

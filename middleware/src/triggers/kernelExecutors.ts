@@ -11,7 +11,7 @@
  * cannot breed triggers.
  */
 
-import { renderTableText, type ChatTurnInput, type SemanticAnswer } from '@idaria/channel-sdk';
+import { isChatTurnError, renderTableText, type ChatTurnInput, type SemanticAnswer } from '@idaria/channel-sdk';
 import type { AgentSpeaker, AnswerEmitter } from '@idaria/plugin-api';
 import { meterModelCalls, meterUsageCost } from '@idaria/usage-telemetry';
 import {
@@ -21,15 +21,20 @@ import {
   isAnswerWithheldText,
   narrowFieldClasses,
   readersWithin,
-  runWithSeededDiscretion,
+  runWithLiveTurnOrigin,
+  scopeEgressFor,
+  type CallAudience,
   today,
   turnContext,
+  turnFailureDetail,
   UNKNOWN_READERS,
   violationSummary,
   type FieldRightSources,
   type Readers,
+  runAsUnattendedWork,
 } from '@idaria/orchestrator';
 
+import { redactRunErrorMessage } from '../conductor/runError.js';
 import { storeContextChecks, type ContextLivenessProbe } from './contextChecks.js';
 import type { ConversationReaders } from './conversationReaders.js';
 import { toTableData, type DataActionRunner } from './dataActions.js';
@@ -40,6 +45,15 @@ import type { TriggerStore } from './triggerStore.js';
 import { conversationIdOf, deliveryAddressOf } from './recipientGrants.js';
 import type { Trigger } from './types.js';
 
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+
+/** #2716 / ADR 0442 — the trigger executors' slots of the audience opener and the seeder, taken when this module loads. */
+const runWithCallAudience = installCallAudiences('triggers');
+/** ADR 0447 rule 3 — seeds only for trigger executors the kernel built. */
+const seededDiscretionFor = installSeededDiscretion('triggers');
+
 /** The agent answers this, alone, when nothing is worth telling. */
 
 /**
@@ -47,8 +61,23 @@ import type { Trigger } from './types.js';
  * OAuth flow, no parked input, and never the identity of whatever turn happens
  * to be open.
  */
-function runUnattended<T>(work: () => Promise<T>): Promise<T> {
-  return turnContext.run({ turnId: '', turnDate: today(), mcpUnattended: true }, work);
+function runUnattended<T>(trigger: Trigger, work: () => Promise<T>): Promise<T> {
+  return runWithCallAudience(triggerAudience(trigger), () =>
+    // #2603 — unattended work on the kernel's record, not only in the scope.
+    runAsUnattendedWork(() => turnContext.run({ turnId: '', turnDate: today(), mcpUnattended: true }, work)),
+  );
+}
+
+/**
+ * ADR 0424 §9 — a firing is an unattended run: its scoped tools run only when
+ * the person who created the trigger holds the scope now. A firing by an event
+ * cannot yet tell a person's message from any other event, so it carries no
+ * originator and runs no scoped tool (owner decision E4, until a marker
+ * exists).
+ */
+export function triggerAudience(trigger: Trigger): CallAudience {
+  const originator = trigger.kind === 'on_event' ? undefined : (trigger.originator ?? undefined);
+  return { kind: 'unattended', run: 'trigger', ref: trigger.id, ...(originator ? { originator } : {}) };
 }
 export const NOTHING_TO_SAY = '[[nothing]]';
 
@@ -57,6 +86,8 @@ export interface AgentChat {
 }
 
 export interface KernelExecutorDeps {
+  /** ADR 0447 rule 2 — the kernel's marker; without it a firing with a stored discretion is refused (rule 4). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly store: TriggerStore;
   readonly dataActions: DataActionRunner;
   readonly gate: ProactiveGate;
@@ -197,6 +228,11 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       contextKey: room.contextKey,
       readers: room.readers,
       fieldClasses: fieldClassesFromList(await fieldClassesAtFiring(trigger, discretion, room)),
+      // ADR 0424 §9/§10 — the destination the trigger's originator fixed when
+      // creating it: its readers are not asked for a scope label, the
+      // originator is, now. A trigger without an originator (or fired by an
+      // event) holds none.
+      ...(await runWithCallAudience(triggerAudience(trigger), () => scopeEgressFor(discretion.labels))),
     });
     return decision.allowed
       ? undefined
@@ -213,10 +249,10 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
     const outcome = await emitter.emit(emission(speaker));
     return outcome.published ? undefined : { delivered: false, reason: `refused by the emitter: ${outcome.reason}` };
   };
-  return {
+  const executors: StepExecutors = {
     ...checks,
     // ADR-0206 — a firing's data action has no human either.
-    runDataAction: (trigger, action) => runUnattended(() => deps.dataActions.run(trigger.agentSlug, action)),
+    runDataAction: (trigger, action) => runUnattended(trigger, () => deps.dataActions.run(trigger.agentSlug, action)),
     async post(trigger, text) {
       const withheld = await refusedByDiscretion(trigger);
       if (withheld) return withheld;
@@ -262,11 +298,12 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       // ADR-0206 — a firing has no human to sign in or fill in a form: its
       // MCP calls are unattended. A fresh scope, so a firing never inherits
       // the identity of whatever turn happens to be open.
+      // ADR 0376 — the firing states what starts the turn it runs.
       const unattended = (work: () => Promise<SemanticAnswer>): Promise<SemanticAnswer> =>
-        runUnattended(work);
+        runUnattended(trigger, () => runWithLiveTurnOrigin({ kind: 'trigger', ref: trigger.id }, work));
       const chat = (): Promise<SemanticAnswer> =>
         discretion && room
-          ? runWithSeededDiscretion(
+          ? seededDiscretionFor(executors)(
               {
                 agentSlug: trigger.agentSlug,
                 labels: discretion.labels,
@@ -283,7 +320,9 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
             try {
               return { answer: await chat() };
             } catch (err) {
-              return { error: err instanceof Error ? err.message : String(err) };
+              // ADR-0404 — the firing record is the operator's: the original
+              // detail (`cause`) and the reference, not the fixed sentence.
+              return { error: turnFailureRecord(err) };
             }
           },
           { limit: trigger.modelCallsPerFiring },
@@ -293,6 +332,15 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       const modelCalls = metered.value.modelCalls;
       const result = metered.value.value;
       if ('error' in result) return { delivered: false, costUsd, modelCalls, error: result.error };
+      // ADR-0404 — a tool committed and a later step threw. The firing is
+      // recorded as failed (an error never re-runs a firing); its recipients
+      // get the notice, which names what already ran, instead of nothing.
+      if (result.answer.degraded === true) {
+        const incomplete = degradedTurnRecord(result.answer);
+        if (isHeadless(trigger)) return { delivered: false, costUsd, modelCalls, error: incomplete };
+        const sent = await send(trigger, result.answer);
+        return { delivered: sent.delivered, costUsd, modelCalls, error: incomplete };
+      }
       if (isHeadless(trigger)) {
         // A schedule's effect is what its tools did; the turn completing is
         // the outcome. A refused model call still means it did not finish.
@@ -319,4 +367,20 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
         : { delivered: false, costUsd, modelCalls, error: `answer not delivered: ${sent.reason}` };
     },
   };
+  return deps.markKernelBuilt ? deps.markKernelBuilt(executors) : executors;
+}
+
+/** ADR-0404 — a failed firing's record: original detail plus reference. */
+function turnFailureRecord(err: unknown): string {
+  const reference = isChatTurnError(err) && err.correlationId ? ` (reference ${err.correlationId})` : '';
+  // Redacted like a workflow run error: credentials and provider handles
+  // never land in the stored record (`redactRunErrorMessage`).
+  return redactRunErrorMessage(`${turnFailureDetail(err)}${reference}`);
+}
+
+/** ADR-0404 — a degraded firing's record: tool ids and reference, no notice text. */
+function degradedTurnRecord(answer: SemanticAnswer): string {
+  const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
+  const reference = answer.correlationId ? `, reference ${answer.correlationId}` : '';
+  return `the turn did not finish after tools had already run (${tools})${reference}`;
 }

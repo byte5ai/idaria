@@ -24,8 +24,9 @@ import express, { type Express } from 'express';
 
 import { createSkillPromotionRouter, type SkillPromotionRouteDeps } from '../src/routes/skillPromotion.js';
 import { SkillAutomationWriteBlocked } from '../src/services/skillLifecycle.js';
-import type { PgSkillOwnershipLifecycleStore } from '../src/services/skillLifecycleStore.js';
+import { SkillPromotionRefusedError, type PgSkillOwnershipLifecycleStore } from '../src/services/skillLifecycleStore.js';
 import type { ScopeId } from '@idaria/channel-sdk';
+import { signIn } from './_helpers/requestIdentity.js';
 
 type PromoteArgs = Parameters<PgSkillOwnershipLifecycleStore['promoteSkillOwnerScope']>;
 
@@ -78,10 +79,10 @@ class FakeSkillLifecycleStore {
     this.calls.push(args);
     const [skillId, targetScope] = args;
     if (this.behavior === 'not-found') {
-      throw new Error(`skill ${skillId} not found`);
+      throw new SkillPromotionRefusedError('not_found', `skill ${skillId} not found`);
     }
     if (this.behavior === 'not-published') {
-      throw new Error(`skill ${skillId} is not published (status: draft) — only a published skill may be promoted`);
+      throw new SkillPromotionRefusedError('not_eligible', `skill ${skillId} is not published (status: draft) — only a published skill may be promoted`);
     }
     if (this.behavior === 'automation-blocked') {
       throw new SkillAutomationWriteBlocked({ kind: 'system', origin: 'schedule', id: 'x' });
@@ -105,19 +106,18 @@ function buildApp(store: FakeSkillLifecycleStore, deps: Partial<SkillPromotionRo
   const app = express();
   app.use(express.json());
   app.use('/api/v1/admin/skills', (req, _res, next) => {
-    const withSession = req as typeof req & { session?: { idaria_user_id?: string } };
     // Stand in for requireAuth, which the real mount puts in front of this
     // router — a query flag lets individual tests exercise the "no session"
     // (401) path without a second app instance.
     if (req.query['noSession'] !== '1') {
-      withSession.session = {
+      signIn(req, {
         sub: 'sub-op-1',
         email: 'op@example.com',
         display_name: 'Operator One',
         provider: 'local',
         role: 'admin',
         idaria_user_id: 'op-1',
-      };
+      });
     }
     next();
   });

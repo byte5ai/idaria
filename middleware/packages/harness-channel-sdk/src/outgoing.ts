@@ -93,10 +93,14 @@ export interface SemanticAnswer {
   systemNotice?: SystemNotice;
 
   /**
-   * #2047 — colleagues' delivered contributions, in order (spec 2042 §5.4).
-   * Each is the consulted agent's own verbatim block, attributed to it; the
-   * speaking agent's `text` refers to one only by its id. A failed
-   * contribution is shown as failed, never dropped.
+   * #2047 / ADR-0379 — colleagues' contributions the harness did not post
+   * itself, in order. A consulted agent speaks through its own identity, so a
+   * messenger finds nothing here but failures:
+   *  - `delivered` (web chat): show it as the colleague's OWN message, its
+   *    words unchanged, never as a block inside the speaking agent's message;
+   *  - `failed`: show `text`, the harness's line that the colleague could not
+   *    answer; never drop it.
+   * What a colleague's own bot already posted is not listed.
    */
   contributions?: readonly Contribution[];
 
@@ -237,6 +241,35 @@ export interface SemanticAnswer {
    * ignores it behaves exactly as before.
    */
   answerIsError?: boolean;
+
+  /**
+   * ADR-0404 — a DEGRADED turn on the non-stream path, the sibling of
+   * `done.degraded` (ADR-0072): a tool call of this turn had committed and a
+   * later step threw, so the side effect stands and no answer was generated.
+   * `text` is then the localized turn-incomplete notice
+   * (`composeTurnIncompleteText`), which already names the tools and the
+   * reference, so a connector that ignores this field still tells the person
+   * the truth. `chat()` resolves with it instead of rejecting, because a
+   * rejected turn gets repeated and the committed call would run twice (#506).
+   * A caller that retries failed turns must not retry this one; a caller that
+   * uses the answer as a result must not treat it as one. Absent on a kernel
+   * that predates the field (there such a turn is a thrown error).
+   */
+  degraded?: true;
+
+  /**
+   * ADR-0404 — the tools that committed before the throw: distinct tool ids
+   * in first-commit order, never inputs or outputs. Present only alongside
+   * {@link degraded}.
+   */
+  committedTools?: readonly string[];
+
+  /**
+   * ADR-0404 — the turn's reference (#641), the token the kernel's
+   * `turn failed` log line quotes. Present only alongside {@link degraded}; a
+   * failed turn carries it on the thrown `ChatTurnError` instead.
+   */
+  correlationId?: string;
 
   /**
    * idaria UI canvas surface payload (idaria-canvas-protocol/1.0). Present when a

@@ -1,4 +1,5 @@
-import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION } from '@idaria/orchestrator';
+import { isChatTurnError } from '@idaria/channel-sdk';
+import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION, turnFailureDetail } from '@idaria/orchestrator';
 
 /**
  * OM-100b — the one fact the dashboard could not see: whether the last chat
@@ -73,15 +74,23 @@ function firstLine(message: string): string {
  */
 export function classifyTurnError(err: unknown): TurnOutcome {
   const at = Date.now();
-  const message = firstLine(err instanceof Error ? err.message : String(err));
+  // ADR-0404 — the status card is the operator's: a failed turn shows the
+  // original detail (`cause`) with its reference, as the stream path does,
+  // not the fixed sentence a `ChatTurnError` carries for people.
+  const message = isChatTurnError(err)
+    ? `${firstLine(turnFailureDetail(err))}${err.correlationId ? ` (correlationId=${err.correlationId})` : ''}`
+    : firstLine(err instanceof Error ? err.message : String(err));
 
-  if (err instanceof CliIncompatibleError) {
+  // A wrapped turn failure (ADR-0404) is classified by its original: the CLI
+  // bridge's errors reach here as the `cause` of a `ChatTurnError`.
+  const original = isChatTurnError(err) ? ((err as { cause?: unknown }).cause ?? err) : err;
+  if (original instanceof CliIncompatibleError) {
     return {
       status: 'failed',
       at,
       errorCode: 'cli_incompatible',
       errorMessage: message,
-      ...(err.cliVersion !== undefined ? { cliVersion: err.cliVersion } : {}),
+      ...(original.cliVersion !== undefined ? { cliVersion: original.cliVersion } : {}),
       minCliVersion: RESTRICTED_FLAG_MIN_CLI_VERSION,
     };
   }

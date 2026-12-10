@@ -165,6 +165,7 @@ export const BUNDLED_LEGACY_SERVICE_GRANTS_2026_08_20: Readonly<
     'audienceGrants',
     'graphPool',
     'installedPluginToolsReadyReader',
+    'kernelBuiltMark',
     'microsoft365.graph',
     'nativeToolRegistry',
     'nudgeProviders',
@@ -343,10 +344,139 @@ export function legacyServiceGrantsFor(
  *    declaration cannot be the bar for reading other users' data. The
  *    provider registers it (`provide` is ungated) but cannot read it back
  *    either — it holds the values anyway.
+ *  - `mcp` — the host MCP service (#2525 / ADR-0409). It calls any server for
+ *    whatever MCP identity the turn scope names and checks no plugin grant.
+ *    A plugin reaches MCP through `ctx.mcp` (`permissions.mcp`, per-plugin
+ *    server grants, the kernel's turn identity), which reads this service
+ *    as the kernel.
  */
 export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   PRIVACY_FIELD_SAMPLES_SERVICE_NAME,
+  'mcp',
 ]);
+
+/**
+ * ADR-0393 — services the kernel decides by. Only a bundled module resolves,
+ * replaces or publishes them; for every other plugin they are kernel-only,
+ * whatever its manifest declares.
+ *
+ *  - `nativeToolRegistry`: every registered tool handler, the kernel's own
+ *    included. A plugin runs tools through `ctx.tools.invoke`, which asks
+ *    whose grant covers the call; the raw registry asks nothing.
+ *  - `orchestratorRegistry`: every built agent with its grant check. The
+ *    kernel reads it to answer for an agent a system module names; a plugin
+ *    that could publish or wrap it would answer in the kernel's place.
+ *
+ *  - `consultation` (#2525 / ADR-0409): the consultation broker takes the
+ *    asking agent, the user, the origin and the readers from its caller and
+ *    starts the consulted agent's turn with them. The agent runtime states
+ *    them from its own turn; no other plugin may.
+ *
+ *  - `discretion` (#2637): the kernel's discretion label store. Plugin
+ *    memory files are labelled through it; a plugin that could read it
+ *    would see every subject's labels, one that could wrap it would decide
+ *    which labels its own files keep.
+ *
+ *  - `configStore` (#2705): the agent store, every agent of the instance with
+ *    its prompt, grants, routing and model settings, writes included. The
+ *    kernel's admin routes and boot read it; a plugin that could read it
+ *    would see every agent, one that could write it would change their
+ *    grants. There is no plugin contract for it, so no facade (ADR-0408).
+ *
+ *  - The other kernel stores and registries without a plugin contract
+ *    (#2705, ADR-0444): `agentIdentityStore` (agent identities and composed
+ *    prompts), `agentTeamsIdentityStore`, `agentTeamsInstallStore`,
+ *    `teamsDelegatedTokenStore`, `teamsDelegatedSignInService`,
+ *    `teamsProvisioningJobRunner`, `teamsProvisioningEventStore`,
+ *    `teamsAppPackageAssetLoader` (the Teams operator side),
+ *    `installedPluginConfigReader` (installed plugins' config),
+ *    `audienceGrants` (field rights), `attachmentBindings`,
+ *    `conductorChannelBindings` (delivery targets), `conductorEventRouter`,
+ *    `turnHookRegistry`, `eventCatalogRegistry`, `llmProviderCatalog` and
+ *    `humanNames` (the user name roster). One entry here closes `get`,
+ *    `replace` and `provide` together, also while the name is still free.
+ *
+ *  - `kernelBuiltMark` (ADR 0447 rule 2): the kernel's marker on the holders
+ *    it built. The bundled agent runtime marks the agents it builds with it;
+ *    a plugin that held it could mark a holder of its own and write kernel
+ *    turn state through it.
+ *
+ *  - `turnReceiptStore` (#2707): the kernel's per-turn privacy receipt store.
+ *    Its plugin-api contract describes the write the agent runtime makes at
+ *    turn end; no other plugin states a turn's receipt, and the store object
+ *    holds the kernel's database pool.
+ *
+ * Audit 2026-12-07: among the plugin repositories only the bundled
+ * `@idaria/orchestrator` consumes `nativeToolRegistry` and `consultation` and
+ * publishes `orchestratorRegistry`. Audit 2026-12-08: only it consumes
+ * `discretion`. Audit 2026-12-09: only `@idaria/orchestrator` publishes
+ * `configStore`; no plugin outside this repository declares it, and the
+ * bundled `@idaria/orchestrator-extras` reads it (#2691). The same audit found
+ * no plugin outside this repository that declares one of the other names;
+ * their readers (`@idaria/orchestrator`, `@idaria/orchestrator-extras`,
+ * `@idaria/plugin-plan-runner`) are bundled and keep them through their
+ * manifests or the bundled legacy rows. Audit 2026-12-09 (#2707): only the
+ * bundled `@idaria/orchestrator` reads `turnReceiptStore`.
+ */
+export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
+  'nativeToolRegistry',
+  'orchestratorRegistry',
+  'consultation',
+  'discretion',
+  'configStore',
+  'agentIdentityStore',
+  'agentTeamsIdentityStore',
+  'agentTeamsInstallStore',
+  'teamsDelegatedTokenStore',
+  'teamsDelegatedSignInService',
+  'teamsProvisioningJobRunner',
+  'teamsProvisioningEventStore',
+  'teamsAppPackageAssetLoader',
+  'installedPluginConfigReader',
+  'audienceGrants',
+  'attachmentBindings',
+  'conductorChannelBindings',
+  'conductorEventRouter',
+  'turnHookRegistry',
+  'eventCatalogRegistry',
+  'llmProviderCatalog',
+  'humanNames',
+  'turnReceiptStore',
+  'kernelBuiltMark',
+]);
+
+export function isBundledOnlyServiceName(name: string): boolean {
+  return BUNDLED_ONLY_SERVICE_NAMES.has(name);
+}
+
+/**
+ * #2707 — the capability name a service key stands for: `configStore@1` is
+ * `configStore`. `get` judges a versioned key by its name (#2090); `provide`
+ * and `replace` judge it the same way, so a plugin cannot publish or wrap a
+ * closed name under a versioned key a bundled reader might ask for. A key
+ * that is not a well-formed capability ref is judged as written.
+ */
+export function serviceNameOf(key: string): string {
+  try {
+    return versionedServiceRef(key)?.name ?? key;
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * #2508 — kernel services that are retired. No plugin publishes them, bundled
+ * ones included, so a published plugin that still reads one (older
+ * `ui-orchestrator` versions declare `agentToolInvoker@1` under
+ * `optional_requires` and fall back to it) gets `undefined` and never another
+ * plugin's implementation. `get` stays unrestricted: such a read must keep
+ * answering `undefined`, not throw.
+ */
+export const RETIRED_KERNEL_SERVICE_NAMES: ReadonlySet<string> = new Set(['agentToolInvoker']);
+
+export function isRetiredKernelServiceName(name: string): boolean {
+  return RETIRED_KERNEL_SERVICE_NAMES.has(name);
+}
 
 /**
  * ADR-0257 (#2231) — recall and curation services that read across users or
@@ -544,6 +674,7 @@ export function classifyServiceGrant(
   // Checked before any declaration: no manifest line grants these.
   if (KERNEL_ONLY_SERVICE_NAMES.has(name)) return 'kernel-only';
   if (BOUNDARY_ONLY_SERVICE_NAMES.has(name) && !holdsRawGraphServices(agentId, catalog)) return 'kernel-only';
+  if (BUNDLED_ONLY_SERVICE_NAMES.has(name) && catalog.get(agentId)?.origin !== 'bundled') return 'kernel-only';
   if (declared.has(name)) {
     const plugin = catalog.get(agentId)?.plugin;
     // A dependency declaration grants the name outright — it was paid for at

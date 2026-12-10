@@ -4,7 +4,8 @@ import { strict as assert } from 'node:assert';
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /**
  * Issue #1095 — a REJECTED tool dispatch must settle its slot, not kill the turn.

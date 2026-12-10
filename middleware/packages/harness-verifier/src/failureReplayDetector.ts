@@ -201,7 +201,9 @@ const RETRY_REQUEST_PATTERNS: readonly RegExp[] = [
  * message — any "no attachment" answer is a direct contradiction.
  */
 function userMessageHasAttachmentsInfo(userMessage: string): boolean {
-  return /\[attachments?[-_]info\]/i.test(userMessage);
+  // ADR-0433 — on a turn that keeps uploads from its model the block is
+  // replaced by one `[file received: #n, …]` line per file: a file came in.
+  return /\[attachments?[-_]info\]/i.test(userMessage) || /\[file received: #\d+,/.test(userMessage);
 }
 
 /**

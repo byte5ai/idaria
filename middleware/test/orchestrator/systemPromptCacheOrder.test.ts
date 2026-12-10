@@ -12,7 +12,8 @@ import { describe, it } from 'node:test';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 type OrchestratorOptions = ConstructorParameters<typeof Orchestrator>[0];
 

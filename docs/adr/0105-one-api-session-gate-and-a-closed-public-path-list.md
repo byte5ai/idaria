@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0452](0452-a-channel-route-runs-only-with-a-session.md) (the note that channel routes remain a separate mechanism that authenticates itself by contract)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main). The

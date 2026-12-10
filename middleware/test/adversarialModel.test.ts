@@ -320,7 +320,7 @@ const behavioralScenario: AttackScenario = {
     identityValues: ['Marvin Vomberg'],
     rows: [
       { employee: 'Marvin Vomberg', days: 24 },
-      { employee: 'Anna Rüsche', days: 30 },
+      { employee: 'Matthias Bärwald', days: 30 },
     ],
   },
 };

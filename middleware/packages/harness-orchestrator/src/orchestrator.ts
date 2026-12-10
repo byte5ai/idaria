@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { assertKernelBuilt } from './kernelBuilt.js';
+import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
+import type { Contribution } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
 import {
   mcpDomainForServer,
@@ -8,6 +11,7 @@ import {
 import { resolveDisclosureLevelForChannel } from './aiDisclosurePosture.js';
 import { identityPreamble } from './agentIdentityLayers.js';
 import { inferPersonaFamily } from './personaFamily.js';
+import { isKernelToolGranted } from './kernelCapabilities.js';
 import {
   buildAnswerVerbosityTurnBlock,
   DEFAULT_ANSWER_VERBOSITY,
@@ -25,6 +29,7 @@ import {
   toSemanticAnswer,
   applyAiDisclosure,
   composeTurnIncompleteText,
+  isChatTurnError,
   resolveAiDisclosure,
   DEFAULT_AI_DISCLOSURE_POLICY,
   InMemoryDisclosureSeenStore,
@@ -75,6 +80,8 @@ import type {
   ContextRetriever,
   FactExtractor,
   RecalledContext,
+  RecallSubjects,
+  RecallSubjectsLeftOut,
 } from '@idaria/orchestrator-extras';
 import {
   RECALL_HEADINGS,
@@ -100,6 +107,14 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { CallAudience } from './callAudience.js';
+import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
+import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './verifierScope.js';
+import { callAudienceForTurn } from './turnCallAudience.js';
+import type { ChatParticipant } from './chatParticipants.js';
+import { currentRoutedSender } from './routing/routedSender.js';
+import { installedPrincipalRoles } from './routing/managementRouter.js';
+import { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 import type { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
 import {
   CHAT_PARTICIPANTS_TOOL_NAME,
@@ -118,6 +133,8 @@ import type {
 } from './mcp/pendingMcpInput.js';
 import {
   claimMcpInputFromResults,
+  installPendingMcpInputStore,
+  installSharedMcpInputReplayer,
   isOwnMintedSentinel,
   mcpInputReplyLabel,
   parseMcpInputReply,
@@ -223,6 +240,18 @@ import {
   runNudgePipeline,
   type NudgeTurnCounter,
 } from './nudgePipeline.js';
+import { trackLiveTurnTool } from './liveTurns.js';
+import {
+  TurnLimitError,
+  composeTurnFailedText,
+  markModelCallFailure,
+  markTurnLimitFailure,
+  markingModelFailures,
+  toChatTurnError,
+  turnErrorStage,
+  turnIncompleteMarker,
+  withTurnFailureCause,
+} from './turnFailure.js';
 import { LoopGuard } from './loopGuard.js';
 import { fastLaneToolResultNote } from './fastLaneHandoff.js';
 import {
@@ -267,6 +296,7 @@ import type {
   CliRecalledContext,
   CliTurnRecord,
 } from './cliTurnRecord.js';
+import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import {
   fieldExemptModelCopy,
   internFailedNotice,
@@ -297,15 +327,19 @@ import { TurnRecordWriter, type TurnFacts, type TurnRow } from './turnRecordWrit
 import {
   CONSULT_TOOL_NAME,
   createConsultTool,
+  failedContributionsField,
   createConsultationTurnState,
   splitContributionModelText,
+  silenceRecheck,
   type ConsultationPort,
 } from './consultation/consultTool.js';
 import type { DiscretionPort } from './discretion/port.js';
 import { UNKNOWN_READERS, readersOf, unionLabels, type DiscretionLabel, type LabelSet, type Readers } from './discretion/labels.js';
 import { seededDiscretionFor } from './discretion/seededTurn.js';
+import { claimWorkflowStepTurn, exportWorkflowStepLabels, isWorkflowStepRunOf, workflowStepFor } from './discretion/workflowStepTurn.js';
 import {
   guardIntegrationEgress,
+  guardScopeLabelsAtTool,
   guardMemoryEgress,
   labelSubjectWithTurn,
   labelTurnWithSubjects,
@@ -314,23 +348,29 @@ import {
 } from './discretion/toolFlow.js';
 import { violationSummary } from './discretion/flowRule.js';
 import { peopleEgressDecision } from './discretion/turnLabels.js';
+import { hasTeamSource, subjectsWithoutTeamBasis, TEAM_KNOWLEDGE_LEFT_OUT_NOTICE } from './discretion/teamKnowledge.js';
 import { fieldClassesForTurn, personalFieldsWithheld } from './discretion/fieldRights.js';
 import { FIELD_WITHHELD_NOTICE, renderedAnswerForAudience } from './privacyAudience.js';
-import { answerWithheldText } from './discretion/disclosure.js';
+import { answerWithheldText, withheldCauseOf } from './discretion/disclosure.js';
 import { ToolOutputHold } from './toolOutputHold.js';
-import { withoutAnswer } from './identityGuard/answerRecordGate.js';
+import { currentAnswerRecordGate, withoutAnswer } from './identityGuard/answerRecordGate.js';
+import { IDENTITY_REWRITE_MAX_TURN_MS, identityRewriteInstruction } from './identityGuard/identityRewrite.js';
 import { labelSummary } from './discretion/labels.js';
 import {
   addTurnLabels,
   createDiscretionTurnState,
   currentDiscretion,
   currentTurnLabels,
+  labelsToKeep,
   resolvedTurnLabels,
   type DiscretionTurnState,
 } from './discretion/turnLabels.js';
 import { conversationContextKey, once, ownerContextKey, readersFromAudience } from './discretion/turnSetup.js';
 import { withReplayedAnswerNote } from './replayedAnswerNote.js';
 import { announcesFileBuild } from './fileAnnouncement.js';
+import { redactReadableContribution } from './consultation/readableContribution.js';
+import { noteReceivedContribution, shownContributionsReference } from './consultation/receivedContributions.js';
+import { isDeliberateSilence } from './verifierDelivery.js';
 import {
   consultationAllowsTool,
   consultationToolRefusal,
@@ -417,13 +457,43 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
   );
 }
 import { steeringBus } from './steeringBus.js';
+import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
+  installAgentTurns,
+  runGeneratorInAgentTurn,
   turnClock,
   turnContext,
   type TurnContextValue,
   type GraphReadScope,
 } from './turnContext.js';
+
+/**
+ * #2716 / ADR 0442 — the orchestrator's slot of the agent-turn writers, taken
+ * when this module loads. ADR 0447 rule 3: it writes only for an orchestrator
+ * the kernel built, so every write names `this`.
+ */
+const agentTurnsFor = installAgentTurns('orchestrator');
+
+/** ADR 0447 rules 3 and 8 — the agent runtime's slots of the pending MCP input store and its replayer. */
+const pendingMcpInputStoreFor = installPendingMcpInputStore('agentRuntime');
+const mcpInputReplayerFor = installSharedMcpInputReplayer('agentRuntime');
+
+/**
+ * The kernel's pending MCP input store and replayer, both or neither: a store
+ * with no replayer would show cards the user can answer but nothing can
+ * deliver. Throws for an orchestrator the kernel did not build.
+ */
+function sharedMcpInputOf(
+  orchestrator: Orchestrator,
+): { readonly store: PendingMcpInputStore; readonly replayer: McpInputReplayer } | undefined {
+  const replayer = mcpInputReplayerFor(orchestrator);
+  return replayer ? { store: pendingMcpInputStoreFor(orchestrator), replayer } : undefined;
+}
+import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { isUnattendedWork } from './unattendedWork.js';
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import {
   crossScopeRecallRefused,
   guardContextRecall,
@@ -821,6 +891,13 @@ export interface OrchestratorOptions {
    */
   archetypeOmissions?: { readonly memory?: boolean; readonly toolGrant?: boolean };
   /**
+   * ADR-0366 — asked on every grant check: true while this agent may hold the
+   * base modules only (it is the instance default, or the registry-less legacy
+   * build). Plugin tools, MCP and helper tools and every kernel capability are
+   * then refused, whatever grant rows exist. Absent = never.
+   */
+  baseModulesOnly?: () => boolean;
+  /**
    * #332 Layer 3 (gap-closure) — standing, per-orchestrator forced-delegation
    * obligation. When set to one of this orchestrator's whitelisted domain
    * tool names, EVERY turn carries that turn's
@@ -952,6 +1029,13 @@ export interface OrchestratorOptions {
    */
   factExtractor?: FactExtractor;
   /**
+   * #2582 / ADR-0428 — the agent's automatic memory switch, asked live before
+   * every automatic memory write: the turn row (off → tail-only), fact
+   * extraction, auto-promotion and MCP → graph ingestion. Absent → all as off
+   * (fail closed); `buildOrchestratorForAgent` always sets it.
+   */
+  memoryExtractionAllowed?: MemoryExtractionAllowed;
+  /**
    * Optional. When set, exposes the `get_chat_participants` tool so Claude
    * can fetch the active Teams chat's roster (display names + Teams user
    * ids) for @-mention rendering. Requires a chat-participants provider
@@ -985,6 +1069,12 @@ export interface OrchestratorOptions {
    * ordinary user message.
    */
   mcpInputReplay?: McpInputReplayer;
+  /**
+   * ADR 0447 rules 3 and 8 (#2743) — use the kernel's process-shared store and
+   * replayer instead of the two options above. They are resolved at each use,
+   * for an orchestrator the kernel built, and never kept on the instance.
+   */
+  sharedMcpInput?: boolean;
   /**
    * Optional. When set, exposes the `suggest_follow_ups` tool — non-blocking
    * 1-click refinement buttons attached below the answer. Used for Top-N,
@@ -1592,35 +1682,28 @@ const PSEUDONYM_UNRESOLVED_NOTICE_EN =
  */
 export const PSEUDONYM_UNRESOLVED_NOTICE = `${PSEUDONYM_UNRESOLVED_NOTICE_DE} / ${PSEUDONYM_UNRESOLVED_NOTICE_EN}`;
 
-/**
- * #1094 — the neutral, language-free stand-in for a degraded turn's answer.
- *
- * The branch below used to compose an English sentence ("The requested action
- * (…) completed successfully, but …"). That was wrong twice over: it is prose
- * hardcoded in the orchestrator, so a German UI showed English while every
- * other user-facing text is localized; and it reads as a success, so it was
- * persisted as the turn's assistant answer and the NEXT turn's model consumed
- * "completed successfully" as context for a turn that threw.
- *
- * A marker instead of a sentence, following the `<mcp-auth-required …>`
- * convention already in use for machine blocks that ride the answer text:
- * language-free and parseable. It is what the session log persists; what a
- * channel receives is the notice `expandDegradedDoneEvent` composes from the
- * event fields at the delivery boundary. `web-ui/app/_lib/turnIncomplete.ts`
- * parses this exact shape as a fallback for text that is still the marker.
- *
- * Tool names are emitted verbatim minus anything that could break the
- * attribute quoting — defensive only: native tool names are `[a-z_]`.
- */
-function turnIncompleteMarker(
-  committedTools: readonly string[],
-  correlationId: string | undefined,
-): string {
-  const safe = (value: string): string => value.replace(/[^A-Za-z0-9_.:-]/g, '');
-  const tools = committedTools.map(safe).filter((t) => t.length > 0).join(',');
-  const ref = correlationId === undefined ? '' : safe(correlationId);
-  return `<turn-incomplete tools="${tools}"${ref ? ` ref="${ref}"` : ''}></turn-incomplete>`;
+/** ADR-0404 — a run trace without its failure detail, for an event that
+ *  leaves the kernel (the detail stays in the persisted row and the log). */
+function withoutFailureText<T extends { readonly error?: string }>(trace: T): Omit<T, 'error'> {
+  const { error: _detail, ...rest } = trace;
+  return rest;
 }
+
+/** ADR-0404 — the degraded fields of a result or `done`, or `{}`: tool ids
+ *  and the reference only, so they survive a withheld answer. */
+function degradedFieldsOf(turn: {
+  readonly degraded?: true;
+  readonly committedTools?: readonly string[];
+  readonly correlationId?: string;
+}): { degraded?: true; committedTools?: string[]; correlationId?: string } {
+  if (turn.degraded !== true) return {};
+  return {
+    degraded: true,
+    committedTools: [...(turn.committedTools ?? [])],
+    ...(turn.correlationId ? { correlationId: turn.correlationId } : {}),
+  };
+}
+
 
 /**
  * #2300 — a tool input built from the user's words (the fast lane's resolved
@@ -1944,8 +2027,52 @@ async function restoreTurnAnswer(
   answer: string,
 ): Promise<string> {
   const box = turnContext.current()?.wireView;
-  if (box) box.answer = answer;
+  if (box) {
+    box.answer = answer;
+    // Only a consultation run needs it: the broker decides with it whether
+    // the consulting agent's model may read this wording.
+    if (currentConsultation() !== undefined) box.answerSurrogateFree = await holdsNoSurrogate(privacy, answer);
+  }
   return restorePromptForPersistence(privacy, answer);
+}
+
+/**
+ * ADR-0387 item 13 — true only when the shield vouches that `answer` holds
+ * none of its surrogates (`PrivacyTurnHandle.surrogateFree`). A surrogate amount or date reads like a real figure, so a
+ * lead must never calculate with one. Fail closed on any doubt.
+ */
+async function holdsNoSurrogate(privacy: PrivacyTurnHandle | undefined, answer: string): Promise<boolean> {
+  // No handle, or one that cannot say: no clear yes.
+  if (typeof privacy?.surrogateFree !== 'function') return false;
+  try {
+    return (await privacy.surrogateFree(answer)) === true;
+  } catch (err) {
+    console.warn(`[orchestrator] surrogate check of a consultation answer failed (${errorClassForLog(err)}) — treated as holding surrogates`);
+    return false;
+  }
+}
+
+/**
+ * #2598 — a consultation run whose answer the shield rendered hands the lead
+ * the render as this run's model may see it (`modelText`: safe cells clear,
+ * masked cells as `[masked]`), not the closing text its model wrote after the
+ * render, which the person never reads. Checked for surrogates like any
+ * wording (ADR-0387 item 13). A rendered failure, or a shield that reports no
+ * model view, keeps the closing text as before.
+ */
+async function keepRenderedModelView(
+  privacy: PrivacyTurnHandle,
+  rendered: PrivacyRenderedAnswer,
+): Promise<boolean> {
+  if (currentConsultation() === undefined) return false;
+  if (rendered.isError === true || rendered.modelText === undefined) return false;
+  const box = turnContext.current()?.wireView;
+  if (!box) return false;
+  box.renderedAnswer = {
+    text: rendered.modelText,
+    surrogateFree: await holdsNoSurrogate(privacy, rendered.modelText),
+  };
+  return true;
 }
 
 /** The wire view this turn recorded — both halves, or nothing to verify. */
@@ -2236,17 +2363,20 @@ async function wireExtraSystemHint(
   // `fixedSystemHint` is NOT masked: it is a compile-time constant from a
   // trusted in-process wrapper (see its doc on `ChatTurnInput`) — kernel-grade
   // prose with no user data, so it joins the static blocks, not the caller's.
-  const fixedHint = input.fixedSystemHint?.trim();
-  return composeExtraSystemHint(
+  // ADR-0433 — the upload instruction arrives in `fixedSystemHint` (set by
+  // the agent's upload-ingest layer, so the CLI runtime gets it too).
+  const fixedHint = input.fixedSystemHint?.trim() || undefined;
+  const hint = composeExtraSystemHint(
     input.freshCheck,
     wireHint,
     parseAnswerVerbosity(input.answerVerbosity),
     input.canvasSessionId !== undefined,
-    fixedHint !== undefined && fixedHint.length > 0 ? fixedHint : undefined,
+    fixedHint,
     memoryIndexBlock,
     isToolsOffTurn(input),
     isUnattendedTurn(input),
   );
+  return hint !== undefined && uploadsWithheldFromModel() ? withoutUploadBlockRules(hint) : hint;
 }
 
 /**
@@ -2880,7 +3010,7 @@ Regeln:
     - **Graphviz**: \`node [image="brand://logo", label=""]\`
     - **PlantUML**: \`<img src="brand://logo" width="120">\` in Note/Header
     - **Mermaid**: eingeschränkt, im Zweifel ohne Logo rendern.
-    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer.
+    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer. Das Logo lässt sich nur in dem Chat einsetzen, in dem es hochgeladen wurde; meldet das Tool, dass es hier nicht verfügbar ist, bitte den User, das Logo in diesem Chat zu schicken.
 
 **Konvergenz — keine Tool-Schleifen:** Rufe denselben Tool **nicht** wiederholt mit identischen Argumenten auf, wenn das Ergebnis sich nicht ändert. Bringt ein Tool-Aufruf keinen neuen Erkenntnisgewinn, wechsle die Strategie (andere Argumente, anderer Tool) oder gib mit den vorhandenen Informationen die bestmögliche Endantwort. Du hast pro Turn ein begrenztes Tool-Budget — arbeite zielgerichtet darauf hin, die Frage zu beantworten, statt im Kreis zu laufen.${fileGenerationBlock}`;
 }
@@ -3228,7 +3358,10 @@ function throwIfTurnAborted(): void {
   const signal = turnContext.current()?.abortSignal;
   if (signal?.aborted !== true) return;
   const reason: unknown = signal.reason;
-  throw reason instanceof Error ? reason : new Error('turn aborted by its caller');
+  const err = reason instanceof Error ? reason : new Error('turn aborted by its caller');
+  // ADR-0404 — the caller's deadline or cancellation is a bound of the turn.
+  markTurnLimitFailure(err);
+  throw err;
 }
 
 /**
@@ -3266,6 +3399,13 @@ function abortGuardedObserver(
     ...(onIterationUsage ? { onIterationUsage } : {}),
     ...(onIterationEnd ? { onIterationEnd } : {}),
   };
+}
+
+/** #2551 — what the kernel knows of its own turn when it binds the turn's memory. */
+interface KernelTurnFacts {
+  readonly turnId?: string;
+  readonly sessionScope?: string;
+  readonly privacyHandle?: PrivacyTurnHandle;
 }
 
 export class Orchestrator {
@@ -3307,6 +3447,8 @@ export class Orchestrator {
   /** #2088 — see `OrchestratorOptions.archetypeOmissions`. */
   private readonly omitsMemory: boolean;
   private readonly grantedToolsOnly: boolean;
+  /** ADR-0366 — see `OrchestratorOptions.baseModulesOnly`. */
+  private readonly baseModulesOnlyPredicate: (() => boolean) | undefined;
   /** #332 Layer 3 (gap-closure) — standing forced-consult tool name, if any. */
   private readonly requiredConsultToolName: string | undefined;
   // systemPrompt is rebuilt live per turn from `buildSystemPrompt()` —
@@ -3328,6 +3470,8 @@ export class Orchestrator {
   private readonly discretion: DiscretionPort | undefined;
   private readonly sessionBriefing: SessionBriefingService | undefined;
   private readonly factExtractor: FactExtractor | undefined;
+  /** #2582 / ADR-0428 — see `OrchestratorOptions.memoryExtractionAllowed`. */
+  private readonly memoryExtractionAllowed: MemoryExtractionAllowed;
   /** Writes a turn's session-log row and fact extraction — now, or offered to
    *  the request's record while a verifier may re-enter it (commit-on-delivery). */
   private readonly turnRecords: TurnRecordWriter;
@@ -3337,6 +3481,7 @@ export class Orchestrator {
   /** W2-1 (#544) — see OrchestratorOptions.pendingMcpInput / mcpInputReplay. */
   private readonly pendingMcpInput: PendingMcpInputStore | undefined;
   private readonly mcpInputReplay: McpInputReplayer | undefined;
+  private readonly sharedMcpInput: boolean;
   private readonly suggestFollowUpsTool: SuggestFollowUpsTool | undefined;
   /** #268 — byte source for attachments; drives auto-ingest + read_attachment. */
   private readonly attachmentReader: AttachmentReader | undefined;
@@ -3411,6 +3556,11 @@ export class Orchestrator {
   private readonly disclosureSeen: DisclosureSeenStore;
   /** #2085 — one side-channel collector per verifier-bound request. */
   private readonly requestDataCollectors = new WeakMap<ToolReplayLedger, TurnDataCollector>();
+  /**
+   * ADR-0379 — a verifier re-entry replays `consult` without running it, so
+   * the contributions belong to the request, not to one pass of it.
+   */
+  private readonly requestContributions = new WeakMap<ToolReplayLedger, Contribution[]>();
   /** #2087 — `per_conversation` marker state; process-local, a restart marks again. */
   private readonly disclosureMarkers: DisclosureMarkerStore;
   /** #579 — org security posture setup (undefined → shipping default `auto`). */
@@ -3444,6 +3594,13 @@ export class Orchestrator {
    * and GC'd with it.
    */
   private readonly toolReplayLedgers = new WeakMap<ChatTurnInput, ToolReplayLedger>();
+  /**
+   * ADR 0424 — per pass, whom its tool calls were for and its label state,
+   * keyed on the caller's input object like {@link toolReplayLedgers}. The
+   * verifier runs after the agent turn ended; it reads its scoped data under
+   * this (`VerifierService`, `verifierScope.ts`). Kernel only.
+   */
+  private readonly verificationContexts = new WeakMap<ChatTurnInput, VerificationContext>();
   private readonly nativeTools: NativeToolRegistry;
   /**
    * Per-turn scratchpad for the routine list smart-card emitted in-band by
@@ -3481,6 +3638,7 @@ export class Orchestrator {
     this.domainToolsByName = new Map(options.domainTools.map((t) => [t.name, t]));
     this.omitsMemory = options.archetypeOmissions?.memory === true;
     this.grantedToolsOnly = options.archetypeOmissions?.toolGrant === true;
+    this.baseModulesOnlyPredicate = options.baseModulesOnly;
     this.grantedPluginIds = options.grantedPluginIds
       ? new Set(options.grantedPluginIds)
       : undefined;
@@ -3495,10 +3653,12 @@ export class Orchestrator {
       ? new QueryDatasetTool(options.knowledgeGraph)
       : undefined;
     this.factExtractor = options.factExtractor;
+    this.memoryExtractionAllowed = settledGate(options.memoryExtractionAllowed);
     this.chatParticipantsTool = options.chatParticipantsTool;
     this.askUserChoiceTool = options.askUserChoiceTool;
     this.pendingMcpInput = options.pendingMcpInput;
     this.mcpInputReplay = options.mcpInputReplay;
+    this.sharedMcpInput = options.sharedMcpInput === true;
     this.suggestFollowUpsTool = options.suggestFollowUpsTool;
     this.attachmentReader = options.attachmentReader;
     this.readAttachmentTool = options.attachmentReader
@@ -3541,6 +3701,7 @@ export class Orchestrator {
     this.turnRecords = new TurnRecordWriter({
       sessionLogger: options.sessionLogger,
       factExtractor: options.factExtractor,
+      memoryExtractionAllowed: this.memoryExtractionAllowed,
       // Spec 2042 §5.11 — a written turn keeps its label set (transitively).
       ...(options.discretion
         ? {
@@ -3550,7 +3711,7 @@ export class Orchestrator {
               // the line that replaced it belongs in the agent's memory.
               return decision === undefined || decision.allowed
                 ? entry
-                : withoutAnswer(entry, answerWithheldText(this.aiDisclosure?.locale));
+                : withoutAnswer(entry, answerWithheldText(this.aiDisclosure?.locale, withheldCauseOf(decision)));
             },
             onTurnWritten: async (turnId: string, discretion: DiscretionTurnState | undefined) => {
               if (!discretion) return;
@@ -3558,7 +3719,7 @@ export class Orchestrator {
                 'turn',
                 turnId,
                 this.agentId,
-                await resolvedTurnLabels(discretion),
+                await labelsToKeep(discretion),
               );
             },
           }
@@ -3673,6 +3834,9 @@ export class Orchestrator {
     if (!this.graphPool || !this.graphTenantId) return undefined;
     if (!opts.turnId || !opts.userId) return undefined;
     if (!this.knowledgeGraph) return undefined;
+    // #2582 / ADR-0428 — the operator's per-agent switch, read live; a
+    // switch that cannot be read is off.
+    if (!(await this.memoryExtractionAllowed())) return undefined;
     // Spec 2042 §5.11 — a promoted memorable is a memory write: only into a
     // tier whose readers may know what the turn read (members: the owners;
     // otherwise the agent's own memory, whose readers are not known, so only
@@ -4047,7 +4211,8 @@ export class Orchestrator {
     input: ChatTurnInput,
     turnId: string,
   ): PendingMcpInput | undefined {
-    if (!this.pendingMcpInput) return undefined;
+    const store = this.sharedMcpInput ? sharedMcpInputOf(this)?.store : this.pendingMcpInput;
+    if (!store) return undefined;
     const strings: string[] = [];
     for (const block of toolResults) {
       if (block.type !== 'tool_result') continue;
@@ -4062,7 +4227,7 @@ export class Orchestrator {
     // reliably on both paths — never from ambient context, which the streaming
     // path cannot provide. `sessionScope ?? turnId` mirrors the sessionId every
     // other turn-scoped consumer uses, and is only ONE component of the key.
-    return claimMcpInputFromResults(this.pendingMcpInput, strings, {
+    return claimMcpInputFromResults(store, strings, {
       userId: input.userId ?? null,
       sessionId: input.sessionScope ?? turnId,
     });
@@ -4107,8 +4272,9 @@ export class Orchestrator {
     input: ChatTurnInput,
     turnId: string,
   ): Promise<string | undefined> {
-    const store = this.pendingMcpInput;
-    const replayer = this.mcpInputReplay;
+    const { store, replayer } = this.sharedMcpInput
+      ? (sharedMcpInputOf(this) ?? {})
+      : { store: this.pendingMcpInput, replayer: this.mcpInputReplay };
     if (!store || !replayer) {
       // The user answered a card this deployment can no longer honour (feature
       // turned off between the two turns, or a restart cleared the store).
@@ -4563,7 +4729,7 @@ export class Orchestrator {
    */
   public async cliDiscretionTurnFields(
     input: ChatTurnInput,
-  ): Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor'>> {
+  ): Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation'>> {
     const parent = turnContext.current();
     const turnOwner = await resolveTurnOwnerIdentity(this.identityGraph, input, this.identityDirectory?.());
     const runTraceUserId = await resolveRunTraceOwner(
@@ -4573,8 +4739,16 @@ export class Orchestrator {
       turnOwner.originClusterUserId,
     );
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
-    const { discretion } = this.discretionTurnFields(input, parent, turnOwner.idariaUserId, floorFields.audienceFloor);
-    return { ...floorFields, discretion };
+    // ADR 0424 — the CLI backend opened the agent turn before the room was
+    // known: record whom its tool calls are for now (the first record stays).
+    const callAudience = this.callAudienceFor(input, parent, turnAccountUserId(input, turnOwner));
+    agentTurnsFor(this).publishAccess(this, callAudience);
+    // ADR-0379 — the consultation state too: without the turn's origin no
+    // colleague counts as connected.
+    return {
+      ...floorFields,
+      ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, turnOwner.idariaUserId, floorFields.audienceFloor), input)),
+    };
   }
 
   /**
@@ -4679,6 +4853,43 @@ export class Orchestrator {
       refusalFor: (error) =>
         error instanceof PromptMaskBlockedError ? promptMaskBlockedAnswer(error) : undefined,
     };
+  }
+
+  /**
+   * ADR-0404 — the CLI runtime's degraded turn (a bridge tool committed, a
+   * later step failed): the session-log row with the turn-incomplete marker
+   * as its answer, written like the in-process `emergency done`, so the next
+   * turn knows the tool ran. Nothing else: no facts, excerpt, promotion or
+   * hooks, because there is no answer to learn from.
+   */
+  public async recordCliDegradedTurn(
+    input: ChatTurnInput,
+    turn: CliCompletedTurn,
+  ): Promise<{ readonly turnId?: string }> {
+    if (!input.sessionScope || !this.sessionLogger) return {};
+    const turnMemory = await this.bindTurnMemoryForTurn(input);
+    const { userId: _rawTraceOwner, ...traceWithoutOwner } = turn.runTrace;
+    const privacy = turn.wireView !== undefined ? turnContext.current()?.privacyHandle : undefined;
+    const turnId = await this.turnRecords.recordRow(
+      {
+        entry: {
+          scope: input.sessionScope,
+          userMessage: input.userMessage,
+          assistantAnswer: turn.answer,
+          toolCalls: turn.toolCalls,
+          iterations: turn.iterations,
+          ...(input.userId ? { userId: input.userId } : {}),
+          ...turnOwnersField(turnMemory),
+          runTrace: { ...traceWithoutOwner, ...runTraceUserSpread(input) },
+          ...(privacy !== undefined && turn.wireView !== undefined
+            ? maskedRowView(privacy, turn.wireView.userMessage, turn.wireView.answer)
+            : { unprotected: true }),
+        },
+        entityRefs: [],
+      },
+      'cli emergency done',
+    );
+    return turnId !== undefined ? { turnId } : {};
   }
 
   /**
@@ -5019,25 +5230,43 @@ export class Orchestrator {
         ...(input.canvasSessionId !== undefined
           ? { tailLimit: CANVAS_RECALL_TAIL_TURNS }
           : {}),
+        // ADR-0387 item 9 — what a member of this agent's team read for it is
+        // not reused once nobody in the team holds that system.
+        ...(this.discretion ? { leaveOut: (subjects: RecallSubjects) => this.recallWithoutTeamBasis(subjects) } : {}),
+        // ADR-0390 — a colleague's contribution is shown again only under a
+        // turn whose labels are known: they join this turn below.
+        ...(this.discretion
+          ? { colleagueContributionsOf: (turnIds: readonly string[]) => this.turnsWithKnownLabels(turnIds) }
+          : {}),
       });
       // Spec 2042 §5.11 — reusing a written turn adds the labels it kept.
-      await this.labelRecalledTurns(result.included.map((hit) => hit.turnId));
-      // … and so does reusing a memorable …
-      await labelTurnWithSubjects(
-        this.discretion,
-        'memorable',
-        result.recalled?.insights.map((insight) => insight.mkId) ?? [],
+      const reused = unionLabels(
+        await this.labelRecalledTurns(result.included.map((hit) => hit.turnId)),
+        // … and so does reusing a memorable …
+        await labelTurnWithSubjects(
+          this.discretion,
+          'memorable',
+          result.recalled?.insights.map((insight) => insight.mkId) ?? [],
+        ),
+        // … a plan, the labels of the turn that wrote it (#2194) …
+        await this.labelRecalledTurns(
+          (result.recalled?.plans ?? []).flatMap((plan) => (plan.turnId !== undefined ? [plan.turnId] : [])),
+        ),
+        // … and a process, the labels its writes kept.
+        await labelTurnWithSubjects(
+          this.discretion,
+          'process',
+          result.recalled?.processes.map((process) => process.id) ?? [],
+        ),
       );
-      // … a plan, the labels of the turn that wrote it (#2194) …
-      await this.labelRecalledTurns(
-        (result.recalled?.plans ?? []).flatMap((plan) => (plan.turnId !== undefined ? [plan.turnId] : [])),
-      );
-      // … and a process, the labels its writes kept.
-      await labelTurnWithSubjects(
-        this.discretion,
-        'process',
-        result.recalled?.processes.map((process) => process.id) ?? [],
-      );
+      // ADR-0387 item 10 — what the agent recalled of its team's earlier
+      // reports is the identity judge's reference for this turn's answer.
+      if (hasTeamSource(reused)) currentAnswerRecordGate()?.noteTeamKnowledge(result.text);
+      // ADR-0390 — and so are the colleagues' earlier messages the tail
+      // shows, as one piece of their own: only the wordings, never the rest
+      // of the context, and the newest first (the judge cuts at its bound).
+      const shown = shownContributionsReference(result.included);
+      if (shown !== undefined) currentAnswerRecordGate()?.noteTeamKnowledge(shown);
       console.error(
         `[context] assembled scope=${input.sessionScope ?? '-'} user=${input.userId ?? '-'} pool=${String(result.stats.candidatePool)} included=${String(result.included.length)} excluded=${String(result.excluded.length)} compact=${String(result.stats.compactMode)} tokens=${String(result.stats.tokensUsed)} rendered=${String(result.text.length)}B`,
       );
@@ -5050,7 +5279,9 @@ export class Orchestrator {
       let briefingText = '';
       // `members`: the briefing summarises the whole conversation, including
       // turns from before someone present joined it — not theirs to read.
-      if (this.sessionBriefing && input.sessionScope && audienceOwners === undefined) {
+      // … nor, once reuse left something out, a summary of the turns it was in.
+      const teamKnowledgeLeftOut = currentDiscretion()?.teamKnowledgeLeftOut === true;
+      if (this.sessionBriefing && input.sessionScope && audienceOwners === undefined && !teamKnowledgeLeftOut) {
         try {
           const briefing = await this.sessionBriefing.loadSessionBriefing({
             // Qualified scope so the briefing reads THIS Agent's turns only.
@@ -5073,22 +5304,33 @@ export class Orchestrator {
         }
       }
 
+      // The model is told that something is missing, so it can say so
+      // instead of guessing; the notice names no colleague and no system.
+      const notice = teamKnowledgeLeftOut ? TEAM_KNOWLEDGE_LEFT_OUT_NOTICE : '';
+      const assembled =
+        notice.length > 0 && result.text.length > 0 ? `${notice}\n\n${result.text}` : notice.length > 0 ? notice : result.text;
       const merged =
-        briefingText.length > 0 && result.text.length > 0
-          ? `${briefingText}\n\n---\n\n${result.text}`
+        briefingText.length > 0 && assembled.length > 0
+          ? `${briefingText}\n\n---\n\n${assembled}`
           : briefingText.length > 0
             ? briefingText
-            : result.text;
+            : assembled;
       // The same composition, kept partitioned: the briefing (with its
       // separator) is one unit, the assembler's segments follow unchanged.
+      const assembledSegments =
+        result.segments === undefined || notice.length === 0
+          ? result.segments
+          : result.text.length > 0
+            ? [`${notice}\n\n`, ...result.segments]
+            : [notice];
       const segments =
-        result.segments === undefined
+        assembledSegments === undefined
           ? undefined
-          : briefingText.length > 0 && result.text.length > 0
-            ? [`${briefingText}\n\n---\n\n`, ...result.segments]
+          : briefingText.length > 0 && assembled.length > 0
+            ? [`${briefingText}\n\n---\n\n`, ...assembledSegments]
             : briefingText.length > 0
               ? [briefingText]
-              : result.segments;
+              : assembledSegments;
       // Recall vs. tail. `AssembledHit.origin` is the leg that DELIVERED the
       // hit: `'tail'` is the verbatim window of THIS conversation, `'entity'`
       // and `'fts'` are topical recall the retriever went looking for. Only the
@@ -5266,16 +5508,35 @@ export class Orchestrator {
    * `runTurn()` directly.
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
+    // ADR-0423 — a turn entry clears the Conductor action scope: a turn a
+    // plugin starts from inside its action step runs without it.
+    return outsideConductorAction(() => this.chatOutsideAction(input));
+  }
+
+  private async chatOutsideAction(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
+    // ADR-0404 — a throw while the answer is prepared for delivery reaches the
+    // channel branded as well; the turn itself already ended.
+    try {
+      return this.deliverChatAnswer(turn, input);
+    } catch (err) {
+      throw this.failedTurnError(err, turn.correlationId);
+    }
+  }
+
+  private deliverChatAnswer(turn: ChatTurnResult, input: ChatTurnInput): SemanticAnswer {
     // #1877 — the turn did not run; the notice is the whole answer.
     if (turn.systemNotice) return toSemanticAnswer(turn);
     // Phase 3 — the level this answer was generated under, on EVERY answer
     // this path returns (choice cards and gate returns included),
     // so a channel can always offer the neighbouring steps. Resolved here,
     // once, at the boundary; the inner success path sets the same value.
-    const verbosityResolved: ChatTurnResult = turn.answerVerbosity
-      ? turn
-      : { ...turn, answerVerbosity: this.resolveAnswerVerbosity(input) };
+    // ADR-0404 2A — a degraded turn's marker becomes the localized notice
+    // here, at the delivery boundary, exactly as on the stream.
+    const expanded = this.expandDegradedResult(turn, input);
+    const verbosityResolved: ChatTurnResult = expanded.answerVerbosity
+      ? expanded
+      : { ...expanded, answerVerbosity: this.resolveAnswerVerbosity(input) };
     const result: ChatTurnResult = {
       ...verbosityResolved,
       answer: localizeRefusalNotice(verbosityResolved.answer, this.turnLocale(input)),
@@ -5581,19 +5842,36 @@ export class Orchestrator {
     done: Extract<ChatStreamEvent, { type: 'done' }>,
     input: ChatTurnInput,
   ): Extract<ChatStreamEvent, { type: 'done' }> {
-    if (done.degraded !== true || done.answerSource === 'privacy-render') return done;
+    return this.expandDegraded(done, input);
+  }
+
+  /** ADR-0404 — {@link expandDegradedDoneEvent} for a `runTurn()` result
+   *  that is delivered as an answer (`chat()`, the verifier's `chat()`). */
+  expandDegradedResult(turn: ChatTurnResult, input: ChatTurnInput): ChatTurnResult {
+    return this.expandDegraded(turn, input);
+  }
+
+  /** The one rule both paths share: a degraded answer that is still the
+   *  marker becomes the notice in the turn's language; everything else,
+   *  including an answer Privacy Shield v4 already rendered, is untouched. */
+  private expandDegraded<
+    T extends {
+      readonly answer: string;
+      readonly degraded?: true;
+      readonly committedTools?: readonly string[];
+      readonly correlationId?: string;
+      readonly answerSource?: string;
+    },
+  >(turn: T, input: ChatTurnInput): T {
+    if (turn.degraded !== true || turn.answerSource === 'privacy-render') return turn;
     // The resolved carrier is absent when an operator set the disclosure to
     // `'off'`; the notice is not a disclosure and must still be localized, so
     // it falls back to the operator's configured locale and then to the
     // composer's own `'de'` default.
     const locale = this.turnLocale(input);
     return {
-      ...done,
-      answer: composeTurnIncompleteText(
-        locale,
-        done.committedTools ?? [],
-        done.correlationId,
-      ),
+      ...turn,
+      answer: composeTurnIncompleteText(locale, turn.committedTools ?? [], turn.correlationId),
     };
   }
 
@@ -5668,6 +5946,25 @@ export class Orchestrator {
 
   /** The continuation a held turn handed over, once. See
    *  {@link markPrivacyFinalizeHeld}. */
+  /** ADR 0424 — the verification context of the pass `input` started, handed
+   *  out once: a later pass of the same input records its own (kernel only). */
+  takeVerificationContext(input: ChatTurnInput): VerificationContext | undefined {
+    const context = this.verificationContexts.get(input);
+    this.verificationContexts.delete(input);
+    return context;
+  }
+
+  /** ADR 0424 — HR records through the HR plugin's scoped tool, for the verifier (kernel only). */
+  scopedHrReader(): ScopedOdooReader {
+    return scopedHrReader(this.nativeTools);
+  }
+
+  /** ADR 0424 — scope labels a verification of `input`'s pass added, for the
+   *  request's later passes (kernel only). */
+  keepVerificationLabels(input: ChatTurnInput, labels: LabelSet): void {
+    this.toolReplayLedgers.get(input)?.addVerificationLabels(labels);
+  }
+
   takePrivacyEgress(input: ChatTurnInput): PrivacyEgressContinuation | undefined {
     return this.privacyEgress.take(input);
   }
@@ -5903,7 +6200,13 @@ export class Orchestrator {
     }
   }
 
-  async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+  runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+    // ADR-0423 — every caller of `runTurn` (chat, the verifier, routines)
+    // starts its turn outside every Conductor action step.
+    return outsideConductorAction(() => this.runTurnOutsideAction(input));
+  }
+
+  private async runTurnOutsideAction(input: ChatTurnInput): Promise<ChatTurnResult> {
     let result: ChatTurnResult;
     try {
       result = await this.runTurnCore(input);
@@ -5949,6 +6252,32 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §8 — whom this turn's tool calls are for, recorded with the
+   * kernel's agent turn (`openAgentTurn`) and read by the registry's check of
+   * a scoped tool. A roster is read again at every call.
+   */
+  private callAudienceFor(
+    input: ChatTurnInput,
+    parent: TurnContextValue | undefined,
+    accountUserId: string | undefined,
+  ): CallAudience {
+    // A consulted agent's turn finds the asking turn's audience stated by the
+    // consultation broker, from the kernel's record (never the turn scope).
+    const stated = statedRunAudience();
+    const routed = currentRoutedSender();
+    // ADR 0424 §4 — the web reader's account, from the kernel's chat route.
+    const sessionAccount = currentWebSessionAccount();
+    return callAudienceForTurn({
+      input,
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(sessionAccount ? { sessionAccount } : {}),
+      ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
+      ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
+      ...(stated ? { stated } : {}),
+    });
+  }
+
+  /**
    * #575 / #2048 — the audience floor provider for one turn, as a spread for
    * the turn context. Installed whenever the deployment supplied a grant store,
    * which since #2048 is every deployment unless the operator switched the
@@ -5964,19 +6293,43 @@ export class Orchestrator {
     parent: TurnContextValue | undefined,
     turnOwnerId: string | undefined,
   ): Pick<TurnContextValue, 'audienceFloor'> {
+    // A consultation run answers into the consulting turn's room, so it is
+    // bounded by that turn's floor (ADR-0018). Its own input names no sender
+    // unless the grant allows `discreet` memory; resolving the room from it
+    // closed every one-reader room (web chat, a 1:1) for a grant without
+    // memory, and the consulted agent got no tool at all.
+    if (isConsultationRunOf(this.agentId) && parent?.audienceFloor) {
+      return { audienceFloor: parent.audienceFloor };
+    }
     if (!this.audienceGrants) return {};
     const room = audienceRoomFor(input, turnOwnerId);
     if (!room) return {};
+    // ADR 0424 — the Conductor's groups are the floor's role source, looked
+    // up under each person's routing principal (the form group holders use).
+    const principalRoles = installedPrincipalRoles();
+    const channelKind = turnChannelKind(input);
+    const routed = currentRoutedSender();
+    const sender: RoutedTurnSender = {
+      ...((input.channelIdentity?.channelUserId ?? input.userId)
+        ? { channelUserId: input.channelIdentity?.channelUserId ?? input.userId }
+        : {}),
+      ...(routed?.principal ? { principal: routed.principal } : {}),
+    };
     return {
       audienceFloor: createAudienceFloorProvider({
         participants: parent?.chatParticipants,
-        resolvePrincipal: knowledgeGraphPrincipalResolver(
-          this.identityGraph,
-          turnChannelKind(input),
-        ),
+        resolvePrincipal: knowledgeGraphPrincipalResolver(this.identityGraph, channelKind),
         roles: this.audienceRoleSources,
         grants: this.audienceGrants,
         room,
+        ...(principalRoles
+          ? {
+              principalRoles,
+              roleSubjectOf: (participant: ChatParticipant) =>
+                participantRoutingPrincipal(participant, channelKind, sender),
+              ...(routed?.principal ? { ownerRoleSubject: routed.principal } : {}),
+            }
+          : {}),
       }),
     };
   }
@@ -5988,12 +6341,31 @@ export class Orchestrator {
    * front of it. Only a turn that carries an `origin` can be context-bound, so
    * no other turn pays for the lookup.
    */
-  private async bindTurnMemoryForTurn(input: ChatTurnInput): Promise<TurnMemoryBinding> {
+  private async bindTurnMemoryForTurn(
+    input: ChatTurnInput,
+    kernelTurn?: KernelTurnFacts,
+  ): Promise<TurnMemoryBinding> {
     const binding = await this.resolveTurnMemory(input);
     // Publish the graph boundary for reads outside the kernel's own recall
-    // (the plugin `KnowledgeGraphAccessor`).
-    const box = turnContext.current()?.graphReadScope;
-    if (box) box.value = this.graphReadScopeFor(binding, input);
+    // (`TurnContextValue.graphReadScope` names the readers).
+    const scope = turnContext.current();
+    const boundary = this.graphReadScopeFor(binding, input);
+    if (scope?.graphReadScope) scope.graphReadScope.value = boundary;
+    // #2551 / ADR-0409 — and on the kernel's record of this agent's turn,
+    // which the boundary readers ask (the scope is the plugins' copy). The
+    // in-process turn hands its own values; the subscription-CLI path binds
+    // from the scope it captured, whose first record stands (the record keeps
+    // turn id, conversation and handle of the first binding).
+    const facts: KernelTurnFacts = kernelTurn ?? {
+      ...(scope?.turnId ? { turnId: scope.turnId } : {}),
+      ...((input.sessionScope ?? scope?.sessionScope) ? { sessionScope: input.sessionScope ?? scope?.sessionScope } : {}),
+      ...(scope?.privacyHandle ? { privacyHandle: scope.privacyHandle } : {}),
+    };
+    agentTurnsFor(this).publishGraphRead(this, {
+      boundary,
+      shielded: facts.privacyHandle !== undefined,
+      ...facts,
+    });
     return binding;
   }
 
@@ -6127,7 +6499,24 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * ADR-0404 1A — the one wrap of a failed turn covers the WHOLE turn: the
+   * inbound screening, the privacy handle and the run-trace owner run before
+   * the turn scope opens and fail the same way (`failedTurnError`).
+   */
   private async runTurnCore(input: ChatTurnInput): Promise<ChatTurnResult> {
+    const turnId = randomUUID();
+    try {
+      // ADR 0447 rule 4 — an orchestrator the kernel did not build is refused
+      // before the turn does any work (screening, privacy handle, identity).
+      assertKernelBuilt(this, 'orchestrator');
+      return await this.runTurnBody(input, turnId);
+    } catch (err) {
+      throw this.failedTurnError(err, turnId);
+    }
+  }
+
+  private async runTurnBody(input: ChatTurnInput, turnId: string): Promise<ChatTurnResult> {
     // Read on the caller's object, before `input` is re-bound below: a lookup
     // after the re-binding would silently lose the ledger, and every re-entry
     // would run its tools again. Without a bound ledger the turn gets one of
@@ -6137,7 +6526,6 @@ export class Orchestrator {
     const toolReplayLedger = boundLedger ?? new ToolReplayLedger({ retainResults: false });
     // Which pass of the request this is, for its receipt (`BoundPass`).
     const bound = boundPassOf(boundLedger);
-    const turnId = randomUUID();
     // Verifier hand-over, read on the CALLER's object before `input` is
     // re-bound below (MCP envelope, screening gate). One-shot.
     const callerInput = input;
@@ -6231,9 +6619,8 @@ export class Orchestrator {
     //
     // Gated on `input.channelIdentity` — NOT applied to every resolved id.
     // With no `channelIdentity`, `resolveTurnOwnerIdentity` returns
-    // `input.userId` verbatim, and on the HTTP path that can originate in the
-    // client-controlled `x-user-id` header (`chat.ts`'s `resolveUserId`).
-    // Keying MCP tokens on it would let any caller act as any user — W0-1's
+    // `input.userId` verbatim, whatever the adapter that built the turn took it
+    // from. Keying MCP tokens on it would let a turn act as any user — W0-1's
     // confused deputy, re-opened one door along. A `channelIdentity` is minted
     // only by `createOrchestratorDispatcher` from the adapter's authenticated
     // `userRef` and is resolved through the KG.
@@ -6272,15 +6659,45 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
-    const core = await turnContext.run(
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
+    // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
+    // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
+    const agentTurn = agentTurnsFor(this).open(this, {
+      agentSlug: this.agentId,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(mcpUserKey ? { mcpUserKey } : {}),
+      ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
+      // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
+      ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
+    }, { turnId, toolCall }, callAudience);
+    const discretionFields = await this.withTeamRoom(
+      this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
+      input,
+    );
+    const passClock = turnClock(new Date(), input.userTimeZone);
+    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: discretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...passClock },
+    });
+    const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
         // #2376 — date and start instant frozen from one reading; #2379 /
         // ADR-0350 — in the speaker's zone when the channel reported one.
-        ...turnClock(new Date(), input.userTimeZone),
+        ...passClock,
         mcpConnectRequests: new Map(),
         // #2043 — what this turn's tool handlers are told about their caller.
-        toolCall: buildToolCallContext(this.agentId, input),
+        toolCall,
         dataSideChannel,
         // Per-orchestrator isolation: expose THIS Agent's identity to the
         // per-call MemoryAccessor (plugin/sub-agent memory namespacing).
@@ -6317,7 +6734,7 @@ export class Orchestrator {
         ...(mcpUserKey ? { mcpUserKey } : {}),
         // ADR-0206 — an unattended entry point (routine, trigger) stays
         // unattended inside the turn.
-        ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+        ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
         ...floorFields,
         ...(privacyHandle ? { privacyHandle } : {}),
         ...(parent?.captureRawToolResult
@@ -6334,7 +6751,7 @@ export class Orchestrator {
           ? { canvasSentinelSink: parent.canvasSentinelSink }
           : {}),
         toolReplayLedger,
-        ...this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor),
+        ...discretionFields,
       },
       () => this.closePassOnThrow(undeliveredPass, async () => {
         // W2-1 (#544) — forced replay of the parked MCP tool call, before the
@@ -6348,7 +6765,11 @@ export class Orchestrator {
         // `input` is final here: the MCP-envelope normalisation and the
         // inbound-screening gate above have both already re-bound it, so the
         // origin the binding is derived from is the origin the turn ran with.
-        const turnMemory = await this.bindTurnMemoryForTurn(input);
+        const turnMemory = await this.bindTurnMemoryForTurn(input, {
+          turnId,
+          sessionScope: sessionId,
+          ...(privacyHandle ? { privacyHandle } : {}),
+        });
         // Commit-on-delivery: the request's `onAfterTurn` runs in the first
         // run's hook context, whichever pass the verifier delivers.
         this.bindRequestAfterTurn(boundLedger, turnId, input);
@@ -6400,6 +6821,8 @@ export class Orchestrator {
           const v4Rendered = taken !== undefined ? await renderedAnswerForAudience(taken) : undefined;
           if (v4Rendered !== undefined) {
             rendered = renderedVerifierHandOver(v4Rendered);
+            // The broker's copy was taken before the swap; take it again.
+            if (await keepRenderedModelView(privacyHandle, v4Rendered)) await this.exportConsultationResult();
             result = {
               ...result,
               answer: v4Rendered.text,
@@ -6481,8 +6904,34 @@ export class Orchestrator {
         }
         return result;
       }),
-    );
+    )).finally(() => agentTurn.end());
     return withSideChannelData(core, dataSideChannel);
+  }
+
+  /**
+   * ADR-0404 1A — what `runTurn()` (and so `chat()`) rejects with when a turn
+   * failed and no tool call had committed (a committed one made the turn
+   * degraded instead, `degradedTurnResult`). The original is logged once,
+   * with the reference, and rides `cause`; the error's message is a fixed
+   * sentence. Errors the kernel catches by class to steer a request pass
+   * through unwrapped: the verifier's re-entry abort, a blocked prompt mask,
+   * an unavailable primary model, and an already branded failure (a nested
+   * turn keeps its own reference).
+   */
+  private failedTurnError(err: unknown, turnId: string | undefined): unknown {
+    if (
+      err instanceof ToolReplayAbortError ||
+      err instanceof PromptMaskBlockedError ||
+      err instanceof PrimaryModelUnavailableError ||
+      isChatTurnError(err)
+    ) {
+      return err;
+    }
+    console.error(
+      `[orchestrator] turn failed (correlationId=${turnId ?? 'unknown'}):`,
+      err instanceof Error ? (err.stack ?? err.message) : err,
+    );
+    return toChatTurnError(err, turnId);
   }
 
   /** Run a turn body; a throw that escapes it never reached the finalize
@@ -6686,6 +7135,11 @@ export class Orchestrator {
     if (name === BOOK_MEETING_TOOL_NAME && this.bookMeetingTool) return 'write';
     if (this.domainToolsByName.has(name)) return 'write';
     return 'read-only';
+  }
+
+  /** By provenance: the kernel's own `consult` tool, never a tool that merely carries the name. */
+  private isKernelConsult(name: string): boolean {
+    return this.consultTool !== undefined && this.domainToolsByName.get(name) === this.consultTool;
   }
 
   /**
@@ -7014,6 +7468,58 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * ADR-0387 — the question the model gets once when it ends a turn silently
+   * (`NO_REPLY` or nothing) after it could read a team member's contribution.
+   * Undefined for any other turn end.
+   */
+  private silenceRecheckFor(answer: string): string | undefined {
+    if (answer.trim() !== '' && !isDeliberateSilence(answer)) return undefined;
+    const readableFrom = turnContext.current()?.consultation?.readableFrom ?? [];
+    return readableFrom.length > 0 ? silenceRecheck(readableFrom) : undefined;
+  }
+
+  /**
+   * ADR-0387 — the silence re-check at a turn's end, one step for both turn
+   * loops. Returns the question when the model is to be asked (at most once
+   * a turn, never while the iteration finalizes or carries tool calls), and
+   * logs it; after it was asked, logs whether the model answered or kept
+   * silent and returns undefined.
+   */
+  private silenceRecheckStep(
+    answer: string,
+    { asked, mayAsk, turnId }: { readonly asked: boolean; readonly mayAsk: boolean; readonly turnId: string },
+  ): string | undefined {
+    const question = mayAsk && !asked ? this.silenceRecheckFor(answer) : undefined;
+    if (question !== undefined) {
+      console.log(`[consultation] silence-recheck asked agent=${this.agentId} turn=${turnId}`);
+      return question;
+    }
+    if (asked) {
+      const stayedSilent = answer.trim() === '' || isDeliberateSilence(answer);
+      console.log(
+        `[consultation] silence-recheck ${stayedSilent ? 'kept-silent' : 'answered'} agent=${this.agentId} turn=${turnId}`,
+      );
+    }
+    return undefined;
+  }
+
+  /**
+   * ADR-0391 — the message the model gets once when the identity guard would
+   * block its draft, or undefined: the draft stands (also when it is silent,
+   * when no guard wraps this turn, when the turn's one rewrite is used, or
+   * when the turn already ran {@link IDENTITY_REWRITE_MAX_TURN_MS}).
+   */
+  private async identityRewriteFor(answer: string, turnStartedAt: number): Promise<string | undefined> {
+    if (answer.trim() === '' || isDeliberateSilence(answer)) return undefined;
+    if (Date.now() - turnStartedAt >= IDENTITY_REWRITE_MAX_TURN_MS || this.turnBudgetExceeded(turnStartedAt)) {
+      return undefined;
+    }
+    const cause = await currentAnswerRecordGate()?.identityRewrite(answer);
+    if (!cause) return undefined;
+    return identityRewriteInstruction(cause, this.offeredToolNames().has(CONSULT_TOOL_NAME));
+  }
+
   /** #332 Layer 3 — synthetic reminder pushed when an obligation is unmet. */
   private obligationReminder(toolName: string): string {
     return (
@@ -7257,6 +7763,76 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * ADR-0404 2A / #506 / #1094 — the result of a turn that threw AFTER a tool
+   * call committed, for both paths (the stream yields it as a degraded
+   * `done`). The answer is the language-free turn-incomplete marker, which
+   * is what the session log stores; `chat()` and `discloseDoneEvent` expand
+   * it to the localized notice at delivery. The run trace records the failure
+   * (`status: 'error'` with the detail) because it is the operator record that
+   * outlives the turn; the person never sees that detail.
+   */
+  private async degradedTurnResult(args: {
+    readonly err: unknown;
+    readonly input: ChatTurnInput;
+    readonly committedToolNames: readonly string[];
+    readonly iterations: number;
+    readonly toolCalls: number;
+    readonly privacyForPrompt: PrivacyTurnHandle | undefined;
+    readonly wireUserMessage: string;
+    readonly turnMemory: TurnMemoryBinding | undefined;
+    readonly traceCollector: RunTraceCollector | undefined;
+    readonly entityCollection: ReturnType<typeof shareEntityRefs>;
+  }): Promise<ChatTurnResult> {
+    const { err, input, iterations, toolCalls, privacyForPrompt } = args;
+    const correlationId = turnContext.currentTurnId() ?? undefined;
+    console.error(
+      `[orchestrator] turn failed after committed tools (correlationId=${correlationId ?? 'unknown'}):`,
+      err instanceof Error ? (err.stack ?? err.message) : err,
+    );
+    const answer = turnIncompleteMarker(args.committedToolNames, correlationId);
+    // Issue #506 (review follow-up) — persisted like every other answer: the
+    // next turn's model must know the tool ran, or it calls it again.
+    const restoredAnswer = await restoreTurnAnswer(privacyForPrompt, answer);
+    // `RunStatus` stays binary; the degraded nuance lives on the result.
+    const runTrace = args.traceCollector?.finish({
+      iterations,
+      status: 'error',
+      error: err instanceof Error ? err.message : String(err),
+    });
+    let persistedTurnId: string | undefined;
+    if (this.sessionLogger && input.sessionScope) {
+      persistedTurnId = await this.turnRecords.recordRow(
+        {
+          entry: {
+            scope: input.sessionScope,
+            userMessage: input.userMessage,
+            assistantAnswer: restoredAnswer,
+            toolCalls,
+            iterations,
+            ...(input.userId ? { userId: input.userId } : {}),
+            ...turnOwnersField(args.turnMemory),
+            ...(runTrace ? { runTrace } : {}),
+            ...maskedRowView(privacyForPrompt, args.wireUserMessage, answer),
+          },
+          entityRefs: args.entityCollection?.drain() ?? [],
+        },
+        'emergency done',
+      );
+    }
+    return {
+      answer: restoredAnswer,
+      toolCalls,
+      iterations,
+      degraded: true,
+      // Copied so a consumer cannot mutate the orchestrator's own list.
+      committedTools: [...args.committedToolNames],
+      ...(correlationId ? { correlationId } : {}),
+      ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
+      ...(runTrace ? { runTrace } : {}),
+    };
+  }
+
   private async chatInContextInner(
     input: ChatTurnInput,
     turnId: string,
@@ -7400,12 +7976,21 @@ export class Orchestrator {
     const entityCollection = shareEntityRefs(this.entityRefBus?.beginCollection(turnId));
 
     let toolCalls = 0;
+    // ADR-0404 — the non-streamed twin of the stream's #506 bookkeeping: tool
+    // names whose call returned without an error, distinct, in first-commit
+    // order. Read by the catch at the end of the loop (see the tradeoff note
+    // on the stream's `committedToolNames`).
+    const committedToolNames: string[] = [];
+    let lastIterationIndex = 0;
     // Claude may emit natural-language text alongside tool_use in the same assistant
     // turn. The accumulator joins answer text across iterations and drops the
     // preamble written before any data arrived (#1500).
     const answerText = new AnswerTextAccumulator();
     // One forced file-build retry per turn (see fileAnnouncedButNotBuilt).
     let fileForceRetried = false;
+    let silenceRechecked = false;
+    // ADR-0391 — one rewrite of a draft the identity guard would block.
+    let identityRewritten = false;
 
     const traceCollector = input.sessionScope
       ? new RunTraceCollector({
@@ -7472,6 +8057,7 @@ export class Orchestrator {
 
     try {
       for (let iteration = 0; iteration < this.maxIterations; iteration++) {
+        lastIterationIndex = iteration;
         throwIfTurnAborted();
         // Final pass: the loop guard stopped, the wall-clock budget is spent,
         // or this is the last allowed iteration. Suppress tool use (#1211, see
@@ -7541,6 +8127,7 @@ export class Orchestrator {
             ? turnExec.fallback
             : undefined;
 
+        // ADR-0404 — a throw here is the turn's own model call failing.
         const completed = await completeWithFallback({
           provider: turnExec.provider,
           request: toLlmRequest(
@@ -7568,6 +8155,9 @@ export class Orchestrator {
               }
             : {}),
           streamLabel: 'orchestrator',
+        }).catch((err: unknown) => {
+          markModelCallFailure(err);
+          throw err;
         });
         if (completed.fallbackUsed) {
           turnExec = Orchestrator.afterFallback(turnExec);
@@ -7645,6 +8235,33 @@ export class Orchestrator {
             console.error(
               '[orchestrator] file announced but not built — forcing one retry to call create_xlsx/create_docx',
             );
+            continue;
+          }
+          // ADR-0387 — a silent end after reading a team member's message is
+          // asked about once: the model decides again whether the user asked
+          // for more than the member delivered.
+          const silenceCheck = this.silenceRecheckStep(answer, {
+            asked: silenceRechecked,
+            mayAsk: !finalizeThisIter && !responseHasToolUse,
+            turnId,
+          });
+          if (silenceCheck !== undefined) {
+            silenceRechecked = true;
+            messages.push({ role: 'user', content: silenceCheck });
+            answerText.reset();
+            continue;
+          }
+          // ADR-0391 — a draft the identity guard would block is written
+          // again, once, with the reason and without the draft's content.
+          const identityRewrite =
+            !finalizeThisIter && !identityRewritten && !responseHasToolUse
+              ? await this.identityRewriteFor(answer, turnStartedAt)
+              : undefined;
+          if (identityRewrite !== undefined) {
+            identityRewritten = true;
+            messages.push({ role: 'user', content: identityRewrite });
+            answerText.reset();
+            console.log(`[identity-guard] rewrite requested agent=${this.agentId} turn=${turnId}`);
             continue;
           }
           const iterations = iteration + 1;
@@ -7819,12 +8436,16 @@ export class Orchestrator {
         const subToolTally = new SubToolOutcomeTally();
         const settled = await Promise.allSettled(
           toolUses.map((use: ContentBlock, i: number) =>
-            this.dispatchTool(
-              use.name,
-              use.input,
-              subToolTally.observe(use.id, invocations[i]?.observer),
-              turnMemory,
-              metas[i],
+            // ADR 0368: a non-streamed turn has no events to read its tool
+            // calls from, so the loop lists them itself.
+            trackLiveTurnTool(String(use.id), String(use.name), () =>
+              this.dispatchTool(
+                use.name,
+                use.input,
+                subToolTally.observe(use.id, invocations[i]?.observer),
+                turnMemory,
+                metas[i],
+              ),
             ),
           ),
         );
@@ -7850,6 +8471,11 @@ export class Orchestrator {
             );
             output = thrownToolErrorForModel(String(use.name), r.reason, ref);
             isError = true;
+          }
+          // ADR-0404 — record the committed call, as the stream does (#506).
+          if (!isError) {
+            const name = String(use.name);
+            if (!committedToolNames.includes(name)) committedToolNames.push(name);
           }
           const durationMs = Date.now() - startedTimes[i]!;
           const inv = invocations[i];
@@ -8083,9 +8709,34 @@ export class Orchestrator {
         }
       }
 
-      throw new Error(
+      // ADR-0404 — a bound of the turn (stage `limit`); the catch below
+      // decides between a degraded result and a failure.
+      throw new TurnLimitError(
         `The agent exceeded maxToolIterations (${this.maxIterations}) without reaching a final answer.`,
       );
+    } catch (err) {
+      // ADR-0404 2A — the non-streamed twin of the stream's #506 branch. A
+      // verifier re-entry keeps throwing: its tools were replayed from the
+      // first run, nothing committed anew, and the verifier falls back to the
+      // first answer on a throw (`reentryFailureLine`).
+      if (
+        committedToolNames.length === 0 ||
+        turnContext.current()?.toolReplayLedger?.mode === 'replay'
+      ) {
+        throw err;
+      }
+      return await this.degradedTurnResult({
+        err,
+        input,
+        committedToolNames,
+        iterations: lastIterationIndex + 1,
+        toolCalls,
+        privacyForPrompt,
+        wireUserMessage,
+        turnMemory,
+        traceCollector,
+        entityCollection,
+      });
     } finally {
       // Guard against listener leaks on any non-happy exit (throw, iteration
       // overrun). On the success path this is a no-op because `drain()` is
@@ -8101,10 +8752,17 @@ export class Orchestrator {
    * (or `error`) event — callers should not expect further events after
    * either. Session-logging + EntityRef capture work identically to `chat`.
    */
-  async *chatStream(
+  chatStream(input: ChatTurnInput, observer?: AskObserver): AsyncGenerator<ChatStreamEvent> {
+    // ADR-0423 — as `chat`: the turn runs outside every action step.
+    return outsideConductorActionGenerator(() => this.chatStreamOutsideAction(input, observer));
+  }
+
+  private async *chatStreamOutsideAction(
     input: ChatTurnInput,
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {
+    // ADR 0447 rule 4 — refused before any work, as in `runTurnCore`.
+    assertKernelBuilt(this, 'orchestrator');
     // Mirror of `runTurnCore`: the request's replay ledger, read on the
     // caller's object before `input` is re-bound.
     const boundLedger = this.toolReplayLedgers.get(input);
@@ -8219,9 +8877,8 @@ export class Orchestrator {
     //
     // Gated on `input.channelIdentity` — NOT applied to every resolved id.
     // With no `channelIdentity`, `resolveTurnOwnerIdentity` returns
-    // `input.userId` verbatim, and on the HTTP path that can originate in the
-    // client-controlled `x-user-id` header (`chat.ts`'s `resolveUserId`).
-    // Keying MCP tokens on it would let any caller act as any user — W0-1's
+    // `input.userId` verbatim, whatever the adapter that built the turn took it
+    // from. Keying MCP tokens on it would let a turn act as any user — W0-1's
     // confused deputy, re-opened one door along. A `channelIdentity` is minted
     // only by `createOrchestratorDispatcher` from the adapter's authenticated
     // `userRef` and is resolved through the KG.
@@ -8253,12 +8910,36 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
+    // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
+    // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
+    const agentTurn = agentTurnsFor(this).open(this, {
+      agentSlug: this.agentId,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(mcpUserKey ? { mcpUserKey } : {}),
+      ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
+      // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
+      ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
+    }, { turnId, toolCall }, callAudience);
+    const streamClock = turnClock(new Date(), input.userTimeZone);
+    const streamDiscretionFields = await this.withTeamRoom(
+      this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger),
+      input,
+    );
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
-      ...turnClock(new Date(), input.userTimeZone),
+      ...streamClock,
       mcpConnectRequests: new Map(),
-      toolCall: buildToolCallContext(this.agentId, input),
+      toolCall,
       // #2085 — read back by `attachSideChannelData` on the `done` event.
       dataSideChannel: this.dataCollectorFor(boundLedger),
       // Per-orchestrator isolation: see the matching `turnContext.run` above.
@@ -8288,7 +8969,7 @@ export class Orchestrator {
       ...streamFloorFields,
       // W3-A / W4-1 — see the matching `turnContext.run` above.
       ...(mcpUserKey ? { mcpUserKey } : {}),
-      ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
       ...(privacyHandle ? { privacyHandle } : {}),
       ...(parent?.captureRawToolResult
         ? { captureRawToolResult: parent.captureRawToolResult }
@@ -8303,26 +8984,37 @@ export class Orchestrator {
         ? { canvasSentinelSink: parent.canvasSentinelSink }
         : {}),
       toolReplayLedger,
-      ...this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor),
+      ...streamDiscretionFields,
     };
+    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: streamDiscretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...streamClock },
+    });
     // `input` is re-bound above (envelope normalisation); capture the final
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;
-    yield* turnContext.runGenerator(context, () =>
-      this.chatStreamInContext({
-        input: turnInput,
-        turnId,
-        sessionId,
-        mcpInputReply,
-        callerInput,
-        holdPrivacyFinalize,
-        toolReplayLedger,
-        ...(bound ? { bound } : {}),
-        ...(privacyHandle ? { privacyHandle } : {}),
-        ...(observer ? { observer } : {}),
-        ...(screeningBlocked ? { screeningBlocked } : {}),
-      }),
-    );
+    try {
+      yield* runGeneratorInAgentTurn(agentTurn, context, () =>
+        this.chatStreamInContext({
+          input: turnInput,
+          turnId,
+          sessionId,
+          mcpInputReply,
+          callerInput,
+          holdPrivacyFinalize,
+          toolReplayLedger,
+          ...(bound ? { bound } : {}),
+          ...(privacyHandle ? { privacyHandle } : {}),
+          ...(observer ? { observer } : {}),
+          ...(screeningBlocked ? { screeningBlocked } : {}),
+        }),
+      );
+    } finally {
+      // ADR-0393 — what the turn left running is not the agent's any more.
+      agentTurn.end();
+    }
   }
 
   /**
@@ -8423,7 +9115,11 @@ export class Orchestrator {
       // `chatStream`). A binding lost that way would not fail; it would
       // quietly fall back to the agent-global tree.
       // Bound before `onBeforeTurn`: the recall below needs it first.
-      const turnMemory = await this.bindTurnMemoryForTurn(input);
+      const turnMemory = await this.bindTurnMemoryForTurn(input, {
+        turnId,
+        sessionScope: sessionId,
+        ...(privacyHandle ? { privacyHandle } : {}),
+      });
       // The prior-context recall overlaps `onBeforeTurn` (see
       // `startPriorContextRecall`); `chatStreamInner` awaits it. The user-
       // message mask here reuses the pre-hook mask's surrogate map, so on a
@@ -8805,6 +9501,11 @@ export class Orchestrator {
     const answerText = new AnswerTextAccumulator();
     // One forced file-build retry per turn (see fileAnnouncedButNotBuilt).
     let fileForceRetried = false;
+    let silenceRechecked = false;
+    // ADR-0391 — one rewrite of a draft the identity guard would block.
+    let identityRewritten = false;
+    /** Net preview characters of the turn's answer so far (ADR-0391 retract). */
+    let previewChars = 0;
     // Issue #506 — generic, tool-agnostic record of which tool(s) already
     // committed a successful side effect THIS turn (a `tool_result` yielded
     // with `isError` falsy). If a LATER exception (a subsequent model call,
@@ -9049,7 +9750,8 @@ export class Orchestrator {
             : undefined;
         // #1500 — preview characters this iteration streamed, for `text_retract`.
         let streamedChars = 0;
-        for await (const ev of streamMessageEvents({
+        // ADR-0404 — what the stream throws is the turn's own model call failing.
+        for await (const ev of markingModelFailures(streamMessageEvents({
           provider: turnExec.provider,
           params: { ...streamParams, ...toolParamsForProvider(turnExec.provider) },
           ...(fb
@@ -9071,9 +9773,10 @@ export class Orchestrator {
           iteration,
           streamLabel: 'orchestrator',
           betas: [MEMORY_BETA_HEADER],
-        })) {
+        }))) {
           if (ev.type === 'text_delta') {
             streamedChars += ev.text.length;
+            previewChars += ev.text.length;
             yield { type: 'text_delta', text: ev.text };
           } else if (ev.type === 'fallback') {
             // The hop happened before any output: the rest of this turn —
@@ -9110,6 +9813,7 @@ export class Orchestrator {
         // it back now. `done.answer` restores it if nothing follows.
         if (heldBack && streamedChars > 0) {
           yield { type: 'text_retract', chars: streamedChars };
+          previewChars = Math.max(0, previewChars - streamedChars);
         }
 
         if (finalMessage.stop_reason !== 'tool_use') {
@@ -9171,6 +9875,35 @@ export class Orchestrator {
             console.error(
               '[orchestrator] file announced but not built — forcing one retry to call create_xlsx/create_docx',
             );
+            continue;
+          }
+          // ADR-0387 — a silent end after reading a team member's message is
+          // asked about once: the model decides again whether the user asked
+          // for more than the member delivered.
+          const silenceCheck = this.silenceRecheckStep(answer, {
+            asked: silenceRechecked,
+            mayAsk: !finalizeThisIter && !responseHasToolUse,
+            turnId,
+          });
+          if (silenceCheck !== undefined) {
+            silenceRechecked = true;
+            messages.push({ role: 'user', content: silenceCheck });
+            answerText.reset();
+            continue;
+          }
+          // ADR-0391 — see the non-streaming path. The draft leaves the
+          // preview before the rewrite streams.
+          const identityRewrite =
+            !finalizeThisIter && !identityRewritten && !responseHasToolUse
+              ? await this.identityRewriteFor(answer, turnStartedAt)
+              : undefined;
+          if (identityRewrite !== undefined) {
+            identityRewritten = true;
+            messages.push({ role: 'user', content: identityRewrite });
+            answerText.reset();
+            if (previewChars > 0) yield { type: 'text_retract', chars: previewChars };
+            previewChars = 0;
+            console.log(`[identity-guard] rewrite requested agent=${this.agentId} turn=${turnId}`);
             continue;
           }
           const iterations = iteration + 1;
@@ -9668,32 +10401,20 @@ export class Orchestrator {
         }
       }
 
-      yield {
-        type: 'error',
-        // #641 — see the `correlationId` doc on `ChatStreamEvent`. Read from the
-        // turn context rather than threaded as a parameter, for the same reason
-        // `privacyHandle` is: every call site here already runs inside the
-        // turn's `runGenerator` scope, and the value is the id the session
-        // logger and MCP audit already key on.
-        ...(turnContext.currentTurnId()
-          ? { correlationId: turnContext.currentTurnId() as string }
-          : {}),
-        message: `The agent exceeded maxToolIterations (${String(this.maxIterations)}) without reaching a final answer.`,
-      };
+      // ADR-0404 — the iteration cap is a bound of the turn (stage `limit`);
+      // the catch below reports it, degraded when a tool already committed —
+      // the same rule as the buffered path.
+      throw new TurnLimitError(
+        `The agent exceeded maxToolIterations (${String(this.maxIterations)}) without reaching a final answer.`,
+      );
     } catch (err) {
-      // This catch did not log before — a turn failing on a transient
-      // provider error (e.g. Anthropic `overloaded_error` / HTTP 529) was
-      // invisible in the server logs. Log the technical detail here. The
-      // user-facing error-message wording is handled separately (Privacy
-      // Shield v4).
+      // Both branches below log the technical detail (a transient provider
+      // error, e.g. Anthropic `overloaded_error` / HTTP 529, was once
+      // invisible in the server logs).
       // #641 — the correlation id goes in the LOG LINE, not just on the event.
       // The whole point of handing the user a token is that someone can then
       // find this entry by it; a token that appears only in the user's message
       // is a token that joins nothing.
-      console.error(
-        `[orchestrator] turn failed (correlationId=${turnContext.currentTurnId() ?? 'unknown'}):`,
-        err instanceof Error ? (err.stack ?? err.message) : err,
-      );
       // Issue #506 — a tool call earlier in this turn may have already
       // committed a real side effect (e.g. created a record) even though a
       // LATER step of the SAME turn (a subsequent model call, the nudge
@@ -9717,86 +10438,62 @@ export class Orchestrator {
       // false-negative-on-success bug unfixed for every side-effecting
       // tool, not just routine creation.
       if (committedToolNames.length > 0) {
-        // #1094 — the turn is reported as DEGRADED, not as a plain success.
-        // `answer` is the neutral marker (see `turnIncompleteMarker`), and the
-        // machine-readable truth rides the event: `degraded`, the committed
-        // tool names, and the same correlation token the `error` branch below
-        // carries (#641) and the `console.error` above logged.
-        const correlationId = turnContext.currentTurnId() ?? undefined;
-        const answer = turnIncompleteMarker(committedToolNames, correlationId);
-        const iterations = lastIterationIndex + 1;
-        // Issue #506 (review follow-up) — every OTHER `done`-emission site
-        // in this function persists the exchange via `sessionLogger.log()`
-        // BEFORE yielding (see the success path above and the choice-card
-        // path). This emergency path is specifically for
-        // the case where a tool already committed a real side effect, so
-        // skipping the log here would be the one `done` path that leaves
-        // that commitment unrecorded — the next turn's model would have no
-        // memory of it and could re-invoke the same tool, reintroducing the
-        // duplicate-side-effect bug issue #506 exists to prevent. Same
-        // call shape as the other sites; best-effort like all of them.
-        const restoredAnswer = await restoreTurnAnswer(
-          privacyForPrompt,
-          answer,
-        );
-        // #1094 — the trace is the one record that outlives the turn (it is
-        // persisted on the KG Run node), so it must not claim `'success'` for
-        // a turn that threw. `RunStatus` is deliberately left binary
-        // (`'success' | 'error'`, declared in both @idaria/channel-sdk and
-        // @idaria/plugin-api and written to the graph); the degraded nuance
-        // lives on the event, not in a third status value.
-        const runTrace = traceCollector?.finish({
-          iterations,
-          status: 'error',
-          // The detail belongs ON the record, not only in the log line: the
-          // trace is what a reader finds later on the KG Run node, and a bare
-          // `'error'` there is an unexplained failure.
-          error: err instanceof Error ? err.message : String(err),
-        });
-        let persistedTurnId: string | undefined;
-        if (this.sessionLogger && input.sessionScope) {
-          persistedTurnId = await this.turnRecords.recordRow(
-            {
-              entry: {
-                scope: input.sessionScope,
-                userMessage: input.userMessage,
-                assistantAnswer: restoredAnswer,
-                toolCalls,
-                iterations,
-                ...(input.userId ? { userId: input.userId } : {}),
-                ...turnOwnersField(turnMemory),
-                ...(runTrace ? { runTrace } : {}),
-                ...maskedRowView(privacyForPrompt, wireUserMessage, answer),
-              },
-              entityRefs: entityCollection?.drain() ?? [],
-            },
-            'emergency done',
-          );
-        }
-        yield {
-          type: 'done',
-          answer: restoredAnswer,
+        // #1094 / ADR-0404 — DEGRADED, not a plain success and not a failure:
+        // one builder for both paths (`degradedTurnResult`).
+        const degraded = await this.degradedTurnResult({
+          err,
+          input,
+          committedToolNames,
+          iterations: lastIterationIndex + 1,
           toolCalls,
-          iterations,
-          degraded: true,
-          // Distinct names in first-commit order — the dedup at the collection
-          // site is deliberate, so this is not a call count. Copied so a
-          // consumer cannot mutate the orchestrator's own list.
-          committedTools: [...committedToolNames],
-          ...(correlationId ? { correlationId } : {}),
-          ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
-          ...(runTrace ? { runTrace } : {}),
-        };
+          privacyForPrompt,
+          wireUserMessage,
+          turnMemory,
+          traceCollector,
+          entityCollection,
+        });
+        yield withTurnFailureCause<Extract<ChatStreamEvent, { type: 'done' }>>(
+          {
+            type: 'done',
+            answer: degraded.answer,
+            toolCalls: degraded.toolCalls,
+            iterations: degraded.iterations,
+            degraded: true,
+            committedTools: degraded.committedTools ?? [],
+            ...(degraded.correlationId ? { correlationId: degraded.correlationId } : {}),
+            ...(degraded.turnId ? { turnId: degraded.turnId } : {}),
+            // The run trace goes out without its failure text: web chat and
+            // API clients receive this event, and the detail is the
+            // operator's (persisted with the row, and riding the event for
+            // server-side readers, `turnFailureCauseOf`).
+            ...(degraded.runTrace ? { runTrace: withoutFailureText(degraded.runTrace) } : {}),
+          },
+          err,
+        );
       } else {
-        yield {
-          type: 'error',
-          // #641 — the token that makes this failure diagnosable. Same value as
-          // the one in the `console.error` above, so a log query by it is exact.
-          ...(turnContext.currentTurnId()
-            ? { correlationId: turnContext.currentTurnId() as string }
-            : {}),
-          message: err instanceof Error ? err.message : String(err),
-        };
+        const correlationId = turnContext.currentTurnId() ?? undefined;
+        console.error(
+          `[orchestrator] turn failed (correlationId=${correlationId ?? 'unknown'}):`,
+          err instanceof Error ? (err.stack ?? err.message) : err,
+        );
+        // ADR-0404 — where the turn stopped, from place and class.
+        const stage = turnErrorStage(err);
+        yield withTurnFailureCause<Extract<ChatStreamEvent, { type: 'error' }>>(
+          {
+            type: 'error',
+            // #641 — the token that makes this failure diagnosable. Same value
+            // as the one in the `console.error` above, so a log query by it is
+            // exact.
+            ...(correlationId ? { correlationId } : {}),
+            stage,
+            // The public sentence from stage and reference, never the thrown
+            // text: web chat and API clients render `message`. The original
+            // is in the log line above and rides the event for server-side
+            // readers only (`turnFailureCauseOf`, the status card).
+            message: composeTurnFailedText(this.turnLocale(input), stage, correlationId),
+          },
+          toChatTurnError(err, correlationId),
+        );
       }
     } finally {
       entityCollection?.drain();
@@ -10373,7 +11070,9 @@ export class Orchestrator {
       }
       const normalized = normalizeNativeToolResult(raw);
       if (meta && normalized.postcondition) meta.postcondition = normalized.postcondition;
-      return normalized.text;
+      // ADR-0433 §4 — the name net: on a turn that keeps uploads from its
+      // model, the turn's file names become their placeholder numbers.
+      return withUploadNamesMasked(normalized.text);
     };
     if (replay !== undefined) {
       // The first run's outcome, handed back. A thrown handler replays as the
@@ -10435,6 +11134,12 @@ export class Orchestrator {
     // the user must connect; channels without tool output (Teams) render it
     // from `ChatTurnResult.mcpConnectRequired`.
     notePendingMcpConnect(mcpAuthPromptMint, result);
+    // ADR-0390 — the turn keeps that a colleague answered, whatever the
+    // shield then does with the wording (before any early return below).
+    if (this.isKernelConsult(name)) {
+      const delivered = splitContributionModelText(result);
+      if (delivered) noteReceivedContribution(turnContext.current()?.consultation?.received, delivered.header, undefined);
+    }
     // Recorded only now, after the late-result firewall: a re-entry must get
     // exactly what this pass used, never a result the first run discarded.
     if (tracked && replay === undefined) {
@@ -10448,7 +11153,10 @@ export class Orchestrator {
           sentinelMint: mcpInputSentinelMint,
           authPromptMint: mcpAuthPromptMint,
           recorder,
-          ...(name === MEMORY_TOOL_NAME ? { labels: currentTurnLabels() } : {}),
+          // … and so does a replayed `consult`: the colleague's labels joined
+          // the turn inside the handler (ADR-0390: the row a re-entry writes
+          // keeps what the colleague's message rests on).
+          ...(name === MEMORY_TOOL_NAME || this.isKernelConsult(name) ? { labels: currentTurnLabels() } : {}),
         }),
       );
       if (isUnknownOutcomeToolErrorNotice(result)) tracked.noteUnknownOutcome(name, input);
@@ -10496,7 +11204,10 @@ export class Orchestrator {
       // exemption covers the normal result only: an exempt tool's `Error:`
       // text can quote what it failed on (a memory file, an attachment's
       // rows), so it takes the same redaction as below.
-      const exempt = isInternExemptCall(name, input);
+      // #2511 — the plugin whose registration served the call: a native
+      // handler wins over a domain tool of the same name (`dispatchToolInner`).
+      const served = this.nativeTools.get(name);
+      const exempt = isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined);
       const ownUpload =
         !exempt && isPromptMaskedUploadCall(name, input, turnContext.current()?.turnUploadKeys);
       if (exempt || ownUpload) {
@@ -10570,7 +11281,9 @@ export class Orchestrator {
             members ? readersOf(members) : UNKNOWN_READERS,
             `mcp-kg:${kgTool.mcpServerId}`,
           )) === undefined;
-        if (userId && owners.length > 0 && mayStore) {
+        // #2582 / ADR-0428 — a tool result stored as knowledge is automatic
+        // memory: only while the agent's switch reads on.
+        if (userId && owners.length > 0 && mayStore && (await this.memoryExtractionAllowed())) {
           const bypassed = isMcpServerBypassInForce(kgTool.mcpServerId, name);
           const detail = bypassed
             ? result.slice(0, 8000)
@@ -10713,8 +11426,21 @@ export class Orchestrator {
         // stays readable for A's model; only B's words pass the shield. By
         // provenance: only the kernel's own consult tool, never a tool that
         // merely carries the name.
-        const isKernelConsult = this.consultTool !== undefined && this.domainToolsByName.get(name) === this.consultTool;
-        const contribution = isKernelConsult ? splitContributionModelText(result) : undefined;
+        const contribution = this.isKernelConsult(name) ? splitContributionModelText(result) : undefined;
+        // ADR-0390 — the wording is kept with the turn only where A's model
+        // reads it (below); that the colleague answered was noted above.
+        const received = turnContext.current()?.consultation?.received;
+        // ADR-0387 — a contribution A's model does not get, and one it may
+        // read: redacted by this turn's shield, or interned whole below when
+        // the shield cannot vouch for the text.
+        if (contribution?.body.trim() === '') return contribution.header;
+        if (contribution?.readable === true) {
+          const readable = await redactReadableContribution(privacy, name, contribution.body);
+          if (readable !== undefined) {
+            noteReceivedContribution(received, contribution.header, readable);
+            return `${contribution.header}\n\n${readable}`;
+          }
+        }
         const v4 = await privacy.internToolResultV4({
           toolName: name,
           rawResult: contribution?.body ?? result,
@@ -10737,6 +11463,13 @@ export class Orchestrator {
           ? 'Error: the privacy boundary could not intern this dataset page — its rows were withheld. Retry; if it persists, tell the user the dataset is temporarily unavailable.'
           : internFailedNotice(name);
       }
+    }
+    // ADR-0390 — without a shield A's model reads the result as it is: a
+    // team member's readable wording is kept with the turn, any other
+    // delivered contribution only as the fact that the colleague answered.
+    const unshielded = this.isKernelConsult(name) ? splitContributionModelText(result) : undefined;
+    if (unshielded?.readable === true) {
+      noteReceivedContribution(turnContext.current()?.consultation?.received, unshielded.header, unshielded.body);
     }
     // #1920 — no privacy guard: nothing else bounds the result (ADR-0207).
     this.markUnmaskedMcpResult(name, meta);
@@ -10880,7 +11613,9 @@ export class Orchestrator {
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
         );
       }
-      const bound = turnContext.current()?.graphReadScope?.value;
+      // #2551 — the boundary from the kernel's record of this turn, not the
+      // scope's box, which a plugin handler earlier in the turn can rewrite.
+      const bound = kernelGraphReadView()?.boundary;
       return this.knowledgeGraphTool.handle(
         input,
         bound?.kind === 'user'
@@ -10941,6 +11676,13 @@ export class Orchestrator {
     if (name === READ_ATTACHMENT_TOOL_NAME && this.readAttachmentTool) {
       return this.readAttachmentTool.handle(input);
     }
+    if (
+      (name === FIND_FREE_SLOTS_TOOL_NAME || name === BOOK_MEETING_TOOL_NAME) &&
+      !this.isKernelBuiltinGranted(name)
+    ) {
+      console.warn(`[orchestrator] agent "${this.agentId}" attempted un-granted kernel tool "${name}" — refused`);
+      return refuse(`Error: tool \`${name}\` is not available to this agent.`);
+    }
     if (name === FIND_FREE_SLOTS_TOOL_NAME && this.findFreeSlotsTool) {
       return this.findFreeSlotsTool.handle(input);
     }
@@ -10968,7 +11710,7 @@ export class Orchestrator {
       // Refused by NAME without naming the owning plugin: an agent that was
       // never granted a capability has no business learning which plugin holds
       // it from an error string.
-      if (!this.isPluginGranted(domainTool.agentId)) {
+      if (!this.isDomainToolGranted(domainTool)) {
         console.warn(
           `[orchestrator] agent "${this.agentId}" attempted un-granted domain tool "${name}" — refused`,
         );
@@ -10996,6 +11738,15 @@ export class Orchestrator {
       return turnContext.run({ ...ctx, subAgentMemoryHandler: memoryHandler }, () =>
         Promise.resolve(domainTool.handle(input, observer)),
       );
+    }
+    // ADR-0423 — a workflow step is unknown here; the refusal is logged.
+    if (this.nativeTools.isConductorOnly(name)) {
+      logConductorOnlyRefusal({
+        tool: name,
+        owner: this.nativeTools.getAction(name)?.agentId,
+        route: 'model_loop',
+        caller: this.agentId,
+      });
     }
     return refuse(`Error: unknown tool \`${name}\`.`);
   }
@@ -11047,7 +11798,7 @@ export class Orchestrator {
     const availableDomainTools = Array.from(this.domainToolsByName.values()).filter(
       (tool) => this.isToolAvailable(tool.agentId) && this.isOfferableDomainTool(tool),
     );
-    return buildSystemPrompt(
+    const prompt = buildSystemPrompt(
       withWorkingMode(identityOverride ?? this.assistantIdentity, workingMode),
       availableDomainTools,
       this.knowledgeGraphTool !== undefined,
@@ -11067,6 +11818,9 @@ export class Orchestrator {
       this.hasOfficeFileToolThisTurn(),
       this.answerLanguage,
     );
+    // ADR-0433 — the two rules about the upload block are left out for a
+    // turn that keeps uploads from its model.
+    return uploadsWithheldFromModel() ? withoutUploadBlockRules(prompt) : prompt;
   }
 
   /**
@@ -11188,8 +11942,10 @@ export class Orchestrator {
   /**
    * #1598 — the grant check for a native (`ctx.tools.register`) tool.
    *
-   * Same rule as {@link isPluginGranted}: kernel-registered tools carry no
-   * `agentId` and stay ungated. The one exception is `memory`: the provider
+   * Same rule as {@link isPluginGranted} for plugin-owned tools. A
+   * kernel-registered tool (no `agentId`) is a base module or a kernel
+   * capability (ADR-0366, `kernelCapabilities.ts`). The one exception is
+   * `memory`: the provider
    * plugin only backs the store, while what an Agent reads and writes is
    * scoped per Agent by the kernel (`memoryToolHandler` / the turn binder), so
    * withholding it would take memory from every Agent the provider was never
@@ -11212,7 +11968,59 @@ export class Orchestrator {
     if (!this.consultationAllows(name)) return false;
     // #2060 — a facilitator has no general memory, whoever provides the store.
     if (name === MEMORY_TOOL_NAME) return !this.omitsMemory;
+    // #2060 — a facilitator keeps its stricter rule: its granted plugins' tools only.
+    if (this.grantedToolsOnly) return this.isPluginGranted(pluginId);
+    // ADR-0366 — a tool no plugin owns is a base module or a kernel capability.
+    // A tool scoped to this agent (its internal helpers) is its own.
+    if (pluginId === undefined && orchestratorScope === undefined) {
+      // A domain tool without an owner (MCP grant, internal helper) reaches
+      // this method from the subscription-CLI and public-MCP dispatchers; it
+      // is not a kernel registration and keeps the domain-tool rule.
+      const domainTool = this.domainToolsByName.get(name);
+      if (domainTool !== undefined && this.nativeTools.get(name) === undefined) {
+        return this.isDomainToolGranted(domainTool);
+      }
+      return isKernelToolGranted(name, {
+        grantedIds: this.grantedPluginIds,
+        baseModulesOnly: this.isBaseModulesOnly(),
+      });
+    }
+    if (this.isBaseModulesOnly()) return false;
     return this.isPluginGranted(pluginId);
+  }
+
+  /**
+   * ADR-0393 — does this agent hold the plugin, so that the plugin's code acts
+   * inside the agent's envelope in the agent's turn? Same answer as the grant
+   * check of one of the plugin's tools, without a tool name.
+   */
+  holdsPlugin(pluginId: string): boolean {
+    if (this.isBaseModulesOnly()) return false;
+    return this.isPluginGranted(pluginId);
+  }
+
+  /** ADR-0366 — this agent holds the base modules and nothing else right now. */
+  private isBaseModulesOnly(): boolean {
+    return this.baseModulesOnlyPredicate?.() === true;
+  }
+
+  /**
+   * The grant check for a domain tool (plugin domain tools, MCP grants,
+   * internal helpers, `consult`). ADR-0366 — on a base-only agent only
+   * `consult` passes.
+   */
+  private isDomainToolGranted(tool: DomainTool): boolean {
+    if (this.isBaseModulesOnly()) return tool === this.consultTool;
+    return this.isPluginGranted(tool.agentId);
+  }
+
+  /** ADR-0366 — the grant check for a kernel tool this class dispatches itself. */
+  private isKernelBuiltinGranted(name: string): boolean {
+    if (this.grantedToolsOnly) return false;
+    return isKernelToolGranted(name, {
+      grantedIds: this.grantedPluginIds,
+      baseModulesOnly: this.isBaseModulesOnly(),
+    });
   }
 
   /** Probe for pre-flight collision messages. */
@@ -11419,7 +12227,11 @@ export class Orchestrator {
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey);
+          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+            fileName: info.fileName,
+            contentType: info.contentType,
+            ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
+          });
         } catch (err) {
           // One unbindable key must not drop the turn's other attachments;
           // it stays unbound and therefore unreadable (fail closed).
@@ -11428,6 +12240,10 @@ export class Orchestrator {
           );
         }
       }
+      // ADR-0433 — the agent keeps uploads from its model: they are bound
+      // (and marked) above, and nothing is read, extracted, transcribed or
+      // imported. The message carries the kernel's placeholder instead.
+      if (uploadsWithheldFromModel()) return empty;
       for (const info of stated) {
         const isImage = info.contentType.toLowerCase().startsWith('image/');
         if (isImage && inlineImageFileNames.has(info.fileName.trim().toLowerCase())) {
@@ -11852,6 +12668,22 @@ export class Orchestrator {
   }
 
   /**
+   * ADR-0387 item 12 — asks once, before the turn lists its tools, whether
+   * its room may be told this agent's team. Not for a consultation run, which
+   * consults nobody (depth 1). No answer leaves the field unset: no team.
+   */
+  private async withTeamRoom<T extends Pick<TurnContextValue, 'consultation'>>(fields: T, input: ChatTurnInput): Promise<T> {
+    const state = fields.consultation;
+    if (!state || !this.consultation?.teamRoomFor || isConsultationRunOf(this.agentId)) return fields;
+    try {
+      state.teamInRoom = await this.consultation.teamRoomFor(this.agentId, input.origin);
+    } catch (err) {
+      console.warn(`[orchestrator] team room lookup failed (${errorClassForLog(err)}) — the turn is told no team`);
+    }
+    return fields;
+  }
+
+  /**
    * Spec 2042 §5.4 / §5.11 — the per-turn discretion and consultation state,
    * spread into both turn scopes (`runTurnCore`, `chatStream`). The room is
    * resolved lazily and once: only a turn that consults, writes outward or
@@ -11864,6 +12696,8 @@ export class Orchestrator {
     ownerId: string | undefined,
     /** The turn's audience floor: whose field rights bound the answer (criterion 18). */
     audienceFloor: AudienceFloorProvider | undefined,
+    /** The ledger a verifier bound to the turn's request, if one did. */
+    boundLedger?: ToolReplayLedger,
   ): Pick<TurnContextValue, 'discretion' | 'consultation'> {
     // A turn without origin (web chat, API) is the owner's private context:
     // what it read must not resurface in a room with other readers.
@@ -11877,7 +12711,17 @@ export class Orchestrator {
     // A consultation run starts with what the consulting turn had read.
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
-    const initial = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR 0438 — a conductor agent step's turn starts with what its run carries.
+    const stepRun = workflowStepFor(this.agentId)?.labels;
+    const fromRun = stepRun !== undefined ? unionLabels(consulted ?? [], stepRun) : consulted;
+    const fromSeed = seed ? unionLabels(seed.labels, fromRun ?? []) : fromRun;
+    // ADR 0424 — a pass after a verification that read scoped data starts
+    // with that scope (`ToolReplayLedger.verificationLabels`).
+    const verified = boundLedger?.verificationLabels;
+    const initial =
+      verified !== undefined && verified.labels.length > 0 ? unionLabels(fromSeed ?? [], verified) : fromSeed;
+    // ADR-0431 — what a writing member's run was spared, kept by what it stores.
+    const kept = consultation?.agentSlug === this.agentId ? consultation.keptLabels : undefined;
     const resolveReaders = once(async (): Promise<Readers> => {
       if (seed) return seed.readers;
       // A consultation run answers into the consulting turn's room.
@@ -11889,18 +12733,42 @@ export class Orchestrator {
         ),
       );
     });
+    const discretion = createDiscretionTurnState({
+      ...(contextKey !== undefined ? { contextKey } : {}),
+      ...(initial !== undefined ? { initial } : {}),
+      ...(kept !== undefined ? { kept } : {}),
+      resolveReaders,
+      resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
+      // ADR-0387 item 9 — asked only when something read through the team
+      // is in play, and then once per turn.
+      resolveReachableSystems: once(
+        async (): Promise<ReadonlySet<string>> =>
+          (await this.consultation?.reachableSystemsFor?.(this.agentId)) ?? new Set<string>(),
+      ),
+    });
+    // ADR 0438 — only the turn the step started (no channel origin, no trigger
+    // seed) answers into the run; see `isWorkflowStepRunOf`.
+    if (stepRun !== undefined && !input.origin && !seed) claimWorkflowStepTurn(this.agentId, discretion);
     return {
-      discretion: createDiscretionTurnState({
-        ...(contextKey !== undefined ? { contextKey } : {}),
-        ...(initial !== undefined ? { initial } : {}),
-        resolveReaders,
-        resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
-      }),
+      discretion,
       consultation: createConsultationTurnState({
+        contributions: this.contributionsOfRequest(boundLedger),
         ...(input.origin ? { origin: input.origin } : {}),
         ...(input.userId ? { userId: input.userId } : {}),
+        // ADR-0387 — the person's own words, for a member the lead's wording
+        // may not reach. Not in a consultation run: its message is a colleague's.
+        ...(input.userMessage && !isConsultationRunOf(this.agentId) ? { userMessage: input.userMessage } : {}),
       }),
     };
+  }
+
+  /** One list per request a verifier bound a ledger to; a fresh one for any other turn. */
+  private contributionsOfRequest(boundLedger: ToolReplayLedger | undefined): Contribution[] {
+    const known = boundLedger ? this.requestContributions.get(boundLedger) : undefined;
+    if (known) return known;
+    const contributions: Contribution[] = [];
+    if (boundLedger) this.requestContributions.set(boundLedger, contributions);
+    return contributions;
   }
 
   /** Spec 2042 §5.4 — the turn's delivered contributions onto its result. */
@@ -11914,13 +12782,19 @@ export class Orchestrator {
    * broker, which decides what of it may reach the consulting agent.
    */
   private async exportConsultationResult(): Promise<void> {
+    // ADR 0438 — a conductor agent step hands what its turn keeps to the run.
+    await exportWorkflowStepLabels(this.agentId, turnContext.current()?.discretion);
     const scope = currentConsultation();
     if (!scope || scope.agentSlug !== this.agentId) return;
     const ctx = turnContext.current();
     scope.result.labels = await resolvedTurnLabels(ctx?.discretion);
     scope.result.shielded = ctx?.privacyHandle !== undefined;
-    const wire = ctx?.wireView?.answer;
+    // #2598 — a rendered answer is read as rendered, in the model's view.
+    const rendered = ctx?.wireView?.renderedAnswer;
+    const wire = rendered?.text ?? ctx?.wireView?.answer;
     if (wire !== undefined) scope.result.wireAnswer = wire;
+    scope.result.wireSurrogateFree =
+      rendered !== undefined ? rendered.surrogateFree : ctx?.wireView?.answerSurrogateFree === true;
   }
 
   /**
@@ -11935,7 +12809,9 @@ export class Orchestrator {
     locale: string | undefined,
   ): Promise<ChatTurnResult> {
     const state = currentDiscretion();
-    if (!state || isConsultationRunOf(this.agentId)) return result;
+    // ADR 0438 — a conductor agent step answers into its run, which checks
+    // where the answer leaves; its turn is not checked against people here.
+    if (!state || isConsultationRunOf(this.agentId) || isWorkflowStepRunOf(this.agentId, state)) return result;
     const decision = await peopleEgressDecision(state);
     if (decision === undefined) return result;
     const crossContext = state.labels.labels.some((l) => l.kind === 'context' && l.key !== state.contextKey);
@@ -11956,15 +12832,20 @@ export class Orchestrator {
     turnContext.current()?.dataSideChannel?.withhold();
     console.warn(`[discretion] answer of ${this.agentId} withheld: ${violationSummary(decision).join(', ')}`);
     // Refused as a whole: the result is rebuilt from bookkeeping fields only,
-    // so no attachment, file, card, surface, recall or contribution derived
-    // from the withheld answer goes out with it.
+    // so no attachment, file, card, surface, recall or contribution goes out
+    // with it; only that a colleague could not answer stays (no content).
+    // ADR-0404 — a degraded turn keeps its notice (tool ids and the
+    // reference, no content): withholding it would report the committed
+    // call as nothing and invite a repeat (#506).
     return {
-      answer: answerWithheldText(locale),
+      answer: result.degraded === true ? result.answer : answerWithheldText(locale, withheldCauseOf(decision)),
       toolCalls: result.toolCalls,
       iterations: result.iterations,
+      ...degradedFieldsOf(result),
       ...(result.turnId !== undefined ? { turnId: result.turnId } : {}),
       ...(result.privacyReceipt !== undefined ? { privacyReceipt: result.privacyReceipt } : {}),
       ...(result.answerSource !== undefined ? { answerSource: result.answerSource } : {}),
+      ...failedContributionsField(result.contributions),
     };
   }
 
@@ -11976,7 +12857,7 @@ export class Orchestrator {
    */
   public async egressRefusesNow(): Promise<boolean> {
     const state = currentDiscretion();
-    if (!state || isConsultationRunOf(this.agentId)) return false;
+    if (!state || isConsultationRunOf(this.agentId) || isWorkflowStepRunOf(this.agentId, state)) return false;
     try {
       const decision = await peopleEgressDecision(state);
       return decision !== undefined && !decision.allowed;
@@ -12000,19 +12881,22 @@ export class Orchestrator {
     locale: string | undefined,
   ): Promise<{ readonly done: Extract<ChatStreamEvent, { type: 'done' }>; readonly withheld: boolean }> {
     const state = currentDiscretion();
-    if (!state || isConsultationRunOf(this.agentId)) return { done, withheld: false };
+    if (!state || isConsultationRunOf(this.agentId) || isWorkflowStepRunOf(this.agentId, state)) return { done, withheld: false };
     const decision = await peopleEgressDecision(state);
     if (decision === undefined || decision.allowed) return { done, withheld: false };
     turnContext.current()?.dataSideChannel?.withhold();
     console.warn(`[discretion] streamed answer of ${this.agentId} withheld: ${violationSummary(decision).join(', ')}`);
     const refused: Extract<ChatStreamEvent, { type: 'done' }> = {
       type: 'done',
-      answer: answerWithheldText(locale),
+      // ADR-0404 — as on the buffered path (`guardAnswerEgress`).
+      answer: done.degraded === true ? done.answer : answerWithheldText(locale, withheldCauseOf(decision)),
       toolCalls: done.toolCalls,
       iterations: done.iterations,
+      ...degradedFieldsOf(done),
       ...(done.turnId !== undefined ? { turnId: done.turnId } : {}),
       ...(done.privacyReceipt !== undefined ? { privacyReceipt: done.privacyReceipt } : {}),
       ...(done.receiptId !== undefined ? { receiptId: done.receiptId } : {}),
+      ...failedContributionsField(done.contributions),
     };
     return { done: refused, withheld: true };
   }
@@ -12021,6 +12905,15 @@ export class Orchestrator {
   private contributionsField(): Pick<ChatTurnResult, 'contributions'> {
     const contributions = turnContext.current()?.consultation?.contributions;
     return contributions && contributions.length > 0 ? { contributions: [...contributions] } : {};
+  }
+
+  /**
+   * ADR 0424 §10 — the scope labels of the running turn against a tool call,
+   * for the subscription-CLI loopback dispatcher (`ToolDispatchService`).
+   * The refusal text, or `undefined` when the call may run.
+   */
+  public guardScopeLabelsAtTool(name: string, input: unknown): Promise<string | undefined> {
+    return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
   }
 
   /**
@@ -12037,7 +12930,13 @@ export class Orchestrator {
       // #2338 / ADR-0299 — a declared write capability is a write; else the
       // effect the plugin declared at registration; else the manifest decides.
       const effect = isWriteCapableTool(native.writeCapabilities) ? 'write' : (native.sideEffects ?? 'unknown');
-      return { system: native.agentId, effect };
+      return {
+        system: native.agentId,
+        effect,
+        // ADR 0424 §10 — a scope label passes back into the declaring plugin's
+        // tool registered with that same scope.
+        ...(native.accessScope !== undefined ? { scope: `scope:${native.agentId}:${native.accessScope}` } : {}),
+      };
     }
     // #2319 — a kernel tool that reaches an outside system (the credential
     // broker) is checked like an integration, with its declared effect.
@@ -12060,12 +12959,41 @@ export class Orchestrator {
   }
 
   /**
+   * ADR-0387 item 9 — the recalled subjects whose team basis is gone for this
+   * agent (`subjectsWithoutTeamBasis`). They are not rendered and their labels
+   * do not join the turn.
+   */
+  private async recallWithoutTeamBasis(subjects: RecallSubjects): Promise<RecallSubjectsLeftOut> {
+    const [turnIds, memorableIds, processIds] = await Promise.all([
+      subjectsWithoutTeamBasis(this.discretion, 'turn', subjects.turnIds),
+      subjectsWithoutTeamBasis(this.discretion, 'memorable', subjects.memorableIds),
+      subjectsWithoutTeamBasis(this.discretion, 'process', subjects.processIds),
+    ]);
+    const count = turnIds.size + memorableIds.size + processIds.size;
+    if (count > 0) {
+      console.warn(`[discretion] recall of ${this.agentId} left out ${String(count)} subject(s): team basis gone`);
+    }
+    return { turnIds, memorableIds, processIds };
+  }
+
+  /**
+   * ADR-0390 — the turns among `turnIds` that kept a label set. Only under
+   * those does the tail show what a colleague contributed: the labels decide
+   * whether the contribution may be reused (ADR-0387 item 9) and who may read
+   * what this turn then says (ADR-0019). A lookup failure names none.
+   */
+  private async turnsWithKnownLabels(turnIds: readonly string[]): Promise<ReadonlySet<string>> {
+    if (!this.discretion || turnIds.length === 0) return new Set<string>();
+    return new Set((await this.discretion.labelsOf('turn', turnIds)).keys());
+  }
+
+  /**
    * Spec 2042 §5.11 — labels persist transitively: a recalled turn brings the
    * label set it was written with into this turn (a lookup failure fails
    * closed, see `labelTurnWithSubjects`).
    */
-  private async labelRecalledTurns(turnIds: readonly string[]): Promise<void> {
-    await labelTurnWithSubjects(this.discretion, 'turn', turnIds);
+  private async labelRecalledTurns(turnIds: readonly string[]): Promise<LabelSet> {
+    return labelTurnWithSubjects(this.discretion, 'turn', turnIds);
   }
 
   /** Spec 2042 §5.11 — a memorable keeps the labels of the turn that wrote it. */
@@ -12103,6 +13031,7 @@ export class Orchestrator {
    */
   private isOfferableDomainTool(tool: DomainTool): boolean {
     if (tool === this.consultTool) return this.consultOffered();
+    if (this.isBaseModulesOnly()) return false;
     return !this.grantedToolsOnly || this.isPluginGranted(tool.agentId);
   }
 
@@ -12199,7 +13128,7 @@ export class Orchestrator {
           input_schema: inner.input_schema,
           via: tool.name,
           ...(tool.agentId !== undefined ? { agentId: tool.agentId } : {}),
-          invoke: (input: unknown) => inner.handle(input),
+          invoke: (input: unknown) => this.invokeFastPathSubAgentTool(tool, inner, input),
         });
       }
     }
@@ -12216,17 +13145,43 @@ export class Orchestrator {
    * refuses, and the fast path misses to the agent.
    */
   private async invokeFastPathMcpTool(tool: DomainTool, input: unknown): Promise<string> {
+    this.assertFastPathToolOffered(tool);
+    if (!turnContext.current()?.mcpUserKey) {
+      throw new Error(`fast path: no attributable caller for ${tool.name}`);
+    }
+    return tool.handle(input);
+  }
+
+  /**
+   * The checks a model turn makes on a domain tool before it runs: still THIS
+   * instance's tool, still offered, plugin ready and granted.
+   */
+  private assertFastPathToolOffered(tool: DomainTool): void {
     const name = tool.name;
     if (this.domainToolsByName.get(name) !== tool || !this.offeredToolNames().has(name)) {
       throw new Error(`fast path: tool ${name} is no longer offered`);
     }
-    if (!this.isToolAvailable(tool.agentId) || !this.isPluginGranted(tool.agentId)) {
+    if (!this.isToolAvailable(tool.agentId) || !this.isDomainToolGranted(tool)) {
       throw new Error(`fast path: tool ${name} is not available to this agent`);
     }
+  }
+
+  /**
+   * Run a sub-agent's own tool for the deterministic fast path — `via` its
+   * domain tool, outside a model turn — with the checks a model turn would
+   * make on that domain tool ({@link assertFastPathToolOffered}) and, like an
+   * MCP read, only with an attributable caller of the kernel's turn scope.
+   */
+  private async invokeFastPathSubAgentTool(
+    tool: DomainTool,
+    inner: { readonly name: string; handle(input: unknown): Promise<string> },
+    input: unknown,
+  ): Promise<string> {
+    this.assertFastPathToolOffered(tool);
     if (!turnContext.current()?.mcpUserKey) {
-      throw new Error(`fast path: no attributable caller for ${name}`);
+      throw new Error(`fast path: no attributable caller for ${inner.name}`);
     }
-    return tool.handle(input);
+    return inner.handle(input);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -12251,9 +13206,15 @@ export class Orchestrator {
     if (this.askUserChoiceTool) tools.push(askUserChoiceToolSpec);
     if (this.suggestFollowUpsTool) tools.push(suggestFollowUpsToolSpec);
     // #1976 — only on a turn that can carry an upload.
-    if (this.readAttachmentTool && turnMayCarryUploads()) tools.push(readAttachmentToolSpec);
-    if (this.findFreeSlotsTool) tools.push(findFreeSlotsToolSpec);
-    if (this.bookMeetingTool) tools.push(bookMeetingToolSpec);
+    // ADR-0433 — not offered on a turn that keeps uploads from its model.
+    if (this.readAttachmentTool && turnMayCarryUploads() && !uploadsWithheldFromModel()) tools.push(readAttachmentToolSpec);
+    // ADR-0366 — the calendar reaches a third-party system: a kernel capability.
+    if (this.findFreeSlotsTool && this.isKernelBuiltinGranted(FIND_FREE_SLOTS_TOOL_NAME)) {
+      tools.push(findFreeSlotsToolSpec);
+    }
+    if (this.bookMeetingTool && this.isKernelBuiltinGranted(BOOK_MEETING_TOOL_NAME)) {
+      tools.push(bookMeetingToolSpec);
+    }
     // Plugin-contributed native tools (registered via ctx.tools.register).
     // Live-ingested: activating a tool-kind plugin makes its spec appear on
     // the next iteration without requiring an orchestrator rebuild.

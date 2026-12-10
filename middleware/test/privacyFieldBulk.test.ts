@@ -19,6 +19,7 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { candidateFingerprint } from '../src/privacy/fieldClassification/engine.js';
 import { createFieldClassificationRoutes } from '../src/privacy/fieldClassification/routes.js';
 import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const GUARD_ID = '@idaria/plugin-privacy-guard';
 const USER_ID = '7b1f4a52-1111-4222-8333-444455556666';
@@ -66,11 +67,11 @@ async function makeHarness(
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as express.Request & { session?: unknown }).session = {
+    signIn(req, {
       sub: 'admin@example.com',
       uid: USER_ID,
       email: 'admin@example.com',
-    } as never;
+    });
     next();
   });
   const harness = {
@@ -479,7 +480,7 @@ describe('admin actions on auto-approved and auto-revoked fields', () => {
     }
     const refused = await post(`/${partner.id}/decision`, { action: 'confirm', fingerprint: partner.fingerprint });
     assert.equal(refused.status, 409);
-    assert.deepEqual(await refused.json(), { error: 'action_not_allowed', status: 'auto_revoked' });
+    assert.deepEqual(await refused.json(), { error: 'action_not_allowed', status: 'auto_revoked', overridable: true });
     assert.equal(
       (await post(`/${partner.id}/decision`, { action: 'keep_masked', fingerprint: partner.fingerprint })).status,
       200,

@@ -1,18 +1,12 @@
 import { z } from 'zod';
 
-import {
-  decideCommand,
-  defaultCommandPolicy,
-  formatSessionScope,
-  parseSessionScope,
-  type CommandPolicy,
-} from '@idaria/channel-sdk';
+import { decideCommand, defaultCommandPolicy, type CommandPolicy } from '@idaria/channel-sdk';
 import type { NativeTextToolHandler, NativeToolSpec } from '@idaria/plugin-api';
 import { resolveAgentComputerProfile, type AgentComputerProfile, type SandboxBackend } from '@idaria/sandbox';
 import { publish, type PublishRuntime, type PublishStore } from '@idaria/publish';
 
 import { recordCommandPolicyOutcome } from '../commandPolicyMetrics.js';
-import { turnContext } from '../turnContext.js';
+import { resolveSandboxScopeKey, sandboxScopeRefusalText } from './sandboxScopeKey.js';
 
 /**
  * Issue #581 P2 — the `publish` native tool: turns a directory in the
@@ -74,21 +68,6 @@ export interface CreatePublishHandlerOptions {
   readonly resolveCommandPolicy?: () => CommandPolicy;
 }
 
-/** Same "turn-unique fallback for an unscoped turn" posture as
- *  `executeTool.ts`'s `resolveScopeKey` — publish reads the SAME
- *  scope-sandbox `execute` would run commands in, per the #581 plan ("publish
- *  läuft IMMER über den Sandbox des Turn-Scopes"). Duplicated rather than
- *  imported: `executeTool.ts` does not export it, and the two tools must
- *  each be independently understandable without cross-file lookups for
- *  something this small. */
-function resolveScopeKey(): string {
-  const raw = turnContext.current()?.sessionScope;
-  const scope = parseSessionScope(raw);
-  if (scope.kind !== 'unscoped') return formatSessionScope(scope);
-  const turnId = turnContext.current()?.turnId;
-  return `unscoped:${turnId && turnId.length > 0 ? turnId : 'no-turn'}`;
-}
-
 export function createPublishHandler(options: CreatePublishHandlerOptions): NativeTextToolHandler {
   const resolvePolicy = options.resolveCommandPolicy ?? defaultCommandPolicy;
   const profile = options.profile ?? resolveAgentComputerProfile();
@@ -121,7 +100,11 @@ export function createPublishHandler(options: CreatePublishHandlerOptions): Nati
     }
     recordCommandPolicyOutcome('allowed');
 
-    const scopeKey = resolveScopeKey();
+    const scope = resolveSandboxScopeKey();
+    if (!scope.ok) {
+      return `Error: publish — refused: ${sandboxScopeRefusalText(scope.reason)}. It was NOT published.`;
+    }
+    const { scopeKey } = scope;
     try {
       const sandbox = await options.sandboxBackend.provision({ scopeKey, profile });
       const record = await publish({
@@ -150,10 +133,3 @@ export function createPublishHandler(options: CreatePublishHandlerOptions): Nati
 
 export const PUBLISH_SYSTEM_PROMPT_DOC = `### Publish (\`publish\`)
 Publishes a directory from this scope's sandbox as a running, immutably-versioned internal web app. The entrypoint must be a Node script listening on \`process.env.PORT\`; durable state must be written under \`process.env.DATA_DIR\`, never anywhere else in the container — files outside \`DATA_DIR\` do NOT survive a later publish of the same app. Every call creates a brand-new version; verify the app actually runs (the tool result includes the assigned version) before telling the user it is done.`;
-
-// Issue #581 P3 — re-exported (not newly defined here) so
-// `publishGrantedTools.ts`'s grant-check wrapper can resolve the SAME scope
-// key this handler provisions its sandbox under, without a third
-// copy-pasted implementation. Additive-only: nothing above this line
-// changed for P3.
-export { resolveScopeKey };

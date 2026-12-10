@@ -128,6 +128,8 @@ export function createScheduleTriggerScheduler(deps: ScheduleTriggerDeps): Sched
           deliveryRef: null,
           discretion: null,
           createdBy: `schedule:${row.id}`,
+          // ADR 0424 §9 — a builder schedule has no person behind it.
+          originator: null,
         },
       )
       .catch((err: unknown) => {

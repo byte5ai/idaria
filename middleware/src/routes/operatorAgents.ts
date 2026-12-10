@@ -6,6 +6,14 @@ import { z } from 'zod';
 import type { AgentTombstone } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
+import { AgentAreaField } from '../agents/agentArea.js';
+import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
+import type { TeamCoInvite } from '../agentTeams/teamCoInvite.js';
+import { isRemovalUnconfirmed, isYoungInstall } from '../agentTeams/teamsCoInviteProvider.js';
+import { teamViewOf } from '../agentTeams/teamView.js';
+import { requestPrincipal } from './managementLayer.js';
+import { endBoundRoom, giveBoundRoom, type BindingRoomAccess, type BindingRoomAccessResult } from './bindingRoomAccess.js';
 import type { AgentEndOfService, EndOfServiceReport } from '../platform/agentEndOfService.js';
 import { hasRemainingSlugState, type AgentSlugState, type SlugStateRetirement } from '../platform/agentSlugState.js';
 
@@ -18,6 +26,7 @@ import {
   mcpToolNameFromRef,
   type AgentGraphStore,
   AGENT_TO_AGENT_MODES,
+  UPLOAD_INGEST_VALUES,
   archetypeOmits,
   assertArchetypeAllows,
   FACILITATOR_ARCHETYPE,
@@ -44,6 +53,8 @@ import {
   type ContextMemoryMode,
   type AgentRow,
   type OrchestratorRegistry,
+  isKernelCapabilityGrantId,
+  kernelCapabilityEntries,
   tombstoneSlug,
 } from '@idaria/orchestrator';
 
@@ -82,6 +93,7 @@ import {
 import type { AgentCredentialReach } from '../credentials/agentCredentialGrants.js';
 import {
   requireBroadReachConfirmation,
+  requireTeamReachConfirmation,
   withPluginRow,
   type BroadReachConfirmation,
 } from '../agents/broadReachGate.js';
@@ -162,6 +174,8 @@ import {
   type AgentPersonaFamilySource,
 } from '../services/agentIdentityPrompt.js';
 import { personaBaseline } from '../plugins/personaDelta.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { answerInternalError, describeInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Phase B — minimal projection of a plugin's catalog entry surfaced to the
@@ -253,6 +267,8 @@ const AgentCreateSchema = z.object({
   status: z.enum(['enabled', 'disabled', 'draft']).optional(),
   // #2088 — only on create: the archetype is fixed for the agent's lifetime.
   archetype: z.string().refine(isArchetypeId, 'archetype must be a registered archetype id').optional(),
+  // ADR-0377 — the area the agent is filed under; `null`/blank = none.
+  area: AgentAreaField.optional(),
   // The name of `archetype` before #2088. Not accepted any more, and named
   // here so a client that still sends it is told, instead of getting a
   // standard agent where it asked for another archetype.
@@ -263,7 +279,10 @@ const AgentCreateSchema = z.object({
 // `deleted`: the list of tombstones and their purge (#2088). The placeholder
 // slug of a tombstone starts with `deleted-`, which no route addresses.
 // `onboarding`: the first-run flow (#2054).
-const RESERVED_AGENT_SLUGS: ReadonlySet<string> = new Set(['facilitation-engine', 'deleted', 'onboarding']);
+export const RESERVED_AGENT_SLUGS: ReadonlySet<string> = new Set(['facilitation-engine', 'deleted', 'onboarding']);
+
+/** ADR-0377 — `PUT /:slug/area`. */
+const AgentAreaSchema = z.object({ area: AgentAreaField });
 
 const AgentPatchSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -305,6 +324,12 @@ const ContextMemorySchema = z.object({
 // on an unrelated rename.
 const FastLaneSchema = z.object({ enabled: z.boolean() }).strict();
 
+// #2582 / ADR-0428 — the automatic memory switch, same shape as the fast lane.
+const AutoMemorySchema = z.object({ enabled: z.boolean() }).strict();
+
+// ADR-0433 — may the agent's model read files people send.
+const UploadIngestSchema = z.object({ upload_ingest: z.enum(UPLOAD_INGEST_VALUES) }).strict();
+
 const AgentToAgentSchema = z.object({
   mode: z.enum(AGENT_TO_AGENT_MODES),
 });
@@ -337,6 +362,8 @@ const AgentPluginsSchema = z.object({
   ),
   /** #2054 — confirms a set that gives the agent every connected system. */
   confirmBroadReach: z.boolean().optional(),
+  /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
+  confirmToken: z.string().max(200).optional(),
 });
 
 /** W0c (#861) — single-plugin toggle. The plugin id lives in the BODY, not
@@ -347,6 +374,8 @@ const AgentPluginToggleSchema = z.object({
   enabled: z.boolean(),
   /** #2054 — confirms a grant that gives the agent every connected system. */
   confirmBroadReach: z.boolean().optional(),
+  /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
+  confirmToken: z.string().max(200).optional(),
 });
 
 const AgentBindingsSchema = z.object({
@@ -365,6 +394,8 @@ const FirstAgentSchema = z.object({
   description: z.string().max(2000).optional(),
   plugin_ids: z.array(z.string().min(1).max(200)).max(200),
   confirmBroadReach: z.boolean().optional(),
+  /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
+  confirmToken: z.string().max(200).optional(),
 });
 
 const ResolveChannelSchema = z.object({
@@ -388,6 +419,10 @@ const AvailabilitySchema = z.object({
   principals: z
     .array(z.string().regex(/^(user|role):.+/, 'principals are user:<id> or role:<key>').max(320))
     .max(500),
+  /** #2054 / ADR-0384 — confirms a lead becoming available to everyone while a member holds anything beyond the base modules. */
+  confirmBroadReach: z.boolean().optional(),
+  /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
+  confirmToken: z.string().max(200).optional(),
 });
 
 /**
@@ -1336,6 +1371,16 @@ export function refuseConflictingTeamRetarget(
   return false;
 }
 
+/** #2459 N4 — the run ended with the app installed. */
+function runInstalled(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && (result as { status?: unknown }).status === 'installed';
+}
+
+/** #2516 — an `installed` run that found the room already recorded: it installed nothing, so no arrival follows. */
+function runFoundInstalled(result: unknown): boolean {
+  return runInstalled(result) && (result as { alreadyInstalled?: unknown }).alreadyInstalled === true;
+}
+
 /** A `{ status: 'rejected' }` run result carries its reason in `detail`. The
  *  runner RESOLVES with it instead of rejecting, so a bare `.catch()` would
  *  drop it silently. */
@@ -1466,7 +1511,20 @@ function startProvisioningRun(
   deps: OperatorTeamsIdentityDeps,
   agent: { readonly id: string; readonly slug: string },
   teamId: string,
-  opts?: { readonly republish?: boolean; readonly targetKind?: TeamsTargetKind },
+  opts?: {
+    readonly republish?: boolean;
+    readonly targetKind?: TeamsTargetKind;
+    /**
+     * The run installed nothing: it was refused, failed, halted or stopped,
+     * or it ended `installed` for a room that was already recorded, so no
+     * arrival follows (#2516). Whatever installs the app later is not this
+     * request's doing (#2459 N4). Not called for a run that installed. A
+     * `halted` run that resumes after a sign-in and installs within the
+     * note's lifetime then has an unknown inviter: fails closed (only the
+     * team of a lead available to everyone comes along).
+     */
+    readonly onNoInstall?: () => void;
+  },
 ): void {
   void Promise.resolve(
     deps.runner.enqueue({
@@ -1481,7 +1539,11 @@ function startProvisioningRun(
   )
     .then((result: unknown) => {
       const refused = rejectedRunDetail(result);
-      if (refused === null) return;
+      if (refused === null) {
+        if (!runInstalled(result) || runFoundInstalled(result)) opts?.onNoInstall?.();
+        return;
+      }
+      opts?.onNoInstall?.();
       console.warn(
         `[operator-agents] teams provisioning for '${agent.slug}' was refused: ${refused}`,
       );
@@ -1490,6 +1552,7 @@ function startProvisioningRun(
         .catch((persistErr: unknown) => logEnqueueFailurePersistError(agent.slug, persistErr));
     })
     .catch((err: unknown) => {
+      opts?.onNoInstall?.();
       console.error(
         `[operator-agents] teams provisioning enqueue for '${agent.slug}' failed:`,
         err,
@@ -1582,6 +1645,8 @@ function deriveBotSlug(agentSlug: string): string {
 /** Structural subset of `AgentIdentityStore` — the router never learns `pg`. */
 export interface OperatorAgentIdentityStore {
   getByAgentId(agentId: string): Promise<AgentIdentityRecord | undefined>;
+  /** Every identity row (metadata, no avatar bytes), for the agent list. */
+  listAll?(): Promise<readonly AgentIdentityRecord[]>;
   save(
     agentId: string,
     input: AgentIdentitySaveInput,
@@ -1708,6 +1773,31 @@ function identityRuntimeView(
 /** ADR-0216 — the projected revision of an agent without an identity row. */
 export const NO_IDENTITY_REVISION = 0;
 
+/**
+ * What a card of the agent shows, in the agent list: the name it goes by, its
+ * short description, accent colour and avatar reference. The same values and
+ * shapes as `resolved` / `identity.avatar` of `GET /:slug/identity`, so a list
+ * view needs no request per agent.
+ */
+export function projectAgentCardIdentity(
+  agent: AgentIdentityProjectionAgent,
+  identity: AgentIdentityRecord | undefined,
+): Record<string, unknown> {
+  const resolved = resolveAgentIdentity(identity, { name: agent.name, description: agent.description });
+  return {
+    display_name: resolved.displayName,
+    short_description: resolved.shortDescription ?? null,
+    accent_color: resolved.accentColor ?? null,
+    avatar:
+      identity?.avatar == null
+        ? null
+        : {
+            etag: identity.avatar.etag,
+            url: `/api/v1/operator/agents/${encodeURIComponent(agent.slug)}/identity/avatar`,
+          },
+  };
+}
+
 export function projectAgentIdentity(
   agent: AgentIdentityProjectionAgent,
   identity: AgentIdentityRecord | undefined,
@@ -1795,11 +1885,47 @@ async function republishTeamsPackage(
     return 'no_installed_app';
   }
   if (!deps.isProvisionerInstalled()) return 'provisioner_unavailable';
-  startProvisioningRun(deps, agent, row.teamId, { republish: true });
+  startProvisioningRun(deps, agent, row.teamId, { republish: true, targetKind: row.targetKind });
   return 'queued';
 }
 
 export interface OperatorAgentsRouterOptions {
+  /**
+   * ADR-0384 — agent teams: listed per agent (`team`) for the org chart, and
+   * ended when an agent is deleted. Absent = no agent has a team.
+   */
+  agentTeams?: Pick<AgentTeamStore, 'listEdges' | 'removeAgent'> | undefined;
+  /**
+   * ADR-0386 — an operator asked for the agent's Teams app to be installed
+   * into `targetId` (a team's group id or a chat id). The co-invitation takes
+   * that operator as the person who invited the agent, since Teams reports
+   * the installing app instead. `operatorPrincipal` is the signed-in person
+   * as every routed web turn names them (`requestPrincipal`), not a scope.
+   * Returns the id of the note, which the run of this request voids it by
+   * (#2516).
+   */
+  onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => string) | undefined;
+  /**
+   * ADR-0386 — that install did not happen (refused, failed to start, or the
+   * run ended without installing, #2459 N4) or was undone: the note of who asked for it is void, so nobody who adds the
+   * agent there later is taken for that operator. #2516 — with `noteId` (the
+   * run of one request ended) only that request's note is void; without it
+   * (the app was taken out of the room) any note for the room.
+   */
+  onOperatorTeamsInstallVoid?: ((agentId: string, targetId: string, noteId?: string) => void) | undefined;
+  /**
+   * ADR-0386 — the ends of a coupled room the platform does not report: the
+   * kernel took an agent's Teams app out of a room itself, or the agent is
+   * about to be deleted. Absent = no team is coupled to a room.
+   */
+  teamCoupling?: Pick<TeamCoInvite, 'agentLeftRoom' | 'agentLeavesService'> | undefined;
+  /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
+  roomAccess?: () => BindingRoomAccess | undefined;
+  /**
+   * ADR-0384 — a deleted agent's team edges went with it. Same hook as the
+   * team routes': the consultation broker and the coupled rooms follow at once.
+   */
+  onTeamChanged?: (() => void | Promise<void>) | undefined;
   /**
    * #2319 / ADR-0290 — the credentials granted to an agent and their declared
    * hosts, listed in its reach as `credential_hosts`. Absent = an empty list.
@@ -1841,6 +1967,9 @@ export interface OperatorAgentsRouterOptions {
    * Absent (minimal mounts, unit tests) = neither happens.
    */
   readonly slugState?: AgentSlugState;
+  /** ADR-0420 — a deleted agent leaves every direct-message grant that names
+   *  it; returns the plugin ids whose grant changed. Absent = nothing to do. */
+  readonly removeAgentFromDirectMessageGrants?: (agentSlug: string) => Promise<string[]>;
   /** The admin audit; absent = no database for it, the change is logged only. */
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
   /** A tombstone younger than this needs a typed confirmation to be purged. Default 30. */
@@ -2196,7 +2325,21 @@ export function createOperatorAgentsRouter(
     catalog: options.getPluginCatalog?.(),
     installed: options.getInstalledRegistry?.(),
     graph: options.getAgentGraphStore?.(),
+    leadsForEveryone,
   });
+
+  /** ADR-0384 — the agent's leads that everyone may use, for the grant confirmation. */
+  const leadsForEveryone = async (agentId: string): Promise<string[]> => {
+    const store = options.getConfigStore();
+    if (!options.agentTeams || !store) return [];
+    const slugs: string[] = [];
+    for (const edge of await options.agentTeams.listEdges()) {
+      if (edge.memberAgentId !== agentId) continue;
+      const lead = await store.getAgentById(edge.leadAgentId);
+      if (lead?.availableToEveryone === true) slugs.push(lead.slug);
+    }
+    return slugs;
+  };
 
   /**
    * #2054 — spec 2042 §5.10: an agent is granted capability plugins (and an
@@ -2221,6 +2364,8 @@ export function createOperatorAgentsRouter(
       .filter((g) => g.enabled !== false && !held.has(g.pluginId))
       .map((g) => g.pluginId)
       .filter((id) => {
+        // ADR-0366 — a kernel capability is granted like a capability plugin.
+        if (isKernelCapabilityGrantId(id)) return false;
         const plugin = catalog.get(id)?.plugin;
         if (isCapabilityPlugin(plugin)) return false;
         return !(plugin?.kind === 'archetype' && plugin.archetype?.id === own);
@@ -2371,6 +2516,61 @@ export function createOperatorAgentsRouter(
     expected: number | undefined,
   ): Promise<number> => store.claimConfigRevision(agentId, resource, expected);
 
+  /**
+   * ADR-0384 — drop the team edges of a deleted agent and audit each on the
+   * agent that stays. Never throws: the delete has happened.
+   */
+  const endTeamsOf = async (
+    agent: { id: string; slug: string },
+    actor: ReturnType<typeof auditActorFromRequest>,
+  ): Promise<void> => {
+    if (!options.agentTeams) return;
+    try {
+      const removed = await options.agentTeams.removeAgent(agent.id);
+      const store = svc()?.store;
+      for (const edge of removed) {
+        const otherId = edge.leadAgentId === agent.id ? edge.memberAgentId : edge.leadAgentId;
+        const other = await store?.getAgentById(otherId);
+        if (!other) continue;
+        const lead = edge.leadAgentId === agent.id ? agent.slug : other.slug;
+        const member = edge.leadAgentId === agent.id ? other.slug : agent.slug;
+        // The team of a lead that stays has changed: an editor opened before
+        // the delete must conflict (ADR-0277).
+        if (edge.leadAgentId === other.id) await store?.claimConfigRevision(other.id, 'team');
+        await recordAudit({
+          actor,
+          action: 'agent.team_change',
+          target: `agent:${other.slug}`,
+          before: { lead, member },
+          after: null,
+        });
+      }
+      if (removed.length > 0) await options.onTeamChanged?.();
+    } catch (err) {
+      console.error('[agent-teams] could not end the teams of a deleted agent:', err instanceof Error ? err.message : err);
+    }
+  };
+
+  /**
+   * ADR-0384 — the direct members of a lead with their grants, for the
+   * broad-reach confirmation. A read that fails fails the request (the
+   * route answers the error): the edit does not pass unchecked.
+   */
+  const teamMembersWithPlugins = async (
+    store: ConfigStore,
+    leadAgentId: string,
+  ): Promise<{ id: string; slug: string; plugins: { pluginId: string; enabled: boolean }[] }[]> => {
+    if (!options.agentTeams) return [];
+    const edges = (await options.agentTeams.listEdges()).filter((edge) => edge.leadAgentId === leadAgentId);
+    const members = [];
+    for (const edge of edges) {
+      const member = await store.getAgentById(edge.memberAgentId);
+      if (!member) continue;
+      members.push({ id: member.id, slug: member.slug, plugins: [...(await store.listAgentPlugins(member.id))] });
+    }
+    return members;
+  };
+
   /** #2315 — the current revision of one config resource, for a GET. */
   const revisionOf = async (
     store: ConfigStore,
@@ -2434,8 +2634,7 @@ export function createOperatorAgentsRouter(
       });
       return;
     }
-    console.error('[operator-agents]', err);
-    res.status(500).json({ error: 'internal', message: (err as Error).message });
+    answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'operator-agents');
   }
 
   /** #2319 — the credentials an agent reaches, in the reach's wire form. */
@@ -2466,7 +2665,8 @@ export function createOperatorAgentsRouter(
    */
 
   const directoryReach = async (
-    agents: readonly { id: string; plugins: readonly { pluginId: string; enabled: boolean }[] }[],
+    agents: readonly { id: string; slug: string; plugins: readonly { pluginId: string; enabled: boolean }[] }[],
+    instanceDefaultSlug: string | undefined,
   ): Promise<Map<string, ReturnType<typeof reachDto> & { credential_hosts: Awaited<ReturnType<typeof credentialHosts>> }>> => {
     const out = new Map<string, ReturnType<typeof reachDto> & { credential_hosts: Awaited<ReturnType<typeof credentialHosts>> }>();
     try {
@@ -2474,7 +2674,10 @@ export function createOperatorAgentsRouter(
       const env = await loadReachEnvironment(sources);
       for (const a of agents) {
         out.set(a.id, {
-          ...reachDto(await loadAgentReach(sources, env, a.id, a.plugins)),
+          // ADR-0366 — the instance default holds the base modules only.
+          ...reachDto(
+            await loadAgentReach(sources, env, a.id, a.plugins, { instanceDefault: a.slug === instanceDefaultSlug }),
+          ),
           credential_hosts: await credentialHostsOrNone(a.id),
         });
       }
@@ -2500,9 +2703,11 @@ export function createOperatorAgentsRouter(
       .flatMap((entry) => {
         const plugin = catalog.get(entry.id)?.plugin;
         return plugin && isCapabilityPlugin(plugin)
-          ? [{ id: plugin.id, name: plugin.name, kind: plugin.kind }]
+          ? [{ id: plugin.id, name: plugin.name, kind: plugin.kind as string }]
           : [];
       })
+      // ADR-0366 — the kernel capabilities are offered next to the plugins.
+      .concat(kernelCapabilityEntries().map((c) => ({ id: c.id, name: c.name, kind: 'tool' })))
       .sort((a, b) => a.name.localeCompare(b.name));
   };
 
@@ -2525,7 +2730,7 @@ export function createOperatorAgentsRouter(
     }
   });
 
-  router.post('/onboarding/first-agent', async (req: Request, res: Response) => {
+  router.post('/onboarding/first-agent', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -2540,7 +2745,8 @@ export function createOperatorAgentsRouter(
       }
       const offered = new Set(installedCapabilities().map((c) => c.id));
       const pluginIds = [...new Set(body.plugin_ids)];
-      const notOffered = pluginIds.filter((id) => !offered.has(id));
+      // ADR-0366 — a kernel capability may be picked like a capability plugin.
+      const notOffered = pluginIds.filter((id) => !offered.has(id) && !isKernelCapabilityGrantId(id));
       if (notOffered.length > 0) {
         res.status(400).json({
           error: 'not_a_capability_plugin',
@@ -2559,6 +2765,7 @@ export function createOperatorAgentsRouter(
         currentPlugins: [],
         proposed: { plugins: pluginIds.map((pluginId) => ({ pluginId, enabled: true })) },
         confirmed: body.confirmBroadReach === true,
+        confirmToken: body.confirmToken,
         actor: auditActorFromRequest(req),
       });
       if (refusedBroadReach(res, gate)) return;
@@ -2589,12 +2796,14 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── reach of one agent (#2054, spec 2042 §5.7) ──────────────────────
   // Every connected system the agent can read or write through its grants
-  // (plugin grants + MCP grants), read and write marked separately; derived
-  // deterministically by `computeAgentReach`.
+  // (plugin grants + MCP grants), read and write marked separately, and the
+  // kernel capabilities it is granted (ADR-0366); derived deterministically
+  // by `computeAgentReach`. The instance default reaches nothing beyond the
+  // base modules; its stored grant rows come back as `inactive_grants`.
   router.get('/:slug/reach', async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
@@ -2611,7 +2820,12 @@ export function createOperatorAgentsRouter(
       const rows = await live.store.listAgentPlugins(existing.id);
       res.json({
         slug: existing.slug,
-        ...reachDto(await loadAgentReach(sources, env, existing.id, rows)),
+        // ADR-0366 — read live, like every grant check: the instance default holds the base modules only.
+        ...reachDto(
+          await loadAgentReach(sources, env, existing.id, rows, {
+            instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
+          }),
+        ),
         credential_hosts: await credentialHosts(existing.id),
       });
     } catch (err) {
@@ -2663,12 +2877,23 @@ export function createOperatorAgentsRouter(
     const live = svc();
     if (!live) return unavailable(res);
     try {
-      const [allAgents, plugins, bindings, availabilityPrincipals, channelIdentities] = await Promise.all([
+      const [allAgents, plugins, bindings, availabilityPrincipals, channelIdentities, teamEdges, identities] = await Promise.all([
         live.store.listAgents(),
         live.store.listAllAgentPlugins(),
         live.store.listChannelBindings(),
         live.store.routing.listAvailabilityPrincipals(),
         ownChannelIdentities(live.store),
+        // Grouping only: a failing read must not take the directory down.
+        (options.agentTeams?.listEdges() ?? Promise.resolve([])).catch((err: unknown) => {
+          console.error('[agent-teams] could not list the teams:', err instanceof Error ? err.message : err);
+          return [];
+        }),
+        // What a card shows. Without the identity store, or when its read
+        // fails, the list still answers, with the registry name.
+        (options.getAgentIdentity?.()?.store.listAll?.() ?? Promise.resolve([])).catch((err: unknown) => {
+          console.error('[operator-agents] could not list the identities:', err instanceof Error ? err.message : err);
+          return [];
+        }),
       ]);
       // #2049 — the directory lists the operator's agents; a Plugin Builder
       // preview's draft agent belongs to the preview (Plugin Builder only).
@@ -2677,9 +2902,12 @@ export function createOperatorAgentsRouter(
       const bindingsByAgent = groupBy(bindings, (b) => b.agentId);
       const principalsByAgent = groupBy(availabilityPrincipals, (p) => p.agentId);
       const active = new Set(live.registry.list().map((a) => a.agent.id));
+      const slugById = new Map(agents.map((a) => [a.id, a.slug]));
+      const identityByAgent = new Map(identities.map((i) => [i.agentId, i]));
       // #2054 — the directory shows every agent's reach (spec 2042 §5.7).
       const reachByAgent = await directoryReach(
-        agents.map((a) => ({ id: a.id, plugins: pluginsByAgent.get(a.id) ?? [] })),
+        agents.map((a) => ({ id: a.id, slug: a.slug, plugins: pluginsByAgent.get(a.id) ?? [] })),
+        live.registry.instanceDefaultSlug(),
       );
       res.json({
         agents: agents.map((a) => ({
@@ -2690,6 +2918,12 @@ export function createOperatorAgentsRouter(
           privacy_profile: a.privacyProfile,
           status: a.status,
           archetype: archetypeOf(a),
+          // ADR-0377 — grouping only; `null` = no area.
+          area: a.area ?? null,
+          // ADR-0384 — the lead and the members, for the org chart only.
+          team: teamViewOf(a.id, teamEdges, (id) => slugById.get(id)),
+          // The card: name, short description, accent colour, avatar.
+          identity: projectAgentCardIdentity(a, identityByAgent.get(a.id)),
           created_at: a.createdAt,
           updated_at: a.updatedAt,
           active: active.has(a.id),
@@ -2838,6 +3072,7 @@ export function createOperatorAgentsRouter(
           : {}),
         ...(body.status ? { status: body.status } : {}),
         archetype,
+        ...(body.area ? { area: body.area } : {}),
       });
       await auditAgent(req, created.slug, 'agent.create', undefined, {
         id: created.id, status: created.status, archetype: archetypeOf(created),
@@ -2930,6 +3165,7 @@ export function createOperatorAgentsRouter(
 
   // ── delete ──────────────────────────────────────────────────────────
   router.delete('/:slug', async (req: Request, res: Response) => {
+    const deletedBy = signedInEmail(req);
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -2948,8 +3184,52 @@ export function createOperatorAgentsRouter(
       // every list and from routing. The hard delete is `POST
       // /deleted/:id/purge`.
       const actor = auditActorFromRequest(req);
+      // ADR-0420 — first, and fail closed: no direct-message grant may keep
+      // naming the agent (a later agent under the same slug would inherit
+      // it). When that cannot be done, nothing is deleted.
+      if (options.removeAgentFromDirectMessageGrants) {
+        let changed: string[];
+        try {
+          changed = await options.removeAgentFromDirectMessageGrants(existing.slug);
+        } catch (err) {
+          const cause = err instanceof Error ? err.message : String(err);
+          console.error(`[operator-agents] could not remove '${existing.slug}' from direct-message grants:`, cause);
+          await recordAudit({
+            actor,
+            action: 'agent.delete',
+            target: `agent:${existing.id}`,
+            before: { slug: existing.slug },
+            after: { refused: 'direct_message_grants_cleanup_failed' },
+          });
+          res.status(503).json({
+            error: 'direct_message_grants_cleanup_failed',
+            slug: existing.slug,
+            message: `could not remove "${existing.slug}" from the direct-message grants; nothing was deleted, try again`,
+          });
+          return;
+        }
+        if (changed.length > 0) {
+          await recordAudit({
+            actor,
+            action: 'plugin.grants_change',
+            target: `agent:${existing.id}`,
+            before: { direct_messages_agent: existing.slug, plugins: changed },
+            after: { direct_messages_agent: null },
+          });
+        }
+      }
+      // ADR-0386 — while its bots are still known: the rooms it led a team
+      // into, or came along into, end, and the bots the kernel brought go.
+      try {
+        await options.teamCoupling?.agentLeavesService(existing.id);
+      } catch (err) {
+        console.error('[agent-teams] could not end the coupled rooms of a deleted agent:', err instanceof Error ? err.message : err);
+      }
       const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor);
-      const tombstone = await live.store.deleteAgent(existing.id, actor.email ?? actor.id);
+      const tombstone = await live.store.deleteAgent(existing.id, deletedBy);
+      // ADR-0384 — a deleted agent leads no team and belongs to none. Its
+      // edges go with it, so a member is free for another lead.
+      await endTeamsOf(existing, actor);
       await recordAudit({
         actor,
         action: 'agent.delete',
@@ -3207,6 +3487,151 @@ export function createOperatorAgentsRouter(
         console.warn(`[security-audit] fast_lane ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
       }
       res.json({ ok: true, enabled: body.enabled, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── upload ingest (ADR-0433) ──────────────────────────────────────────
+  // `off`: no model request of the agent's turns carries the content, name,
+  // key or link of a file a person sent; plugins still read it through
+  // `turnUploads@1`. A turn reads the value when its message arrives, so the
+  // next turn already goes by it; no registry reload is needed.
+  router.get('/:slug/upload-ingest', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      res.json({
+        slug: agent.slug,
+        // As a turn reads it: anything but an explicit 'on' is off.
+        upload_ingest: agent.uploadIngest === 'on' ? 'on' : 'off',
+        revision: await revisionOf(live.store, agent.id, 'upload_ingest'),
+      });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  router.put('/:slug/upload-ingest', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = UploadIngestSchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.uploadIngest === 'on' ? 'on' : 'off';
+      const revision = await claimRevision(live.store, agent.id, 'upload_ingest', expected);
+      await live.store.updateAgent(agent.id, { uploadIngest: body.upload_ingest });
+      if (previous !== body.upload_ingest) {
+        await auditAgent(
+          req,
+          agent.slug,
+          'agent.upload_ingest_change',
+          { upload_ingest: previous },
+          { upload_ingest: body.upload_ingest },
+        );
+        // Whether files reach a model is a privacy decision an incident review wants to find.
+        console.warn(`[security-audit] upload_ingest ${previous} -> ${body.upload_ingest} for agent ${agent.slug}`);
+      }
+      res.json({ ok: true, upload_ingest: body.upload_ingest, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── automatic memory (#2582, ADR-0428) ───────────────────────────────
+  // Fact extraction and auto-promotion write what a turn said — including
+  // what a tool returned — into long-term memory. The operator switches them
+  // per agent. The kernel reads the column live before every extraction, so
+  // no registry reload is needed: the next extraction already sees the value.
+  router.get('/:slug/auto-memory', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      res.json({
+        slug: agent.slug,
+        // As the runtime reads it: anything but an explicit true is off.
+        enabled: agent.autoMemory === true,
+        revision: await revisionOf(live.store, agent.id, 'auto_memory'),
+      });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  router.put('/:slug/auto-memory', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = AutoMemorySchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.autoMemory === true;
+      const revision = await claimRevision(live.store, agent.id, 'auto_memory', expected);
+      await live.store.updateAgent(agent.id, { autoMemory: body.enabled });
+      if (previous !== body.enabled) {
+        await auditAgent(req, agent.slug, 'agent.auto_memory_change', { enabled: previous }, { enabled: body.enabled });
+        // What an agent may keep is a privacy decision an incident review
+        // wants to find — same audit prefix as context_memory.
+        console.warn(`[security-audit] auto_memory ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
+      }
+      res.json({ ok: true, enabled: body.enabled, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── area (ADR-0377) ──────────────────────────────────────────────────
+  // The area the operator files the agent under, for grouping the workforce.
+  // Its own revision (`area`, ADR-0277): a drag in the org chart must not
+  // overwrite a rename made in another tab. Ordering only: nothing at run
+  // time reads it, so the write reloads nothing.
+  router.put('/:slug/area', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = AgentAreaSchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.area ?? null;
+      const revision = await claimRevision(live.store, agent.id, 'area', expected);
+      await live.store.setAgentArea(agent.id, body.area);
+      if (previous !== body.area) {
+        await auditAgent(req, agent.slug, 'agent.area_change', { area: previous }, { area: body.area });
+      }
+      res.json({ ok: true, area: body.area, revision });
     } catch (err) {
       badRequest(res, err);
     }
@@ -3545,7 +3970,12 @@ export function createOperatorAgentsRouter(
         live.store.listAgentPlugins(agent.id),
       ]);
       const capabilities = rows
-        .filter((r) => r.enabled && isCapabilityPlugin(catalog.get(r.pluginId)?.plugin))
+        // ADR-0366 — kernel capability grants travel with the template too.
+        .filter(
+          (r) =>
+            r.enabled &&
+            (isKernelCapabilityGrantId(r.pluginId) || isCapabilityPlugin(catalog.get(r.pluginId)?.plugin)),
+        )
         .map((r) => r.pluginId)
         .sort();
       const entry = agentTemplateFromAgent({
@@ -3554,6 +3984,9 @@ export function createOperatorAgentsRouter(
         archetype: archetypeOf(agent),
         identity,
         capabilities,
+        // ADR-0433 — the setting as a turn reads it (anything but an
+        // explicit 'on' is off); only `off` goes into the entry.
+        uploadIngest: agent.uploadIngest === 'on' ? 'on' : 'off',
       });
       if (format === 'yaml') {
         res.setHeader('content-type', 'application/yaml; charset=utf-8');
@@ -3897,7 +4330,7 @@ export function createOperatorAgentsRouter(
   //   row exists          → upsert with the CURRENT config, new enabled flag
   //   missing + enabled   → assign (empty config, like a fresh multi-select add)
   //   missing + disabled  → 404 plugin_not_assigned (nothing to disable)
-  router.patch('/:slug/plugins', async (req: Request, res: Response) => {
+  router.patch('/:slug/plugins', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -3931,7 +4364,9 @@ export function createOperatorAgentsRouter(
         currentPlugins: current,
         proposed: { plugins: withPluginRow(current, { pluginId: body.id, enabled: body.enabled }) },
         confirmed: body.confirmBroadReach === true,
+        confirmToken: body.confirmToken,
         actor: auditActorFromRequest(req),
+        instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
       });
       if (refusedBroadReach(res, gate)) return;
       // #2315 — a single-plugin flip changes the set a replace-style editor
@@ -3956,7 +4391,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── per-agent grant read model (W0c, #861) ──────────────────────────
   // One response for the agent detail page: the agent's `agent_tool_grants`
@@ -4843,7 +5278,16 @@ export function createOperatorAgentsRouter(
         agent,
         updated.displayName,
       );
-      startProvisioningRun(deps, agent, target.id, { targetKind: target.kind });
+      const operator = requestPrincipal(req);
+      const noteId = operator ? options.onOperatorTeamsInstall?.(agent.id, target.id, operator) : undefined;
+      startProvisioningRun(deps, agent, target.id, {
+        targetKind: target.kind,
+        // #2516 — only this request's note: a newer request for the same
+        // room keeps its own. No note, nothing to void.
+        ...(noteId !== undefined
+          ? { onNoInstall: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id, noteId) }
+          : {}),
+      });
       res.status(202).json({
         ok: true,
         agent: agent.slug,
@@ -4994,40 +5438,78 @@ export function createOperatorAgentsRouter(
       // live inside the branches so the compiler narrows the method itself
       // rather than trusting the boolean that was computed above.
       let result: { readonly outcome: UninstallFromTeamOutcome };
-      if (removingChat) {
-        const uninstall = provisioner?.uninstallFromChat;
-        if (uninstall === undefined) {
-          res.status(501).json({
-            error: 'teams_chat_uninstall_unsupported',
-            message: TEAMS_CHAT_UNINSTALL_UNSUPPORTED_REASON,
-            min_connector_version: TEAMS_CHAT_INSTALL_MIN_CONNECTOR_VERSION,
+      try {
+        if (removingChat) {
+          const uninstall = provisioner?.uninstallFromChat;
+          if (uninstall === undefined) {
+            res.status(501).json({
+              error: 'teams_chat_uninstall_unsupported',
+              message: TEAMS_CHAT_UNINSTALL_UNSUPPORTED_REASON,
+              min_connector_version: TEAMS_CHAT_INSTALL_MIN_CONNECTOR_VERSION,
+              agent: agent.slug,
+              team_id: teamId,
+              target_kind: installedKind,
+            });
+            return;
+          }
+          result = await uninstall.call(provisioner, {
+            chatId: installedTeamId,
+            teamsAppId: installedAppId,
+          });
+        } else {
+          const uninstall = provisioner?.uninstallFromTeam;
+          if (uninstall === undefined) {
+            res.status(501).json({
+              error: 'teams_uninstall_unsupported',
+              message: TEAMS_UNINSTALL_UNSUPPORTED_REASON,
+              min_connector_version: TEAMS_UNINSTALL_MIN_CONNECTOR_VERSION,
+              agent: agent.slug,
+              team_id: teamId,
+              target_kind: installedKind,
+            });
+            return;
+          }
+          result = await uninstall.call(provisioner, {
+            teamId: installedTeamId,
+            teamsAppId: installedAppId,
+          });
+        }
+      } catch (err) {
+        // The connector (>= 0.13.2) lists the app and could not delete it:
+        // nothing was removed, so the record stays.
+        if (!isRemovalUnconfirmed(err)) {
+          // the connector's answer, e.g. a missing Graph permission
+          console.error(`[operator-agents] teams_uninstall_failed: ${describeInternalError(err)}`);
+          res.status(502).json({
+            code: 'teams_uninstall_failed',
+            error: 'teams_uninstall_failed',
+            message: err instanceof Error ? err.message : String(err),
             agent: agent.slug,
-            team_id: teamId,
-            target_kind: installedKind,
+            team_id: installedTeamId,
           });
           return;
         }
-        result = await uninstall.call(provisioner, {
-          chatId: installedTeamId,
-          teamsAppId: installedAppId,
+        res.status(409).json({
+          error: 'team_install_not_confirmed',
+          message: `Teams still lists the app of agent '${agent.slug}' in '${installedTeamId}' but did not remove it. The record is kept, try again in a few minutes.`,
+          agent: agent.slug,
+          team_id: installedTeamId,
         });
-      } else {
-        const uninstall = provisioner?.uninstallFromTeam;
-        if (uninstall === undefined) {
-          res.status(501).json({
-            error: 'teams_uninstall_unsupported',
-            message: TEAMS_UNINSTALL_UNSUPPORTED_REASON,
-            min_connector_version: TEAMS_UNINSTALL_MIN_CONNECTOR_VERSION,
-            agent: agent.slug,
-            team_id: teamId,
-            target_kind: installedKind,
-          });
-          return;
-        }
-        result = await uninstall.call(provisioner, {
-          teamId: installedTeamId,
-          teamsAppId: installedAppId,
+        return;
+      }
+
+      // Graph lists a fresh install with a delay: `already-absent` moments
+      // after the install is not proof that it is gone. Dropping the binding
+      // then leaves an install nothing tracks (seen on 2026-12-04: the row
+      // went, Graph kept the app, the retry answered `team_install_not_found`).
+      if (result.outcome === 'already-absent' && isYoungInstall(binding?.installedAt, Date.now())) {
+        res.status(409).json({
+          error: 'team_install_not_confirmed',
+          message: `Teams does not list the install of agent '${agent.slug}' in '${installedTeamId}' yet; it was made moments ago. The record is kept, try again in a few minutes.`,
+          agent: agent.slug,
+          team_id: installedTeamId,
         });
+        return;
       }
 
       // Drop THIS binding. The identity is only walked back to
@@ -5045,6 +5527,15 @@ export function createOperatorAgentsRouter(
       const updated = clearIdentity
         ? await clearTeamInstall.call(deps.store, agent.id)
         : row;
+      // ADR-0386 — Teams reports no leave for a removal over Graph, so the
+      // kernel says it itself: the coupling ends as it does when a person
+      // removes the bot. In the background; taking the members out asks Graph.
+      options.onOperatorTeamsInstallVoid?.(agent.id, installedTeamId);
+      void options.teamCoupling
+        ?.agentLeftRoom('teams', agent.id, [installedTeamId])
+        .catch((err: unknown) => {
+          console.error('[agent-teams] could not end the coupled room after an uninstall:', err instanceof Error ? err.message : err);
+        });
 
       res.json({
         ok: true,
@@ -5067,7 +5558,7 @@ export function createOperatorAgentsRouter(
   });
 
   // ── replace plugins ─────────────────────────────────────────────────
-  router.put('/:slug/plugins', async (req: Request, res: Response) => {
+  router.put('/:slug/plugins', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -5104,7 +5595,9 @@ export function createOperatorAgentsRouter(
         // `upsertAgentPlugin` writes `enabled: true` when none is given.
         proposed: { plugins: plugins.map((p) => ({ pluginId: p.id, enabled: p.enabled ?? true })) },
         confirmed: body.confirmBroadReach === true,
+        confirmToken: body.confirmToken,
         actor: auditActorFromRequest(req),
+        instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
       });
       if (refusedBroadReach(res, gate)) return;
       const revision = await claimRevision(live.store, existing.id, 'plugins', expected);
@@ -5159,7 +5652,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── replace bindings ────────────────────────────────────────────────
   router.put('/:slug/bindings', async (req: Request, res: Response) => {
@@ -5193,6 +5686,8 @@ export function createOperatorAgentsRouter(
       for (const b of current) {
         if (!desired.has(`${b.channelType}|${b.channelKey}`)) {
           await live.store.removeChannelBinding(b.channelType, b.channelKey);
+          // ADR-0389 item 12 — the binding is gone: its access there ends.
+          await endBoundRoom(options.roomAccess?.(), req, b.channelType, b.channelKey, existing.id);
           await recordAudit({
             actor: auditActorFromRequest(req),
             action: 'channel.binding_change',
@@ -5229,7 +5724,19 @@ export function createOperatorAgentsRouter(
         }
       }
       await live.registry.reload();
-      res.json({ ok: true, revision });
+      // ADR-0389 item 12 — a binding that is NEW for this agent in this PUT
+      // gives its people the agent. One the set merely keeps is not touched:
+      // saving the set is no decision about latecomers in those rooms (item
+      // 5); re-drawing one binding (`PUT /operator/channels/binding`) or the
+      // operator's refresh is. Additive in the answer.
+      const kept = new Set(current.map((b) => `${b.channelType}|${b.channelKey}`));
+      const roomAccess: Array<{ channel_type: string; channel_key: string } & BindingRoomAccessResult> = [];
+      for (const b of body.bindings) {
+        if (kept.has(`${b.channel_type}|${b.channel_key}`)) continue;
+        const result = await giveBoundRoom(options.roomAccess?.(), req, b.channel_type, b.channel_key, existing);
+        if (result) roomAccess.push({ channel_type: b.channel_type, channel_key: b.channel_key, ...result });
+      }
+      res.json({ ok: true, revision, ...(options.roomAccess?.() ? { roomAccess } : {}) });
     } catch (err) {
       badRequest(res, err);
     }
@@ -5333,7 +5840,22 @@ export function createOperatorAgentsRouter(
             capability: isCapabilityPlugin(p),
           } satisfies AgentPluginCatalogEntry;
         });
-      res.json({ items: entries });
+      // ADR-0366 — kernel capabilities are granted like capability plugins.
+      const kernelEntries: AgentPluginCatalogEntry[] = kernelCapabilityEntries().map((c) => ({
+        id: c.id,
+        name: c.name,
+        kind: 'tool',
+        version: 'kernel',
+        multi_instance: false,
+        privacy_class: 'default',
+        memory_reads: [],
+        memory_writes: [],
+        network_outbound: [],
+        setup_fields: [],
+        depends_on: [],
+        capability: true,
+      }));
+      res.json({ items: [...entries, ...kernelEntries] });
     } catch (err) {
       badRequest(res, err);
     }
@@ -5388,7 +5910,7 @@ export function createOperatorAgentsRouter(
   // Who may use the agent (everyone, or named people and groups) and in
   // which channels (all, or the listed channel types). A fresh agent is
   // available to nobody until this is set.
-  router.put('/:slug/availability', async (req: Request, res: Response) => {
+  router.put('/:slug/availability', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -5405,6 +5927,22 @@ export function createOperatorAgentsRouter(
         existing,
         (await live.store.routing.listAvailabilityPrincipals()).filter((p) => p.agentId === existing.id),
       );
+      // #2054 / ADR-0384 — a lead that becomes available to everyone opens
+      // what its members deliver with their own rights to everyone.
+      const teamGate = await requireTeamReachConfirmation({
+        sources: reachSources(),
+        lead: existing,
+        leadForEveryone: body.everyone && existing.availableToEveryone !== true,
+        members: await teamMembersWithPlugins(live.store, existing.id),
+        change: 'lead_available_to_everyone',
+        confirmed: body.confirmBroadReach === true,
+        confirmToken: body.confirmToken,
+        actor: auditActorFromRequest(req),
+      });
+      if (!teamGate.ok) {
+        res.status(teamGate.status).json(teamGate.body);
+        return;
+      }
       const revision = await claimRevision(live.store, existing.id, 'availability', expected);
       await live.store.routing.setAvailability(existing.id, {
         everyone: body.everyone,
@@ -5417,6 +5955,7 @@ export function createOperatorAgentsRouter(
       );
       const updated = (await live.store.getAgentBySlug(slug)) ?? existing;
       const after = availabilityDto(updated, principals);
+      if (teamGate.audit) await recordAudit(teamGate.audit);
       await recordAudit({
         actor: auditActorFromRequest(req),
         action: 'agent.availability_change',
@@ -5428,7 +5967,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   return router;
 }

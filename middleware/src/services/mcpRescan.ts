@@ -74,7 +74,8 @@ export async function rescanAllMcpServers(
       await recordScan(graph, server.id, error, log);
     }
   }
-  await refreshMcpGrantPolicy(graph);
+  // ADR 0447 rule 6 — re-reads the store the kernel bound at boot.
+  await refreshMcpGrantPolicy();
   log?.(
     `[mcpRescan] ${String(scannedServers)} server(s), ${String(scannedTools)} tool verdict(s), ${String(failures.length)} failure(s)`,
   );

@@ -158,11 +158,21 @@ export const ConfigSchema = z.object({
   // Otherwise the /api/v1/auth/setup wizard opens and the operator
   // completes setup via the browser. Either path is a one-shot: once any
   // user exists, both paths refuse. The password follows the shared policy
-  // (auth/passwordPolicy.ts): shorter than 8 characters falls back to the
-  // wizard, longer than 1024 stops the boot before any account is created.
+  // (auth/passwordPolicy.ts, AUTH_PASSWORD_POLICY below): one the policy
+  // refuses falls back to the wizard with a log line naming the reason,
+  // longer than 1024 stops the boot before any account is created.
   ADMIN_BOOTSTRAP_EMAIL: z.string().optional(),
   ADMIN_BOOTSTRAP_PASSWORD: z.string().optional(),
   ADMIN_BOOTSTRAP_DISPLAY_NAME: z.string().optional(),
+  // ADR 0396 — the policy every setter of a local password applies (setup
+  // wizard, admin create and reset, ADMIN_BOOTSTRAP_PASSWORD). `strict`: at
+  // least 15 characters, not a common password or a repeating pattern, and
+  // long enough without the account's and the instance's own words.
+  // `relaxed`: at least 8 characters, for development stacks. Unset follows
+  // NODE_ENV: `relaxed` only under NODE_ENV=development, `strict` otherwise
+  // (the shipped image and the desktop app run `production`). Relaxed logs a
+  // warning on every boot and shows one in the admin UI. Empty means unset.
+  AUTH_PASSWORD_POLICY: optionalNonEmpty(z.enum(['strict', 'relaxed'])),
   // Operator authorisation for the first-user wizard: POST /api/v1/auth/setup
   // requires this value in its `setup_token` body field, checked before
   // anything else (auth/setupToken.ts). Unset → the kernel generates a token
@@ -469,6 +479,11 @@ export const ConfigSchema = z.object({
   CONDUCTOR_EPHEMERAL_MAX_CREATES_PER_HOUR: z.coerce.number().int().positive().default(10),
   CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
 
+  // ADR 0438 — the check of a run's labels before an agent step. `audit`
+  // records what it would refuse and lets the step run; `enforce` refuses.
+  // Starts in `audit` for one release, then switches to `enforce`.
+  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('audit'),
+
   // #757 — bounded retention for persisted per-turn privacy receipts
   // (`turn_receipts`). The payload is PII-free (counts only) but turn_id +
   // scope are personal-data linkage, so rows are reaped after this many days.
@@ -627,14 +642,6 @@ export const ConfigSchema = z.object({
   ODOO_LOGIN: z.string().optional(),
   ODOO_API_KEY: z.string().optional(),
   ODOO_PROXY_MAX_BYTES: z.coerce.number().int().positive().default(500_000),
-  // Opt-out of TLS verification for the Odoo connection only. Needed on
-  // machines whose cert store doesn't include the ODOO_URL's CA (typical for
-  // internal / private-CA-signed instances). Scoped to the Odoo client; does
-  // NOT affect Anthropic or any other outgoing call.
-  ODOO_INSECURE_TLS: z
-    .enum(['true', 'false'])
-    .transform((v) => v === 'true')
-    .default(false),
 
   // Diagram rendering (Kroki + Tigris/SeaweedFS). When all required fields are
   // present, the orchestrator exposes `render_diagram` and the middleware
@@ -883,12 +890,12 @@ export const ConfigSchema = z.object({
   // {url,name,token?} entries — Core fetches each registry's `index.json`,
   // merges them (first-wins on id collision), and installs ZIPs through the
   // EXISTING upload pipeline. Read on FIRST boot only (the list is admin-managed
-  // afterwards): unset → the public hub.idaria.ai; '[]' → no remote registry,
+  // afterwards): unset → the public registry.idaria.ai; '[]' → no remote registry,
   // the instance runs standalone and manual ZIP upload still works (#1483).
   // `token`, when present,
   // is sent as `Authorization: Bearer` (how a private hub is
   // consumed). Example:
-  //   REGISTRY_URLS='[{"name":"idaria-public","url":"https://hub.idaria.ai"}]'
+  //   REGISTRY_URLS='[{"name":"idaria-public","url":"https://registry.idaria.ai"}]'
   REGISTRY_URLS: z.string().optional(),
   // #1458 — deadline for one registry's index (headers + body). Kept below
   // the web UI's 10 s server-side fetch budget; values above 8000 are clamped.

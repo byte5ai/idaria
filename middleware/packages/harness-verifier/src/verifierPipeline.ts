@@ -217,11 +217,12 @@ export class VerifierPipeline {
     // own — we never need to wait on one to start the other.
     // #1574 — the records the turn's tools read anchor claims whose answer
     // names no record id; the checker re-reads them, server-side.
-    const checkContext: CheckContext = input.turnRecords ? { turnRecords: input.turnRecords } : {};
+    const checkContext: CheckContext = {
+      ...(input.turnRecords ? { turnRecords: input.turnRecords } : {}),
+      ...(input.hrReader ? { hrReader: input.hrReader } : {}),
+    };
     const [hardVerdicts, softVerdicts] = await Promise.all([
-      input.turnRecords
-        ? this.deterministic.checkAll(hardToActuallyCheck, checkContext)
-        : this.deterministic.checkAll(hardToActuallyCheck),
+      this.deterministic.checkAll(hardToActuallyCheck, checkContext),
       this.checkSoftClaims(soft, hard, privacy, checkContext),
     ]);
 
@@ -272,7 +273,7 @@ export class VerifierPipeline {
     if (anchored.length === 0) return [...confirmed, ...(await this.judge.checkAll(soft, privacy))];
 
     const existence = await Promise.all(
-      anchored.map((c) => this.deterministic.checkRecordExists(c)),
+      anchored.map((c) => this.deterministic.checkRecordExists(c, ctx)),
     );
     const contradicted = existence.filter((v) => v.status === 'contradicted');
     const blockedIds = new Set(contradicted.map((v) => v.claim.id));

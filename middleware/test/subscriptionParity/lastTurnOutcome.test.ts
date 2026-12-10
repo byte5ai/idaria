@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
+import { ChatTurnError } from '@idaria/channel-sdk';
 import { CliIncompatibleError } from '@idaria/orchestrator';
 
 import {
@@ -56,6 +57,27 @@ describe('OM-100b — last-turn outcome', () => {
       classifyTurnError(new Error('provider exploded')).errorCode,
       'orchestrator_failure',
     );
+  });
+
+  it('ADR-0404 — classifies a wrapped CLI failure by its original (cause)', () => {
+    const incompatible = classifyTurnError(
+      new ChatTurnError({
+        correlationId: 'ref-1',
+        stage: 'internal',
+        cause: new CliIncompatibleError('nope', '--restricted', '2.1.100'),
+      }),
+    );
+    assert.equal(incompatible.errorCode, 'cli_incompatible');
+    assert.equal(incompatible.cliVersion, '2.1.100');
+    const timeout = classifyTurnError(
+      new ChatTurnError({
+        correlationId: 'ref-2',
+        stage: 'limit',
+        cause: new Error('CLI timed out after 600000ms (raise X for turns that run several tools)'),
+      }),
+    );
+    assert.equal(timeout.errorCode, 'cli_timeout');
+    assert.match(timeout.errorMessage ?? '', /\(correlationId=ref-2\)$/);
   });
 
   it('keeps only the first line of a multi-line error, capped', () => {

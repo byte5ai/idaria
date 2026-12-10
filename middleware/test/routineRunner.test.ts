@@ -7,6 +7,7 @@ import type {
   ChatTurnResult,
   SemanticAnswer,
 } from '@idaria/channel-sdk';
+import { ChatTurnError } from '@idaria/channel-sdk';
 import type { JobHandler, JobSpec } from '@idaria/plugin-api';
 
 import {
@@ -32,7 +33,16 @@ import {
 import { resolveRoutineAgent } from '../src/plugins/routines/routineAgentBinding.js';
 import { RoutineNameConflictError } from '../src/plugins/routines/routineStore.js';
 import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.js';
-import { turnContext } from '@idaria/orchestrator';
+import {
+  currentLiveTurnId,
+  liveTurnStartOf,
+  liveTurns,
+  runWithLiveTurnOrigin,
+  isUnattendedWork,
+  turnContext,
+  type ChatAgentBundle,
+} from '@idaria/orchestrator';
+import { routineOrchestratorOf } from '../src/plugins/routines/routineOrchestrator.js';
 import { currentExecutionContext, runInExecutionContext, type ModelExecutionContext } from '@idaria/usage-telemetry';
 import type { RoutineOutputTemplate } from '../src/plugins/routines/routineOutputTemplate.js';
 import type {
@@ -815,6 +825,47 @@ describe('RoutineRunner — run-once delivery path', () => {
     assert.equal(ins.userId, baseInput.userId);
   });
 
+  it('ADR-0404 — a degraded run delivers the expanded notice and is recorded as an error', async () => {
+    const stub = makeStubOrchestrator();
+    const orchestrator: OrchestratorLike = {
+      runTurn: async () => ({
+        answer: '<turn-incomplete tools="tool_a" ref="ref-7"></turn-incomplete>',
+        toolCalls: 1,
+        iterations: 2,
+        degraded: true,
+        committedTools: ['tool_a'],
+        correlationId: 'ref-7',
+      }),
+      expandDegraded: (result) => ({ ...result, answer: 'Dieser Turn wurde nicht abgeschlossen. tool_a' }),
+    };
+    const sender = new StubSender();
+    const h = makeHarness({ orchestrator, agentCallsRef: stub.calls, sender });
+    const routine = await h.runner.createRoutine(baseInput);
+
+    await h.scheduler.fire(routine.id);
+
+    assert.equal(sender.calls.length, 1, 'the recipient learns what already ran');
+    assert.equal(sender.calls[0]!.message.text, 'Dieser Turn wurde nicht abgeschlossen. tool_a');
+    assert.equal(sender.calls[0]!.message.degraded, true);
+    const ins = h.runsStore.inserts[0]!;
+    assert.equal(ins.status, 'error');
+    assert.match(ins.errorMessage ?? '', /tool_a.*ref-7/);
+  });
+
+  it('ADR-0404 — a failed run records the original detail with the reference', async () => {
+    const stub = makeStubOrchestrator({
+      throwError: new ChatTurnError({ correlationId: 'ref-8', stage: 'model', cause: new Error('provider 529') }),
+    });
+    const h = makeHarness({ orchestrator: stub.orchestrator, agentCallsRef: stub.calls, sender: new StubSender() });
+    const routine = await h.runner.createRoutine(baseInput);
+
+    await h.scheduler.fire(routine.id);
+
+    const ins = h.runsStore.inserts[0]!;
+    assert.equal(ins.status, 'error');
+    assert.match(ins.errorMessage ?? '', /provider 529 \(reference ref-8\)/);
+  });
+
   it('persists the run-trace JSONB blob when the orchestrator returned one', async () => {
     const trace = { scope: 'routine:x', iterations: 3, orchestratorToolCalls: [] };
     const stub = makeStubOrchestrator({ answerText: 'ok', runTrace: trace });
@@ -927,6 +978,51 @@ describe('RoutineRunner — run-once delivery path', () => {
       { kind: 'agent_turn', ownerId: 'lena', agentSlug: 'lena' },
       { kind: 'agent_turn', ownerId: 'lena', agentSlug: 'lena' },
     ]);
+  });
+
+  it('a run states its routine as the origin of its listed turn (ADR 0376), on both turn paths', async () => {
+    const origins: unknown[] = [];
+    const listedAs: unknown[] = [];
+    // `runTurn` as the kernel wires it (`routineOrchestratorOf`): listed
+    // around the raw orchestrator.
+    const raw = {
+      runTurn: async () => {
+        const id = currentLiveTurnId();
+        const listed = liveTurns().snapshot().running.find((turn) => turn.id === id);
+        origins.push(listed?.origin);
+        listedAs.push(listed?.agentSlug);
+        return { answer: 'ok', toolCalls: 0, iterations: 1 };
+      },
+    };
+    const inProcess = routineOrchestratorOf({ agent: {}, raw } as unknown as ChatAgentBundle, 'lena');
+    assert.ok(inProcess);
+    const h = makeHarness({ orchestrator: inProcess });
+    const routine = await h.runner.createRoutine(baseInput);
+    await h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
+    // The subscription CLI path: the agent's chat agent, from another turn.
+    const viaChat: OrchestratorLike = {
+      runTurn: async () => assert.fail('the CLI path runs chat()'),
+      chat: async (input) => {
+        // What the agent's chat agent (its live-turn wrapper) reads.
+        origins.push(liveTurnStartOf('lena', input).origin);
+        return { text: 'ok' } as SemanticAnswer;
+      },
+    };
+    const h2 = makeHarness({ orchestrator: viaChat });
+    const second = await h2.runner.createRoutine(baseInput);
+    await runWithLiveTurnOrigin({ kind: 'trigger', ref: 'outer' }, () =>
+      h2.runner.triggerRoutineNow(second.id, OWNER_SCOPE),
+    );
+    assert.deepEqual(origins, [
+      { kind: 'routine', ref: routine.id },
+      { kind: 'routine', ref: second.id },
+    ]);
+    assert.deepEqual(listedAs, ['lena']);
+    // A routine that names no agent runs, and is listed, on the standard one.
+    const standard = routineOrchestratorOf({ agent: {}, raw } as unknown as ChatAgentBundle, null);
+    await standard?.runTurn({ userMessage: 'x' } as ChatTurnInput);
+    assert.deepEqual(listedAs, ['lena', 'default']);
+    assert.equal(routineOrchestratorOf(undefined, 'lena'), undefined);
   });
 });
 
@@ -2088,13 +2184,15 @@ describe('#1766 — an empty answer is checked before the AI disclosure is folde
   });
 });
 describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
-  function observingOrchestrator(seen: Array<{ key?: string; unattended?: boolean }>): OrchestratorLike {
+  function observingOrchestrator(seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }>): OrchestratorLike {
     return {
       async runTurn(): Promise<ChatTurnResult> {
         const ctx = turnContext.current();
         seen.push({
           ...(ctx?.mcpUserKey !== undefined ? { key: ctx.mcpUserKey } : {}),
           ...(ctx?.mcpUnattended !== undefined ? { unattended: ctx.mcpUnattended } : {}),
+          // #2603 — unattended work on the kernel's record too.
+          ...(isUnattendedWork() ? { kernel: true } : {}),
         });
         return { answer: 'ok', toolCalls: 0, iterations: 1 };
       },
@@ -2103,7 +2201,7 @@ describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
 
   it("runs as the owner's recorded MCP identity, unattended, on both branches", async () => {
     for (const outputTemplate of [null, TEMPLATE_FOR_IDENTITY]) {
-      const seen: Array<{ key?: string; unattended?: boolean }> = [];
+      const seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }> = [];
       const h = makeHarness({ orchestrator: observingOrchestrator(seen) });
       const routine = await h.runner.createRoutine({
         ...baseInput,
@@ -2115,19 +2213,19 @@ describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
         { turnId: 'other-turn', turnDate: '2026-11-26', mcpUserKey: 'someone-else' },
         () => h.scheduler.fire(routine.id),
       );
-      assert.deepEqual(seen, [{ key: 'owner-sub-123', unattended: true }]);
+      assert.deepEqual(seen, [{ key: 'owner-sub-123', unattended: true, kernel: true }]);
     }
   });
 
   it('a routine without a recorded identity runs with none', async () => {
-    const seen: Array<{ key?: string; unattended?: boolean }> = [];
+    const seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }> = [];
     const h = makeHarness({ orchestrator: observingOrchestrator(seen) });
     const routine = await h.runner.createRoutine(baseInput);
     await turnContext.run(
       { turnId: 'other-turn', turnDate: '2026-11-26', mcpUserKey: 'someone-else' },
       () => h.scheduler.fire(routine.id),
     );
-    assert.deepEqual(seen, [{ unattended: true }]);
+    assert.deepEqual(seen, [{ unattended: true, kernel: true }]);
   });
 });
 

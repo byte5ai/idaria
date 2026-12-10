@@ -10,11 +10,12 @@ import { runGraphMigrations } from '@idaria/knowledge-graph-neon/dist/migrator.j
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import { InMemoryMemoryStore } from '@idaria/memory';
-import { NativeToolRegistry, Orchestrator, SessionLogger } from '@idaria/orchestrator';
+import { NativeToolRegistry, SessionLogger } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
-import { createOrchestratorDispatcher } from '../src/channels/orchestratorDispatcher.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 // ---------------------------------------------------------------------------
 // An API-key chat turn, end to end, read back from the graph.

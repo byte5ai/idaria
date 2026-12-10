@@ -356,7 +356,8 @@ describe('/api/v1/profiles router', () => {
         body.errored.map((e) => [e.id, e.reason]),
         [['@idaria/memory', 'register_failed']],
       );
-      assert.match(body.errored[0]?.message ?? '', /disk full/);
+      // #2735 — the store's own text stays in the log.
+      assert.equal(body.errored[0]?.message, 'already installed, but recording it as an operator install failed');
       assert.deepEqual(body.skipped, []);
       // The rest of the profile still applied.
       assert.deepEqual(
@@ -707,5 +708,83 @@ describe('/api/v1/profiles apply — boot-selected providers and built-in uninst
     assert.equal(registry.has('@idaria/memory'), false);
     // The operator asked for embeddings by name — its uninstall mark is gone.
     assert.equal(optOuts.has('@idaria/embeddings'), false);
+  });
+});
+
+describe('/api/v1/profiles apply — kept data of an earlier installation (#2650, ADR 0441)', () => {
+  let server: import('node:http').Server;
+  let baseUrl: string;
+  let tmpDir: string;
+  let registry: InMemoryInstalledRegistry;
+  let optOuts: InMemoryBuiltInOptOutStore;
+
+  before(async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'profiles-router-2650-'));
+    writeProfile(
+      tmpDir,
+      'kept',
+      [
+        'schema_version: 1',
+        'id: kept',
+        'name: Kept',
+        'description: One plugin left memory behind',
+        'plugins:',
+        '  - "@idaria/memory"',
+        '  - "@idaria/embeddings"',
+        '  - "@idaria/broken"',
+        '',
+      ].join('\n'),
+    );
+    registry = new InMemoryInstalledRegistry();
+    optOuts = new InMemoryBuiltInOptOutStore();
+    await optOuts.add('@idaria/memory');
+    const catalog = makeCatalog([
+      { id: '@idaria/memory', provides: ['memoryStore@1'], requires: [], depends_on: [] },
+      { id: '@idaria/embeddings', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
+      { id: '@idaria/broken', provides: [], requires: [], depends_on: [] },
+    ]);
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/api/v1/profiles',
+      createProfilesRouter({
+        catalog,
+        registry,
+        profilesDir: tmpDir,
+        builtInOptOuts: optOuts,
+        keptData: async (id) => {
+          if (id === '@idaria/broken') throw new Error('memory store down');
+          return id === '@idaria/memory'
+            ? { memory_trees: [{ path: '/memories/agents/@idaria/memory', kind: 'plugin_wide' }], kernel_tables: [], object_files: 0 }
+            : { memory_trees: [], kernel_tables: [], object_files: 0 };
+        },
+      }),
+    );
+    server = await listenLoopback(app);
+    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('skips a plugin with kept data (and one whose check fails) instead of adopting it', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/profiles/kept/apply`, { method: 'POST' });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      installed: Array<{ id: string }>;
+      skipped: Array<{ id: string; reason: string; kept_data?: unknown }>;
+    };
+    assert.deepEqual(body.installed.map((p) => p.id), ['@idaria/embeddings']);
+    const byId = new Map(body.skipped.map((s) => [s.id, s]));
+    assert.equal(byId.get('@idaria/memory')?.reason, 'kept_data');
+    assert.ok(byId.get('@idaria/memory')?.kept_data);
+    assert.equal(byId.get('@idaria/broken')?.reason, 'kept_data');
+    assert.equal(byId.get('@idaria/broken')?.kept_data, null);
+    assert.equal(registry.has('@idaria/memory'), false);
+    assert.equal(registry.has('@idaria/broken'), false);
+    // Not installed, so its uninstall mark stays.
+    assert.equal(optOuts.has('@idaria/memory'), true);
   });
 });

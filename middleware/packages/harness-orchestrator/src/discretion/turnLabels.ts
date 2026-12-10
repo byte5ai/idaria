@@ -17,6 +17,7 @@ import {
   type Readers,
 } from './labels.js';
 import { NO_FIELD_CLASS, type FieldClassAllowance } from './fieldRights.js';
+import { scopeEgressFor } from '../toolAccessScope.js';
 
 export interface DiscretionTurnState {
   /** Grows during the turn; never shrinks. */
@@ -34,19 +35,38 @@ export interface DiscretionTurnState {
    * none (fail closed).
    */
   readonly resolveFieldClasses: () => Promise<FieldClassAllowance>;
+  /**
+   * ADR-0387 item 9 — the systems this turn's agent reaches now: its own and
+   * those of the direct members of its team. Asked only when a label read
+   * through a team is in play. Absent from the options = none (fail closed).
+   */
+  readonly resolveReachableSystems: () => Promise<ReadonlySet<string>>;
+  /** Set when reuse left something out because its team basis is gone. */
+  teamKnowledgeLeftOut?: boolean;
+  /**
+   * ADR-0431 — labels the turn's egress checks do not see but everything the
+   * turn stores keeps (a writing team member's run: the context labels of
+   * other conversations its lead had recalled). Never shrinks the stored set.
+   */
+  readonly keptLabels?: LabelSet;
 }
 
 export function createDiscretionTurnState(opts: {
   readonly contextKey?: string;
   readonly resolveReaders?: () => Promise<Readers>;
   readonly resolveFieldClasses?: () => Promise<FieldClassAllowance>;
+  readonly resolveReachableSystems?: () => Promise<ReadonlySet<string>>;
   readonly initial?: LabelSet;
+  /** ADR-0431 — see {@link DiscretionTurnState.keptLabels}. */
+  readonly kept?: LabelSet;
 }): DiscretionTurnState {
   return {
     labels: opts.initial ?? EMPTY_LABEL_SET,
+    ...(opts.kept !== undefined && opts.kept.labels.length > 0 ? { keptLabels: opts.kept } : {}),
     ...(opts.contextKey !== undefined ? { contextKey: opts.contextKey } : {}),
     resolveReaders: opts.resolveReaders ?? (() => Promise.resolve(UNKNOWN_READERS)),
     resolveFieldClasses: opts.resolveFieldClasses ?? (() => Promise.resolve(NO_FIELD_CLASS)),
+    resolveReachableSystems: opts.resolveReachableSystems ?? (() => Promise.resolve(new Set<string>())),
   };
 }
 
@@ -80,6 +100,17 @@ export async function resolvedTurnLabels(state: DiscretionTurnState | undefined)
 }
 
 /**
+ * What a subject the turn stores keeps (a turn record, a memorable, a process,
+ * a note, a trigger's seed): the full label set plus the labels the turn's
+ * egress checks were spared (ADR-0431), so what a stored subject keeps is
+ * never narrower than what the turn was handed.
+ */
+export async function labelsToKeep(state: DiscretionTurnState | undefined): Promise<LabelSet> {
+  const labels = await resolvedTurnLabels(state);
+  return state?.keptLabels ? unionLabels(labels, state.keptLabels) : labels;
+}
+
+/**
  * The people-egress verdict for a turn's answer: may every reader of the
  * turn's conversation know everything the turn read? Undefined when there is
  * nothing to decide (no labelled turn, nothing read). The turn's own
@@ -90,10 +121,18 @@ export async function peopleEgressDecision(
 ): Promise<FlowDecision | undefined> {
   if (!state || state.labels.labels.length === 0) return undefined;
   const readers = await state.resolveReaders();
+  // The team is looked up only when the turn holds something read through it.
+  const viaTeam = state.labels.labels.some((label) => label.kind === 'source' && label.viaTeam === true);
+  const reachableSystems = viaTeam
+    ? await state.resolveReachableSystems().catch((): ReadonlySet<string> => new Set<string>())
+    : undefined;
   return checkFlow(state.labels, {
     kind: 'people',
     ...(state.contextKey !== undefined ? { contextKey: state.contextKey } : {}),
     readers,
     fieldClasses: await state.resolveFieldClasses(),
+    ...(reachableSystems !== undefined ? { reachableSystems } : {}),
+    // ADR 0424 §10 — a scope label reaches the people only when they hold it.
+    ...(await scopeEgressFor(state.labels)),
   });
 }

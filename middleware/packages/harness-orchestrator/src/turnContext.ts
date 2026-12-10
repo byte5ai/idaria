@@ -1,4 +1,6 @@
+import type { CallAudience } from './callAudience.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { consumerHandles } from './bootHandles.js';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 import type { LlmProvider } from '@idaria/llm-provider';
 import type { AudienceFloorProvider } from './audienceFloorGuard.js';
@@ -48,7 +50,7 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
  *   (unit tests, ad-hoc invocations) so callers never need a guard.
  */
 /**
- * The graph boundary of a turn whose agent restricts it (see
+ * The graph read boundary of a turn (see
  * `TurnContextValue.graphReadScope`):
  *  - `conversation` (`enforce-strict`): turns of this graph scope only;
  *    `scope: null` = none.
@@ -391,13 +393,15 @@ export interface TurnContextValue {
    */
   memoryFileRead?: { value: boolean };
   /**
-   * Which turns of the knowledge graph this turn may read, set once the
-   * kernel has bound the turn's context memory (`enforce-strict`, `members`).
-   * Read by every graph read that is not the kernel's own recall — today the
-   * plugin `KnowledgeGraphAccessor` — so a domain tool cannot search past the
-   * boundary the recall legs keep. Empty box = unrestricted (every other
-   * mode). Mutable holder for the same shallow-copy reason as
-   * {@link memoryFileRead}.
+   * Which turns of the knowledge graph this turn may read ({@link
+   * GraphReadScope}), set in every context-memory mode once the kernel has
+   * bound the turn's memory. Read by graph and process reads outside the
+   * kernel's own recall (the plugin `KnowledgeGraphAccessor`, the bounded
+   * plugin services, the process tools), so a domain tool cannot search past
+   * the boundary the recall legs keep. An empty box is not a grant: plugin
+   * turn reads throw `GraphServiceRefusedError` (`no-boundary`, ADR-0044) and
+   * the process tools see none. Mutable holder for the same shallow-copy
+   * reason as {@link memoryFileRead}.
    */
   graphReadScope?: { value?: GraphReadScope };
   /**
@@ -410,7 +414,24 @@ export interface TurnContextValue {
    * values. Mutable holder for the same shallow-copy reason as
    * {@link memoryFileRead}.
    */
-  wireView?: { userMessage?: string; answer?: string };
+  wireView?: {
+    userMessage?: string;
+    answer?: string;
+    /**
+     * ADR-0387 item 13 — set in a consultation run only: true when the answer
+     * as the model wrote it holds no surrogate of this turn's shield. Absent
+     * or false: unknown, or it does.
+     */
+    answerSurrogateFree?: boolean;
+    /**
+     * #2598 — set in a consultation run only, when the shield rendered the
+     * answer (`v4_render_answer`): the render as the model may see it
+     * (`PrivacyRenderedAnswer.modelText`) and whether it holds no surrogate
+     * of this turn's shield. The person gets the rendered answer, not the
+     * model's closing text, so a lead reads this instead of `answer`.
+     */
+    renderedAnswer?: { readonly text: string; readonly surrogateFree: boolean };
+  };
   /**
    * ADR-0198 — storage keys of the files the user uploaded in THIS turn (the
    * adapter-stated `storedAttachments`, ADR-0178). A tool that reads one of them returns
@@ -513,6 +534,424 @@ export interface SubAgentMemoryHandler {
 }
 
 const storage = new AsyncLocalStorage<TurnContextValue>();
+
+/**
+ * The grant check of the agent a turn belongs to (`Orchestrator.isToolGranted`,
+ * `Orchestrator.holdsPlugin`).
+ */
+export interface AgentTurnGrants {
+  isToolGranted(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
+  /** Whether the agent holds the plugin: its tools are part of the agent's envelope. */
+  holdsPlugin(pluginId: string): boolean;
+}
+
+/**
+ * ADR-0393 — whose turn the current call runs in, as the KERNEL established
+ * it. Kept in a store of its own, private to this module, and deliberately
+ * not in {@link TurnContextValue}: that object is shared with plugins (the
+ * `turnContext` service) and is no authority for whose turn it is.
+ *
+ * `null` marks a stretch that is outside every agent turn although one is on
+ * the stack: one agent's turn asking another agent ({@link outsideAgentTurn}).
+ */
+interface AgentTurnState {
+  readonly grants: AgentTurnGrants;
+  /** #2507 — who the turn is for, as the kernel established it at turn start. */
+  readonly identity: AgentTurnIdentity | undefined;
+  /** False once the turn ended: work that outlives the turn is not the agent's. */
+  active: boolean;
+  /**
+   * #2551 — the turn's graph read boundary and shield, as the kernel's memory
+   * binding set them ({@link publishAgentTurnGraphRead}). Unset until then.
+   */
+  graphRead?: AgentTurnGraphRead;
+  /**
+   * ADR 0424 — whom the turn's tool calls are for (`callAudience.ts`). Set at
+   * turn open, or once by {@link publishAgentTurnAccess}; never replaced.
+   */
+  access?: CallAudience;
+  /** #2578 — the turn's id and tool call context, as the kernel stated them at turn start. */
+  readonly record: AgentTurnRecord | undefined;
+}
+
+/**
+ * #2578 / ADR-0427 — what the kernel stated about an agent turn when it opened
+ * it: the id it generated for the turn and the tool call context it built
+ * from the turn input. Frozen. `TurnContextValue.turnId` and `.toolCall` are
+ * the turn scope's copies, which plugins can read and run code under; the
+ * `turnContext@1` facade answers from this record.
+ */
+export interface AgentTurnRecord {
+  /** The id the kernel generated for this turn. Never an entry point's placeholder. */
+  readonly turnId?: string;
+  /** Where a tool call of this turn comes from (`buildToolCallContext`). */
+  readonly toolCall?: NativeToolCallContext;
+}
+
+const TOOL_CALL_TEXT_FIELDS = [
+  'agentSlug',
+  'channelType',
+  'conversationId',
+  'inboundEventId',
+  'callerPrincipalId',
+  'replyToMessageId',
+] as const satisfies ReadonlyArray<keyof NativeToolCallContext>;
+
+const nonEmptyText = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/** A frozen copy of a tool call context: its text fields only, read once. */
+function freezeToolCall(call: NativeToolCallContext): NativeToolCallContext {
+  const copy: Record<string, unknown> = {};
+  for (const field of TOOL_CALL_TEXT_FIELDS) {
+    const value = nonEmptyText(call[field]);
+    if (value !== undefined) copy[field] = value;
+  }
+  const ref = call.callerUserRef;
+  const kind = nonEmptyText(ref?.kind);
+  const id = nonEmptyText(ref?.id);
+  if (kind !== undefined && id !== undefined) {
+    const displayName = nonEmptyText(ref?.displayName);
+    copy.callerUserRef = Object.freeze({ kind, id, ...(displayName !== undefined ? { displayName } : {}) });
+  }
+  return Object.freeze(copy) as NativeToolCallContext;
+}
+
+function freezeAgentTurnRecord(record: AgentTurnRecord): AgentTurnRecord {
+  const turnId = nonEmptyText(record.turnId);
+  return Object.freeze({
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(record.toolCall !== undefined ? { toolCall: freezeToolCall(record.toolCall) } : {}),
+  });
+}
+
+/**
+ * #2551 / ADR-0409 — what a graph read inside an agent turn may see, as the
+ * kernel decided it: the boundary the memory binding computed (ADR-0044) and
+ * whether the turn runs under a privacy shield. The scope's
+ * `graphReadScope` and `privacyHandle` are the copies plugins can read and run
+ * code under; readers that bound a read ask this record.
+ */
+export interface AgentTurnGraphRead {
+  readonly boundary: GraphReadScope;
+  /** The turn runs under a privacy shield. */
+  readonly shielded: boolean;
+  /** The turn's privacy handle, when the kernel knows it (`isCurrentTurnUnprotected`). */
+  readonly privacyHandle?: PrivacyTurnHandle;
+  /** The turn's id. */
+  readonly turnId?: string;
+  /** The turn's own conversation (raw session scope). */
+  readonly sessionScope?: string;
+}
+
+/**
+ * #2507 / ADR-0409 — the identity the kernel established for an agent turn:
+ * the agent and the person it runs for. Taken where the kernel opens the turn,
+ * from values the kernel computed, and frozen. The fields of the same names on
+ * {@link TurnContextValue} are the turn scope's copy, which plugins can read
+ * and run code under (the `turnContext` service); a reader that decides reach
+ * or ownership asks this record ({@link currentAgentTurn}, `kernelTurnIdentity`).
+ */
+export interface AgentTurnIdentity {
+  /** The agent's slug (`TurnContextValue.agentSlug`). */
+  readonly agentSlug: string;
+  /** The turn's user id as the kernel accepted it (`ChatTurnInput.userId`). */
+  readonly userId?: string;
+  /** The canonical idaria user id resolved at turn start. */
+  readonly resolvedIdariaUserId?: string;
+  /** The account the turn speaks for (ADR-0290 / ADR-0355). */
+  readonly accountUserId?: string;
+  /** The identity MCP OAuth tokens are keyed to. */
+  readonly mcpUserKey?: string;
+  /** An entry point with nobody to answer (ADR-0206). */
+  readonly mcpUnattended?: boolean;
+  /**
+   * ADR-0416 — the person key (`directory_people.external_id`, the AAD object
+   * id) of the ACTIVE directory person the turn answers, as
+   * `resolveTurnOwnerIdentity` found it. Kernel record only: not a field of
+   * the turn scope, so a plugin's scope can neither state nor read it;
+   * `directoryPeople@1.currentTurnPerson()` answers from it.
+   */
+  readonly directoryPersonKey?: string;
+  /**
+   * ADR-0415 — set only for a turn that answers a message a person sent in a
+   * channel ({@link UploadTurnFacts}). Kernel record only, like
+   * {@link directoryPersonKey}: `turnUploads@1` and the binding of the turn's
+   * uploads read it, never the plugin-visible scope.
+   */
+  readonly uploadTurn?: UploadTurnFacts;
+}
+
+/**
+ * ADR-0415 — what the kernel knows about a turn that answers a person in a
+ * channel: the conversation, who wrote, and the message. The binding of an
+ * upload records the sender and the turn from here, and `turnUploads@1`
+ * compares them with the turn a plugin's call runs in.
+ */
+export interface UploadTurnFacts {
+  /** The turn's raw session scope (its conversation, ADR-0178). */
+  readonly sessionScope: string;
+  /** Conversation principal of the person the turn answers (ADR-0032). */
+  readonly senderPrincipal: string;
+  /** Opaque per-turn key: an upload bound with it came with this turn's message. */
+  readonly turnKey: string;
+  /** Platform id of the message the turn answers, when the channel stated it. */
+  readonly messageId?: string;
+  /** Platform id the turn's message replied to, when the channel stated it. */
+  readonly replyToMessageId?: string;
+  /**
+   * The channel-native conversation id (`TurnOrigin.channelConversationId`).
+   * Message ids are unique per conversation only, so a reply is bound to a
+   * sent message by both.
+   */
+  readonly channelConversationId?: string;
+}
+
+/** The identity fields of a turn scope, the ones {@link AgentTurnIdentity} answers. */
+export const TURN_IDENTITY_FIELDS = [
+  'agentSlug',
+  'userId',
+  'resolvedIdariaUserId',
+  'accountUserId',
+  'mcpUserKey',
+  'mcpUnattended',
+] as const satisfies ReadonlyArray<keyof AgentTurnIdentity & keyof TurnContextValue>;
+
+/** A frozen copy of `identity` with only its own, set fields. */
+export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnIdentity {
+  const copy: Record<string, unknown> = { agentSlug: String(identity.agentSlug) };
+  for (const field of TURN_IDENTITY_FIELDS) {
+    if (field === 'agentSlug') continue;
+    const value = identity[field];
+    if (field === 'mcpUnattended') {
+      if (value === true) copy[field] = true;
+    } else if (typeof value === 'string' && value !== '') {
+      copy[field] = value;
+    }
+  }
+  // ADR-0416 — kept on the record, never copied into a scope (not in TURN_IDENTITY_FIELDS).
+  if (typeof identity.directoryPersonKey === 'string' && identity.directoryPersonKey !== '') {
+    copy.directoryPersonKey = identity.directoryPersonKey;
+  }
+  // ADR-0415 — likewise kernel record only; copied field by field and frozen.
+  const upload = identity.uploadTurn;
+  if (
+    upload !== undefined &&
+    typeof upload.sessionScope === 'string' && upload.sessionScope !== '' &&
+    typeof upload.senderPrincipal === 'string' && upload.senderPrincipal !== '' &&
+    typeof upload.turnKey === 'string' && upload.turnKey !== ''
+  ) {
+    copy.uploadTurn = Object.freeze({
+      sessionScope: upload.sessionScope,
+      senderPrincipal: upload.senderPrincipal,
+      turnKey: upload.turnKey,
+      ...(typeof upload.messageId === 'string' && upload.messageId !== '' ? { messageId: upload.messageId } : {}),
+      ...(typeof upload.replyToMessageId === 'string' && upload.replyToMessageId !== ''
+        ? { replyToMessageId: upload.replyToMessageId }
+        : {}),
+      ...(typeof upload.channelConversationId === 'string' && upload.channelConversationId !== ''
+        ? { channelConversationId: upload.channelConversationId }
+        : {}),
+    });
+  }
+  return Object.freeze(copy) as unknown as AgentTurnIdentity;
+}
+
+const agentTurnStorage = new AsyncLocalStorage<AgentTurnState | null>();
+
+/** One agent turn the kernel opened ({@link openAgentTurn}). */
+export interface AgentTurn {
+  /** Runs `fn` inside the turn. */
+  run<T>(fn: () => T): T;
+  /** Ends the turn. Whatever was started inside it stops counting as the agent's. */
+  end(): void;
+}
+
+/**
+ * Opens a turn of the agent whose grant check is `grants`, for `identity`
+ * (#2507). Reached only through {@link installAgentTurns}.
+ */
+function openAgentTurn(
+  grants: AgentTurnGrants,
+  identity?: AgentTurnIdentity,
+  record?: AgentTurnRecord,
+  access?: CallAudience,
+): AgentTurn {
+  const state: AgentTurnState = {
+    grants,
+    identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
+    record: record !== undefined ? freezeAgentTurnRecord(record) : undefined,
+    active: true,
+    ...(access !== undefined ? { access } : {}),
+  };
+  return {
+    run: (fn) => agentTurnStorage.run(state, fn),
+    end: () => {
+      state.active = false;
+    },
+  };
+}
+
+/**
+ * Runs `fn` outside every agent turn. For the kernel code that lets one
+ * agent's turn ask another agent: what the asked agent does before and after
+ * its own turn opens is not the asker's.
+ */
+export function outsideAgentTurn<T>(fn: () => T): T {
+  return agentTurnStorage.run(null, fn);
+}
+
+/**
+ * ADR 0424 — records whom the tool calls of `owner`'s running turn are for,
+ * when the turn was opened without it (the subscription-CLI backend opens the
+ * turn before it computes the room). The first record stays: a later call
+ * cannot replace it.
+ */
+function publishAgentTurnAccess(owner: AgentTurnGrants, access: CallAudience): void {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.grants !== owner || state.access !== undefined) return;
+  state.access = access;
+}
+
+/** ADR 0424 — whom the running agent turn's tool calls are for, if recorded. */
+export function currentAgentTurnAccess(): CallAudience | undefined {
+  const state = agentTurnStorage.getStore();
+  return state?.active === true ? state.access : undefined;
+}
+
+/** The grant check and identity of the agent whose running turn the current call is in. */
+export function currentAgentTurn():
+  | { readonly grants: AgentTurnGrants; readonly identity: AgentTurnIdentity | undefined }
+  | undefined {
+  const state = agentTurnStorage.getStore();
+  return state?.active === true ? { grants: state.grants, identity: state.identity } : undefined;
+}
+
+/**
+ * #2578 — the record of the agent turn the current call is in, with that
+ * turn's grant check. `undefined` outside every agent turn, once the turn
+ * ended, and for a turn opened without a record.
+ */
+export function currentAgentTurnRecord():
+  | { readonly grants: AgentTurnGrants; readonly record: AgentTurnRecord }
+  | undefined {
+  const state = agentTurnStorage.getStore();
+  if (state?.active !== true || state.record === undefined) return undefined;
+  return { grants: state.grants, record: state.record };
+}
+
+/**
+ * #2551 — records the graph read boundary and shield of the agent turn the
+ * call runs in, when that turn is `owner`'s (the orchestrator whose memory
+ * binding computed them). Any other turn, or none, is left as it is: an
+ * agent never writes another agent's boundary.
+ *
+ * A turn binds its memory more than once (the subscription-CLI path binds
+ * again to record the turn, after its tools ran). The boundary is the
+ * kernel's computation and is replaced; turn id, conversation and privacy
+ * handle are kept from the first record, and a shield once recorded stays:
+ * a later call cannot carry values a plugin put into the scope since.
+ */
+function publishAgentTurnGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.grants !== owner) return;
+  const before = state.graphRead;
+  const nonEmpty = (value: unknown): string | undefined =>
+    typeof value === 'string' && value !== '' ? value : undefined;
+  const privacyHandle = before ? before.privacyHandle : graphRead.privacyHandle;
+  const turnId = before ? before.turnId : nonEmpty(graphRead.turnId);
+  const sessionScope = before ? before.sessionScope : nonEmpty(graphRead.sessionScope);
+  state.graphRead = Object.freeze({
+    boundary: Object.freeze(structuredClone(graphRead.boundary)),
+    shielded: before?.shielded === true || graphRead.shielded === true || privacyHandle !== undefined,
+    ...(privacyHandle !== undefined ? { privacyHandle } : {}),
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(sessionScope !== undefined ? { sessionScope } : {}),
+  });
+}
+
+/**
+ * #2551 — the graph read the kernel recorded for the agent turn the current
+ * call was started in, with that turn's grants and identity. Ended turns
+ * count: a hook that runs after the answer still reads within the boundary of
+ * its turn. `undefined` outside every agent turn and before the binding.
+ */
+export function agentTurnGraphRead():
+  | {
+      readonly grants: AgentTurnGrants;
+      readonly identity: AgentTurnIdentity | undefined;
+      readonly graphRead: AgentTurnGraphRead;
+    }
+  | undefined {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.graphRead === undefined) return undefined;
+  return { grants: state.grants, identity: state.identity, graphRead: state.graphRead };
+}
+
+/** The writers of the kernel's agent-turn record. */
+export interface AgentTurnWriters {
+  /** Opens a turn of the agent whose grant check is `grants`, for `identity`. */
+  open(grants: AgentTurnGrants, identity?: AgentTurnIdentity, record?: AgentTurnRecord, access?: CallAudience): AgentTurn;
+  /** ADR 0424 — records whom the running turn's tool calls are for, once. */
+  publishAccess(owner: AgentTurnGrants, access: CallAudience): void;
+  /** #2551 — records the running turn's graph read boundary and shield. */
+  publishGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void;
+}
+
+/**
+ * #2716 / ADR 0442 — the only way to open an agent turn or write its record.
+ * Slots: the orchestrator (`orchestrator`) and the subscription-CLI runtime
+ * (`cli`) take theirs when their modules load; `kernel` is the kernel's,
+ * closed at boot. A second take throws. Not in the package index, and not a
+ * method of the published `turnContext` service.
+ *
+ * ADR 0447 rule 3 — the `orchestrator` and `cli` slots are holder slots: they
+ * write only for an orchestrator or CLI runtime the kernel built.
+ */
+export const installAgentTurns = consumerHandles(
+  'agent turn',
+  ['cli', 'kernel', 'orchestrator'] as const,
+  { open: openAgentTurn, publishAccess: publishAgentTurnAccess, publishGraphRead: publishAgentTurnGraphRead } as AgentTurnWriters,
+  { orchestrator: 'orchestrator', cli: 'CLI runtime' },
+);
+
+/**
+ * Which agent turn the current call was started in, ended or not: an opaque
+ * identity to compare with `===`. `undefined` where no agent turn is on the
+ * stack, `null` inside {@link outsideAgentTurn}.
+ */
+export function currentAgentTurnKey(): object | null | undefined {
+  return agentTurnStorage.getStore();
+}
+
+/**
+ * {@link turnContext.runGenerator} for an agent turn: every advance of the
+ * generator runs inside `agentTurn` and inside the turn scope `value`.
+ */
+export function runGeneratorInAgentTurn<T>(
+  agentTurn: AgentTurn,
+  value: TurnContextValue,
+  makeGenerator: () => AsyncGenerator<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInContext(value, makeGenerator, agentTurn.run);
+}
+
+/**
+ * Runs `fn` in the turn scope `value`, or with no turn scope at all when
+ * `value` is `undefined` (#2525: a plugin-stated turn must not inherit the
+ * identity of the scope the plugin called from). Kernel code only: not a
+ * method of the published `turnContext` service.
+ */
+export function runInTurnScope<T>(value: TurnContextValue | undefined, fn: () => T): T {
+  return storage.run(value as TurnContextValue, fn);
+}
+
+/** {@link runInTurnScope} for an async generator: every advance runs in `value`. */
+export function runGeneratorInTurnScope<T>(
+  value: TurnContextValue | undefined,
+  makeGenerator: () => AsyncGenerator<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInContext(value, makeGenerator);
+}
 
 export const turnContext = {
   /** Runs `fn` with `value` as the active turn. Use from regular async fns. */
@@ -726,16 +1165,20 @@ export function currentAgentTurnExecutionContext():
  * the `storage.run` wrapping of every `next()`.
  */
 async function* runGeneratorInContext<T>(
-  value: TurnContextValue,
+  /** `undefined` runs the generator with no turn scope at all. */
+  value: TurnContextValue | undefined,
   makeGenerator: () => AsyncGenerator<T>,
+  /** An outer scope every advance runs in as well (an agent turn). */
+  outer: <R>(fn: () => R) => R = (fn) => fn(),
 ): AsyncGenerator<T> {
+  const inScope = <R>(fn: () => R): R => outer(() => storage.run(value as TurnContextValue, fn));
   // Create inside the scope too: a factory that reads the context eagerly
   // (before its first yield) then behaves the same as one that reads it later.
-  const inner = storage.run(value, makeGenerator);
+  const inner = inScope(makeGenerator);
   let exhausted = false;
   try {
     for (;;) {
-      const step = await storage.run(value, () => inner.next());
+      const step = await inScope(() => inner.next());
       if (step.done) {
         exhausted = true;
         return;
@@ -759,11 +1202,11 @@ async function* runGeneratorInContext<T>(
     // still gets the original reason.
     if (!exhausted) {
       try {
-        await storage.run(value, async () => {
+        await inScope(async () => {
           await inner.return(undefined);
         });
       } catch (err: unknown) {
-        reportTurnTeardownError(value.turnId, err);
+        reportTurnTeardownError(value?.turnId ?? '', err);
       }
     }
   }

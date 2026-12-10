@@ -20,6 +20,8 @@ import type { Socket } from 'node:net';
 import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
+import type { AccessScopesAccessor } from './accessScopes.js';
+import type { SqlTableDeclaration } from './personData.js';
 
 import type {
   EntityCapturedTurnsHit,
@@ -160,12 +162,15 @@ export interface PluginContext {
 
   /** OB-29-2 — namespaced knowledge-graph accessor. Present iff the
    *  manifest declares `permissions.graph.entity_systems` with at least
-   *  one namespace string AND a `knowledgeGraph` provider is registered.
-   *  Wraps the underlying `KnowledgeGraph` service with namespace-
-   *  validation: ingestEntities/ingestFacts calls whose `system` string
-   *  isn't in the manifest declaration throw `KgEntityNamespaceError`.
-   *  Read methods (searchTurns, findEntityCapturedTurns, getNeighbors)
-   *  pass through unchanged. */
+   *  one namespace that is not a kernel node namespace (ADR-0167). A
+   *  `knowledgeGraph` provider is not required for presence: it is resolved
+   *  when a call reaches the graph, which throws `KgServiceUnavailableError`
+   *  if none is registered. Entity and fact writes outside the declared
+   *  systems, and facts without a `fact:` id, throw
+   *  `KgEntityNamespaceError`. searchTurns,
+   *  findEntityCapturedTurns and getNeighbors are held to the turn's graph
+   *  read boundary and throw `GraphServiceRefusedError` (`no-boundary`) where
+   *  none is set (ADR-0040, ADR-0044). */
   readonly knowledgeGraph?: KnowledgeGraphAccessor;
 
   /** OB-29-3 — host-LLM accessor. Present iff the manifest declares
@@ -218,6 +223,18 @@ export interface PluginContext {
    *  mount unauthenticated) when it is undefined. Guard with `if
    *  (ctx.operatorAuth)`. */
   readonly operatorAuth?: OperatorAuthAccessor;
+
+  /** ADR 0424 — the kernel's answers about this plugin's own access scopes
+   *  (`permissions.access_scopes`). Present iff the kernel enforces access
+   *  scopes in full, at routes and at tools, AND the installed manifest
+   *  declares at least one. Its presence is the one feature test: register a
+   *  route with `scope` or a tool with `accessScope` only when it is there,
+   *  and register nothing for that data otherwise. A kernel that does not
+   *  know the options ignores them and would serve the route or run the tool
+   *  unchecked; a kernel that enforces only a part refuses the registration
+   *  it cannot check, and publishes no accessor. Guard with
+   *  `if (ctx.accessScopes)`. */
+  readonly accessScopes?: AccessScopesAccessor;
 
   /** Report an operator-facing action status (e.g. "not connected yet"). The
    *  kernel holds the latest value per plugin and the admin UI renders it as a
@@ -855,9 +872,18 @@ export interface NativeToolCallContext {
     readonly kind: string;
     readonly id: string;
     /** The person's name as the channel stated it for this turn (1.57.0).
-     *  Absent when the channel gave none: fall back to the id, never guess. */
+     *  Absent when the channel gave none: never guess one. A plugin that
+     *  writes into an external system then uses a neutral wording ("a
+     *  colleague"), never `id` or `callerPrincipalId` in place of the name
+     *  (ADR-0429, CRM write actions). */
     readonly displayName?: string;
   };
+  /** Platform id of the message the turn's message replies to or quotes, when
+   *  the channel stated one (the same value as `TurnOrigin.replyToMessageId`).
+   *  A reply to a message the agent sent with `operatorDirectSend@1` carries
+   *  that send's `messageId` here (ADR 0415). Absent = no reply, or a kernel
+   *  older than plugin-api 1.122.0. */
+  readonly replyToMessageId?: string;
 }
 
 /**
@@ -893,6 +919,11 @@ export interface NativeToolAttachment {
  * from the system-prompt and dispatch table.
  */
 export interface ToolsAccessor {
+  /** Register a native tool. Returns a dispose handle the plugin's `close()`
+   *  MUST invoke. The kernel refuses (and the activation fails) a name it owns:
+   *  its own tools, every name starting with `ask_` (helper tools) or `mcp__`
+   *  (MCP tools), and the tools bundled modules provide by design. The same
+   *  holds for {@link registerHandler}. */
   register(
     spec: NativeToolSpec,
     handler: NativeToolHandler,
@@ -924,8 +955,40 @@ export interface ToolsAccessor {
    *  (`/memories/orchestrators/<agentSlug>/plugins/<pluginId>/`), with the
    *  same default-Agent read-only legacy fallback — and rejects when the
    *  manifest declares no `permissions.memory` or no memory store is
-   *  published. */
-  invoke?(name: string, input: unknown): Promise<string>;
+   *  published.
+   *
+   *  Every other tool runs only inside a grant (ADR-0393), else the call
+   *  rejects with an error named `ToolInvokePermissionError`:
+   *  - the plugin's own tool: always;
+   *  - inside a turn of an agent that holds this plugin, and for a system
+   *    module in any turn: what that agent itself may call (its plugin
+   *    grants and `kernel:<capability>` grants; the instance default holds
+   *    the base modules only). The manifest widens nothing here. For any
+   *    other plugin in that turn the call counts as one with no agent;
+   *  - a system module that runs a tool FOR an agent outside that agent's
+   *    turn names the agent ({@link ToolInvokeOptions.agentId}); the kernel
+   *    then asks the same question for that agent;
+   *  - with no agent: no kernel tool; another plugin's tool only when that
+   *    plugin is listed in `depends_on`, directly or through the dependency
+   *    chain.
+   *  Never invocable here: a tool that runs only as the agent's own tool
+   *  call (the credential broker) and the kernel tools bound to one agent
+   *  (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`,
+   *  `find_free_slots`, `book_meeting`, `query_knowledge_graph`). */
+  invoke?(name: string, input: unknown, options?: ToolInvokeOptions): Promise<string>;
+}
+
+/** Options of {@link ToolsAccessor.invoke} (ADR-0393). */
+export interface ToolInvokeOptions {
+  /**
+   * `agents.id` of the agent this call runs for: the same id as
+   * `AgentEnvelope.agentId`. The kernel then runs the tool only when that
+   * agent itself may call it. System modules only, like `agentEnvelope@1`;
+   * any other plugin that names an agent is refused, for every tool name. An
+   * id the kernel serves no enabled agent for is refused too. A kernel older
+   * than plugin-api 1.118.0 ignores the option.
+   */
+  readonly agentId?: string;
 }
 
 export interface ToolRegistrationOptions {
@@ -962,6 +1025,63 @@ export interface ToolRegistrationOptions {
    * optional trailing `[N]`); deeper paths are ignored.
    */
   readonly piiFields?: readonly ToolPIIField[];
+  /**
+   * ADR 0424 (1.126.0) — the access scope this tool needs: the local id of a
+   * scope this plugin declares in `permissions.access_scopes`. The kernel
+   * then calls the handler from one place only, whichever way the tool was
+   * reached (the model's tool loop, `ctx.tools.invoke`, the tool servers, a
+   * workflow step, a helper), and checks first whom the call is for:
+   *
+   *  - work a person's message started: every reader of that conversation
+   *    must hold the scope, asked again on every call; readers the kernel
+   *    cannot establish are a refusal;
+   *  - an unattended run (a routine, a trigger firing by time, a workflow
+   *    run no message started, an API key call): the originator of the run
+   *    must hold it (the routine's or trigger's creator, the account that
+   *    saved the workflow, the key's owner). The kernel records the run
+   *    first and refuses when it cannot, or when no originator is on record;
+   *  - anything else (a plugin job, a plugin route calling
+   *    `ctx.tools.invoke`): refused.
+   *
+   * A refusal reaches the model as the tool's result, in a fixed sentence of
+   * the kernel that names no person, group or scope; the handler is not
+   * called. What the tool returned keeps the scope as a discretion label and
+   * is checked again where an agent brings it up later (ADR 0019).
+   *
+   * Registering a tool with a scope is also a statement about the tool: it
+   * works inside the plugin's own backend, on data of that scope. That is
+   * why the kernel lets it be called in a turn that already holds data of
+   * the same scope, where a call to any other tool (another plugin's, an MCP
+   * server's, this plugin's under another scope or none) is refused unless
+   * the operator declared that system's readership. A scoped tool therefore never
+   * delivers what it receives to a person or an address by its own means
+   * (its own mail, webhook or post). To send, use the kernel's send services;
+   * they check the recipients.
+   *
+   * The registration throws for an id the installed manifest does not
+   * declare. It rides the options bag for the reason `writeCapabilities`
+   * does. A kernel that does not know the option ignores it: register a
+   * scoped tool only when `ctx.accessScopes` is present.
+   */
+  readonly accessScope?: string;
+  /**
+   * ADR 0430 (1.127.0) — result columns this tool vouches for as structural,
+   * not personal: status and refusal codes, operation names, technical host
+   * or model names (`status`, `code`, `next_step`). Each entry names one
+   * column of the result rows as the Privacy Shield sees them (`status`,
+   * `manager.name`); `[`, `]`, `,`, `;`, `:`, `/` and control or format
+   * characters are not allowed, entries
+   * longer than 200 characters and more than 200 entries are dropped.
+   *
+   * A **proposal only**: on its own it changes nothing, the column stays
+   * masked. The operator's field-classification page shows it as "declared by
+   * the plugin" and can take over every declared column of a plugin in one
+   * step; only then does the column reach the model in clear. A column the
+   * plugin also lists in `piiFields` is never proposed. Removing a column
+   * from the declaration in a later version does not clear an operator's
+   * earlier approval; the page flags it for review instead.
+   */
+  readonly nonPersonalFields?: readonly string[];
   /**
    * #2338 / ADR-0299 (1.111.0) — what calling this tool does to its system,
    * decided at activation: the same values as the manifest's
@@ -1078,6 +1198,33 @@ export interface RouteRegisterOptions {
    *  On `'json'` the kernel's global 10 MB parser has already run, so a larger
    *  value here cannot raise the effective ceiling. */
   readonly bodyLimit?: string;
+  /**
+   * ADR 0424 — the access scope a caller must hold: the local id of a scope
+   * this plugin declares in `permissions.access_scopes` (`'hr.absences'`).
+   * The kernel checks it after authentication and before the body parser and
+   * the router; a caller without it gets `403 access.scope_required`, with a
+   * body that names no scope.
+   *
+   * Only with `auth: 'session'` or `'teams-sso'`: on a `'public'` or
+   * `'custom'` route the kernel knows no caller, and the registration throws.
+   * It also throws for an id the installed manifest does not declare, and
+   * together with `body: 'raw'`: a raw body is read before authentication,
+   * so the kernel would buffer the request of a caller it then refuses. A
+   * scoped route takes `'json'` or `'none'`.
+   *
+   * On a `'session'` route every caller is an administrator account and holds
+   * every scope (ADR 0113), so the option narrows nothing there today; it
+   * does on a `'teams-sso'` route. The caller reaches the handler as
+   * `req.idariaCaller` (`RouteCaller`) on every `'session'` and `'teams-sso'`
+   * route, with or without this option; on every plugin route the kernel
+   * removes a value already there first.
+   *
+   * A kernel that does not know the option ignores it. Register a scoped
+   * route only when `ctx.accessScopes` is present, and raise the floor of
+   * `compat.core` to the plugin-api version of the first kernel that
+   * publishes it (a later minor than 1.126.0).
+   */
+  readonly scope?: string;
 }
 
 /**
@@ -1087,11 +1234,12 @@ export interface RouteRegisterOptions {
  * Since epic #470 C6 the kernel DOES inject middleware around the contributed
  * router, in a fixed order:
  *
- *     [deactivation guard] → [auth] → [body parser] → your router
+ *     [deactivation guard] → [auth] → [scope] → [body parser] → your router
  *
  * The deactivation guard is first, so a deactivated plugin's prefix stops
- * existing before any authentication or body buffering happens. CORS and rate
- * limiting remain the plugin's responsibility.
+ * existing before any authentication or body buffering happens. The scope
+ * check exists only for a route registered with `scope` (ADR 0424). CORS and
+ * rate limiting remain the plugin's responsibility.
  */
 export interface RoutesAccessor {
   register(
@@ -1667,9 +1815,8 @@ export interface ScratchDirAccessor {
 }
 
 /**
- * HTTP accessor — a thin wrapper around global `fetch` that enforces the
- * outbound allow-list declared in the plugin's manifest and applies a
- * per-plugin rate limit.
+ * HTTP accessor — `fetch` with the outbound allow-list declared in the
+ * plugin's manifest and a per-plugin rate limit.
  *
  * Allow-list matching (v1):
  *   - Exact hostname: `api.example.com` matches only `api.example.com`
@@ -1679,9 +1826,28 @@ export interface ScratchDirAccessor {
  *     :80 and :443. Port-specific allow-listing is reserved for a later
  *     hardening pass.
  *
- * Rate-limit (v1): simple token bucket, 60 requests per rolling minute.
- * Violations throw `HttpRateLimitError`. Per-plugin config override lands
- * in a future revision alongside `permissions.network.rate_limit`.
+ * Rate limit: a token bucket per plugin and minute. The budget is what the
+ * manifest declares as `permissions.network.rate_limit_per_minute` (a
+ * positive integer), capped by the kernel at 600; 60 without a declaration
+ * (ADR-0395). Violations throw `HttpRateLimitError`. A plugin cannot change
+ * its budget at runtime.
+ *
+ * TLS: certificates are always verified, and a plugin has no way to switch
+ * that off or to pass its own trust. For a host with a private CA the
+ * OPERATOR adds the CA certificate for that plugin and that host (ADR-0395);
+ * it applies only to hosts this allow-list names. Requests to such a host are
+ * sent with `undici`'s own `fetch`: the returned `Response` is undici's class,
+ * so do not test it with `instanceof Response`.
+ *
+ * Redirects: the kernel follows a redirect itself, hop by hop, and every hop
+ * passes the same checks as the URL that was asked. A host a redirect leads
+ * to therefore has to be on this allow-list too, or the call throws
+ * `HttpForbiddenError`. At most 10 hops; one call costs one unit of the
+ * budget. Method and body follow the Fetch standard. A hop to another origin
+ * leaves `authorization`, `cookie`, `proxy-authorization` and `host` behind;
+ * other headers travel on. `redirect: 'manual'` and `redirect: 'error'` in
+ * `init` behave as with `fetch`; `response.redirected` and `response.url`
+ * read as after a followed redirect.
  *
  * Errors: unknown-host requests throw `HttpForbiddenError`. Network /
  * transport failures surface as whatever fetch itself throws.
@@ -2026,11 +2192,11 @@ export class SubAgentBudgetExceededError extends Error {
 
 /**
  * Plugin-facing knowledge-graph accessor. Wraps the host's `knowledgeGraph`
- * service with namespace-validation on writes, and exposes a curated subset
- * of read methods. Plugins MUST declare their custom system namespaces in
- * `manifest.permissions.graph.entity_systems` to enable writes. `'odoo'` and
- * `'confluence'` are declared like any other system by the plugin that
- * writes them; the kernel's node namespaces (`'turn'`, `'session'`, …) are
+ * service with namespace-validation on writes, and exposes a curated,
+ * turn-bounded subset of read methods. Plugins MUST declare their custom
+ * system namespaces in `manifest.permissions.graph.entity_systems` to enable
+ * writes. `'odoo'` and `'confluence'` are declared like any other system by
+ * the plugin that writes them; the kernel's node namespaces (`'turn'`, `'session'`, …) are
  * never an entity system (ADR-0167).
  *
  * Why a wrapper?
@@ -2042,9 +2208,14 @@ export class SubAgentBudgetExceededError extends Error {
  *   3. Symmetric: parallels `SubAgentAccessor` (whitelist + permission
  *      errors) and `MemoryAccessor` (scope-isolation).
  *
- * Read methods (searchTurns, findEntityCapturedTurns, getNeighbors, stats)
- * pass through unchanged — read access is governed by `permissions.graph.reads`
- * which lives separately and is not yet enforced at the kernel boundary.
+ * Reads (ADR-0040, ADR-0044): searchTurns, findEntityCapturedTurns and
+ * getNeighbors answer only within the current turn's graph read boundary.
+ * Where no boundary is set (activation, jobs, routes, webhooks, a turn before
+ * the kernel bound it) they throw `GraphServiceRefusedError` (`no-boundary`);
+ * a boundary that admits nothing gives an empty result. Under a Privacy
+ * Shield, content of turns stored `unprotected` is left out. getNeighbors
+ * returns Turn nodes without colleague contributions (ADR-0390). `stats` is
+ * not bounded. `permissions.graph.reads` does not gate this accessor.
  */
 export interface KnowledgeGraphAccessor {
   /**
@@ -2064,15 +2235,18 @@ export interface KnowledgeGraphAccessor {
    */
   ingestFacts(facts: FactIngest[]): Promise<FactIngestResult>;
 
-  /** Full-text search over Turn nodes. Read-only, no namespace check. */
+  /** Full-text search over the Turn nodes the turn may see. Read-only, no
+   *  namespace check. */
   searchTurns(opts: SearchTurnsOptions): Promise<TurnSearchHit[]>;
 
-  /** Entity-anchored Turn lookup. Read-only, no namespace check. */
+  /** Entity-anchored Turn lookup, over the turns the turn may see. Read-only,
+   *  no namespace check. */
   findEntityCapturedTurns(
     opts: EntityCapturedTurnsOptions,
   ): Promise<EntityCapturedTurnsHit[]>;
 
-  /** Direct neighbours of a node. Read-only, no namespace check. */
+  /** The direct neighbours of a node that the turn may see. Read-only, no
+   *  namespace check. */
   getNeighbors(nodeId: string): Promise<GraphNode[]>;
 
   /** Coarse counts for the UI / sanity checks. */
@@ -2220,11 +2394,37 @@ export interface McpAccessorToolDescriptor {
  * `Error` (plugin-api stays dependency-free). `callTool` mirrors the host
  * manager's contract: it never throws on tool failure, it returns an
  * `Error: …` string (including scan-policy denials).
+ *
+ * ADR-0418 — a grant may name tools. With a tool list, `listTools` returns
+ * only the listed tools and `callTool` THROWS for any other tool, before
+ * anything is sent. A server the operator reserved for plugins
+ * (`plugin_only`) is reachable only through a grant with a tool list, and
+ * there only for tools the plugin declares in its manifest:
+ *
+ * ```yaml
+ * permissions:
+ *   mcp: true
+ * mcp_dependencies:
+ *   - catalog_id: pleo          # the curated catalog entry (Hub)
+ *     tools: [pleo_search_company_expenses, pleo_get_employees]
+ * setup:
+ *   fields:
+ *     - key: mcp_server_id
+ *       type: mcp_server        # value: the id of a connected server
+ *       catalog_id: pleo        # only servers created from this entry
+ *       required: false
+ * ```
+ *
+ * Consent never exceeds `mcp_dependencies`; a version that stops declaring
+ * a tool loses its grant on update. The `mcp_server` setting grants nothing.
  */
 export interface McpAccessor {
   /** Server ids the operator has granted to this plugin. */
   listServers(): Promise<readonly string[]>;
+  /** The server's tools; with a tool-listed grant (ADR-0418) only those. */
   listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]>;
+  /** Throws for an ungranted server, and (ADR-0418) for a tool outside the
+   *  granted tool list; a tool failure is an `Error: …` string. */
   callTool(
     serverId: string,
     toolName: string,
@@ -2352,24 +2552,33 @@ export class RawModelServiceRefusedError extends Error {
 }
 
 /**
- * ADR-0044 — why the bounded form of a graph service refused a call:
+ * ADR-0044 — why a bounded graph service or accessor refused a call:
  *  - `kernel-only`: the method reads or changes data across users and agents
  *    (memorable knowledge, ACL audit, purges, topics, review queues,
- *    datasets, run traces). Only the kernel's own modules call it.
+ *    datasets, run traces, `entityRefBus.beginCollection`), or a plugin
+ *    without the raw service tried to `ctx.services.replace` a bounded one.
  *  - `no-boundary`: the method reads turns, sessions, neighbours, plans or
- *    processes, and no turn boundary is set (activation, jobs, routes, a
- *    webhook). Plugins read these only inside a turn.
- *  - `out-of-scope`: a plan read or write outside the turn's own
- *    conversation, or a process written into another agent's scope.
+ *    processes, or writes plans or processes, and no turn boundary is set
+ *    (activation, jobs, routes, a webhook). Plugins do this only inside a
+ *    turn.
+ *  - `out-of-scope`: a plan write outside the turn's own conversation (a plan
+ *    read there answers as missing), a plan call in a turn without a
+ *    conversation scope, a plan write on a plan that reads as missing where
+ *    the method has to read it first (under a Privacy Shield, or `deletePlan`
+ *    of an unknown plan), or a process write the turn may not make (another
+ *    agent's scope, or a context-bound turn).
  */
 export type GraphServiceRefusal = 'kernel-only' | 'no-boundary' | 'out-of-scope';
 
 /**
- * ADR-0044 — thrown by the bounded `knowledgeGraph@1` / `processMemory@1` /
- * `memoryStore@1` service a plugin resolves through `ctx.services.get`, and by
- * `topicClustering@1`, which is kernel-only for plugins. Inside a turn its
- * reads are held to the turn's graph read boundary (ADR-0040); this error is
- * for the calls the boundary cannot answer.
+ * ADR-0044 — thrown by the bounded `knowledgeGraph@1` / `processMemory@1`
+ * service a plugin resolves through `ctx.services.get`, by the
+ * `ctx.knowledgeGraph` reads, by `topicClustering@1` (kernel-only for
+ * plugins), by `entityRefBus@1.beginCollection` (ADR-0257), and by
+ * `ctx.services.replace` of a bounded service, `memoryStore` included. Inside
+ * a turn, reads are held to the turn's graph read boundary (ADR-0040); this
+ * error is for the calls the boundary cannot answer. A path refused by the
+ * bounded `memoryStore@1` is not this error: it throws `MemoryPathError`.
  */
 export class GraphServiceRefusedError extends Error {
   public readonly pluginId: string;
@@ -2573,6 +2782,14 @@ export interface SqlPermission {
    * kernels, where it does the work instead.
    */
   readonly handoff?: string;
+  /**
+   * ADR 0426 (plugin-api 1.137.0) — every table the plugin owns, with the
+   * columns that hold a person key and what a user purge does to a matching
+   * row. Shape and reader: {@link SqlTableDeclaration},
+   * `parseSqlTablesDeclaration`. A kernel before 1.137.0 ignores the key; this
+   * one refuses to activate a plugin whose declaration is malformed.
+   */
+  readonly tables?: readonly SqlTableDeclaration[];
 }
 
 /** What one `runMigrations` pass did. Returned rather than logged so a plugin

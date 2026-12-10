@@ -8,8 +8,8 @@ import { describe, it } from 'node:test';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 
 import { currentDispatchCaller } from '../../packages/harness-orchestrator/src/toolCallerContext.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import type { ToolDispatchCallerContext } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 function probe(agentSlug?: string) {
   const nativeTools = new NativeToolRegistry();

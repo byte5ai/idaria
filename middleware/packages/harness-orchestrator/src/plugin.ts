@@ -1,4 +1,5 @@
 import type { TurnIdentityDirectory } from './resolveTurnOwnerIdentity.js';
+import { uploadsWithheldFromModel } from './uploadIngest.js';
 import type { ConsultationPort } from './consultation/consultTool.js';
 import type { DiscretionPort } from './discretion/port.js';
 import {
@@ -76,9 +77,11 @@ import {
 import type { VerifierBundle } from '@idaria/verifier';
 
 import type { Pool } from 'pg';
-import { initUsageRecorder, setAmbientExecutionContext, setUsageContextProvider } from '@idaria/usage-telemetry';
+import { initUsageRecorder, setUsageContextProvider } from '@idaria/usage-telemetry';
+import { installAmbientExecutionContext } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 import { currentAgentTurnExecutionContext, currentUsageContext } from './turnContext.js';
 import { turnMayCarryUploads } from './attachmentToolAvailability.js';
+import { autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 
 import {
   buildOrchestratorForAgent,
@@ -89,19 +92,17 @@ import type { ChatPeerAgentsProvider } from './chatParticipants.js';
 import { DEFAULT_CLI_BINARY } from './cliChatAgent.js';
 import { createScopedChatAgent } from './scopedChatAgent.js';
 import {
+  ATTACHMENT_STORE_URLS_SERVICE,
   audienceGuardedAttachmentReader,
   createAttachmentReader,
   type AttachmentByteStore,
+  type AttachmentStoreUrls,
 } from './attachmentReaderFactory.js';
 import type { AttachmentBindingStore } from './attachmentBinding.js';
 import type { TurnHookRunner } from './turnHooks.js';
 import type { ChatSessionStore } from './chatSessionStore.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { Orchestrator, AiDisclosureSetup } from './orchestrator.js';
-import {
-  sharedMcpInputReplayer,
-  sharedPendingMcpInputStore,
-} from './mcp/pendingMcpInput.js';
 import {
   DEFAULT_ORCHESTRATOR_MODEL,
   resolveConfiguredModel,
@@ -151,13 +152,11 @@ import {
 import {
   PUBLISH_SYSTEM_PROMPT_DOC,
   PUBLISH_TOOL_NAME,
-  createPublishHandler,
   publishToolSpec,
 } from './tools/publishTool.js';
 import {
   PUBLISH_ROLLBACK_SYSTEM_PROMPT_DOC,
   PUBLISH_ROLLBACK_TOOL_NAME,
-  createPublishRollbackHandler,
   publishRollbackToolSpec,
 } from './tools/publishRollbackTool.js';
 import {
@@ -167,6 +166,8 @@ import {
 import { DockerSandboxBackend, PostgresSandboxRegistry } from '@idaria/sandbox';
 import { DockerPublishRuntime, InMemoryPublishStore, PostgresPublishStore, type PublishStore } from '@idaria/publish';
 import { describeSandboxResourceLimits, readSandboxResourceLimits } from './sandboxLimitsConfig.js';
+import { KERNEL_BUILT_MARK_SERVICE, type KernelBuiltMarker } from './kernelBuilt.js';
+
 /**
  * @idaria/orchestrator — plugin entry point.
  *
@@ -213,6 +214,11 @@ import { describeSandboxResourceLimits, readSandboxResourceLimits } from './sand
  * late-resolve `chatAgent` from `ctx.services.get` instead of taking
  * it as a kernel-passed dep. Channels self-wire.
  */
+
+/** ADR 0450 rules 3–4 — the one setter of the model gateway's ambient context,
+ *  taken when this module loads: `activate()` runs again on a re-activation, and
+ *  a second take would throw. */
+const setAmbientExecutionContext = installAmbientExecutionContext();
 
 const CHAT_AGENT_SERVICE = 'chatAgent';
 /** `fastPath@1` (@idaria/fast-path) — bare registry key. */
@@ -750,9 +756,16 @@ export async function activate(
   // absent means that second check stands down, and the reader behaves exactly
   // as it did before.
   const attachmentBindings = ctx.services.get<AttachmentBindingStore>('attachmentBindings');
+  // ADR-0178 / ADR-0415 — the kernel names the URLs of its own object store;
+  // `readByUrl` refuses them (an upload is read by key, through its binding).
+  const attachmentStoreUrls = ctx.services.get<AttachmentStoreUrls>(ATTACHMENT_STORE_URLS_SERVICE);
   const attachmentReader = audienceGuardedAttachmentReader(
-    createAttachmentReader(attachmentByteStore),
+    createAttachmentReader(attachmentByteStore, {
+      refusesRedirectTo: (url) =>
+        attachmentStoreUrls?.refusesRedirectTo?.(url) ?? attachmentStoreUrls?.isOwnStoreUrl(url) ?? false,
+    }),
     attachmentBindings,
+    attachmentStoreUrls ? { isOwnStoreUrl: (url) => attachmentStoreUrls.isOwnStoreUrl(url) } : {},
   );
   // Phase-1 of the Kemia integration. Late-bound `responseGuard@1` getter —
   // the orchestrator generally activates BEFORE its tool plugins, so a
@@ -1003,6 +1016,13 @@ export async function activate(
   // orchestrator + sub-agent usage is captured inside streamMessageEvents;
   // this just ensures the recorder has a pool to flush to. Idempotent.
   if (graphPool) initUsageRecorder(graphPool);
+  // #2582 / ADR-0428 — the per-agent automatic memory switch lives on the
+  // `agents` row; without a database there is no switch to read, and the
+  // gate keeps automatic memory off.
+  const agentConfigStore = graphPool ? new ConfigStore(graphPool) : undefined;
+  const readAutoMemory: AutoMemoryReader | undefined = agentConfigStore
+    ? (slug) => agentConfigStore.readAutoMemory(slug)
+    : undefined;
 
   // #1098: teach the recorder to read turn attribution from the ambient turn
   // context, so a row picks up its turn_id/session without threading ids
@@ -1164,14 +1184,12 @@ export async function activate(
   // publish/rollback loop with zero extra Postgres setup, just without
   // surviving a restart.
   //
-  // #581 P3 — sharing. When `audienceGrants` (the same `GrantStore` #575
-  // already publishes as a service — see `audienceGrants` above) is
-  // configured, both handlers are wrapped with a grant check: the app's
-  // OWNER (the scope that published its version 1) always passes, any
-  // other scope needs a `publish:write:<appId>` grant. No `GrantStore`
-  // configured ⇒ no sharing concept exists yet in this deployment, so the
-  // raw P2 handlers run exactly as they did before P3 — never a behavior
-  // change for a deployment that has not opted into grants at all.
+  // #581 P3 — sharing. Both handlers are wrapped with an access check: the
+  // app's OWNER (the scope that published its version 1) always passes. When
+  // `audienceGrants` (the same `GrantStore` #575 already publishes as a
+  // service — see `audienceGrants` above) is configured, another scope passes
+  // with a `publish:write:<appId>` grant; without it (#2521) there is no share
+  // to hold and only the owner passes.
   // `RoleSourceRegistryImpl` here is a fresh, empty registry (no role
   // sources registered): role-based publish grants therefore resolve to
   // nothing today — a known v1 gap, not a silent lie, since no role
@@ -1191,17 +1209,18 @@ export async function activate(
     const publishSharing = audienceGrants
       ? { grants: audienceGrants, roles: new RoleSourceRegistryImpl() }
       : undefined;
-    const publishHandler = publishSharing
-      ? createGrantCheckedPublishHandler({
-          sandboxBackend: publishSandboxBackend,
-          runtime: publishRuntime,
-          store: publishStore,
-          sharing: publishSharing,
-        })
-      : createPublishHandler({ sandboxBackend: publishSandboxBackend, runtime: publishRuntime, store: publishStore });
-    const publishRollbackHandler = publishSharing
-      ? createGrantCheckedPublishRollbackHandler({ store: publishStore, sharing: publishSharing })
-      : createPublishRollbackHandler({ store: publishStore });
+    // #2521 — the access-checked wrappers run with or without sharing: the
+    // ownership rule holds either way, sharing only adds grants on top.
+    const publishHandler = createGrantCheckedPublishHandler({
+      sandboxBackend: publishSandboxBackend,
+      runtime: publishRuntime,
+      store: publishStore,
+      ...(publishSharing ? { sharing: publishSharing } : {}),
+    });
+    const publishRollbackHandler = createGrantCheckedPublishRollbackHandler({
+      store: publishStore,
+      ...(publishSharing ? { sharing: publishSharing } : {}),
+    });
     disposePublishTools.push(
       nativeToolRegistry.register(PUBLISH_TOOL_NAME, {
         handler: publishHandler,
@@ -1217,7 +1236,7 @@ export async function activate(
       }),
     );
     ctx.log(
-      `[harness-orchestrator] sandbox_publish_enabled=true — registered publish/publish_rollback native tools (${graphPool ? 'Postgres' : 'in-memory'} store, sharing ${publishSharing ? 'ON' : 'off (no GrantStore configured)'}, ${sandboxLimitsSummary})`,
+      `[harness-orchestrator] sandbox_publish_enabled=true — registered publish/publish_rollback native tools (${graphPool ? 'Postgres' : 'in-memory'} store, sharing ${publishSharing ? 'ON' : 'off (no GrantStore configured, owner only)'}, ${sandboxLimitsSummary})`,
     );
   } else {
     ctx.log('[harness-orchestrator] sandbox_publish_enabled not set — skipping publish/publish_rollback native tools');
@@ -1250,6 +1269,9 @@ export async function activate(
       )?.(),
     makeSessionLogger: (agentSlug): SessionLogger =>
       new SessionLogger(memoryStore, knowledgeGraph, undefined, agentSlug, runTraceStats),
+    // ADR-0428 — the transcript turns follow the turn's agent's switch.
+    rememberTurns: (agentSlug) =>
+      agentSlug === undefined ? Promise.resolve(false) : autoMemoryGate(readAutoMemory, agentSlug)(),
   });
   const disposeTranscribeTool = nativeToolRegistry.register(
     TRANSCRIBE_RECORDING_TOOL_NAME,
@@ -1257,7 +1279,8 @@ export async function activate(
       handler: (input): Promise<string> => transcribeRecordingTool.handle(input),
       spec: transcribeRecordingToolSpec,
       // #1976 — offered only on a turn that can carry an uploaded recording.
-      isAvailable: turnMayCarryUploads,
+      // ADR-0433 — and never on a turn that keeps uploads from its model.
+      isAvailable: () => turnMayCarryUploads() && !uploadsWithheldFromModel(),
     },
   );
   ctx.log(
@@ -1268,7 +1291,15 @@ export async function activate(
   // builds the single "default" Agent; the multi-orchestrator registry
   // (US4) calls the same factory once per configured Agent against the
   // same `deps`.
+  // ADR 0447 rule 2 — the kernel's marker, through a bundled-only kernel
+  // service (ADR 0444): the holders this runtime builds are the kernel's.
+  // Without it every agent is built unmarked and refuses to run a turn.
+  const markKernelBuilt = ctx.services.get<KernelBuiltMarker>(KERNEL_BUILT_MARK_SERVICE);
+  if (markKernelBuilt === undefined) {
+    ctx.log('[harness-orchestrator] kernelBuiltMark not published: agents built here run no turn (ADR 0447)');
+  }
   const orchestratorDeps: OrchestratorDeps = {
+    ...(markKernelBuilt ? { markKernelBuilt } : {}),
     // ADR-0300 / #2324 — published by the kernel inside its database block,
     // after this plugin activated: resolved per turn.
     identityDirectory: () => ctx.services.getOptional<TurnIdentityDirectory>(TURN_IDENTITY_DIRECTORY_SERVICE),
@@ -1331,6 +1362,9 @@ export async function activate(
     ...(contextRetriever ? { contextRetriever } : {}),
     ...(sessionBriefing ? { sessionBriefing } : {}),
     ...(factExtractor ? { factExtractor } : {}),
+    ...(readAutoMemory ? { readAutoMemory } : {}),
+    // ADR-0433 — the agent's upload ingest setting, read at each message.
+    ...(agentConfigStore ? { readUploadIngest: (slug: string) => agentConfigStore.readUploadIngest(slug) } : {}),
     ...(excerptExtractor ? { excerptExtractor } : {}),
     embeddingClient: resolveEmbeddingClient,
     ...(microsoft365 ? { microsoft365 } : {}),
@@ -1366,15 +1400,10 @@ export async function activate(
     aiDisclosureMarkerStore: new InMemoryDisclosureMarkerStore(),
     ...(turnHookRegistry ? { turnHookRegistry } : {}),
     runTraceStats,
-    // W2-1 (#544) — the SAME store instance the kernel's `McpManager` parks
-    // into, plus the replayer the kernel registered once it had a manager and a
-    // server registry. Unconditional store (empty until something parks);
-    // `buildOrchestrator` only enables the path when BOTH are present, so a
-    // deployment without the kernel wiring stays fully inert.
-    pendingMcpInput: sharedPendingMcpInputStore(),
-    ...(sharedMcpInputReplayer()
-      ? { mcpInputReplay: sharedMcpInputReplayer()! }
-      : {}),
+    // W2-1 (#544), ADR 0447 rule 8 — the agents use the kernel's one pending
+    // store and its replayer. Each orchestrator resolves them when it needs
+    // them: the kernel registers the replayer after this activation.
+    sharedMcpInput: true,
     attachmentReader,
   };
   // Per-turn Sonnet/Opus routing (opt-in). When `orchestrator_model_routing`
@@ -1424,6 +1453,9 @@ export async function activate(
   const built = buildOrchestratorForAgent(
     {
       agentId: 'default',
+      // ADR-0366 — without a registry this bundle is the instance default and
+      // holds the base modules only; with one it runs no turn.
+      baseModulesOnly: true,
       model,
       ...(modelRouting ? { modelRouting } : {}),
       maxTokens,
@@ -1478,7 +1510,7 @@ export async function activate(
       const pluginLookup = ctx.services.get<PluginCapabilityLookup>(
         PLUGIN_CAPABILITIES_SERVICE,
       );
-      const store = new ConfigStore(graphPool);
+      const store = agentConfigStore ?? new ConfigStore(graphPool);
       // US9 / T037 — publish the configStore so the operator REST router
       // can perform writes without re-instantiating its own store
       // (singleton; cheaper than reconnecting, and write events flow
@@ -1526,6 +1558,7 @@ export async function activate(
       const routedRegistry = registry;
       const resolver = new ChannelResolver({
         registry,
+        ...(markKernelBuilt ? { markKernelBuilt } : {}),
         selection: new KernelAgentSelectionService({ registry: routedRegistry, tables: store.routing }),
         log: (msg, fields) =>
           ctx.log(

@@ -7,7 +7,6 @@
 
 import type { Request } from 'express';
 
-import { auditActorFromRequest } from '../../auth/adminAuditLog.js';
 import type { AutoApproveSubject } from './autoApprovePass.js';
 import {
   candidateFingerprint,
@@ -21,6 +20,8 @@ import {
 } from './engine.js';
 import { MODEL_VERDICT_TTL_MS, fieldKeyOf } from './recompute.js';
 import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
+import { signedInEmail } from '../../auth/signedInUser.js';
+import { sessionAccountIdOf } from '../../auth/sessionAccount.js';
 
 /** Cached schema verdicts for every relation target and source of
  *  `candidates` — only those younger than the recompute's TTL
@@ -76,6 +77,16 @@ export function liveStatus(
   return resolveStatus(base, candidate.fingerprint, configCoverage(rawConfig, candidate), decision);
 }
 
+/** Rated personal (ADR 0430): `personal`, or a revoked auto-approval of a
+ *  field that is personal now — the fields only an override releases. */
+export function isRatedPersonal(
+  status: FieldStatus,
+  candidate: FieldCandidate,
+  verdicts: ReadonlyMap<string, ModelVerdictSummary>,
+): boolean {
+  return status === 'personal' || (status === 'auto_revoked' && baseOf(candidate, verdicts).status === 'personal');
+}
+
 /** A stored candidate as the auto-approval planner sees it (dry run). */
 export function subjectOf(
   candidate: FieldCandidate,
@@ -100,6 +111,5 @@ export function subjectOf(
 
 /** Whose "last visit" of the page a request reads and writes. */
 export function fieldVisitorKey(req: Request): string {
-  const actor = auditActorFromRequest(req);
-  return actor.id ?? actor.email ?? req.session?.sub ?? 'admin';
+  return sessionAccountIdOf(req) ?? signedInEmail(req);
 }

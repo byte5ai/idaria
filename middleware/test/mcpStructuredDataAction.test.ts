@@ -5,11 +5,12 @@ import type { AddressInfo } from 'node:net';
 
 // Both from the built entry point, like `mcpReadTool.ts`: the capture is an
 // AsyncLocalStorage, and two module graphs would hold two of them.
-import { McpManager, mcpNativeHandler, type McpServerConfig } from '@idaria/orchestrator';
+import { mcpNativeHandler, type McpServerConfig } from '@idaria/orchestrator';
 
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import { mcpReadToolInvoker } from '../src/triggers/mcpReadTool.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #547 — an MCP tool's `structuredContent` reaches the ADR-0021 data side

@@ -1,8 +1,7 @@
 import type { Request } from 'express';
 import type { Pool } from 'pg';
 
-// Type-only: the augmentation that puts `session?: SessionClaims` on Request.
-import type {} from './requireAuth.js';
+import { lastSessionOf } from './requestIdentity.js';
 
 /**
  * Append-only ledger of privileged admin actions (user CRUD, provider
@@ -37,6 +36,8 @@ export type AuditAction =
   | 'conductor.template_submitted'
   | 'conductor.template_approved'
   | 'conductor.template_rejected'
+  // ADR 0419 — an operator marked a workflow incident as seen.
+  | 'conductor.incident_acknowledged'
   // #330 C2a — plugin-driven conversation bind/unbind: a binding decides
   // which Agent answers a group, so the auto-bind lifecycle belongs in the
   // same trail as the role batons.
@@ -51,6 +52,21 @@ export type AuditAction =
   | 'agent.model_policy_change'
   | 'agent.identity_change'
   | 'agent.fast_lane_change'
+  // ADR-0428 — the per-agent automatic memory switch.
+  | 'agent.auto_memory_change'
+  // ADR-0433 — may the agent's model read files people send.
+  | 'agent.upload_ingest_change'
+  | 'agent.area_change'
+  // ADR-0384 — a team member added or removed (once per agent of the edge).
+  | 'agent.team_change'
+  // ADR-0386 — a lead was added to a conversation and its team asked along;
+  // system actor `system:team-invite`, `target` `agent:<lead slug>`.
+  | 'agent.team_invite'
+  // ADR-0389 — room access given, refused, extended, ended, taken back.
+  | 'agent.room_access'
+  // ADR-0385 — a model wrote a workforce plan from an operator's prompt. The
+  // plan writes nothing; each applied step is audited by its own route.
+  | 'workforce.plan_generate'
   | 'agent.peer_mode_change'
   | 'agent.channel_policy_change'
   | 'agent.plugin_change'
@@ -61,6 +77,8 @@ export type AuditAction =
   | 'provider.assignment_change'
   | 'plugin.config_change'
   | 'plugin.secret_change'
+  // ADR-0423 — an operator confirmed that a version no longer runs tools only as workflow steps.
+  | 'plugin.conductor_only_removed'
   // #330 round 4 — the operator terminated a live facilitation from the admin
   // lens. The lens is gone (#2067); the action stays for the rows it wrote.
   | 'conductor.facilitation_terminate'
@@ -101,6 +119,12 @@ export type AuditAction =
   // `target` is the client key, `after` the account only as the users row it
   // resolves to, and the provider. Never the typed text or the password.
   | 'auth.login_failed'
+  // ADR 0396 — a sign-in whose password verified, and which the active
+  // password policy would refuse to set today. One row when the account's
+  // mark is set, not one per sign-in. Actor is the account itself, `target`
+  // `user:<id>`, `after` the policy mode and minimum. Never the reason, the
+  // length or the password.
+  | 'auth.password_below_policy'
   // A request on the machine-to-machine ADMIN_TOKEN surface (`/api/admin/*`,
   // `routes/adminTokenMount.ts`). Written BEFORE the request runs; a request
   // whose row cannot be written is refused. System actor `system:admin-token`;
@@ -148,6 +172,11 @@ export type AuditAction =
   // credential.
   | 'agent.broad_reach_grant'
   | 'agent.broad_reach_default'
+  // ADR-0384 / ADR-0387 — the operator confirmed that what a member holds
+  // beyond the base modules is reached by everyone through a lead available
+  // to everyone (`team_member`, `lead_available_to_everyone`, `member_grant`),
+  // whether or not that is every connected system.
+  | 'agent.broad_reach_team'
   // S3c — an invalid grant (an archetype plugin on an agent of another
   // archetype, from before #2088) removed with a replace of the agent's grants.
   | 'agent.plugin_grant_revoked'
@@ -180,6 +209,13 @@ export type AuditAction =
   | 'agent.channel_identity.set'
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
+  // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
+  // (tables, archetype schema and roles, rows of its kernel tables, memory
+  // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
+  // purge's own transaction (`before` the inventory: names and counts, never
+  // row data), so a purge that cannot be recorded deletes nothing; the second
+  // after the commit with the outcome of memory and object deletion.
+  | 'plugin.data_purge'
   // #1510/#1508 — a plugin's Privacy Shield setting (`_privacy_mode`,
   // `_privacy_bypass_scopes`) changed. A switch to `bypass` sends that
   // plugin's raw results to the LLM, so who flipped it belongs in the trail.
@@ -197,6 +233,12 @@ export type AuditAction =
   // (`privacy-field:<tool>:<scope>/<path>`), `after` only the number of
   // values shown. Never a value.
   | 'privacy.field_preview'
+  // ADR 0430 — an admin released a field the classifier rates personal
+  // with an explicit override (`POST /:id/decision`, `override: true`).
+  // `before` carries the shown status and the reason codes it overrode,
+  // `after` the decision, basis `operator_override` and the setting.
+  // Never a field value.
+  | 'privacy.field_override'
   // Field classification auto-approval — the recompute (actor
   // `system:auto-classifier`, `systemAuditActor`) wrote one field's scoped
   // `non_personal_fields` entry itself (`field_auto_approve`, `after`:
@@ -237,6 +279,13 @@ export type AuditAction =
   | 'mcp_server.verdict_ack'
   | 'mcp_server.agent_grant_change'
   | 'mcp_server.plugin_grant_change'
+  // ADR-0418 — a server was reserved for plugins with a tool list, or opened
+  // again. `before`/`after` carry the flag.
+  | 'mcp_server.plugin_only_change'
+  // ADR-0418 — the wizard's test route called one of a catalog entry's reading
+  // test tools. `after` carries the tool name and the typed status, never the
+  // arguments or the result.
+  | 'mcp_server.catalog_test'
   | 'mcp_server.skill_binding_change'
   | 'mcp_server.oauth_connect'
   | 'mcp_server.oauth_client_change'
@@ -292,7 +341,17 @@ export type AuditAction =
   | 'agent.context_memory_change'
   // #2066 — per-agent settings of the agent's archetype (a facilitator's
   // default methods and reminder policy).
-  | 'agent.archetype_settings_change';
+  | 'agent.archetype_settings_change'
+  // ADR 0424 — access scopes. `grant`/`revoke`: an operator bound or unbound
+  // one scope of one plugin to one person or group (`target` `plugin:<id>`,
+  // plugin, scope and principal in `before`/`after`). `admin_use`: an
+  // administrator's access rested on their status alone, one row per account,
+  // scope and UTC day. `unattended_use`: a scoped tool ran in a turn no
+  // person started, written before the tool runs (`system:access-scope`).
+  | 'access_scope.grant'
+  | 'access_scope.revoke'
+  | 'access_scope.admin_use'
+  | 'access_scope.unattended_use';
 
 /**
  * #1329 — the actions a PLUGIN may write via
@@ -366,10 +425,11 @@ export function auditActorFromLabel(label: string | undefined): AuditActor {
  * makes the INSERT fail). A token minted before `uid` existed yields no id,
  * never a guess. `email` is denormalised for reading the trail.
  *
- * No session (a public route, a test harness) → `{}`, the system actor.
+ * No session (a public route, a test harness) → `{}`, the system actor. A
+ * session that was withdrawn meanwhile still names the actor (ADR 0449).
  */
 export function auditActorFromRequest(req: Request): AuditActor {
-  const session = req.session;
+  const session = lastSessionOf(req);
   if (!session) return {};
   const uid = session.uid;
   return {
@@ -585,8 +645,8 @@ function webhookAuditAction(event: WebhookAuditEvent): AuditAction {
  * #1707 — map a Conductor webhook administration action to an audit entry.
  *
  * Same discipline as {@link roleChangeAuditEntry}: the uuid reaches `actor_id` only
- * when the session actually carried one, and the caller's actor label (session email,
- * else the sub) goes to the free-text `actor_email` — putting an email into the uuid
+ * when the session actually carried one, and the signed-in person's e-mail address
+ * goes to the free-text `actor_email` — putting an email into the uuid
  * column is what silently emptied the #759 trail (see #775).
  *
  * `before`/`after` are whatever the route chose to record (url, event id, enabled
@@ -614,9 +674,8 @@ export function webhookChangeAuditEntry(entry: WebhookAuditEntryInput): AuditEnt
  * email subs, i.e. the normal local-auth case.
  *
  * Mapping: the uuid goes to `id` only when the session actually carried one;
- * the caller's actor label (the session email, else the sub) goes to `email`;
- * for the `'operator'` fallback it is the only place the actor can be
- * preserved at all (the column is free-text, like `target`).
+ * the signed-in person's e-mail address goes to `email` (the column is
+ * free-text, like `target`).
  */
 export function roleChangeAuditEntry(entry: {
   actor: string;

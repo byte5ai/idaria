@@ -9,7 +9,9 @@ import {
 } from '@idaria/plugin-api';
 import { graphViewAccess, type KnowledgeGraphToolView } from './knowledgeGraphTool.js';
 import { graphScopeFor } from './sessionLogger.js';
-import { turnContext, type GraphReadScope } from './turnContext.js';
+import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { type GraphReadScope } from './turnContext.js';
+import { currentTurnIsShielded } from './turnProtection.js';
 
 /**
  * #2208 / #1825 — which graph NODES a turn may see, for reads that walk the
@@ -231,20 +233,25 @@ export async function boundKgWalk(
 /**
  * The viewer of the current turn, or undefined outside a turn whose graph
  * boundary is set (background jobs, activation): those reads stay as they are.
+ *
+ * #2551 / ADR-0409 — boundary, agent, person, own conversation and shield come
+ * from the kernel's record of the agent turn (`kernelGraphReadView`), not from
+ * the turn scope a plugin can run code under. The scope may add a shield.
  */
 export function currentGraphNodeViewer(
   extra?: Pick<GraphNodeViewer, 'trusted' | 'teamVisibility'>,
 ): GraphNodeViewer | undefined {
-  const ctx = turnContext.current();
-  const bound = ctx?.graphReadScope?.value;
-  if (!ctx || !bound) return undefined;
-  const ids = [ctx.userId, ctx.resolvedIdariaUserId, bound.kind === 'user' ? bound.userId : undefined];
-  const agentSlug = ctx.agentSlug ?? 'default';
+  const view = kernelGraphReadView();
+  if (!view) return undefined;
+  const bound = view.boundary;
+  const identity = view.identity;
+  const ids = [identity?.userId, identity?.resolvedIdariaUserId, bound.kind === 'user' ? bound.userId : undefined];
+  const agentSlug = identity?.agentSlug ?? 'default';
   return {
     bound,
     agentSlug,
-    ...(ctx.sessionScope ? { ownScope: graphScopeFor(agentSlug, ctx.sessionScope) } : {}),
-    shielded: ctx.privacyHandle !== undefined,
+    ...(view.sessionScope ? { ownScope: graphScopeFor(agentSlug, view.sessionScope) } : {}),
+    shielded: currentTurnIsShielded(),
     viewerIds: [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))],
     ...extra,
   };

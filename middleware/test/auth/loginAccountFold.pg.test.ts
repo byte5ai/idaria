@@ -89,7 +89,12 @@ describe('sign-in account identities against a real Postgres', { skip: !pgAvaila
     await bootstrap.end();
 
     pool = new Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${SCHEMA},public` });
-    for (const file of ['0001_users.sql', '0002_admin_audit.sql']) {
+    // 0004: a password reset clears `password_below_policy_at` (ADR 0396).
+    for (const file of [
+      '0001_users.sql',
+      '0002_admin_audit.sql',
+      '0004_users_password_below_policy.sql',
+    ]) {
       const sql = await readFile(resolve(AUTH_MIGRATIONS_DIR, file), 'utf8');
       // Twice: the schema CI gate double-applies every file in the series.
       await pool.query(sql);
@@ -137,6 +142,7 @@ describe('sign-in account identities against a real Postgres', { skip: !pgAvaila
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry,
         userStore: store,
         signingKey: SIGNING_KEY,

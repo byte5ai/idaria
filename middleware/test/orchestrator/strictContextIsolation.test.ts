@@ -28,13 +28,13 @@ import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 import {
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   SessionLogger,
   type ContextMemoryMode,
 } from '@idaria/orchestrator';
 import { ContextRetriever } from '@idaria/orchestrator-extras';
 import type { TurnOrigin } from '../../packages/harness-channel-sdk/src/turnOrigin.js';
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const AGENT = 'strict-agent';
 /** Only the Teams turn says this; it must not reach the Telegram turn. */
@@ -135,6 +135,9 @@ async function teamsThenTelegram(mode: ContextMemoryMode): Promise<Run> {
   const graph = new InMemoryKnowledgeGraph();
   const requests: string[] = [];
   const orchestrator = new Orchestrator({
+    // ADR-0428 — the agent's automatic memory switch is on: its turns are
+    // knowledge, recallable across conversations (the CONTROL relies on it).
+    memoryExtractionAllowed: () => Promise.resolve(true),
     provider: recordingProvider(
       [
         answer('Notiert.'),

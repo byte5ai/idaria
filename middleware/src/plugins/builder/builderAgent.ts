@@ -53,6 +53,7 @@ import type {
   RebuildScheduler,
   SlotRetryTracker,
 } from './tools/index.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
  * BuilderAgent — builder chat surface that negotiates the `AgentSpec` and
@@ -199,6 +200,8 @@ interface Askable {
 }
 
 export interface BuilderSubAgentBuildOptions {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   name: string;
   /**
    * OM-101 — absent on the subscription path, where the `claude` CLI owns the
@@ -242,6 +245,8 @@ export type BuilderReferenceCatalog = Readonly<
 >;
 
 export interface BuilderAgentDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   resolveProvider: BuilderProviderResolver;
   draftStore: DraftStore;
   bus: SpecEventBus;
@@ -250,6 +255,8 @@ export interface BuilderAgentDeps {
   /** Provider for installed/built-in plugin ids — feeds the B.8
    *  manifestLinter via BuilderToolContext.knownPluginIds. */
   knownPluginIds: KnownPluginIdsProvider;
+  /** ADR 0446 — ids of the bundled modules; the linter refuses them as a draft id. */
+  bundledPluginIds?: KnownPluginIdsProvider;
   /**
    * tsc-gate for `fill_slot` (B.7-2). After a slot write, the tool runs
    * codegen → staging → tsc and surfaces errors so the agent can self-
@@ -383,6 +390,7 @@ export class BuilderAgent {
   private readonly rebuildScheduler: RebuildScheduler;
   private readonly catalogToolNames: CatalogToolNamesProvider;
   private readonly knownPluginIds: KnownPluginIdsProvider;
+  private readonly bundledPluginIds: KnownPluginIdsProvider | undefined;
   private readonly slotTypechecker: SlotTypecheckService;
   private readonly audit: AuditLogger;
   private readonly resolveReferenceCatalog: () => BuilderReferenceCatalog;
@@ -420,6 +428,7 @@ export class BuilderAgent {
     this.rebuildScheduler = deps.rebuildScheduler;
     this.catalogToolNames = deps.catalogToolNames;
     this.knownPluginIds = deps.knownPluginIds;
+    this.bundledPluginIds = deps.bundledPluginIds;
     this.slotTypechecker = deps.slotTypechecker;
     this.resolveReferenceCatalog =
       typeof deps.referenceCatalog === 'function'
@@ -427,7 +436,10 @@ export class BuilderAgent {
         : () => deps.referenceCatalog as BuilderReferenceCatalog;
     this.audit = deps.audit ?? createAuditLogger(deps.draftStore);
     this.systemPromptSeed = deps.systemPromptSeed ?? defaultSystemPromptSeed;
-    this.buildSubAgent = deps.buildSubAgent ?? defaultBuildSubAgent;
+    // ADR 0447 rule 2 — the marker stays in this closure, never on the instance.
+    const build = deps.buildSubAgent ?? defaultBuildSubAgent;
+    const markKernelBuilt = deps.markKernelBuilt;
+    this.buildSubAgent = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
     this.tools = deps.tools ?? builderTools();
     this.maxTokens = deps.subAgentMaxTokens ?? DEFAULT_MAX_TOKENS;
     this.maxIterations = deps.subAgentMaxIterations ?? DEFAULT_MAX_ITERATIONS;
@@ -548,6 +560,7 @@ export class BuilderAgent {
       rebuildScheduler: this.rebuildScheduler,
       catalogToolNames: this.catalogToolNames,
       knownPluginIds: this.knownPluginIds,
+      ...(this.bundledPluginIds ? { bundledPluginIds: this.bundledPluginIds } : {}),
       referenceCatalog: this.resolveReferenceCatalog(),
       slotTypechecker: this.slotTypechecker,
       slotRetryTracker,
@@ -1029,6 +1042,7 @@ function defaultBuildSubAgent(opts: BuilderSubAgentBuildOptions): Askable {
   // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
     return createCliSubAgent({
+      ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
       name: opts.name,
       systemPrompt: opts.systemPrompt,
       model: opts.cliModel,

@@ -2,7 +2,9 @@
  * One-shot migration: reads session transcripts from any local memory dir
  * (typically a copy pulled from Fly) and backfills them into the configured
  * knowledge-graph store. Idempotent — rerunning adds nothing new thanks to
- * the node external-id uniqueness.
+ * the node external-id uniqueness. A turn the graph already holds is kept as
+ * stored (#2692); a missing one is restored as conversation continuity only
+ * (tail-only, no entities, no recall, #2724), not as recall material.
  *
  * Usage:
  *   npx tsx scripts/backfill-from-memory-dir.ts <path-to-memory-dir>
@@ -33,7 +35,7 @@ console.log(`[backfill] before: nodes=${String(before.nodes)} edges=${String(bef
 
 const result = await backfillGraph(store, graph);
 console.log(
-  `[backfill] scopes=${String(result.scopes)} files=${String(result.files)} turns=${String(result.turns)} skipped=${String(result.skippedFiles.length)}`,
+  `[backfill] scopes=${String(result.scopes)} files=${String(result.files)} turns=${String(result.turns)} existing=${String(result.existingTurns)} skipped=${String(result.skippedFiles.length)}`,
 );
 if (result.skippedFiles.length > 0) {
   console.log('[backfill] skipped:', result.skippedFiles);

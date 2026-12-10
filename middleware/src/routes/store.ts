@@ -35,6 +35,9 @@ import type {
   RegistryClient,
   ResolvedRegistryPlugin,
 } from '../plugins/registryClient.js';
+import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 
 interface StoreDeps {
   catalog: PluginCatalog;
@@ -235,8 +238,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       };
       res.json(body);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'store.list_failed', message });
+      answerInternalError(res, { code: 'store.list_failed', text: READ_FAILED_TEXT }, err, 'store');
     }
   });
 
@@ -398,12 +400,13 @@ export function createStoreRouter(deps: StoreDeps): Router {
           verdict = undefined;
         }
       }
+      const viewerEmail = sessionOf(req)?.email;
       const body: StoreGetResponse = {
         plugin,
         manifest,
         install_available: installAvailable,
-        ...(deps.registry.get(id) && req.session?.email && deps.hasBuilderDraft
-          ? { has_builder_draft: await deps.hasBuilderDraft(req.session.email, id) }
+        ...(deps.registry.get(id) && viewerEmail && deps.hasBuilderDraft
+          ? { has_builder_draft: await deps.hasBuilderDraft(viewerEmail, id) }
           : {}),
         ...(deps.registry.get(id) && deps.hasSelfExtensionTemplates
           ? { has_self_extension_templates: deps.hasSelfExtensionTemplates(id) }
@@ -428,8 +431,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       };
       res.json(body);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'store.get_failed', message });
+      answerInternalError(res, { code: 'store.get_failed', text: READ_FAILED_TEXT }, err, 'store');
     }
   });
 
@@ -438,6 +440,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
   // differentiation yet — see the acknowledged gap in agentBuilder.ts), but
   // ack_by/ack_at are persisted for audit.
   router.post('/:id/verdict/ack', async (req: Request, res: Response) => {
+    const ackedBy = signedInEmail(req);
     try {
       const rawId = req.params['id'];
       const id = typeof rawId === 'string' ? rawId : undefined;
@@ -452,8 +455,6 @@ export function createStoreRouter(deps: StoreDeps): Router {
         });
         return;
       }
-      const session = (req as Request & { session?: { email: string } }).session;
-      const ackedBy = session?.email ?? 'unknown';
       const ack = await deps.verdicts.ack(id, ackedBy);
       if (!ack) {
         res.status(404).json({
@@ -464,8 +465,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       }
       res.json({ ack });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'store.ack_failed', message });
+      answerInternalError(res, { code: 'store.ack_failed', text: WRITE_FAILED_TEXT }, err, 'store');
     }
   });
 
@@ -722,7 +722,7 @@ function isNewerVersion(candidate: string, current: string): boolean {
  *  BEFORE installing, and the install flow never shows memory, graph or
  *  network access. They go through the same parser as a local manifest, so an
  *  untrusted or malformed block degrades to "declared none" field by field. */
-function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin {
+export function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin {
   const { entry } = resolved;
   const ver =
     entry.versions.find((v) => v.version === entry.latest_version) ??

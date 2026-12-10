@@ -39,6 +39,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { MCP_AUTH_PROMPT_PREFIX } from '@idaria/plugin-api';
 
+import { consumerHandles } from '../bootHandles.js';
 import { turnContext } from '../turnContext.js';
 
 /** The connect prompts `McpManager` produced during one tool dispatch. */
@@ -75,11 +76,23 @@ export function runWithMcpAuthPromptMint<T>(mint: McpAuthPromptMint, fn: () => T
  * dispatch (an operator test call, a plugin job) there is none and nothing
  * happens.
  */
-export function recordMcpAuthPrompt(prompt: string): void {
-  for (let scope = mintStorage.getStore(); scope !== undefined; scope = scope.outer) {
-    scope.mint.record(prompt);
-  }
-}
+export type McpAuthPromptRecorder = (prompt: string) => void;
+
+/**
+ * #2716 / ADR 0442 — the recorder, a boot handle: only what it records counts
+ * as minted. Slots: the MCP client takes `mcpClient` when its module loads;
+ * `kernel` is the kernel's, closed at boot. Not in the package index.
+ */
+export const installMcpAuthPromptRecorder = consumerHandles<'kernel' | 'mcpClient', McpAuthPromptRecorder, 'mcpClient'>(
+  'MCP auth prompt recorder',
+  ['kernel', 'mcpClient'],
+  (prompt) => {
+    for (let scope = mintStorage.getStore(); scope !== undefined; scope = scope.outer) {
+      scope.mint.record(prompt);
+    }
+  },
+  { mcpClient: 'MCP manager' },
+);
 
 /** A server a turn's connect prompt asks the user to connect (#2312, ADR-0301). */
 export interface McpConnectRequest {

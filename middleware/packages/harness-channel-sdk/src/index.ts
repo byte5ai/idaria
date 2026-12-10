@@ -102,6 +102,13 @@ export type {
   DefaultChannelKeyProvider,
 } from './agentIdentity.js';
 export { normalizeAgentIdentityKey } from './agentIdentity.js';
+export type {
+  CoInviteOutcome,
+  CoInviteRemoval,
+  CoInviteRemovalRequest,
+  CoInviteRequest,
+  ConversationCoInviteProvider,
+} from './coInvite.js';
 // #2043 - native facilitators: authenticated inbound messages, readiness and
 // per-session capabilities.
 export type { ConversationMessageEvent } from './conversationMessage.js';
@@ -258,6 +265,19 @@ export type {
   ApplyAiDisclosureResult,
 } from './aiDisclosure.js';
 
+// ADR-0404 — the failure contract of the non-stream path `chat()`.
+export {
+  CHAT_TURN_ERROR_CODE,
+  CHAT_TURN_ERROR_STAGES,
+  ChatTurnError,
+  isChatTurnError,
+} from './chatTurnError.js';
+export type {
+  ChatTurnErrorFields,
+  ChatTurnErrorInit,
+  ChatTurnErrorStage,
+} from './chatTurnError.js';
+
 // #1094 — wording for a degraded turn (a tool committed, a later step threw).
 // Composed at the delivery boundary through the same locale mechanism as the
 // AI-Act marking above; the orchestrator itself emits only a language-free
@@ -381,9 +401,12 @@ export { suppressNoReplyStream } from './noReplyStream.js';
 // Each channel-kind plugin contributes a ChannelKeyDirectory during
 // activate(); the kernel aggregates them and exposes the union over REST.
 export type {
+  ChannelDirectoryRegistry,
   ChannelKeyDirectory,
   ChannelKeyEntry,
 } from './channelKeyDirectory.js';
+// ADR 0446 — the registry a channel plugin contributes its directory through.
+export { CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME } from './channelKeyDirectory.js';
 
 // #575 Phase 1 — the typed session scope. Lives in the channel SDK because it
 // is consumed by the orchestrator, the kernel AND the channel plugins, and this
@@ -587,3 +610,11 @@ export { answerDetailsText, buildAnswerDetails } from './answerDetails.js';
 export type { AnswerDetails } from './answerDetails.js';
 export { DEFAULT_PACE_PROFILE, paceAckText, runPacedTurn } from './pace.js';
 export type { ChannelPaceProfile, PaceClock, PaceHooks, PacedOutcome } from './pace.js';
+// ADR-0433 — the `[attachments-info]` block, its removal and the upload placeholder.
+export {
+  ATTACHMENTS_INFO_MARKER,
+  attachmentsInfoBlock,
+  stripAttachmentsInfoBlock,
+  uploadPlaceholderLines,
+} from './attachmentsInfo.js';
+export type { UploadPlaceholderFile } from './attachmentsInfo.js';
