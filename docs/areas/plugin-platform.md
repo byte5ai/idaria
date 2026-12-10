@@ -88,7 +88,7 @@ names. `has(name)` is ungated. The registry itself enforces nothing; the kernel 
 guard's field samples, `mcp`) and `RAW_MODEL_SERVICE_NAMES` (`anthropicClient`, `llm`,
 `llmProviderPool`), which only kind `model` and bundled system modules may resolve
 (`RawModelServiceRefusedError` otherwise). Further sets are in
-[PLG-48](plugin-platform-tools.md#plg-48) and [PLG-?](plugin-platform-services.md#boundary-only). A dated,
+[PLG-48](plugin-platform-tools.md#plg-48) and [PLG-30](plugin-platform-services.md#plg-30). A dated,
 closed allowlist (audit 2026-08-20) grandfathers undeclared (plugin, capability) pairs with one
 warning each; its bundled half applies only to catalog origin `bundled`; its Hub half is empty. The
 pair `@idaria/plugin-office` → `privacyRedact` stays allowlisted because capability name and key differ.
