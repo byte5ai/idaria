@@ -28,7 +28,7 @@ can stay in a client's cached list for up to 60 s (the call is checked every tim
 
 <a id="mcp-31"></a>**MCP-31** — Budgets: a body of at most 8 MB (`MAX_REQUEST_BYTES`), 30 s per tool
 (`DEFAULT_TOOL_TIMEOUT_MS`), 4 concurrent calls for the whole endpoint (`DEFAULT_MAX_CONCURRENT_CALLS`), the key's
-per-minute budget ([AUT-4](auth.md#aut-4)), and a separate write budget per binding (default 5, 0 to 600 per minute);
+per-minute budget ([AUT-4](auth.md#aut-4)) counted by this endpoint's own limiter, apart from the chat API's, and a separate write budget per binding (default 5, 0 to 600 per minute);
 `tools/list` advertises `ttlMs` 60 s. Idempotency is advisory: a caller's `params._meta.idempotencyKey` (a non-empty
 string) gives a write tool process-local deduplication; a record is kept 15 minutes, the store holds about 1,000
 records and evicts the oldest first, but never a call still running inside its window; a call that throws or returns
@@ -38,7 +38,7 @@ one the key's binding lists as a write tool (`treatAsWrite`). Every `tools/call`
 is logged to `mcp_call_log` with `caller_kind` `api_key` and the acting identity `apikey:<id>`; arguments and results
 are never recorded. A scope refusal of `tools/list` is noted in the key's usage log only. Known deviation: see [#2908](https://github.com/byte5ai/idaria/issues/2908). Accepted by the maintainers: two requests with the same idempotency key can both run on different
 instances.
-*Source: ADR 0143; ADR 0005.*
+*Source: ADR 0143; ADR 0005; ADR 0141.*
 
 ## Results
 

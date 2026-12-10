@@ -141,8 +141,8 @@ value needs 0.85, a learned plan may then run without the planner, any failure f
 
 <a id="trn-11"></a>**TRN-11** — Hit (kernel wrapper, every non-canvas channel): the service runs the one
 query and renders a templated summary plus a table; the wrapper streams `text_delta` + `done`, records the
-turn through the session logger, and the inner agent is never called; under a Privacy Shield the recorded
-turn gets an empty masked view. A hit is not verified. Miss before any call (service absent, channel
+turn through the session logger (`logSession`), and the inner agent is never called; under a Privacy Shield
+the recorded turn gets an empty masked view and `unprotected: false`. A hit is not verified. Miss before any call (service absent, channel
 filtered, privacy refusal, boundary, invalid plan, tool not permitted): the inner agent runs byte-for-byte.
 Miss after the query ran (`tool-error`, `truncated`, `unmappable`, `empty-result`,
 `summary-unresolvable`; a planned column no returned record fills is `unmappable`, booked as a plan failure,

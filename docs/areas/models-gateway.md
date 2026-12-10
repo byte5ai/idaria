@@ -143,8 +143,8 @@ calls; EUR uses today's rate for every row.
 one call resolves it at the call (`EmbeddingClientSource`): the context retriever, inconsistency and
 merge-candidate detectors, bulk merge services, topic detector, `search_turns_semantic` and durable-rules
 promotion, which answer "embeddings not configured" or promote without a vector after an uninstall. The topic
-detector is published whenever an LLM is available and answers continue-default without embeddings; the
-recall judge's default model resolves `class:fast` per call (an operator-set model stays fixed). Accepted:
+detector is published whenever an LLM is available and answers continue-default without embeddings, and
+`memoryFeatureStatus@1` reports its state at read time; the recall judge's default model resolves `class:fast` per call (an operator-set model stays fixed). Accepted:
 one registry lookup per call; extras use the registry's client, not the graph gate's approved one; a new
 consumer capturing the client at activation regresses this.
 *Source: ADR 0194 item 1.*
@@ -153,7 +153,7 @@ consumer capturing the client at activation regresses this.
 host and `"$config.allowed_hosts"` in `permissions.network.outbound`; `allowed_hosts` is a setup field
 (hosts or URLs, empty by default); at activation the adapter checks every endpoint it will call (base URL,
 and the live URL when enabled) and publishes nothing for an undeclared host, reporting `ctx.status` `error`
-"Endpoint nicht freigegeben". LLM descriptors carry fixed base URLs and are not covered. Accepted: an install
+"Endpoint nicht freigegeben" with a detail naming the host. LLM descriptors carry fixed base URLs and are not covered. Accepted: an install
 already using a custom endpoint stops publishing until the host is listed; the plugin rate limit and the
 audience-host prohibition do not apply to these adapters' own clients.
 *Source: ADR 0200.*

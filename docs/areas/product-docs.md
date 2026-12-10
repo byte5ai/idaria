@@ -81,8 +81,10 @@ proof, capabilities, pitch video, quickstart, how it works, docs index, status, 
 Each capability is one bold label linked to its doc, then one or two sentences that open with what
 the reader gets, as an active verb. A default is written as an action ("Switch it on, and idaria
 checks …"), not as a qualifier ("Opt-in."). Numbers appear only where they are true and sourced.
-No em dash, no middle dot, no negation-reveal hook. The full rules are in `docs/readme-guidelines.md`.
-*Source: ADR 0011 (rules 1–4, 6).*
+No em dash, no middle dot, no negation-reveal hook. The README links the trust page
+(`docs/trust-and-privacy.md`) next to the capabilities. Accepted: a reader who wants the limits needs
+one click more. The full rules are in `docs/readme-guidelines.md`.
+*Source: ADR 0011 (rules 1–4, 6; Consequences).*
 
 <a id="doc-9"></a>**DOC-9** — Defaults and limits live in `docs/trust-and-privacy.md`, install and
 troubleshooting in `docs/getting-started.md`, cloud targets and production secrets in

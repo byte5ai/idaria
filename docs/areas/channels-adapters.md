@@ -23,7 +23,9 @@ what the button would have sent; a message fitting no option stays a message. Ev
 may say that no action of the request was completed, never that nothing changed; a failed turn's notice is `system`, a
 degraded turn's notice is the agent's answer; the `turn_error_details` element holds only the localized stage, the
 reference, the time and, for a degraded turn, the committed tool ids. Feature detection is by shape (`degraded`, the
-`idaria.chat_turn_error` brand, never `instanceof`); an unbranded throw gets the adapter's fixed "state unconfirmed,
+`idaria.chat_turn_error` brand, never `instanceof`); a plugin that must load on an older kernel imports the types with
+`import type` and checks the brand itself, and reads a newer value export through a namespace import tested with
+`typeof`; an unbranded throw gets the adapter's fixed "state unconfirmed,
 check before repeating" notice. Accepted: the core cannot force a third-party connector to render `text` unchanged.
 *Source: ADR 0013; ADR 0021; ADR 0072; ADR 0404.*
 

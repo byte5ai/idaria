@@ -59,7 +59,9 @@ Mutating tools are audited in `builder_audit`, best effort; manual saves are `sp
 coalesced into the latest event of the same owner's draft when the next edit has the same action and slot
 within two seconds of the last (counts summed or bytes replaced, no spec values or source stored; an
 intervening event starts a new burst; agent events append). A choice card offers options, a free answer
-(1–2,000 characters, passed as `answer`) and dismissal, only to the draft owner (others 404), expires after
+and dismissal, only to the draft owner (others 404), who sends `{ value }`, `{ answer }` (1–2,000 characters
+after trimming) or `{ cancel: true }` to `POST /drafts/:id/user-choice/:choiceId` (else `400
+builder.user_choice_invalid_value`); the tool gets free text as `answer`, apart from a button's `value`. It expires after
 five minutes, and a timeout, dismissal or Stop wakes the tool and closes the card in other tabs; actions that
 need confirmation keep their own step. Accepted: the intent check is a substring match; ring buffer, choices,
 AutoFix state and last build status are in memory and single-process.
@@ -135,13 +137,16 @@ per user (LRU); extracts under `data/builder/.previews/`, wiped at boot; extract
 *Source: ADR 0059.*
 
 <a id="bld-27"></a>**BLD-27** — A refused preview turn stores the user's entry with `status: 'declined'` and
-streams `turn_declined` before completion; later turns leave declined entries out of the model input. Each
+streams `turn_declined` before completion; later turns leave declined entries out of the model input; entries
+without a status stay readable and eligible for context. Each
 preview turn runs with session scope `builder-preview:<draftId>`; telemetry counts each draft once across its
 build and preview calls. The Builder agent and preview chat are operator jobs whose sub-agents run outside
 the Privacy Shield; under `IDARIA_PRIVACY_FORCE_GUARDED` the preview chat is refused before anything runs
 (`builder.privacy_shield_required`) and a CLI sub-agent before its spawn. Known deviation: see [#2821](https://github.com/byte5ai/idaria/issues/2821).
 Accepted by the owner: draft and tool content reach the model unmasked on a guarded instance unless the org
-policy is set. Accepted: draft code runs with the kernel's privileges; the preview context is a second
+policy is set. Accepted: draft code runs inside the kernel process with the kernel's privileges, and the
+context is a contract for well-behaved code, not a boundary against hostile code (acceptable only because the
+Builder is an admin tool running the operator's own draft); the preview context is a second
 `PluginContext` that needs every new accessor; test credentials survive restarts.
 *Source: ADR 0236; ADR 0196; ADR 0059.*
 

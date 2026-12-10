@@ -141,11 +141,15 @@ unnamed model gets the plain request. Forced tool choice degrades to `auto` wher
 `disableParallel`. The Anthropic adapter never forwards `temperature`. Effort levels are declared per model
 and a policy naming another is refused at write time. A `ReasoningPart` is echoed unchanged by its producing
 adapter and dropped by others (a block whose prefix no longer matches under the thinking-binding beta is
-dropped and logged). Server tools (`ToolSpec.serverType`) are emitted only by their adapter. One escape hatch:
+dropped and logged). Server tools (`ToolSpec.serverType`) are emitted only by their adapter. Cache breakpoints:
+`LlmRequest.system` is a string or a list of `SystemBlock`s, each with an optional `cache` flag; blocks are
+authoritative over `cacheHints.system`; `cacheHints.tools` puts the breakpoint on the last tool; one TTL per
+request (`CacheHints.ttl`), because Anthropic requires longer-lived entries before shorter ones, so a request
+never mixes lifetimes. One escape hatch:
 `LlmRequest.betas` as documented constants. An adapter whose vendor takes only string tool results raises on
 image parts. Accepted: a caller cannot tell whether a hint applied; allowlists are hand-kept and a new model
 loses features until added; `outputFormat` schemas are forwarded unchecked.
-*Source: ADR 0085; ADR 0399.*
+*Source: ADR 0085; ADR 0399; ADR 0077 (breakpoint contract).*
 
 ## Subscription logins
 

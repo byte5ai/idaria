@@ -130,7 +130,8 @@ until the deadline, where it fails; a `complete` answer updates joins and leaves
 named from a complete roster stays authoritative: departures are taken over, additions never. Only a
 roster that is not `complete` holds a consent window; "everybody contributed/agreed" needs every
 waited-for name matched. Declared lists know sources `declared`, `named`, `posted`; nobody is removed
-by others; without declared names there is no "everybody" and votes are evaluated at the deadline.
+by others; source `posted` means "wrote here, welcomed"; without declared names there is no
+"everybody", votes are evaluated at the deadline, and a person who writes takes part without a welcome.
 Accepted: one bounded platform call per automatic decision.
 *Source: ADR 0025.*
 
@@ -148,11 +149,14 @@ is not the latest. Accepted: one more action per contribution on the scope's bud
 (with importer and origin) and count only after that person confirms in their own message; a name
 matching several participants is refused with the full names. Full early agreement ends no proposal or
 consent window; consent can be withdrawn until the window ends; a consent step has its own window
-(default `changeWindowHours`, never past the deadline). With several processes of one facilitator in a
-conversation, an unreferenced state change gets exactly one question and changes nothing; a reply to
-one process's message decides. A change proposal never reopens a closed step: the accepted change adds
-a linked step (`repeats_step_id`) with fresh contributions; old decisions and derived action items
-become `pending_repeat` until it closes.
+(default `changeWindowHours`, never past the deadline); at its end it closes without a standing
+objection and stays open for moderation with one. With several processes of one facilitator in a
+conversation, an unreferenced state change gets exactly one question, asked by one process only (the
+running one, else the one the message reached), and changes nothing; a reply to one process's message
+decides; "stop" in follow-up ends only that follow-up. A change proposal never reopens a closed step:
+the accepted change adds a linked step (`repeats_step_id`) with fresh contributions, opened at once (an
+open step goes back to pending and resumes after it); old decisions and derived action items become
+`pending_repeat`, their owners are told, and they are replaced when the repeat closes.
 *Source: ADR 0025.*
 
 <a id="fac-15"></a>**FAC-15** — `following_up` and `ended` are derived from `followup_state` and
@@ -167,7 +171,8 @@ live facilitation per conversation.
 `confirmation`, `dispatch`, `done`), limits, result status (`published`, `confirmed`, `not_confirmed`
 with reason `objection`, `electorate_unverified`, `not_delivered` or `stopped`, `aborted`) and
 delivery status. Outbox rows of closing documents carry `closing_id` and `document_version` and are
-dropped only by their closing's limits (absolute 30 days; delivery and dispatch 7 days).
+dropped only by their closing's limits (absolute 30 days; delivery and dispatch 7 days each, dispatch
+counted from the protocol becoming final).
 *Source: ADR 0024.*
 
 <a id="fac-17"></a>**FAC-17** — Confirmation is needed only for a free-text definition of done closed on
@@ -175,17 +180,20 @@ request with more than one participant; otherwise the result is `published`. The
 (`final_confirm_window_hours`, default 24, at most 72) starts when delivery is confirmed and is
 decided at its end: a standing objection → `not_confirmed (objection)`; else the electorate is verified
 fresh, retried hourly for at most 24 h, else `not_confirmed (electorate_unverified)`. Only consent,
-status and stop are taken in `concluding`. A failed delivery closes `closed` with delivery `not
-delivered`. A stop after `concluding` closes with `close_reason = stopped`, ends open windows and
-re-delivers the frozen result as version 2 without a consent request; an operator terminate there is a
-stop; only the kernel ending the process aborts. An abort opens its own closing and dispatches its
+status and stop are taken in `concluding`. A failed delivery closes `closed` (not `aborted`) with
+delivery `not delivered` and result `published` or `not_confirmed (not_delivered)`; the initiator gets
+the report where possible, the operator a log line and an event. A stop after `concluding` closes with
+`close_reason = stopped`, ends open windows and re-delivers the frozen result as version 2 without a
+consent request, marked `not_confirmed (stopped)` or `published`; no abort report, no follow-up, no
+follow-up invitation; an operator terminate there is a stop; only the kernel ending the process aborts. An abort opens its own closing and dispatches its
 protocol, listing invitations already sent. Accepted: a free-text close stays `concluding` for the
 window, and an objection closes it `not_confirmed` instead of reopening it.
 *Source: ADR 0024.*
 
 <a id="fac-18"></a>**FAC-18** — Status in the group gives counts only; a private request by a home
 participant gets names; after the close contributors are named. A nomination its owner has not
-accepted at the freeze is an open point, never an action item. Stakeholder protocols are built from
+accepted at the freeze is an open point, never an action item; a later "yes" bound to the nomination
+is answered once. Stakeholder protocols are built from
 labelled parts (`protocol`, `talk`, `contribution`) with disclosure per stakeholder `full`, `existence`
 (default) or `none`, set when the group confirms the stakeholder: `full` gets protocol and talk, others
 the protocol; contributions never; a note on withheld parts from `existence` up; one mail per
@@ -195,7 +203,8 @@ stakeholder, also without `protocol_mail_enabled`.
 <a id="fac-19"></a>**FAC-19** — Follow-up ends at the earlier of the last due date plus
 `followup_grace_days` (7) and `followup_horizon_days` (90) after `closed`; later due dates are refused.
 Retention is an instance setting, default 90 days, counted from `ended_at`; deletion happens at the
-later of retention end and the end of every open closing and scope. `facilitator_limits` gives single
+later of retention end and the end of every open closing and scope; the facilitations view shows that
+effective deletion time. `facilitator_limits` gives single
 facilitators their own limits; the instance limit applies to all together.
 *Source: ADR 0022 (OD-F4); ADR 0024.*
 
@@ -225,10 +234,14 @@ confirmations, readiness, participants and guest status.
 <a id="fac-22"></a>**FAC-22** — Each session closes bindingly as closing event `session:<id>`, with
 `confirming` only where method or definition of done require it; an ad-hoc meeting nobody scheduled or
 linked ends silently. The session confirmation window survives the facilitation's close; a stop or
-abort ends it with `not_confirmed (stopped)`. A linked session fixes its member-list source when linked;
-a step inside a live session may declare the session's participants its electorate before any
-contribution; session-only participants never count for home steps; media consent is asked and
-decided in the session's chat.
+abort ends it at once with `not_confirmed (stopped)` and re-sends the document without a consent
+request. A linked session fixes its member-list source when linked; its members include home
+participants who are in the chat. A step inside a live session may declare the session's participants
+its electorate before any contribution; then they alone count, guests included, and people only at home
+are not eligible. Session-only participants never count for home steps; leaving the meeting chat ends
+only the session membership; before an automatic decision of a session step the session roster is asked
+fresh. Media consent is asked and decided in the session's chat; anyone there, a guest too, can object
+or stop listening.
 *Source: ADR 0026.*
 
 <a id="fac-23"></a>**FAC-23** — Spoken contributions come from any source that delivers transcribed

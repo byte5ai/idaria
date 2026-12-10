@@ -64,19 +64,20 @@ entry with its real outcome (`ok`, `rate_limited`, `forbidden`, `invalid_request
 key-authenticated route needs the narrowest entry in the static public paths and is mounted outside the session
 gate or marked self-authenticated; key administration stays behind the operator session (401 without one,
 `503 operator_auth.unavailable` without `operatorAuth`). Key routes answer `{ error, message }` (401
-`unauthorized`, 403 `forbidden`, 429 `rate_limited`). Accepted by the maintainers: the limit is per process (N
-replicas allow N times, a restart clears it); a key carries no end user's identity; verification cost grows
-with the number of keys.
-*Source: ADR 0101.*
+`unauthorized`, 403 `forbidden`, 429 `rate_limited`, no `Retry-After`). Accepted by the maintainers: the limit
+is per process and per limiter (N replicas allow N times, a restart clears it; the chat API and the public MCP
+endpoint each keep their own limiter, so a key used on both gets a multiple of its budget); a key carries no end
+user's identity; verification cost grows with the number of keys.
+*Source: ADR 0101; ADR 0141.*
 Tested by: `test/channelApi/rateLimiter.test.ts` › allows up to the configured per-minute capacity, then trips · tracks each key independently
 Tested by: `test/auth/requireApiKey.test.ts` › 429s past the per-key budget and audits it, without invoking the handler · 403s a key that lacks the required scope, and audits it as forbidden · does not audit an unauthenticated call
-Tested by: `test/channelApi/chatRouter.test.ts` › audits status "rate_limited" for an authenticated call over quota · audits status "invalid_request" for a schema-invalid body · audits status "error" when the orchestrator throws mid-turn · audits status "error" for an in-band {type:"error"} event with no throw
+Tested by: `test/channelApi/chatRouter.test.ts` › 429s once a key exceeds its configured rate limit · audits status "rate_limited" for an authenticated call over quota · audits status "invalid_request" for a schema-invalid body · audits status "error" when the orchestrator throws mid-turn · audits status "error" for an in-band {type:"error"} event with no throw
 Tested by: `test/channelApi/auditLog.test.ts` › caps the log at MAX_ENTRIES, dropping the oldest first
 Tested by: `test/channelApi/apiKeyLifecycle.test.ts` › POST stores owner + expiry and writes an api_key.create row without the token · revoke writes one api_key.revoke row; a repeat revoke writes none · two concurrent revokes of one key write a single api_key.revoke row
 Tested by: `test/channelApi/publicPathsExemption.test.ts` › exempts the public chat route · does NOT exempt the key-admin routes · does not exempt an unrelated path that merely starts with the prefix
 Tested by: `test/publicPaths.test.ts` › exempts the public MCP endpoint from the session gate · does NOT widen the bypass to sibling /api/v1/mcp* routes
 Tested by: `test/channelApi/adminKeysRouter.test.ts` › no Cookie header → 401 auth.missing · the #439 scopes surface is BEHIND the gate too · POST / → 503 operator_auth.unavailable
-Tested by: none for the 1–6,000 clamp in the store
+Tested by: none for the 1–6,000 clamp in the store and for the separate chat and MCP limiters
 
 ## Operator sessions
 
@@ -191,8 +192,9 @@ Tested by: none for "the guarded fetch is the default of the MCP OAuth and disco
 
 <a id="aut-11"></a>**AUT-11** — Operator-configured targets: only the metadata pivot is refused. An MCP registry URL
 and a manual `http`/`sse` MCP endpoint are refused for `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`,
-`fd20:ce::254`, `169.254.x` embedded in IPv6 forms and the metadata hostnames; private ranges, Compose names and
-loopback stay allowed; a DNS failure is no refusal. The rule is checked on save (`400 … code: blocked_host`) and on
+`fd20:ce::254`, `169.254.x` embedded in IPv6 forms and the metadata hostnames `metadata.google.internal`,
+`metadata.goog` and `metadata`, on the literal host and on every address it resolves to; private ranges, Compose
+names and loopback stay allowed; a DNS failure is no refusal. The rule is checked on save (`400 … code: blocked_host`) and on
 every connect; a pooled connection is reused without a new check. Brokered credentials go only to the declared host,
 and redirects are never followed. Accepted: the operator rule has a rebinding gap (the MCP transports and registry
 fetch resolve again); it is a control only with `MCP_STDIO_ENABLED=false`; two `ssrfGuard.ts` modules carry

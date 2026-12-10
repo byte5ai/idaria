@@ -174,9 +174,9 @@ legacy, unowned). Team or organisation ownership comes only by promoting a publi
 owner (`POST /api/v1/admin/skills/:skillId/promote`, mounted with a graph pool, any operator session,
 audited `skill.promote`; else `409 skill_promotion.not_eligible`, unknown `404 skill_promotion.not_found`).
 The manifest is signed: `canonicalSkillManifest` fixes `slug`, `name`, `ownerScope`, `status`, `contentHash`,
-`requiredCapabilities` (deduplicated, sorted by code point) as `key=value` lines (a change breaks the
-signing format, locked by a byte-exact test); HMAC-SHA256 with a vault key under `core:skills`, compared in
-constant time; promotion re-signs. `frontmatter.requiredCapabilities` is the one source of what a skill needs
+`requiredCapabilities` (deduplicated, sorted by code point, never case-folded) as `key=value` lines (a
+change breaks the signing format, locked by a byte-exact test); HMAC-SHA256 with a vault key under
+`core:skills`, kept separate from the session key, compared in constant time; promotion re-signs. `frontmatter.requiredCapabilities` is the one source of what a skill needs
 (malformed → `SkillManifestError`). An actor of kind `system` may not write skills (`403
 skill_promotion.automation_blocked`). The lifecycle transitions, personal owner assignment, name resolution
 and sharing exist in code without a caller. Accepted: any operator may promote; rotating the key invalidates

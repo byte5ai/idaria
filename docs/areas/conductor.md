@@ -116,7 +116,8 @@ start also requires every participant's bot to be present in the chat (`teams_co
 `POST /conductors/discussions` does not. Known deviation: see [#2881](https://github.com/byte5ai/idaria/issues/2881). `conductorDiscussions@1` takes neither a
 conversation nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
 refused. A discussion run is marked `authorization: 'mutual_consultation_grants'`; before every contribution the
-speaker's peer gate and grants are checked again (`peer_disabled`; a missing grant ends the run). The floor rotates
+speaker's peer gate and grants are checked again (`peer_disabled`; a missing grant ends the run). The same gate
+filters the roster an agent sees (`chatPeerAgents@1`: caller and each peer must pass). The floor rotates
 through `ctx.participants`; a speaker ends it by declaring `converged`; `ctx.maxTurns` defaults to 16 (2–40); the scaffold
 lives 2 hours. Operators see and stop running discussions in the execution view; the workflow library hides them.
 Accepted: in practice Teams only; one discussion per conversation, and a stale scaffold blocks the chat until its TTL or

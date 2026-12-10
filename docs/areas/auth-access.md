@@ -132,7 +132,8 @@ Tested by: none for the write log line and the sales-only login (Odoo configurat
 values, and secrets reach plugin code through `ctx.secrets`, never the model. The credential broker reads agent and
 account from `kernelTurnIdentity()`; only its offer gate may fall back to the turn scope, because it decides nothing. A
 job acting on memory is audited as a job: `systemActor` (`system:<job>`) is audit-only (authorisation still checks the
-owner); the row carries the nil actor uuid with the job label and the reason, and the pair's `resolved_by` is `null`.
+owner); the row carries the nil actor uuid with the job label, the reason carries the cosine, and the pair's
+`resolved_by` is `null`.
 The operator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
 session `sub`, and never returned to the browser (status says `connected` and `login` only). `admin_audit` stays
 append-only. Known deviation: see [#2851](https://github.com/byte5ai/idaria/issues/2851).

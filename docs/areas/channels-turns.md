@@ -64,7 +64,8 @@ the session's (`mcpUserKey` from the session's OAuth-shaped `sub`/e-mail, the ro
 never `x-user-id`; unset without a substitute). Its channel type is `web`, backed by its own proactive sender, so a routine
 created in a chat delivers into that chat. Session documents are server-held and merged: a `PUT` keeps server-written
 proactive messages the body lacks and keeps their stored text and receipt (a client can neither drop nor rewrite a
-delivery; `resetAt` and the pin are server-owned); `POST …/reset` stamps `resetAt`. Only web
+delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
+`POST …/reset`, which also drops deliveries and stamps `resetAt`. Only web
 chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
 (a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43). Accepted: the web
@@ -137,11 +138,14 @@ least eight hex digits and hyphens. A chat install runs as the signed-in adminis
 connector's delegated sign-in asks for `TeamsAppInstallation.ReadWriteAndConsentForChat` (only the `…AndConsent` variant
 counts) besides `AppCatalog.ReadWrite.All` and `Chat.ReadBasic`; the provisioner wrapper adds the delegated token to every
 `installToChat`/`uninstallFromChat` when the stored credential carries it (team installs untouched); no sign-in, no scope,
-an unreadable store or an older connector stays app-only and never blocks; the connector retries app-only on 401, 403,
-404 or `ResourceSpecificPermissionsMismatch` and reports `actor` and `delegatedFallbackReason`; the actor is the tenant's
+an unreadable store or a connector older than 0.14.0 stays app-only and never blocks; the connector retries app-only on
+401, 403, 404 or `ResourceSpecificPermissionsMismatch` and reports `actor` and `delegatedFallbackReason`, throws other
+errors as before (no app-only retry), and keeps a removal's lookup app-only (only the write Teams reports runs
+delegated); the actor is the tenant's
 one delegated sign-in; a refresh asks for the scopes the stored credential carries; the token is read per call, refreshed
 only when the rotation can be persisted, and never logged, stored elsewhere or returned. Accepted by the owner: a new chat
-can be missing from search for 15 minutes; the administrator's token gains a write scope over apps in their chats; the
+can be missing from search for 15 minutes; in chats the signed-in administrator is not in, the line still names a member
+and the result says `application`; the administrator's token gains a write scope over apps in their chats; the
 same person is named for installs others started; the public-client publisher app needs "Assignment required".
 *Source: ADR 0378; ADR 0392.*
 

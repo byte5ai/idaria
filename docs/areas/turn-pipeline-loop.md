@@ -27,7 +27,10 @@ ledger of its own. Turn hooks do not fire on a re-entry pass.
 session-log row and `onAfterTurn` answer to the ledger instead of writing them; the verifier commits the row
 of the pass it delivers (for a withheld answer, the pass its final verdict was about), once, with the
 entities of every pass and one merged privacy receipt row. The session log stores the raw model answer; the
-AI disclosure is not part of the stored row. Accepted by the maintainers: the ledger lives in one process for
+AI disclosure is not part of the stored row. A withheld answer does not enter memory: the identity guard
+decides last, outside the turn; rows written inside the turn are reported to its gate
+(`identityGuard/answerRecordGate.ts`); a withheld answer's row loses its text while the user's message
+stays, and fact extraction runs only for a kept answer. Accepted by the maintainers: the ledger lives in one process for
 one request (a new message, retried HTTP call or another instance runs tools again); every plugin, MCP,
 domain and sub-agent tool counts as a write on a re-entry miss; the first run's effects stand.
 *Source: ADR 0075.*
@@ -43,7 +46,7 @@ process (`processMemory@1`, similarity 0.6 by default) is materialised without t
 not enforced: the i-th work call completes the i-th step, a failure replans the rest, unreached steps end
 `skipped`; the exit-condition check after each tool is opt-in (`verifyExitConditions`, off); one model pass
 after the turn maps the trace to the steps and corrects the stored record (`mapStepsAtTurnEnd`, on) without
-changing the live card or delaying the answer.
+changing the live card or delaying the answer; when that pass fails, the in-turn result stays.
 *Source: ADR 0076.*
 
 <a id="trn-15"></a>**TRN-15** — A step is done for recall and resume only when its status is `done` and
@@ -154,5 +157,5 @@ apply; the handler does not run), and the call is traced as an orchestrator tool
 note follows: do not repeat the call; after `tool-error` a corrected retry is allowed; with zero rows say so
 or ask. The subscription CLI gets only a data-free hint and may call the tool itself. Misses before any call
 pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
-the fast lane are not in the turn's collection; the CLI duplicate call remains.
+the fast lane are not in the turn's collection, so record-level verifier checks still re-query; the CLI duplicate call remains.
 *Source: ADR 0265; ADR 0221.*

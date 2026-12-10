@@ -123,8 +123,9 @@ wrong statement grants nothing.
 <a id="trn-32"></a>**TRN-32** — A turn through `chat()` ends like the stream: an answer; a degraded answer
 (a tool call committed and a later step threw: `degraded: true`, `committedTools`, `correlationId`); or a
 rejection with `ChatTurnError` (`@idaria/channel-sdk`: `code` `'idaria.chat_turn_error'`, `correlationId` =
-the turn id of the kernel's `turn failed` log line, `stage` ∈ `model`, `limit`, `internal` from the place and
-class of the failure, never message text; unknown stages read as `internal`; the stream's `error` carries the
+the turn id of the kernel's `turn failed` log line, absent only when the turn had no id yet, `stage` ∈
+`model`, `limit`, `internal` from the place and class of the failure, never message text; stages may be
+added in a minor version and unknown ones read as `internal`; the stream's `error` carries the
 same `stage`). The message is a fixed sentence with stage and reference; the original is `cause`, logged once.
 `ChatTurnError` means nothing committed. It is thrown in `Orchestrator.runTurn`; errors the kernel catches to
 steer a request (`ToolReplayAbortError`, blocked prompt mask, unavailable primary model) are not wrapped; a
@@ -139,7 +140,10 @@ answer). Callers that retry failed turns do not retry a degraded one; callers th
 (workflow step, consultation, trigger delivery, the API route) read `degraded`. Decoration `turn_error_details`
 (kind `details`, justification `next_action`, channels `['teams']`) is a convenience: the notice text
 carries the reference everywhere. Accepted: "committed" includes read-only calls; a caller ignoring `degraded`
-takes a notice for a result; a failure outside the turn stays an unbranded throw.
+takes a notice for a result; a failure outside the turn stays an unbranded throw; kernel code that needs a
+turn error's text reads `cause`, and an operator-facing record that does not (a failed workflow step, a
+failed firing) stores the fixed sentence with the reference (the kernel's step, firing and routine records
+read `cause` via `turnFailureDetail`).
 *Source: ADR 0404.*
 
 ## Canvas answers and the fast lane as the agent's
@@ -149,8 +153,10 @@ mirror only from the orchestrator's turn paths and the fast-lane wrapper; the se
 kernel's bundle and no plugin service offers recording. An LLM-free canvas answer (fast-path hit, row
 details, recipe variant, learned in-place plan) is a view, not a turn: nothing is written to the session
 log, graph or capture; its reads still run in the agent's envelope through `ctx.tools.invoke` in the handed-
-out turn; a canvas turn passed on to the agent is recorded as any turn. Recording such answers later needs a
-kernel record path and its own decision. Accepted: later canvas turns do not find them in their recall tail.
+out turn; a canvas turn passed on to the agent is recorded as any turn. Recording such answers later is a
+kernel change with its own ADR in the shape of option B: the kernel writes the record for the turn it handed
+out, with its own scope, agent and user, and must first settle how helper-written prose passes the checks an
+agent's answer passes (identity guard, discretion labels) before it becomes recall material. Accepted: later canvas turns do not find them in their recall tail.
 *Source: ADR 0414.*
 
 <a id="trn-35"></a>**TRN-35** — The fast path is the agent's fast lane: the agent is fixed first; planner,

@@ -203,7 +203,8 @@ pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exist
 `gh api -X PATCH …/branches/main/protection/required_status_checks -F strict=true` plus the ruleset flag. Known deviation:
 see [#2953](https://github.com/byte5ai/idaria/issues/2953). Accepted by the owner: two pull requests that are each green can break `main` together, and a
 `feat`/`fix` among them is released before anyone notices; the guards are procedure of the coordinating session, not
-enforced by GitHub.
+enforced by GitHub. The ruleset's bypass actor (the owner) stays for emergencies; a bypass merge is noted in a
+changelog fragment.
 *Source: ADR 0437; ADR 0158; ADR 0381.*
 
 ## SDK checks
