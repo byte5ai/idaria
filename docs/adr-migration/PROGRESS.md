@@ -152,6 +152,8 @@ The agent updates this file before every commit. On a restart it reads this file
 
 ## Open questions
 
+- deployment (high-stakes): ADR 0086 says the public image has no subscription CLI, but `publish-images.yml` builds every published middleware image with `INSTALL_SUBSCRIPTION_CLIS=true` (D-173; MOD-12 now states the pipeline's behaviour). The owner decides which side holds (licence of the vendor CLI).
+
 <!-- One line each: ADR number, question, the reading the agent chose. -->
 
 - 0023 item 2 (generic `archetype.agent_settings` contract) is in the facilitators spec (FAC-5), the only archetype plugin today; the agent-model core part has no room left.

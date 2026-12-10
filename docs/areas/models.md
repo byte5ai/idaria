@@ -171,8 +171,9 @@ figure in `reference_cost_usd`, recorded once (`SELF_RECORDING_PROVIDER_IDS`). A
 wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`, then the default). A
 kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
 `get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
-turn-bound handler. Known deviation: see DRIFT.md D-62. The public image does not contain the CLI
-(`INSTALL_SUBSCRIPTION_CLIS=false`); when built in, its version is pinned.
+turn-bound handler. Known deviation: see DRIFT.md D-62. The Dockerfile's build switch
+`INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, but the release pipeline builds the published middleware image with it
+`true`, so that image contains the CLI; when built in, its version is pinned. Known deviation: see DRIFT.md D-173.
 *Source: ADR 0086.*
 
 <a id="mod-13"></a>**MOD-13** — Accepted by the maintainers: a consumer plan (Claude Pro/Max, ChatGPT
