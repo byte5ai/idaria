@@ -10,6 +10,11 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.139.1 — 2026-12-10
+
+Doc comments only: the examples in `pluginContext.ts` no longer name byte5. No type change;
+the declaration snapshot is unchanged.
+
 ## 1.139.0 — 2026-12-09
 
 ADR 0446: kernel services that published plugins resolve are bound to the caller. Additive in the
