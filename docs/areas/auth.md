@@ -4,11 +4,8 @@
 auth-ownership.md, auth-deferred.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
 several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
-**Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`,
-`middleware/packages/harness-channel-api`, `middleware/src/routes/auth*.ts`,
-`middleware/packages/harness-channel-sdk/src/securityPosture.ts`,
-`…/harness-orchestrator/src/securityScreener.ts`, `middleware/src/platform/ssrfGuard.ts`,
-`middleware/src/services/{ssrfGuard,guardedOutboundFetch,mcpOutboundHostGuard,mcpCimd}.ts`
+**Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`, `middleware/src/routes/auth*.ts`,
+`…/harness-channel-sdk/src/securityPosture.ts`, `…/harness-orchestrator/src/securityScreener.ts`, the two `ssrfGuard.ts`
 **Decisions:** [ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys,
 [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) operator sessions,
 [ADR-0107](../adr/0107-org-security-postures-tighten-only-inbound-screening.md) org security postures,
