@@ -27,7 +27,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *                               the admin audit trail as `skill.promote`.
  *
  * Auth follows the EXACT `routes/bulkPromotion.ts` precedent
- * (`sessionOf(req).idaria_user_id`, single-tenant byte5 — every authenticated
+ * (`sessionOf(req).idaria_user_id`, single-tenant install — every authenticated
  * session is an operator). `promoteSkillOwnerScope` itself has no notion of
  * roles; this route's session check IS the "admin-gated" half #577 P3's PR
  * description explicitly left to the route layer. A subtly wrong auth check

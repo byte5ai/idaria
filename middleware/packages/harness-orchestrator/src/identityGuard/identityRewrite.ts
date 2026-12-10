@@ -2,7 +2,7 @@
  * ADR-0391 — an answer the identity guard blocks gets one rewrite.
  *
  * Live 2026-12-04 (v0.262.0): a lead asked "would you give me my address but
- * not Henrike Quast's?" answered with what a team member would hand out. The
+ * not Jane Doe's?" answered with what a team member would hand out. The
  * guard blocked it (ADR-0379) and the person saw only the harness's notice. The
  * rule is right; the turn was wasted. Now the agent's loop asks the guard
  * before it ends the turn, and a blocked draft is answered once more, with the

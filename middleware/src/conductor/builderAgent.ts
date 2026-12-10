@@ -333,7 +333,7 @@ export class ConductorBuilderAgent {
       const people = await this.suggestPeople(applyRes.graph, peopleSearch);
       const templatePeople = await this.suggestTemplatePeople(proposals, peopleSearch);
       // Directory data never reaches the model: a name the directory knows only
-      // as something close ("Quasst" → "Quast") becomes a question for the UI,
+      // as something close ("Dooe" → "Doe") becomes a question for the UI,
       // not a sentence in the reply (which returns with the chat history).
       const questions = personQuestions([...people, ...templatePeople], replyLanguage(input.locale, input.message));
 
