@@ -130,7 +130,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | channels | [x] 5,360 in 4 parts (H1–H5) | [ ] | |
 | mcp | [x] 7,840 in 6 parts (X1–X5) | [ ] | |
 | builtin-tools | [x] 2,176 (B1–B2) | [ ] | |
-| web-ui | [ ] | [ ] | |
+| web-ui | [x] 6,400 in 5 parts (W1–W5) | [ ] | |
 | desktop | [ ] | [ ] | |
 | deployment | [ ] | [ ] | |
 | ci-process | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-151, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-41, CON-40, CHN-26, MCP-47, TLS-13. Next: web-ui (extracts W1–W5 running; UI checked at the admin-ui.json pin f8f9c6c, the local clone checkout is behind it).
+- Next free rule ids: DOC-23, AGT-152, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-41, CON-40, CHN-27, MCP-48, TLS-13, WUI-36. Next: desktop.
 
 ## Open questions
 
@@ -176,7 +176,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - 0010: `DROPPED none` (the canvas packages left the repo in #1682). Phase 2 rechecks that no renderer in this repo still binds the icon specs.
 - Status drift seen while classifying: 0382, 0383 still say `Proposed` but are on `main` (#2454); 0381's body still says `Proposed`; 0152 still says installers build on every release (0372 changed it); the ledger's `superseded_by` lists records that are only amended in part (0012, 0013, 0113, 0386, 0387).
 
-- web-ui pass: ADR 0397 rule 2 says the chat cache key `accountId` is the caller's `users.id`, but `GET /api/chat/sessions` returns the viewer `sub` (`middleware/src/routes/chatSessions.ts:372`); settle in the 0397 extraction (A5 note on 0180).
+- web-ui (settled): ADR 0397's `accountId` is the session `sub`, not `users.id` (WUI-9, D-149). Open for the owner: ADR 0155's Lume rule no longer holds in idaria-admin and no record replaces it (D-145); most of ADR 0159's i18n checks were replaced by idaria-admin's own rules (D-160); 0160's per-segment boundaries and guard are gone (D-146). D-163 is material: saving a workflow in the designer drops `human.notifyOnOpen`, so a quiet step messages its holders again. UI rules are checked at the admin-ui.json pin f8f9c6c.
 
 - memory: D-96 (an `enforce` context turn reads transcripts, against ADR 0116's unconditional sentence) is privacy-relevant; the owner decides whether the record meant only `enforce-strict`/`members` or the code leaks. ADR 0034's deferred "no notification for scopes, reservations, kill switches, grants" was not in the facilitators spec and is placed as MEM-5.
 - mcp: three behaviours changed after their records without an amending ADR and the specs state the code: a stdio timeout retires the child (#2307, D-131), import refuses bad stdio env keys with 422 while an operator save answers 400 (#2532, ADR 0402), the server list shows `refusedEnvKeys` (#2529). The owner decides whether any of these needs a record. ADR 0418 says the wizard sets `plugin_only` for a plugin connect; the kernel sets it at creation from the entry's `recommended_access` (MCP-45). For the web-ui pass: the pinned UI (idaria-admin f8f9c6c) shows a fixed stdio hint and never uses `stdioIsolated`/`stdioIsolationError` (ADR 0270), and shows "active" for a binding whose key is revoked or expired instead of "Key inactive" (ADR 0213); both are in X3's notes.
@@ -196,3 +196,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10: channels done (CHN-1..24 in 4 parts, D-124..D-130; D-126/D-129: plugin-stated origin ids dropped at intake). H5 placed MEM-40, AGT-149, PLG-124, AUT-55.
 - 2026-12-10: mcp done (MCP-1..46 in 6 parts, D-131..D-140); X5 placed TRN-39, TRN-40, MOD-31, CHN-25, CON-39, AGT-150 in finished areas and added sources (AUT-11 ← 0139, PRV-16 ← 0297).
 - 2026-12-10: builtin-tools done (TLS-1..12 in one file, D-141..D-143).
+- 2026-12-10: web-ui done (WUI-1..35 in 5 parts, D-144..D-170; checked at the pinned idaria-admin commit); CHN-26, MCP-47, AGT-151 hold the kernel halves found.
