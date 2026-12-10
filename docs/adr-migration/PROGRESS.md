@@ -124,7 +124,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | turn-pipeline | [x] | [ ] | 5,604 in 3 parts |
 | models | [x] | [ ] | 4,351 in 2 parts |
 | privacy | [ ] | [ ] | |
-| auth | [ ] parts 1–6 (A1–A4) | [ ] | |
+| auth | [ ] parts 1–7 (A1–A5) | [ ] | |
 | memory | [ ] | [ ] | |
 | conductor | [ ] | [ ] | |
 | channels | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-29, TRN-38, MOD-30, AUT-42, BLD-30. Auth parts left:, auth-ownership (A5), auth-deferred (A6); then privacy (V1–V5).
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-49. Auth parts left: auth-deferred (A6); then privacy (V1–V5).
 
 ## Open questions
 
@@ -175,6 +175,8 @@ The agent updates this file before every commit. On a restart it reads this file
 - 0006, 0155, 0159, 0160, 0161: the operator-UI code lives in `byte5ai/idaria-admin` (ADR 0364). Kept as `RULE web-ui` to lose nothing; phase 2 checks them against that repository and drops what no longer holds.
 - 0010: `DROPPED none` (the canvas packages left the repo in #1682). Phase 2 rechecks that no renderer in this repo still binds the icon specs.
 - Status drift seen while classifying: 0382, 0383 still say `Proposed` but are on `main` (#2454); 0381's body still says `Proposed`; 0152 still says installers build on every release (0372 changed it); the ledger's `superseded_by` lists records that are only amended in part (0012, 0013, 0113, 0386, 0387).
+
+- web-ui pass: ADR 0397 rule 2 says the chat cache key `accountId` is the caller's `users.id`, but `GET /api/chat/sessions` returns the viewer `sub` (`middleware/src/routes/chatSessions.ts:372`); settle in the 0397 extraction (A5 note on 0180).
 
 ## Run log
 
