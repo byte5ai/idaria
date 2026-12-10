@@ -60,7 +60,7 @@ wrong step until the record is corrected; a planned turn costs extra small-model
 <a id="trn-16"></a>**TRN-16** — The stable prompt precedes every per-turn block. The orchestrator's system
 blocks, in order: stable domain prompt (cached, with any `responseGuard@1` rules prepended inside it),
 prior context when present (cached), per-turn date header (not cached), per-turn hint such as a verifier
-correction (not cached). Known deviation: see DRIFT.md D-55. Every orchestrator breakpoint is `{ type:
+correction (not cached). Known deviation: see [#2826](https://github.com/byte5ai/idaria/issues/2826). Every orchestrator breakpoint is `{ type:
 'ephemeral', ttl: '1h' }`. Dynamic tool specs are sorted by name with a locale-pinned comparison (`'en'`),
 and the last carries the breakpoint; ordering is advertisement only (dispatch resolves by name). One spec per
 name: the survivor is the spec whose handler dispatch runs (v4, then kernel `memory`, native, kernel,
@@ -92,7 +92,7 @@ MCP total `IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS` 180 s, dispatch `IDARIA_TOOL_DI
 none); the outer bound must be strictly looser than the MCP worst case with retries, and
 `assertTimeoutHierarchy()` throws at boot otherwise (such a deployment does not boot). A malformed or
 negative value is replaced by the default (with a warning only for the dispatch timeout). Known deviation:
-see DRIFT.md D-56. A call past its deadline answers the model with an `Error:` result; its late result and
+see [#2827](https://github.com/byte5ai/idaria/issues/2827). A call past its deadline answers the model with an `Error:` result; its late result and
 late sub-agent events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
 characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
 each iteration; the bus is per process (multi-instance needs sticky sessions).

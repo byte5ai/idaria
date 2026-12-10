@@ -36,7 +36,7 @@ installed registry); bundles at most 50 MB; one transaction covers metadata and 
 bundle_hash)`; the same state returns the existing snapshot). Drift is append-only in `profile_health_score`: a worker
 daily at 03:00 (process-local time) and on demand compares each profile's deploy-ready snapshot with live state and
 stores a score between 0 and 1 and the diverged assets; a profile without a deploy-ready snapshot is skipped and one
-failure does not stop the others. Known deviation: see DRIFT.md D-99. The subsystem needs Postgres (both series run on
+failure does not stop the others. Known deviation: see [#2870](https://github.com/byte5ai/idaria/issues/2870). The subsystem needs Postgres (both series run on
 the graph pool). Accepted: up to 50 MB per snapshot with no retention; one health row per profile per day;
 `is_deploy_ready` is a boolean.
 *Source: ADR 0122.*
@@ -52,7 +52,7 @@ one table `memory_files` (`virtual_path` primary key, `text_pattern_ops` prefix 
 `_brand` shared, `/memories/sessions/<scope>/YYYY-MM-DD.md` transcripts, `/memories/chat-sessions/<id>.json` web chat
 tabs, `/memories/ui-prefs` per-user settings. The model never sees the physical tree: a namespacer maps `/memories` to
 the agent's root, and `ScopedMemoryStore` filters by grant: `list` and `*Exists` hide what is out of scope, `readFile`
-out of scope throws `MemoryScopeViolation`, writes throw. Known deviation: see DRIFT.md D-100. Operator code (purge,
+out of scope throws `MemoryScopeViolation`, writes throw. Known deviation: see [#2871](https://github.com/byte5ai/idaria/issues/2871). Operator code (purge,
 promote) runs on the root store through the port, so it works on both backends.
 *Source: ADR 0123; ADR 0322.*
 
@@ -112,5 +112,5 @@ chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 <a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (set by the desktop shell) every Postgres connection the
 kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
 archetype plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
-connect timeout). Known deviation: see DRIFT.md D-172.
+connect timeout). Known deviation: see [#2943](https://github.com/byte5ai/idaria/issues/2943).
 *Source: ADR 0153.*

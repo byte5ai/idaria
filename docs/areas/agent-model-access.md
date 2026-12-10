@@ -42,8 +42,7 @@ from the kernel's record of the asking turn, never from the request; no record m
 chat and every channel alike; the originator is the routine's creator on record, from the kernel's
 record of the creating turn. Unattended kind `trigger`: started by the trigger executor; the
 originator recorded at creation is the person in whose turn the agent created it. An `on_event`
-firing carries no originator and no readers and runs no scoped tool. Known deviation: see DRIFT.md
-D-10.
+firing carries no originator and no readers and runs no scoped tool. Known deviation: see [#2781](https://github.com/byte5ai/idaria/issues/2781).
 *Source: ADR 0424 points 8–9.*
 
 <a id="agt-136"></a>**AGT-136** — In an unattended run a scoped tool runs only when the originator holds
@@ -58,8 +57,7 @@ originator.
 (a recipient computed during the run, a message or mail a tool sends, a contribution to another
 agent, a write to another system) is checked as an egress against the scope. A scoped routine
 delivery is flagged `accessScoped` and never read back as context, and a turn that read a scoped tool
-is stored tail-only, without recall, embedding or entity capture. Known deviation: see DRIFT.md
-D-11.
+is stored tail-only, without recall, embedding or entity capture. Known deviation: see [#2782](https://github.com/byte5ai/idaria/issues/2782).
 *Source: ADR 0424 points 9–10.*
 
 <a id="agt-138"></a>**AGT-138** — A scoped tool's result carries the scope as a discretion label (kind
@@ -75,7 +73,7 @@ administrators only.
 leaves the kernel (every plugin and MCP tool; purpose and input are not judged) is an egress. It
 passes only back into the scope's own system: a tool of the declaring plugin registered with that
 same scope. A system whose operator-declared readership holds the scope does not pass. Known
-deviation: see DRIFT.md D-12. Delivery to people always goes through the kernel's send services with
+deviation: see [#2783](https://github.com/byte5ai/idaria/issues/2783). Delivery to people always goes through the kernel's send services with
 recipients checked.
 *Source: ADR 0424 point 10.*
 

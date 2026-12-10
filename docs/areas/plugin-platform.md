@@ -112,8 +112,7 @@ and `ui` (manifest rejected). Installing attaches nothing to an agent.
 (`package.retired_kind`, `package.persona_declared`); packages installed earlier keep running as
 legacy and are recorded `errored`/`kind_retired`. No plugin may register a persona, speaker, channel
 identity or conversation endpoint answering on its own behalf; channel plugins only transport for
-kernel-managed agent identities. This boundary is checked at ingest only. Known deviation: see
-DRIFT.md D-18. Capability plugins hold only technical state, never conversation memory; their
+kernel-managed agent identities. This boundary is checked at ingest only. Known deviation: see [#2789](https://github.com/byte5ai/idaria/issues/2789). Capability plugins hold only technical state, never conversation memory; their
 internal model calls run in the caller's agent turn and appear in its trace and usage.
 *Source: ADR 0014; ADR 0048.*
 
@@ -126,7 +125,7 @@ bounded by the scope's deadline and budget); inbound processing (for example tra
 message before a turn; outside a turn charged to the channel plugin); operator job (operator-tools
 budget, `OPERATOR_TOOLS_DAILY_MODEL_CALLS` 20,000 per day); maintenance run (only `embed`,
 `MAINTENANCE_DAILY_MODEL_CALLS` 200,000). "Never posts" is declared per kind (`effects`), not checked
-at run time. Known deviation: see DRIFT.md D-15. An archetype plugin's `ctx.llm` runs only under an
+at run time. Known deviation: see [#2786](https://github.com/byte5ai/idaria/issues/2786). An archetype plugin's `ctx.llm` runs only under an
 execution scope (`LlmScopeRequiredError`); a capability plugin's `ctx.llm` runs in the calling turn's
 context and, in a guarded turn, is masked and restored through the turn's privacy handle.
 *Source: ADR 0017; ADR 0165.*
@@ -134,7 +133,7 @@ context and, in a guarded turn, is masked and restored through the turn's privac
 <a id="plg-11"></a>**PLG-11** — Raw model clients and provider pools are never granted to plugins;
 plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system modules,
 which build providers from `llmProviderPool@1`. Only model plugins hold model credentials. Known
-deviation: see DRIFT.md D-16.
+deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
 *Source: ADR 0017; ADR 0165; ADR 0215.*
 
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
@@ -143,7 +142,7 @@ allowlist mode) and, optionally, `public-web` with the private-range blocklist, 
 an installed model provider. It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
 `private_address`); redirects are checked hop by hop. Packages bundled in the image count as kernel
-code. Known deviation: see DRIFT.md D-17. Accepted: every model call site must map to a context;
+code. Known deviation: see [#2788](https://github.com/byte5ai/idaria/issues/2788). Accepted: every model call site must map to a context;
 uncovered sites are listed at `GET /api/v1/admin/model-gateway`.
 *Source: ADR 0017.*
 
@@ -226,8 +225,7 @@ an archetype, adds kernel capabilities or removes conductor-only marks needs con
 `package.migration_timeout`); its vault and memory writes are not rolled back. Status: 409 when the
 package is fine but this host says no (the conflict codes, `package.incompatible_core`,
 `package.install_review_stale`, `package.grant_cleanup_failed`); 413 for size caps; 422 for everything
-else. Body `{ code, message, params?, details? }`, `message` in one fixed language. Known deviation: see
-DRIFT.md D-19. `activated: true` appears only when this ingest started the plugin; `activation_error`
+else. Body `{ code, message, params?, details? }`, `message` in one fixed language. Known deviation: see [#2790](https://github.com/byte5ai/idaria/issues/2790). `activated: true` appears only when this ingest started the plugin; `activation_error`
 and `activation` only when it tried and failed. Accepted: no publisher signature or import scan; some
 messages are German.
 *Source: ADR 0048.*
@@ -239,7 +237,7 @@ messages are German.
 plugin's id; everything else to the entry's `config`. Vault invariants: namespaced by plugin id, no
 handle crosses a namespace, values are never listed (only `listKeys`), uninstall purges the namespace.
 `ctx.secrets` offers `get`, `require` (`MissingSecretError`) and `keys`; `ctx.config` offers `get` and
-`require` (`MissingConfigError`). Known deviation: see DRIFT.md D-20. Runtime writes
+`require` (`MissingConfigError`). Known deviation: see [#2791](https://github.com/byte5ai/idaria/issues/2791). Runtime writes
 (`ctx.secrets` writes, `ctx.config.set` for declared non-secret fields) need
 `permissions.secrets.runtime_write` and stay in the plugin's namespace. OAuth is kernel-owned: the broker
 runs the code flow and stores tokens in the plugin's namespace, and no plugin code runs in the loop.

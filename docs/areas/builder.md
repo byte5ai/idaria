@@ -39,7 +39,7 @@ never re-rooted); `timeoutSeconds` is clamped down to `maxRunSeconds`.
 orchestrator plugin (default off). Before touching a sandbox it applies `defaultCommandPolicy()` (recursive
 `rm`, force-push, destructive SQL, fork bombs, pipe-to-shell). The dispatch-time `guardToolCommands` reads
 `TurnContextValue.commandPolicy`, which no kernel code sets, so only this floor applies. Known deviation:
-see DRIFT.md D-52. an
+see [#2823](https://github.com/byte5ai/idaria/issues/2823). an
 unresolvable policy, a `require_approval` decision and a command that cannot be fully normalised are
 refusals (there is no approval flow). `execute` declares no `writeCapabilities`; its effects are untyped and
 not deduplicated on replay. Stub tests assert the exact `docker` argv; real-container tests behind
@@ -188,7 +188,7 @@ overrides), scope `public_repo`; the `device_code` stays on the server, one flow
 GitHub's interval. `POST /preview` lets the model rewrite the note into an English title and body; `POST
 /create` files it under the operator's account. A diagnostics excerpt never reaches the model; it is
 redacted in full, tail-cut to 8 KB and appended collapsed. The operator's note and the model's text get
-only mention, reference and HTML defanging. Known deviation: see DRIFT.md D-45.
+only mention, reference and HTML defanging. Known deviation: see [#2816](https://github.com/byte5ai/idaria/issues/2816).
 *Source: ADR 0069.*
 
 <a id="bld-16"></a>**BLD-16** — The Builder's `idaria_report_core_bug` drops what is the draft's own

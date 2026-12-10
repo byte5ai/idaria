@@ -33,7 +33,7 @@ Tested by: none for PKCE and `state`, and for the enable audit row
 for `local`, the IdP's stable id for OIDC (Entra: `oid`); the same person through two providers is two rows, with no
 linking between sign-in providers; the session carries `provider` and `sub`. `ADMIN_ALLOWED_EMAILS` (environment,
 not vault) gates every provider except `local`: at sign-in an address off the list gets `401 auth.unknown_user`, no
-`users` row and no session; on every later evaluation `403 auth.not_whitelisted`. Known deviation: see DRIFT.md D-68.
+`users` row and no session; on every later evaluation `403 auth.not_whitelisted`. Known deviation: see [#2839](https://github.com/byte5ai/idaria/issues/2839).
 One role: `UserRole` is the literal `'admin'` (column default and CHECK); every signed-in account can create users,
 mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400). Guard rails are
 structural: an admin cannot disable or delete their own row (`409 admin_users.self_lockout`). An API key never fills

@@ -23,7 +23,7 @@ evaluation and holds per-locale floors; a package with a test script and no test
 than run with `--passWithNoTests`; `desktop-apps.yml` takes `require_release`, so a missing release fails instead of
 attaching nothing; `npm run test:filetimes` fails when a test file uses more than half of the file-scoped
 `--test-timeout`. Generated artifacts are drift-checked (`plugin-ui:css:check`, `manifest:i18n:check`, the compose
-overlay render, "overlay images are pullable"). Known deviation: see DRIFT.md D-178. Accepted by the maintainers: the
+overlay render, "overlay images are pullable"). Known deviation: see [#2949](https://github.com/byte5ai/idaria/issues/2949). Accepted by the maintainers: the
 kernel suite runs on Node 22 only, although the desktop app runs the kernel on Electron's Node.
 *Source: ADR 0149; ADR 0364; ADR 0369; ADR 0375.*
 
@@ -92,7 +92,7 @@ entry that still covers a finding fails the leg; one within 14 days of expiry is
 matches nothing is flagged for removal (a clean tree goes through the gate too); a malformed entry fails all legs.
 Dependabot runs weekly on Monday 06:00 Europe/Berlin, one npm block per audited directory, at most five open PRs each,
 dev-tooling patches and minors grouped, and named majors held with reasons in `.github/dependabot.yml`. Known deviation:
-see DRIFT.md D-179. Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
+see [#2950](https://github.com/byte5ai/idaria/issues/2950). Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
 2026-11-23 until 2027-02-21 (inbound Bot Framework requests never reach the affected array schemas).
 *Source: ADR 0151.*
 
@@ -108,7 +108,7 @@ clone never receives commits: `.hooks/pre-commit` refuses a commit from the main
 for one command, and `git config engineering-standards.main-tree-discipline false` per repository. `main` is reached only
 through PRs with Conventional Commit subjects, squash-merged, the PR title becoming the commit subject, without
 `Co-Authored-By` trailers for AI agents. `scripts/*.workflow.mjs` never push or merge on their own; opening or merging a
-PR is an explicit step of a top-level session. Known deviation: see DRIFT.md D-180. Accepted by the maintainers: hooks are
+PR is an explicit step of a top-level session. Known deviation: see [#2951](https://github.com/byte5ai/idaria/issues/2951). Accepted by the maintainers: hooks are
 local and opt-in, so a clone that never ran `script/setup` is held only by branch protection; the constitution has
 drifted and still binds as written until bumped.
 *Source: ADR 0157; ADR 0451.*
@@ -163,7 +163,7 @@ fails when the pinned commit has no root `Dockerfile`; both `audit` legs need it
 has built. The `web-ui` job, its `audit` leg, its Dependabot blocks and `web-ui (build, no push)` are gone from this
 repository. Pull-request image checks (`middleware (build, no push)`, `admin-ui pin (build, no push)`) read the build
 cache of `main`'s amd64 leg and write none; the middleware check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
-that is released ([DEP-8](deployment.md#dep-8)). Known deviation: see DRIFT.md D-181. Accepted by the owner: a fork pull
+that is released ([DEP-8](deployment.md#dep-8)). Known deviation: see [#2952](https://github.com/byte5ai/idaria/issues/2952). Accepted by the owner: a fork pull
 request never builds the pin, so a fork's pin is first built by release CI; the UI's tests and i18n checks run only in
 the admin repository's CI; a pull request's repeated pushes read `main`'s cache instead of sharing their own.
 *Source: ADR 0364; ADR 0369; ADR 0374.*
@@ -201,7 +201,7 @@ After each batch it checks the `push` runs on `main`; when `main` turns red, lan
 requests land only after review. The `merge_group` trigger, the `scope` answer for merge groups (always full) and the
 pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is
 `gh api -X PATCH …/branches/main/protection/required_status_checks -F strict=true` plus the ruleset flag. Known deviation:
-see DRIFT.md D-182. Accepted by the owner: two pull requests that are each green can break `main` together, and a
+see [#2953](https://github.com/byte5ai/idaria/issues/2953). Accepted by the owner: two pull requests that are each green can break `main` together, and a
 `feat`/`fix` among them is released before anyone notices; the guards are procedure of the coordinating session, not
 enforced by GitHub.
 *Source: ADR 0437; ADR 0158; ADR 0381.*

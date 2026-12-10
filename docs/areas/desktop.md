@@ -109,7 +109,7 @@ installers (ad-hoc on macOS); with Apple secrets it signs, notarizes and staples
 legacy `.p12` path only for certificates issued before 2023-06-01). When signing is configured and an artifact comes out
 unsigned, the build fails (a partial Azure configuration fails too), and the Windows publisher name from the signing
 certificate is pinned into `app-update.yml` and checked. The macOS Developer-ID check runs with notarization; a hand-started
-`notarize=false` build is marked not releasable. Known deviation: see DRIFT.md D-171. Accepted by the maintainers: until
+`notarize=false` build is marked not releasable. Known deviation: see [#2942](https://github.com/byte5ai/idaria/issues/2942). Accepted by the maintainers: until
 Windows signing secrets exist in a repository, its Windows installers ship unsigned and SmartScreen warns.
 *Source: ADR 0152.*
 

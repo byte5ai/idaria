@@ -55,14 +55,14 @@ evaluated again.
 
 <a id="con-25"></a>**CON-25** — Bounds: publish refuses a cycle in the directed graph of `workflow` triggers over all active
 versions plus the graph being published (`workflow_trigger_cycle`, naming the slugs); a self-reference is refused as
-`invalid_workflow_trigger`. Known deviation: see DRIFT.md D-115. At run time a target already in `triggerSource.chain`, or
+`invalid_workflow_trigger`. Known deviation: see [#2886](https://github.com/byte5ai/idaria/issues/2886). At run time a target already in `triggerSource.chain`, or
 the ending run's own workflow, is not started (`trigger_cycle`). Depth: `triggerSource.depth` is 1 for the first
 follow-up and a run at depth 3 starts none (`trigger_chain_too_deep`); a longer chain at publish warns
 `workflow_trigger_chain_long`. Rate: at most 60 starts per rolling 60 minutes per (source, target), counted from stored
 runs (`trigger_rate_limited`). When a bound hits, nothing starts, the reason is logged and an incident opens on the target
 (category `workflow`; no message to people, no admin audit). A filter not matching, an outcome not listed or a disabled
 target is a log line only (the disabled case as suppressed `workflow_disabled`); a target without an active version is not
-listed at all. Known deviation: see DRIFT.md D-116. Accepted: the publish check sees active versions only and two
+listed at all. Known deviation: see [#2887](https://github.com/byte5ai/idaria/issues/2887). Accepted: the publish check sees active versions only and two
 concurrent publishes can close a cycle (the run-time check stops it); the rate bound is per pair.
 *Source: ADR 0435.*
 
@@ -87,7 +87,7 @@ allowed for a source run with a label record (the follow-up inherits its labels,
 a source run without one it is refused at run time against the version that run ran on. A mapped value must carry no
 personal data (the operator's contract; the kernel checks shape and size); person fields of typed results are not in the
 context and cannot be mapped. `filter` may test any path, agent output included; it reads, it does not copy. Known
-deviation: see DRIFT.md D-120. Accepted: a filter leaks one bit per ending run; a `pass` value is as clean as the
+deviation: see [#2891](https://github.com/byte5ai/idaria/issues/2891). Accepted: a filter leaks one bit per ending run; a `pass` value is as clean as the
 operator's mapping (reached only by retention and the user purge); the kernel does not check action output that echoes
 agent output.
 *Source: ADR 0435; ADR 0438 (item 4).*

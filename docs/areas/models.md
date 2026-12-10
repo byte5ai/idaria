@@ -23,7 +23,7 @@ runtime (adapter registry, provider catalog, factory, pool, model registry) and 
 `@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is a
 lint error in production sources except `packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`;
 other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Known
-deviation: see DRIFT.md D-57. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
+deviation: see [#2828](https://github.com/byte5ai/idaria/issues/2828). Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
 `claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
 `baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the
 built-ins; vendor deviations are `ProviderQuirks` (`maxTokensField`, `dropToolChoice`, `checkBaseResp`,
@@ -37,9 +37,9 @@ at the provider boundary (`toLlmRequest`, `fromLlmResponse`). Every provider cal
 before reaching its backend, once per `complete()` and once per `stream()` (its own retries are one call);
 the function lives in the contract package and the host installs its behaviour. Gate refusals
 (`ModelCallNotCoveredError`, `ModelCallRefusedError`, `LlmScopeRequiredError`) are never retried and never
-become a helper's silent fallback. Known deviation: see DRIFT.md D-58. The contract is versioned
+become a helper's silent fallback. Known deviation: see [#2829](https://github.com/byte5ai/idaria/issues/2829). The contract is versioned
 (`LLM_PROVIDER_API_VERSION`): major on a breaking change to an exported type, minor on an addition. Known
-deviation: see DRIFT.md D-59. Accepted by the maintainers: every request crosses two mappings; vendor
+deviation: see [#2830](https://github.com/byte5ai/idaria/issues/2830). Accepted by the maintainers: every request crosses two mappings; vendor
 previews pass through `LlmRequest.betas`; a third-party adapter that does not call `admitModelCall` runs past
 the gateway undetected.
 *Source: ADR 0083.*
@@ -88,7 +88,7 @@ family-specific system prompt) and the stream layer decides only when; the buffe
 rule. A `fallback` event names provider, model and reason, and the ledger row carries the provider that
 ran. Fallback only for availability failures: `auth`; `rate_limit` or `overloaded` after 5 attempts;
 `unreachable`; `model_not_found`; content and tool errors never switch. A sub-agent's same-provider fallback
-takes only `model_not_found`. Known deviation: see DRIFT.md D-60. A fallback is withheld when the turn
+takes only `model_not_found`. Known deviation: see [#2831](https://github.com/byte5ai/idaria/issues/2831). A fallback is withheld when the turn
 carries images the fallback cannot read; a pinned primary that cannot be served raises
 `PrimaryModelUnavailableError` (`no_fallback`, `fallback_no_vision`, `fallback_unavailable`). Per-provider
 breaker (cooldown 60 s, in memory): the first provider-wide switch marks the provider; turns in the cooldown
@@ -118,7 +118,7 @@ time, the newest copy wins on restart, a terminal refresh failure parks the prov
 `reconnect_required` without retry; adapters take the bearer from `bearerProvider` per request. Rotated
 tokens are written with an `oauth_updated_at` stamp to the kernel credential scope before the refresh
 resolves (older per-module copies are folded in at boot); a persist failure is logged and the token kept in
-memory. Known deviation: see DRIFT.md D-61. Accepted: the legacy key has no end date (only the orchestrator
+memory. Known deviation: see [#2832](https://github.com/byte5ai/idaria/issues/2832). Accepted: the legacy key has no end date (only the orchestrator
 manifest still declares it); two processes sharing a vault can both refresh.
 *Source: ADR 0084; ADR 0215.*
 
@@ -171,9 +171,9 @@ figure in `reference_cost_usd`, recorded once (`SELF_RECORDING_PROVIDER_IDS`). A
 wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`, then the default). A
 kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
 `get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
-turn-bound handler. Known deviation: see DRIFT.md D-62. The Dockerfile's build switch
+turn-bound handler. Known deviation: see [#2833](https://github.com/byte5ai/idaria/issues/2833). The Dockerfile's build switch
 `INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, but the release pipeline builds the published middleware image with it
-`true`, so that image contains the CLI; when built in, its version is pinned. Known deviation: see DRIFT.md D-173.
+`true`, so that image contains the CLI; when built in, its version is pinned. Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
 *Source: ADR 0086.*
 
 <a id="mod-13"></a>**MOD-13** — Accepted by the maintainers: a consumer plan (Claude Pro/Max, ChatGPT
@@ -195,7 +195,7 @@ has three bundled adapters of kind `model`: `@idaria/embeddings` (Ollama), `@ida
 `secret` field is not auto-installed; an unconfigured adapter activates and publishes nothing, and consumers
 use their no-embedding paths. A provider publishes a provider-qualified `modelId` and `dimensions`, never
 guessed: a known model uses its verified width, an unknown model needs the operator's value, a contradiction
-refuses to publish; no manifest default. Known deviation: see DRIFT.md D-63. Without the Ollama overlay
+refuses to publish; no manifest default. Known deviation: see [#2834](https://github.com/byte5ai/idaria/issues/2834). Without the Ollama overlay
 embeddings are off and nothing fails. The local adapter fetches its weights on demand at a pinned revision
 with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its
 `process_dedup_threshold` (0.45 local, default 0.9) and limits concurrency with the contract's wrapper

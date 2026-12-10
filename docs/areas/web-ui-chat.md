@@ -18,7 +18,7 @@ record; the unread marker clears on select only, and select forgets only a `done
 running records stay, because the recovery banner and the inline error read them and a running record drives the stop
 button and the composer lock), so a background error re-flags its tab after a view-and-leave. The marker states
 differ without colour: running shows the agent dot, done the word "ready", error a danger dot with a title and
-screen-reader text. Known deviation: see DRIFT.md D-148. Accepted by the maintainers: background-stream state is
+screen-reader text. Known deviation: see [#2919](https://github.com/byte5ai/idaria/issues/2919). Accepted by the maintainers: background-stream state is
 visible only on the chat page (the floating chat bubble shows only the active session's running state); stopping a
 background stream takes an extra click (open the tab, then stop).
 *Source: ADR 0006.*
@@ -34,7 +34,7 @@ writes no cache. Once an installation is confirmed, other installations' caches 
 `/auth/me` names the account, other accounts' caches are removed, and signing out removes every chat cache. Every chat
 `PUT` carries `X-Idaria-Instance: <instanceId>`; the UI reloads the page when a successful `PUT` names another account
 or the kernel answers `409 instance_mismatch`, at most once a minute per tab. The kernel half is
-[CHN-26](channels-turns.md#chn-26). Known deviation: see DRIFT.md D-149.
+[CHN-26](channels-turns.md#chn-26). Known deviation: see [#2920](https://github.com/byte5ai/idaria/issues/2920).
 *Source: ADR 0397.*
 
 <a id="wui-10"></a>**WUI-10** — A cached chat records `ackedBy` (the installation that stored it, from the `PUT` answer

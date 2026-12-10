@@ -92,7 +92,7 @@ a URL resolves, live per call (the guard's `c1_detector_url`, else `PRIVACY_C1_D
 sidecar `middleware/sidecars/pii-detector` is an HTTP shim around GLiNER `gliner_multi_pii-v1` (Apache-2.0), ONNX on
 CPU, the image defaulting to the FP32 export; the model is baked in at build, pinned to an exact revision, run with
 `HF_HUB_OFFLINE=1`; the compose overlay publishes no ports; it is stateless and logs lengths, counts and durations, never
-text. The middleware always asks for the labels `person,address`. Known deviation: see DRIFT.md D-82. `POST /detect`
+text. The middleware always asks for the labels `person,address`. Known deviation: see [#2853](https://github.com/byte5ai/idaria/issues/2853). `POST /detect`
 answers scored spans or a non-200 (`{ok:false}`), never a half-result; any non-200, `ok:false`, malformed or non-JSON
 answer is a detector failure. Offsets are code points, converted to UTF-16, and a slice that does not equal the returned
 text is a failure. Inference is single-flight; `X-PII-Priority: interactive|background` picks the queue (a turn's
@@ -101,7 +101,7 @@ request older than `BACKGROUND_AGING_S` (default 5 s) is served next. A detector
 with an audit log; it never blocks a turn. The posture reports `name_detector` as `unconfigured`, `active` or
 `unreachable`. A locale may enable `mask_user_prompt` only after a green run of the committed harness (identifier recall
 ≥ 0.97, person recall ≥ 0.90 on `c0+c1`, precision proxy ≥ 0.85, p95 added latency ≤ 400 ms), and a model bump re-runs
-the six-locale harness; the switch itself is instance-wide. Known deviation: see DRIFT.md D-83. Per-locale CI floors for
+the six-locale harness; the switch itself is instance-wide. Known deviation: see [#2854](https://github.com/byte5ai/idaria/issues/2854). Per-locale CI floors for
 C0 live in `src/validation/ci-baseline.json` (nl below 0.97 by design). Accepted: without the sidecar no names are masked
 in free text, replays, tool errors or verifier evidence; the sidecar is a second place handling raw data and costs CPU
 seconds; the NL BSN is deliberately unpatterned.

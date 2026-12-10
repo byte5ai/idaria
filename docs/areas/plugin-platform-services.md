@@ -30,7 +30,7 @@ only through `ctx.sql`; kernel tables are unreachable. Setup failure fails the a
 `login_failed`); the plugin never runs with more. An archetype plugin never gets the shared pool:
 `graphPool` throws `SharedPoolRefusedError` whatever it declares or the operator granted, and then it
 gets no `ctx.sql` either. An update that moves an archetype's database needs confirmation. Known
-deviation: see DRIFT.md D-21.
+deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
 *Source: ADR 0015; ADR 0166.*
 
 <a id="plg-25"></a>**PLG-25** — Installing an archetype plugin needs explicit confirmation that a new
@@ -117,7 +117,7 @@ into a frozen plain object. Plugin-owned kernel tables are usable only by their 
 (`@idaria/channel-teams` → `teams_conversation_refs`, `teams_attachments`; `@idaria/dev-platform` → the
 nine `dev_*` tables); a `plg_…` name outside the plugin's own namespace is refused.
 `kernelSqlRelations.test.ts` fails when a kernel relation is missing from the list. Known deviation:
-see DRIFT.md D-22.
+see [#2793](https://github.com/byte5ai/idaria/issues/2793).
 *Source: ADR 0255; ADR 0044.*
 
 <a id="plg-32"></a>**PLG-32** — Accepted by the owner: a plugin column or alias named like a kernel table
@@ -213,7 +213,7 @@ through `ctx.tools.register`; `activate(ctx)` returns `{ close }`. No system pro
 keys or `prompt_partial` skills. Input schemas are converted by `z.toJSONSchema` (unions → `anyOf`,
 discriminated unions → `oneOf`, intersections → `allOf`, records → `additionalProperties`, tuples →
 `prefixItems`). Budgets: `activate` 10 s, `verifyConnection` 5 s, `close` 5 s. `scripts/build-zip.mjs`
-writes `out/<id>-<version>.zip`. Known deviation: see DRIFT.md D-23.
+writes `out/<id>-<version>.zip`. Known deviation: see [#2794](https://github.com/byte5ai/idaria/issues/2794).
 *Source: ADR 0060 points 1–10.*
 
 <a id="plg-39"></a>**PLG-39** — Two reference plugins live in the repository:
@@ -234,7 +234,7 @@ server per locale, every field validated as untrusted), operator-granted public 
 migrations in the ZIP, disposal of routes and services on deactivation, a plugin UI host and the
 plugin-api snapshot. The plugin owns its images, compose overlay, runner protocol and API types. The
 historical core migrations 0022–0030 still create the `dev_*` tables, which the kernel lists as
-plugin-owned. Known deviation: see DRIFT.md D-24. Accepted: no machine guard keeps Dev Platform code
+plugin-owned. Known deviation: see [#2795](https://github.com/byte5ai/idaria/issues/2795). Accepted: no machine guard keeps Dev Platform code
 from returning.
 *Source: ADR 0063.*
 

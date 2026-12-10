@@ -44,7 +44,7 @@ operator. Choosing `off` requires confirming the agent is shared, and never appl
 capability grants. A missing or unresolvable context falls back to the shared core and the agent's
 own tree, never more. A channel plugin can only name team, channel or user tiers. Transcripts stay
 in one shared tree: `enforce-strict` and `members` context turns cannot read them, an `enforce`
-context turn can. Known deviation: see DRIFT.md D-96. Moving notes between tiers of one agent is an
+context turn can. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Moving notes between tiers of one agent is an
 audited operator act. Related: [ADR-0019](0019-discretion-as-information-flow-control.md),
 [ADR-0040](0040-one-graph-read-boundary-per-turn.md).
 

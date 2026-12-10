@@ -11,7 +11,7 @@
 <a id="prv-13"></a>**PRV-13** — Content stored without a shield is stamped `unprotected` and kept out of shielded turns;
 unknown provenance (no turn context) counts as unprotected. The session log stores a turn `unprotected` when it had no
 privacy handle or a tool bypassed the shield; a subscription-CLI turn is stamped only when it ran without a handle or wire
-view. Known deviation: see DRIFT.md D-86. Every turn search under a shield passes `excludeUnprotected`; the same chat's
+view. Known deviation: see [#2857](https://github.com/byte5ai/idaria/issues/2857). Every turn search under a shield passes `excludeUnprotected`; the same chat's
 session tail keeps unprotected turns. Derived memory: a `MemorableKnowledge` stamped unprotected or `DERIVED_FROM` an
 unprotected turn is skipped by the memory, excerpt and durable recall legs; a plan whose turn is unknown or unprotected is
 dropped; a memory derived from an unprotected turn is stamped at write time, so the mark survives the turn's deletion. A

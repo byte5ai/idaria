@@ -122,6 +122,6 @@ now get 409.
 client; registration happens on Connect, and an issuer whose registration then declines is remembered (in process) and
 reported as needing a manual client. When the last server of an issuer is deleted, its registered client (dynamic or
 CIMD) and Vault secret are removed (`McpOAuthService.forgetClient`); an operator-entered client is kept, a server whose
-issuer cannot be told keeps it too, and the registration at the provider stays. Known deviation: see DRIFT.md D-134.
+issuer cannot be told keeps it too, and the registration at the provider stays. Known deviation: see [#2905](https://github.com/byte5ai/idaria/issues/2905).
 Accepted by the maintainers: a gated registration issuer reads as zero-setup until its first Connect in this process.
 *Source: ADR 0208.*

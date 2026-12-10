@@ -5,7 +5,7 @@
 **Code:** `middleware/src/auth/publicPaths.ts`, `middleware/src/routes/adminTokenMount.ts`, `middleware/src/accessScopes`,
 `…/plugin-api/src/accessScopes.ts`, `…/harness-orchestrator/src/{toolAccessScope,turnCallAudience}.ts`,
 `middleware/src/issues/operatorGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
-**Decisions:** [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) access scopes, [ADR-0421](../adr/0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md) CRM writes,
+**Decisions:** [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) access scopes, [ADR-0421](../adr/REDIRECTS.md#0421) CRM writes,
 [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) credentials stay in the vault
 
 ## The /api gate
@@ -18,7 +18,7 @@ gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC
 entry for a route that authenticates itself: `/api/v1/auth/*` and `/api/auth/*`, the install OAuth callback and the MCP
 OAuth callback (signed single-use `state`), the Bot Framework messaging paths (including the multi-bot Teams spellings),
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
-/api/public/v1/chat` and the public MCP endpoint (API key). Known deviation: see DRIFT.md D-78. `publicPaths()` takes no
+/api/public/v1/chat` and the public MCP endpoint (API key). Known deviation: see [#2849](https://github.com/byte5ai/idaria/issues/2849). `publicPaths()` takes no
 configuration; entries from a shared path constant match exactly, never by a prefix that catches siblings; plugins never
 extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (registry install, package upload,
 Builder, profile import, runtime admin) is session-gated. Accepted: a self-authenticating route under `/api` is 401 until
@@ -46,7 +46,7 @@ and passes the allow-list read against the stored address; a person in a convers
 and the person is its account, or a Teams participant meeting the same three conditions with the tenant from the
 activity the Teams channel verified; an unattended run's originator when on record as an account that is active and
 passes the allow-list now, or as such a Teams person. So a local-password account is an administrator in the browser and
-as originator of work it set up, and nowhere else. Known deviation: see DRIFT.md D-81. Anything else is not an
+as originator of work it set up, and nowhere else. Known deviation: see [#2852](https://github.com/byte5ai/idaria/issues/2852). Anything else is not an
 administrator (no Entra sign-in, another tenant, no row, disabled, off the allow-list, a store that cannot answer) but
 may hold a scope through a binding; a Teams participant's `oid` is trusted as far as the origin check goes.
 *Source: ADR 0424.*
@@ -95,7 +95,7 @@ written-today set in memory (a restart may write a second row); a binding-covere
 how they hold it), actor `system:access-scope`, written before the tool runs, and no audit store or a failed write
 refuses the call. A refusal is one server-log line with plugin, scope, reason and a reference to the caller (routes) or
 the audience (tools: `for=readers` or `for=<run>:<ref>`); no tool input or content, and nothing of it in a response;
-the tool result is a fixed sentence. Known deviation: see DRIFT.md D-77.
+the tool result is a fixed sentence. Known deviation: see [#2848](https://github.com/byte5ai/idaria/issues/2848).
 *Source: ADR 0424.*
 Tested by: `test/accessScopes/consentGrants.test.ts` › binds people and groups, canonical, with the session as granted_by and one audit row each
 Tested by: `test/accessScopes/reviewFindings.test.ts` › records one row with before "unknown" when the prior state could not be read · records what an update or uninstall removed with the kernel as actor · writes once per account, scope and UTC day, again on the next day · tries a failing store a few times a day, not on every use · writes nothing without a store and does not throw
@@ -117,7 +117,7 @@ whose entries are all local (`localhost`, `127.0.0.0/8`, `::1`, `host.docker.int
 about the name) refuses a write when the CRM host equals the main connection's host, port ignored (loopback aliases are
 one host; an unreadable main URL fails closed); a non-local entry is production. `idaria-dev` lists local hosts only.
 The plugin logs one line per executed, refused and expired write (agent, principal, operation; executed lines with
-record id and host), never field values or note text. Known deviation: see DRIFT.md D-79. Accepted: the host list is
+record id and host), never field values or note text. Known deviation: see [#2850](https://github.com/byte5ai/idaria/issues/2850). Accepted: the host list is
 names and pins no address or certificate.
 *Source: ADR 0421 (rules 6, 7).*
 Tested by: `idaria-integration-odoo: tests/crmScope.test.ts` › never runs a write method in the CRM scope · odoo_query (main connection) does not route into the CRM scope · schema without the CRM connection lists no CRM-only model
@@ -135,7 +135,7 @@ job acting on memory is audited as a job: `systemActor` (`system:<job>`) is audi
 owner); the row carries the nil actor uuid with the job label and the reason, and the pair's `resolved_by` is `null`.
 The operator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
 session `sub`, and never returned to the browser (status says `connected` and `login` only). `admin_audit` stays
-append-only. Known deviation: see DRIFT.md D-80.
+append-only. Known deviation: see [#2851](https://github.com/byte5ai/idaria/issues/2851).
 *Source: ADR 0014; ADR 0409 (item 3); ADR 0190 (rule 5); ADR 0069; ADR 0245.*
 Tested by: `test/credentialBrokerTools.test.ts` › is offered only to an agent holding a credential grant · calls the broker as the turn account and returns status, content type and a scrubbed body only · refuses outside an agent turn · refuses a turn that speaks for no account, before anything is looked up
 Tested by: `test/memorableLifecycle.test.ts` › retires the auto-saved copy of a hand-saved entry, audited as the system

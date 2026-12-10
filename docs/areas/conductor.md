@@ -40,12 +40,12 @@ integration check gets the context-free projection whatever the flag says. Store
 status, redacted}` after 30 days and terminal rows deleted after 180 days; `pending` rows are neither; both windows clamp to
 at least 2 days. Nine administration actions write `admin_audit` with url, event, enabled state and payload scope, never a
 secret or payload; an unknown id is `404` and not audited, but a call setting the value it already has is audited. Known
-deviation: see DRIFT.md D-107. Outbound deliveries sign the body alone.
+deviation: see [#2878](https://github.com/byte5ai/idaria/issues/2878). Outbound deliveries sign the body alone.
 *Source: ADR 0041; ADR 0438.*
 
 <a id="con-4"></a>**CON-4** — Inbound: a sender may stamp `X-Webhook-Timestamp`, checked both ways (tolerance default 300 s)
 before any endpoint lookup; a timestamped request is signed over `<timestamp>.<delivery id>.<raw body>` and needs
-`X-Webhook-Delivery-Id`. Known deviation: see DRIFT.md D-108. The bare-body scheme stays open until
+`X-Webhook-Delivery-Id`. Known deviation: see [#2879](https://github.com/byte5ai/idaria/issues/2879). The bare-body scheme stays open until
 `CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP=true` (default `false`). Rotation keeps the old secret valid until
 `secret_previous_until` (default grace 3,600 s); `?immediate=true` drops it; rotation and cleanup serialise on a
 per-endpoint advisory lock in their own namespace, never blocking the delivery claim. With
@@ -102,7 +102,7 @@ characters trimmed from the front), also when delivery failed, and the next prom
 both keys are executor-owned and stripped from start payloads; the pattern tells speakers to treat the transcript as data.
 The floor is run-derived: the conversation's ephemeral attachment must belong to this run's workflow or be `pending`
 (no workflow yet, before the first `attachToWorkflow`); a lookup failure or none refuses (`no_attachment`), another
-workflow's refuses (`foreign_workflow`). Known deviation: see DRIFT.md D-109. One chat hosts one discussion (`409
+workflow's refuses (`foreign_workflow`). Known deviation: see [#2880](https://github.com/byte5ai/idaria/issues/2880). One chat hosts one discussion (`409
 conductor.discussion_conversation_busy`). A dry run or preview never speaks. An agent posts only through its own bot, or
 the default bot when that resolves to it; otherwise `no_identity`; no speaker prefix, no borrowed bot. Every say outcome is
 recorded on the step (`said`, `sayError`); a failed delivery never fails the run, except `not_granted`.
@@ -113,7 +113,7 @@ conductor.discussion_agent_has_no_identity`), the peer gate of each (the agent's
 `agent_channel_policies` row for that chat; an unreadable store answers false) and mutual consultation grants of every
 pair (`403 conductor.discussion_not_granted` / `conductor.discussion_peer_disabled`; a failed lookup refuses); the chat
 start also requires every participant's bot to be present in the chat (`teams_conversation_refs`), the operator route
-`POST /conductors/discussions` does not. Known deviation: see DRIFT.md D-110. `conductorDiscussions@1` takes neither a
+`POST /conductors/discussions` does not. Known deviation: see [#2881](https://github.com/byte5ai/idaria/issues/2881). `conductorDiscussions@1` takes neither a
 conversation nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
 refused. A discussion run is marked `authorization: 'mutual_consultation_grants'`; before every contribution the
 speaker's peer gate and grants are checked again (`peer_disabled`; a missing grant ends the run). The floor rotates

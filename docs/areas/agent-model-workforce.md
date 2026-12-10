@@ -65,7 +65,7 @@ one more refusal.
 <a id="agt-123"></a>**AGT-123** — A workforce plan (version 1) is inactive data: agents (slug, name,
 role, description, instructions, language, area, persona, capabilities, `available_to_everyone`;
 at most 12), teams, directed consultations and open points. Persona uses the identity route's
-schema; the plan has no limits field. Known deviation: see DRIFT.md D-8. `capabilities` are capability
+schema; the plan has no limits field. Known deviation: see [#2779](https://github.com/byte5ai/idaria/issues/2779). `capabilities` are capability
 plugin ids and `kernel:<id>`; an unknown id is the error `unknown_capability`; what neither the
 instance nor its store has becomes an `open_point`, never a grant. A plan only adds: an existing
 slug changes only the fields stated, grants and relations are only added, nothing is removed or
@@ -124,7 +124,7 @@ a model confirms nothing and a changed value needs a new token; only confirmed f
 A field empty today is filled without confirmation and listed with `before: null`, `fills_empty:
 true`, `confirmed: true`, except on the instance default, where every fill needs a token. A role
 empty in the identity but shown from the registry description is an overwrite, unless the plan
-writes exactly that description, which counts as a fill. Known deviation: see DRIFT.md D-9. A persona is
+writes exactly that description, which counts as a fill. Known deviation: see [#2780](https://github.com/byte5ai/idaria/issues/2780). A persona is
 merged: stated sliders override, others stay; the plan's note is appended to the stored note (a plan
 note containing the stored note is taken as is, the new part cut to fit at 2,000 characters);
 replacing the note needs `replace_persona_notes` and its own proposal `persona_notes`. A new agent

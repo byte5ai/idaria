@@ -207,7 +207,7 @@ checks the conversation's readiness for every message itself. Read table: `sched
 `live`/`confirming` → all, `closed`/`cancelled` → none; the reservation is released at
 `closed`/`cancelled`. A released session conversation takes messages only from a `closing` scope; in
 `confirming` the kernel admits consent, status, stop, essential and protocol messages, and also
-readiness and roster checks. Known deviation: see DRIFT.md D-13.
+readiness and roster checks. Known deviation: see [#2784](https://github.com/byte5ai/idaria/issues/2784).
 *Source: ADR 0026.*
 
 <a id="fac-21"></a>**FAC-21** — A mention in a conversation no process of the agent reads goes to the
@@ -258,7 +258,7 @@ suite on a throwaway Postgres (`FACILITATOR_TEST_REQUIRE_PG=1` fails skipped dat
 the published `@idaria/plugin-api` it pins; a breaking contract change reaches it on a dependency bump.
 A live run with real Slack, Discord and Telegram bots is part of the release checklist; Teams contract
 tests run on the simulated transport in the Teams channel plugin plus a manual checklist on a real
-instance. Known deviation: see DRIFT.md D-14.
+instance. Known deviation: see [#2785](https://github.com/byte5ai/idaria/issues/2785).
 *Source: ADR 0029; ADR 0023; ADR 0405.*
 
 <a id="fac-26"></a>**FAC-26** — Accepted by the owner: a large kernel–plugin contract surface

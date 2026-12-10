@@ -16,7 +16,7 @@ writes the same two fields, and both emit on one `SpecEventBus`. Templates live 
 `middleware/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
-`scripts/build-zip.mjs` have none. Known deviation: see DRIFT.md D-46. `template` picks the layout, `kind`
+`scripts/build-zip.mjs` have none. Known deviation: see [#2817](https://github.com/byte5ai/idaria/issues/2817). `template` picks the layout, `kind`
 the manifest kind (unset: `integration` when it reaches an external system with credentials, else `tool`);
 only `integration` and `tool` are allowed and `RETIRED_SPEC_KEYS` (`skill`, `persona`, `quality`) are
 stripped; the Builder makes capability plugins only. The boilerplate `CLAUDE.md` is appended to the builder
@@ -90,7 +90,7 @@ with `buildN` when one exists and a stable `reason` (a build failure, a pipeline
 (`PreviewSetupValueMissingError`) keeps the build `ok` with `missingSetupKey`; chat and refresh then answer
 `409 builder.preview_secret_missing`. A stale result is neither recorded nor emitted; a green last build on a
 cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test credentials schedules a rebuild.
-Known deviation: see DRIFT.md D-47. Accepted: the operator sees `activate_failed:unknown` without the
+Known deviation: see [#2818](https://github.com/byte5ai/idaria/issues/2818). Accepted: the operator sees `activate_failed:unknown` without the
 message; after a restart the status is `idle` until the next build.
 *Source: ADR 0230.*
 
@@ -110,7 +110,7 @@ an HTTP-shaped message passes.
 <a id="bld-25"></a>**BLD-25** — Drafts live in better-sqlite3 (WAL) at `data/builder/drafts.db`, schema 4
 with in-code migrations. Every route-facing draft read and write is scoped to the session's e-mail; another
 operator gets `404 builder.draft_not_found`, also on resume and event routes; internal cross-owner reads
-exist for profiles (which re-check the owner) and the purge. Known deviation: see DRIFT.md D-48. Deletion is
+exist for profiles (which re-check the owner) and the purge. Known deviation: see [#2819](https://github.com/byte5ai/idaria/issues/2819). Deletion is
 soft (`deleted_at`). At most 50 active drafts per operator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
 clone (`POST /drafts/from-installed/:agentId` copies the operator's own source draft; none: `404
@@ -131,7 +131,7 @@ an unreadable manifest declares nothing. An open preview's extract is an egress 
 directory gets no network. One draft agent per draft (`agents.status = draft`, slug prefix
 `builder-preview-` reserved, no grants), removed when the preview closes and swept at boot. Up to 3 previews
 per user (LRU); extracts under `data/builder/.previews/`, wiped at boot; extraction limits 5,000 entries,
-50 MB, 10 MB per file. Entry points `runTurn` and `runDirectTool`. Known deviation: see DRIFT.md D-49.
+50 MB, 10 MB per file. Entry points `runTurn` and `runDirectTool`. Known deviation: see [#2820](https://github.com/byte5ai/idaria/issues/2820).
 *Source: ADR 0059.*
 
 <a id="bld-27"></a>**BLD-27** — A refused preview turn stores the user's entry with `status: 'declined'` and
@@ -139,7 +139,7 @@ streams `turn_declined` before completion; later turns leave declined entries ou
 preview turn runs with session scope `builder-preview:<draftId>`; telemetry counts each draft once across its
 build and preview calls. The Builder agent and preview chat are operator jobs whose sub-agents run outside
 the Privacy Shield; under `IDARIA_PRIVACY_FORCE_GUARDED` the preview chat is refused before anything runs
-(`builder.privacy_shield_required`) and a CLI sub-agent before its spawn. Known deviation: see DRIFT.md D-50.
+(`builder.privacy_shield_required`) and a CLI sub-agent before its spawn. Known deviation: see [#2821](https://github.com/byte5ai/idaria/issues/2821).
 Accepted by the owner: draft and tool content reach the model unmasked on a guarded instance unless the org
 policy is set. Accepted: draft code runs with the kernel's privileges; the preview context is a second
 `PluginContext` that needs every new accessor; test credentials survive restarts.
@@ -150,7 +150,7 @@ ZIP to `PackageUploadService.ingest()`; there is no second path. The owner-scope
 /drafts/:id/install/manifest`) shows the generated manifest with its permissions, the installed version's
 manifest when available (and says when not), external reads and UI routes; a review sent with the install is
 bound to draft contents, installed version and installed manifest (`builder.install_review_stale` otherwise).
-Known deviation: see DRIFT.md D-51. A downgrade needs explicit confirmation of plugin id, current and requested
+Known deviation: see [#2822](https://github.com/byte5ai/idaria/issues/2822). A downgrade needs explicit confirmation of plugin id, current and requested
 version. Statuses: 404 `draft_not_found`; 409 `conflict`; 413 `too_large`; 422 `spec_invalid`,
 `codegen_failed`, `build_failed`, `manifest_invalid`, `builder.activation_failed` (stored but not activated;
 the draft's publish state is untouched), `builder.install_review_stale`; 500 `pipeline_failed`,

@@ -143,7 +143,7 @@ budgets, the index, that every ADR is linked from an area spec, and that every r
 *Source: ADR 0451.*
 
 <a id="doc-19"></a>**DOC-19** — Every merge needs the approval of a code owner other than the author.
-Known deviation: see DRIFT.md D-1.
+Known deviation: see [#2772](https://github.com/byte5ai/idaria/issues/2772).
 *Source: ADR 0451.*
 
 ## Accepted residual risks

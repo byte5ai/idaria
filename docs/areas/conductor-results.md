@@ -30,7 +30,7 @@ snake case, unique; `tone` `success|warning|danger|neutral`); `items` ≤ 2,000;
 whole result ≤ 256 KiB as JSON; strings `id` 200, `subject` 300, every `label` 120, `fields[].value` 500, `history[].text`
 1,000, `messages[].text` 8,000, `person.name`/`person.email` 320, `link.url` 2,000 and http(s) only, keys, `reason`, `code`
 64; per item `fields` ≤ 20 (`kind` `date|money|text`) and `history` ≤ 50; `reason` required for `unreachable`. Known
-deviation: see DRIFT.md D-113. Every result `label` is a plain string or a locale map with a non-empty `en` (≤ 16 language
+deviation: see [#2884](https://github.com/byte5ai/idaria/issues/2884). Every result `label` is a plain string or a locale map with a non-empty `en` (≤ 16 language
 keys, each ≤ 120), stored and returned unresolved. `status` is one of `open|reminded|second_reminder|escalated|resolved|
 unreachable|no_receipt` and message `outcome` one of `delivered|would_deliver|deferred|refused|unreachable`; both lists are
 closed (another value is invalid and a new one needs a record); `code` is checked for form. The run context holds `{ text,
@@ -40,7 +40,7 @@ execution's whole result with `personal_data_until` and `personal_data_removed_a
 `itemCount`, `messageCount`, `personalDataUntil`, `personalDataRemovedAt`); `GET …/runs/:runId/items` pages positions and
 messages per step and `seq` (filters `stepId`, `status`; `limit` default 200, max 500; opaque `cursor` and `nextCursor`;
 `404` for an unknown or foreign run; `400 conductor.invalid_status` / `conductor.invalid_page`; order step, `seq`, then
-positions before messages). Known deviation: see DRIFT.md D-114. Positions are readable only through these session-gated
+positions before messages). Known deviation: see [#2885](https://github.com/byte5ai/idaria/issues/2885). Positions are readable only through these session-gated
 routes until removal. The kernel keeps no register of its own (a process's register is its reading step's positions in
 the latest run). A report-mode run is a real run that reads and does not send; `mode` is ordinary input.
 *Source: ADR 0417; ADR 0434.*

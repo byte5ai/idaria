@@ -33,7 +33,7 @@ is optional and built by the channel adapter. A plugin that sends none gets a co
 `readTurnOrigin` keeps `channelType`, `scope`, `container`, `principal`, `conversationType` (only `group` or `direct`) and,
 from a Teams origin, `entraTenantId` as a GUID; a non-object `container` voids the origin, while a bad `principal` or
 `conversationType` is dropped field by field; `channelConversationId`, `messageId`, `replyToMessageId` and `speaker` stated
-by a plugin do not reach the turn. Known deviation: see DRIFT.md D-126. An origin with `channelType` `http` is dropped and
+by a plugin do not reach the turn. Known deviation: see [#2897](https://github.com/byte5ai/idaria/issues/2897). An origin with `channelType` `http` is dropped and
 `api` is accepted only from `@idaria/channel-api` (the turn runs context-free, `[security-audit]` line). HTTP routes never
 derive an origin from caller labels (`scope`, `sessionId`, `'http-default'`, `x-user-id` are transcript labels): the web
 chat builds `webAccountOrigin(idariaUserId)` = `{ channelType: 'http', scope: { kind: 'personal', userId },

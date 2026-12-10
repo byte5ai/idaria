@@ -66,7 +66,7 @@ true for a whole-tool exemption or when `input[field]` is a listed operation; a 
 is not exempt. The only entry is `query_dataset` with `list_datasets` and `get_schema` (column names and types only; the
 stored `sample` is dropped); `query_rows` stays interned. A plugin-provided exempt tool (`render_diagram` from
 `@idaria/diagrams`, `create_xlsx`/`create_docx` from `@idaria/plugin-office`) is exempt only when its bundled provider
-served the call, else it is interned. Known deviation: see DRIFT.md D-87. Every seam with the call's input asks
+served the call, else it is interned. Known deviation: see [#2858](https://github.com/byte5ai/idaria/issues/2858). Every seam with the call's input asks
 (orchestrator, `LocalSubAgent`, `ToolDispatchService`); the lists stay in `privacyInternPolicy.ts`, pinned by a test.
 The file producers run on the user's restored values, unlike the other exempt tools, and what they echo is masked
 again. Accepted by the owner: dataset and file names the user typed reach the model in clear; column names do too, and a

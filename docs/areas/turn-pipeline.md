@@ -20,8 +20,7 @@ writes, [ADR-0040](../adr/0040-one-graph-read-boundary-per-turn.md) one graph re
 <a id="trn-1"></a>**TRN-1** — No agent-initiated write reaches a system of record before a person has seen
 a preview of the exact change and confirmed it; where the target has an unpublished state, the write
 lands as a draft for review. Connector plugins enforce this; the core inserts no confirmation step, and
-`writeCapabilities` (a tool without it counts as read-only) adds none. Known deviation: see DRIFT.md
-D-53. Agent instructions and previews say the result is a proposal or draft. The one exception is a
+`writeCapabilities` (a tool without it counts as read-only) adds none. Known deviation: see [#2824](https://github.com/byte5ai/idaria/issues/2824). Agent instructions and previews say the result is a proposal or draft. The one exception is a
 file the sender hands over for exactly one record of their own ([PLG-79](plugin-platform-io.md#plg-79));
 the CRM tools follow [AGT-141](agent-model-access.md#agt-141). Accepted by the maintainers: every write
 takes at least two interactions, unsuitable for high-volume autonomous changes; systems without an
@@ -61,7 +60,7 @@ closed allowlist passes (`iteration_start`, `turn_routing`, `turn_working_mode`,
 `approved`, `skipped` and `approved_with_disclaimer` release the answer as one `text_delta` plus `done`;
 `blocked`, `unavailable`, and an `approved_with_disclaimer` whose every check that ran failed
 (`check_failed`) withhold it and deliver a localized notice with `answerSource: 'verifier-blocked'`. Known
-deviation: see DRIFT.md D-54. A contradiction buys at most one correction retry (canvas stream turns none);
+deviation: see [#2825](https://github.com/byte5ai/idaria/issues/2825). A contradiction buys at most one correction retry (canvas stream turns none);
 the non-streaming path may draw a second sample of a borderline answer (`verifier_resample_on_borderline`,
 on unless `false`).
 *Source: ADR 0070.*

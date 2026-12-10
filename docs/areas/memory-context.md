@@ -24,7 +24,7 @@ the room's owner set one writable tier and every larger owner set including ever
 (`/memories/~g-<key>/`); owner lists live in `members-index/`, outside every grant; an unknown room gets no writable tier;
 a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`;
 `enforce-strict` and `members` context turns hold `ro:core-notes` and cannot read them, while an `enforce` context turn
-holds `ro:core` and reads them. Known deviation: see DRIFT.md D-96. Crossing a tier is an operator act: `promoteMemory`
+holds `ro:core` and reads them. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Crossing a tier is an operator act: `promoteMemory`
 copies or moves notes between tiers of one agent, never across agents, recorded as an audit JSONL line under
 `/memories/core/audit/`, provenance frontmatter and a `[security-audit]` log line.
 *Source: ADR 0116; ADR 0261; ADR 0182.*
@@ -46,7 +46,7 @@ one; other origin-less turns stay context-free); four modes multiply the test ma
 `HOT|WARM|COLD`, `accessed_at`, `access_count`, `decay_score`, `task_status`, `significance`). The decay sweep, pure
 SQL, every 60 minutes by default, scores `min(1.0, exp(-0.05 · age_days) · (1 + ln(1 + access_count)))`, age since the
 last access or creation; HOT→WARM below 0.5 and ≥ 7 idle days, WARM→COLD below 0.1 and ≥ 30 idle days. Known deviation:
-see DRIFT.md D-97. COLD is kept but not recalled unless the caller sets `includeCold`. Access tracking is batched: reads
+see [#2868](https://github.com/byte5ai/idaria/issues/2868). COLD is kept but not recalled unless the caller sets `includeCold`. Access tracking is batched: reads
 mark, the sweep flushes one `UPDATE` per tick, an accessed COLD turn returns to WARM; the decay job only rotates down. A
 `task` turn with `task_status='done'` is hard-deleted 24 hours after its last access. The quota sweep, daily at 04:00 UTC,
 keeps per scope at most 50 turns and 500,000 characters, evicting tail-only turns first, then by `type_weight ×
@@ -70,7 +70,7 @@ default `team`); curated memory's owners are `properties->'acl_owners'` (GIN ind
 `memory_acl_audit` (no foreign key). Bulk and structured data go to sidecar tables: `datasets` and `dataset_rows` (rows
 are never nodes; exactly one `PluginEntity` node per dataset), `processes` with append-only `process_history`, verifier,
 token-usage, Teams attachment and conversation-reference tables in the graph series. Only datasets exist in the
-in-memory graph. Known deviation: see DRIFT.md D-98. A sidecar does its own access checks; the node filter covers only the
+in-memory graph. Known deviation: see [#2869](https://github.com/byte5ai/idaria/issues/2869). A sidecar does its own access checks; the node filter covers only the
 linking node. Accepted: the database enforces little about a node's shape; table-wide operations hit all tenants;
 non-graph tables exist only where the Postgres graph provider activated.
 *Source: ADR 0118; ADR 0295.*

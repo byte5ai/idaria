@@ -12,7 +12,7 @@ repositories; the kernel half is checked here. -->
 `speakerLine()` adds a plain `<displayName>:` line only where the speaker would otherwise be unclear: never for `system`,
 never in a channel with one identity per agent, otherwise only when more than one agent has spoken in the conversation or
 the speaker changed. The message body holds what a good colleague would say; everything else lives in structured fields
-(`SemanticAnswer.details`). Known deviation: see DRIFT.md D-130. Every decoration (status line, chip, footer, reaction,
+(`SemanticAnswer.details`). Known deviation: see [#2901](https://github.com/byte5ai/idaria/issues/2901). Every decoration (status line, chip, footer, reaction,
 button, card, details) is declared once in the registry with a written justification (`legal` with a citable basis, or
 `next_action`) and the channels that render it; `admitDecorations` drops and reports an undeclared or removed id or an
 unlisted channel; a test fails on an undeclared id in SDK or kernel source. Every agent capability (choosing an agent,
@@ -45,7 +45,7 @@ is a security input). A channel plugin keeps only its pairing token and DM allow
 says "allowed to chat", never "connected as". The Teams plugin implements the `entra` directory source with Graph `GET
 /users/delta` (`id, displayName, mail, userPrincipalName, accountEnabled, userType`), members only; it serves the MCP
 connect page and puts a Connect action on the answer for each server in `mcpConnectRequired` (`[{ serverId, serverName }]`,
-the servers of kernel-minted connect prompts, never server text). Known deviation: see DRIFT.md D-129. Accepted: a plugin
+the servers of kernel-minted connect prompts, never server text). Known deviation: see [#2900](https://github.com/byte5ai/idaria/issues/2900). Accepted: a plugin
 writing only the text block gets no auto-ingest.
 *Source: ADR 0030; ADR 0350; ADR 0409; ADR 0415; ADR 0178; ADR 0433; ADR 0116; ADR 0225; ADR 0300; ADR 0301.*
 

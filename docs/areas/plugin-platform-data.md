@@ -33,7 +33,7 @@ evidence names a non-`plg_` table, for example `teams_question_cards`) and unatt
 `plg_<folded X>_` without evidence, or with X's evidence but also under a longer or equally folded prefix
 of another known, uninstalled id) are kept by default and includable one by one by name. A `plg_`
 namespace with no known id is purged by naming an id that folds to it; only included relations go.
-Known deviation: see DRIFT.md D-44. Without the package: `package_missing`. Runtime-created tables are found only through a declaration.
+Known deviation: see [#2815](https://github.com/byte5ai/idaria/issues/2815). Without the package: `package_missing`. Runtime-created tables are found only through a declaration.
 Known ids: catalog, installed registry, `plugin_sql_grants`, built-in opt-outs, owned-kernel-table keys,
 stored declarations; if any source is unreadable the inventory is `known_ids_incomplete` and a purge is
 refused (`503 plugin_data.known_ids_incomplete`). An archetype schema shared by another id that folds to
@@ -60,7 +60,7 @@ are collected in the transaction and deleted after the commit (memory first, the
 only keys under the Teams attachment prefix or a prefix recorded at uninstall, never a key a kernel row
 still references (`datasets.source_storage_key`, `generated_objects.storage_key`,
 `attachment_scope_bindings.storage_key`); keys left in place are named only in the second audit entry
-(`after.objects.keys_left`), logs carry counts. Known deviation: see DRIFT.md D-38. Not covered:
+(`after.objects.keys_left`), logs carry counts. Known deviation: see [#2809](https://github.com/byte5ai/idaria/issues/2809). Not covered:
 knowledge-graph entities and facts, secrets (uninstall deletes them), persons (user purge).
 *Source: ADR 0425 D1; ADR 0446.*
 
@@ -128,8 +128,7 @@ checks again: new kept data without adoption cancels the job (`409 install.kept_
 `plugin.install` audit row carries `after.adopted_kept_data`. Profile apply skips such a plugin (reason
 `kept_data`, or `kept_data: null` when the check fails), never answering 503. Boot seeding and provider
 switches ask nothing; without a memory store there is no memory to adopt. `lifecycle.uninstall_policy` is
-deprecated: accepted, never evaluated, one notice per plugin and process. Known deviation: see DRIFT.md
-D-39.
+deprecated: accepted, never evaluated, one notice per plugin and process. Known deviation: see [#2810](https://github.com/byte5ai/idaria/issues/2810).
 *Source: ADR 0441 D1–D6; ADR 0425 D5.*
 
 <a id="plg-107"></a>**PLG-107** — Accepted by the owner: data stays until an operator deletes it, so an

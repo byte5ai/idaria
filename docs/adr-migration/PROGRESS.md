@@ -11,7 +11,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - [x] 1 — Classify every ledger row
 - [x] 2 — Area specs (list below)
 - [x] 3 — Rewrite the decisions (list below)
-- [ ] 4 — Remove files, redirects, issues for proposals and deviations
+- [x] 4 — Remove files, redirects, issues for proposals and deviations
 - [ ] 5 — Process docs, guard test
 - [ ] 6 — Verify, report in the PR, delete this folder
 
@@ -191,7 +191,7 @@ The agent updates this file before every commit. On a restart it reads this file
 
 ## Issues to open in phase 4 (follow-ups found in phase 3)
 
-Unbuilt follow-ups that DECISION records named; they are not rules, so they go into issues.
+Unbuilt follow-ups that DECISION records named; they are not rules, so they went into issues (#2962 to #2964, see `issues.tsv`).
 
 - ADR 0387 item 13 (now in 0384): keep a lead's answers readable by restoring the member's wording with the member's surrogate table and masking it again at once with the lead's shield.
 - ADR 0396 follow-up (now in 0113): a lower password minimum for accounts with a second factor once local MFA exists (NIST allows 8; the breach list then needs a lower floor).
@@ -215,3 +215,4 @@ Unbuilt follow-ups that DECISION records named; they are not rules, so they go i
 - 2026-12-10: deployment done (DEP-1..15 in one file, D-173..D-177; D-173 high-stakes: the published image carries the subscription CLI).
 - 2026-12-10: ci-process done (CIP-1..13 in one file, D-178..D-182; DOC-23 takes 0157's docs part). Phase 2 complete: 18 areas, every RULE/MERGE row done, every DECISION row has a target.
 - 2026-12-10/11, 0a6a2ed01 → (this commit): phase 3 done. All 74 DECISION ADRs rewritten to the short form (≤700 words, no code paths, Rules = own plus merged records' rule ids), one commit per area; drafts by subagents from a shared brief, reviewed and checked here. Specs gained the statements the rewrite found unplaced (PLG-67, PLG-114 purge lock cycle, TRN-27, MEM-34); D-183 logged; follow-ups for phase-4 issues listed above.
+- 2026-12-11: phase 4 done. 193 issues opened over REST (D-1..D-183 → #2772..#2954, proposals 0067, 0068, 0285–0289 → #2955..#2961, follow-ups → #2962..#2964; map in `issues.tsv`); 296 record files removed; `docs/adr/REDIRECTS.md` written; 809 links to removed files point at their redirect row; every `see DRIFT.md D-n` in specs and ADRs links its issue; comment on #2768 lists 69 PRV/AUT rules with untested parts. The code comment in `harness-orchestrator/src/mcp/mcpClient.ts` naming `docs/adr/0008-…` stays (code); REDIRECTS row 0008 resolves it.

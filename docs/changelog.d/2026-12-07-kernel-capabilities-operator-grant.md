@@ -7,7 +7,7 @@ plugin on the plugin's consent surface, next to `sql` and `public_paths`
 (`GET|PUT /api/v1/admin/runtime/installed/:id/grants`, field `kernel_capabilities`, audited as
 `plugin.grants_change`). Only the code sandbox (`kernel:sandbox`) can be granted for now; other
 entries are dropped with a warning when the manifest is read
-([ADR-0407](../adr/0407-a-plugin-runs-a-kernel-capability-without-an-agent-only-on-an-operator-grant.md),
+([ADR-0407](../adr/REDIRECTS.md#0407),
 #2417).
 
 An update whose new version asks for a capability the installed one did not needs the update

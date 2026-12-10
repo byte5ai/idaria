@@ -36,7 +36,7 @@ before and after. On ingest, before the swap, a tool stays granted only when bot
 version declare it, and a grant left empty is deleted (a failed write is `package.grant_cleanup_failed`).
 `SetupFieldType` `mcp_server` (optional `catalog_id`) holds the id of a connected server, checked on save
 and at install (the server exists and its catalog id matches; `400 runtime.setup_field_invalid`); it
-grants nothing. Known deviation: see DRIFT.md D-37. Accepted: tool list and `plugin_only` are in-process
+grants nothing. Known deviation: see [#2808](https://github.com/byte5ai/idaria/issues/2808). Accepted: tool list and `plugin_only` are in-process
 checks; a tool the vendor adds counts as writing and cannot be granted on a `plugin_only` server until a
 plugin version declares it; the grant has two shapes.
 *Source: ADR 0418.*

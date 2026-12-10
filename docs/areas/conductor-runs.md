@@ -31,7 +31,7 @@ context in one transaction before the next step; a resume never repeats a record
 token in `conductor_runs.claimed_by`; every step and park write is fenced on it (zero rows → `RunLeaseLostError`, the
 driver stops); each step refreshes the heartbeat. Reconcile is the resume path: `ConductorRunResumeWorker` polls every 60 s
 and claims `running` rows whose heartbeat is older than 15 minutes with `FOR UPDATE SKIP LOCKED`, at most 20; notifications
-are an optimisation only. No path creates dry runs (so none is resumed). Known deviation: see DRIFT.md D-111. The step
+are an optimisation only. No path creates dry runs (so none is resumed). Known deviation: see [#2882](https://github.com/byte5ai/idaria/issues/2882). The step
 timeout (10 minutes) stays strictly below the stale window (asserted by a test). Versions are immutable: a publish appends
 a version and moves `active_version_id`; a run stays on its version. Cancellation sets `cancel_requested_at` atomically
 only on a `running` or `waiting` run and never clears it; a waiting run ends at once, a running one at its next step
@@ -133,7 +133,7 @@ unavailable second operator delays sharing.
 IANA zone (`cronMatchesInZone`); the database claims absolute minutes; a skipped civil minute cannot match, a repeated one
 can match at each absolute minute; an unknown zone is logged and the schedule skipped. Reconciling keeps the row and its
 cursors and takes the zone the cron trigger declares (UTC when it declares none); an instance time-zone change moves no
-schedule. Known deviation: see DRIFT.md D-112. The run records the zone at dispatch. Only the current absolute minute can
+schedule. Known deviation: see [#2883](https://github.com/byte5ai/idaria/issues/2883). The run records the zone at dispatch. Only the current absolute minute can
 start a cron run; missed slots are not caught up; a durable inspection cursor per schedule makes the next poll after a gap
 log the matching slots of the last 24 hours and any older uninspected window; an on-time slot of a disabled workflow or
 schedule is logged once by the poll winner. `POST /conductors/emit` lists matching disabled event subscribers under

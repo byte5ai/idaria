@@ -51,7 +51,7 @@ chat answer `404 not_found`; a request without an account saves and lists nothin
 resolves (`chatSessionUse`); an unstored lower-case id is allowed, others `400 non_canonical_id`. Routine deliveries
 reach only the owner's chat; kernel callers keep the unfiltered list. Legacy chats without owner belong to the
 instance's only active account (cached 30 s), else to nobody (hidden, not deleted); writing one stamps the resolved
-owner. Known deviation: see DRIFT.md D-74. A deleted account's chats stay hidden on disk. A debug `scope` or the default
+owner. Known deviation: see [#2845](https://github.com/byte5ai/idaria/issues/2845). A deleted account's chats stay hidden on disk. A debug `scope` or the default
 bucket is keyed `http-<account>~<scope>`, so it is shared only between session-less API callers. Accepted by the owner:
 chats from before this rule are hidden on a multi-account instance until an operator assigns them.
 *Source: ADR 0180; ADR 0330.*
@@ -126,7 +126,7 @@ Tested by: none for "no bearer link", the 4 KB bound, the page CSP and the outsi
 `service` credential is revoked by any operator session. Every operator session lists every credential's metadata (name,
 kind, owner, broker declaration, created, revoked) and its grants (principal, mode, purpose, expiry, use, revocation),
 with `can_revoke` / `can_revoke_grants`; the reads need `idaria_user_id` in the session (`401 auth.required` without).
-Known deviation: see DRIFT.md D-75. No body carries the secret, sealed material or fingerprint (the route cannot read
+Known deviation: see [#2846](https://github.com/byte5ai/idaria/issues/2846). No body carries the secret, sealed material or fingerprint (the route cannot read
 secret material). Revocations are audited `credential.revoke` and `credential.grant_revoke`, names and principals only.
 Other answers: `404 credential.not_found` / `credential.grant_not_found`, `409 credential.already_revoked` /
 `credential.grant_already_revoked`, `500 credential.list_failed` / `credential.revoke_failed`. Accepted: a grant's
@@ -153,7 +153,7 @@ caller's record and run scope check, body parser and router from inside that che
 served. `req.next` ends a request: an error passes on, no error is a 404. Tests that stand in for a gate state the caller
 with `test/_helpers/requestIdentity.ts`. Accepted by the owner: a plugin assigning `req.session` must use another name;
 `x-user-id` clients lose their user; the mount rule is not visible at the mount; this is a control, not isolation.
-Known deviation: see DRIFT.md D-76.
+Known deviation: see [#2847](https://github.com/byte5ai/idaria/issues/2847).
 *Source: ADR 0449.*
 Tested by: `test/auth/requestIdentity.test.ts` › read no identity from a field of the request · a route outside the gates reads nobody, whatever the request came with · names the caller the gate verified, and the writer is taken once · does not change with the request or with what a gate was handed · is withdrawn when a later gate refuses, and reading it then fails · still names the actor of finished work in the audit trail · read a withdrawn session for the audit trail only, and mount through the app only · wire the rule before the first mount and hand the writer to gates only · run only for a request with a verified session · let a public path through to its own route · keep settings, error handlers and mounts without the gate as they are · serve the two OAuth callbacks from their own routers, without a session · is not stated on a request with a foreign fixed view · a plugin route reads the verified session on req.session and serves nobody else · req.next ends a request and does not continue it
 Tested by: `test/webAccountOrigin.test.ts` › a turn without a session user has none, whatever headers it carries

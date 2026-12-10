@@ -112,7 +112,7 @@ Discover answers the same 422. A stdio field that is removed or no longer secret
 the schema is written; secret values are stored only for fields declared secret. Before every spawn `stdioChildEnv`
 refuses a reserved key and a key that cannot be a variable (empty, containing `=` or NUL) and throws naming the key;
 Discover and tool calls report it, and the server list names refused keys as `refusedEnvKeys`
-(`[{ key, reason: 'reserved' | 'invalid' }]`). Known deviation: see DRIFT.md D-135. Accepted by the maintainers: a server
+(`[{ key, reason: 'reserved' | 'invalid' }]`). Known deviation: see [#2906](https://github.com/byte5ai/idaria/issues/2906). Accepted by the maintainers: a server
 that needs a reserved variable must set it in its own launcher, and a row that already had such a key stops connecting
 after the update until the field is removed (`docs/upgrading.md`); the denylist is best effort (`npm_config_*`,
 `UV_*`, `PIP_*` stay allowed) and does not replace the trust in the operator of MCP-18.

@@ -5,8 +5,8 @@
 **Code:** `middleware/src/auth/{adminAuditLog,operatorAuthAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
 `middleware/src/routes/{adminAudit,authSetup,authRenew,graphRouterMounts}.ts`, `middleware/src/http/{terminalHandler,uuidParam,requestFlags}.ts`,
 `middleware/test/devEndpoints/`
-**Decisions:** [ADR-0100](../adr/0100-admin-audit-trail-one-actor-rule.md) audit trail, [ADR-0104](../adr/0104-json-error-envelope-and-terminal-handler.md) error shape,
-[ADR-0062](../adr/0062-dev-endpoints-are-authenticated-scaffolding-operator-surfaces-never-depend-on-the-dev-flag.md) dev endpoints, [ADR-0103](../adr/0103-first-admin-setup-token-and-atomic-creation.md) first-user setup
+**Decisions:** [ADR-0100](../adr/REDIRECTS.md#0100) audit trail, [ADR-0104](../adr/REDIRECTS.md#0104) error shape,
+[ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup
 
 ## The admin audit trail
 
@@ -20,7 +20,7 @@ is a closed union of dotted verbs; a new event extends the type. Plugins write o
 `PLUGIN_AUDIT_POLICY` admits an action for named plugins and a target shape (`api_key.create|revoke|delete` →
 `@idaria/channel-api`, `api-key:<uuid>`), everything else resolves `false`; the kernel's per-plugin wrapper stamps the
 plugin id last into `before.plugin`/`after.plugin`; each payload is capped at 4,096 bytes of JSON; the actor comes from
-the kernel's session evaluation. Known deviation: see DRIFT.md D-69.
+the kernel's session evaluation. Known deviation: see [#2840](https://github.com/byte5ai/idaria/issues/2840).
 *Source: ADR 0100.*
 Tested by: `test/auth/adminAuditRoute.test.ts` › takes the users.id from the uid claim and the email · never puts a non-uuid into the id — not the sub, not the KG id · is the system actor without a session · puts only a uuid into the id and keeps any other label as text
 Tested by: `test/auth/requestIdentity.test.ts` › still names the actor of finished work in the audit trail
@@ -67,7 +67,7 @@ client error is one `warn` line; when headers were already sent the socket is de
 gate, the uuid guard and the Conductor routes answer the same shape; new routes use it. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
-opts in (`allow_downgrade`, `confirm_archetype`) reads a bare `?flag` as on. Known deviation: see DRIFT.md D-70.
+opts in (`allow_downgrade`, `confirm_archetype`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
 Accepted: many older routes still send `{ error }`; the terminal callback relies on an undeclared Express argument; the
 global JSON parser reads up to 10 MB before any route.
 *Source: ADR 0104; ADR 0424.*
@@ -85,7 +85,7 @@ Tested by: none for the `nosniff` header
 no `/api/dev` entry, so every `/api/dev/*` request passes the `/api` session gate; no configuration value may turn an
 authenticated surface public. `DEV_ENDPOINTS_ENABLED` (default `false`) decides whether the read-only graph browser
 `/api/dev/graph` is mounted, and on every boot is mirrored into the memory plugins' `dev_memory_endpoints_enabled`, which
-decides `/api/dev/memory`. Known deviation: see DRIFT.md D-71. Operator surfaces are not dev scaffolding: KG lifecycle
+decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Operator surfaces are not dev scaffolding: KG lifecycle
 `/api/v1/admin/kg-lifecycle`, priorities `/api/v1/admin/kg-priorities` and plugin domains `/api/admin/domains` mount
 behind the session gate through `mountKnowledgeGraphAdmin`, whose dependencies cannot carry the dev flag; the security
 checklist says so. An address gate covers the whole `/api/dev` prefix ahead of the graph browser and later plugin routes:
@@ -113,7 +113,7 @@ characters, empty = unset, never logged; out of range fails the boot), else a ge
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
 in the transaction that creates the first admin; a boot that finds setup done clears a leftover. Only the pair
 `IDARIA_DESKTOP_EMBEDDED=true` and a literal loopback `HOST`, decided at boot, opens the wizard without a token; neither
-half alone, no header, no `PUBLIC_BASE_URL`. Known deviation: see DRIFT.md D-72. `resolveSetupState` (`available`,
+half alone, no header, no `PUBLIC_BASE_URL`. Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
 `disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
 and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider` / `auth.setup_locked`.
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,

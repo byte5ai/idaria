@@ -49,9 +49,9 @@ Tested by: none for "always published", floor-before-bind, a failed bind, CLI bi
 `fieldExemptModelCopy` removes them at every depth and the rest goes to the model in clear: `manage_routine` withholds
 `prompt`, `lastRunError` and `_pendingRoutineList`; `on_event`, `wake_at`, `wake_every`, `list_triggers` and
 `cancel_trigger` withhold `purpose`, `lastOutcome`, `pausedBecause` and `label`, and run on restored input; the trigger
-tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal. Known deviation: see DRIFT.md D-88. All
+tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal. Known deviation: see [#2859](https://github.com/byte5ai/idaria/issues/2859). All
 three seams apply the projection after the whole-tool exemption and before bypass and interning; an `Error:` result or a
-result that is not a JSON object or array takes the normal path. Known deviation: see DRIFT.md D-89. The map is narrow and
+result that is not a JSON object or array takes the normal path. Known deviation: see [#2860](https://github.com/byte5ai/idaria/issues/2860). The map is narrow and
 not configurable; a new tool needs its own reviewed entry. Accepted: the routine name reaches the model in clear; the
 model cannot quote a routine's prompt or a trigger's purpose.
 *Source: ADR 0241; ADR 0297.*
@@ -67,7 +67,7 @@ stale entries, which are left out and counted ("n entries withheld: placeholders
 `query_processes` in a `withheld` field; a failing count marks the entry stale); the rest is masked in one more call;
 one note or process is one entry. It applies to the prefetched index and to `memory` and stored-process results in all
 seams. A blocked or failing mask, or one that breaks the JSON of `query_processes`, withholds the whole text. Each read
-that withholds logs `[privacy] <tool>: n stored entries withheld …`. Known deviation: see DRIFT.md D-90. Accepted: the
+that withholds logs `[privacy] <tool>: n stored entries withheld …`. Known deviation: see [#2861](https://github.com/byte5ai/idaria/issues/2861). Accepted: the
 per-entry cost lasts while a stale entry exists; pool person names in old notes are not detected.
 *Source: ADR 0296.*
 Tested by: `test/orchestrator/storedTextSurrogates2296.test.ts` › finds both reserved shapes, not look-alikes · counts them only when asked, also without a map · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes · still withholds one stale note as a whole (it is one entry) · handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder

@@ -106,8 +106,7 @@ archetype plugins (manifest kind `archetype`) register the others, today `facili
 inherits, adds and deliberately omits (grants, memory, consultation, default-agent role, fast lane,
 …), its role contract and persona bounds. Callers ask `archetypeOmits`, never "is this a
 facilitator". An unregistered archetype omits everything. Offering an omitted thing is refused
-(`ArchetypeOmissionError`, `409 facilitator_omission` for every archetype). Known deviation: see
-DRIFT.md D-2.
+(`ArchetypeOmissionError`, `409 facilitator_omission` for every archetype). Known deviation: see [#2773](https://github.com/byte5ai/idaria/issues/2773).
 *Source: ADR 0015.*
 
 <a id="agt-14"></a>**AGT-14** — For every archetype the kernel stays responsible for identity,
@@ -166,7 +165,7 @@ Capabilities: `sandbox` (`execute`), `publish` (`publish`, `publish_rollback`), 
 `book_meeting`), `selfExtension` (`request_self_extension`). The credential broker tools keep their
 own grant. A kernel tool on none of these lists is refused for every agent with a grant set (fail
 closed); a guard test (`defaultAgentBaseModules.test.ts`) keeps the lists complete. Facilitators
-keep the stricter `tool_grant` omission. Known deviation: see DRIFT.md D-3.
+keep the stricter `tool_grant` omission. Known deviation: see [#2774](https://github.com/byte5ai/idaria/issues/2774).
 *Source: ADR 0366.*
 
 <a id="agt-23"></a>**AGT-23** — The instance default agent holds only the base modules, whatever grant
@@ -285,7 +284,7 @@ schedule is stored and refuses with a typed code: unknown zone (`invalid_timezon
 upcoming runs (`fires_at_most_once`), shortest gap below the minimum interval (`too_frequent`). On
 success it returns the next run. Stored rows keep the legacy `?` meaning (`cronerCompat.ts`). Agent
 `wake_every` triggers are checked by the trigger policy instead (`invalid`,
-`interval_too_short`). Known deviation: see DRIFT.md D-4.
+`interval_too_short`). Known deviation: see [#2775](https://github.com/byte5ai/idaria/issues/2775).
 *Source: ADR 0240.*
 
 <a id="agt-38"></a>**AGT-38** — Patterns croner accepts but the plain matcher does not are refused for

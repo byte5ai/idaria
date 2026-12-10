@@ -107,7 +107,7 @@ without an entry.
 with `provide`, and the prefix family `subAgent:<agentId>` counts the same; a plugin that is not bundled
 may neither `provide` nor `replace` such a name. `kernelServiceNames.test.ts` parses every `.provide(…)`
 in `middleware/src/`, resolves each name (string literal or exported constant), and fails on a missing,
-stale or unresolvable name; exemptions are listed with a reason. Known deviation: see DRIFT.md D-29.
+stale or unresolvable name; exemptions are listed with a reason. Known deviation: see [#2800](https://github.com/byte5ai/idaria/issues/2800).
 `provide` and `replace` judge a versioned key by its capability name, and `replace` must name the
 declared major. Reading is unchanged (grant gate and facades).
 *Source: ADR 0445.*
@@ -151,7 +151,7 @@ for a running activation, `activate()` for a running deactivation; a deactivatio
 it found. An uninstall wins over a restart: from its start until the entry is gone the plugin is marked,
 `mayActivate` is false for it and for one not installed (`ActivationNotAllowedError`, `code:
 'activation_not_allowed'`), a running activation is taken down, a failed uninstall lifts the mark, and a
-second uninstall joins the first. Known deviation: see DRIFT.md D-31. Accepted: a revoked activation's
+second uninstall joins the first. Known deviation: see [#2802](https://github.com/byte5ai/idaria/issues/2802). Accepted: a revoked activation's
 actions still run as the plugin, and services are bound to the plugin id, not the activation; a timed-out
 `selfExtend.apply` stays live; a timed-out `close()` may meet the next activation on shared state; the
 lease guards honest code only.
@@ -171,7 +171,7 @@ answers exactly where `turnId()` does. The caller principal is in conversation f
 slug reads `default`. `isUnattended()` reads only the kernel's record: true when the turn's identity
 carries the mark or unattended work runs, so also outside a turn; the mark only restricts; a reader that
 decides by a turn asks `turnId()` first. Plugins get frozen closures and frozen copies; the name is
-decorated with no provider. Known deviation: see DRIFT.md D-30. Accepted: fewer places have a turn id
+decorated with no provider. Known deviation: see [#2801](https://github.com/byte5ai/idaria/issues/2801). Accepted: fewer places have a turn id
 than a scope (fast lane, invoked handlers, after the end), so a reader needing one refuses.
 *Source: ADR 0427 rules 1, 3–6; ADR 0442 rules 4–7.*
 

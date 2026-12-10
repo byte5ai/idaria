@@ -74,7 +74,7 @@ refused before anything is stored or sent (`builder.privacy_shield_required`, re
 skip the run when no guard runs or the lookup throws. A subscription-CLI turn that must be guarded (an installed guard,
 or the clamp) and has neither its own privacy handle nor a calling turn's is refused before the child is spawned
 (logged as clamp or as guard; a throwing guard check counts as active); with a handle it runs masked. Known deviation:
-see DRIFT.md D-84. Under the clamp the instance still boots and the admin UI works, so the guard can be repaired. The
+see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and the admin UI works, so the guard can be repaired. The
 posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_guarded`, `shield_active`,
 `name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
 intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,

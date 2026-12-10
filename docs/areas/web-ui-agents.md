@@ -15,7 +15,7 @@ Stored grants of the instance default agent that have no effect are named on the
 to a named agent. The room-access list (`GET …/agents/:slug/room-access`) is shown on the agent's page. Per-agent
 archetype settings (`GET|PUT …/archetype-settings`, fields from `archetype.agent_settings`) are rendered generically
 from the declared field types (`enum`, `number_list`), without plugin-specific UI; today they are mounted in the
-facilitator body only. Known deviation: see DRIFT.md D-150.
+facilitator body only. Known deviation: see [#2921](https://github.com/byte5ai/idaria/issues/2921).
 *Source: ADR 0016; ADR 0366; ADR 0401; ADR 0389; ADR 0023.*
 
 <a id="wui-12"></a>**WUI-12** — Saves send the revision the form was read at. The identity save
@@ -31,10 +31,10 @@ panels for model policy, context memory, fast lane, agent-to-agent, availability
 <a id="wui-13"></a>**WUI-13** — The character editor shows the baseline of the agent's model family (`persona_baseline`
 from `GET/PUT …/identity`, [AGT-50](agent-model.md#agt-50)): it is each slider's fill origin and the value an unset
 axis is drawn at, and the hint says so (en and de); a value moved back onto it stores the baseline and writes nothing.
-The texts say "neutral = model default", never "50 = neutral". Known deviation: see DRIFT.md D-151. The context-memory
+The texts say "neutral = model default", never "50 = neutral". Known deviation: see [#2922](https://github.com/byte5ai/idaria/issues/2922). The context-memory
 tab says what each mode does for web chat accounts and API keys (`enforce`/`enforce-strict`: an own `user` tier per
 account and per key; `members`: a one-person audience; `off`: one shared tree, [MEM-35](memory-recall.md#mem-35)).
-Known deviation: see DRIFT.md D-152.
+Known deviation: see [#2923](https://github.com/byte5ai/idaria/issues/2923).
 *Source: ADR 0217; ADR 0182.*
 
 ## The canvas
@@ -46,7 +46,7 @@ from the canvas (no delete key); they stay managed on their own surfaces. Drawin
 node is refused; an MCP grant names one tool and its server and is made from the agent's tools tab through the grant
 checks ([MCP-47](mcp.md#mcp-47)). Existing channel bindings stay visible on the graph. Helpers and working modes are not
 drawn on the canvas; a working mode is detached on the agent's work tab, from that agent only
-([AGT-151](agent-model-workforce.md#agt-151)). Known deviation: see DRIFT.md D-153.
+([AGT-151](agent-model-workforce.md#agt-151)). Known deviation: see [#2924](https://github.com/byte5ai/idaria/issues/2924).
 *Source: ADR 0238.*
 
 ## The org chart and teams
@@ -71,7 +71,7 @@ the operator ticks a proposal for an existing agent it shows the old and the new
 overwritten, and a `fills_empty` proposal is shown as "will be filled", without a checkbox. On
 `409 broad_reach_confirmation_required` the client shows every check of `changes[]` and sends `confirmBroadReach: true`
 back with the refusal's `confirmToken`; the dialog of a `default_agent` check shows the entry it binds (`target`).
-Known deviation: see DRIFT.md D-154.
+Known deviation: see [#2925](https://github.com/byte5ai/idaria/issues/2925).
 *Source: ADR 0385; ADR 0388; ADR 0400; ADR 0410.*
 
 ## Agent switches
@@ -83,12 +83,11 @@ switch upload ingest off when a plugin declares `turn_uploads.requires_upload_in
 `agents.privacy_profile` is labelled as not enforced. The memory tab shows the switch notice while `switchedFromOffAt`
 is set (notes written under `off` stay in the agent tier and are no longer read; choosing `off` again makes them
 readable to everyone) and asks for an acknowledgement before it sends `shared: true`
-([MEM-11](memory-context.md#mem-11)). Known deviation: see DRIFT.md D-161.
+([MEM-11](memory-context.md#mem-11)). Known deviation: see [#2932](https://github.com/byte5ai/idaria/issues/2932).
 *Source: ADR 0092; ADR 0261; ADR 0428; ADR 0433.*
 
 <a id="wui-27"></a>**WUI-27** — The canvas reads running turns by polling `GET /api/v1/operator/turns` every few seconds,
 within the kernel's 15 s linger, and draws each running turn from its input (channel, web chat, trigger, routine,
 workflow) to the agent, and from the asking turn to the asked turn, using `origin` and `asked_by_turn`. Operators see
-and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)). Known deviation: see DRIFT.md
-D-162.
+and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)). Known deviation: see [#2933](https://github.com/byte5ai/idaria/issues/2933).
 *Source: ADR 0368; ADR 0376; ADR 0126.*

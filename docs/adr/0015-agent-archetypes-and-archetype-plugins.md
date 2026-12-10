@@ -56,7 +56,7 @@ an archetype plugin requiring the shared pool keeps it under the grant rules of
 [ADR 0050](0050-plugin-database-access-declared-granted-and-kernel-run-migrations.md) until
 plugin-api 2.0.0. The code went further: since plugin-api 1.72.0 no archetype plugin gets the
 shared pool, whatever it declares or the operator granted, and no migration path for archetype
-tables exists. Known deviation: see DRIFT.md D-21.
+tables exists. Known deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
 
 ## Consequences
 
@@ -66,8 +66,8 @@ tables exists. Known deviation: see DRIFT.md D-21.
   and a guarded uninstall before any third-party archetype is safe.
 - 🔴 **Bad (accepted residual, ADR 0166):** Until plugin-api 2.0.0 an archetype plugin that requires
   the shared pool could read kernel tables like any other SQL-granted plugin. The code has closed
-  this early (D-21).
-- 🔴 **Bad (deviation D-21, not decided):** An instance without `CREATEROLE` or PostgreSQL 16
+  this early ([#2792](https://github.com/byte5ai/idaria/issues/2792)).
+- 🔴 **Bad (deviation [#2792](https://github.com/byte5ai/idaria/issues/2792), not decided):** An instance without `CREATEROLE` or PostgreSQL 16
   cannot run an archetype plugin with a database, the cost ADR 0166 meant to avoid, and no
   migration path for archetype tables exists.
 

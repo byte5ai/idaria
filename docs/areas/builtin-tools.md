@@ -151,7 +151,7 @@ and default `topK`, cache and cache-key shape live in the service. `permissions.
 `api.tavily.com` and `api.search.brave.com`. The cache is plugin-local, TTL plus LRU bounded by entry count (defaults
 600 s and 200 entries, `cache_ttl_search_sec`, `cache_max_entries`). Without a key, or without `ctx.http`, the plugin
 logs and returns a no-op handle (capability not published, tool not registered) and reports Store status
-`needs_action`; saving the setup form with a key activates it. Known deviation: see DRIFT.md D-142. Accepted by the
+`needs_action`; saving the setup form with a key activates it. Known deviation: see [#2913](https://github.com/byte5ai/idaria/issues/2913). Accepted by the
 maintainers: one provider's quota or outage is a failed search; the cache is per process, lost on restart and paid
 per instance, with results up to ten minutes old.
 *Source: ADR 0147.*
@@ -161,7 +161,7 @@ message names the provider id and an auth, quota or config hint (a provider fail
 body rides on `body` (cut to 500 characters, a quota body to 200) and a transport exception on `cause`, both for the
 server log only. Rate limiting is its own class, `WebSearchQuotaError`, so a caller can fall back. The tool answers
 `Error: …` built from those fields: provider failures and unknown errors carry a log reference `[ref …]`, auth, quota
-and config errors a fixed plugin-worded text without one. Known deviation: see DRIFT.md D-143. Tool-error helpers of
+and config errors a fixed plugin-worded text without one. Known deviation: see [#2914](https://github.com/byte5ai/idaria/issues/2914). Tool-error helpers of
 plugin-api 1.20.0 are read off the namespace at runtime and replaced by a fixed text on older hosts
 (`toolErrorCompat.ts`). Accepted by the maintainers: `toolErrorCompat.ts` is copied into each plugin that needs it.
 *Source: ADR 0147.*

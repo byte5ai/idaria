@@ -1,7 +1,7 @@
 # Changelog fragments
 
 Every pull request records its changelog entry here, as a file of its own
-([ADR-0380](../adr/0380-changelog-entries-are-fragments-folded-by-hand.md)). Never
+([ADR-0380](../adr/REDIRECTS.md#0380)). Never
 write under `## [Unreleased]` in `docs/CHANGELOG.md`: two pull requests that do
 that always conflict, two new files never do.
 

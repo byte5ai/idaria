@@ -75,7 +75,7 @@ least two segments, at most 256 characters, at most 16 entries (the loader keeps
 `/api/v1/auth`, `/api/v1/install`, `/api/v1/memory`, `/api/v1/operator`, `/api/v1/setup`) or a static
 public path. Ownership: claimed exclusively at activation, first wins, an overlapping second plugin fails
 to activate, a failed claim rolls back. Consent: a row in `plugin_public_path_grants`; a declared,
-ungranted prefix is reserved but not served. Known deviation: see DRIFT.md D-25.
+ungranted prefix is reserved but not served. Known deviation: see [#2796](https://github.com/byte5ai/idaria/issues/2796).
 *Source: ADR 0052; ADR 0063.*
 
 <a id="plg-47"></a>**PLG-47** — `createPublicPathMount` sits before the blanket `/api` gate and
@@ -104,7 +104,7 @@ test: today `@idaria/channel-teams` router `/attachments` and `@idaria/ui-channe
 refused and logged `[security-audit]`. Everything else a channel serves without a session goes through
 `ctx.routes`. Order per mount: active flag (503 `channel.inactive`, naming no channel) → caller cleared →
 listed path, a stated session or the session check → handler. `registerRoute` and `registerRouter`
-leave with the next `channel-sdk` major. Known deviation: see DRIFT.md D-26. Accepted: the transition
+leave with the next `channel-sdk` major. Known deviation: see [#2797](https://github.com/byte5ai/idaria/issues/2797). Accepted: the transition
 list is ungranted surface until empty; a route on a kernel public path still authenticates itself; an
 older kernel does not apply the rule; a broad channel router now answers 401 where it passed requests on.
 *Source: ADR 0452 items 1–6.*
@@ -139,8 +139,7 @@ restart in place the view says `restart_pending`. `ctx.net` is not covered.
 <a id="plg-51"></a>**PLG-51** — A plugin declares `permissions.network.rate_limit_per_minute` (positive
 integer, capped at 600); without a usable declaration its `ctx.http` budget is 60 requests per minute;
 neither the plugin at run time nor an operator can raise it; a Builder-generated plugin keeps 60. The
-manifest summary shows `network_rate_limit_per_minute` when declared. Known deviation: see DRIFT.md
-D-27. Accepted by the owner: whoever holds an added CA's key can impersonate that host to that plugin;
+manifest summary shows `network_rate_limit_per_minute` when declared. Known deviation: see [#2798](https://github.com/byte5ai/idaria/issues/2798). Accepted by the owner: whoever holds an added CA's key can impersonate that host to that plugin;
 requests to a trusted host use undici's `fetch` (its `Response` class; a global `FormData` is serialised
 by the kernel); before Node 22.15 `NODE_EXTRA_CA_CERTS` does not count for such a host; the registry file
 can be edited without audit; a higher budget loads the hosts more.

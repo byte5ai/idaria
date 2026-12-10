@@ -16,7 +16,7 @@ shows the zone recorded at dispatch (`triggerSource.timezone`, `UTC` when none).
 fields the designer does not edit follow [CON-17](conductor-results.md#con-17); `human.notifyOnOpen` round-trips through
 the graph JSON even though the step editor does not offer it. The instantiation form renders one control per slot of
 the template, `people` slots included, and one per value-slot type (duration, schedule with zone, number, option list,
-person picker). Known deviation: see DRIFT.md D-163.
+person picker). Known deviation: see [#2934](https://github.com/byte5ai/idaria/issues/2934).
 *Source: ADR 0042; ADR 0250; ADR 0252; ADR 0416; ADR 0417; ADR 0422; ADR 0435.*
 
 <a id="wui-29"></a>**WUI-29** — The canvas marks each node with its step status and the `summary` numbers of the latest
@@ -32,14 +32,13 @@ a run (from `triggerSource`), and a step's added discretion labels and a refused
 shows as a badge in the workflow list and on the canvas, a counter in the navigation (acknowledged incidents still
 count), an acknowledge action and, for category `auth`, a link to the connection: "Reconnect" enters the catalogue
 wizard at sign-in for a catalogue server, any other server opens its own page. The causes `trigger_cycle`,
-`trigger_chain_too_deep` and `trigger_rate_limited` are worded. Known deviation: see DRIFT.md D-164.
+`trigger_chain_too_deep` and `trigger_rate_limited` are worded. Known deviation: see [#2935](https://github.com/byte5ai/idaria/issues/2935).
 *Source: ADR 0417; ADR 0419; ADR 0434; ADR 0435; ADR 0438; ADR 0443.*
 
 <a id="wui-30"></a>**WUI-30** — Before a portable template is published, the template editor asks the author to confirm
 keeping the action inputs that hold an HTTP(S) URL (the derivation returns them as `urlInputStepIds`). The template
 gallery sends the version shown on its card as `reviewedVersion` when approving or rejecting, so a version published
-meanwhile is refused (`409`) instead of reviewed unseen ([CON-15](conductor-runs.md#con-15)). Known deviation: see DRIFT.md
-D-165.
+meanwhile is refused (`409`) instead of reviewed unseen ([CON-15](conductor-runs.md#con-15)). Known deviation: see [#2936](https://github.com/byte5ai/idaria/issues/2936).
 *Source: ADR 0252; ADR 0253.*
 
 ## The MCP Control Center
@@ -57,7 +56,7 @@ catalogue card show the isolated or the shared-user wording according to `stdioI
 isolation switch (`stdioIsolationError`) before a Discover runs into it ([MCP-19](mcp-servers.md#mcp-19)). On
 `409 binding_exists` the bindings pane shows the stored binding in a confirm dialog and resends with `replace: true`; a
 binding whose key cannot authenticate gets a "Key inactive" badge, never "Active" ([MCP-35](mcp-public.md#mcp-35)).
-Known deviation: see DRIFT.md D-166.
+Known deviation: see [#2937](https://github.com/byte5ai/idaria/issues/2937).
 *Source: ADR 0007; ADR 0168; ADR 0208; ADR 0210; ADR 0211; ADR 0213; ADR 0270.*
 
 <a id="wui-32"></a>**WUI-32** — The catalogue wizard has five steps: service (the endpoint and the check result), sign-in
@@ -74,7 +73,7 @@ marked apart wherever servers are listed, and the plugin grants view shows decla
 server and `missing[]` ([PLG-89](plugin-platform-scopes.md#plg-89)). The builder chat turns a catalogue hit for
 `missingCapabilities[].suggestedQuery` into one card per service that opens the wizard, only where the kernel reports
 the catalogue; without a hit each item keeps its plain way to connect, and an installed plugin with an unmet MCP
-dependency produces the same card. Known deviation: see DRIFT.md D-167.
+dependency produces the same card. Known deviation: see [#2938](https://github.com/byte5ai/idaria/issues/2938).
 *Source: ADR 0418.*
 
 ## Access
@@ -90,8 +89,7 @@ purge with it, and the delete dialog states that the person's memory and data re
 the pointer to the user purge. The ask inbox shows the asking agent and the declared service, and the grant list the
 agent binding, before any surface creates personal credentials; the credentials page lists credentials (metadata only)
 and offers revoke per `can_revoke` and grant revoke per `can_revoke_grants`. What an operator sees of a channel failure
-is the code, the plugin's sentence, the time and the plugin, never raw platform text. Known deviation: see DRIFT.md
-D-168.
+is the code, the plugin's sentence, the time and the plugin, never raw platform text. Known deviation: see [#2939](https://github.com/byte5ai/idaria/issues/2939).
 *Source: ADR 0106; ADR 0186; ADR 0290; ADR 0300; ADR 0360; ADR 0394; ADR 0396; ADR 0406.*
 
 ## Privacy pages
@@ -105,7 +103,7 @@ The field-classification page lives at `/privacy/fields`; it shows a declared fi
 that holds names sends them to the model, and "Release anyway" for a field rated personal asks for an explicit
 confirmation with a warning (identity patterns and `piiFields` stay masked). The operator UI shows the Art. 28 GDPR
 third-party disclosure for a provider when `requiresAvvDisclosure ?? true`, and the stronger no-DPA warning when
-`subscriptionNotice`. Known deviation: see DRIFT.md D-169.
+`subscriptionNotice`. Known deviation: see [#2940](https://github.com/byte5ai/idaria/issues/2940).
 *Source: ADR 0084; ADR 0089; ADR 0091; ADR 0092; ADR 0430.*
 
 ## Memory, knowledge and system pages
@@ -119,5 +117,5 @@ pages disable a resolution that keeps a side which no longer exists (the kernel 
 retired-turns pane offers the lift only for reasons `memory_deleted` and `discretion`. The routines page names each
 schedule's time zone. The usage page shows calls without a price as "price unknown" and outside the totals, the
 subscription call count, and a converted EUR figure only with its rate and date. A single sandbox teardown is confirmed
-twice. Known deviation: see DRIFT.md D-170.
+twice. Known deviation: see [#2941](https://github.com/byte5ai/idaria/issues/2941).
 *Source: ADR 0088; ADR 0120; ADR 0185; ADR 0190; ADR 0192; ADR 0240; ADR 0263; ADR 0361.*

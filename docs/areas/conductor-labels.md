@@ -13,7 +13,7 @@ exist for a run. An agent step adds what its turn keeps (the turn's labels plus 
 spared), written with the step result in one transaction; a turn handing back no labels adds an unreadable label; a failed
 step writes an error code and adds nothing. A plugin-tool or MCP-tool action step adds the label a tool result gets in a
 turn (`source` = the declaring plugin or `mcp:<serverId>`, `restricted` when the operator declared the integration so).
-Known deviation: see DRIFT.md D-117. `webhook.post` and a human step's answer add nothing; a typed result's person fields
+Known deviation: see [#2888](https://github.com/byte5ai/idaria/issues/2888). `webhook.post` and a human step's answer add nothing; a typed result's person fields
 add no `classification` label. Start: a run started by a channel event starts with the conversation's `context` label
 (no conversation id or a failed reader lookup gives an unreadable or unknown-reader label); a run started by an agent
 (`trigger_kind = 'agent'`, discussions included) with the starting turn's kept labels (unreadable without turn state);
@@ -31,7 +31,7 @@ leaves. An agent step is an agent egress: before the turn starts, `checkFlow(run
 agent's granted systems (grants must cover every `source` label, any `classification` label refuses; unreadable grants are
 none); refused, the agent does not run and the step fails `discretion_refused` and takes its fallback; an empty set passes.
 This check runs in `CONDUCTOR_AGENT_EGRESS_MODE`, default `audit` (evaluates and records the would-be refusal, lets the
-step run), enforced only with `enforce`; every other check of a run is enforced. Known deviation: see DRIFT.md D-118. An
+step run), enforced only with `enforce`; every other check of a run is enforced. Known deviation: see [#2889](https://github.com/byte5ai/idaria/issues/2889). An
 action step whose effect is `write` or undeclared (MCP actions always) is an integration egress before the tool is invoked
 (the declaring plugin or `mcp:<serverId>` as system, the operator's declared readership); `read` and `none` actions are
 checked only for `access_scope` labels; `webhook.post` counts as a write to an undeclared integration; a refusal is a typed
@@ -48,7 +48,7 @@ workflow and step only, and the step still opens. An outbound webhook with `incl
 (checked once per run against the undeclared system `webhook.subscription`); refused, the delivery goes in the default
 projection without context. A follow-up run is no egress; the labels go along. Every refusal, and every allowed flow that
 crosses a context, writes a `discretion_flow_audit` row (label ids, reasons, run id, step id; no content). Known deviation:
-see DRIFT.md D-119. Scoped tools stay closed in workflow steps (`scopedToolsInWorkflows` is set by no caller); opening them
+see [#2890](https://github.com/byte5ai/idaria/issues/2890). Scoped tools stay closed in workflow steps (`scopedToolsInWorkflows` is set by no caller); opening them
 is a separate step.
 *Source: ADR 0438 (items 3, 5, 7).*
 

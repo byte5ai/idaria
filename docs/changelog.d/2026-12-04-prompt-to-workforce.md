@@ -8,7 +8,7 @@ model. Both answer `{ plan, issues, steps }`. The steps are calls of the existin
 (create agent, identity, area, one grant per capability, consultation switches and grants, team
 membership, availability last); the kernel applies none of them. The operator's client makes the
 calls after confirmation, and compiling again after a partial run lists only what is missing
-([ADR-0385](../adr/0385-a-workforce-plan-is-data-compiled-into-operator-route-calls.md)).
+([ADR-0385](../adr/REDIRECTS.md#0385)).
 
 A plan names capabilities the instance has or its store offers; what a prompt asks for beyond
 that is an open point. Each capability carries a `state` (the store's readiness). A system that

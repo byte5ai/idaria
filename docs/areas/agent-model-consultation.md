@@ -39,7 +39,7 @@ turn and linked to A's turn; `agentsConsulted` stays as the trace summary.
 *Source: ADR 0018; ADR 0387.*
 
 <a id="agt-59"></a>**AGT-59** — A consultation needs an active audience floor; without one it is
-refused with the typed `consult` result `no_audience_floor`. Known deviation: see DRIFT.md D-5.
+refused with the typed `consult` result `no_audience_floor`. Known deviation: see [#2776](https://github.com/byte5ai/idaria/issues/2776).
 *Source: ADR 0018.*
 
 <a id="agt-60"></a>**AGT-60** — Two views of B's answer: the user view (Privacy Shield restored,
@@ -165,7 +165,7 @@ fixed answers keep the straight-to-notice path.
 key plus the labels of their sources), capability results (source system, grant, principals, field
 classification), messages (conversation and members) and contributions of other agents (their
 labels). Label kinds are `context`, `source`, `classification` and `access_scope`. Instructions and
-skills carry no label. Known deviation: see DRIFT.md D-6.
+skills carry no label. Known deviation: see [#2777](https://github.com/byte5ai/idaria/issues/2777).
 *Source: ADR 0019; ADR 0424 point 10.*
 
 <a id="agt-74"></a>**AGT-74** — The turn's label set is the union of everything read in the turn;

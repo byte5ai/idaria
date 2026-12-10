@@ -48,7 +48,7 @@ authorization server's metadata (RFC 8414) through the discovery client's guarde
 server is the issuer the entry expects and is readable, PKCE `S256` is supported, and a client can be obtained (CIMD
 advertised, or a registration endpoint). A `none` entry is `verified` only when the endpoint advertises no
 protected-resource metadata. Results: `verified`, `mismatch` (the failed checks by name), `unavailable` (metadata not
-readable; retry). Known deviation: see DRIFT.md D-138.
+readable; retry). Known deviation: see [#2909](https://github.com/byte5ai/idaria/issues/2909).
 *Source: ADR 0418.*
 
 <a id="mcp-45"></a>**MCP-45** — A server is created from a catalog entry only after a `verified` check:
@@ -70,7 +70,7 @@ tested only through discovery; the operator's Control Center test call is a sepa
 (`GET /mcp-catalog`, `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`,
 `POST /mcp-servers/:id/catalog-test`, `PUT /mcp-servers/:id/plugin-only`) sit under `/api/v1/operator` behind the
 session gate and enforce every check, so an API client gets the same refusals as the connect wizard. Known deviation:
-see DRIFT.md D-139. Accepted by the owner: "reading" is the catalog's statement about a tool, so a test tool the entry
+see [#2910](https://github.com/byte5ai/idaria/issues/2910). Accepted by the owner: "reading" is the catalog's statement about a tool, so a test tool the entry
 wrongly lists as reading would be called; with the Hub down a connected server cannot be tested through this route.
 *Source: ADR 0418.*
 
@@ -83,8 +83,7 @@ writing an agent, helper or skill grant on such a server is refused (`config.mcp
 possible), hydration leaves its tools out of every agent's and helper's model context, and the runtime call guard
 refuses every call that is not a plugin's call for a tool on that plugin's granted list (an unattributed call is
 refused). The admin router's own manager (Control Center test call) keeps only the scan and disable policy. The guard
-readers are written never to throw; `McpManager` lets a call through when its guard throws. Known deviation: see
-DRIFT.md D-140. Switching a server to `plugin_only` is refused `409 mcp_server_has_other_holders` while anyone else
+readers are written never to throw; `McpManager` lets a call through when its guard throws. Known deviation: see [#2911](https://github.com/byte5ai/idaria/issues/2911). Switching a server to `plugin_only` is refused `409 mcp_server_has_other_holders` while anyone else
 holds it, naming them: agents with grants on the server, helper grants, skill bindings, server-wide plugin grants, and
 published (active-version) workflows with a step `mcp:<serverId>:*` (without a database pool no workflows are checked).
 Every effective switch is audited `mcp_server.plugin_only_change` with before and after and refreshes the call guard and

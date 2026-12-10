@@ -36,8 +36,7 @@ an error is not kept, so a retry runs it again. After a restart, on a second ins
 was evicted, the write runs again: retry safety, not exactly-once. A write is a tool that declares write capability or
 one the key's binding lists as a write tool (`treatAsWrite`). Every `tools/call` and its refusal
 is logged to `mcp_call_log` with `caller_kind` `api_key` and the acting identity `apikey:<id>`; arguments and results
-are never recorded. A scope refusal of `tools/list` is noted in the key's usage log only. Known deviation: see
-DRIFT.md D-137. Accepted by the maintainers: two requests with the same idempotency key can both run on different
+are never recorded. A scope refusal of `tools/list` is noted in the key's usage log only. Known deviation: see [#2908](https://github.com/byte5ai/idaria/issues/2908). Accepted by the maintainers: two requests with the same idempotency key can both run on different
 instances.
 *Source: ADR 0143; ADR 0005.*
 

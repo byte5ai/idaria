@@ -71,7 +71,7 @@ lead (`"member_grant"`, on the plugin and MCP grant routes and the Agent Builder
 `lead` and `members` (or `leads`) and `exposed: [{ member, grants, systems: [{ key, name }] }]`. A
 member with base modules only, a lead for named people, "all channels", members of members, and
 grant routes that cannot read the agent's teams trigger nothing. The confirmed write is audited
-`agent.broad_reach_team`. Known deviation: see DRIFT.md D-7.
+`agent.broad_reach_team`. Known deviation: see [#2778](https://github.com/byte5ai/idaria/issues/2778).
 *Source: ADR 0384 item 5.*
 
 ## Team consultation

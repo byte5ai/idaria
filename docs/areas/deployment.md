@@ -61,7 +61,7 @@ highest published version that is neither a draft nor a prerelease, never `relea
 the proxy alone, which joins only the `internal` network `idaria-control`, whose only other member is the updater; the
 proxy's flags narrow what a compromised updater can do and are not a sandbox. The updater refuses to start without a
 bearer token of at least 16 characters, accepts semver release tags only (floating tags are refused) and keeps the
-hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`. Known deviation: see DRIFT.md D-174. The desktop
+hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`. Known deviation: see [#2945](https://github.com/byte5ai/idaria/issues/2945). The desktop
 app reports platform `desktop` and updates itself ([DSK-8](desktop.md#dsk-8)).
 *Source: ADR 0156; ADR 0372.*
 
@@ -93,7 +93,7 @@ so nothing is tagged without notes; GitHub Releases are the changelog's source o
 `GITHUB_TOKEN` fires no `release` event, so `publish-images.yml` runs as a job of the same workflow. The release is
 created as a draft (never `--latest`) and `publish-release` publishes it, without the latest flag, once
 `publish-images` succeeded; if an image leg failed, it stays a draft and the job fails red. The latest flag belongs to
-the desktop installers ([DSK-6](desktop.md#dsk-6)). Known deviation: see DRIFT.md D-175. Accepted: a wrong commit type
+the desktop installers ([DSK-6](desktop.md#dsk-6)). Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a wrong commit type
 releases too much or nothing, and `chore`, `docs`, `test` and `ci` never appear in release notes; a stuck draft's commits
 appear in no published notes until someone publishes it (the recovery command is printed in the run); a kernel older
 than the release-list rule reads `releases/latest` and is moved once by an update to any release; a burst of more than
@@ -142,7 +142,7 @@ skipped (a tag cut before the split builds its own in-tree `web-ui/`). The image
 Compose service `web-ui`, `UPDATER_SERVICES` (`middleware,web-ui`), `fly/web-ui.fly.toml` and `render.yaml` stay. The
 Dockerfile's `INSTALL_SUBSCRIPTION_CLIS` (default `false`) decides whether the subscription CLI is built in, at a pinned
 version; the release pipeline builds the published middleware image with it `true`
-([MOD-12](models.md#mod-12)). Known deviation: see DRIFT.md D-173.
+([MOD-12](models.md#mod-12)). Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
 *Source: ADR 0364; ADR 0086.*
 
 ## The image and the entrypoint
@@ -158,7 +158,7 @@ the boot), and drops to `node` through `gosu`. The web-ui image mounts nothing a
 owner: the image grows by `sudo` (about 2 MB); `/proc` is not mounted with `hidepid`, so other processes' command lines
 stay visible to a stdio child (they carry no secrets; a deployment may remount with `hidepid=2`); whether `/.fly/api` is
 reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks.
-Known deviation: see DRIFT.md D-176.
+Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 *Source: ADR 0270; ADR 0150.*
 
 ## Compose defaults

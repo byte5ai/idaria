@@ -5,6 +5,7 @@
 **Code:** `…/harness-orchestrator-extras/src/{promoteDurableRule,scratchPromotionReaper,bulkPromotion}.ts`,
 `src/routes/{memoryOwnerless,memoryPurge,memoryBackend,bulkPromotion}.ts`, `src/services/{memoryPurgeUser,generatedObjects}.ts`,
 `…/harness-orchestrator/src/discretion/bulkPromotionGate.ts`
+**Decisions:** [ADR-0190](../adr/0190-memorable-knowledge-promotion-and-merge-lifecycle.md) a person's memory decision stands (retired turns, one promotion path)
 
 ## Owner-less memory
 
@@ -13,7 +14,7 @@
 prefix. `promoteRuleFileToDurable` creates the entry or updates text and embedding when the file changed (without an
 embedder the vector is cleared for the backfill). `syncDurableRules` runs at boot and after a purge of axis `all`: one
 entry per file under `/memories/_rules/` (README excluded), and the entry of a removed file is deleted; when no rule file
-exists at all, nothing is deleted. Known deviation: see DRIFT.md D-101. The sync needs the Postgres graph. Owner-less
+exists at all, nothing is deleted. Known deviation: see [#2872](https://github.com/byte5ai/idaria/issues/2872). The sync needs the Postgres graph. Owner-less
 entries have their own optional primitives `listOwnerlessMemorableKnowledge` and `deleteOwnerlessMemory`, kernel-only on
 the bounded graph service; the delete refuses an entry with an owner (`409 memory.has_owners`) and writes a
 `memory_acl_audit` `delete` row in the same transaction; a system delete records the nil uuid as actor. `GET
@@ -66,7 +67,7 @@ belongs to its first writer, and this is the one exception to append-only `proce
 after the plugin and other data layers. After every layer it revokes the sessions of the person's `web` accounts
 (`session_version` bump; open sessions get `401 auth.revoked`); preview, result and audit report `sessionsRevoked`.
 Account deletion stays a separate act (offboarding is purge, then delete). Without a user store the session step returns
-0. Known deviation: see DRIFT.md D-102. Accepted: processes from before migration 0038 have no creator; a person who signs
+0. Known deviation: see [#2873](https://github.com/byte5ai/idaria/issues/2873). Accepted: processes from before migration 0038 have no creator; a person who signs
 in again gets a new cluster; transcripts and chat tabs stay; an identity never linked to the cluster needs its own purge;
 purging oneself signs oneself out.
 *Source: ADR 0186; ADR 0262; ADR 0426.*
@@ -82,7 +83,7 @@ is the turn's own conversation and passes into its own tier; with several, the r
 unlabelled turns pass; a failed label lookup retires the turns. `GET /api/v1/admin/bulk-promote/retired` and `POST
 …/unretire` (audit `memory.promotion_unretire` first; a failed write refuses) let an operator lift a retirement of a turn
 whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise); a lifted `discretion` turn passes the gate
-again on the next run. Known deviation: see DRIFT.md D-103. Accepted: a turn whose own label was never stored but that
+again on the next run. Known deviation: see [#2874](https://github.com/byte5ai/idaria/issues/2874). Accepted: a turn whose own label was never stored but that
 read one foreign conversation is treated as its own; any operator can lift a `memory_deleted` retirement; a plugin granted
 `bulkPromotion@1` can `replace()` the service without the decorator.
 *Source: ADR 0263; ADR 0190.*

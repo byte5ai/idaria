@@ -5,8 +5,8 @@
 **Code:** `middleware/src/auth/{loginRateLimiter,clientAddress,loginDeviceCookie,loginDevices,loginAccount,teamsSsoGate,teamsSsoVerifier}.ts`,
 `middleware/src/routes/authLogin.ts`, `middleware/src/http/requestTrust.ts`, `middleware/src/platform/teamsSsoAudiences.ts`,
 `…/harness-channel-sdk/src/principal.ts`
-**Decisions:** [ADR-0109](../adr/0109-password-sign-in-rate-limiting-pairs-and-device-cookie.md) sign-in limiting, [ADR-0110](../adr/0110-principal-is-a-typed-user-or-role.md) principals,
-[ADR-0111](../adr/0111-request-trust-boundary-named-proxies-and-declared-scheme.md) request trust boundary, [ADR-0114](../adr/0114-teams-sso-route-auth-verified-by-the-kernel.md) Teams SSO routes
+**Decisions:** [ADR-0109](../adr/REDIRECTS.md#0109) sign-in limiting, [ADR-0110](../adr/REDIRECTS.md#0110) principals,
+[ADR-0111](../adr/REDIRECTS.md#0111) request trust boundary, [ADR-0114](../adr/REDIRECTS.md#0114) Teams SSO routes
 
 ## Password sign-in limiting
 
@@ -36,7 +36,7 @@ the database (`loginAccountKey`: NFKD, combining marks dropped, lower-cased, dot
 sign-in succeeds only for an account whose stored address folds to the key the attempt was counted under. Every
 well-formed attempt that did not prove the password answers `401 auth.invalid_credentials` after one argon2 verify (a
 dummy hash on a miss); `user_disabled` only behind a correct password; a malformed body or an over-long password is
-`invalid_credentials` before the lookup and without argon2. Known deviation: see DRIFT.md D-73. The first refusal per
+`invalid_credentials` before the lookup and without argon2. Known deviation: see [#2844](https://github.com/byte5ai/idaria/issues/2844). The first refusal per
 scope and client per minute writes one `auth.login_rate_limited` row (without the account), the first failure per pair
 per minute one `auth.login_failed` row; neither records typed text. Accepted: counters live per process (a restart clears
 them, replicas multiply ceilings); under `socket` one sender can hold browsers without a device cookie at the 2-minute

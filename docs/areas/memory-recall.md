@@ -45,7 +45,7 @@ tree across accounts and keys; agents created before migration 0099 stay `off` u
 every other one gaining a 16-hex SHA-256 digest of the raw string, as does a scope shaped like a digest key or literally
 `unscoped`) is used only when `IDARIA_INJECTIVE_SCOPE_KEYS=1`; switching orphans every lossy partition, so flipping the
 default is a migration. `formatSessionScope` is not injective across kinds, so every store that persists a scope keeps the
-kind beside it (attachment bindings store `scope_kind` and `scope_ref` apart). Known deviation: see DRIFT.md D-106.
+kind beside it (attachment bindings store `scope_kind` and `scope_ref` apart). Known deviation: see [#2877](https://github.com/byte5ai/idaria/issues/2877).
 Accepted: with the default key `teams::c1`, `teams:c1` and `teams-c1` share one partition, as do scopes differing only
 in case or beyond 80 characters.
 *Source: ADR 0162.*
@@ -75,7 +75,7 @@ entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted:
 <a id="mem-38"></a>**MEM-38** — A turn written `tailOnly` (the automatic memory switch off,
 [PRV-28](privacy-tools.md#prv-28)) gets no embedding and no entity anchors, is left out of cross-session recall
 (`searchTurns`, `searchTurnsByEmbedding`, `findEntityCapturedTurns`) and is never picked by live or bulk promotion; every
-graph backend honours it. Known deviation: see DRIFT.md D-105. A session summary over tail-only turns is written
+graph backend honours it. Known deviation: see [#2876](https://github.com/byte5ai/idaria/issues/2876). A session summary over tail-only turns is written
 tail-only; `query_knowledge_graph` leaves tail-only turns out when it reads another conversation (`session_summary`,
 `list_sessions`, `stats`), the own conversation reads in full. Bulk promotion is not gated by the current switch (an
 explicit operator act; it skips `tailOnly` turns, and turns written while on stay eligible). Outside the switch: the

@@ -59,7 +59,7 @@ reported missing; a schedule default may omit the zone, the operator's mapping a
 default and the builder leaves it unfilled; an `optional` person slot may stay empty. `slot:person:` stays a human step's
 recipient; a `person` value slot is an action input. `checkTemplateManifest` treats value slots like the others. Until the
 implementation lands a manifest must not declare value slots; today only the declaration types exist. Known deviation:
-see DRIFT.md D-121. Without Postgres or a directory source a `person` value slot cannot be mapped.
+see [#2892](https://github.com/byte5ai/idaria/issues/2892). Without Postgres or a directory source a `person` value slot cannot be mapped.
 *Source: ADR 0416.*
 
 ## Other holdings

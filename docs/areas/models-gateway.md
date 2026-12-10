@@ -45,7 +45,7 @@ the prompt masked before spawn. The CLI loop is part of the orchestrator system 
 Every spawn uses the profile `IDARIA_CLI_PROFILE` selects: `isolated` points `HOME` and `CLAUDE_CONFIG_DIR`
 at one kernel-managed directory holding only the login and refuses a spawn that finds an instruction file
 there; `auto` (default) keeps the inherited home while the login sits in a macOS keychain; `inherit` turns
-isolation off. Known deviation: see DRIFT.md D-64. Runaway protection, not cost metering: a CLI turn keeps its
+isolation off. Known deviation: see [#2835](https://github.com/byte5ai/idaria/issues/2835). Runaway protection, not cost metering: a CLI turn keeps its
 wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
 is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be guarded (an
 installed guard, a guard that fails to answer, or `IDARIA_PRIVACY_FORCE_GUARDED`) and has neither its own
@@ -99,7 +99,7 @@ session-log entries.
 `agent_quota_minutes` (default 600); an exceeded quota throws `TranscriptionQuotaExceededError` before the
 call; billed minutes go to the operator log; the cap only tightens a caller's `maxDurationMs`; the agent key
 is read at call time. A stream is cut at the cap when the provider delivers its next piece past it; for files
-the cap is advisory and billed minutes count afterwards. Known deviation: see DRIFT.md D-65. The quota is in
+the cap is advisory and billed minutes count afterwards. Known deviation: see [#2836](https://github.com/byte5ai/idaria/issues/2836). The quota is in
 memory per process. Live transcription (`gpt-live-transcribe`) runs only with
 `TRANSCRIPTION_REALTIME_EXPERIMENTAL` = `1`/`true` (else `TranscriptionRealtimeDisabledError`); batch is not
 gated. Accepted: the quota resets on restart and is per process, and minutes are not in `token_usage`; the

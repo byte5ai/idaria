@@ -38,8 +38,7 @@ field with any decision. At most 1,000 approvals a pass, actor `system:auto-clas
 `privacy.field_auto_approve`. Every pass re-vets and revokes what is no longer eligible (`privacy.field_auto_revoke`),
 also with the switch off; switching off removes nothing. Real-value previews come only from the kernel-only service
 `privacyFieldSamples` (at most 10 values here, `Cache-Control: no-store` on every answer, audited
-`privacy.field_preview` only when a value is returned; no log or audit row carries a value). Known deviation: see
-DRIFT.md D-85. Accepted: a verdict-based approval rests on a bounded sample; `provide` is ungated for
+`privacy.field_preview` only when a value is returned; no log or audit row carries a value). Known deviation: see [#2856](https://github.com/byte5ai/idaria/issues/2856). Accepted: a verdict-based approval rests on a bounded sample; `provide` is ungated for
 `privacyFieldSamples`, so a plugin activating first could show fabricated samples.
 *Source: ADR 0091; ADR 0430.*
 Tested by: `test/privacyFieldObservations.test.ts` › records masked m2o/text fields per (tool, scope, path), schema only · keeps at most MAX_SAMPLE_VALUES distinct values per field · drops values older than the TTL · is not part of the plugin-facing privacyRedact service · is keyed by scope and bounded: default 10, max 50

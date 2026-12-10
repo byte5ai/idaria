@@ -70,7 +70,7 @@ count); promoted knowledge stays; older turns without the owner's id stay; the m
 `id === id.toLowerCase()`; `saveFromClient` throws `NonCanonicalSessionIdError` for a non-lower-case id when no chat with
 that id is stored (an unreadable stored file counts as stored), answered `400 non_canonical_id` on `PUT
 /api/chat/sessions/:id`; a stored upper-case chat stays readable and writable by its owner, with no data migration.
-Known deviation: see DRIFT.md D-104. Accepted: a new lower-case id can still fold onto a stored upper-case chat; a
+Known deviation: see [#2875](https://github.com/byte5ai/idaria/issues/2875). Accepted: a new lower-case id can still fold onto a stored upper-case chat; a
 lower-case id equal to another surface's sanitized scope shares its graph key unless `IDARIA_INJECTIVE_SCOPE_KEYS=1`.
 *Source: ADR 0330; ADR 0162.*
 
