@@ -186,3 +186,9 @@ acts as the creator, and `POST /routines/:id/trigger` by an operator runs with t
 `routines.user_id` may come from `resolveUserId` (header fallback) while `mcp_user_key` comes only from the session or
 an attested identity, so the two can name different people, and the MCP identity is the trustworthy one.
 *Source: ADR 0206.*
+
+<a id="agt-151"></a>**AGT-151** — `DELETE /api/v1/operator/agents/:slug/graph/edges/:id?kind=subagent` deletes the helper
+together with its own grants and audits `agent.subagent_change`; `kind=persona_skill` detaches the working mode only
+from the agent in the path: the id must be `persona_skill:<that agent's id>:<uuid>`, else `409 config_validation`. An
+unknown kind is refused the same way.
+*Source: ADR 0238.*

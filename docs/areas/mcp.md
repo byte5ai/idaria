@@ -157,3 +157,9 @@ each reading through a frozen accessor so all see the same store after a reset; 
 package index. Accepted by the owner: a `refreshMcpGrantPolicy()` before the store is bound leaves the policy empty, so
 MCP calls are refused until boot has bound the store and refreshed once.
 *Source: ADR 0447.*
+
+<a id="mcp-47"></a>**MCP-47** — An agent's MCP grant names one tool and one server. The graph route
+`POST /api/v1/operator/agents/:slug/graph/edges` refuses a `tool_grant` whose target is an `mcp:` server node, or a
+`tool:mcp:` target without `toolKind: 'mcp'`, with `409 config_validation`, code `config.mcp_tool_required`. Removing an
+MCP tool grant is audited `mcp_server.agent_grant_change`.
+*Source: ADR 0238.*

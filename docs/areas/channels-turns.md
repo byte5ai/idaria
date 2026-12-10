@@ -148,3 +148,14 @@ question card: the turn result carries `pendingMcpInput` (`PendingMcpInputCard`:
 card or plain-text fallback, names the asking server (`serverName`) so a server cannot pose as idaria, and the answer
 carries the `correlationId` back.
 *Source: ADR 0138.*
+
+<a id="chn-26"></a>**CHN-26** — The kernel holds one random installation id per database (`instance_identity`, read once
+per process by `platform/instanceIdentity.ts`; a failed read is not cached), never from ENV or the hostname: a restored
+backup keeps it, a new database gets a new one, and without a database the id lives as long as the process. It
+authorises nothing and is not secret. `GET /api/chat/sessions` answers `{ sessions, instanceId, accountId }`
+(`accountId` is the session `sub`); `PUT /api/chat/sessions/:id` with an `X-Idaria-Instance` other than this
+installation's id answers `409 instance_mismatch` and stores nothing, without the header it is unchanged, and success
+answers `instanceId` and `accountId`. A failed id read fails closed (500) on the list and on every `PUT`. Accepted by
+the owner: a `PUT` without the header is still accepted (an old UI tab open across a reinstall can still write), and
+`POST /api/chat/stream` carries no history and is not checked. The browser half is [WUI-9](web-ui-chat.md#wui-9).
+*Source: ADR 0397.*
