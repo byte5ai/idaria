@@ -20,7 +20,8 @@ mode; entities global only in `off` and `enforce`; plans only the own agent's in
 source turn is visible; a `User` node only the viewer's; ownerless nodes dropped); `getNeighbors` inside a turn and the
 `kg_graph`/`kg_insert` walk go through it, starting from the turn's own recall hits. Process tools read only this agent's
 processes, none in a context-bound `enforce-strict` or `members` turn, a process the turn may not read answers as
-missing, and with no boundary set they return none; `edit_process` changes only a process the turn may read;
+missing; in a turn without a user (a `nothing` boundary) they still return this agent's processes, and with no
+boundary set they return none; `edit_process` changes only a process the turn may read;
 `write_process` stores only in this agent's scopes, nothing in a context-bound turn or without a boundary; agent and
 creator come from `kernelTurnIdentity()`. Plans are `Plan`/`PlanStep` nodes; processes are stored by the graph provider.
 Accepted: web chat sessions without an owner remain a residual.
