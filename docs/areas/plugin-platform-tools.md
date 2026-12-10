@@ -19,7 +19,7 @@ bound to one agent's own loop never run there, whoever asks and whatever grant
 `find_free_slots`, `book_meeting`, `query_knowledge_graph`; reason `bound_to_the_agents_own_loop`).
 Order of refusals: the naming check (PLG-55); `memory` only in the caller's own scope and only with
 `permissions.memory` (#909); a `modelDispatchOnly` tool never (#2319); a `conductor_only` tool
-([PLG-?](plugin-platform-io.md#io-conductor-only)); then the grant; then the access-scope egress check.
+([PLG-86](plugin-platform-io.md#plg-86)); then the grant; then the access-scope egress check.
 Which agent a call runs for: a named agent, else the acting agent, else the agent turn, else none; a gate
 the kernel did not build acts for no agent. For an agent, that agent's grant alone decides
 ([AGT-132](agent-model-access.md#agt-132)). With no agent, no kernel tool runs, base modules included

@@ -119,7 +119,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | product-docs | [x] | [ ] | 1,422 |
 | agent-model | [x] | [ ] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
 | facilitators | [x] | [ ] | 2,687 |
-| plugin-platform | [ ] parts 1–5 of 8 | [ ] | |
+| plugin-platform | [ ] parts 1–6 of 8 | [ ] | |
 | builder | [ ] | [ ] | |
 | turn-pipeline | [ ] | [ ] | |
 | models | [ ] | [ ] | |
@@ -147,8 +147,8 @@ The agent updates this file before every commit. On a restart it reads this file
 - An area pass also reads `RULE` rows whose `target` is that area even when their `areas` column does not list it (found: 0060, 0063, 0159, 0264 → plugin-platform; 0175 → mcp).
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-75.
-- plugin-platform in progress (part 5 `plugin-platform-identity.md`, P5, also written): parts 1 (`plugin-platform.md`, P1), 2 (`plugin-platform-services.md`, P2+P9), 3 (`plugin-platform-access.md`, P3) and 4 (`plugin-platform-tools.md`, P4) written. Parts 2–8 follow the list in its header comment, one extract each (P2+P9 services, P3 access, P4 tools, P5 identity, P6 io, P7 scopes, P8 data). Placeholder links `[PLG-?](…#scope-routes)` (part 3) and `#io-conductor-only` (part 4) point at rules of later parts; replace them with the real ids are fixed when those parts exist; `checkspecs.mjs` lists them as broken until then.
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-88.
+- plugin-platform in progress (part 5 `plugin-platform-identity.md`, P5, and part 6 `plugin-platform-io.md`, P6, also written): parts 1 (`plugin-platform.md`, P1), 2 (`plugin-platform-services.md`, P2+P9), 3 (`plugin-platform-access.md`, P3) and 4 (`plugin-platform-tools.md`, P4) written. Parts 2–8 follow the list in its header comment, one extract each (P2+P9 services, P3 access, P4 tools, P5 identity, P6 io, P7 scopes, P8 data). Placeholder link `[PLG-?](…#scope-routes)` (part 3) points at the scopes part; replace them with the real ids are fixed when those parts exist; `checkspecs.mjs` lists them as broken until then.
 
 ## Open questions
 
