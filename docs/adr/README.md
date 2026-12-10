@@ -432,8 +432,8 @@ that date.
 | 0445 | [Only bundled modules provide or replace a kernel service name](0445-only-bundled-modules-provide-or-replace-a-kernel-service-name.md) | Accepted | 2026-12-09 |
 | 0446 | [Plugin-facing services bind to the caller](0446-plugin-facing-services-bind-to-the-caller.md) | Accepted | 2026-12-09 |
 | 0447 | [Only holders the kernel built write kernel turn state, and kernel modules hand out their writers, resets and shared stores as boot handles](0447-only-holders-the-kernel-built-write-kernel-turn-state.md) | Accepted | 2026-12-09 |
-| 0448 | [A plugin activation is a revocable lease](0448-a-plugin-activation-is-a-revocable-lease.md) | Proposed | 2026-12-09 |
-| 0449 | [Kernel code reads a request's identity from the kernel's record, and routes behind the session gate run only with it](0449-kernel-code-reads-a-requests-identity-from-the-kernels-record.md) | Proposed | 2026-12-09 |
+| 0448 | [A plugin activation is a revocable lease](0448-a-plugin-activation-is-a-revocable-lease.md) | Accepted | 2026-12-09 |
+| 0449 | [Kernel code reads a request's identity from the kernel's record, and routes behind the session gate run only with it](0449-kernel-code-reads-a-requests-identity-from-the-kernels-record.md) | Accepted | 2026-12-09 |
 | 0450 | [The model gateway's state is module-private and its setters are boot handles; the gate slot stays process-wide](0450-the-model-gateways-state-is-module-private-and-its-setters-are-boot-handles.md) | Proposed | 2026-12-10 |
 
 ### The agent model (0012–0022)
