@@ -122,7 +122,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | plugin-platform | [x] | [ ] | 17,383 in 9 parts |
 | builder | [x] | [ ] | 3,845 in 2 parts |
 | turn-pipeline | [x] | [ ] | 5,604 in 3 parts |
-| models | [ ] | [ ] | |
+| models | [x] | [ ] | 4,351 in 2 parts |
 | privacy | [ ] | [ ] | |
 | auth | [ ] | [ ] | |
 | memory | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-29, TRN-38.
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-29, TRN-38, MOD-30.
 
 ## Open questions
 
