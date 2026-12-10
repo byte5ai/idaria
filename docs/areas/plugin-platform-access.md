@@ -61,7 +61,7 @@ authenticates every request), `teams-sso` (reach as `public`; the kernel's Teams
 fallback). There is no `none`. `public`, `custom`, `teams-sso` and `body: 'raw'` register only beneath a
 prefix the plugin declared in `permissions.public_paths`; a violation throws and fails the activation,
 never downgraded. A registration without the needed session handler or SSO gate throws. Stack per
-route, bound once: disposed guard → auth → caller and scope ([PLG-?](plugin-platform-scopes.md#scope-routes))
+route, bound once: disposed guard → auth → caller and scope ([PLG-95](plugin-platform-scopes.md#plg-95))
 → body parser → router; a deactivated plugin's prefix answers 404, not 401. A plugin admin router may
 also verify the session itself through `ctx.operatorAuth` and fail closed with 503 where the host does
 not publish it.
