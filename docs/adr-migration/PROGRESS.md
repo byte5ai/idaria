@@ -128,7 +128,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | memory | [x] 7,540 in 6 parts (M1–M6) | [x] | |
 | conductor | [x] 8,270 in 6 parts (C1–C6) | [x] | |
 | channels | [x] 5,360 in 4 parts (H1–H5) | [x] | |
-| mcp | [x] 7,840 in 6 parts (X1–X5) | [ ] | |
+| mcp | [x] 7,840 in 6 parts (X1–X5) | [x] | |
 | builtin-tools | [x] 2,176 (B1–B2) | [ ] | |
 | web-ui | [x] 6,400 in 5 parts (W1–W5) | [ ] | |
 | desktop | [x] 1,591 (K1) | [ ] | |

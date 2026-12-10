@@ -1,103 +1,64 @@
 # 0143 — The public MCP endpoint is stateless, dark by default, and a key reaches only the tools an operator named
 
-## Status
-
-Accepted
-
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers; issue #542 (wave W2-3 of the MCP 2026-07-28 readiness
-  work), implemented in #550
-- **Supersedes:** —
+- **Deciders:** idaria maintainers; issue #542 (wave W2-3 of the MCP 2026-07-28 readiness work),
+  implemented in #550
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-idaria consumes MCP servers (ADR-0007 to ADR-0009). Issue #542 asked for the other direction:
-idaria's own tools offered to an external MCP client. The kernel already had an MCP server,
-`LoopbackMcpServer`, but it binds `127.0.0.1`, authenticates one static bearer and exposes the
-full native tool registry to a local process. The native tool registry is process-wide; there
-was no per-agent or per-caller allowlist. This record is retroactive. On what footing may the
-tool layer, including write tools, be reachable from the internet?
-
-## Decision Drivers
-
-- This is the surface with the largest blast radius in the MCP cluster.
-- Default deny at every step; a read problem must never become a grant.
-- Several instances behind a load balancer must be able to serve any request.
-- A tool name a caller cannot use is itself a disclosure of which integrations an install runs.
-- One key store and one revoke with the public chat API.
+idaria consumes MCP servers; issue #542 asked for the other direction, idaria's own tools offered
+to an external MCP client. The kernel already had a local MCP server, but it binds loopback,
+authenticates one static bearer and exposes the whole process-wide tool registry, with no
+per-agent or per-caller allowlist. This is the surface with the largest blast radius in the MCP
+cluster: a read problem must never become a grant, several instances behind a load balancer must
+serve any request, and even a tool name a caller cannot use discloses which integrations an
+install runs. On what footing may the tool layer, write tools included, be reachable from the
+internet?
 
 ## Considered Options
 
-- **A — A separate `PublicMcpServer`: stateless Streamable HTTP, mounted only when enabled,
-  four independent gates, a per-key binding table.**
-- **B — A flag on `LoopbackMcpServer`** that binds it publicly.
-- **C — Stateful MCP sessions** (`Mcp-Session-Id`) with per-session authorization.
+- **A — A separate public server:** stateless Streamable HTTP, mounted only when enabled, four
+  independent gates and a per-key binding an operator writes.
+- **B — A flag that binds the local loopback server publicly:** least code; lost because its trust
+  boundary is "any local process that can read the bearer file", and none of that transfers to an
+  internet route. The dangerous default would be one boolean away.
+- **C — Stateful MCP sessions with per-session authorization:** fewer handshakes for chatty
+  clients; lost because it needs session affinity behind a load balancer and server-side state to
+  expire and protect.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A** (`middleware/src/mcp/`).
+Chosen option: **A**, because it is default deny at every step, needs no sticky sessions, and
+shares one key store and one revoke with the public chat API.
 
-- **Dark by default.** `PUBLIC_MCP_ENABLED=false` mounts no router at all, "a stronger
-  guarantee than mounting one that answers 403" (`middleware/src/config.ts`).
-- **One route, no session.** `POST /api/v1/mcp`; every POST is answered on its own with a
-  request-scoped server and transport; other methods get `405`. No `initialize` is needed and
-  no session id issued. The session gate exempts exactly this path (`auth/publicPaths.ts`).
-- **Four gates, in order.** (1) *Authentication*: `requireApiKey`, the keys of
-  [ADR-0141](0141-public-api-channel-with-scoped-api-keys.md), read through a verify-only store: the endpoint
-  cannot mint or revoke. (2) *Binding*: an enabled `public_mcp_key_bindings` row (migration
-  `0033`) naming one agent; no row, a disabled or a malformed row all mean zero tools.
-  (3) *Allowlist*: the tool is named in the row and advertised by that agent; exact names, no
-  patterns. (4) *Scope*: `mcp:list`, `mcp:invoke`, and for a write tool its own
-  `mcp:write:<tool>`. `*` never grants a write scope.
-- **`tools/list` equals what the key can call.** List and call use the same predicate
-  (`callableToolNames`), so the list is the caller's capability set, not a catalogue.
-- **Scope and row are both required** and live in different stores (vault and database) with
-  different write paths, so a mistake in one is not a mistake in both.
-- **Budgets.** Body 8 MB (`MAX_REQUEST_BYTES`), 30 s per tool (`DEFAULT_TOOL_TIMEOUT_MS`), four
-  concurrent calls for the whole endpoint (`DEFAULT_MAX_CONCURRENT_CALLS`), the key's
-  per-minute budget, and a separate write budget per binding (default 5, at most 600 per
-  minute). `tools/list` advertises `ttlMs` of 60 s.
-- **Idempotency is advisory.** `params._meta.idempotencyKey` deduplicates write tools within
-  one process (about 15 minutes, about 1,000 records). It is documented as retry safety, not
-  exactly-once.
-- **Audit.** Every call and refusal goes to the MCP call log as `apikey:<id>`
-  (`mcp_call_log.caller_kind` widened in `0033`); arguments and results are not recorded.
+The public MCP endpoint does not exist until an operator enables it: disabled, no route is mounted
+at all, which is stronger than one that answers 403. When enabled it is one route,
+`POST /api/v1/mcp`, and every request is answered on its own, without `initialize` and without a
+session. A request passes four gates in order: a valid API key of the public API (the endpoint can
+only verify keys, never mint or revoke them); an enabled binding that ties the key to one agent;
+the tool named in that binding by exact name and advertised by that agent; and the scope
+`mcp:list`, `mcp:invoke`, plus `mcp:write:<tool>` for each write tool, which `*` never grants. The
+scope and the binding live in different stores with different write paths, so one mistake is not
+enough. `tools/list` returns exactly what the key can call, never a catalogue. Bodies, call time,
+concurrency and writes per binding are budgeted; an idempotency key gives retry safety, not
+exactly-once. Every call and refusal is audited under the key, without arguments or results.
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** Integration-backed and write tools stay unreachable until an operator names them
-  for one key.
+- 🟢 **Good:** Integration-backed and write tools stay unreachable until an operator names them for
+  one key.
 - 🟢 **Good:** Any instance serves any request; no sticky sessions.
-- 🔴 **Bad:** Two requests with the same idempotency key can both run on different instances.
-- 🔴 **Bad:** A revoked or changed binding can stay visible in a client's cached list for up to
-  60 s (the call itself is checked every time).
-- 🔴 **Bad:** Per-request server construction costs more than a pooled session.
-- ⚪ **Neutral:** `requireApiKey` gets no route-level scope; both MCP scopes are checked inside
-  the JSON-RPC handlers where the method is known.
+- 🔴 **Bad (accepted residual):** Idempotency is process-local: two requests with the same
+  idempotency key can both run on different instances.
+- 🔴 **Bad (accepted residual):** A revoked or changed binding can stay visible in a client's
+  cached tool list for up to 60 s; the call itself is checked every time.
+- 🔴 **Bad (accepted residual):** Building a server per request costs more than a pooled session,
+  and the stateless transport lifecycle is copied from the loopback server, not shared with it.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Separate stateless server, four gates
+The rules that implement this decision: [MCP-29](../areas/mcp-public.md#mcp-29),
+[MCP-30](../areas/mcp-public.md#mcp-30), [MCP-31](../areas/mcp-public.md#mcp-31).
 
-- 🟢 The dangerous default is not one boolean away from an existing class.
-- 🔴 The stateless transport lifecycle is copied from the loopback server, not shared.
-
-### B — Flag on the loopback server
-
-- 🟢 Least code.
-- 🔴 Its trust boundary is "any local process that can read the 0600 bearer"; none of it
-  transfers to an internet route.
-
-### C — Stateful sessions
-
-- 🟢 Fewer handshakes for chatty clients.
-- 🔴 Session affinity behind a load balancer and server-side state to expire and protect.
-
-## More Information
-
-- Related: ADR-0005, ADR-0008, ADR-0009, ADR-0016;
-  [ADR-0142](0142-public-mcp-endpoint-fails-closed-on-privacy.md), [ADR-0138](0138-mcp-input-required-ends-the-call-and-is-replayed.md).
-- Consumer documentation: `middleware/src/mcp/README.md`. Operator bindings:
-  `middleware/src/routes/publicMcpBindingsRouter.ts`, `middleware/src/mcp/publicMcpKeyBindingsAdmin.ts`.
-- Tests: `middleware/test/publicMcp/` (`publicMcpEndpoint.e2e.test.ts`, `publicMcpScopes.test.ts`,
-  `publicMcpKeyBindings.test.ts`, `publicMcpBodyCap.test.ts`, `mutation-check.sh`).
+## Changes
