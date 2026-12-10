@@ -120,7 +120,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | agent-model | [x] | [x] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
 | facilitators | [x] | [x] | 2,687 |
 | plugin-platform | [x] | [x] | 17,383 in 9 parts |
-| builder | [x] | [ ] | 3,845 in 2 parts |
+| builder | [x] | [x] | 3,845 in 2 parts |
 | turn-pipeline | [x] | [ ] | 5,604 in 3 parts |
 | models | [x] | [ ] | 4,351 in 2 parts |
 | privacy | [x] 19,535 in 9 parts (V1–V5) | [ ] | |
