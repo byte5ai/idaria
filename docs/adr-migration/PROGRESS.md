@@ -3,7 +3,7 @@
 The agent updates this file before every commit. On a restart it reads this file and
 `ledger.tsv` and continues with the first unchecked item.
 
-**Stopped:** 2026-12-10, classification ready for review (STOP_AFTER_CLASSIFICATION = yes). Restart with `STOP_AFTER_CLASSIFICATION = no`; corrections as ledger edits or a PR comment. <!-- reason and date when the agent stops early; empty while running or done -->
+**Stopped:** <!-- reason and date when the agent stops early; empty while running or done -->
 
 ## Phases
 
@@ -116,7 +116,7 @@ The agent updates this file before every commit. On a restart it reads this file
 
 | Area | Spec (phase 2) | Decisions (phase 3) | Words |
 | ---- | -------------- | ------------------- | ----- |
-| product-docs | [ ] | [ ] | |
+| product-docs | [x] | [ ] | 1,422 |
 | agent-model | [ ] | [ ] | |
 | facilitators | [ ] | [ ] | |
 | plugin-platform | [ ] | [ ] | |
@@ -134,6 +134,13 @@ The agent updates this file before every commit. On a restart it reads this file
 | desktop | [ ] | [ ] | |
 | deployment | [ ] | [ ] | |
 | ci-process | [ ] | [ ] | |
+
+## Method notes (phase 2 onwards)
+
+- Owner review of phase 1 on 2026-12-10: classification approved as committed in aa05f97b8, open questions read as chosen.
+- A record in several areas: each area pass places the statements its area owns; statements owned by a later area wait for that pass. The last area of a record places everything not yet carried (check with `rg "ADR NNNN" docs/areas`). `done` becomes `yes` for a `RULE` row when its last area is written.
+- Specs, ADRs and `REDIRECTS.md` must not name the old brand outside `rebrand-keep:start` / `rebrand-keep:end` lines (CI gate `npm run check:old-brand`; it checks tracked files, so `git add` before running it).
+- `middleware/test/docsClaimsGuard.test.ts` reads ADR 0001 and 0005 by file name (retired-claim scan): those files must keep their names and must not regain a retired claim.
 
 ## Open questions
 
