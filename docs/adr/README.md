@@ -436,8 +436,8 @@ that date.
 | 0449 | [Kernel code reads a request's identity from the kernel's record, and routes behind the session gate run only with it](0449-kernel-code-reads-a-requests-identity-from-the-kernels-record.md) | Accepted | 2026-12-09 |
 | 0450 | [The model gateway's state is module-private and its setters are boot handles; the gate slot stays process-wide](0450-the-model-gateways-state-is-module-private-and-its-setters-are-boot-handles.md) | Accepted | 2026-12-10 |
 | 0452 | [A channel route runs only with a session, unless its path is the kernel's or the operator's to open](0452-a-channel-route-runs-only-with-a-session.md) | Accepted | 2026-12-10 |
-| 0453 | [Releases are cut by hand by a code owner; a merge to `main` releases nothing](0453-releases-are-cut-by-hand-by-a-code-owner.md) | Proposed | 2026-12-09 |
-| 0454 | [`main` is the only long-lived branch; a pull request lands with one code owner's approval, enforced on the server](0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) | Proposed | 2026-12-09 |
+| 0453 | [Releases are cut by hand by a code owner; a merge to `main` releases nothing](0453-releases-are-cut-by-hand-by-a-code-owner.md) | Accepted | 2026-12-09 |
+| 0454 | [`main` is the only long-lived branch; a pull request lands with one code owner's approval, enforced on the server](0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) | Accepted | 2026-12-09 |
 
 ### The agent model (0012–0022)
 
