@@ -117,7 +117,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | Area | Spec (phase 2) | Decisions (phase 3) | Words |
 | ---- | -------------- | ------------------- | ----- |
 | product-docs | [x] | [x] | 1,422 |
-| agent-model | [x] | [ ] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
+| agent-model | [x] | [x] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
 | facilitators | [x] | [ ] | 2,687 |
 | plugin-platform | [x] | [ ] | 17,383 in 9 parts |
 | builder | [x] | [ ] | 3,845 in 2 parts |
@@ -156,6 +156,10 @@ The agent updates this file before every commit. On a restart it reads this file
 
 <!-- One line each: ADR number, question, the reading the agent chose. -->
 
+- Phase 3, Rules sections: an ADR links the union of its own ledger target and the targets of the records that MERGE into it.
+- Phase 3, decisions whose code deviates: the ADR states what holds and names the drift (0015 ← D-21); parts in force only on paper are left out of the ADR text and stay in DRIFT.md (0019 labels on instructions and skills, D-6; 0021 short answers by default, D-130).
+- Phase 3: ADR 0014's "builders are admin tools, never agents" and "Hub categories follow the kinds" have no spec rule; they stay as binding text in ADR 0014.
+
 - 0023 item 2 (generic `archetype.agent_settings` contract) is in the facilitators spec (FAC-5), the only archetype plugin today; the agent-model core part has no room left.
 - 0029 vs ADR 0405 (D-14): the spec states the CI as it runs (pinned published plugin-api); the record's checkout-and-build reading is drift.
 - 0166 vs code (D-21): the spec states the code (no archetype plugin gets the shared pool); ADR 0015's rewrite in phase 3 should say so.
@@ -184,6 +188,13 @@ The agent updates this file before every commit. On a restart it reads this file
 - mcp: three behaviours changed after their records without an amending ADR and the specs state the code: a stdio timeout retires the child (#2307, D-131), import refuses bad stdio env keys with 422 while an operator save answers 400 (#2532, ADR 0402), the server list shows `refusedEnvKeys` (#2529). The owner decides whether any of these needs a record. ADR 0418 says the wizard sets `plugin_only` for a plugin connect; the kernel sets it at creation from the entry's `recommended_access` (MCP-45). For the web-ui pass: the pinned UI (idaria-admin f8f9c6c) shows a fixed stdio hint and never uses `stdioIsolated`/`stdioIsolationError` (ADR 0270), and shows "active" for a binding whose key is revoked or expired instead of "Key inactive" (ADR 0213); both are in X3's notes.
 - builtin-tools: the dataset tools `query_dataset` and `read_attachment` (kernel tools in `harness-orchestrator/src/tools/`) are placed in builtin-tools (TLS-12), not turn-pipeline. Office importing `@idaria/orchestrator` directly sits uneasily with "plugins import no kernel code"; treated as a built-in exception, not decided by any record.
 - conductor: ADRs 0434 and 0443 are `Proposed` in their files but implemented and cited as in force (0417, 0438); treated as in force. `CONDUCTOR_AGENT_EGRESS_MODE` still defaults to `audit` (ADR 0438 promised enforcement after one release).
+
+## Issues to open in phase 4 (follow-ups found in phase 3)
+
+Unbuilt follow-ups that DECISION records named; they are not rules, so they go into issues.
+
+- ADR 0387 item 13 (now in 0384): keep a lead's answers readable by restoring the member's wording with the member's surrogate table and masking it again at once with the lead's shield.
+- ADR 0424 follow-ups: Entra groups as a holder source for groups; accounts without administrator rights; read-access audit beyond `admin_use` and `unattended_use`.
 
 ## Run log
 

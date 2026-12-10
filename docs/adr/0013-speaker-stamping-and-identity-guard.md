@@ -1,95 +1,67 @@
 # 0013 — Speaker stamping, one typed emitter and a fail-closed identity guard
 
-## Status
-
-Accepted — amended by [ADR-0391](0391-a-blocked-draft-gets-one-rewrite-before-the-notice.md) (a blocked draft is written once more before the notice goes out)
-
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** —
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-Today nothing prevents an agent from answering "as" another agent: no harness guard, no
-prompt rule. The fact verifier checks claims against tool traces, not speakers, and is
-off by default. User-visible output leaves the kernel on many paths (model loop, fast
-path, deterministic actions, Conductor `say`, notices, errors), and not all of them know
-who is speaking. Web chat shows no speaker per message.
+Nothing prevented an agent from answering "as" another agent: no harness guard, no prompt rule.
+The fact verifier checks claims against tool traces, not speakers, and is off by default.
+User-visible output leaves the kernel on many paths (model loop, fast path, deterministic actions,
+Conductor `say`, notices, errors), not all of which knew who was speaking, and the web chat showed
+no speaker per message. AI disclosure must stay: agents are humanised transparently, never
+deceptively.
 
-How do we guarantee that every message names its real speaker and that no agent text
-claims to be someone else, or to be human?
-
-## Decision Drivers
-
-- No model output may ever change who a message is from (INV-3, INV-4).
-- Every output path must be covered, including streaming and deterministic paths.
-- The guard must not depend on optional components (verifier mode, configuration).
-- AI disclosure stays: agents are humanised transparently, never deceptively.
+How do we guarantee that every message names its real speaker and that no agent text claims to be
+someone else, or to be human?
 
 ## Considered Options
 
-- **A — Harness-stamped speaker, one typed emitter, mandatory identity guard**
-- **B — Prompt rules plus the existing fact verifier**
-- **C — Speaker stamping only, no textual guard**
+- **A — Harness-stamped speaker, one typed emitter, mandatory identity guard:** a structural
+  guarantee plus a textual guard with defined coverage; every output path must move onto the
+  emitter.
+- **B — Prompt rules plus the existing fact verifier:** cheap; lost because prompts are not
+  enforcement, and the verifier is optional and checks facts, not speakers.
+- **C — Speaker stamping only, no textual guard:** simple and deterministic; lost because an agent
+  can still write "Mira says …" or "I am Anna from sales" in its own text.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because no model output may change who a message is from, every output path
+(streaming and deterministic ones included) must be covered, and the guard must not depend on
+optional components or configuration.
 
-- **Speaker.** `SemanticAnswer` carries
-  `speaker: { kind: 'agent', agentId, slug, displayName, avatarUrl? } | { kind: 'system' }`,
-  set from the routing decision, never from model output. Channels render it natively
-  (own bot, chat UI name and avatar); the channel SDK's `speakerLine()` adds a plain name
-  line only where the speaker would otherwise be unclear.
-- **Single emitter, typed.** Every user-visible output goes through one emitter that
-  stamps the speaker; a path that cannot name its speaker cannot emit. Each emission
-  declares a type that decides its checks:
+Every answer carries a speaker, an agent or `system`, taken from the routing decision and never
+from model output; channels render it natively (own bot, name and avatar) and add a plain name
+line only where the speaker would otherwise be unclear. Every user-visible output goes through one
+emitter that stamps the speaker; a path that cannot name its speaker cannot emit. Each emission
+has a type that decides its checks: model prose passes the identity guard, templates and
+management-layer notices pass template rules without a model, and side-channel data
+([ADR 0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md)) passes discretion
+and audience checks and is never seen by a model. The identity guard is mandatory, fails closed
+and is independent of the fact verifier: it blocks claims to be human and claims to be, or quote,
+another agent outside a harness consultation reference, with a deterministic check against the
+directory of names first and a model judge second. A streamed sentence is released only after it
+passes together with all text so far; a failure or timeout blocks the rest and appends an honest
+`system` notice. Since then the guard has been refined without changing this decision: after a
+consultation an agent may state the bare fact that a colleague answered, and the whole answer is
+judged (ADR 0379, [ADR 0018](0018-consultation-instead-of-delegation.md)); the judge reads long
+answers in overlapping windows (ADR 0383); and a blocked draft gets one rewrite before the notice
+goes out (ADR 0391). Structural attribution is guaranteed; textual claims are guarded with coverage
+defined by tests, and the guard is never called a proof.
 
-  | Type | Content | Checks |
-  |---|---|---|
-  | `prose` | model-generated text | identity guard (deterministic, then model layer on masked text) |
-  | `template` | registered template with typed engine values | template id and value types, no model |
-  | `data` | side-channel data ([ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md)) | discretion and audience only, never seen by a model |
-  | `system` | management-layer notice | template rules, speaker `system` |
+## Consequences
 
-- **Identity guard (mandatory, fail-closed).** Independent of the fact verifier. Blocks
-  claims to be human and claims to be or quote another agent outside a harness
-  consultation reference; deterministic check against the directory of names and aliases
-  first, model layer second. Streaming releases complete sentences only after each passes
-  together with all text so far; a failure or timeout blocks the rest and appends an
-  honest `system` notice.
-- **Honest strength.** Structural attribution is guaranteed; textual claims are guarded,
-  with coverage defined by tests. We do not call the guard a proof.
+- 🟢 **Good:** The speaker is a structural fact available to every channel, audit and receipt.
+- 🟢 **Good:** One emitter is the single place to enforce disclosure, discretion and decoration
+  rules.
+- 🔴 **Bad (accepted residual):** Sentence-wise release adds latency to streamed answers.
+- 🔴 **Bad (accepted residual):** The model layer of the guard costs a model call where it runs,
+  and a blocked draft's rewrite costs one more model round and guard check.
 
-### Consequences
+## Rules
 
-- 🟢 **Good:** Speaker is a structural fact available to every channel, audit and receipt.
-- 🟢 **Good:** One emitter is the single place to enforce disclosure, discretion and
-  decoration rules.
-- 🔴 **Bad:** Sentence-wise release adds latency to streamed answers.
-- 🔴 **Bad:** The model layer of the guard costs a model call per `prose` emission.
-- ⚪ **Neutral:** Issues #2045 (speaker, emitter) and #2046 (identity guard); channel
-  rendering in the channel repos ([ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md)).
+The rules that implement this decision: [AGT-7](../areas/agent-model.md#agt-7), [AGT-8](../areas/agent-model.md#agt-8), [AGT-9](../areas/agent-model.md#agt-9), [AGT-10](../areas/agent-model.md#agt-10), [AGT-11](../areas/agent-model.md#agt-11), [AGT-69](../areas/agent-model-consultation.md#agt-69), [AGT-71](../areas/agent-model-consultation.md#agt-71), [PRV-34](../areas/privacy-runtime.md#prv-34), [CHN-20](../areas/channels-adapters.md#chn-20).
 
-## Pros and Cons of the Options
-
-### A — Stamped speaker, typed emitter, guard
-
-- 🟢 Structural guarantee plus a textual guard with defined coverage.
-- 🔴 Every output path must be migrated onto the emitter.
-
-### B — Prompt rules plus verifier
-
-- 🟢 Cheap.
-- 🔴 Prompts are not enforcement; the verifier is optional and checks facts, not speakers.
-
-### C — Stamping only
-
-- 🟢 Simple and deterministic.
-- 🔴 An agent can still write "Mira says …" or "I am Anna from sales" in its own text.
-
-## More Information
-
-- Spec §3 INV-3, INV-4; §5.5; acceptance criteria 2, 5, 33, 34.
-- Related: [ADR-0012](0012-agents-are-virtual-employees.md),
-  [ADR-0018](0018-consultation-instead-of-delegation.md) (contributions are referenced, not quoted).
+## Changes
