@@ -1752,11 +1752,14 @@ geprüften Session (ADR 0449). Jeder Mount setzt das Session-Gate ohne
 Public-Path-Abkürzung (`createSessionGate`, in `index.ts` als
 `sessionGate: () => kernelRequireAuthRef.current` übergeben) selbst davor und ruft
 den Handler aus der Prüfung heraus auf, innerhalb und außerhalb von `/api`.
-Reihenfolge: aktiv (503) → Aufrufer gelöscht (ADR 0424) → Session oder gelisteter
-Pfad → Handler. Ohne Session gehen nur Anfragen auf der festen Kernel-Liste
-(`auth/publicPaths.ts`: Bot-Framework-Webhook, Public-API-Chat) und Registrierungen
-der geschlossenen Übergangsliste `src/channels/channelRouteTransition.ts`
-(`router /attachments`, `route /idaria-ui/info`, jeweils GET/HEAD). Die Liste
+Hat ein Kernel-Gate die Session in derselben Anfrage schon geprüft (Blanket-Gate
+unter `/api`), zählt dessen Eintrag; sonst läuft das Gate im Mount.
+Reihenfolge: aktiv (503) → Aufrufer gelöscht (ADR 0424) → gelisteter Pfad oder
+Session → Handler. Ohne Session gehen nur Anfragen auf der festen Kernel-Liste
+(`auth/publicPaths.ts`: Bot-Framework-Webhook, Public-API-Chat; Eingangs-URL und
+bedienter Pfad müssen passen) und Registrierungen der geschlossenen Übergangsliste
+`src/channels/channelRouteTransition.ts` (`@idaria/channel-teams` `router
+/attachments`, `@idaria/ui-channel` `route /idaria-ui/info`, jeweils GET/HEAD). Die Liste
 schrumpft nur; `test/channels/channelRouteSession.test.ts` hält sie fest. Neue
 Kanal-Routen gehören auf `ctx.routes` (ohne Session nur mit `public_paths` und
 Freigabe); `registerRoute`/`registerRouter` sind im channel-sdk als veraltet markiert
@@ -3162,8 +3165,9 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   {code:'auth.missing'}` von diesem Gate, bevor er überhaupt den
   Plugin-Router (der selbst keine eigene Auth hat, da `core.registerRouter`
   nur active/inactive prüft) erreicht. **Seit ADR 0452** setzt die
-  Kanal-Registry die Session-Prüfung selbst in jeden Mount (siehe unten,
-  „Kanal-Routen nur mit Session“).
+  Kanal-Registry die Session-Prüfung selbst in jeden Mount (siehe oben,
+  „Kanal-Routen nur mit Session“); die Mount-Reihenfolge, von der der
+  nächste Absatz spricht, trägt den Schutz seitdem nicht mehr allein.
 
   Diese Absicherung ist real, aber implizit — sie hängt an der Mount-
   Reihenfolge und daran, dass der Pfad nie in `publicPaths.ts` landet.
@@ -8797,6 +8801,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Kanal-Routen auf `ctx.routes` (ADR 0452):** Die Übergangsliste
+  (`channels/channelRouteTransition.ts`) leeren: Teams `/attachments` (Release nach 0.58.0) und
+  ui-channel `/idaria-ui/info` (Release nach 0.7.0) über `ctx.routes` mit `public_paths` und
+  Freigabe bedienen, danach den Eintrag samt Test streichen. Teams `/api`, Telegram-Admin-UI und das
+  gebündelte `@idaria/channel-api` ebenfalls umziehen. Mit dem nächsten Major von
+  `@idaria/channel-sdk` entfallen `registerRoute`/`registerRouter` und die Liste. Offen auch: die
+  `channelId` dieser Aufrufe vom Kernel binden statt vom Plugin nehmen (Richtung ADR 0446).
 
 - **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
   lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade

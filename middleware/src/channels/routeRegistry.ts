@@ -34,9 +34,10 @@ import {
  * inside it, never as a step after it (ADR 0449 rule 5). Without a session a
  * request reaches the handler only on a path of the kernel's public path list
  * (the route authenticates itself, ADR 0105) or through a registration on the
- * closed transition list (`channelRouteTransition.ts`). Order per mount:
- * active flag (503) → caller cleared (ADR 0424) → session check or listed
- * path → handler.
+ * closed transition list (`channelRouteTransition.ts`). A session record a
+ * kernel gate already stated for the request counts; otherwise the mount runs
+ * the gate. Order per mount: active flag (503) → caller cleared (ADR 0424) →
+ * listed path, or session record, or session check → handler.
  */
 
 /** The kernel's session check without a public-path short-circuit
@@ -69,10 +70,18 @@ interface RouterMount {
 
 type ChannelMount = RouteMount | RouterMount;
 
-/** A path of the kernel's closed public path list; `requireAuth` matches the same URL. */
-function onKernelPublicPath(req: Request): boolean {
-  const url = req.originalUrl;
+function isKernelPublicPath(url: string): boolean {
   return publicPaths().some((pattern) => pattern.test(url));
+}
+
+/**
+ * A path of the kernel's closed public path list. Both the URL the request
+ * arrived with (what `requireAuth` matches) and the path this mount serves now
+ * must be on it, so a request a handler before it rewrote is not served here as
+ * the public path it once was.
+ */
+function onKernelPublicPath(req: Request): boolean {
+  return isKernelPublicPath(req.originalUrl) && isKernelPublicPath(req.baseUrl + req.path);
 }
 
 function servedWithoutSession(mount: ChannelMount, req: Request): boolean {
@@ -133,7 +142,17 @@ export class ExpressRouteRegistry {
       serve();
       return;
     }
+    // A kernel gate already verified this request (the blanket `/api` gate):
+    // its record is the kernel's own (ADR 0449), so it is not verified again.
+    if (sessionOf(req) !== undefined) {
+      serve();
+      return;
+    }
+    let settled = false;
     const verified = (refusal?: unknown): void => {
+      // One answer per check: a gate that continues twice does not serve twice.
+      if (settled) return;
+      settled = true;
       if (refusal !== undefined) {
         next(refusal);
         return;
@@ -180,7 +199,7 @@ export class ExpressRouteRegistry {
       path,
       channelId,
       handler,
-      transition: transitionEntryFor('route', path),
+      transition: transitionEntryFor(channelId, 'route', path),
       sessionGate: this.resolveSessionGate('route', path, channelId),
     };
     const wrapper: RequestHandler = (
@@ -254,7 +273,7 @@ export class ExpressRouteRegistry {
       prefix,
       channelId,
       router,
-      transition: transitionEntryFor('router', prefix),
+      transition: transitionEntryFor(channelId, 'router', prefix),
       sessionGate: this.resolveSessionGate('router', prefix, channelId),
     };
     this.#app.use(

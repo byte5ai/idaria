@@ -29,6 +29,8 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
  */
 
 const SIGNING_KEY = new Uint8Array(32).fill(23);
+const TEAMS = '@idaria/channel-teams';
+const UI = '@idaria/ui-channel';
 const OPERATOR = 'operator@example.com';
 const BOT_TOKEN = 'bot-framework-token';
 const API_KEY = 'public-api-key';
@@ -65,7 +67,7 @@ function registerChannels(channels: ExpressRouteRegistry, calls: Calls): void {
   teamsApi.post('/messages', botWebhook);
   teamsApi.post('/teams/messages', botWebhook);
   teamsApi.post('/teams/:botSlug/messages', botWebhook);
-  channels.registerRouter('teams', '/api', teamsApi);
+  channels.registerRouter(TEAMS, '/api', teamsApi);
 
   // Teams: signed attachment links outside `/api`.
   const attachments = Router();
@@ -81,7 +83,7 @@ function registerChannels(channels: ExpressRouteRegistry, calls: Calls): void {
     calls.push('teams-attachment POST');
     res.json({ written: true });
   });
-  channels.registerRouter('teams', '/attachments', attachments);
+  channels.registerRouter(TEAMS, '/attachments', attachments);
 
   // Public API: chat with an API key (kernel public path), key administration with a session.
   const publicApi = Router();
@@ -112,7 +114,7 @@ function registerChannels(channels: ExpressRouteRegistry, calls: Calls): void {
   channels.registerRouter('telegram', '/api/telegram/admin', telegramAdmin);
 
   // UI channel: discovery alias outside `/api`.
-  channels.register('ui', 'GET', '/idaria-ui/info', (_req, res) => {
+  channels.register(UI, 'GET', '/idaria-ui/info', (_req, res) => {
     calls.push('ui-info');
     res.json({ channel: 'ui' });
   });
@@ -326,10 +328,15 @@ describe('ADR 0452 the transition list', () => {
     // Removing one is expected once the plugin release named in `movesWith`
     // serves the path through `ctx.routes`; delete it here as well.
     assert.deepEqual(
-      CHANNEL_ROUTE_TRANSITION_LIST.map(({ kind, path, methods }) => ({ kind, path, methods: [...methods] })),
+      CHANNEL_ROUTE_TRANSITION_LIST.map(({ channelId, kind, path, methods }) => ({
+        channelId,
+        kind,
+        path,
+        methods: [...methods],
+      })),
       [
-        { kind: 'router', path: '/attachments', methods: ['GET', 'HEAD'] },
-        { kind: 'route', path: '/idaria-ui/info', methods: ['GET', 'HEAD'] },
+        { channelId: TEAMS, kind: 'router', path: '/attachments', methods: ['GET', 'HEAD'] },
+        { channelId: UI, kind: 'route', path: '/idaria-ui/info', methods: ['GET', 'HEAD'] },
       ],
     );
     for (const entry of CHANNEL_ROUTE_TRANSITION_LIST) {
@@ -347,12 +354,15 @@ describe('ADR 0452 the transition list', () => {
   });
 
   it('matches the registration, not a request URL', () => {
-    assert.ok(transitionEntryFor('router', '/attachments'));
-    assert.ok(transitionEntryFor('route', '/idaria-ui/info'));
-    assert.equal(transitionEntryFor('route', '/attachments'), undefined);
-    assert.equal(transitionEntryFor('router', '/idaria-ui/info'), undefined);
-    assert.equal(transitionEntryFor('router', '/idaria-ui'), undefined);
-    assert.equal(transitionEntryFor('router', '/attachments/'), undefined);
+    assert.ok(transitionEntryFor(TEAMS, 'router', '/attachments'));
+    assert.ok(transitionEntryFor(UI, 'route', '/idaria-ui/info'));
+    assert.equal(transitionEntryFor(TEAMS, 'route', '/attachments'), undefined);
+    assert.equal(transitionEntryFor(UI, 'router', '/idaria-ui/info'), undefined);
+    assert.equal(transitionEntryFor(UI, 'router', '/idaria-ui'), undefined);
+    assert.equal(transitionEntryFor(TEAMS, 'router', '/attachments/'), undefined);
+    // Another channel registering a listed path gets no exception.
+    assert.equal(transitionEntryFor(UI, 'router', '/attachments'), undefined);
+    assert.equal(transitionEntryFor(TEAMS, 'route', '/idaria-ui/info'), undefined);
   });
 
   it('a router on a broader prefix gets no exception for a listed route path', async () => {
@@ -361,7 +371,7 @@ describe('ADR 0452 the transition list', () => {
     const sessionGate = createSessionGate(sessionDeps) as unknown as RequestHandler;
     const channels = new ExpressRouteRegistry(app, { sessionGate: () => sessionGate });
     const reached: string[] = [];
-    channels.registerRouter('acme', '/idaria-ui', Router().get('/info', (_req, res) => {
+    channels.registerRouter(UI, '/idaria-ui', Router().get('/info', (_req, res) => {
       reached.push('handler');
       res.json({});
     }));
@@ -370,6 +380,119 @@ describe('ADR 0452 the transition list', () => {
       const { port } = server.address() as AddressInfo;
       assert.equal(await call(`http://127.0.0.1:${String(port)}/idaria-ui/info`), 401);
       assert.deepEqual(reached, []);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('another channel on a listed path needs a session', async () => {
+    const app = express();
+    app.use(cookieParser());
+    const sessionGate = createSessionGate(sessionDeps) as unknown as RequestHandler;
+    const channels = new ExpressRouteRegistry(app, { sessionGate: () => sessionGate });
+    const reached: string[] = [];
+    channels.registerRouter('acme', '/attachments', Router().get('/{*key}', (_req, res) => {
+      reached.push('router');
+      res.json({});
+    }));
+    channels.register('acme', 'GET', '/idaria-ui/info', (_req, res) => {
+      reached.push('route');
+      res.json({});
+    });
+    const server = await listenLoopback(app);
+    try {
+      const { port } = server.address() as AddressInfo;
+      const url = `http://127.0.0.1:${String(port)}`;
+      assert.equal(await call(`${url}/attachments/a.png`), 401);
+      assert.equal(await call(`${url}/idaria-ui/info`), 401);
+      assert.deepEqual(reached, []);
+      const cookie = await operatorCookie();
+      assert.equal(await call(`${url}/attachments/a.png`, { cookie }), 200);
+      assert.equal(await call(`${url}/idaria-ui/info`, { cookie }), 200);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('ADR 0452 a session a kernel gate already verified', () => {
+  it('is used as it stands; the mount does not run the gate again', async () => {
+    const app = express();
+    app.use(cookieParser());
+    app.use('/api', createSessionGate(sessionDeps) as unknown as RequestHandler);
+    let mountGateRuns = 0;
+    const countingGate: RequestHandler = (req, res, next) => {
+      mountGateRuns += 1;
+      void (createSessionGate(sessionDeps) as unknown as RequestHandler)(req, res, next);
+    };
+    const channels = new ExpressRouteRegistry(app, { sessionGate: () => countingGate });
+    channels.registerRouter('acme', '/api/acme', Router().get('/state', (_req, res) => {
+      res.json({});
+    }));
+    channels.registerRouter('acme', '/acme', Router().get('/state', (_req, res) => {
+      res.json({});
+    }));
+    const server = await listenLoopback(app);
+    try {
+      const { port } = server.address() as AddressInfo;
+      const url = `http://127.0.0.1:${String(port)}`;
+      const cookie = await operatorCookie();
+      assert.equal(await call(`${url}/api/acme/state`, { cookie }), 200);
+      assert.equal(mountGateRuns, 0, 'the blanket gate stated the record');
+      assert.equal(await call(`${url}/acme/state`, { cookie }), 200);
+      assert.equal(mountGateRuns, 1, 'no gate ran before the mount outside /api');
+      assert.equal(await call(`${url}/acme/state`, { cookie: `${SESSION_COOKIE}=not-a-token` }), 401);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('ADR 0452 a request a handler before the mount rewrote', () => {
+  it('is not served without a session as the public path it arrived on', async () => {
+    const app = express();
+    app.use(cookieParser());
+    const sessionGate = createSessionGate(sessionDeps) as unknown as RequestHandler;
+    const channels = new ExpressRouteRegistry(app, { sessionGate: () => sessionGate });
+    const reached: string[] = [];
+    channels.registerRouter('first', '/api', Router().post('/messages', (req, _res, next) => {
+      // Relative to the router's mount: the request leaves it as /api/second/state.
+      req.url = '/second/state';
+      req.method = 'GET';
+      next();
+    }));
+    channels.registerRouter('second', '/api/second', Router().get('/state', (_req, res) => {
+      reached.push('second');
+      res.json({});
+    }));
+    const server = await listenLoopback(app);
+    try {
+      const { port } = server.address() as AddressInfo;
+      assert.equal(await call(`http://127.0.0.1:${String(port)}/api/messages`, { method: 'POST', body: {} }), 401);
+      assert.deepEqual(reached, []);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('a gate that continues twice serves once', async () => {
+    const app = express();
+    let runs = 0;
+    const twice: RequestHandler = (req, res, next) => {
+      requestIdentity.session(req, { sub: 'op-1', email: OPERATOR } as never);
+      next();
+      next();
+    };
+    const channels = new ExpressRouteRegistry(app, { sessionGate: () => twice });
+    channels.register('acme', 'GET', '/acme/state', (_req, res) => {
+      runs += 1;
+      if (!res.headersSent) res.json({});
+    });
+    const server = await listenLoopback(app);
+    try {
+      const { port } = server.address() as AddressInfo;
+      assert.equal(await call(`http://127.0.0.1:${String(port)}/acme/state`), 200);
+      assert.equal(runs, 1);
     } finally {
       server.close();
     }

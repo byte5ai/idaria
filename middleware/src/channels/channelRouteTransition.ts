@@ -9,8 +9,9 @@
  * route authenticates itself (for example with a signed link) or serves nothing
  * private.
  *
- * An entry matches the registration, not a request URL: the kind of call, the
- * exact path or prefix the plugin registered, and the methods it serves.
+ * An entry matches the registration, not a request URL: the channel that
+ * registers, the kind of call, the exact path or prefix, and the methods it
+ * serves.
  *
  * The list only shrinks. It leaves with the next major of `@idaria/channel-sdk`,
  * together with `registerRoute` and `registerRouter`; each entry goes earlier,
@@ -23,6 +24,8 @@
 export type ChannelRouteKind = 'route' | 'router';
 
 export interface ChannelRouteTransitionEntry {
+  /** The channel (plugin id) whose registration the entry names. */
+  readonly channelId: string;
   readonly kind: ChannelRouteKind;
   /** The path (`route`) or prefix (`router`) exactly as the plugin registers it. */
   readonly path: string;
@@ -39,26 +42,31 @@ export const CHANNEL_ROUTE_TRANSITION_LIST: readonly ChannelRouteTransitionEntry
   // a signature the handler checks; whoever holds the link opens it without a
   // session.
   Object.freeze({
+    channelId: '@idaria/channel-teams',
     kind: 'router',
     path: '/attachments',
     methods: READ_ONLY_METHODS,
-    movesWith: '@idaria/channel-teams, the release after 0.58.0',
+    movesWith: 'the @idaria/channel-teams release after 0.58.0',
   }),
   // Discovery alias of the UI channel. A desktop client reads it before sign-in
   // when a host has no `/.well-known/idaria-ui`; it describes the channel and
   // serves no data of a person.
   Object.freeze({
+    channelId: '@idaria/ui-channel',
     kind: 'route',
     path: '/idaria-ui/info',
     methods: READ_ONLY_METHODS,
-    movesWith: '@idaria/ui-channel, the release after 0.7.0',
+    movesWith: 'the @idaria/ui-channel release after 0.7.0',
   }),
 ] satisfies ChannelRouteTransitionEntry[]);
 
 /** The entry for a registration, or `undefined` when it needs a session. */
 export function transitionEntryFor(
+  channelId: string,
   kind: ChannelRouteKind,
   path: string,
 ): ChannelRouteTransitionEntry | undefined {
-  return CHANNEL_ROUTE_TRANSITION_LIST.find((entry) => entry.kind === kind && entry.path === path);
+  return CHANNEL_ROUTE_TRANSITION_LIST.find(
+    (entry) => entry.channelId === channelId && entry.kind === kind && entry.path === path,
+  );
 }

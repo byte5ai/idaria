@@ -1179,19 +1179,23 @@ A control under ADR-0411, not isolation.
 
 Routes and routers a channel registers through `core.registerRoute` and `core.registerRouter`
 (`src/channels/routeRegistry.ts`) run only for a request with the kernel's record of a verified
-session. Every mount composes the kernel's session gate without the public-path short-circuit
-(`createSessionGate`, the same as for `session` plugin routes) and calls the channel's handler from
-inside it, inside and outside `/api`. A registry without that gate refuses to register. Order per
-mount: active flag (503), caller cleared (ADR-0424), session check or listed path, handler.
+session. A record a kernel gate already stated for the request (the blanket `/api` gate) counts;
+otherwise the mount runs the kernel's session gate without the public-path short-circuit
+(`createSessionGate`, the same as for `session` plugin routes). The channel's handler is called from
+inside the check, inside and outside `/api`, once per check. A registry without that gate refuses to
+register. Order per mount: active flag (503), caller cleared (ADR-0424), listed path or session,
+handler.
 
 Without a session a request reaches a channel route only
 
-- on a path of the kernel's closed public path list (`src/auth/publicPaths.ts`, matched as
-  `requireAuth` matches it); the route authenticates itself (ADR-0105), or
+- on a path of the kernel's closed public path list (`src/auth/publicPaths.ts`); both the URL the
+  request arrived with and the path the mount serves must match. The route authenticates itself
+  (ADR-0105), or
 - through a registration on the closed transition list (`src/channels/channelRouteTransition.ts`):
   two read-only registrations outside `/api` that published plugins made before the rule. An entry
-  matches the kind of call, the exact path or prefix and the methods, never a request URL. The list
-  only shrinks; `test/channels/channelRouteSession.test.ts` pins it.
+  matches the channel, the kind of call, the exact path or prefix and the methods, never a request
+  URL. The channel id is the one the plugin passes. The list only shrinks;
+  `test/channels/channelRouteSession.test.ts` pins it.
 
 Everything else a channel serves without a session goes through `ctx.routes` with a declared prefix
 and an operator grant (ADR-0052). `registerRoute`/`registerRouter` are deprecated in
@@ -2322,7 +2326,9 @@ Now:
   public path").
 
 Channel plugins' own routes (`ExpressRouteRegistry`, Bot Framework webhooks)
-are a separate mechanism and self-authenticate by contract.
+are a separate mechanism. Since ADR-0452 they run only with a session unless
+the path is on the kernel's public path list or the closed transition list; see
+"A channel route runs only with a session (ADR-0452)".
 
 Follow-ups (S3-G):
 
