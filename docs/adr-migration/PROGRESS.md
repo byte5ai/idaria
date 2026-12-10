@@ -122,7 +122,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | plugin-platform | [x] | [x] | 17,383 in 9 parts |
 | builder | [x] | [x] | 3,845 in 2 parts |
 | turn-pipeline | [x] | [x] | 5,604 in 3 parts |
-| models | [x] | [ ] | 4,351 in 2 parts |
+| models | [x] | [x] | 4,351 in 2 parts |
 | privacy | [x] 19,535 in 9 parts (V1–V5) | [ ] | |
 | auth | [x] 22,182 in 9 parts (A1–A6) | [ ] | |
 | memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
