@@ -1,13 +1,8 @@
 # Authentication and secrets — rules (API keys, sessions, postures, outbound)
 
-<!-- Part 1 of the auth spec. Parts: auth.md (API keys, operator sessions, security postures,
-outbound requests), auth-credentials.md (credential broker, secrets at rest), auth-identity.md
-(sign-in providers, channel links, directory people), auth-api.md (audit, API conventions,
-dev endpoints, sign-in limits, principals, proxies, Teams SSO), auth-ownership.md (web chat
-ownership, revisions, links, connect, credentials admin, request identity), auth-deferred.md
-(rules other areas deferred to auth: access-scope holders, the /api gate, CRM connection,
-vault). Every rule lists the tests that check it ("Tested by:"); "none" is the backlog of #2768.
-Test names are given as `<file> › <test>`; several tests of one file are separated by " · ". -->
+<!-- Part 1 of the auth spec; parts: auth.md, auth-credentials.md, auth-identity.md, auth-api.md,
+auth-ownership.md, auth-deferred.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
+several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
 **Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`,
 `middleware/packages/harness-channel-api`, `middleware/src/routes/auth*.ts`,
