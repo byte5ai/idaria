@@ -22,7 +22,7 @@ import {
 } from '../src/credentials/credentialAskNotices.js';
 import { createCredentialAskRouter } from '../src/routes/credentialAsks.js';
 import { createOperatorCredentialGrantRouter } from '../src/routes/operatorCredentialGrants.js';
-import { signIn } from './_helpers/requestIdentity.js';
+import { signedInAs, signIn } from './_helpers/requestIdentity.js';
 
 const seal = (p: string): EncryptedSecretMaterial => ({ iv: 'iv', tag: 'tag', ciphertext: Buffer.from(p).toString('base64') });
 const unseal = (m: EncryptedSecretMaterial): string => Buffer.from(m.ciphertext, 'base64').toString('utf8');
@@ -133,6 +133,7 @@ describe('#2319 · operator credential grant routes', () => {
       })
     ).id;
     const app = express();
+    app.use(signedInAs());
     app.use(
       '/api/v1/operator',
       createOperatorCredentialGrantRouter({

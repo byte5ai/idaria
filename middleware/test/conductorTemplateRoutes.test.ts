@@ -20,14 +20,14 @@ import type { ConductorTemplateStore, TemplateRecord, TemplateStatus } from '../
 import { createCompositeTemplateCatalog } from '../src/conductor/templateCatalog.js';
 import type { CompositeTemplateCatalog, TemplateSummary } from '../src/conductor/templateCatalog.js';
 import type { WorkflowWithTemplateHint } from '../src/conductor/templateHints.js';
-import { signIn } from './_helpers/requestIdentity.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 // Conductor workflow-template routes: the #429 surface (GET /templates, resolve,
 // instantiate) plus the #478 v2 surface (CRUD, versioning, viewer-scoped
 // visibility incl. the reviewer-reachable pending rule, provenance + telemetry).
 // Express harness over the REAL composite catalog with an in-memory template
 // store and a stub workflow store — no DB. Viewer identity is injected from the
-// `x-viewer` header (default 'operator', matching the route fallback).
+// `x-viewer` header (default: the test operator).
 
 /** Fixture manifest: one agent slot + one role slot, minimal valid two-step graph.
  *  Metadata + the worker label are localized records ({ en, de }); the approver slot
@@ -280,8 +280,7 @@ async function makeHarness(opts?: {
   app.use(express.json());
   // Viewer identity injection — states the record requireAuth would.
   app.use((req, _res, next) => {
-    const viewer = req.header('x-viewer');
-    if (viewer) signIn(req, { sub: viewer });
+    signIn(req, { ...TEST_OPERATOR, sub: req.header('x-viewer') ?? TEST_OPERATOR.sub });
     next();
   });
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));

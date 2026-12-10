@@ -28,6 +28,7 @@ import {
 } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import type { TeamCoInvite } from '../agentTeams/teamCoInvite.js';
 import { requireTeamReachConfirmation } from '../agents/broadReachGate.js';
 import type { ReachSources } from '../agents/agentReachSources.js';
@@ -343,6 +344,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
   });
 
   router.put('/agents/:slug/team/members/:member', withBroadReachLock(async (req, res) => {
+    const operator = signedInEmail(req);
     try {
       const { expected, rest } = splitExpectedRevision(req.body ?? {});
       const body = AddMemberBodySchema.parse(rest ?? {});
@@ -401,7 +403,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
       // #2515 (ADR-0277) — the revision is claimed inside the store's
       // transaction, after its own check: a concurrent writer that makes that
       // check fail (or adds the edge first) leaves the revision where it was.
-      const added = await options.teamStore.addMember(lead.id, member.id, actor.email ?? actor.id ?? 'operator', {
+      const added = await options.teamStore.addMember(lead.id, member.id, operator, {
         claimTeamRevision: { expected },
       });
       // A store that inserted without claiming would move no revision for a change.

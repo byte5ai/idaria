@@ -51,9 +51,22 @@ declare module 'express-serve-static-core' {
   }
 }
 
+interface VerifiedKey {
+  readonly apiKeys: ApiKeyStore;
+  readonly principal: ApiKeyPrincipal;
+}
+
+const { freeze } = Object;
+
 /** What {@link requireApiKey} verified, per request: the principal and the key
- *  store that vouched for it (ADR 0449). */
-const verified = new WeakMap<object, { readonly apiKeys: ApiKeyStore; readonly principal: ApiKeyPrincipal }>();
+ *  store that vouched for it (ADR 0449). It is kept, read and frozen with the
+ *  functions this module took when it loaded (#2745). */
+const verifiedKeys = new WeakMap<object, VerifiedKey>();
+const verified = {
+  get: verifiedKeys.get.bind(verifiedKeys),
+  set: verifiedKeys.set.bind(verifiedKeys),
+  delete: verifiedKeys.delete.bind(verifiedKeys),
+};
 
 /**
  * The caller {@link requireApiKey} verified for `req` against `apiKeys`, the
@@ -149,10 +162,10 @@ export function requireApiKey(opts: RequireApiKeyOptions): RequestHandler {
       return;
     }
 
-    const principal: ApiKeyPrincipal = Object.freeze({
+    const principal: ApiKeyPrincipal = freeze({
       keyId: key.id,
       ...(key.label ? { label: key.label } : {}),
-      scopes: Object.freeze([...key.scopes]),
+      scopes: freeze([...key.scopes]),
       rateLimitPerMinute: key.rateLimitPerMinute,
       audit,
     });

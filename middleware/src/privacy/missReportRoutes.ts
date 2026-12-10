@@ -13,7 +13,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { sessionOf } from '../auth/requestIdentity.js';
+import { signedInSub } from '../auth/signedInUser.js';
 
 const createSchema = z.object({
   term: z.string().min(1).max(200),
@@ -58,12 +58,12 @@ export function createMissReportRoutes(pool: Pool): Router {
   const router = Router();
 
   router.post('/', async (req: Request, res: Response) => {
+    const reporter = signedInSub(req);
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'invalid_input', detail: parsed.error.issues });
       return;
     }
-    const reporter = sessionOf(req)?.sub ?? 'operator';
     try {
       const result = await pool.query<MissReportRow>(
         `INSERT INTO privacy_miss_reports (reporter, term, description, turn_id)
@@ -104,12 +104,12 @@ export function createMissReportRoutes(pool: Pool): Router {
   });
 
   router.post('/:id/resolve', async (req: Request, res: Response) => {
+    const resolver = signedInSub(req);
     const id = String(req.params.id ?? '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
       res.status(400).json({ error: 'invalid_id' });
       return;
     }
-    const resolver = sessionOf(req)?.sub ?? 'operator';
     try {
       const result = await pool.query<MissReportRow>(
         `UPDATE privacy_miss_reports

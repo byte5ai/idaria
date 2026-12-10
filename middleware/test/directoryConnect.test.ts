@@ -7,12 +7,13 @@ import { strict as assert } from 'node:assert';
 import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 
-import express from 'express';
+import express, { type RequestHandler } from 'express';
 
 import { createDirectoryConnectRouter } from '../src/directory/directoryConnectRoutes.js';
 import type { DirectoryPerson } from '../src/directory/directoryStore.js';
 import { McpOAuthCompleterMismatchError, McpOAuthService } from '../src/services/mcpOAuthService.js';
 import { mcpOAuthTeamsHandBackPage } from '../src/routes/mcpOAuthCallbackPage.js';
+import { failingCheck } from './_helpers/failingCheck.js';
 import { requestIdentity } from './_helpers/requestIdentity.js';
 
 const TENANT = '11111111-2222-4333-8444-555555555555';
@@ -35,10 +36,11 @@ const person = (status: DirectoryPerson['status'] = 'active'): DirectoryPerson =
 
 const SERVER = { id: 'srv-1', name: 'Notion', delegation: 'per_user', transport: 'http', endpoint: 'https://mcp.example' };
 
-async function serve(opts: { oid?: string; personStatus?: DirectoryPerson['status']; delegation?: string }) {
+async function serve(opts: { oid?: string; personStatus?: DirectoryPerson['status']; delegation?: string; before?: RequestHandler }) {
   const calls: { begin: unknown[]; complete: { completer: string | null; opts: unknown }[] } = { begin: [], complete: [] };
   const app = express();
   app.use(express.json());
+  if (opts.before) app.use(opts.before);
   // Stands in for the kernel's Teams SSO gate.
   app.use((req, _res, next) => {
     if (opts.oid) requestIdentity.teamsSsoUser(req, { oid: opts.oid, tenantId: TENANT, appId: 'app' });
@@ -101,6 +103,20 @@ describe('ADR-0301 · directory connect routes', () => {
         assert.equal(res.status, status);
         assert.equal(((await res.json()) as { code: string }).code, code);
         assert.equal(h.calls.begin.length, 0);
+      } finally {
+        await h.close();
+      }
+    }
+  });
+
+  it('runs no route without a verified Teams user, also when the refusal cannot be sent (ADR 0449)', async () => {
+    for (const [before, status] of [[undefined, 401], [failingCheck('status'), 404]] as const) {
+      const h = await serve(before ? { before } : {});
+      try {
+        for (const path of ['/mcp/srv-1/start', '/mcp/complete']) {
+          assert.equal((await h.post(path, { state: 'ST', code: 'C' })).status, status, path);
+        }
+        assert.deepEqual(h.calls, { begin: [], complete: [] });
       } finally {
         await h.close();
       }

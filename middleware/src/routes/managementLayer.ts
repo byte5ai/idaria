@@ -34,6 +34,7 @@ import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { assertSignedIn } from '../auth/signedInUser.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -161,6 +162,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
   });
 
   router.put('/', withBroadReachLock(async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const svc = live(options);
     if (!svc) return unavailable(res);
     try {

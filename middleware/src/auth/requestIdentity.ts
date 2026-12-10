@@ -13,11 +13,22 @@
  *
  * Plugins read `req.session` and `req.teamsSsoUser`. Both are fixed, read-only
  * views of the records.
+ *
+ * The records and their views depend only on what this module fixed when it
+ * loaded (#2745).
  */
 
 import type { TeamsSsoUser } from '@idaria/plugin-api';
 
 import { oneTimeHandle } from '@idaria/orchestrator/dist/bootHandles.js';
+import {
+  defineProperty,
+  fixedWeakMap,
+  freeze,
+  hasFixedGetter,
+  ownFields,
+  type FixedWeakMap,
+} from '@idaria/orchestrator/dist/fixedBuiltins.js';
 
 import type { SessionClaims } from './sessionJwt.js';
 
@@ -30,23 +41,27 @@ export class IdentityWithdrawnError extends Error {
 }
 
 interface IdentityRecord<T> {
+  /** For the kernel: a claim the gate did not verify is `undefined`, never inherited. */
   readonly value: Readonly<T>;
+  /** The same fields as a plain object, for `req.session` and `req.teamsSsoUser`. */
+  readonly view: Readonly<T>;
   /** False once a later check withdrew it. */
   readonly stands: boolean;
 }
-type Records<T> = WeakMap<object, IdentityRecord<T>>;
+type Records<T> = FixedWeakMap<object, IdentityRecord<T>>;
 
-const sessions: Records<SessionClaims> = new WeakMap();
-const teamsSsoUsers: Records<TeamsSsoUser> = new WeakMap();
-
-function standing<T>(records: Records<T>, req: object): Readonly<T> | undefined {
-  const record = records.get(req);
-  return record?.stands ? record.value : undefined;
-}
+const sessions: Records<SessionClaims> = fixedWeakMap();
+const teamsSsoUsers: Records<TeamsSsoUser> = fixedWeakMap();
 
 function read<T>(records: Records<T>, req: object): Readonly<T> | undefined {
-  if (records.get(req)?.stands === false) throw new IdentityWithdrawnError();
-  return standing(records, req);
+  const record = records.get(req);
+  if (record?.stands === false) throw new IdentityWithdrawnError();
+  return record?.value;
+}
+
+function viewOf<T>(records: Records<T>, req: object): Readonly<T> | undefined {
+  const record = records.get(req);
+  return record?.stands ? record.view : undefined;
 }
 
 /**
@@ -71,24 +86,25 @@ export function teamsSsoUserOf(req: object): Readonly<TeamsSsoUser> | undefined 
 }
 
 function readSession(this: object): Readonly<SessionClaims> | undefined {
-  return standing(sessions, this);
+  return viewOf(sessions, this);
 }
 
 function readTeamsSsoUser(this: object): Readonly<TeamsSsoUser> | undefined {
-  return standing(teamsSsoUsers, this);
+  return viewOf(teamsSsoUsers, this);
 }
 
-const VIEWS = { session: readSession, teamsSsoUser: readTeamsSsoUser } as const;
+function fixView(req: object, name: 'session' | 'teamsSsoUser', get: () => unknown): void {
+  if (hasFixedGetter(req, name, get)) return;
+  defineProperty(req, name, { configurable: false, enumerable: true, get, set: undefined });
+}
 
 /**
  * Makes `req.session` and `req.teamsSsoUser` the views of the records. Throws
  * when the request has a fixed property of that name that is not the view.
  */
 export function fixIdentityViews(req: object): void {
-  for (const [name, get] of Object.entries(VIEWS)) {
-    if (Object.getOwnPropertyDescriptor(req, name)?.get === get) continue;
-    Object.defineProperty(req, name, { configurable: false, enumerable: true, get, set: undefined });
-  }
+  fixView(req, 'session', readSession);
+  fixView(req, 'teamsSsoUser', readTeamsSsoUser);
 }
 
 /** States what a gate verified. `undefined` withdraws what was stated before. */
@@ -101,12 +117,13 @@ function state<T extends object>(records: Records<T>, req: object, value: T | un
   const before = records.get(req);
   if (before) records.set(req, { ...before, stands: false });
   fixIdentityViews(req);
-  if (value !== undefined) records.set(req, { value: Object.freeze({ ...value }), stands: true });
+  if (value === undefined) return;
+  records.set(req, { value: ownFields(value), view: freeze({ ...value }), stands: true });
 }
 
 export const installRequestIdentity = oneTimeHandle<RequestIdentityWriter>(
   'request identity',
-  Object.freeze({
+  freeze({
     session: (req: object, claims: SessionClaims | undefined) => {
       state(sessions, req, claims);
     },

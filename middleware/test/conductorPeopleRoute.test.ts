@@ -8,6 +8,7 @@ import type { Express } from 'express';
 
 import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 // `GET /people` — the people-directory union for human-step principals. Same
 // in-process express harness as the other conductor router tests.
@@ -26,6 +27,7 @@ async function startApp(extra: Partial<ConductorRouterDeps>): Promise<string> {
     ...extra,
   } as unknown as ConductorRouterDeps;
   const app: Express = express();
+  app.use(signedInAs());
   app.use(express.json());
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {

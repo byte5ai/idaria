@@ -7,7 +7,6 @@
 
 import type { Request } from 'express';
 
-import { auditActorFromRequest } from '../../auth/adminAuditLog.js';
 import type { AutoApproveSubject } from './autoApprovePass.js';
 import {
   candidateFingerprint,
@@ -21,7 +20,8 @@ import {
 } from './engine.js';
 import { MODEL_VERDICT_TTL_MS, fieldKeyOf } from './recompute.js';
 import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
-import { sessionOf } from '../../auth/requestIdentity.js';
+import { signedInEmail } from '../../auth/signedInUser.js';
+import { sessionAccountIdOf } from '../../auth/sessionAccount.js';
 
 /** Cached schema verdicts for every relation target and source of
  *  `candidates` — only those younger than the recompute's TTL
@@ -111,6 +111,5 @@ export function subjectOf(
 
 /** Whose "last visit" of the page a request reads and writes. */
 export function fieldVisitorKey(req: Request): string {
-  const actor = auditActorFromRequest(req);
-  return actor.id ?? actor.email ?? sessionOf(req)?.sub ?? 'admin';
+  return sessionAccountIdOf(req) ?? signedInEmail(req);
 }

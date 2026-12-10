@@ -27,6 +27,7 @@ import {
 } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import type { ConsultationGrant, ConsultationStore } from '../consultation/consultationStore.js';
 import type { DiscretionStore } from '../discretion/discretionStore.js';
 import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.js';
@@ -215,6 +216,7 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
   });
 
   router.put('/agents/:slug/consultation/grants/:to', async (req, res) => {
+    const operator = signedInEmail(req);
     try {
       const body = GrantSchema.parse(req.body);
       const disclosure = body.disclosure === undefined ? undefined : parseDisclosurePolicy(body.disclosure);
@@ -246,7 +248,7 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
           ...(body.maxCallsPerTurn !== undefined ? { maxCallsPerTurn: body.maxCallsPerTurn } : {}),
           ...(body.maxCallsPerDay !== undefined ? { maxCallsPerDay: body.maxCallsPerDay } : {}),
         },
-        actor.email ?? actor.id ?? 'operator',
+        operator,
       );
       const slugs = new Map([
         [from.id, from.slug],
@@ -321,6 +323,7 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
   });
 
   router.put('/discretion/readerships/:integration', async (req, res) => {
+    const operator = signedInEmail(req);
     try {
       const integration = req.params['integration'];
       if (typeof integration !== 'string' || !SYSTEM_ID.test(integration)) {
@@ -335,7 +338,7 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
         body.readers.kind === 'everyone'
           ? { ...body, readers: { kind: 'everyone' } }
           : { ...body, readers: { kind: 'set', ids: [...new Set(body.readers.ids)].sort() } },
-        actor.email ?? actor.id ?? 'operator',
+        operator,
       );
       await recordAudit({
         actor,

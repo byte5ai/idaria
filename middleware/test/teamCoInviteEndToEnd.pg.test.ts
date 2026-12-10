@@ -42,6 +42,7 @@ import { runCoreMigrations } from '../src/platform/coreMigrations.js';
 import { createOperatorAgentTeamsRouter } from '../src/routes/operatorAgentTeams.js';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'teamCoInviteEndToEnd',
@@ -213,6 +214,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
 
     // The operator side, over HTTP.
     const app = express();
+    app.use(signedInAs());
     app.use(express.json());
     app.use(
       '/api/v1/operator',

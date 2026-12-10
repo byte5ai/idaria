@@ -165,6 +165,7 @@ import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -2771,6 +2772,7 @@ export function createAgentBuilderRouter(
 
   /** Start the OAuth flow — returns the authorize URL to open. */
   router.post('/mcp-servers/:id/authorize', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -3908,6 +3910,7 @@ export function createAgentBuilderRouter(
   // #2082 — a schedule runs to a deadline; when it passed, the schedule is
   // disabled until an operator renews it here (another full period).
   router.post('/agents/:slug/schedules/:id/renew', async (req: Request, res: Response) => {
+    const operator = signedInSub(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -3919,7 +3922,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
       }
-      const row = await options.renewSchedule(id, sessionOf(req)?.sub || sessionOf(req)?.email || 'operator');
+      const row = await options.renewSchedule(id, operator);
       if (!row) {
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;

@@ -22,7 +22,7 @@ import {
   createOperatorDefaultAgentsRouter,
 } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
-import { signIn } from './_helpers/requestIdentity.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 const ANNA = 'anna@example.com';
@@ -89,7 +89,7 @@ async function harness(): Promise<Harness> {
   // The signed-in user, as the session middleware would set it.
   app.use((req, _res, next) => {
     const email = req.header('x-test-user');
-    if (email) signIn(req, { email });
+    signIn(req, email ? { email } : TEST_OPERATOR);
     next();
   });
   app.use('/api/v1/agents', createAgentDirectoryRouter(options));
@@ -157,6 +157,6 @@ describe('criterion 40 — directory and default-agent table honour availability
   it('criterion 40: the entry naming A for Anna in Teams is saved', async () => {
     const ok = await putEntry({ principal: `user:${ANNA}`, channel_type: 'teams', agent_slug: 'a' });
     assert.equal(ok.status, 200, JSON.stringify(ok.json));
-    assert.deepEqual(h.upserts.at(-1), { principal: `user:${ANNA}`, channelType: 'teams', agentId: A.id, updatedBy: null });
+    assert.deepEqual(h.upserts.at(-1), { principal: `user:${ANNA}`, channelType: 'teams', agentId: A.id, updatedBy: TEST_OPERATOR.email });
   });
 });

@@ -645,8 +645,8 @@ function webhookAuditAction(event: WebhookAuditEvent): AuditAction {
  * #1707 — map a Conductor webhook administration action to an audit entry.
  *
  * Same discipline as {@link roleChangeAuditEntry}: the uuid reaches `actor_id` only
- * when the session actually carried one, and the caller's actor label (session email,
- * else the sub) goes to the free-text `actor_email` — putting an email into the uuid
+ * when the session actually carried one, and the signed-in person's e-mail address
+ * goes to the free-text `actor_email` — putting an email into the uuid
  * column is what silently emptied the #759 trail (see #775).
  *
  * `before`/`after` are whatever the route chose to record (url, event id, enabled
@@ -674,9 +674,8 @@ export function webhookChangeAuditEntry(entry: WebhookAuditEntryInput): AuditEnt
  * email subs, i.e. the normal local-auth case.
  *
  * Mapping: the uuid goes to `id` only when the session actually carried one;
- * the caller's actor label (the session email, else the sub) goes to `email`;
- * for the `'operator'` fallback it is the only place the actor can be
- * preserved at all (the column is free-text, like `target`).
+ * the signed-in person's e-mail address goes to `email` (the column is
+ * free-text, like `target`).
  */
 export function roleChangeAuditEntry(entry: {
   actor: string;

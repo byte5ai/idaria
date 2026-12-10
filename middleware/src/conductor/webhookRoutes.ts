@@ -29,10 +29,10 @@ import type { Request, Response, Router } from 'express';
 import type { JsonObject } from '@idaria/conductor-core';
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import type { WebhookAuditChange } from '../auth/adminAuditLog.js';
+import { signedInEmail, signedInSub } from '../auth/signedInUser.js';
 import type { ConductorRouterDeps } from './routes.js';
 import type { ConductorWebhookEndpoint } from './webhookEndpointStore.js';
 import { CONDUCTOR_WEBHOOK_EVENTS, isConductorWebhookEvent } from './webhookEvents.js';
-import { lastSessionOf, sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #1707 — the operator-visible state of the webhook surface, served verbatim by
@@ -104,19 +104,15 @@ function withInboundUrl(endpoint: ConductorWebhookEndpoint, baseUrl: string | un
 }
 
 export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps): void {
-  const creatorOf = (req: Request): string => sessionOf(req)?.sub ?? 'operator';
-  /** The label that reaches the free-text `admin_audit.actor_email`. Email FIRST,
-   *  like `auditRoleChange` and like `webhookChangeAuditEntry`'s own contract says —
-   *  an Entra `sub` is a guid, and a trail column named actor_email holding a guid is
-   *  unreadable to the operator who has to answer "who disabled this?" (review
-   *  finding). `creatorOf` above stays the SUB, because it feeds the `created_by`
-   *  metadata column whose existing values are subs. */
-  const auditActorOf = (req: Request): string => lastSessionOf(req)?.email ?? lastSessionOf(req)?.sub ?? 'operator';
-
   /** #1707 — one audit write, never able to fail the mutation it describes. The
    *  mutation has already happened when this runs; refusing the operator a 204
-   *  because the trail write failed would be strictly worse than a loud log line. */
-  const audit = async (req: Request, entry: WebhookAuditChange): Promise<void> => {
+   *  because the trail write failed would be strictly worse than a loud log line.
+   *
+   *  `actor` reaches the free-text `admin_audit.actor_email`: the e-mail, like
+   *  `auditRoleChange` — an Entra `sub` is a guid, unreadable to the operator who has
+   *  to answer "who disabled this?". Handlers read it before they change anything.
+   *  `createdBy` stays the SUB: the existing values of that column are subs. */
+  const audit = async (req: Request, actor: string, entry: WebhookAuditChange): Promise<void> => {
     if (!deps.auditWebhookChange) return;
     // #775 lesson — the sub is an email under local auth and must never land in the
     // uuid `admin_audit.actor_id`; the uuid rides separately when the session has one.
@@ -124,7 +120,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     try {
       await deps.auditWebhookChange({
         ...entry,
-        actor: auditActorOf(req),
+        actor,
         ...(actorUserId === undefined ? {} : { actorUserId }),
       });
     } catch (err) {
@@ -162,6 +158,8 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   });
 
   router.post('/webhooks/endpoints', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
+    const creator = signedInSub(req);
     if (!deps.webhookEndpoints) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -176,11 +174,11 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const { endpoint, secret } = await deps.webhookEndpoints.create({
         eventId,
         description: typeof body.description === 'string' ? body.description : null,
-        createdBy: creatorOf(req),
+        createdBy: creator,
       });
       // `after` carries the routing decision (which event this endpoint can emit),
       // never the secret that was just minted.
-      await audit(req, { kind: 'endpoint', change: 'create', id: endpoint.endpointId, after: { eventId, enabled: endpoint.enabled } });
+      await audit(req, actor, { kind: 'endpoint', change: 'create', id: endpoint.endpointId, after: { eventId, enabled: endpoint.enabled } });
       // secret is returned ONCE — the operator must copy it now.
       res.status(201).json({ endpoint: withInboundUrl(endpoint, deps.webhookInboundBaseUrl), secret });
     } catch (err) {
@@ -199,6 +197,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
    * the vault for the length of the grace.
    */
   router.post('/webhooks/endpoints/:endpointId/rotate-secret', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookEndpoints) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -209,7 +208,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       if (!(await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found'))) return;
       const secret = await deps.webhookEndpoints.rotateSecret(endpointId, graceMs);
       const updated = await deps.webhookEndpoints.get(endpointId).catch(() => null);
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'endpoint',
         change: 'rotate_secret',
         id: endpointId,
@@ -222,6 +221,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   });
 
   router.post('/webhooks/endpoints/:endpointId/status', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookEndpoints) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -239,7 +239,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const before = await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found');
       if (!before) return;
       await deps.webhookEndpoints.setEnabled(endpointId, enabled);
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'endpoint',
         change: 'status',
         id: endpointId,
@@ -253,6 +253,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   });
 
   router.delete('/webhooks/endpoints/:endpointId', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookEndpoints) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -265,7 +266,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const before = await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found');
       if (!before) return;
       await deps.webhookEndpoints.delete(endpointId);
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'endpoint',
         change: 'delete',
         id: endpointId,
@@ -311,6 +312,8 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   });
 
   router.post('/webhooks/subscriptions', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
+    const creator = signedInSub(req);
     if (!deps.webhookSubscriptions) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -347,10 +350,10 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
         url,
         event,
         description: typeof body.description === 'string' ? body.description : null,
-        createdBy: creatorOf(req),
+        createdBy: creator,
         includeContext,
       });
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'subscription',
         change: 'create',
         id: subscription.id,
@@ -369,6 +372,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
    *  is being reconfigured. The audit row is what tells the operator when to expect
    *  that receiver's verification to start failing. */
   router.post('/webhooks/subscriptions/:subscriptionId/rotate-secret', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookSubscriptions) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -378,7 +382,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const existing = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
       if (!existing) return;
       const secret = await deps.webhookSubscriptions.rotateSecret(id);
-      await audit(req, { kind: 'subscription', change: 'rotate_secret', id, after: { url: existing.url } });
+      await audit(req, actor, { kind: 'subscription', change: 'rotate_secret', id, after: { url: existing.url } });
       res.json({ secret });
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_rotate_failed', message: errMsg(err) });
@@ -386,6 +390,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   });
 
   router.post('/webhooks/subscriptions/:subscriptionId/status', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookSubscriptions) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -402,7 +407,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const before = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
       if (!before) return;
       await deps.webhookSubscriptions.setEnabled(id, enabled);
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'subscription',
         change: 'status',
         id,
@@ -422,6 +427,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
    * next delivery; payloads already stored are left to the retention sweep.
    */
   router.post('/webhooks/subscriptions/:subscriptionId/payload-scope', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookSubscriptions) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -436,7 +442,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const before = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
       if (!before) return;
       await deps.webhookSubscriptions.setIncludeContext(id, includeContext);
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'subscription',
         change: 'payload_scope',
         id,
@@ -450,6 +456,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   });
 
   router.delete('/webhooks/subscriptions/:subscriptionId', async (req: Request, res: Response): Promise<void> => {
+    const actor = signedInEmail(req);
     if (!deps.webhookSubscriptions) {
       res.status(503).json({ code: 'conductor.webhooks_unavailable', message: 'webhooks are not wired' });
       return;
@@ -460,7 +467,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const before = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
       if (!before) return;
       await deps.webhookSubscriptions.delete(id);
-      await audit(req, {
+      await audit(req, actor, {
         kind: 'subscription',
         change: 'delete',
         id,

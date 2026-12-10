@@ -15,14 +15,18 @@ import { METHODS } from 'node:http';
 
 import type { Express, RequestHandler } from 'express';
 
+import { apply, fixedWeakSet } from '@idaria/orchestrator/dist/fixedBuiltins.js';
+
 import { sessionOf } from './requestIdentity.js';
+
+const { isArray } = Array;
 
 const ROUTE_METHODS = ['all', ...METHODS.map((method) => method.toLowerCase())];
 
 /** An express error handler is recognised by its four parameters. */
 const ERROR_HANDLER_ARITY = 4;
 
-const selfAuthenticatedHandlers = new WeakSet<object>();
+const selfAuthenticatedHandlers = fixedWeakSet<object>();
 
 /**
  * Marks a handler that sits behind the gate on a public path and checks its
@@ -50,7 +54,7 @@ function signedInOnly(handler: RequestHandler): RequestHandler {
 function behindGate(gate: RequestHandler): (args: readonly unknown[]) => unknown[] {
   let behind = false;
   const visit = (arg: unknown): unknown => {
-    if (Array.isArray(arg)) return arg.map(visit);
+    if (isArray(arg)) return visitAll(arg);
     if (arg === gate) {
       behind = true;
       return arg;
@@ -59,10 +63,16 @@ function behindGate(gate: RequestHandler): (args: readonly unknown[]) => unknown
     if (arg.length === ERROR_HANDLER_ARITY || selfAuthenticatedHandlers.has(arg)) return arg;
     return signedInOnly(arg as RequestHandler);
   };
-  return (args) => args.map(visit);
+  const visitAll = (args: readonly unknown[]): unknown[] => {
+    const visited: unknown[] = [];
+    for (let i = 0; i < args.length; i++) visited[i] = visit(args[i]);
+    return visited;
+  };
+  return visitAll;
 }
 
-type Mounts = Record<string, (...args: unknown[]) => unknown>;
+type Mount = (...args: unknown[]) => unknown;
+type Mounts = Record<string, Mount | undefined>;
 
 /**
  * Applies the rule to every later mount on `app`. Called once, before the first
@@ -70,18 +80,17 @@ type Mounts = Record<string, (...args: unknown[]) => unknown>;
  * and `route` cover all of them.
  */
 export function guardSignedInMounts(app: Express, gate: RequestHandler): void {
-  const use = app.use.bind(app) as Mounts[string];
-  const route = app.route.bind(app) as Mounts[string];
-  Object.assign(app, {
-    use: (...args: unknown[]) => use(...behindGate(gate)(args)),
-    route: (...path: unknown[]) => {
-      const created = route(...path) as Mounts;
-      const guarded = behindGate(gate);
-      for (const method of ROUTE_METHODS) {
-        const add = created[method]?.bind(created);
-        if (add) created[method] = (...args) => add(...guarded(args));
-      }
-      return created;
-    },
-  });
+  const mounts = app as unknown as Mounts;
+  const { use, route } = mounts as { readonly use: Mount; readonly route: Mount };
+  mounts['use'] = (...args) => apply(use, app, behindGate(gate)(args));
+  mounts['route'] = (...path) => {
+    const created = apply(route, app, path) as Mounts;
+    const guarded = behindGate(gate);
+    for (let i = 0; i < ROUTE_METHODS.length; i++) {
+      const method = ROUTE_METHODS[i] as string;
+      const add = created[method];
+      if (add) created[method] = (...args) => apply(add, created, guarded(args));
+    }
+    return created;
+  };
 }

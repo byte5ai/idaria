@@ -20,6 +20,7 @@ import type {
   UploadedPackage,
   UploadedPackageStore,
 } from '../src/plugins/uploadedPackageStore.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * Ingest-path coverage for the scan-scheduler seam (issue #453): the
@@ -622,6 +623,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const seed = await seedInstalled('@test/scan-target', '2.0.0');
     const { store, packages } = seededStore(seed);
     const app = express();
+    app.use(signedInAs());
     app.use(
       '/packages',
       createPackagesRouter({

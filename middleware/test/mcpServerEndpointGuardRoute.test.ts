@@ -14,6 +14,7 @@ import {
   type AgentBuilderRouterOptions,
 } from '../src/routes/agentBuilder.js';
 import { MCP_STDIO_DISABLED_MESSAGE } from '../src/services/mcpOutboundHostGuard.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * Route tests for issues #1341 / #1342: the operator outbound host rule at
@@ -123,6 +124,7 @@ async function makeHarness(
   };
   const app: Express = express();
   app.use(express.json());
+  app.use(signedInAs());
   app.use('/api/v1/operator', createAgentBuilderRouter(options));
   const httpServer: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));

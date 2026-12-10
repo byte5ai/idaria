@@ -3,6 +3,8 @@ import { types } from 'node:util';
 
 import type { Express } from 'express';
 
+import { apply, defineProperty, fixedWeakSet, freeze } from '@idaria/orchestrator/dist/fixedBuiltins.js';
+
 import { fixIdentityViews } from '../auth/requestIdentity.js';
 
 /**
@@ -29,6 +31,8 @@ import { fixIdentityViews } from '../auth/requestIdentity.js';
  * A control under ADR 0411, not isolation.
  */
 
+const { isNativeError, isProxy } = types;
+
 type RenderCallback = (err: Error) => void;
 
 /** What `req.app` and `res.app` are. */
@@ -54,7 +58,7 @@ function standInFor(app: Express): KernelAppStandIn {
     request: app.request,
     response: app.response,
   };
-  return Object.freeze(standIn);
+  return freeze(standIn);
 }
 
 type Handle = (req: IncomingMessage, res: ServerResponse, done?: (err?: unknown) => void) => void;
@@ -66,19 +70,30 @@ type Handle = (req: IncomingMessage, res: ServerResponse, done?: (err?: unknown)
  * has served does.
  */
 function fixRoute(req: IncomingMessage): void {
-  if (types.isProxy(req)) throw new TypeError('the request is a proxy');
+  if (isProxy(req)) throw new TypeError('the request is a proxy');
   let matched: { readonly path: unknown } | undefined;
-  Object.defineProperty(req, 'route', {
+  defineProperty(req, 'route', {
     configurable: false,
     enumerable: true,
     get: () => matched,
     set: (route: { readonly path?: unknown } | undefined) => {
-      matched = route === undefined ? undefined : Object.freeze({ path: route.path });
+      matched = route === undefined ? undefined : freeze({ path: route.path });
     },
   });
 }
 
 type Next = (err?: unknown) => void;
+
+class NoFileError extends Error {
+  readonly status = 404;
+
+  constructor() {
+    super('not found');
+  }
+}
+
+/** The `next` functions {@link fixNext} made: each ends its request. */
+const ending = fixedWeakSet<Next>();
 
 /**
  * Gives `req` its own `next`. Express keeps the current `next` there for
@@ -88,9 +103,8 @@ type Next = (err?: unknown) => void;
  * was called with.
  */
 function fixNext(req: IncomingMessage): void {
-  const ending = new WeakSet<Next>();
   let current: Next | undefined;
-  Object.defineProperty(req, 'next', {
+  defineProperty(req, 'next', {
     configurable: false,
     enumerable: true,
     get: () => current,
@@ -101,7 +115,7 @@ function fixNext(req: IncomingMessage): void {
         return;
       }
       const ends: Next = (err) => {
-        next(err instanceof Error ? err : Object.assign(new Error('not found'), { status: 404 }));
+        next(isNativeError(err) ? err : new NoFileError());
       };
       ending.add(ends);
       current = ends;
@@ -116,19 +130,22 @@ function fixRequest(req: IncomingMessage): void {
   fixIdentityViews(req);
 }
 
+function fixApp(prototype: object, value: KernelAppStandIn): void {
+  defineProperty(prototype, 'app', { configurable: false, enumerable: true, writable: false, value });
+  freeze(prototype);
+}
+
 /**
  * Replaces `req.app`, `res.app` and `req.route` of `app`, and fixes `req.next`
  * and the identity views. Called once, before the first mount.
  */
 export function hideKernelApp(app: Express): void {
   const value = standInFor(app);
-  for (const prototype of [app.request, app.response]) {
-    Object.defineProperty(prototype, 'app', { configurable: false, enumerable: true, writable: false, value });
-    Object.freeze(prototype);
-  }
+  fixApp(app.request, value);
+  fixApp(app.response, value);
   // Express's app function calls `app.handle` for every request it is given.
   const entry = app as unknown as { handle: Handle };
-  const serve = entry.handle.bind(app);
+  const serve = entry.handle;
   entry.handle = (req, res, done) => {
     try {
       fixRequest(req);
@@ -138,6 +155,6 @@ export function hideKernelApp(app: Express): void {
       done(err);
       return;
     }
-    serve(req, res, done);
+    apply(serve, app, [req, res, done]);
   };
 }

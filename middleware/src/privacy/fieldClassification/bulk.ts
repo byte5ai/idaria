@@ -28,6 +28,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../../auth/adminAuditLog.js';
+import { assertSignedIn, signedInEmail } from '../../auth/signedInUser.js';
 import { ConfigEditConflict, type NonPersonalFieldsEditor } from './configEditor.js';
 import {
   appendConfigEntry,
@@ -223,6 +224,7 @@ export function registerBulkRoutes(router: Router, ctx: BulkRouteContext): void 
   });
 
   router.post('/bulk/confirm', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const parsed = confirmSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: 'invalid_input', detail: parsed.error.issues });
@@ -268,6 +270,7 @@ export function registerBulkRoutes(router: Router, ctx: BulkRouteContext): void 
   });
 
   router.post('/bulk/:batchId/undo', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const batchId = String(req.params['batchId'] ?? '');
     if (!UUID_RE.test(batchId)) {
       res.status(400).json({ error: 'invalid_id' });
@@ -288,7 +291,7 @@ export function registerBulkRoutes(router: Router, ctx: BulkRouteContext): void 
         res.status(409).json({ error: 'not_latest_batch' });
         return;
       }
-      await undoBatch(ctx, req, res, batch.id, batch.entries);
+      await undoBatch(ctx, req, res, operator, batch.id, batch.entries);
     } catch (err) {
       sendFailure(res, err, 'bulk undo', 'field_classification_bulk_undo_failed');
     }
@@ -299,6 +302,7 @@ async function undoBatch(
   ctx: BulkRouteContext,
   req: Request,
   res: Response,
+  operator: string,
   batchId: string,
   entries: readonly { candidateId: string; entry: string }[],
 ): Promise<void> {
@@ -328,7 +332,7 @@ async function undoBatch(
     return next;
   });
   const actor = auditActorFromRequest(req);
-  if (!(await ctx.store.markBulkBatchUndone(batchId, actor.email ?? actor.id ?? 'admin', ctx.now()))) {
+  if (!(await ctx.store.markBulkBatchUndone(batchId, operator, ctx.now()))) {
     // A concurrent undo got there first; its removals already ran.
     res.status(409).json({ error: 'already_undone' });
     return;

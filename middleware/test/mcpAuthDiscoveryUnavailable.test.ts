@@ -16,6 +16,7 @@ import {
   UNADVERTISED_AUTH_CHALLENGE,
 } from '../src/services/mcpAuthDiscovery.js';
 import { McpOAuthService } from '../src/services/mcpOAuthService.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * A failed metadata read used to come back as `null`, the same value as "this
@@ -331,6 +332,7 @@ describe('MCP operator routes on discovery failures', () => {
     };
     const app = express();
     app.use(express.json());
+    app.use(signedInAs());
     app.use('/api/v1/operator', createAgentBuilderRouter(options));
     const api: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));

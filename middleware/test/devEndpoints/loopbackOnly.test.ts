@@ -120,3 +120,33 @@ describe('createLoopbackOnly', () => {
     assert.equal(run(handler, undefined).status, 403);
   });
 });
+
+describe('createLoopbackOnly — a check that cannot finish (ADR 0449)', () => {
+  const fail = (): never => {
+    throw 'route';
+  };
+  const remote = { socket: { remoteAddress: '203.0.113.9' } };
+  const cases: ReadonlyArray<readonly [string, object, object, (message: string) => void]> = [
+    ['the address cannot be read', { get socket() { return fail(); } }, {}, () => undefined],
+    ['the refusal cannot be sent', remote, { status: fail }, () => undefined],
+    ['the refusal cannot be logged', remote, {}, fail],
+  ];
+  for (const [what, req, res, log] of cases) {
+    it(`ends the request with an error when ${what}`, () => {
+      const passedOn: unknown[][] = [];
+      createLoopbackOnly({ enabled: true, log })(req as Request, res as Response, (...args: unknown[]) => {
+        passedOn.push(args);
+      });
+      assert.equal(passedOn.length, 1);
+      assert.ok(passedOn[0]?.[0] instanceof Error);
+    });
+  }
+
+  it('does not catch what happens after it let a request pass', () => {
+    const next = () => {
+      throw new Error('from a later handler');
+    };
+    const local = { socket: { remoteAddress: '127.0.0.1' } } as Request;
+    assert.throws(() => createLoopbackOnly({ enabled: true })(local, {} as Response, next), /from a later handler/);
+  });
+});

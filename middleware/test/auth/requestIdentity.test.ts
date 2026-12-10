@@ -412,7 +412,7 @@ describe('ADR 0449 the kernel sources', () => {
 
   it('read a withdrawn session for the audit trail only, and mount through the app only', () => {
     const using = (pattern: RegExp) => files.filter((file) => pattern.test(readFileSync(path.join(SRC, file), 'utf8'))).sort();
-    assert.deepEqual(using(/\blastSessionOf\b/), ['auth/adminAuditLog.ts', 'auth/requestIdentity.ts', 'conductor/webhookRoutes.ts'].map(path.normalize));
+    assert.deepEqual(using(/\blastSessionOf\b/), ['auth/adminAuditLog.ts', 'auth/requestIdentity.ts'].map(path.normalize));
     assert.deepEqual(using(/\bapp\.router\b/), []);
   });
 

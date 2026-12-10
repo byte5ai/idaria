@@ -25,7 +25,7 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import type { PublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
-import { requestIdentity } from './_helpers/requestIdentity.js';
+import { requestIdentity, signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * Epic #470 C4 / H1 — manifest-declared, operator-consented public paths.
@@ -661,6 +661,8 @@ async function makeConsentHarness(opts: {
   const stub = { names: () => [], counts: () => ({}) };
 
   const consentApp = express();
+
+  consentApp.use(signedInAs());
   consentApp.use(express.json());
   consentApp.use(
     '/api/v1/admin/runtime',
