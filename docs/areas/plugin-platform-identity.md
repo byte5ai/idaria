@@ -27,7 +27,8 @@ rebuilt there; the scope's identity fields are.
 `kernelTurnIdentity()`, never the scope; outside any agent it is the `default` tree (on the CLI runtime
 too; older notes in `default` are not moved). `ctx.mcp` takes the agent and the MCP token identity
 (`mcpUserKey`) from `kernelTurnIdentity()`; a scope may add `mcpUnattended` but never lift it, and no
-scope the kernel rebuilds drops it.
+scope the kernel rebuilds drops it. The `manage_routine` context (agent, `mcpUserKey`), the trigger tools
+and `deliver_data` (agent) read `kernelTurnIdentity()` too, not the scope.
 *Source: ADR 0409 item 3.*
 
 <a id="plg-68"></a>**PLG-68** — A plugin names the user of a turn only for a channel it holds. For

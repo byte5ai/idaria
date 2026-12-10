@@ -1,103 +1,78 @@
-# 0017 — Model gateway, execution contexts and the plugin sandbox
-
-## Status
-
-Accepted — superseded in part by [ADR-0165](0165-model-gateway-is-an-admission-check-per-adapter.md) (gateway form, system-module pools, CLI under a privacy guard)
+# 0017 — Every model call passes the kernel's model gateway inside an execution context; plugins get no raw model access
 
 - **Date:** 2026-11-19
-- **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** —
+- **Deciders:** Owner (byte5); spec author iret77; revised by the owner (#2237, #2239, #2240, #2241)
+- **Replaces:** direct model access from plugins and system modules
 
-## Context and Problem Statement
+## Context
 
-Plugins can reach models past every kernel control: the global `fetch` is reachable from
-plugins (`platform/pluginContext.ts`), `ctx.llm` calls the provider directly, and the
-kernel publishes raw model services (`anthropicClient`, `llm`) that a plugin obtains by
-declaring them. Some system modules build their own provider pools. The `claude-cli`
-provider runs its own model and tool loop. Unattended work (triggers, routines, jobs)
-could therefore spend without limit and bypass the privacy shield, model policy and
-audit.
+Plugins could reach models past every kernel control: the global `fetch`, `ctx.llm` calling the
+provider directly, raw model services. System modules built their own provider pools from their own
+credential copies, and the subscription CLI runs its own model and tool loop. Unattended work could
+spend without limit and bypass the Privacy Shield, model policy and audit. Runaway protection matters
+more than per-call cost metering.
 
-How does every model call stay inside a kernel-checked context with a known owner and
-limits?
-
-## Decision Drivers
-
-- Every model call has exactly one accountable context (whose budget, whose policy).
-- Privacy shield, model policy and kill switch apply to every call, including plugins.
-- Semantic search, re-indexing and transcription must keep working under the lock.
-- Runaway protection matters more than per-call cost metering.
+How does every model call stay inside a kernel-checked context with a known owner and limits?
 
 ## Considered Options
 
-- **A — Kernel model gateway; only model plugins hold credentials; network sandbox**
-- **B — Convention plus monitoring** (keep direct access, alert on spend)
-- **C — Per-plugin API keys with provider-side limits**
+- **A — Kernel gateway, credentials only in kernel and model plugins, network sandbox.**
+- **B — Convention plus monitoring:** lost because it detects runaway spend only afterwards and
+  guarantees no privacy.
+- **C — Per-plugin API keys with provider-side limits:** lost because it bypasses the shield and model
+  policy and spreads credentials across plugins.
+- **D — One central gateway component:** lost to an admission check in every adapter: migration and
+  key-precedence risk, no gain at the plugin boundary.
+- **E — Refuse every subscription-CLI turn under a privacy guard:** ended because
+  subscription agents could not answer on guarded instances; running them unmasked, marked
+  `unprotected`, would break the shield's promise.
+- **F — Refuse operator-tool CLI sub-agents under any guard, or give operator jobs a privacy
+  handle:** lost because the Builder on an API key already ran unmasked, and the shield has no receipt
+  or restore story for draft code.
+- **G — Credential copies per system module, or a new dedicated scope:** lost because copies drift,
+  and a new scope moves every credential at once.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it puts policy, shield, usage attribution and kill switch on every call.
 
-- **Only model plugins** (kind `model`) hold model credentials and talk to model APIs, and
-  only the kernel's **model gateway** calls them. Operations: `complete`, `embed`,
-  `transcribe` (batch and realtime), `run_loop`.
-- **Execution contexts.** The gateway refuses a call without one:
+The gateway is an admission check every wire-format adapter makes before sending, plus a gate on the
+embedding and transcription services. A call without an execution context is refused:
+agent turn (helpers, capability calls, previews), execution scope (an archetype plugin's process),
+inbound processing, operator job, or maintenance run (only `embed`). Plugins never receive raw model
+clients or provider pools and reach models only through `ctx.llm`, masked and restored in a guarded
+turn. Bundled system modules use the kernel's one provider pool; provider keys live in one kernel
+scope, so a rotation reaches every module; differing module copies are set aside, never promoted. A
+non-model plugin's network permission excludes every model provider endpoint. The subscription CLI
+(`run_loop`) runs with built-in tools off, only the kernel's loopback tool server, an exact tool-set
+check, an isolated profile, deadline, idle timeout and kill switch, without a per-call budget; under
+a guard it runs masked through the turn's privacy handle, and without one it is refused before the
+spawn. Builder and preview chat are operator jobs outside the shield, refused only by the org clamp;
+the workflow builder reports a privacy refusal as "unavailable".
 
-  | Context | Used for | Charged to and limited by |
-  |---|---|---|
-  | Agent turn | an agent's turn, its helpers, capability calls it makes, draft previews | the agent's envelope |
-  | Execution scope | actions of an archetype plugin's process | the scope's deadline and budget |
-  | Inbound processing | e.g. transcribing a voice message before the turn | the addressed agent |
-  | Operator job | admin functions an operator starts (builder chats, issue preview, skill verification, topic regrouping, bulk promotion) | operator-tools budget; never posts to team conversations |
-  | Maintenance run | index upkeep (e.g. embedding backfill) | maintenance budget; only `embed`, never posts |
+## Consequences
 
-- **Raw model clients and provider pools are never granted to plugins.** System modules
-  that build their own pools move onto the gateway.
-- **Network sandbox.** A non-model plugin's effective network permission is today's
-  (manifest targets, operator targets, optional `public-web` with the private-range
-  blocklist) **minus all model provider endpoints**. Sandboxing the global `fetch` is a
-  prerequisite for shipping archetype plugins
-  ([ADR-0015](0015-agent-archetypes-and-archetype-plugins.md)).
-- **`run_loop` (claude-cli)** stays, offered only by a model plugin and called only by the
-  agent runtime inside an agent turn: built-in CLI tools off, only the kernel's loopback
-  MCP server, every tool call through kernel tool dispatch with the agent's grants and
-  the privacy shield, prompt masked before spawn, exact tool-set check, isolated profile
-  (`HOME`/`CLAUDE_CONFIG_DIR` with only the subscription login) for every CLI spawn.
-- **Runaway protection, not cost metering:** a CLI turn keeps its deadline and idle timeout
-  and gains the instance-wide kill switch; unattended work is bounded by trigger caps and
-  circuit breakers ([ADR-0020](0020-proactive-agents-with-bounded-triggers.md)). No kernel
-  model proxy and no per-call budget gate inside the CLI loop.
+- 🟢 **Good:** A plugin bug cannot silently run up model costs or send unmasked data to a provider.
+- 🔴 **Bad (accepted residual):** Every model call site must map to a context; no single place reads
+  every call, so coverage rests on a call-site test. Plugins calling model APIs directly break.
+- 🔴 **Bad (accepted residual):** Under the shield the CLI stream holds back up to a line or 96
+  characters; the CLI's own tool-use events show placeholders; a CLI sub-agent inside a guarded turn
+  sees interned digests of its own tools' results and cannot render rows.
+- 🔴 **Bad (accepted residual):** Operator-job content reaches the model unmasked on a guarded
+  instance unless the org clamp is set.
+- 🔴 **Bad (accepted residual):** No dedicated key for background jobs; a module that alone held a
+  key loses that provider until the operator enters it under LLM access; the verifier shares the
+  pool's retry budget.
 
-### Consequences
+## Rules
 
-- 🟢 **Good:** One choke point for policy, privacy shield, usage attribution and kill switch.
-- 🟢 **Good:** A plugin bug cannot silently run up model costs or leak unmasked data to a
-  provider.
-- 🔴 **Bad:** Every model call site in kernel and plugins must be mapped to a context (the
-  deliverable is a table of all call sites).
-- 🔴 **Bad:** Plugins that call model APIs directly break until moved onto the gateway.
-- ⚪ **Neutral:** Part of #2053 and #2088; acceptance criterion 37.
+The rules that implement this decision: [PLG-10](../areas/plugin-platform.md#plg-10),
+[PLG-11](../areas/plugin-platform.md#plg-11), [PLG-12](../areas/plugin-platform.md#plg-12),
+[MOD-8](../areas/models.md#mod-8), [MOD-17](../areas/models-gateway.md#mod-17),
+[MOD-18](../areas/models-gateway.md#mod-18), [MOD-19](../areas/models-gateway.md#mod-19),
+[MOD-20](../areas/models-gateway.md#mod-20), [PRV-4](../areas/privacy.md#prv-4),
+[PRV-11](../areas/privacy-receipts.md#prv-11), [PRV-13](../areas/privacy-provenance.md#prv-13),
+[PRV-35](../areas/privacy-runtime.md#prv-35), [BLD-27](../areas/builder-plugin-builder.md#bld-27),
+[CON-38](../areas/conductor-actions.md#con-38).
 
-## Pros and Cons of the Options
-
-### A — Gateway plus sandbox
-
-- 🟢 Enforced, auditable, uniform.
-- 🔴 Largest change to the plugin runtime.
-
-### B — Convention plus monitoring
-
-- 🟢 No breaking change.
-- 🔴 Detects runaway spend after it happened; no privacy guarantee.
-
-### C — Per-plugin keys
-
-- 🟢 Provider-side limits.
-- 🔴 Bypasses privacy shield and model policy; credentials spread across plugins.
-
-## More Information
-
-- Spec A §5.10 ("Enforcement boundary", "Model gateway", "Provider-run loops"); PR #2099
-  (runaway protection decision).
-- Related: [ADR-0014](0014-plugins-are-only-the-delivery-form.md),
-  [ADR-0003](0003-capability-based-multi-provider-middleware.md).
+## Changes

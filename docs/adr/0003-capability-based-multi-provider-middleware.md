@@ -1,97 +1,75 @@
-# 0003 — Capability-based, multi-provider middleware
-
-## Status
-
-Accepted — superseded in part by [ADR-0053](0053-service-access-by-declaration-one-provider-per-capability.md) (one active provider per capability)
+# 0003 — Services are capabilities: an empty core, one active provider per capability, reached only by manifest declaration
 
 - **Date:** 2026-06-03
-- **Deciders:** Core maintainers
-- **Supersedes:** —
+- **Deciders:** Core maintainers; declaration gate and provider rule by the idaria maintainers
+  (epic #470, OM-87)
+- **Replaces:** the open service locator, in which any installed plugin could resolve any service
 
-## Context and Problem Statement
+## Context
 
-The middleware that runs an idaria agent needs many concrete services: an LLM,
-embeddings, a knowledge-graph store, diagram rendering, document generation, and
-so on. Early on these risked being wired in as hard-coded dependencies, which
-would make the core impossible to run without a specific vendor and impossible to
-extend without editing the core.
+The kernel needs many concrete services: a language model, embeddings, a knowledge-graph store,
+diagram rendering, document generation. Wired in as hard dependencies, they would tie the core to
+one vendor and make every extension a core change. Once services were registered by name, the
+registry was a bare locator: any installed plugin could take the operator's database pool or a raw
+model client without a manifest line and without anything in the install dialog, and nothing said
+which provider answers when two plugins provide the same capability.
 
-How should the core depend on these services so that it stays "empty" — shipping
-no mandatory provider — while operators and plugins supply concrete
-implementations?
-
-## Decision Drivers
-
-- **Empty core:** the middleware should boot with *no* baked-in provider and let
-  the operator choose what backs each service.
-- **Pluggable per service:** swapping the LLM, the embedder, or the graph store
-  must not touch unrelated code.
-- **Multiple providers per service:** more than one implementation of the same
-  service may be installed at once (e.g. different LLMs for different agents).
-- **Plugin-supplied:** the same plugin mechanism
-  ([ADR-0001](0001-plugin-distribution-via-signed-zip.md)) that adds channels and
-  integrations should also add these service providers.
-- **Discoverable & testable:** the core must resolve a provider for a given
-  service through one consistent contract, easy to fake in tests.
+How does the core depend on services, who may resolve one, and which provider answers?
 
 ## Considered Options
 
-- **A — Capability registry with multiple providers per capability**
-  Define each service as a named **capability** (a typed interface). Providers
-  register against a capability; the core resolves a provider by capability at
-  runtime. Several providers may coexist for the same capability, selected by
-  configuration.
-- **B — Single hard-coded provider per service**
-  Pick one implementation per service, compiled into the core.
-- **C — One provider per capability (single-binding registry)**
-  A registry, but each capability can have at most one bound provider.
+- **A — Capability registry with one active provider per capability, reached by manifest
+  declaration:** each service is a named capability with a typed interface; plugins provide and
+  consume it; a plugin's declaration is its grant.
+- **B — One hard-coded provider per service, compiled into the core:** lost because it couples the
+  core to vendors, cannot be self-hosted on another stack, and every swap edits the core.
+- **C — Several active providers per capability, selected by configuration:** the choice of
+  2026-06; ended because every consumer would need a selection rule while consumers ask for one name
+  and expect one object. Per-agent model choice, its main reason, is served by the model catalogue
+  instead.
+- **D — Keep the open locator and trust installed plugins:** lost because any plugin would hold the
+  operator's database pool and raw model clients.
+- **E — Police callers inside the registry itself:** lost because the kernel resolves its own
+  services through the same registry, and a registry that polices its callers cannot serve both.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A — Capability registry with multiple providers per
-capability**, because it keeps the core empty and vendor-neutral, lets operators
-mix providers (including several implementations of the same capability), and
-reuses the plugin system as the delivery vehicle for providers. The core depends
-only on capability *interfaces*, never on concrete vendors.
+Chosen option: **A**, because the core stays empty and vendor-neutral, each service is swappable and
+fakeable in isolation, plugins deliver providers through the normal plugin mechanism
+([ADR-0001](0001-plugin-distribution-via-signed-zip.md)), and a plugin's reach is readable from its
+manifest before install.
 
-### Consequences
+The core boots with no mandatory provider; an operator assembles an instance by installing plugins.
+A plugin resolves a service only if its manifest declares it (`requires`, `optional_requires`, or
+`provides` while it holds the registration); an undeclared read fails with a message naming the
+manifest field that would grant it. Some names, such as raw model clients and the privacy guard's
+field samples, no declaration buys. Only one provider of a capability is active: at boot the older
+install wins and the younger plugin is dropped as a whole with a named conflict, so a collision
+costs one plugin, not the boot. Wrapping the current provider (`replace`) is the one sanctioned
+stacking. Several language-model providers coexist only through the model catalogue, outside this
+registry. Undeclared uses found by the audit of 2026-08-20 are grandfathered on a dated, closed
+allowlist that is drained by declaring them.
 
-- 🟢 **Good:** The core boots with no mandatory provider; an operator assembles a
-  working system by installing the plugins they want.
-- 🟢 **Good:** Any service — LLM, embeddings, graph store, renderers, document
-  tools — is swappable in isolation and faked easily in tests.
-- 🟢 **Good:** Several providers of the same capability can be active at once, so
-  different agents or tenants can use different backends.
-- 🔴 **Bad:** Indirection cost — every service call goes through capability
-  resolution, and a misconfigured install can boot with an unsatisfied
-  capability that only fails when first exercised.
-- 🔴 **Bad:** Capability interfaces are now a public contract; changing one is a
-  breaking change for every provider implementing it.
-- ⚪ **Neutral:** Selection logic (which provider answers a capability when
-  several are registered) becomes configuration the operator must understand.
+## Consequences
 
-## Pros and Cons of the Options
+- 🟢 **Good:** A plugin's reach is its manifest; a provider collision names both sides.
+- 🔴 **Bad (accepted residual):** Every service call goes through resolution, and a misconfigured
+  install can boot with an unsatisfied optional capability that only fails when first used.
+- 🔴 **Bad (accepted residual):** Capability interfaces are a public contract; changing one breaks
+  every provider.
+- 🔴 **Bad (accepted residual):** Alternative backends of one capability (several embedding,
+  knowledge-graph and memory providers ship in the image) are mutually exclusive; switching means
+  uninstalling one.
+- 🔴 **Bad (accepted residual):** The allowlist is keyed by plugin id, which is not a credential; its
+  bundled half applies only to packages of bundled origin, and its Hub half is drained. The
+  privacy-redaction capability is registered under a key that differs from its name, so that pair
+  cannot be declared and stays allowlisted.
+- 🔴 **Bad (accepted residual):** Asking whether a provider exists stays ungated; it reveals only that.
 
-### A — Multi-provider capability registry
+## Rules
 
-- 🟢 Empty, vendor-neutral core; per-service pluggability; multiple coexisting
-  providers; reuses the plugin system.
-- 🔴 Resolution indirection; capability interfaces become a stable public API.
+The rules that implement this decision: [PLG-5](../areas/plugin-platform.md#plg-5),
+[PLG-6](../areas/plugin-platform.md#plg-6), [PLG-7](../areas/plugin-platform.md#plg-7),
+[MOD-16](../areas/models-gateway.md#mod-16).
 
-### B — Hard-coded single provider
-
-- 🟢 Simplest to read; no resolution layer; fails fast at compile time.
-- 🔴 Couples the core to vendors; not self-hostable on a different stack; every
-  swap edits the core.
-
-### C — Single-binding registry
-
-- 🟢 Pluggable and testable, with simpler resolution than A.
-- 🔴 Cannot run two implementations of one capability simultaneously — blocks
-  per-agent / per-tenant provider choice.
-
-## More Information
-
-The knowledge-graph store is one such capability — see
-[ADR-0004](0004-knowledge-graph-as-memory-substrate.md). Providers are delivered
-as plugins per [ADR-0001](0001-plugin-distribution-via-signed-zip.md).
+## Changes

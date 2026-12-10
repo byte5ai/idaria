@@ -48,7 +48,9 @@ the agent, and the claim stays unverified.
 
 <a id="trn-27"></a>**TRN-27** — `ChatTurnInput.unattended` marks a turn nobody attends; only the routine
 runner, the trigger turn executor and the engine turn service (for an engine turn without an inbound event
-stored at most 10 minutes before) set it; channel input never does. Such a turn offers no interactive tool
+stored at most 10 minutes before, by the kernel's own `receivedAt` stamp, not the platform's `occurredAt`;
+a stamp up to 10 minutes ahead of the process clock is skew and counts as fresh) set it; such a late turn
+still answers the event with its author as caller; channel input never does. Such a turn offers no interactive tool
 (`ask_user_choice`, `suggest_follow_ups`, on both loops and the CLI loopback), runs no card router, gets the
 static `UNATTENDED_DIRECTIVE` (no questions, state an assumption and continue, fetch current data), and gets
 no recent-turns block (memory reads stay). Unattended work is also the kernel's own mark
