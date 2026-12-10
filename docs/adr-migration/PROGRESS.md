@@ -13,7 +13,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - [x] 3 — Rewrite the decisions (list below)
 - [x] 4 — Remove files, redirects, issues for proposals and deviations
 - [x] 5 — Process docs, guard test
-- [ ] 6 — Verify, report in the PR, delete this folder
+- [x] 6 — Verify, report in the PR, delete this folder
 
 **ORIGINALS_SHA:** `fa18521da4f7bebb3b1f02a7aab5d46c1b1403e4` <!-- the main commit merged in phase 0; permalinks to originals use it -->
 
@@ -218,3 +218,4 @@ Unbuilt follow-ups that DECISION records named; they are not rules, so they went
 - 2026-12-11: phase 4 done. 193 issues opened over REST (D-1..D-183 → #2772..#2954, proposals 0067, 0068, 0285–0289 → #2955..#2961, follow-ups → #2962..#2964; map in `issues.tsv`); 296 record files removed; `docs/adr/REDIRECTS.md` written; 809 links to removed files point at their redirect row; every `see DRIFT.md D-n` in specs and ADRs links its issue; comment on #2768 lists 69 PRV/AUT rules with untested parts. The code comment in `harness-orchestrator/src/mcp/mcpClient.ts` naming `docs/adr/0008-…` stays (code); REDIRECTS row 0008 resolves it.
 - 2026-12-11: phase 5 done (ADR index, docs/areas/README.md with the topic map, short template, AGENTS.md ADR-Abgleich, CLAUDE.md, docs/README.md, PR template, new adrIndexGuard.test.ts green with docsClaimsGuard). Phase 6 started: loss check of all 186 high-stakes records and a 15-record sample of the others by fresh subagents.
 - 2026-12-11: phase 6 loss check: all 186 high-stakes records checked (57 findings fixed in 44147277d); other-area samples 1–4 each found 3–5 records with dropped conditions or residuals (fixed or queued in the scratch FINDINGS2). Next: check every remaining non-high-stakes record, fix, draw a confirming sample, then the PR report and deleting this folder.
+- 2026-12-11: phase 6 done: full loss check (all records), about 90 gaps restored, confirming sample clean; report in the PR description; this folder deleted next.
