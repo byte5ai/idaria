@@ -123,7 +123,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | builder | [x] | [ ] | 3,845 in 2 parts |
 | turn-pipeline | [x] | [ ] | 5,604 in 3 parts |
 | models | [x] | [ ] | 4,351 in 2 parts |
-| privacy | [ ] | [ ] | |
+| privacy | [x] 19,535 in 9 parts (V1–V5) | [ ] | |
 | auth | [x] 22,182 in 9 parts (A1–A6) | [ ] | |
 | memory | [ ] | [ ] | |
 | conductor | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-31. Privacy parts written: privacy (PRV-1..4), privacy-shield (PRV-5..8), privacy-receipts (PRV-9..12), privacy-provenance (PRV-13..15), privacy-exemptions (PRV-16..19), privacy-attachments (PRV-20..26), privacy-tools (PRV-27..30); V1–V4 done; next V5, then V3–V5; PRV-1 holds the placeholder PRV-FREQ for the ADR 0021 disclosure frequency rule (V5).
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-37. Next: memory. Note: auth (AUT) was written before privacy (PRV), against the plan's order; the two areas are independent and both are done.
 
 ## Open questions
 
@@ -185,3 +185,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10, 17fd40339 → (this commit): phase 0 (ORIGINALS_SHA fa18521da) and phase 1. Eight read-only subagents pre-classified the records in number ranges; the agent applied the bar across all of them (106 candidate decisions cut to 74), folded the supersession chains and wrote the ledger in one pass. Stopped for review.
 - 2026-12-10, b7f094e65 → 108bca760: owner approved phase 1; phase 2 specs for product-docs, agent-model (6 parts), facilitators and plugin-platform (9 parts) written from subagent extracts (`extract/`), each rule checked against the code; drift D-1 to D-44 logged. Builder extracts (B1, B2) are committed and waiting.
 - 2026-12-10 (same session, later): builder, turn-pipeline (3 parts) and models (2 parts) specs written; drift up to D-65. Privacy (V1–V5) and auth (A1–A6) extractions launched; when they land, write `privacy*.md` and `auth*.md` with `Tested by:` lines.
+- 2026-12-10: auth done (AUT-1..54 in 9 parts, D-66..D-81) and privacy done (PRV-1..36 in 9 parts, D-82..D-95); every rule carries Tested by lines. Next: memory.

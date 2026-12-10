@@ -17,7 +17,7 @@ prompt says can suppress or reword the marking (the agent's own name is woven in
 carriers: the structured field `SemanticAnswer.aiDisclosure` on every answer (unfolded and NO_REPLY ones included,
 streaming and non-streaming alike), and a line folded into `SemanticAnswer.text`. At the default frequency the line is
 folded on the first turn of a scope; with no scope, no seen-store or a throwing store it is folded; the other frequencies
-are PRV-FREQ. Default on: level `standard`, source `default`. `off` counts only when
+are [PRV-34](privacy-runtime.md#prv-34). Default on: level `standard`, source `default`. `off` counts only when
 its source is `operator` (otherwise the shipped default applies), and then neither line nor field is sent. The operator
 note follows the line as its own paragraph and never replaces it; with the marking off there is no note. `/health`
 reports the resolved level per channel (levels, sources, booleans; a deviation does not change the status); boot warns
