@@ -157,6 +157,9 @@ The record files are still in place; read them there. For each area in the order
    (code comments cite "ADR 0447 rule 5", so the old rule number matters).
 8. A rule may be shorter than the original, never weaker. Limits, defaults, refusal codes and
    residual risks keep their full meaning.
+   **In `privacy` and `auth` only:** every rule gets a line `Tested by: <test file> › <test name>`
+   for each existing test that checks it (search the tests for the identifiers, routes and codes
+   the rule names), or `Tested by: none`. This is the backlog of #2768; do not write tests.
 9. Put the rule ids into `target` for every `RULE` row and add them to `DECISION`/`MERGE` rows.
 10. Check the budget, commit `docs(areas): <area> spec from ADRs (ADR 0451)`.
 
@@ -189,6 +192,7 @@ For each `DECISION` row, area by area (merge `origin/main` first):
    - every `DRIFT.md` entry: title `Code deviates from <rule id>: <short>`, body: intended rule,
      actual behaviour, evidence, source records. Replace `see DRIFT.md D-<n>` in the specs with
      the issue link. Deviations in the high-stakes areas say so in the first line of the body.
+   - one comment on #2768 listing every `PRV-` and `AUT-` rule with `Tested by: none`.
 4. Fix markdown links that point at removed files (about 36 outside `docs/adr/`, plus links inside
    ADRs and specs). Plain-text citations like "ADR 0447 rule 5" in code, tests, migrations and the
    changelog stay; `REDIRECTS.md` and the `Source:` tags resolve them.
@@ -209,7 +213,7 @@ For each `DECISION` row, area by area (merge `origin/main` first):
    architecture decisions, and "Offener Punkt / Backlog / TODO" now goes to a GitHub issue, not to
    the handoff roadmap. Step 5 of the "Einstiegsreihenfolge" points to `docs/areas/README.md`.
    Paragraphs that restate ADR content ("Agentenmodell", "Facilitator-Entscheidungen", …): only fix
-   references that would break, and list them in the report as candidates to move into specs.
+   references that would break; moving them is #2770.
 5. `CLAUDE.md`, `docs/README.md` and any doc that points at the topic map: point to
    `docs/areas/README.md`.
 6. Rewrite `middleware/test/adrIndexGuard.test.ts` to check:
@@ -236,7 +240,9 @@ For each `DECISION` row, area by area (merge `origin/main` first):
 4. Put the report into the pull request description over REST
    (`gh api -X PATCH repos/byte5ai/idaria/pulls/2754 -F body=@…`): class totals, ADRs in force with
    their areas, words per spec, words before and after, issues opened (deviations in high-stakes
-   areas first), `AGENTS.md` paragraphs to move into specs, open questions.
+   areas first), privacy and auth rules without a test, open questions. `AGENTS.md` paragraphs and
+   handoff-doc content that restate rules are tracked in #2770 and #2769; add to those issues any
+   paragraph or section the migration found that they do not list.
 5. `git rm -r docs/adr-migration` and commit `docs: drop the migration plan (ADR 0451)`. Push.
    Leave the pull request open for review.
 

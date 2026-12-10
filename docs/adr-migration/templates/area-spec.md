@@ -22,6 +22,8 @@ record and rule number ("Source: ADR 0447 rule 5"), because code comments cite t
 <a id="prefix-1"></a>**<PREFIX>-1** — <One rule, stated so it can be checked against the code.
 Conditions, limits and the refusal behaviour stay complete.>
 *Source: ADR NNNN (rule n).*
+<!-- privacy and auth only: -->
+Tested by: `<test file>` › <test name> | none
 
 <a id="prefix-2"></a>**<PREFIX>-2** — <What the code does.> Known deviation from the intended rule: #<issue>.
 *Source: ADR NNNN.*
