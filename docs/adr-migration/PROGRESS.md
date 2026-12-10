@@ -124,7 +124,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | turn-pipeline | [x] | [x] | 5,604 in 3 parts |
 | models | [x] | [x] | 4,351 in 2 parts |
 | privacy | [x] 19,535 in 9 parts (V1–V5) | [x] | |
-| auth | [x] 22,182 in 9 parts (A1–A6) | [ ] | |
+| auth | [x] 22,182 in 9 parts (A1–A6) | [x] | |
 | memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
 | conductor | [x] 8,270 in 6 parts (C1–C6) | [ ] | |
 | channels | [x] 5,360 in 4 parts (H1–H5) | [ ] | |
@@ -194,6 +194,7 @@ The agent updates this file before every commit. On a restart it reads this file
 Unbuilt follow-ups that DECISION records named; they are not rules, so they go into issues.
 
 - ADR 0387 item 13 (now in 0384): keep a lead's answers readable by restoring the member's wording with the member's surrogate table and masking it again at once with the lead's shield.
+- ADR 0396 follow-up (now in 0113): a lower password minimum for accounts with a second factor once local MFA exists (NIST allows 8; the breach list then needs a lower floor).
 - ADR 0424 follow-ups: Entra groups as a holder source for groups; accounts without administrator rights; read-access audit beyond `admin_use` and `unattended_use`.
 
 ## Run log
