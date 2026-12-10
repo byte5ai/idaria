@@ -116,7 +116,7 @@ The agent updates this file before every commit. On a restart it reads this file
 
 | Area | Spec (phase 2) | Decisions (phase 3) | Words |
 | ---- | -------------- | ------------------- | ----- |
-| product-docs | [x] | [ ] | 1,422 |
+| product-docs | [x] | [x] | 1,422 |
 | agent-model | [x] | [ ] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
 | facilitators | [x] | [ ] | 2,687 |
 | plugin-platform | [x] | [ ] | 17,383 in 9 parts |

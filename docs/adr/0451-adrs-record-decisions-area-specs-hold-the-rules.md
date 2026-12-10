@@ -45,7 +45,7 @@ Chosen option: **A**.
   number that leaves has a row in `REDIRECTS.md` with a link to its last text in git history.
 - **Review:** every merge needs the approval of a code owner other than the author (ADR 0454).
 - **Reading rule:** before a task, read the area spec and the ADRs it lists. Git history is history.
-- **Enforcement:** `adrIndexGuard.test.ts` checks budgets, the index, that every ADR is linked from
+- **Enforcement:** a guard test checks budgets, the index, that every ADR is linked from
   an area spec, and that every redirect resolves.
 - **Migration:** the existing records move into this shape in the pull request that adds this
   record. Where code and a record disagree, the spec states what the code does and the deviation
@@ -60,3 +60,14 @@ Chosen option: **A**.
 - 🔴 **Bad (accepted residual):** The migration reclassifies about 370 records at once; a wrong cut
   is fixed by a later pull request, using the original from git history.
 
+
+## Rules
+
+The rules that implement this decision: [DOC-12](../areas/product-docs.md#doc-12),
+[DOC-13](../areas/product-docs.md#doc-13), [DOC-14](../areas/product-docs.md#doc-14),
+[DOC-15](../areas/product-docs.md#doc-15), [DOC-16](../areas/product-docs.md#doc-16),
+[DOC-17](../areas/product-docs.md#doc-17), [DOC-18](../areas/product-docs.md#doc-18),
+[DOC-19](../areas/product-docs.md#doc-19), [DOC-22](../areas/product-docs.md#doc-22),
+[CIP-7](../areas/ci-process.md#cip-7).
+
+## Changes
