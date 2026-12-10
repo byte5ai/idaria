@@ -7,7 +7,8 @@ archetype plugins, graph services, plugin-api versioning, boilerplate), plugin-p
 capabilities, bundled-only names, activation leases, turn context), plugin-platform-identity.md
 (a turn's identity), plugin-platform-io.md (uploads, sends, conductor-only tools),
 plugin-platform-scopes.md (access scopes, MCP dependencies, caller-bound services),
-plugin-platform-data.md (plugin data after uninstall, user purge). Rule ids are unique across
+plugin-platform-data.md (plugin data after uninstall), plugin-platform-purge.md (the user purge
+reaches plugin data). Rule ids are unique across
 the parts. -->
 
 **Code:** `middleware/src/plugins`, `middleware/src/platform` (service grants, plugin context,

@@ -237,3 +237,24 @@ historical core migrations 0022–0030 still create the `dev_*` tables, which th
 plugin-owned. Known deviation: see DRIFT.md D-24. Accepted: no machine guard keeps Dev Platform code
 from returning.
 *Source: ADR 0063.*
+
+## Jobs, instances and graph reads
+
+<a id="plg-117"></a>**PLG-117** — A plugin manifest may declare `multi_instance: false` (default `true`);
+`false` requires `multi_instance_justification` (Builder lint `multi_instance_justification_missing`), and
+a configuration snapshot that enables such a plugin on more than one agent is rejected
+([AGT-44](agent-model.md#agt-44)).
+*Source: ADR 0163.*
+
+<a id="plg-118"></a>**PLG-118** — Plugin jobs are for maintenance and never call a generative model: a run
+is metered with a limit of zero model calls, so a completion request inside it is refused (embeddings are
+not model calls of that gate). A failure never ends a job but backs off: after consecutive failures the job
+runs only as a recovery probe, at most once per window, the window doubling up to one hour (a cron job's
+base window is one minute, an interval job's its interval); the first success resets it; a run that
+returns normally is a success. Each job's last run, status, error, failure streak and next probe are kept
+for the operator view.
+*Source: ADR 0020.*
+
+<a id="plg-119"></a>**PLG-119** — The bounded graph reads (`getSession`, `getNeighbors`, turn searches) hand
+out Turn nodes without the stored colleague contributions; no plugin reads that property.
+*Source: ADR 0390.*
