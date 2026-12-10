@@ -131,7 +131,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | mcp | [x] 7,840 in 6 parts (X1–X5) | [x] | |
 | builtin-tools | [x] 2,176 (B1–B2) | [ ] | |
 | web-ui | [x] 6,400 in 5 parts (W1–W5) | [x] | |
-| desktop | [x] 1,591 (K1) | [ ] | |
+| desktop | [x] 1,591 (K1) | [x] | |
 | deployment | [x] 2,930 (E1–E3) | [ ] | |
 | ci-process | [x] 3,050 (G1–G3) | [ ] | |
 
