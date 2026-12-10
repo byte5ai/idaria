@@ -132,7 +132,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | builtin-tools | [x] 2,176 (B1–B2) | [ ] | |
 | web-ui | [x] 6,400 in 5 parts (W1–W5) | [x] | |
 | desktop | [x] 1,591 (K1) | [x] | |
-| deployment | [x] 2,930 (E1–E3) | [ ] | |
+| deployment | [x] 2,930 (E1–E3) | [x] | |
 | ci-process | [x] 3,050 (G1–G3) | [ ] | |
 
 ## Method notes (phase 2 onwards)
