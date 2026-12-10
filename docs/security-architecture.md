@@ -1143,6 +1143,16 @@ gateway) are no longer exported. The agent runtime's slots
 of the pending MCP input store and of the MCP input replayer are holder slots:
 they answer an orchestrator the kernel built, at each use (#2743). A guard
 test reads the import graph of the built kernel.
+The model gateway's state (mode, kill switches, ambient context, uncovered call
+sites) is private to its module in `@idaria/usage-telemetry` (ADR-0450, #2737).
+Its three setters are one-time boot handles with one holder each: the kernel's
+boot (mode), the mirror of the kill switches (halts) and the agent runtime's
+plugin module (ambient context). The gate slot `admitModelCall()` reads stays
+process-wide, so a provider with a copy of the contract package of its own still
+reaches the check; the kernel claims the slot when it loads and does not start
+when somebody else filled it. Residual (ADR-0411): code in the kernel's process
+can replace the slot after boot, and the model-call meter and the cost meter
+stay reachable under their keys (ADR-0442 rule 3).
 Plugin code is handed the contract facades, not the kernel's express app or
 its routers (ADR-0408, ADR-0447 rule 5, #2744): no request or response hands
 out the app or a route object. `req.app` and `res.app` are a stand-in

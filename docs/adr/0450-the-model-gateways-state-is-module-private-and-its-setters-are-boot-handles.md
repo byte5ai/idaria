@@ -188,7 +188,7 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
   subscription CLI turn) runs in the kernel's instance. No listed plugin bundles the
   package (rule 7).
 - 🔴 **Bad:** tests that set mode, halts or the ambient provider take the handles through
-  the kernel's handle helpers (`test/_helpers/kernelBootHandles.ts`) and must import the
+  the kernel's handle helpers (`test/_helpers/modelGatewayHandles.ts`) and must import the
   same package instance as the modules they combine (ADR-0442 rule 2).
 - 🔴 **Bad:** order matters. A holder that loads after plugins finds its handle open until
   then. `test/kernelStateBootHandles.test.ts` is extended: the three installers are taken,
@@ -259,6 +259,18 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
   `middleware/packages/harness-orchestrator/src/plugin.ts` (ambient provider),
   `middleware/src/platform/bootHandles.ts`.
 - Tests to extend: `middleware/test/kernelStateBootHandles.test.ts`,
-  `middleware/test/modelGateway.test.ts`, `middleware/test/_helpers/kernelBootHandles.ts`.
+  `middleware/test/modelGateway.test.ts`.
 - Names of the installers are left to the implementation; the rules above bind what they
   return, who holds it and when it is taken.
+- Implementation notes (2026-12-10):
+  - The installers are `installModelGatewayMode()`, `installModelCallHalts()` and
+    `installAmbientExecutionContext()`; the boot step of rule 5 is `claimModelCallGate()`.
+    `src/index.ts` calls it at module level, before it takes the mode's handle.
+  - The setters have no spare `kernel` slot (ADR-0442 rule 14): each has one holder. A test
+    takes mode, halts and reset through `test/_helpers/modelGatewayHandles.ts`, a file of its
+    own because `@idaria/orchestrator` takes the ambient handle when it loads.
+  - The orchestrator's plugin module takes a handle of another package, so a process can load
+    it once: a second copy of `@idaria/orchestrator` beside the first throws when it loads.
+    Three tests that loaded `src/plugin.ts` beside `dist` now import `dist` (ADR-0442 rule 2).
+  - Rule 2 and rule 5 are tested in `test/modelGatewayState0450.test.ts`, the holder of the
+    halts in `test/modelCallHaltMirror.test.ts`.

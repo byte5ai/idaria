@@ -17,7 +17,6 @@ import { afterEach, describe, it } from 'node:test';
 
 import { admitModelCall } from '@idaria/llm-provider';
 import type { AgentGraphStore, ConfigStore } from '@idaria/orchestrator';
-import { setModelGatewayMode } from '@idaria/usage-telemetry';
 import express from 'express';
 
 import { PLUGIN_BUILDER_PREVIEW, PLUGIN_BUILDER_TURN, SKILL_VERIFICATION } from '../src/platform/modelWorkKinds.js';
@@ -25,7 +24,7 @@ import { createModelWorkRuns } from '../src/platform/modelWorkRuns.js';
 import { OPERATOR_JOB_ROUTES } from '../src/platform/operatorJobRoutes.js';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import type { LlmVerifier } from '../src/services/skillVerdictLlmVerifier.js';
-import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 afterEach(() => resetModelGatewayForTests());

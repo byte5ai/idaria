@@ -1,6 +1,10 @@
-import { setModelCallHalts } from '@idaria/usage-telemetry';
+import { installModelCallHalts } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 
 import type { ExecutionScopeStore } from './scopeStore.js';
+
+/** ADR 0450 rule 3 — the one setter of the gate's halts, taken when the kernel
+ *  loads this module (statically from `src/index.ts`, before any plugin). */
+const setModelCallHalts = installModelCallHalts();
 
 /**
  * Spec 2042 §5.10, ADR-0017 — the kill switch applies to every model call.

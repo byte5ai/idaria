@@ -2,17 +2,13 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { admitModelCall } from '@idaria/llm-provider';
-import {
-  currentExecutionContext,
-  setModelGatewayMode,
-  uncoveredModelCalls,
-} from '@idaria/usage-telemetry';
+import { currentExecutionContext, uncoveredModelCalls } from '@idaria/usage-telemetry';
 
 import type { ChannelResolveResult, ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
 import { currentRoutedSender, type RoutedSender } from '@idaria/orchestrator';
 
 import type { ChannelManifestBlock } from '../src/api/admin-v1.js';
-import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 /**

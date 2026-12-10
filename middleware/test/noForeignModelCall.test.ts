@@ -48,7 +48,6 @@ import {
   currentExecutionContext,
   installModelCallGate,
   modelGatewayMode,
-  setModelGatewayMode,
   type ModelExecutionContext,
 } from '@idaria/usage-telemetry';
 
@@ -64,6 +63,7 @@ import { ChannelResolver } from './_helpers/kernelBuiltHolders.js';
 import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 import { markKernelBuilt as markSrcKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 const U = 'ursula@example.com';

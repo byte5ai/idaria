@@ -16,16 +16,12 @@ import { afterEach, describe, it } from 'node:test';
 
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
 import { isModelCallNotCovered, type LlmProvider } from '@idaria/llm-provider';
-import {
-  currentExecutionContext,
-  setModelCallHalts,
-  setModelGatewayMode,
-} from '@idaria/usage-telemetry';
+import { currentExecutionContext } from '@idaria/usage-telemetry';
 
 import type { CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import { withAgentTurnExecution } from '../packages/harness-orchestrator/src/agentTurnExecution.js';
 import { scriptedModel } from './_helpers/scriptedModel.js';
-import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 afterEach(() => resetModelGatewayForTests());

@@ -609,9 +609,10 @@ import {
   PLUGIN_BUILDER_AUTOFIX,
   PLUGIN_BUILDER_PREVIEW,
 } from './platform/modelWorkKinds.js';
-import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
+import { onUncoveredModelCall } from '@idaria/usage-telemetry';
 import { decideCliProfile } from '@idaria/orchestrator';
 import {
+  claimModelCallGate,
   closeKernelSlots,
   installArchetypeRegistry,
   installCliProfile,
@@ -619,6 +620,7 @@ import {
   installDatasetVaultKeyFallback,
   installEngineTurns,
   installKernelBuiltMark,
+  installModelGatewayMode,
   installPendingMcpInputStore,
   installRouterLookups,
   installSharedMcpInputReplayer,
@@ -953,6 +955,10 @@ const setAccessScopeAnswers = installAccessScopeAnswers();
 const pluginEgressGuard = installPluginEgressGuard();
 // ADR 0447 rule 8 — the MCP manager's slot of the pending MCP input store.
 const pendingMcpInputStore = installPendingMcpInputStore('mcpManager');
+// ADR 0450 — the model gateway: the gate slot holds the kernel's check from here
+// on (a slot somebody else filled fails the boot), and the one setter of the mode.
+claimModelCallGate();
+const setModelGatewayMode = installModelGatewayMode();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */

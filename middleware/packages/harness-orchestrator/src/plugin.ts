@@ -77,7 +77,8 @@ import {
 import type { VerifierBundle } from '@idaria/verifier';
 
 import type { Pool } from 'pg';
-import { initUsageRecorder, setAmbientExecutionContext, setUsageContextProvider } from '@idaria/usage-telemetry';
+import { initUsageRecorder, setUsageContextProvider } from '@idaria/usage-telemetry';
+import { installAmbientExecutionContext } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 import { currentAgentTurnExecutionContext, currentUsageContext } from './turnContext.js';
 import { turnMayCarryUploads } from './attachmentToolAvailability.js';
 import { autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
@@ -213,6 +214,11 @@ import { KERNEL_BUILT_MARK_SERVICE, type KernelBuiltMarker } from './kernelBuilt
  * late-resolve `chatAgent` from `ctx.services.get` instead of taking
  * it as a kernel-passed dep. Channels self-wire.
  */
+
+/** ADR 0450 rules 3–4 — the one setter of the model gateway's ambient context,
+ *  taken when this module loads: `activate()` runs again on a re-activation, and
+ *  a second take would throw. */
+const setAmbientExecutionContext = installAmbientExecutionContext();
 
 const CHAT_AGENT_SERVICE = 'chatAgent';
 /** `fastPath@1` (@idaria/fast-path) — bare registry key. */

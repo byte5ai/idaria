@@ -17,16 +17,18 @@ import {
   meterModelCalls,
   runGeneratorInExecutionContext,
   runInExecutionContext,
-  setAmbientExecutionContext,
-  setModelCallHalts,
-  setModelGatewayMode,
   uncoveredModelCalls,
   type ModelExecutionContext,
 } from '@idaria/usage-telemetry';
+import { installAmbientExecutionContext } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 
 import { gateModelService, inboundProcessing, inboundTranscription } from '../src/platform/modelGatewayServices.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
+
+// ADR 0450 rule 3 — this file does not load `@idaria/orchestrator`, whose plugin
+// module holds the setter of the ambient context, so it takes the handle itself.
+const setAmbientExecutionContext = installAmbientExecutionContext();
 
 const turn: ModelExecutionContext = { kind: 'agent_turn', ownerId: 'mira', agentSlug: 'mira' };
 const maintenance: ModelExecutionContext = { kind: 'maintenance_run', ownerId: 'run-1', operations: ['embed'] };
