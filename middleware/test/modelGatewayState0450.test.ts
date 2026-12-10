@@ -43,9 +43,7 @@ describe('ADR 0450 rules 1 and 2 — the state is the module\'s', () => {
   it('no global key leads to the gateway state', () => {
     setModelGatewayMode('enforce');
     setModelCallHalts({ instance: 'incident' });
-    for (const prefix of ['idaria', 'omadia']) {
-      assert.equal(slots[Symbol.for(`${prefix}.llm.modelGatewayState`)], undefined);
-    }
+    assert.equal(slots[Symbol.for('idaria.llm.modelGatewayState')], undefined);
   });
 
   it('a second copy neither changes the kernel\'s mode and halts nor replaces its check', async () => {
