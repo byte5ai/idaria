@@ -1759,7 +1759,9 @@ Session → Handler. Ohne Session gehen nur Anfragen auf der festen Kernel-Liste
 (`auth/publicPaths.ts`: Bot-Framework-Webhook, Public-API-Chat; Eingangs-URL und
 bedienter Pfad müssen passen) und Registrierungen der geschlossenen Übergangsliste
 `src/channels/channelRouteTransition.ts` (`@idaria/channel-teams` `router
-/attachments`, `@idaria/ui-channel` `route /idaria-ui/info`, jeweils GET/HEAD). Die Liste
+/attachments`, `@idaria/ui-channel` `route /idaria-ui/info`, jeweils GET/HEAD).
+`scopedCoreApi.ts` bindet `registerRoute`, `registerRouter` und `registerWebSocket`
+an die eigene Plugin-ID; eine fremde `channelId` wird abgelehnt. Die Liste
 schrumpft nur; `test/channels/channelRouteSession.test.ts` hält sie fest. Neue
 Kanal-Routen gehören auf `ctx.routes` (ohne Session nur mit `public_paths` und
 Freigabe); `registerRoute`/`registerRouter` sind im channel-sdk als veraltet markiert
@@ -8807,8 +8809,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   ui-channel `/idaria-ui/info` (Release nach 0.7.0) über `ctx.routes` mit `public_paths` und
   Freigabe bedienen, danach den Eintrag samt Test streichen. Teams `/api`, Telegram-Admin-UI und das
   gebündelte `@idaria/channel-api` ebenfalls umziehen. Mit dem nächsten Major von
-  `@idaria/channel-sdk` entfallen `registerRoute`/`registerRouter` und die Liste. Offen auch: die
-  `channelId` dieser Aufrufe vom Kernel binden statt vom Plugin nehmen (Richtung ADR 0446).
+  `@idaria/channel-sdk` entfallen `registerRoute`/`registerRouter` und die Liste.
 
 - **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
   lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade

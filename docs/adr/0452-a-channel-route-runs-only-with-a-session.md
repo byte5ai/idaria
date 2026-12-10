@@ -77,6 +77,12 @@ leave the default open, and an option is ignored by a kernel that does not know 
    list only shrinks, and a test pins it. Today it holds two entries, both read-only and
    outside `/api`: a download path whose links are signed, and a discovery document a client
    reads before sign-in.
+   The kernel binds these registrations to the registering plugin: the channel registry hands
+   each channel a core API bound to its plugin id (`channels/scopedCoreApi.ts`). A channel
+   registers routes, routers and WebSocket endpoints only under its own plugin id; a call that
+   states another id is refused and logged for the security audit, not rewritten. A transition
+   entry therefore applies to its owner only, and no channel registers or rebinds a mount
+   under another channel's id.
 4. **Everything else without a session goes through `ctx.routes`.** Declared prefix, exclusive
    ownership, operator grant, `custom`, `public` or `teams-sso` (ADR-0052,
    [ADR-0114](0114-teams-sso-route-auth-verified-by-the-kernel.md)). A channel plugin has had
@@ -84,7 +90,7 @@ leave the default open, and an option is ignored by a kernel that does not know 
 5. **The old calls are deprecated.** `registerRoute` and `registerRouter` are marked
    `@deprecated` in `@idaria/channel-sdk` 0.4.1. New channel code registers through
    `ctx.routes`. The calls and the transition list leave with the next major of `channel-sdk`.
-6. **Order per mount:** active flag (503) → caller cleared
+6. **Order per mount:** active flag (503, neutral text) → caller cleared
    ([ADR-0424](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md))
    → listed path, or a session record a kernel gate stated, or the session check → handler.
 
@@ -97,9 +103,6 @@ leave the default open, and an option is ignored by a kernel that does not know 
 - 🔴 **Bad:** a route on a kernel public path still authenticates itself; the kernel cannot
   check that. The public path list is not bound to an owner: a channel route that serves such
   a path is served without a session as before, which is no change from the blanket gate.
-- 🔴 **Bad:** the channel id of a transition entry is the one the plugin passes to the call.
-  Binding it to the activation is a follow-up in the direction of ADR-0446, not part of this
-  record.
 - 🔴 **Bad:** a kernel older than this record does not apply the rule. A plugin that needs the
   session there registers through `ctx.routes`.
 - 🔴 **Bad:** a channel router mounted on a broad prefix now answers 401 for a request without
@@ -144,9 +147,12 @@ leave the default open, and an option is ignored by a kernel that does not know 
   already authenticate before the handshake), ADR-0411, ADR-0424,
   [ADR-0446](0446-plugin-facing-services-bind-to-the-caller.md), ADR-0449.
 - Code: `middleware/src/channels/routeRegistry.ts`,
-  `middleware/src/channels/channelRouteTransition.ts`, `middleware/src/channels/coreApi.ts`,
+  `middleware/src/channels/channelRouteTransition.ts`,
+  `middleware/src/channels/scopedCoreApi.ts`, `middleware/src/channels/coreApi.ts`,
   `middleware/src/auth/publicPaths.ts`, `middleware/src/auth/requireAuth.ts`,
   `middleware/src/platform/pluginRouteRegistry.ts`,
   `middleware/packages/harness-channel-sdk/src/coreApi.ts`.
 - Tests: `middleware/test/channels/channelRouteSession.test.ts` — a channel route without a
   session answers 401; a listed path reaches its handler; the transition list is pinned.
+  `middleware/test/channels/channelRouteOwnId.test.ts` — a registration under another
+  channel's id is refused.

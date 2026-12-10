@@ -1194,8 +1194,13 @@ Without a session a request reaches a channel route only
 - through a registration on the closed transition list (`src/channels/channelRouteTransition.ts`):
   two read-only registrations outside `/api` that published plugins made before the rule. An entry
   matches the channel, the kind of call, the exact path or prefix and the methods, never a request
-  URL. The channel id is the one the plugin passes. The list only shrinks;
-  `test/channels/channelRouteSession.test.ts` pins it.
+  URL. The list only shrinks; `test/channels/channelRouteSession.test.ts` pins it.
+
+A channel registers routes, routers and WebSocket endpoints under its own plugin id only: the core
+API each channel gets is bound to it (`src/channels/scopedCoreApi.ts`), and a call that states
+another id is refused and logged as `[security-audit]`. So a transition entry applies to its owner
+only, and no channel registers or rebinds a mount under another channel's id. The 503 of a
+deactivated channel names no channel.
 
 Everything else a channel serves without a session goes through `ctx.routes` with a declared prefix
 and an operator grant (ADR-0052). `registerRoute`/`registerRouter` are deprecated in

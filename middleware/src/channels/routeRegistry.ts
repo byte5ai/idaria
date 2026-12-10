@@ -130,7 +130,7 @@ export class ExpressRouteRegistry {
     serve: () => void,
   ): void {
     if (!this.activeByChannel.get(mount.channelId)) {
-      this.sendChannelInactive(res, mount.channelId);
+      this.sendChannelInactive(res);
       return;
     }
     // ADR 0424 §7 — a channel route states no caller.
@@ -296,10 +296,12 @@ export class ExpressRouteRegistry {
     this.activeByChannel.set(channelId, active);
   }
 
-  private sendChannelInactive(res: Response, channelId: string): void {
+  /** The answer names no channel: it is given before any session check. The
+   *  channel id is in the log line of {@link deactivateChannel}. */
+  private sendChannelInactive(res: Response): void {
     res.status(503).json({
       code: 'channel.inactive',
-      message: `channel '${channelId}' is currently deactivated`,
+      message: 'this channel is currently deactivated',
     });
   }
 
