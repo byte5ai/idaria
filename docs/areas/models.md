@@ -1,0 +1,215 @@
+# Models — rules (contract, catalog, fallback, credentials, hints, subscriptions)
+
+<!-- Part 1 of the models spec. Parts: models.md (LLM contract, model catalog, fallback,
+provider credentials, hints, subscription logins), models-gateway.md (model gateway and pools,
+embeddings consumers, transcription, usage and pricing, aborts, rules deferred here). Rule ids are
+unique across the parts. -->
+
+**Code:** `middleware/packages/llm-provider-api`, `middleware/packages/llm-provider`,
+`middleware/packages/llm-adapter-*`, `middleware/packages/embedding-adapter-*`,
+`middleware/packages/harness-embeddings`, `middleware/src/platform/builtinLlmProviders.ts`,
+`…/llmProviderManifest.ts`, `…/modelCatalogSync.ts`, `…/claudeCliAdapter.ts`, `…/cliBackendDetector.ts`,
+`…/cliAuthService.ts`, `…/harness-orchestrator/src/{streaming.ts,cliSpawnGate.ts,cliChatAgent.ts,registry/modelPolicy.ts}`,
+`middleware/src/routes/adminEmbeddingProvider.ts`, `middleware/src/routes/adminProviders.ts`
+**Decisions:** [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM contract,
+[ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware,
+[ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and execution contexts
+
+## The LLM contract
+
+<a id="mod-1"></a>**MOD-1** — Three layers: `@idaria/llm-provider-api` is the contract (neutral DTOs,
+`LlmAdapter`/`LlmAdapterRegistry`, `LlmProviderDescriptor`, model types); `@idaria/llm-provider` is the
+runtime (adapter registry, provider catalog, factory, pool, model registry) and imports no vendor SDK;
+`@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is a
+lint error in production sources except `packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`;
+other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Known
+deviation: see DRIFT.md D-57. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
+`claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
+`baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the
+built-ins; vendor deviations are `ProviderQuirks` (`maxTokensField`, `dropToolChoice`, `checkBaseResp`,
+`extraBody`). `resolveLlmProvider` looks up the adapter for the descriptor's format (a missing adapter
+throws) and calls `build()`, returning the raw provider or `undefined` when a needed credential is missing;
+usage tracking is layered by the caller.
+*Source: ADR 0083.*
+
+<a id="mod-2"></a>**MOD-2** — The orchestrator keeps its Anthropic-shaped internal format and translates only
+at the provider boundary (`toLlmRequest`, `fromLlmResponse`). Every provider calls `admitModelCall(operation)`
+before reaching its backend, once per `complete()` and once per `stream()` (its own retries are one call);
+the function lives in the contract package and the host installs its behaviour. Gate refusals
+(`ModelCallNotCoveredError`, `ModelCallRefusedError`, `LlmScopeRequiredError`) are never retried and never
+become a helper's silent fallback. Known deviation: see DRIFT.md D-58. The contract is versioned
+(`LLM_PROVIDER_API_VERSION`): major on a breaking change to an exported type, minor on an addition. Known
+deviation: see DRIFT.md D-59. Accepted by the maintainers: every request crosses two mappings; vendor
+previews pass through `LlmRequest.betas`; a third-party adapter that does not call `admitModelCall` runs past
+the gateway undetected.
+*Source: ADR 0083.*
+
+## Model catalog
+
+<a id="mod-3"></a>**MOD-3** — A model's key is `<provider>:<modelId>`; the adapter receives only the bare
+`modelId`. Classes `fast`, `balanced`, `frontier`; roles map to a default class (orchestrator, subagent,
+codegen → frontier; classifier, verifier → fast; preview → balanced); builder slugs `opus`, `sonnet`,
+`haiku` (and `fable`) are aliases. On every registration (core and plugin models together): unique ids,
+globally unique aliases, no alias equal to an id, nothing starting with `class:`, exactly one `classDefault`
+per class per provider with several models; a violation throws. The registry ships empty; the app registers
+the built-ins (Anthropic, OpenAI, Mistral, `claude-cli`, experimental `openai-chatgpt`) before any plugin
+activates; MiniMax comes only as a plugin. `resolveConfiguredModel` is the one resolver for configured refs;
+a class ref is never passed raw; a provider serving no model of the class falls to the first served class in
+the order frontier, balanced, fast, then any model it serves. Prices live in `@idaria/usage-telemetry`.
+*Source: ADR 0082.*
+
+<a id="mod-4"></a>**MOD-4** — A descriptor may declare `discovery` rules; `modelCatalogSync` asks the
+vendor's list-models API through the adapter's `listModels()` and applies `include`/`exclude` and ordered
+`classify` rules naming a family, never a version (the newest match holds the rule's aliases, rule order is
+the class-default preference, dated snapshots collapse onto their undated twin, retired ids drop). The static
+list is the offline seed; an `empty` or `failed` run keeps the previous set; `listModels()` throws on auth or
+network failure. Triggers: boot (not awaited), a verified key, `POST
+/api/v1/admin/providers/:id/refresh-models`, and `LLM_MODEL_DISCOVERY_INTERVAL_MS` (default 6 h, 0 = boot
+only); changed class defaults call `onDefaultsChanged`. Missing capabilities come from the seed entry, then
+the rule, then conservative defaults. Accepted: `class:frontier` can change without a deploy within 6 hours;
+the nearest-class fallback can run a `class:fast` request on a frontier model; the built-in descriptors
+duplicate the provider plugins' blocks and are synced by hand.
+*Source: ADR 0082.*
+
+## Model policy and fallback
+
+<a id="mod-5"></a>**MOD-5** — `agents.model_policy` holds `{ primary: 'auto' | ModelRef, fallback: 'none' |
+'auto' | ModelRef }` (default `auto`/`none`; an unrecognised shape reads as default). `validateModelPolicy`
+gates writes: the provider is registered and has a credential (or is keyless), the model is in the catalog,
+a named effort is one the model declares, fallback differs from primary, a `claude-cli` ref is refused
+(`400 model_policy_tool_incompatible`). Providers are pooled by id (built on first use, concurrent first
+calls share one resolution, dropped when a key changes).
+*Source: ADR 0081.*
+
+<a id="mod-6"></a>**MOD-6** — One fallback hop per turn, before any text was forwarded; a hop to another
+provider only before the turn's first model call, later iterations only within the provider; the fallback
+has its own retry budget; the orchestrator builds the full fallback request (model, effort,
+family-specific system prompt) and the stream layer decides only when; the buffered path follows the same
+rule. A `fallback` event names provider, model and reason, and the ledger row carries the provider that
+ran. Fallback only for availability failures: `auth`; `rate_limit` or `overloaded` after 5 attempts;
+`unreachable`; `model_not_found`; content and tool errors never switch. A sub-agent's same-provider fallback
+takes only `model_not_found`. Known deviation: see DRIFT.md D-60. A fallback is withheld when the turn
+carries images the fallback cannot read; a pinned primary that cannot be served raises
+`PrimaryModelUnavailableError` (`no_fallback`, `fallback_no_vision`, `fallback_unavailable`). Per-provider
+breaker (cooldown 60 s, in memory): the first provider-wide switch marks the provider; turns in the cooldown
+start on their fallback; the first after it tries the primary; `model_not_found` does not open it.
+*Source: ADR 0081.*
+
+<a id="mod-7"></a>**MOD-7** — Sub-agents fall back to the model the orchestrator runs this turn on
+(`TurnContextValue.orchestratorExecution`, moved after the orchestrator's own hop; none outside an
+orchestrator turn or when equal to the sub-agent's own); after `model_not_found` or `auth` a sub-agent skips
+its primary for 10 minutes; transient failures hop only the run they hit. A helper's configured model must be
+one its agent's policy allows (the primary's or explicit fallback's provider, no stronger class than the
+primary's). CLI sub-agents take no such fallback. Thinking blocks travel with the messages and the receiving
+adapter strips what it cannot read. Accepted: a failure after the first forwarded text fails the turn; the
+answer may come from another model, visible only in the event and ledger; breaker state is per process;
+`fallback: none` has no second choice; a cheap sub-agent silently runs on the agent's model; a stale sub-agent
+configuration pays the failing request once per cooldown.
+*Source: ADR 0081.*
+
+## Provider credentials and posture
+
+<a id="mod-8"></a>**MOD-8** — A provider's API key lives under `provider:<id>/api_key`;
+`readProviderApiKey` falls back to `anthropic_api_key` (copied to the canonical key at boot, not deleted;
+the env seed writes the canonical key). No credential means no provider; the pool memoises the miss until a
+key is added or rotated. Keyless providers declare `policy.requiresApiKey: false` (local servers,
+`claude-cli`, `openai-chatgpt`). OAuth tokens: one in-memory copy per provider per process, one refresh at a
+time, the newest copy wins on restart, a terminal refresh failure parks the provider in
+`reconnect_required` without retry; adapters take the bearer from `bearerProvider` per request. Rotated
+tokens are written with an `oauth_updated_at` stamp to the kernel credential scope before the refresh
+resolves (older per-module copies are folded in at boot); a persist failure is logged and the token kept in
+memory. Known deviation: see DRIFT.md D-61. Accepted: the legacy key has no end date (only the orchestrator
+manifest still declares it); two processes sharing a vault can both refresh.
+*Source: ADR 0084; ADR 0215.*
+
+<a id="mod-9"></a>**MOD-9** — Data-protection posture is descriptor data (`ProviderPolicy`):
+`requiresAvvDisclosure` default true, `euHosted` default false, `subscriptionNotice` default false; a provider
+without a policy is a third-party processor outside the EU with the Art. 28 GDPR disclosure (Anthropic
+included); a consumer subscription sets `subscriptionNotice`. The flags are hints for the operator UI and do
+not change what the provider is sent.
+*Source: ADR 0084.*
+
+## Hints
+
+<a id="mod-10"></a>**MOD-10** — Hints are optional and normalised on `LlmRequest`: `effort` (one vocabulary,
+mapped to Anthropic `output_config.effort` or OpenAI `reasoning_effort`/`reasoning.effort`), `thinking:
+'off'`, `outputFormat`, `cacheHints`, `ToolSpec.strict`, `temperature`, and the caller's abort `signal`. An
+adapter without the concept ignores the hint and never errors (one warning for `effort` and
+`outputFormat`); callers parse tolerantly. Per-model knowledge lives in the adapter as allowlists
+(`supportsForcedToolChoice`, `supportsStrictTools`, `supportsThinkingReplay`, `isOpenAiReasoningModel`); an
+unnamed model gets the plain request. Forced tool choice degrades to `auto` where rejected, keeping
+`disableParallel`. The Anthropic adapter never forwards `temperature`. Effort levels are declared per model
+and a policy naming another is refused at write time. A `ReasoningPart` is echoed unchanged by its producing
+adapter and dropped by others (a block whose prefix no longer matches under the thinking-binding beta is
+dropped and logged). Server tools (`ToolSpec.serverType`) are emitted only by their adapter. One escape hatch:
+`LlmRequest.betas` as documented constants. An adapter whose vendor takes only string tool results raises on
+image parts. Accepted: a caller cannot tell whether a hint applied; allowlists are hand-kept and a new model
+loses features until added; `outputFormat` schemas are forwarded unchecked.
+*Source: ADR 0085; ADR 0399.*
+
+## Subscription logins
+
+<a id="mod-11"></a>**MOD-11** — Completion shape (wire format `claude-cli`): one `claude -p --output-format
+json` per call, prompt on stdin, no tools, streaming or caching; a forced single tool is emulated by a JSON
+schema in the prompt. Loop shape: the CLI owns the loop and reaches idaria's tools only through the loopback
+MCP server. Login is a host capability: `--version` and a read-only auth probe report `loggedIn` as `yes |
+no | unknown` and never trigger a login; `claude auth login --claudeai` runs from the web UI, code on stdin,
+one login at a time; only the Claude CLI counts as subscription billing (Codex and Gemini are detected,
+"needs verification"). The CLI is installed on request from the public npm registry into `CLI_TOOLS_DIR`; the
+login lives at `CLAUDE_CONFIG_DIR=/data/claude-cli`; `resolveClaudeCliBin()` picks the runtime install, then
+`PATH`, per spawn. The ChatGPT subscription (`openai-chatgpt`, device-code login) is experimental, off unless
+`CHATGPT_SUBSCRIPTION_EXPERIMENTAL`.
+*Source: ADR 0086.*
+
+<a id="mod-12"></a>**MOD-12** — One spawn gate for both shapes (`cliSpawnGate.ts`): built-in tools off
+(`--tools ""` plus `--disallowedTools`), `--permission-mode dontAsk`, `--setting-sources ""`,
+`--strict-mcp-config`, `--restricted` where the CLI version has it, an empty working directory, and an
+environment from an allowlist (`CLI_ENV_ALLOWLIST_KEYS`), so API-key variables never reach the child. The
+gate is proven by behaviour (`cliGateLiveProbe.test.ts`, opt-in `IDARIA_CLI_LIVE_PROBE=1`) and a drift guard
+on the CLI's tool inventory. Subscription calls write `token_usage` rows with `cost_usd = 0` and the vendor
+figure in `reference_cost_usd`, recorded once (`SELF_RECORDING_PROVIDER_IDS`). A CLI-owned turn has 600 s
+wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`, then the default). A
+kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
+`get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
+turn-bound handler. Known deviation: see DRIFT.md D-62. The public image does not contain the CLI
+(`INSTALL_SUBSCRIPTION_CLIS=false`); when built in, its version is pinned.
+*Source: ADR 0086.*
+
+<a id="mod-13"></a>**MOD-13** — Accepted by the maintainers: a consumer plan (Claude Pro/Max, ChatGPT
+subscription) has no data-processing agreement under Art. 28 GDPR, so prompts built from end-user chat text
+and uploaded documents go to the vendor under consumer terms; the UI warns through `subscriptionNotice:
+true` (set on `claude-cli` and `openai-chatgpt`, with `requiresAvvDisclosure: false` because the stronger
+warning replaces the ordinary one), the system does not block such routing, and the operator decides whether
+to route personal data through such an agent. Also accepted: every CLI release can change flags, login prompt
+or tools, and only the bundled build is pinned; the completion shape has no streaming, vision or caching and
+spawns per call; on macOS the login sits in the keychain, so profile isolation in mode `auto` stays
+inherited; the ChatGPT login is a grey area of the vendor's terms.
+*Source: ADR 0086.*
+
+## Embedding providers
+
+<a id="mod-14"></a>**MOD-14** — `EmbeddingClient` (`@idaria/plugin-api`, capability `embeddingClient@1`)
+has three bundled adapters of kind `model`: `@idaria/embeddings` (Ollama), `@idaria/embedding-adapter-openai`,
+`@idaria/embedding-adapter-local` (in-process, no key). Exactly one provider is active. An adapter with a
+`secret` field is not auto-installed; an unconfigured adapter activates and publishes nothing, and consumers
+use their no-embedding paths. A provider publishes a provider-qualified `modelId` and `dimensions`, never
+guessed: a known model uses its verified width, an unknown model needs the operator's value, a contradiction
+refuses to publish; no manifest default. Known deviation: see DRIFT.md D-63. Without the Ollama overlay
+embeddings are off and nothing fails. The local adapter fetches its weights on demand at a pinned revision
+with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its
+`process_dedup_threshold` (0.45 local, default 0.9) and limits concurrency with the contract's wrapper
+(`max_concurrent` ≤ 0 = no limit). Every `embed` passes the gateway (`gateModelService`). The kernel imports
+no adapter; its catalog mirrors widths and thresholds for preview only.
+*Source: ADR 0080.*
+
+<a id="mod-15"></a>**MOD-15** — Switching is live and needs consent: `/api/v1/admin/embedding-provider`
+deactivates the current provider, activates the target, checks that it published (else `409
+embeddingProvider.target_unavailable` and rollback) and re-evaluates the gate in place (`500
+embeddingProvider.gate_reevaluation_failed` is no rollback). A destructive switch (stored vectors, unknown
+count, or a width mismatch) is refused without `confirmDiscardVectors: true` (`400
+embeddingProvider.confirmation_required` with `vectorsToDiscard`). Plugin activation never rewrites vector
+columns; `auto_migrate_vector_columns` is the operator's switch over the confirmed path; `POST /reactivate`
+answers 409 while columns still hold embeddings. Accepted: no per-agent or per-tenant embedding models; a
+switch re-earns the whole corpus, full-text only until the backfill is done; the preview table can go stale;
+an adapter publishing no metadata cannot be checked by the gate.
+*Source: ADR 0080.*
