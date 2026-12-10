@@ -164,7 +164,8 @@ as an operator job, never from a GET; the worse of both counts; bodies over 20,0
 `too_large_to_scan`; order `no_signals` < `pending` < `scan_failed` < `too_large_to_scan` < `flagged` <
 `high_risk`; a failed scan stores `scan_failed:<code>` and logs provider text only on the server.
 Acknowledgement is per `(content_hash, verifier_version)` with who and when; a description that differs
-from the frontmatter is part of the hash. Accepted: nothing stops attaching a `high_risk` skill; the regex
+from the frontmatter is part of the hash. Accepted: nothing stops attaching a `high_risk` skill, and there is no policy for who may acknowledge a
+verdict (one operator role); the regex
 layer is easy to evade; a rolling deploy can hold two verifier versions.
 *Source: ADR 0061.*
 

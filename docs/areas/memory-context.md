@@ -21,7 +21,7 @@ that and logs, never throws, never widens. `off` is a routing decision in the bi
 `/memories/contexts/<slug>/<axis>/<ctxKey>/`, never under the agent's tree; keys contain no `:`. From a channel plugin's
 axes only `team|channel|user:<key>:*` are accepted; anything else is dropped and logged. `members`: `forAudience` gives
 the room's owner set one writable tier and every larger owner set including everyone present a read-only tier
-(`/memories/~g-<key>/`); owner lists live in `members-index/`, outside every grant; an unknown room gets no writable tier;
+(`/memories/~g-<key>/`); owner lists live in `members-index/`, outside every grant; an unknown room gets no tier at all (`forMembers` with no members);
 a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`;
 `enforce-strict` and `members` context turns hold `ro:core-notes` and cannot read them, while an `enforce` context turn
 holds `ro:core` and reads them. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Crossing a tier is an operator act: `promoteMemory`

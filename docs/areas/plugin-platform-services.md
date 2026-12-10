@@ -157,7 +157,9 @@ run on first install and every boot (`reconcileEnvSeeds`): memory (`seed_dir` wi
 `MEMORY_SEED_DIR` default, `seed_mode`), embeddings (`ollama_base_url`, `ollama_model`, `max_concurrent`
 with fallback `2`), orchestrator-extras (`fact_extractor_model`, `topic_classifier_model`, both from
 `TOPIC_CLASSIFIER_MODEL`, and the topic thresholds), knowledge-graph-neon (the four
-`GRAPH_EMBEDDING_BACKFILL_*`). Accepted: an operator who saved exactly the default before the marker is
+`GRAPH_EMBEDDING_BACKFILL_*`). Accepted: on an install without the marker, a model or threshold that differs from both the built-in default
+and the current variable counts as the operator's, so a changed variable is logged as shadowed, not applied;
+an operator who saved exactly the default before the marker is
 treated as not having chosen; an editor replacing the whole config drops the marker.
 *Source: ADR 0193; ADR 0264.*
 
