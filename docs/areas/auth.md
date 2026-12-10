@@ -1,7 +1,7 @@
 # Authentication and secrets — rules (API keys, sessions, postures, outbound)
 
-<!-- Part 1 of the auth spec; parts: auth.md, auth-credentials.md, auth-identity.md, auth-api.md,
-auth-ownership.md, auth-deferred.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
+<!-- Part 1 of the auth spec; parts: auth.md, auth-credentials.md, auth-secrets.md, auth-identity.md,
+auth-api.md, auth-ownership.md, auth-deferred.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
 several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
 **Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`, `middleware/src/routes/auth*.ts`,
@@ -9,8 +9,7 @@ several tests of one file separated by " · "); "none" is the backlog of #2768. 
 **Decisions:** [ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys,
 [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) operator sessions,
 [ADR-0107](../adr/0107-org-security-postures-tighten-only-inbound-screening.md) org security postures,
-[ADR-0108](../adr/0108-outbound-url-rules-follow-the-trust-class-of-the-source.md) outbound requests,
-[ADR-0007](../adr/0007-mcp-client-id-metadata-documents.md) client ID metadata documents
+[ADR-0108](../adr/0108-outbound-url-rules-follow-the-trust-class-of-the-source.md) outbound requests
 
 ## API keys
 
@@ -205,16 +204,3 @@ Tested by: `test/mcpServerEndpointGuardRoute.test.ts` › POST /mcp-registries k
 Tested by: `test/credentialBroker.test.ts` › denies (SSRF prevention): the request names a host DIFFERENT from the credential's declared host
 Tested by: `test/credentialBrokerEgress.test.ts` › does not follow a 302 to another host, and scrubs the Location
 Tested by: none for "a pooled connection is reused without a new check"
-
-<a id="aut-12"></a>**AUT-12** — The CIMD document `GET /.well-known/idaria-mcp-client` is served without a session
-through one public-path entry built from `CIMD_METADATA_PATH`, never a sibling path. Its reachability probe reuses
-`assertPublicHttpsUrl` and answers "not reachable" without a configured public base or for plain http, private,
-loopback, link-local, CGNAT, `.internal`/`.local` or such resolved hosts. MCP OAuth tokens stay in the vault;
-`mcp_oauth_tokens` holds refs only. No token, `code` or `code_verifier` reaches a log line: OAuth error text goes
-through `secretRedaction.ts`.
-*Source: ADR 0007.*
-Tested by: `test/publicPaths.test.ts` › allows the metadata document path built from the shared constant · does NOT widen the bypass to a sibling well-known path
-Tested by: `test/auth/staticPublicPathsClosedSet.test.ts` › holds exactly one entry per core-owned exemption, and no others
-Tested by: `test/mcpOAuth.test.ts` › refuses a loopback metadata URL without ever fetching it · refuses an RFC1918 metadata URL · refuses a link-local (cloud metadata service) URL · refuses a non-https metadata URL · answers 501 with an actionable message when FLOW_PUBLIC_BASE_URL is unset · redacts code and code_verifier from a query string or form body · redactedErrorText never leaks the refresh token from a thrown Error · redacts a bearer token echoed in an error · redacts token fields in a JSON error body we did not mint · redacts an exact secret value wherever it appears
-Tested by: `test/ssrfGuard.test.ts` › refuses literal internal / loopback / metadata hosts
-Tested by: none for "tokens are stored as vault refs only"
