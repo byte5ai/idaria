@@ -143,6 +143,12 @@ a plugin relying on inline styles is refused at its next upload. When plugin ser
 sandboxed, serving bundles from a distinct origin becomes mandatory.
 *Source: ADR 0066; ADR 0367.*
 
+<a id="bld-29"></a>**BLD-29** — A generated plugin with UI routes keeps its browser page on `session` and adds a
+Teams tab at `/p/<slug>/teams`: a data-free `public` shell plus a `teams-sso` data router whose first middleware
+refuses a request without `req.teamsSsoUser`; its manifest requires `compat.core >=1.51.0 <2.0`
+([AUT-41](auth-gates.md#aut-41)).
+*Source: ADR 0114.*
+
 ## Skills
 
 <a id="bld-13"></a>**BLD-13** — Skill import brings text only (SKILL.md body, frontmatter, resource files as
