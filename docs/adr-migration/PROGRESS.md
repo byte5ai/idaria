@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-150, FAC-28, PLG-125, BLD-31, TRN-39, MOD-31, AUT-56, PRV-37, MEM-41, CON-39, CHN-25. Next: mcp.
+- Next free rule ids: DOC-23, AGT-150, FAC-28, PLG-125, BLD-31, TRN-39, MOD-31, AUT-56, PRV-37, MEM-41, CON-39, CHN-25. Next: mcp (extracts X1–X4 running; X5 deferred collection after them).
 
 ## Open questions
 
