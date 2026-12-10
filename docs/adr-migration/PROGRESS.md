@@ -179,3 +179,4 @@ The agent updates this file before every commit. On a restart it reads this file
 <!-- One line per session: date, start commit, end commit, what was done. -->
 
 - 2026-12-10, 17fd40339 → (this commit): phase 0 (ORIGINALS_SHA fa18521da) and phase 1. Eight read-only subagents pre-classified the records in number ranges; the agent applied the bar across all of them (106 candidate decisions cut to 74), folded the supersession chains and wrote the ledger in one pass. Stopped for review.
+- 2026-12-10, b7f094e65 → 108bca760: owner approved phase 1; phase 2 specs for product-docs, agent-model (6 parts), facilitators and plugin-platform (9 parts) written from subagent extracts (`extract/`), each rule checked against the code; drift D-1 to D-44 logged. Builder extracts (B1, B2) are committed and waiting.
