@@ -3,12 +3,12 @@
 The agent updates this file before every commit. On a restart it reads this file and
 `ledger.tsv` and continues with the first unchecked item.
 
-**Stopped:** — <!-- reason and date when the agent stops early; empty while running or done -->
+**Stopped:** 2026-12-10, classification ready for review (STOP_AFTER_CLASSIFICATION = yes). Restart with `STOP_AFTER_CLASSIFICATION = no`; corrections as ledger edits or a PR comment. <!-- reason and date when the agent stops early; empty while running or done -->
 
 ## Phases
 
 - [x] 0 — Set up (worktree, merge main, `ORIGINALS_SHA` recorded, ledger refreshed)
-- [ ] 1 — Classify every ledger row
+- [x] 1 — Classify every ledger row
 - [ ] 2 — Area specs (list below)
 - [ ] 3 — Rewrite the decisions (list below)
 - [ ] 4 — Remove files, redirects, issues for proposals and deviations
@@ -19,7 +19,98 @@ The agent updates this file before every commit. On a restart it reads this file
 
 ## Classification totals
 
-<!-- After phase 1: DECISION n, MERGE n, RULE n, DROPPED n, PROPOSAL n; the DECISION and PROPOSAL lists. -->
+**Totals:** DECISION 74, MERGE 31, RULE 257, DROPPED 3, PROPOSAL 5 (370 rows).
+
+### DECISION (74; ← records that MERGE into it)
+
+- 0001 Plugin distribution via signed ZIP packages (plugin-platform)
+- 0002 MIT license for the open-source core (product-docs)
+- 0003 Capability-based, multi-provider middleware (plugin-platform,models) ← 0053
+- 0004 Knowledge graph as the agent memory substrate (memory)
+- 0005 Two-phase confirmation for write-capable connectors (turn-pipeline,auth)
+- 0007 Client ID Metadata Documents coexist permanently with manual OAuth clients (auth,mcp)
+- 0012 Agents are virtual employees; no orchestrator agent (agent-model)
+- 0013 Speaker stamping, one typed emitter and a fail-closed identity guard (agent-model,turn-pipeline,channels)
+- 0014 Plugins are only the delivery form; one manifest kind per plugin (plugin-platform)
+- 0015 Agent archetypes, delivered by archetype plugins (agent-model,plugin-platform) ← 0166
+- 0016 Least privilege by default; everything inside one agent's envelope (agent-model,auth) ← 0366
+- 0017 Model gateway, execution contexts and the plugin sandbox (plugin-platform,models) ← 0165, 0195, 0196, 0215
+- 0018 Consultation instead of delegation between agents (agent-model,turn-pipeline) ← 0379, 0382
+- 0019 Discretion as information flow control (agent-model,privacy) ← 0431
+- 0020 Proactive agents through bounded triggers, no heartbeats (agent-model)
+- 0021 Deterministic first, side channels for data, natural chat answers (agent-model,turn-pipeline,privacy)
+- 0022 Native facilitators: an archetype delivered by an archetype plugin (facilitators)
+- 0034 No session-scoped Postgres state on the shared pool; a notification is only a hint (memory)
+- 0036 Agent names are not personal data; a human's name vetoes the exemption (agent-model,privacy)
+- 0040 Private knowledge stays private: one graph read boundary per turn for every read path (turn-pipeline,memory)
+- 0044 Plugins read the graph only through bounded services (plugin-platform,memory) ← 0255, 0256, 0257
+- 0049 plugin-api is versioned by its type surface; a snapshot guards it and `compat.core` is enforced where a package comes in (plugin-platform) ← 0405
+- 0050 Plugin database access: declared, operator-granted, and migrated by the kernel's one runner (plugin-platform,memory)
+- 0052 Plugin HTTP routes: session by default, no self-declared "no auth", public only by an operator-granted prefix (plugin-platform,auth) ← 0105, 0452
+- 0055 An agent's computer is a Docker container per scope, off by default, with wired limits and a command floor (builder)
+- 0065 A plugin may propose to extend itself; the kernel refuses any widening, and an operator can only narrow (builder)
+- 0066 A plugin UI is a static bundle in a same-origin frame, styled only through core's vocabulary (builder,web-ui) ← 0367
+- 0070 The answer verifier binds verdicts to evidence; `enforce` is a delivery gate that fails closed (turn-pipeline)
+- 0072 Chat stream events: `text_delta` is a preview, `done` is authoritative, new fields are additive (turn-pipeline,channels)
+- 0083 One neutral LLM contract; vendor SDKs live only in wire-format adapters (models)
+- 0089 AI disclosure is computed behind the model, in the outgoing contract, and only an operator can switch it off (privacy,channels)
+- 0092 Privacy posture: `guarded` by default, bypass by the tool's owner, one org clamp that fails closed (privacy)
+- 0094 Privacy Shield: tool results stay behind a data-plane boundary, the model works on a digest (privacy)
+- 0101 API keys are a second authentication method: one shared implementation, a service identity per key, exact scopes (auth,channels)
+- 0102 Credential keychain: the broker stamps the secret onto the request; only the owner approves an ask (auth) ← 0290, 0355, 0394
+- 0106 Operator sessions: a stateless signed cookie, one evaluation function, revocation by a per-user version (auth)
+- 0107 Org security postures: three levels, tighten-only, inbound screening outside the model, fail-open with evidence (auth)
+- 0108 Outbound requests: the rule follows who chose the URL; untrusted targets are checked at connect time (auth,mcp)
+- 0112 Secrets at rest: a namespaced encrypted vault and a separate keychain key; production refuses dev keys (auth)
+- 0113 Sign-in providers behind one contract; every operator account is an administrator (auth) ← 0396
+- 0115 Binary objects live in one optional S3-compatible store; metadata stays in Postgres (memory,builtin-tools)
+- 0116 Context memory: one memory stack per chat context, four per-agent modes, fail-closed (memory) ← 0261
+- 0119 Schema changes are forward-only SQL files in independent series, applied at boot (memory)
+- 0131 Conductor: a pure engine decides the path, the kernel performs the steps (conductor)
+- 0134 One bot per agent per channel; its key routes exclusively and its credentials stay in the channel plugin (channels)
+- 0135 Channels are plugins behind one kernel contract; a channel type belongs to the plugin that claimed it first (channels)
+- 0143 The public MCP endpoint is stateless, dark by default, and a key reaches only the tools an operator named (mcp)
+- 0150 The self-hosted stack is a three-service core from prebuilt images; every optional feature is an overlay file (deployment)
+- 0153 The desktop shell holds the master keys, authenticates its own database and gates the renderer by origin and phase (desktop)
+- 0154 The desktop app is an Electron shell that supervises the unmodified kernel and web-ui on a bundled PostgreSQL (desktop)
+- 0156 Self-update is notify-only by default; applying one is an opt-in sidecar, gated on the new version's health (deployment)
+- 0157 Non-trivial work starts from a spec in `specs/`; every commit comes from a worktree and reaches `main` through a squash-merged PR (ci-process)
+- 0158 Releases are cut automatically from Conventional Commits as tags; a release is published only once its macOS update feed exists (deployment) ← 0372
+- 0178 Stored attachments come only from channel adapters, as structured data, and are bound to their conversation at upload (privacy,channels,builtin-tools) ← 0310
+- 0190 Memorable knowledge lifecycle: retired turns, one promotion path, safe auto-merge (turn-pipeline,memory)
+- 0211 stdio MCP servers share the middleware's trust domain; the Compose stack ships them off (mcp) ← 0270
+- 0225 A channel account is linked to an idaria user only through the kernel, on an operator-issued pairing (auth,channels)
+- 0300 Entra directory people anchor channel identities and per-person tokens; they are not accounts (auth,channels)
+- 0362 The product name is idaria: a hard cut with a one-time instance migration (product-docs)
+- 0363 byte5's own instance runs released images on Azure; the Fly instance and its deploy script are retired (deployment)
+- 0364 The operator UI lives in its own repository; the core pins a commit and publishes the image under the unchanged name (web-ui,desktop,deployment,ci-process)
+- 0384 An agent may lead a team of agents, as a named relation without authority (agent-model,web-ui) ← 0387, 0432
+- 0389 Inviting an agent into a room lets the people in that room use it there (agent-model)
+- 0393 A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or a declared dependency (agent-model,plugin-platform,turn-pipeline)
+- 0409 A turn's identity is the kernel's: the agent turn carries it, and a plugin names the user only for a channel it holds (plugin-platform,channels) ← 0442, 0447, 0450
+- 0411 Plugins run in the kernel process until the Hub opens to third-party publishers (plugin-platform,auth)
+- 0415 A plugin tool reads the bound uploads of its turn through a kernel service; the bytes never reach a model (plugin-platform,memory,channels)
+- 0418 Remote MCP servers are offered from a curated catalog on the Hub, and a plugin is granted named tools of a server closed to agents (plugin-platform,conductor,mcp,web-ui)
+- 0424 A plugin declares access scopes; the operator binds them to people and groups, and the kernel checks them at routes and tool calls (agent-model,plugin-platform,auth)
+- 0425 Plugin data outlives the uninstall; deleting it is a separate, previewed and audited operator action (plugin-platform,memory) ← 0441
+- 0426 The user purge reaches plugin data: plugins declare their tables and person keys, the kernel stores the declaration and executes it (plugin-platform,memory)
+- 0428 Automatic memory is a per-agent switch, read live before every write, fail closed (privacy,memory)
+- 0437 `main` lands without "up to date" via REST squash merge; the merge queue is off (ci-process)
+- 0451 Docs state what holds: ADRs record decisions, area specs hold the rules (product-docs,ci-process)
+
+### PROPOSAL (5)
+
+- 0285 Proof inclusion (anp) ships as the omadia-proof plugin on top of the receipt chain — Accepted design, implementation not planned (#442); nothing built
+- 0286 A versioned deployment directory with check and plan gates; agent-run apply comes later and only as a granted capability — Accepted design, implementation not planned (#582); nothing built
+- 0287 The audio meeting source is part of the Teams channel plugin and joins as the agent's own tenant user — Accepted design, nothing built; spikes pending
+- 0288 Satellites are outbound-only capability bridges; agents stay on the hub — Accepted design, implementation not planned (#746); nothing built
+- 0289 The Linear channel is a third plugin, with one Linear app per agent — Accepted design, implementation not planned (#1031); nothing built
+
+### DROPPED (3)
+
+- 0010 → none: Canvas packages left the repo (#1682); no icon vocabulary here
+- 0221 → 0265: Fully superseded by 0265
+- 0381 → 0437: Merge queue never switched on; 0437 turned it off for REST squash
 
 ## Areas
 
@@ -48,6 +139,22 @@ The agent updates this file before every commit. On a restart it reads this file
 
 <!-- One line each: ADR number, question, the reading the agent chose. -->
 
+- 0285–0289: accepted by the owner on 2026-11-27, but "implementation is not planned" and nothing is built. Read as `PROPOSAL` (docs state what holds); each becomes an issue that says it was owner-accepted. Reclassify to `DECISION` if accepted-but-unbuilt designs should stay as ADRs.
+- 0067, 0068 (`Proposed`): partly in force. The parts in force (immutable versions plus pointer; signed manifest, promotion route) are `RULE builder`; the unbuilt parts (own-origin gateway; skill lifecycle, owner assignment) go into one issue each in phase 4.
+- 0052 ← 0105, 0452: read as one decision (one session gate; public reach only by the core list or an operator grant). 0105 is cited more often; survivor is 0052 by the lowest-number rule.
+- 0384 ← 0387, 0432: the team relation and the team edge as consult permission read as one decision. Alternative: 0387 stands alone.
+- 0102 ← 0290, 0355, 0394: the credential broker chain folds into one decision.
+- 0017 ← 0165, 0195, 0196, 0215: the model-gateway chain folds into 0017; 0086 (subscription login) stays a models rule with its no-DPA residual risk kept as a spec risk rule.
+- 0409 ← 0442, 0447, 0450: survivor 0409 although 0302 is lower, because 0302 holds only a narrower check (RULE) and the decision that the kernel owns turn identity starts in 0409.
+- 0049 ← 0405, 0113 ← 0396: later records that replaced one clause of an earlier decision fold into it rather than standing alone.
+- Demoted to `RULE` by the bar (strength-1 or one-area, residual risks kept as spec risk rules): 0037, 0057, 0064, 0086, 0096, 0133, 0151, 0161, 0163, 0164, 0180, 0193, 0216, 0217, 0218, 0220, 0240, 0251, 0266, 0301, 0380, 0385, 0420, 0433, 0435. Any of these can be raised to `DECISION` on review.
+- When a chain's earlier record is `RULE` (0008, 0028, 0056, 0074, 0124, 0125, 0142, 0145, 0398), the later records that revised it are `RULE` too (0205, 0127, 0232, 0265, 0414, 0192, 0419, 0212, 0182, 0412), not `MERGE`.
+- 0006, 0155, 0159, 0160, 0161: the operator-UI code lives in `byte5ai/idaria-admin` (ADR 0364). Kept as `RULE web-ui` to lose nothing; phase 2 checks them against that repository and drops what no longer holds.
+- 0010: `DROPPED none` (the canvas packages left the repo in #1682). Phase 2 rechecks that no renderer in this repo still binds the icon specs.
+- Status drift seen while classifying: 0382, 0383 still say `Proposed` but are on `main` (#2454); 0381's body still says `Proposed`; 0152 still says installers build on every release (0372 changed it); the ledger's `superseded_by` lists records that are only amended in part (0012, 0013, 0113, 0386, 0387).
+
 ## Run log
 
 <!-- One line per session: date, start commit, end commit, what was done. -->
+
+- 2026-12-10, 17fd40339 → (this commit): phase 0 (ORIGINALS_SHA fa18521da) and phase 1. Eight read-only subagents pre-classified the records in number ranges; the agent applied the bar across all of them (106 candidate decisions cut to 74), folded the supersession chains and wrote the ledger in one pass. Stopped for review.
