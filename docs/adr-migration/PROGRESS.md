@@ -124,7 +124,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | turn-pipeline | [x] | [ ] | 5,604 in 3 parts |
 | models | [x] | [ ] | 4,351 in 2 parts |
 | privacy | [ ] | [ ] | |
-| auth | [ ] | [ ] | |
+| auth | [ ] parts 1–3 (A1, A2) | [ ] | |
 | memory | [ ] | [ ] | |
 | conductor | [ ] | [ ] | |
 | channels | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-29, TRN-38, MOD-30.
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-29, TRN-38, MOD-30, AUT-24. Auth parts left: auth-identity (A3), auth-api (A4), auth-ownership (A5), auth-deferred (A6); then privacy (V1–V5).
 
 ## Open questions
 
