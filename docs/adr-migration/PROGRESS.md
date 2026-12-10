@@ -118,7 +118,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | ---- | -------------- | ------------------- | ----- |
 | product-docs | [x] | [ ] | 1,422 |
 | agent-model | [x] | [ ] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
-| facilitators | [ ] | [ ] | |
+| facilitators | [x] | [ ] | 2,687 |
 | plugin-platform | [ ] | [ ] | |
 | builder | [ ] | [ ] | |
 | turn-pipeline | [ ] | [ ] | |
@@ -146,12 +146,14 @@ The agent updates this file before every commit. On a restart it reads this file
 - `RULE` rows whose ledger `target` names another area are read in that area's pass, not in every area they touch (agent-model pass skipped 0032, 0166, 0241, 0242, 0279, 0290, 0298, 0299, 0316, 0321, 0322, 0323, 0355, 0376, 0394, 0413, 0429, 0433, 0438). If that pass finds a statement agent-model owns, it adds a rule to the right `agent-model*.md` part (next free `AGT-` id).
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
-- Next free rule ids: DOC-23, AGT-148.
+- Next free rule ids: DOC-23, AGT-148, FAC-27.
 
 ## Open questions
 
 <!-- One line each: ADR number, question, the reading the agent chose. -->
 
+- 0023 item 2 (generic `archetype.agent_settings` contract) is in the facilitators spec (FAC-5), the only archetype plugin today; the agent-model core part has no room left.
+- 0029 vs ADR 0405 (D-14): the spec states the CI as it runs (pinned published plugin-api); the record's checkout-and-build reading is drift.
 - 0400 item 1 vs code (D-9): the spec states the code (exact registry description counts as a fill) and logs the record's reading as drift.
 - 0217 UI parts (model-default tick, radar polygon, "50 is neutral" text): left to the web-ui pass; the kernel side is AGT-50.
 - 0383, 0432 say `Proposed` but are merged and cited; read as in force (agreed classification).
