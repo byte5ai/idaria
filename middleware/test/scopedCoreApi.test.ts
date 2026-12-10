@@ -224,7 +224,9 @@ describe('CoreApi scoped to one channel plugin', () => {
     const scoped = scopeCoreApiToChannel(core, 'c', new ChannelTypeClaims());
     // #2324 / ADR-0302 — handleTurnStream is bound to the channel (turnOriginGuard.test.ts).
     assert.notEqual(scoped.handleTurnStream, core.handleTurnStream);
-    assert.equal(scoped.registerRoute, core.registerRoute);
+    // ADR 0452 — routes, routers and sockets register under the plugin's own id (channelRouteOwnId.test.ts).
+    assert.notEqual(scoped.registerRoute, core.registerRoute);
+    assert.equal(scoped.resolveIdentity, core.resolveIdentity);
     assert.equal(scoped.emitConversationMessage, undefined, 'still feature-detectable');
     assert.ok(s.teams.emitConversationMessage);
   });
