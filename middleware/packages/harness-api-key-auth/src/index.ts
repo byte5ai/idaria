@@ -70,6 +70,7 @@ export { createRateLimiter, type RateLimiter } from './rateLimiter.js';
 
 export {
   bearerToken,
+  apiKeyPrincipalOf,
   requireApiKey,
   type ApiKeyPrincipal,
   type RequireApiKeyOptions,

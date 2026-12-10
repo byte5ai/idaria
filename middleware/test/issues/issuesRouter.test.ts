@@ -22,6 +22,7 @@ import {
   createIssuesRouter,
   type IssuesRouterDeps,
 } from '../../src/issues/issuesRouter.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 function fakeLlm(text: string): LlmProvider {
   return {
@@ -100,10 +101,10 @@ async function boot(overrides: Partial<IssuesRouterDeps> = {}): Promise<Harness>
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: unknown }).session = {
+    signIn(req, {
       sub: 'op-1',
       email: 'op@example.com',
-    };
+    });
     next();
   });
   app.use('/api/v1/issues', createIssuesRouter(deps));

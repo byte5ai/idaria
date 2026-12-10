@@ -2,8 +2,7 @@ import type { Request } from 'express';
 import type { ChatSessionStore } from '@idaria/orchestrator';
 import { chatSessionOwnedBy, isCanonicalChatSessionId } from '@idaria/orchestrator';
 
-// Session claims (`req.session`) come from requireAuth's augmentation.
-import '../auth/requireAuth.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #1762 (ADR-0180) — web chats belong to the account that created them.
@@ -13,7 +12,7 @@ import '../auth/requireAuth.js';
  * request body or a header. A request without one owns no chat.
  */
 export function chatViewer(req: Request): string | undefined {
-  const sub = req.session?.sub;
+  const sub = sessionOf(req)?.sub;
   return typeof sub === 'string' && sub.length > 0 ? sub : undefined;
 }
 

@@ -24,6 +24,7 @@ import { createProfilesRouter } from '../src/routes/profiles.js';
 import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { ProfileStorageValidationError } from '../src/profileStorage/liveProfileStorageService.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * Phase 2.4 — POST /api/v1/profiles/import-bundle (OB-66) end-to-end tests.
@@ -240,9 +241,9 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     app.use(express.json({ limit: '1mb' }));
     // Inject a fake session so actorOf returns a real email.
     app.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = {
+      signIn(req, {
         email: 'op@example.com',
-      };
+      });
       next();
     });
     app.use(
@@ -427,7 +428,7 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     await draftStore.create('op@example.com', 'Existing');
     const app = express();
     app.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = { email: 'op@example.com' };
+      signIn(req, { email: 'op@example.com' });
       next();
     });
     app.use(
@@ -518,9 +519,9 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     const altApp = express();
     altApp.use(express.json({ limit: '1mb' }));
     altApp.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = {
+      signIn(req, {
         email: 'op@example.com',
-      };
+      });
       next();
     });
     altApp.use(

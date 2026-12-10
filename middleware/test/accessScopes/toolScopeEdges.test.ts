@@ -53,6 +53,7 @@ import { openAgentTurn as pkgOpenAgentTurn, runWithCallAudience as pkgRunWithCal
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 import { setAccessScopeAnswers } from '../_helpers/kernelModuleHandles.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { signedInRequest } from '../_helpers/requestIdentity.js';
 
 const PLUGIN = '@acme/hr';
 const SCOPE = 'hr.absences';
@@ -276,8 +277,8 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
   });
 
   void it('records the saving account as published_by, a uuid only', () => {
-    assert.equal(publisherOf({ session: { uid: ACCOUNT } } as unknown as Request), ACCOUNT);
-    assert.equal(publisherOf({ session: { uid: 'operator@example.com' } } as unknown as Request), null);
+    assert.equal(publisherOf(signedInRequest({ uid: ACCOUNT })), ACCOUNT);
+    assert.equal(publisherOf(signedInRequest({ uid: 'operator@example.com' })), null);
     assert.equal(publisherOf({} as Request), null);
   });
 });

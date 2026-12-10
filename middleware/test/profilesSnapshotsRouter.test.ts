@@ -30,6 +30,7 @@ import {
   SnapshotValidationError,
 } from '../src/profileSnapshots/snapshotService.js';
 import type { LiveProfileStorageService } from '../src/profileStorage/liveProfileStorageService.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * Phase 2.2-D — HTTP routes for profile snapshots.
@@ -316,7 +317,7 @@ async function startHarness(opts: {
   const app = express();
   // simulate the operator session middleware
   app.use((req, _res, next) => {
-    (req as { session?: { email?: string } }).session = { email: 'op@example.com' };
+    signIn(req, { email: 'op@example.com' });
     next();
   });
   app.use(express.json());

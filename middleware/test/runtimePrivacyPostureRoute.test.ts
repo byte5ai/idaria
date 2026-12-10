@@ -30,6 +30,7 @@ import {
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const GUARD_ID = '@idaria/plugin-privacy-guard';
 const AGENT_ID = '@idaria/agent-confluence';
@@ -105,7 +106,7 @@ async function makeHarness(opts: {
   if (opts.session) {
     const session = { sub: opts.session.email, ...opts.session };
     app.use((req, _res, next) => {
-      (req as express.Request & { session?: unknown }).session = session as never;
+      signIn(req, session);
       next();
     });
   }

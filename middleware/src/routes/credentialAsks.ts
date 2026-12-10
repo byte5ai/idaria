@@ -7,7 +7,7 @@
  *
  * ## #778 S1 — every caller identity comes from the session
  *
- * The caller is `user:<req.session.idaria_user_id>`, and nothing else. No
+ * The caller is `user:<sessionOf(req).idaria_user_id>`, and nothing else. No
  * `sub`/`email` fallback: `auth/sessionIdentity.ts` documents that as a
  * different namespace (MCP tokens), and every other owner-style check on
  * this server (`datasets.ts`, `memory.ts`, `skillPromotion.ts`) compares
@@ -53,6 +53,7 @@ import { makePrincipal, type Principal } from '@idaria/channel-sdk';
 
 import { CredentialAskRejectedError, type CredentialAsk, type CredentialAskStore } from '../credentials/asks.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface CredentialAskRoutesDeps {
   readonly store: CredentialAskStore;
@@ -123,7 +124,7 @@ interface SessionCaller {
 /** Same shape as `skillPromotion.ts`/`datasets.ts`: `idaria_user_id` only,
  *  no `sub`/`email` fallback (see the file header). */
 function requireSessionCaller(req: Request, res: Response): SessionCaller | null {
-  const userId = req.session?.idaria_user_id;
+  const userId = sessionOf(req)?.idaria_user_id;
   const principal = typeof userId === 'string' ? parseUserPrincipal(userId) : undefined;
   if (!userId || !principal) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });

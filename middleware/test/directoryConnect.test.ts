@@ -13,6 +13,7 @@ import { createDirectoryConnectRouter } from '../src/directory/directoryConnectR
 import type { DirectoryPerson } from '../src/directory/directoryStore.js';
 import { McpOAuthCompleterMismatchError, McpOAuthService } from '../src/services/mcpOAuthService.js';
 import { mcpOAuthTeamsHandBackPage } from '../src/routes/mcpOAuthCallbackPage.js';
+import { requestIdentity } from './_helpers/requestIdentity.js';
 
 const TENANT = '11111111-2222-4333-8444-555555555555';
 const OID = '4f0c1d2e-3b4a-4c5d-8e6f-7a8b9c0d1e2f';
@@ -40,7 +41,7 @@ async function serve(opts: { oid?: string; personStatus?: DirectoryPerson['statu
   app.use(express.json());
   // Stands in for the kernel's Teams SSO gate.
   app.use((req, _res, next) => {
-    if (opts.oid) req.teamsSsoUser = { oid: opts.oid, tenantId: TENANT, appId: 'app' };
+    if (opts.oid) requestIdentity.teamsSsoUser(req, { oid: opts.oid, tenantId: TENANT, appId: 'app' });
     next();
   });
   app.use(

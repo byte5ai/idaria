@@ -19,6 +19,7 @@ import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ODOO = '@acme/integration-odoo';
 const JIRA = '00000000-0000-4000-8000-0000000000a1';
@@ -86,7 +87,7 @@ async function harness(
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: { sub: string } }).session = { sub: 'user-1' };
+    signIn(req, { sub: 'user-1' });
     next();
   });
   app.use(

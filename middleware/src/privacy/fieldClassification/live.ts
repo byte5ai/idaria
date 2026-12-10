@@ -21,6 +21,7 @@ import {
 } from './engine.js';
 import { MODEL_VERDICT_TTL_MS, fieldKeyOf } from './recompute.js';
 import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
+import { sessionOf } from '../../auth/requestIdentity.js';
 
 /** Cached schema verdicts for every relation target and source of
  *  `candidates` — only those younger than the recompute's TTL
@@ -111,5 +112,5 @@ export function subjectOf(
 /** Whose "last visit" of the page a request reads and writes. */
 export function fieldVisitorKey(req: Request): string {
   const actor = auditActorFromRequest(req);
-  return actor.id ?? actor.email ?? req.session?.sub ?? 'admin';
+  return actor.id ?? actor.email ?? sessionOf(req)?.sub ?? 'admin';
 }

@@ -19,6 +19,7 @@ import type { InstanceIdentity } from '../platform/instanceIdentity.js';
 import { chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
 import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliveryEvents.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * CRUD for persisted chat-tab sessions. Mounted at `/api/chat`, so the full
@@ -495,6 +496,8 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
     const store = resolveStore(res);
     if (!store) return;
     try {
+      // Read before the first change: every step below is for this person.
+      const userId = sessionOf(req)?.idaria_user_id;
       // Idempotent for a missing chat; another account's answers 404.
       const exists = await store.fileExistsFor(id);
       if (exists && !(await ownSession(store, req, id))) {
@@ -509,7 +512,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       // ADR-0187 (#1986) — the caller's records of generated files made in this
       // chat; only their own rows, so it is safe for a chat that never existed.
       // A failure is logged and never fails the delete.
-      await deps.releaseGenerated?.(id, req.session?.idaria_user_id).catch((err: unknown) => {
+      await deps.releaseGenerated?.(id, userId).catch((err: unknown) => {
         console.error('[chat-sessions] generated files not released:', err instanceof Error ? err.message : err);
       });
       if (!existed) {
@@ -525,7 +528,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       if (deps.purgeTranscripts) {
         // ADR-0323 — the graph side keeps to the deleting person's turns: the
         // id was chosen by a client and may share a key with another chat.
-        await deps.purgeTranscripts(id, req.session?.idaria_user_id).then(
+        await deps.purgeTranscripts(id, userId).then(
           () => {
             transcriptsPurged = true;
           },

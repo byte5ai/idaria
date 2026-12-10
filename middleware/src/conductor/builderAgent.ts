@@ -94,7 +94,7 @@ export interface ConductorBuilderTurnInput {
   /** prior turns, oldest first, for multi-turn co-design context. */
   history?: BuilderChatMessage[];
   /** viewer identity for the template-catalog digest (#478 B4) — same source as
-   *  every other viewer-scoped template read (`req.session?.sub ?? 'operator'`). */
+   *  every other viewer-scoped template read (`sessionOf(req)?.sub ?? 'operator'`). */
   viewer?: string;
   /** the operator's UI language (`de`, `en`, …) for `personQuestions[].text`;
    *  absent, the language of `message` is guessed. */

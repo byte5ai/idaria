@@ -21,12 +21,12 @@ import {
   ROUTE_CALLER_REQUEST_KEY,
   type RouteCaller,
   type RouteCallerKind,
+  type TeamsSsoUser,
 } from '@idaria/plugin-api';
 
 import type { AccessScopeResolver, ScopePerson } from './accessScopeResolver.js';
 import { sessionCallerPerson, teamsCallerPerson, type AccessScopeIdentityDeps } from './callerIdentity.js';
-// The `req.teamsSsoUser` augmentation lives next to the gate that sets it.
-import type {} from '../auth/teamsSsoGate.js';
+import { sessionOf, teamsSsoUserOf } from '../auth/requestIdentity.js';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -139,7 +139,7 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
   // looked up once per TTL, as availability's group snapshot is (30 s).
   const teamsPeople = new Map<string, { readonly at: number; readonly person: Promise<ScopePerson> }>();
 
-  function teamsPersonOf(user: NonNullable<Request['teamsSsoUser']>): Promise<ScopePerson> {
+  function teamsPersonOf(user: TeamsSsoUser): Promise<ScopePerson> {
     const key = `${user.tenantId}\u0000${user.oid}`;
     const cached = teamsPeople.get(key);
     if (cached && now() - cached.at < TEAMS_PERSON_TTL_MS) return cached.person;
@@ -153,9 +153,10 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
   async function personOf(req: Request, kind: RouteCallerKind): Promise<ScopePerson> {
     if (kind === 'session') {
       // The session gate ran first; without its claims there is nobody.
-      return sessionCallerPerson(req.session);
+      return sessionCallerPerson(sessionOf(req));
     }
-    return req.teamsSsoUser ? teamsPersonOf(req.teamsSsoUser) : { administrator: false };
+    const user = teamsSsoUserOf(req);
+    return user ? teamsPersonOf(user) : { administrator: false };
   }
 
   return {
@@ -191,7 +192,8 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
           log(
             `[access-scopes] could not state the caller on ${source}: ${err instanceof Error ? err.message : String(err)}`,
           );
-          next(err);
+          // Only an error is passed on.
+          next(err instanceof Error ? err : new Error('the caller could not be stated'));
         });
       };
     },

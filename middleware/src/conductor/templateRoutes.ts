@@ -36,6 +36,7 @@ import type { ConductorRouterDeps } from './routes.js';
 import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph } from './publishValidation.js';
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -68,7 +69,7 @@ function containsHttpUrl(value: unknown): boolean {
 
 export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps): void {
   // Viewer identity for the template surface — same source as the awaits responder.
-  const viewerOf = (req: Request): string => req.session?.sub ?? 'operator';
+  const viewerOf = (req: Request): string => sessionOf(req)?.sub ?? 'operator';
 
   // Resolves a template + version for read paths (resolve/instantiate). The
   // VISIBILITY rule lives in the catalog's viewer-scoped get; an explicit

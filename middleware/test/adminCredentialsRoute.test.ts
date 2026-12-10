@@ -18,6 +18,7 @@ import { InMemoryCredentialStore, makePrincipal, type Principal } from '@idaria/
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAdminCredentialsRouter } from '../src/routes/adminCredentials.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const SECRET = 'super-secret-token-value';
 
@@ -40,14 +41,14 @@ function buildApp(store: InMemoryCredentialStore, audit: AuditEntryInput[]): Exp
   app.use('/api/v1/admin/credentials', (req, _res, next) => {
     const as = req.header('x-test-user');
     if (as) {
-      (req as typeof req & { session?: unknown }).session = {
+      signIn(req, {
         sub: `sub-${as}`,
         email: `${as}@example.com`,
         display_name: as,
         provider: 'local',
         role: 'admin',
         idaria_user_id: as,
-      };
+      });
     }
     next();
   });

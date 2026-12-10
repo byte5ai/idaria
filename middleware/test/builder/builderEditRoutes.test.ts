@@ -12,10 +12,11 @@ import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import { DraftQuota } from '../../src/plugins/builder/draftQuota.js';
 import { SpecEventBus, type SpecBusEvent } from '../../src/plugins/builder/specEventBus.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 function withSessionEmail(email: string | null): express.RequestHandler {
   return (req, _res, next) => {
-    (req as unknown as { session: { email: string | null } }).session = { email };
+    signIn(req, { email });
     next();
   };
 }

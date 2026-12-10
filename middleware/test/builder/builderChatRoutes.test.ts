@@ -23,13 +23,14 @@ import { createBuilderRouter } from '../../src/routes/builder.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AskObserver } from '@idaria/orchestrator';
 import { patchSpecTool, fillSlotTool, type BuilderTool } from '../../src/plugins/builder/tools/index.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 // Augment session shape for the test ergonomically — the kernel session
-// middleware would normally set `req.session.email`. The router only reads
-// `req.session?.email`, so a minimal stub middleware suffices.
+// middleware would normally state the session. The router only reads
+// `sessionOf(req)?.email`, so a minimal stub middleware suffices.
 function withSessionEmail(email: string | null): express.RequestHandler {
   return (req, _res, next) => {
-    (req as unknown as { session: { email: string | null } }).session = { email };
+    signIn(req, { email });
     next();
   };
 }

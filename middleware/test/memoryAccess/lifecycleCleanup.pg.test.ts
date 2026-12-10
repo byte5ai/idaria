@@ -24,6 +24,7 @@ import { canariesIn } from './aclContract.js';
 import { guarded, pool, widenedBy, world } from './lifecycle.js';
 import { readBack, scratchPath } from './seed.js';
 import { USERS } from './world.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 /** What the user purge widened; asserted by its own test (#2278). */
 let purgeWidening: string[] | undefined;
@@ -134,7 +135,7 @@ describe('memory lifecycle invariants on Neon: jobs that age, replay and erase m
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = ADMIN_SESSION;
+      signIn(req, ADMIN_SESSION);
       next();
     });
     app.use('/purge', createMemoryPurgeRouter({

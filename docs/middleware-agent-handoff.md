@@ -2392,7 +2392,7 @@ Der **Composite-Katalog** (`createCompositeTemplateCatalog` in
 `templateCatalog.ts`; Bundled-Files + DB-User-Templates + Plugin-Seam
 `registerPluginTemplates`/`unregisterPluginTemplates` für B3) ist
 viewer-scoped: `{ list(viewer), get(id, viewer) }`, Viewer =
-`req.session?.sub ?? 'operator'`. **Sichtbarkeitsregel (Review-Gate-Fix):**
+`sessionOf(req)?.sub ?? 'operator'`. **Sichtbarkeitsregel (Review-Gate-Fix):**
 bundled/plugin für alle; User-Template sichtbar wenn `shared` ODER
 `createdBy = viewer` ODER **`pending`** (jeder Operator auf der single-tier
 Operator-API ist potenzieller Reviewer); nur fremde `private` bleiben
@@ -2483,7 +2483,7 @@ auflösen (`channels` hat kein KnownRefs-Set → strukturell akzeptiert, wie in
 kaputter Katalog/KnownRefs-Read degradiert zum templatelosen Turn statt zum
 500. Chat **proponiert und prefillt nur** — Instanziierung bleibt auf den
 bestehenden `resolve`/`instantiate`-Routen (Formular-Flow, keine
-Auto-Instanziierung). Der Viewer läuft als `req.session?.sub ?? 'operator'`
+Auto-Instanziierung). Der Viewer läuft als `sessionOf(req)?.sub ?? 'operator'`
 durch `runTurn({ ..., viewer })`. Tests: `test/conductorBuilder.test.ts`
 (Digest-Sichtbarkeit inkl. pending/fremd-privat, Proposal-Vetting,
 Malformed-Blocks, No-Proposal-Regression).
@@ -2896,7 +2896,7 @@ Kanal-Adapter aus ADR-0178:
 
 Neue REST-Oberfläche `src/routes/datasets.ts`, gemountet unter
 `/api/v1/datasets` (ACL-Pattern wie `/api/v1/memory` —
-`req.session.idaria_user_id`, kein anonymer Zugriff):
+`sessionOf(req).idaria_user_id`, kein anonymer Zugriff):
 
 - `POST /api/v1/datasets` — multipart CSV-Upload (`multer`, ein File pro
   Request, `MAX_UPLOAD_BYTES` = 25 MB).
@@ -3270,7 +3270,8 @@ vom eigenen Server aus aufruft, ohne menschliche Session.
   `secretStorage.ts`), das `SecretsAccessor` ohne Adapter erfüllt.
 - **`requireApiKey(...)`** (`requireApiKey.ts`) ist die mountbare
   Express-Middleware: Bearer-Parsing → `verify()` → Rate-Limit → Scope-Check,
-  danach `req.apiKey: ApiKeyPrincipal`. Sie setzt **nicht** `req.session` —
+  danach liest die Route `apiKeyPrincipalOf(req, apiKeys)` (`req.apiKey` nur zur
+  Anzeige, ADR 0449). Sie setzt **nicht** `req.session` —
   `SessionClaims.role` ist hart `'admin'`, eine synthetische Session würde
   jeden session-lesenden Downstream-Handler einen Key für einen Operator
   halten lassen. Fehlerform `{ error, message }` wie in #438 (nicht
@@ -10184,7 +10185,7 @@ danach frei umformuliert werden.
 ### Keychain-Asks (Epic #778) — Rest nach S1
 
 S1 bindet `/api/v1/admin/credential-asks` an die Session
-(`req.session.idaria_user_id`), leitet den Owner eines Asks aus dem Owner des
+(`sessionOf(req).idaria_user_id`), leitet den Owner eines Asks aus dem Owner des
 Credentials ab und lässt nur diesen Owner approven/denyen (D2: kein
 Operator-Break-Glass). Daraus folgt eine Vorgabe für alles, was künftig
 Credentials anlegt (Create-Route, Admin-UI): der Owner eines
@@ -11717,7 +11718,7 @@ Die Channel-Plugins (`idaria-channel-teams`, `idaria-channel-telegram`) bauen de
 in ihren EIGENEN Repos; die können erst nach Release des SDK mit `TurnOrigin` gebaut werden.
 
 **Web, Routinen, Public API (#1774, #1826, ADR-0182, 2026-11-26):** Der Web-Chat
-(`webTurnOrigin`, nur aus `req.session.idaria_user_id`) und Web-Routinen (`routineOrigin`)
+(`webTurnOrigin`, nur aus `sessionOf(req).idaria_user_id`) und Web-Routinen (`routineOrigin`)
 senden `TurnOrigin { channelType: 'http', scope: personal(<idaria-user-id>) }`, der
 Public-API-Router `apiKeyOrigin(keyId)` (`channelType: 'api'`, `personal('key:<keyId>')`).
 Jedes Konto und jeder Key ist damit unter `enforce` / `enforce-strict` / `members` ein
@@ -12183,11 +12184,10 @@ ist `RoutinesIntegration.captureRoutineTurn`, und das ruft nur der Teams-Adapter
 CLI-Bridge snapshottet den Async-Kontext am öffentlichen Einstieg, erwischt also beide
 Stores). Drei Entscheidungen, die dazugehören:
 
-- **Identität nur aus der Session** (`req.session.idaria_user_id`), nie aus
-  `resolveUserId()`. Das fällt auf den Client-Header `x-user-id` zurück, und
-  `manage_routine` scopet `pause`/`resume`/`delete` auf `(tenant, userId)` (#1025) — ein
-  gefälschter Header wäre fremde Routinen verwalten. Der `#1016`-Guard fängt das nicht:
-  beide Seiten seines Vergleichs kämen aus derselben Fälschung.
+- **Identität nur aus der Session** (`sessionOf(req).idaria_user_id`), nie aus etwas, das
+  der Client schickt: `manage_routine` scopet `pause`/`resume`/`delete` auf
+  `(tenant, userId)` (#1025). Seit ADR 0449 gilt das auch für den User des Turns; den
+  Header `x-user-id` liest der Chat nicht mehr.
 - **Anonym ⇒ gar kein Kontext.** Der Guard *lehnt ab*, wenn ein Kontext da ist, der Turn
   aber keine `userId` zum Vergleichen hat. Ein anonymer Kontext würde die freundliche
   Tool-Absage in einen harten Guard-Fehler verwandeln.
@@ -12495,7 +12495,7 @@ Zwei Grenzen, die bewusst offen bleiben:
   die generische Zeile kann die Teams-Zeile also nicht überschreiben.
 - **Ein Mensch, mehrere Routinen-Besitzer.** `manage_routine` scopet Zeilen auf
   `(tenant, userId)`, und `userId` ist die *kanal-native* Id — der Wert, gegen den der
-  #1016-Guard vergleicht. Web-Chat keyt auf `req.session.idaria_user_id`, der Canvas-Kanal
+  #1016-Guard vergleicht. Web-Chat keyt auf `sessionOf(req).idaria_user_id`, der Canvas-Kanal
   auf `session.subject`, die Public API auf `key:<uuid>`. Derselbe Mensch sieht also pro
   Kanal seine eigene Routinen-Liste. Umgekehrt teilen sich alle Kanäle *eines* Tenants
   denselben `(tenant, userId)`-Topf: ein Kanal, der neu über `handleTurnStream` läuft, muss

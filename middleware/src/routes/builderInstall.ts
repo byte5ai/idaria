@@ -22,6 +22,7 @@ import {
   type CloneResult,
 } from '../plugins/builder/cloneFromInstalled.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder install-commit + edit-from-store routes (Phase B.6-1, B.6-3).
@@ -279,7 +280,7 @@ function statusForCloneReason(reason: CloneFailureReason): number {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

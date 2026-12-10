@@ -15,6 +15,7 @@ import type { AgentRow } from '@idaria/orchestrator';
 import type { RoomAccessPlaceRef } from '../src/agentTeams/roomAccess.js';
 import type { RoomAccessResult, RoomAccessRoomView, RoomAccessRow } from '../src/agentTeams/roomAccessStore.js';
 import { createOperatorAgentRoomAccessRouter } from '../src/routes/operatorAgentRoomAccess.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const CHAT = '19:chat@thread.v2';
 const BOUND_CHAT = '19:bound@thread.v2';
@@ -62,7 +63,7 @@ describe('operator room access routes (ADR-0389 item 10)', () => {
   before(async () => {
     const app = express();
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { email: 'olga@example.org' };
+      signIn(req, { email: 'olga@example.org' });
       next();
     });
     app.use(

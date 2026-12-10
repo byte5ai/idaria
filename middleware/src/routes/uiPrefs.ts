@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import type { MemoryStore } from '@idaria/plugin-api';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Per-user UI preferences — the server-side home for the Lume palette +
@@ -90,7 +91,7 @@ function requireSessionUserId(req: Request, res: Response): string | null {
   // requireAuth) keys the store on an id that is always present, so a live
   // session never 401s here and the client is never bounced to /login. The 401
   // then only fires for a genuinely session-less request.
-  const id = req.session?.idaria_user_id ?? req.session?.sub;
+  const id = sessionOf(req)?.idaria_user_id ?? sessionOf(req)?.sub;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;

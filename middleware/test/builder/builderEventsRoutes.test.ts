@@ -16,20 +16,20 @@ import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import { DraftQuota } from '../../src/plugins/builder/draftQuota.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 const SESSION_TOKEN = 'session-token';
 
 /** What `requireAuth` leaves on the request: the verified claims and the cookie. */
 function withSession(email: string | null, opts: { cookie: boolean }): express.RequestHandler {
   return (req, _res, next) => {
-    const r = req as unknown as {
-      session: Record<string, unknown>;
-      cookies: Record<string, string>;
-    };
-    r.session =
+    const r = req as unknown as { cookies: Record<string, string> };
+    signIn(
+      req,
       email === null
         ? { email }
-        : { email, sub: email, provider: 'local', exp: Math.floor(Date.now() / 1000) + 3600 };
+        : { email, sub: email, provider: 'local', exp: Math.floor(Date.now() / 1000) + 3600 },
+    );
     r.cookies = opts.cookie ? { [SESSION_COOKIE]: SESSION_TOKEN } : {};
     next();
   };

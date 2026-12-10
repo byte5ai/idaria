@@ -1,8 +1,7 @@
 import type { Request } from 'express';
 import type { Pool } from 'pg';
 
-// Type-only: the augmentation that puts `session?: SessionClaims` on Request.
-import type {} from './requireAuth.js';
+import { lastSessionOf } from './requestIdentity.js';
 
 /**
  * Append-only ledger of privileged admin actions (user CRUD, provider
@@ -426,10 +425,11 @@ export function auditActorFromLabel(label: string | undefined): AuditActor {
  * makes the INSERT fail). A token minted before `uid` existed yields no id,
  * never a guess. `email` is denormalised for reading the trail.
  *
- * No session (a public route, a test harness) → `{}`, the system actor.
+ * No session (a public route, a test harness) → `{}`, the system actor. A
+ * session that was withdrawn meanwhile still names the actor (ADR 0449).
  */
 export function auditActorFromRequest(req: Request): AuditActor {
-  const session = req.session;
+  const session = lastSessionOf(req);
   if (!session) return {};
   const uid = session.uid;
   return {

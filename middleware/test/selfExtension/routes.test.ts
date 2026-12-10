@@ -21,13 +21,14 @@ import type { PluginCatalog } from '../../src/plugins/manifestLoader.js';
 import type { ExtensionTemplate } from '@idaria/plugin-api';
 import type { Plugin } from '../../src/api/admin-v1.js';
 import { BASE_SPEC_INPUT } from './_fixtures.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 const USER = 'op@byte5.de';
 const AGENT_ID = BASE_SPEC_INPUT.id;
 
 function withSessionEmail(email: string | null): RequestHandler {
   return (req, _res, next) => {
-    (req as unknown as { session: { email: string | null } }).session = { email };
+    signIn(req, { email });
     next();
   };
 }

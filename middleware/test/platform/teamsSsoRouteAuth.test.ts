@@ -27,6 +27,7 @@ import {
   OTHER_TENANT,
   TENANT,
 } from '../_helpers/teamsSsoTokens.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * #1620 — `auth: 'teams-sso'` through the PRODUCTION mount order (same
@@ -53,6 +54,7 @@ interface Harness {
 
 function productionSessionGate(): RequestHandler {
   return createSessionGate({
+    identity: requestIdentity,
     signingKey: SIGNING_KEY,
     whitelist: new EmailWhitelist(OPERATOR),
   }) as unknown as RequestHandler;
@@ -60,6 +62,7 @@ function productionSessionGate(): RequestHandler {
 
 function kernelRequireAuth(): RequestHandler {
   return createRequireAuth({
+    identity: requestIdentity,
     signingKey: SIGNING_KEY,
     whitelist: new EmailWhitelist(OPERATOR),
     publicPaths: publicPaths(),
@@ -91,6 +94,7 @@ function newRegistry(refusals: string[]): PluginRouteRegistry {
     sessionAuth: () => session,
     teamsSsoAuth: (source) =>
       createTeamsSsoGate(source, {
+        identity: requestIdentity,
         verifier,
         onRefuse: (reason) => refusals.push(reason),
       }),
@@ -101,7 +105,7 @@ function newRegistry(refusals: string[]): PluginRouteRegistry {
 function dataRouter(): Router {
   const r = Router();
   r.get('/absences', (req, res) => {
-    res.status(200).json({ rows: [SECRET_ROW], user: req.teamsSsoUser ?? null });
+    res.status(200).json({ rows: [SECRET_ROW], user: (req as { teamsSsoUser?: unknown }).teamsSsoUser ?? null });
   });
   return r;
 }
@@ -384,7 +388,7 @@ describe("#1620 — auth:'teams-sso' plugin route", () => {
     const app = express();
     // Some earlier middleware (or a bug) sets the property.
     app.use((req, _res, next) => {
-      req.teamsSsoUser = { oid: 'attacker', tenantId: TENANT, appId: BOT_APP_ID };
+      Object.assign(req, { teamsSsoUser: { oid: 'someone-else', tenantId: TENANT, appId: BOT_APP_ID } });
       next();
     });
     app.use(createPublicPathMount({ grants, routes, logger: () => undefined }));

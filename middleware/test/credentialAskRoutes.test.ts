@@ -6,7 +6,7 @@
  * pinned by `778RouteMounts.wiring.test.ts`; this file mounts the router
  * itself behind a session stub standing in for `requireAuth`.
  *
- * #778 S1: every caller identity comes from `req.session.idaria_user_id`.
+ * #778 S1: every caller identity comes from `sessionOf(req).idaria_user_id`.
  * The stub sets that claim from the `x-test-user` header, and sets NO
  * session at all when the header is absent, so each case can exercise the
  * 401 path without a second app instance.
@@ -22,6 +22,7 @@ import express, { type Express } from 'express';
 
 import { InMemoryCredentialAskStore, type CredentialAskStore } from '../src/credentials/asks.js';
 import { createCredentialAskRouter, type CredentialAskRoutesDeps } from '../src/routes/credentialAsks.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 function fakeSeal(plaintext: string): EncryptedSecretMaterial {
   return { iv: 'iv', tag: 'tag', ciphertext: Buffer.from(plaintext, 'utf8').toString('base64') };
@@ -56,11 +57,11 @@ async function startApp(store: CredentialAskStore, overrides: Partial<Credential
     const subOnly = req.header('x-test-sub-only');
     if (subOnly !== undefined) {
       // A real session whose login did not resolve an idaria_user_id.
-      (req as unknown as { session?: Record<string, string> }).session = { sub: subOnly, email: subOnly };
+      signIn(req, { sub: subOnly, email: subOnly });
     } else if (user !== undefined) {
       // Only the claim the router reads — the rest of `SessionClaims` is
       // deliberately absent, so a `sub`/`email` fallback would find nothing.
-      (req as unknown as { session?: { idaria_user_id?: string } }).session = { idaria_user_id: user };
+      signIn(req, { idaria_user_id: user });
     }
     next();
   });

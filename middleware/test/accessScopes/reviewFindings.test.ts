@@ -27,6 +27,7 @@ import { SESSION_COOKIE } from '../../src/auth/requireAuth.js';
 import { signSession } from '../../src/auth/sessionJwt.js';
 import type { AuditEntryInput } from '../../src/auth/adminAuditLog.js';
 import { invoke } from '../_helpers/httpInvoke.js';
+import { requestIdentity, signIn, signedInRequest } from '../_helpers/requestIdentity.js';
 
 const PLUGIN = '@test/hr';
 const catalog = {
@@ -93,7 +94,7 @@ void describe('ADR 0424 — bindings audit and odd scope ids', () => {
     await store.bind(PLUGIN, 'hr.absences', 'role:hr', 'op');
     await store.bind(PLUGIN, 'hr.absences', 'user:a@example.com', 'op');
     const rows: AuditEntryInput[] = [];
-    const req = { session: { email: 'op@example.com' } } as unknown as express.Request;
+    const req = signedInRequest({ email: 'op@example.com' });
     await auditBindingChange({ accessScopeGrantStore: store, audit: { record: async (r) => void rows.push(r) }, log: () => undefined }, req, PLUGIN, undefined);
     assert.equal(rows.length, 1);
     assert.equal(rows[0]?.before, 'unknown');
@@ -122,11 +123,11 @@ void describe('ADR 0424 — unreadable bindings', () => {
     });
     const registry = new PluginRouteRegistry({
       sessionAuth: () => (req, _res, next) => {
-        Object.assign(req, { session: { email: 'admin@example.com' } });
+        signIn(req, { email: 'admin@example.com' });
         next();
       },
       teamsSsoAuth: () => (req, _res, next) => {
-        Object.assign(req, { teamsSsoUser: { oid: 'o', tenantId: 't', appId: 'a' } });
+        requestIdentity.teamsSsoUser(req, { oid: 'o', tenantId: 't', appId: 'a' });
         next();
       },
       routeAccess: () => access,

@@ -13,6 +13,7 @@ import type {
 } from '../auth/providerRegistry.js';
 import type { PlatformSettingsStore } from '../auth/platformSettings.js';
 import { SETTING_AUTH_ACTIVE_PROVIDERS } from '../auth/platformSettings.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 interface AdminAuthDeps {
   registry: ProviderRegistry;
@@ -52,7 +53,7 @@ interface ProviderRow {
  * a process restart.
  *
  * Self-lock-out: an admin can never disable the provider their own
- * session was minted by (`req.session.provider`) — without that gate
+ * session was minted by (`sessionOf(req).provider`) — without that gate
  * the admin would log out instantly and have no way back in unless
  * another active provider could authenticate them.
  */
@@ -126,7 +127,7 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       res.status(404).json({ code: 'admin_auth.unknown_provider' });
       return;
     }
-    if (req.session?.provider === id) {
+    if (sessionOf(req)?.provider === id) {
       res.status(409).json({
         code: 'admin_auth.self_lockout',
         message:

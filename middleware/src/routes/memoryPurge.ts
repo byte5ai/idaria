@@ -52,6 +52,7 @@ import {
 } from './memoryPurgePluginData.js';
 import { PLUGIN_DATA_BUSY, PluginDataPurgeError } from '../services/pluginPersonDataPurge.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Danger-Zone memory purge — operator-facing admin endpoints.
@@ -726,7 +727,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     let plan: PurgePlan;
     let planned: MemoryPurgeCounts;
     try {
-      plan = await planPurge(axis, selector, reseed, req.session?.idaria_user_id);
+      plan = await planPurge(axis, selector, reseed, sessionOf(req)?.idaria_user_id);
       planned = await countPlan(plan);
     } catch (err) {
       const code = errorCode(err);

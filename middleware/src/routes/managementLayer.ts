@@ -33,6 +33,7 @@ import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -271,7 +272,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
 
 /** The signed-in user as a principal (e-mail first, as channels name people). */
 export function requestPrincipal(req: Request): string | undefined {
-  const ref = req.session?.email || req.session?.sub;
+  const ref = sessionOf(req)?.email || sessionOf(req)?.sub;
   const principal = ref ? makePrincipal('user', ref) : undefined;
   return principal ? formatPrincipal(principal) : undefined;
 }

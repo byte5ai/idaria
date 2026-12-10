@@ -12,6 +12,7 @@ import { PluginDataPurgeError, type PurgeRequest, type PurgeResult } from '../sr
 import type { PluginDataService } from '../src/platform/pluginDataService.js';
 import { registerPluginDataRoutes } from '../src/routes/pluginData.js';
 import { inventory as baseInventory } from './_helpers/pluginDataFixtures.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #2574 (ADR 0425, D2) — the routes in front of the purge: every refusal
@@ -64,7 +65,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    Object.assign(req, { session: { email: 'op@example.com', uid: OPERATOR_UID } });
+    signIn(req, { email: 'op@example.com', uid: OPERATOR_UID });
     next();
   });
   const router = Router();

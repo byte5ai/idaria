@@ -16,6 +16,7 @@ import { MembersIndex } from '@idaria/orchestrator';
 import { createOperatorMemoryContextsRouter } from '../src/routes/operatorMemoryContexts.js';
 import type { ResolveMemberNames } from '../src/services/memberNames.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const MOUNT = '/api/v1/operator/memory/contexts';
 const SLUG = 'atlas';
@@ -28,7 +29,7 @@ async function harness(opts: {
   const app = express();
   if (opts.session !== false) {
     app.use((req: Request, _res: Response, next: NextFunction) => {
-      (req as unknown as { session: Record<string, string> }).session = { idaria_user_id: 'op-1' };
+      signIn(req, { idaria_user_id: 'op-1' });
       next();
     });
   }

@@ -54,6 +54,7 @@ import {
   type SnapshotDetail,
 } from '../profileSnapshots/snapshotService.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 interface ProfilesDeps {
   catalog: PluginCatalog;
@@ -780,7 +781,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     answerInternalError(res, { code: 'profile_storage.internal', text: failedText(res) }, err, 'profiles');
   };
   const actorOf = (req: Request): string =>
-    req.session?.email ?? req.session?.sub ?? 'unknown';
+    sessionOf(req)?.email ?? sessionOf(req)?.sub ?? 'unknown';
 
   // GET /:id/agent-md — read raw markdown
   router.get('/:id/agent-md', async (req: Request, res: Response) => {

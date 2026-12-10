@@ -1155,6 +1155,26 @@ A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.
 
+### A request's identity is the kernel's record (ADR-0449)
+
+The session gates and the Teams SSO gate state what they verified in a module-private record per
+request (`src/auth/requestIdentity.ts`; the writer is a boot handle). Kernel code reads
+`sessionOf(req)` and `teamsSsoUserOf(req)`, never a field or a header of the request, and has no
+fallback. Reading a record that a later check withdrew is an error; only the audit trail still
+reads it, to name the actor. An
+API key principal is read with `apiKeyPrincipalOf(req, apiKeys)` and counts only for the store that
+verified it.
+
+- What is mounted behind `requireAuth` runs only with a verified session
+  (`src/auth/signedInMounts.ts`). A route that serves a public path is mounted outside the gate, or
+  is marked `selfAuthenticated` and checks its caller itself.
+- A `session` or `teams-sso` plugin route answers 401 without the record of its caller. Scope check,
+  body parser and the plugin's router run from inside that check. A router with its own session
+  check (API key administration, public MCP bindings) is built the same way.
+- Plugins read `req.session` and `req.teamsSsoUser`, read-only views of the records.
+
+A control under ADR-0411, not isolation.
+
 ### Plugin-facing services bind to the caller (ADR-0446)
 
 A kernel service a plugin outside the image resolves is a facade minted per
@@ -6095,7 +6115,8 @@ is how a security-critical primitive quietly diverges.
 `req.session`: a `SessionClaims` value means "a human logged in", and its
 `role` is hard-typed `'admin'`, so synthesizing one for a machine would make
 every downstream session-reading route silently treat a key as an operator.
-A route has to opt in to machine callers by reading `req.apiKey`.
+A route has to opt in to machine callers by reading
+`apiKeyPrincipalOf(req, apiKeys)`; `req.apiKey` decides nothing (ADR-0449).
 
 **Scopes (issue #439).** Every key carries a scope set — `<resource>:<action>`
 strings, or the global `*`. `requireApiKey` answers `403 forbidden` when the
@@ -6538,7 +6559,7 @@ caller with the ask's owner. Any logged-in session could file an ask in
 someone else's name, read another user's inbox, and approve an ask it did not
 own. The rules below replace that.
 
-1. **The caller comes from `req.session.idaria_user_id`, and only from
+1. **The caller comes from `sessionOf(req).idaria_user_id`, and only from
    there.** Every handler uses `user:<idaria_user_id>` as the caller. There
    is no `sub`/`email` fallback: `auth/sessionIdentity.ts` documents those
    claims as a different namespace (MCP tokens), and the other owner checks on
@@ -9904,7 +9925,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `pathPrefixes` on the same path fetch sends (`resolveWirePath`), not
       on a string-level normalisation of the caller's input (§10n).
 - [ ] An admin route takes the caller identity from
-      `req.session.idaria_user_id`, never from the body or the query string,
+      `sessionOf(req).idaria_user_id`, never from the body or the query string,
       and rejects a client-supplied identity field instead of ignoring it
       (§10c, #778).
 - [ ] A page or route that navigates to a caller-supplied `return`/`next`

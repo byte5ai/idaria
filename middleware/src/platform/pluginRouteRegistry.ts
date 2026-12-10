@@ -6,6 +6,7 @@ import {
 import type { Express, RequestHandler, Router } from 'express';
 
 import { clearRouteCaller, type RouteAccess } from '../accessScopes/routeAccess.js';
+import { sessionOf, teamsSsoUserOf } from '../auth/requestIdentity.js';
 
 /**
  * Epic #470 C6 / G3 — `body: 'raw'` exposes the untouched request bytes here.
@@ -57,6 +58,9 @@ declare module 'express-serve-static-core' {
  * entry, then states `req.idariaCaller` on `'session'` and `'teams-sso'`
  * entries; a route registered with `scope` refuses a caller without it
  * there, before the body is read.
+ *
+ * ADR 0449 — from the caller step on, each step is called by the one before it.
+ * They are no separate router layers, so a refusal ends the chain.
  *
  * **The disposed guard runs first.** A deactivated plugin's prefix must stop
  * existing before anything else happens: no session verification, no body
@@ -263,6 +267,34 @@ export interface PluginRawBodyRoute {
   readonly parse: RequestHandler;
 }
 
+/**
+ * ADR 0449 — `serve` runs only for a request with the kernel's record of a
+ * `session` or `teams-sso` caller. It is called from here and is no layer of
+ * its own, so a refusal leaves nothing behind it to continue with.
+ */
+function verifiedCallerOnly(auth: 'session' | 'teams-sso', serve: RequestHandler): RequestHandler {
+  const callerOf = auth === 'session' ? sessionOf : teamsSsoUserOf;
+  return (req, res, next) => {
+    if (callerOf(req) === undefined) {
+      res.status(401).json({ code: 'auth.missing', message: 'no session' });
+      return;
+    }
+    return serve(req, res, next);
+  };
+}
+
+/** `serve` runs only when `check` passes the request on; same reason as above. */
+function servedAfter(check: RequestHandler, serve: RequestHandler): RequestHandler {
+  return (req, res, next) =>
+    check(req, res, (refusal?: unknown) => {
+      if (refusal !== undefined) {
+        next(refusal);
+        return;
+      }
+      void serve(req, res, next);
+    });
+}
+
 export class PluginRouteRegistry {
   private readonly entries: RouteEntry[] = [];
   private mounted = false;
@@ -405,11 +437,14 @@ export class PluginRouteRegistry {
           ? expressJson({ limit: options?.bodyLimit ?? CORE_JSON_BODY_LIMIT })
           : null;
 
+    const served = createRouter();
+    if (bodyHandler) served.use(bodyHandler);
+    served.use(router);
+    const checked = servedAfter(accessHandler, served);
+
     const stack = createRouter();
     if (authHandler) stack.use(authHandler);
-    stack.use(accessHandler);
-    if (bodyHandler) stack.use(bodyHandler);
-    stack.use(router);
+    stack.use(auth === 'session' || auth === 'teams-sso' ? verifiedCallerOnly(auth, checked) : checked);
 
     const entry: RouteEntry = {
       prefix,

@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 
-import type { SessionClaims, VerifiedSession } from './sessionJwt.js';
+import type { RequestIdentityWriter } from './requestIdentity.js';
+import type { VerifiedSession } from './sessionJwt.js';
 import { verifySession } from './sessionJwt.js';
 import {
   SESSION_CHECK_UNAVAILABLE_CODE,
@@ -11,12 +12,6 @@ import {
 import { passesAllowList, type EmailWhitelist } from './whitelist.js';
 
 export const SESSION_COOKIE = 'idaria_session';
-
-declare module 'express-serve-static-core' {
-  interface Request {
-    session?: SessionClaims;
-  }
-}
 
 /** Every way a session token can be refused. */
 export type SessionFailureCode =
@@ -51,6 +46,12 @@ export interface SessionEvaluationDeps {
    * so harnesses without a `users` table keep the signature-only verdict.
    */
   sessions?: Pick<SessionRevocation, 'check'>;
+}
+
+/** What a session gate needs: the evaluation's deps and the writer of the
+ *  kernel's record of the request (ADR 0449). */
+export interface SessionGateDeps extends SessionEvaluationDeps {
+  identity: Pick<RequestIdentityWriter, 'session'>;
 }
 
 /**
@@ -175,7 +176,7 @@ export async function applyRevocation(
  * requireAuth, defence-in-depth) still apply.
  */
 export function createRequireAuth(
-  deps: SessionEvaluationDeps & {
+  deps: SessionGateDeps & {
     /** Optional regex list matched against `req.originalUrl`. Requests
      *  whose URL matches ANY pattern bypass the cookie check and proceed
      *  to the next handler. Use sparingly — every entry is a potential
@@ -211,7 +212,7 @@ export function createRequireAuth(
  * operator-granted public-path mount (`platform/publicPathMount.ts`), never of
  * this allowlist.
  */
-export function createSessionGate(deps: SessionEvaluationDeps) {
+export function createSessionGate(deps: SessionGateDeps) {
   return async function requireSession(
     req: Request,
     res: Response,
@@ -219,6 +220,7 @@ export function createSessionGate(deps: SessionEvaluationDeps) {
   ): Promise<void> {
     const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
     const token = cookies ? cookies[SESSION_COOKIE] : undefined;
+    deps.identity.session(req, undefined);
     const result = await evaluateSessionToken(token, deps);
     if (!result.ok) {
       res
@@ -226,7 +228,7 @@ export function createSessionGate(deps: SessionEvaluationDeps) {
         .json({ code: result.code, message: result.message });
       return;
     }
-    req.session = result.claims;
+    deps.identity.session(req, result.claims);
     next();
   };
 }
@@ -238,9 +240,9 @@ export function createSessionGate(deps: SessionEvaluationDeps) {
  * For public-path handlers that still need to know who is calling (the MCP
  * OAuth callback compares the completing session with the user who started the
  * flow). The handler decides what a missing session means; this gate only
- * makes `req.session` trustworthy when it is set.
+ * states the kernel's record of the session when there is one.
  */
-export function createOptionalSession(deps: SessionEvaluationDeps) {
+export function createOptionalSession(deps: SessionGateDeps) {
   return async function attachOptionalSession(
     req: Request,
     _res: Response,
@@ -248,9 +250,10 @@ export function createOptionalSession(deps: SessionEvaluationDeps) {
   ): Promise<void> {
     const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
     const token = cookies ? cookies[SESSION_COOKIE] : undefined;
+    deps.identity.session(req, undefined);
     if (token) {
       const result = await evaluateSessionToken(token, deps);
-      if (result.ok) req.session = result.claims;
+      if (result.ok) deps.identity.session(req, result.claims);
     }
     next();
   };

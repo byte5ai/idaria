@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { isIanaTimeZone } from '../src/routes/usage.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #1396 — `GET /api/usage/dashboard?tz=` accepts IANA zone names only. A bare
@@ -32,7 +33,7 @@ describe('#1396 — usage route request handling', () => {
     const { createUsageRouter } = await import('../src/routes/usage.js');
     const app = express();
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { idaria_user_id: 'u1' };
+      signIn(req, { idaria_user_id: 'u1' });
       next();
     });
     app.use('/api/usage', createUsageRouter({ pool: pool as never, eurRate: eurRate as never }));

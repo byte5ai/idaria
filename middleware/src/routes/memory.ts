@@ -9,13 +9,14 @@ import type {
   MemorableKind,
 } from '@idaria/plugin-api';
 import { AGENT_SCOPE_SEP, userNodeId } from '@idaria/plugin-api';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Slice 3b — REST surface for MemorableKnowledge + ACL operations.
  *
  * Mounted under `/api/v1/memory` with `optionalAuth` (mirrors the
  * `/api/chat` pattern): authenticated callers get
- * `req.session.idaria_user_id` populated so the router can auto-derive
+ * `sessionOf(req).idaria_user_id` populated so the router can auto-derive
  * `aclOwners = [session]` on create and authorise mutations against
  * the same identity. Anonymous calls are NOT 401-blocked — they can
  * still hit the read paths but get the strict ACL filter (which means
@@ -114,7 +115,7 @@ const AuditQuerySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -226,10 +227,7 @@ export function createMemoryRouter(deps: {
     const owners = [sessionUserId];
     const involved = [sessionUserId];
     const sourceTurns = await readableSourceTurns(deps.graph, body.derivedFromTurnIds ?? [], sessionUserId);
-    const createdBy =
-      req.session?.provider && req.session.sub
-        ? `${req.session.provider === 'entra' ? 'web' : 'web'}:${sessionUserId}`
-        : `web:${sessionUserId}`;
+    const createdBy = `web:${sessionUserId}`;
     try {
       const result = await deps.graph.createMemorableKnowledge({
         kind: body.kind,

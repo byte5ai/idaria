@@ -17,6 +17,7 @@ import { createPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { AuthProvider } from '../../src/auth/providers/AuthProvider.js';
 import { createAdminAuthRouter } from '../../src/routes/adminAuth.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 /**
  * Provider-toggle integration test. Stubs the platform-settings KV +
@@ -120,7 +121,7 @@ describe('/api/v1/admin/auth/providers router', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as express.Request).session = session;
+      signIn(req, session);
       next();
     });
     app.use(

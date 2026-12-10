@@ -39,6 +39,7 @@ import { routineTurnContext } from '../../src/plugins/routines/routineTurnContex
 import type { ManageRoutineContext } from '../../src/plugins/routines/manageRoutineTool.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 const SLUG = 'general';
 /** A second active orchestrator, for the explicit-slug case. */
@@ -96,7 +97,7 @@ function bridgeLikeChatAgent(): ChatAgent {
 /** Stand in for `requireAuth`, which is what populates `idaria_user_id`. */
 function fakeSession(req: Request, _res: Response, next: NextFunction): void {
   const mutable = req as { session?: unknown };
-  mutable.session = sessionUser ? { idaria_user_id: sessionUser } : {};
+  signIn(mutable, sessionUser ? { idaria_user_id: sessionUser } : {});
   next();
 }
 
