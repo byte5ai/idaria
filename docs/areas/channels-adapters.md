@@ -1,0 +1,106 @@
+# Channels — rules (rendering answers, adapter duties, the web chat upload route, membership and co-invites, other contracts)
+
+<!-- Part 4 of the channels spec; see channels.md for the parts. Duties of channel adapters bind the channel-plugin
+repositories; the kernel half is checked here. -->
+
+**Code:** `…/harness-channel-sdk/src/{speakerLine,plainAnswer,decorations,agentCommand,typedInteractiveReply,chatTurnError,membershipEvent,coInvite,channelRouting}.ts`,
+`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry}.ts`
+
+## Rendering answers
+
+<a id="chn-20"></a>**CHN-20** — Channels render the stamped speaker natively (own bot, chat UI name and avatar); the SDK's
+`speakerLine()` adds a plain `<displayName>:` line only where the speaker would otherwise be unclear: never for `system`,
+never in a channel with one identity per agent, otherwise only when more than one agent has spoken in the conversation or
+the speaker changed. The message body holds what a good colleague would say; everything else lives in structured fields
+(`SemanticAnswer.details`). Known deviation: see DRIFT.md D-130. Every decoration (status line, chip, footer, reaction,
+button, card, details) is declared once in the registry with a written justification (`legal` with a citable basis, or
+`next_action`) and the channels that render it; `admitDecorations` drops and reports an undeclared or removed id or an
+unlisted channel; a test fails on an undeclared id in SDK or kernel source. Every agent capability (choosing an agent,
+consent, voting, a choice) works in plain text in every channel: `/agent <name>` is stored as the selection with a
+`system` notice; a choice, topic or slot element shows as numbered text and a typed number resolves deterministically to
+what the button would have sent; a message fitting no option stays a message. Every consumer of a turn stream renders
+`done.answer` when it differs from the deltas and honours `text_retract` and `degraded`. For a `ChatTurnError` an adapter
+may say that no action of the request was completed, never that nothing changed; a failed turn's notice is `system`, a
+degraded turn's notice is the agent's answer; the `turn_error_details` element holds only the localized stage, the
+reference, the time and, for a degraded turn, the committed tool ids. Feature detection is by shape (`degraded`, the
+`idaria.chat_turn_error` brand, never `instanceof`); an unbranded throw gets the adapter's fixed "state unconfirmed,
+check before repeating" notice. Accepted: the core cannot force a third-party connector to render `text` unchanged.
+*Source: ADR 0013; ADR 0021; ADR 0072; ADR 0404.*
+
+## Adapter duties
+
+<a id="chn-21"></a>**CHN-21** — Channel adapters state: the platform's reply reference as `TurnOrigin.replyToMessageId`
+(Teams quoted reply / `replyToId`, Slack `thread_ts`, Discord `message_reference`, Telegram `reply_to_message`); the
+person's zone as `ChatTurnInput.userTimeZone` (Teams the client's `localTimezone`, else `Europe/Berlin`; Telegram
+`Europe/Berlin`; Discord, Slack and WhatsApp none, so the kernel uses `TURN_TIME_ZONE`); their origin (Teams, Telegram,
+Discord, Slack, WhatsApp); every upload they persist as `storedAttachments` (`{ fileName, contentType, storageKey,
+signedUrl?, sizeBytes? }`) with the carrying message's id and reply id, never an upload they could not fetch (an
+`[attachments-info]` block may stay in the message for the model; the kernel never parses it). The kernel states the
+routed agent's `upload_ingest` in the resolver answer (`ChannelRouteResult.uploadIngest`, read when called, `off` on a
+failing read, absent = `on`; also passed by the `channelResolver@1` facade); a channel that turns a file into message text
+itself (caption, image description, voice transcription) reads it per message and with `off` states the file only as
+`storedAttachments`. The SDK exports the one block builder (`attachmentsInfoBlock`, `stripAttachmentsInfoBlock`,
+`uploadPlaceholderLines`). A plugin with a roster it marks `complete` refreshes it on membership events (the room audience
+is a security input). A channel plugin keeps only its pairing token and DM allow-list and, until a kernel link exists,
+says "allowed to chat", never "connected as". The Teams plugin implements the `entra` directory source with Graph `GET
+/users/delta` (`id, displayName, mail, userPrincipalName, accountEnabled, userType`), members only; it serves the MCP
+connect page and puts a Connect action on the answer for each server in `mcpConnectRequired` (`[{ serverId, serverName }]`,
+the servers of kernel-minted connect prompts, never server text). Known deviation: see DRIFT.md D-129. Accepted: a plugin
+writing only the text block gets no auto-ingest.
+*Source: ADR 0030; ADR 0350; ADR 0409; ADR 0415; ADR 0178; ADR 0433; ADR 0116; ADR 0225; ADR 0300; ADR 0301.*
+
+## The web chat upload route
+
+<a id="chn-22"></a>**CHN-22** — `POST /api/chat/uploads` (session-gated, multipart `sessionId` and one `file`) answers `201 {
+upload: { storageKey, fileName, contentType, sizeBytes } }`; refusals, each `{ code }`: no account `401
+chat_upload.no_account`; a missing, malformed or non-chat `sessionId` or a malformed body `400 chat_upload.bad_request`; no
+or an empty file `400 chat_upload.empty`; a chat the caller may not use `404 not_found`; an extension outside `mp3, m4a,
+wav, ogg, oga, opus, webm, flac, aac, mp4, pdf, docx, txt, md, csv, xlsx, png, jpg, jpeg, gif, webp` `415
+chat_upload.unsupported_type` (the extension decides the type); over 25 MiB `413 chat_upload.too_large`; no object store
+`503 chat_upload.store_unavailable`; 100 uploads of the account in this chat `429 chat_upload.chat_limit`; content and the
+account cap per [CHN-15](channels-turns.md#chn-15). `DELETE /api/chat/uploads?sessionId=&storageKey=` deletes the account's
+own upload of that chat at once (`204`; anything else `404 not_found`). A web chat message may be empty when it carries
+uploads (at most 10); a whitespace-only `message` without attachments is `400`; the stored message keeps name, type and
+size of each upload (at most 10), never the storage key. `read_attachment` and `transcribe_recording` are offered on a
+turn that states its own uploads or came through a messaging channel, not on a web, API or timer turn without uploads.
+Accepted: no upload rate limit beyond the session gate and the caps.
+*Source: ADR 0310; ADR 0333.*
+
+## Membership and co-invites
+
+<a id="chn-23"></a>**CHN-23** — Channels fill the additive membership fields: `BotAddedEvent.botChannelKey` (the added bot's
+routing key; absent = nobody is co-invited), `scopeId` on membership events and `ChannelRouteContext.scopeId` (the
+container when wider than the conversation; Teams the team's group id), `MembersRemovedEvent.removedBotChannelKeys`, and
+best effort `MembersAddedEvent.addedBy` (Teams passes `conversationUpdate.from`). `core.registerCoInviteProvider?.(channelId,
+provider)` is optional and feature-detected, one provider per channel type, owned like every provider and dropped on
+deactivation; `invite({ conversationId, conversationType?, leadChannelKey, memberChannelKey, scopeId?, addedBy? })` answers
+`invited`, `already_present`, `needs_human` (optional `detail`, `inviteUrl` kept only when `https:`) or `failed` (a fixed,
+secret-free `detail`), never throws for a platform refusal and never uses another bot; the optional `remove` answers
+`removed`, `already_absent` or `failed` (`detail`, `retryable`); the kernel bounds a call to 30 s and records a throw or
+timeout as `failed`. The kernel registers the `teams` provider itself: the target is `scopeId` or, for a chat, the
+conversation (a channel conversation without `scopeId` fails); it installs only an app in `catalog_uploaded` or
+`installed` and answers `needs_human` earlier (never starting the provisioning chain); it refuses what `POST
+/operator/agents/:slug/teams` refuses; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
+younger than ten minutes is `failed`, `retryable`, as is a refusal while Graph still lists the app; a run beyond the bound
+turns `invited` when the member's `bot_added` arrives. In Teams a bot in a channel is present in every thread of it.
+Per platform: Slack `conversations.join` (public) else `conversations.invite` else `needs_human`; Discord
+`already_present` when the bot sees the channel, else `needs_human` with the OAuth link; Telegram `needs_human` with
+`https://t.me/<bot>?startgroup=true`; none for WhatsApp, iMessage and the web chat. The Teams plugin's own auto-invite is
+removed. Accepted: if Graph does not list an install older than ten minutes the kernel takes its word and the app stays
+until a person removes it.
+*Source: ADR 0386; ADR 0389.*
+
+## Other contracts
+
+<a id="chn-24"></a>**CHN-24** — On a revoked activation lease every `register*` member of the plugin's scoped `CoreApi`
+throws `ActivationRevokedError` and registers nothing, membership events are dropped, a turn is refused and no channel type
+is claimed; `claimChannelType` claims only for a plugin whose activation runs or is active. The SDK's
+`PeopleDirectoryProvider` (`search(query, { limit })`) and the operator picker `GET /people` (by name, answering
+`principalRef`, display name, channel type, optional e-mail; the native id stays server-side) stay beside
+`directoryPeople@1`. `targetedSend` with `asAgentSlug` keeps the moderation rule for every caller (only a person of a
+conversation the agent moderates, its own identity, `supports.asChannelKey`); a `direct_messages` grant gains nothing
+there; without an agent it reaches `user:<id>` principals with a conversation reference or the holders of a `role:<key>`. A
+person's answer to an operator direct send is an ordinary turn of that agent's bot; the send opens no workflow path of its
+own. An LLM-free canvas answer streams the helper's surface events, `text_delta` and `done` (`iterations: 0`, no
+`turnId`). The audio meeting source is a separate, unbuilt follow-up (ADR 0287).
+*Source: ADR 0448; ADR 0416; ADR 0420; ADR 0414; ADR 0031.*

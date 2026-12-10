@@ -193,3 +193,10 @@ facade alone. Accepted: while the bridge exists, a channel or bundled plugin can
 it knows it, and its own store is the source of `history` and of repeat-safety. The label locale map is plugin-api
 1.132.0, additive; a plugin raises its compat to 1.132.0 when it sends a map.
 *Source: ADR 0417; ADR 0434.*
+
+<a id="plg-124"></a>**PLG-124** — A plugin route under a granted public prefix must not trust loopback peers (`req.ip`,
+`127.0.0.1`): the kernel's in-process attachment reads arrive from loopback ([CHN-16](channels-turns.md#chn-16)). Integration
+and tool plugins are asked (boilerplate guides) to report failures in structured results as a stable `code` and a fixed
+sentence of their own, never `err.message` or a foreign body, the original to `ctx.log`; for channel plugins this is the
+contract of [CHN-19](channels-providers.md#chn-19). The `channelResolver@1` answer also passes `uploadIngest`.
+*Source: ADR 0222; ADR 0406; ADR 0433.*

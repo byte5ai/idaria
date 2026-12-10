@@ -59,3 +59,9 @@ Tested by: `test/auth/staticPublicPathsClosedSet.test.ts` › holds exactly one 
 Tested by: `test/mcpOAuth.test.ts` › refuses a loopback metadata URL without ever fetching it · refuses an RFC1918 metadata URL · refuses a link-local (cloud metadata service) URL · refuses a non-https metadata URL · answers 501 with an actionable message when FLOW_PUBLIC_BASE_URL is unset · redacts code and code_verifier from a query string or form body · redactedErrorText never leaks the refresh token from a thrown Error · redacts a bearer token echoed in an error · redacts token fields in a JSON error body we did not mint · redacts an exact secret value wherever it appears
 Tested by: `test/ssrfGuard.test.ts` › refuses literal internal / loopback / metadata hosts
 Tested by: none for "tokens are stored as vault refs only"
+
+<a id="aut-55"></a>**AUT-55** — The API-key usage log, like the keys, lives in the `@idaria/channel-api` plugin's own vault
+namespace (one fixed vault key, at most 200 entries), never in a database table; the plugin declares
+`secrets.runtime_write`. Accepted: no SQL over keys or usage.
+*Source: ADR 0141.*
+Tested by: none

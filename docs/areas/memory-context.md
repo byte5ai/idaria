@@ -112,3 +112,14 @@ transcripts under `/memories/sessions` and `/memories/chat-sessions` survive eve
 exemption); a user purge misses turns whose run trace was never ingested; the token lives in one process; the outcome is
 only in `memory_purge_audit`.
 *Source: ADR 0120; ADR 0186.*
+
+## Origins to memory axes
+
+<a id="mem-40"></a>**MEM-40** — `memoryAxesForOrigin` is a pure mapping from a `TurnOrigin` to the tiers `user`/`channel`
+(narrowest first) and `team` (from `container`, or an `org` scope); it decides no enforcement (the scoped store is the
+backstop). Only channel types in `CONTEXT_MEMORY_CHANNEL_TYPES` (`teams, telegram, slack, discord, whatsapp, imessage, http,
+api`; adding one is a one-line change) get context tiers; no origin, an unlisted type, an `unscoped` or `system` scope or no
+resolvable key yields `CONTEXT_FREE_MEMORY_AXES`. Context keys are injective: built from a JSON tuple of the scope parts
+through `memoryContextKey(channelType, nativeId)` (`<type>~<id>`, a safe id kept as it is, anything else with a 64-bit
+SHA-256 digest of the raw input, never a `:`); a blank identity yields no key.
+*Source: ADR 0145; ADR 0162.*

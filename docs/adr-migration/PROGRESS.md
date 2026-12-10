@@ -127,7 +127,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | auth | [x] 22,182 in 9 parts (A1–A6) | [ ] | |
 | memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
 | conductor | [x] 8,270 in 6 parts (C1–C6) | [ ] | |
-| channels | [ ] | [ ] | |
+| channels | [x] 5,360 in 4 parts (H1–H5) | [ ] | |
 | mcp | [ ] | [ ] | |
 | builtin-tools | [ ] | [ ] | |
 | web-ui | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-149, FAC-28, PLG-124, BLD-31, TRN-39, MOD-31, AUT-55, PRV-37, MEM-40, CON-39. Next: channels: parts channels (CHN-1..8), channels-turns (9..17), channels-providers (18..19) written from H1–H4; H5 (deferred collection) running; next free CHN-20.
+- Next free rule ids: DOC-23, AGT-150, FAC-28, PLG-125, BLD-31, TRN-39, MOD-31, AUT-56, PRV-37, MEM-41, CON-39, CHN-25. Next: mcp.
 
 ## Open questions
 
@@ -191,3 +191,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10: auth done (AUT-1..54 in 9 parts, D-66..D-81) and privacy done (PRV-1..36 in 9 parts, D-82..D-95); every rule carries Tested by lines. Next: memory.
 - 2026-12-10: memory done (MEM-1..39 in 6 parts, D-96..D-106). Conductor extracts C1–C5 done.
 - 2026-12-10: conductor done (CON-1..38 in 6 parts, D-107..D-123); C6 placed TRN-38, MOD-30, BLD-30, AGT-148, PLG-123, FAC-27 in finished areas.
+- 2026-12-10: channels done (CHN-1..24 in 4 parts, D-124..D-130; D-126/D-129: plugin-stated origin ids dropped at intake). H5 placed MEM-40, AGT-149, PLG-124, AUT-55.

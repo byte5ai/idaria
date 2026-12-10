@@ -167,3 +167,11 @@ store the model does not see every offer, and an instance with thousands of agen
 <a id="agt-148"></a>**AGT-148** — `/routines/:id` and `/routines/:id/…/:runId` answer a malformed id with `404
 routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before any store call.
 *Source: ADR 0038.*
+
+<a id="agt-149"></a>**AGT-149** — A web routine (`channel = 'web'`) runs its turns with the account origin built from
+`routine.userId`; routines of other channels run without an origin. `routines.origin_scope` (routines migration 0013): a
+`manage_routine` `create` stores the creating turn's `sessionScope` only for a routine that writes back into that
+conversation on a channel (not `web`, not with `targetEmail`); the delivery lookup of [AGT-41](agent-model.md#agt-41) reads
+it. Accepted: routines created before have no `origin_scope` and get no delivery context until re-created; the block shows
+the run's answer, not a template routine's card.
+*Source: ADR 0182; ADR 0279.*
