@@ -168,3 +168,11 @@ names. Accepted by the owner on 2026-11-29 because no installation served extern
 its record. The migration to this form reclassified about 370 records at once; a wrong cut is fixed
 by a later pull request, using the original from git history.
 *Source: ADR 0451.*
+
+<a id="doc-23"></a>**DOC-23** — `specs/<number>-<slug>/` holds the normative detail of a feature (early specs numbered in
+sequence, later ones by issue number; a folder may hold spec, plan, tasks, data model, contracts and acceptance). The
+division of labour: a spec says what a feature must satisfy, an ADR records one decision, the area specs in
+`docs/areas/` hold the rules, `docs/middleware-agent-handoff.md` the architecture, changelog fragments the fixes and
+incidents, `docs/security-architecture.md` security. A change without its documentation update is not finished. How
+specs, worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
+*Source: ADR 0157; ADR 0451.*

@@ -1,12 +1,12 @@
-# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs, worktrees and merging)
+# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs and worktrees, the CI pipeline, the admin-UI pin, changelog fragments, landing pull requests, SDK checks)
 
-<!-- Part 1 of the ci-process spec; the parts are ci-process.md and ci-process-pipeline.md (the CI pipeline, the admin-UI
-pin, changelog fragments, landing PRs, SDK checks). Paths are relative to the repository root; `ci` is
-`.github/workflows/ci.yml`. -->
+<!-- Paths are relative to the repository root; `ci` is `.github/workflows/ci.yml`. Repository settings were read
+over the GitHub REST API. -->
 
 **Code:** `.github/workflows/`, `.github/scripts/`, `.github/audit-exceptions.json`, `.github/dependabot.yml`, `.hooks/`,
-`script/setup`, `middleware/scripts/check-*.mjs`, `middleware/test/golden/`, `middleware/test/adversarial/`
-**Decisions:** [ADR-0157](../adr/0157.md) specs, worktrees and squash-merged PRs
+`script/setup`, `scripts/admin-ui-checkout.mjs`, `middleware/scripts/check-*.mjs`, `middleware/test/golden/`, `middleware/test/adversarial/`
+**Decisions:** [ADR-0157](../adr/0157-spec-driven-workflow-and-worktree-discipline.md) specs, worktrees and squash-merged PRs, [ADR-0437](../adr/0437-main-lands-without-up-to-date-via-rest-squash-merge.md) landing
+without "up to date", no merge queue
 
 ## Test layers
 
@@ -16,7 +16,7 @@ the Postgres tests (`npm run test:pg`, serial, on a real pgvector service contai
 every migration to pgvector and then applies them again as an idempotency check, skipping on the second pass the files
 whose columns a later migration renamed (`-- renames-column:`); the workspace packages, the updater sidecar
 (`npm run test:updater`) and the Python PII-detector sidecar as named steps; and an image build of the middleware
-`Dockerfile` without pushing (`build.yml`; the UI image is built from the pin, [CIP-10](ci-process-pipeline.md#cip-10)).
+`Dockerfile` without pushing (`build.yml`; the UI image is built from the pin, [CIP-10](#cip-10)).
 A check that asserts nothing fails: the Postgres check fails on `skipped > 0` or `ran < PG_TEST_FLOOR`;
 `IDARIA_EXPECT_LOOPBACK=1` (also set by `CI`) turns a loopback skip into a failure; the prompt-PII eval fails on an empty
 evaluation and holds per-locale floors; a package with a test script and no test files is left out of the step rather
@@ -112,3 +112,111 @@ PR is an explicit step of a top-level session. Known deviation: see DRIFT.md D-1
 local and opt-in, so a clone that never ran `script/setup` is held only by branch protection; the constitution has
 drifted and still binds as written until bumped.
 *Source: ADR 0157; ADR 0451.*
+
+## The middleware jobs
+
+<a id="cip-8"></a>**CIP-8** — The middleware suite runs as parallel jobs behind one required check: `middleware-checks`
+(build, lint, typecheck, the drift and gate steps, the workspace, updater and sidecar suites), `middleware-unit` (three
+shards) and `middleware-pg` (two shards), each installing and building through `.github/actions/middleware-setup` and
+carrying the `scope` condition of CIP-9, plus the collecting job `middleware (lint + typecheck + test)`. Shards go
+through node (`node --test --test-shard=<i>/<n>` in `NODE_OPTIONS`; the shard count is the matrix length;
+`--test-concurrency` stays 4 per shard). Each `middleware-pg` leg has its own pgvector service, runs its share of
+`test:pg` serially, fails on `skipped > 0` or `ran = 0` and uploads one count artifact. The collecting job needs `scope`
+and the three jobs, runs unless `scope` answered `full=false`, fails unless each ended in `success`, checks the expected
+number of shard artifacts (`SHARDS`), sums them against `PG_TEST_FLOOR` ([CIP-2](#cip-2)) and requires zero
+skipped. `test:filetimes` checks the files of its own shard. `.github/scripts/ci-scope.test.mjs` holds this shape. The
+CI job `schema` and its `MIGRATION_DOMAINS` list are the only order across migration series
+([MEM-14](memory-context.md#mem-14)). CI runs the C0 prompt-PII eval (`promptDetectorEval.ts --check`, regex set only)
+on every full run and fails when a locale falls below its floor in `validation/ci-baseline.json`, a locale with fixtures
+has no floor, a locale evaluates fewer than `minItemsPerLocale` items, or nothing was evaluated
+([PRV-8](privacy-shield.md#prv-8)). Accepted by the owner: six runners per run instead of one; a shard runs a different
+set of files side by side, so a test that depends on another file's side effects is cross-file pollution and is fixed,
+not hidden by a shard count; the same holds for a Postgres suite that relied on another suite's migrations.
+*Source: ADR 0375; ADR 0119; ADR 0090.*
+
+## The admin-UI pin
+
+<a id="cip-9"></a>**CIP-9** — A pull request is pin-only when it is a `pull_request` event from this repository with a
+non-empty file list that changes `admin-ui.json` and nothing else except changelog fragments (`docs/changelog.d/*`,
+not `README.md`); editing `docs/CHANGELOG.md`, the rule or the workflow makes it a full run. Doubt is the full run: any
+other event, a fork, an empty file list, a second file; pushes to `main` are never shortened. The rule is
+`.github/scripts/ci-scope.mjs`, tested in the `scope` job on every run. For a pin-only pull request `middleware` (with
+its three jobs), `desktop` and `schema` are skipped as jobs, and `audit` runs with its steps skipped (its two legs are
+required checks) on `main`'s lockfiles. The gated jobs run unless `scope` answered `full=false` in so many words: a
+`scope` job that fails, is cancelled late or gives no output does not turn into passed checks, and a test holds that
+condition on every job that needs `scope`. Literals both sides share are pinned in tests under `middleware/` and
+`desktop/` (`middleware/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope;
+`desktop/test/shellLocale.test.mts`, [DSK-5](desktop.md#dsk-5)); a bump that moves one changes those files and is no
+longer pin-only. Accepted by the owner: the pin build reports through the `audit` legs, not under its own name in branch
+protection, and every full run's `audit` starts after the pin job.
+*Source: ADR 0369; ADR 0380.*
+
+<a id="cip-10"></a>**CIP-10** — One checkout path: `.github/actions/checkout-admin-ui` reads `admin-ui.json`, refuses a
+`repository` that is not `owner/name` or a `ref` that is not a full 40-character sha, and checks the commit out into
+`./web-ui` (`persist-credentials: false`); `publish-images.yml`, `desktop-apps.yml` and the pin build use it, with an
+optional deploy key (empty means an anonymous checkout of the public repository). Locally
+`node scripts/admin-ui-checkout.mjs` does the same, detached, with a `--ref` override, and never touches a `./web-ui`
+with uncommitted changes. `admin-ui pin (build, no push)` lives in `ci.yml`, runs only on pull requests from this
+repository that change `admin-ui.json`, `.github/workflows/ci.yml` or the checkout action (never in a merge group), and
+fails when the pinned commit has no root `Dockerfile`; both `audit` legs need it and fail when it ended other than
+`success`, except that in a full run it may be `skipped`. No required check of a pin bump is green before the pinned UI
+has built. The `web-ui` job, its `audit` leg, its Dependabot blocks and `web-ui (build, no push)` are gone from this
+repository. Pull-request image checks (`middleware (build, no push)`, `admin-ui pin (build, no push)`) read the build
+cache of `main`'s amd64 leg and write none; the middleware check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
+that is released ([DEP-8](deployment.md#dep-8)). Known deviation: see DRIFT.md D-181. Accepted by the owner: a fork pull
+request never builds the pin, so a fork's pin is first built by release CI; the UI's tests and i18n checks run only in
+the admin repository's CI; a pull request's repeated pushes read `main`'s cache instead of sharing their own.
+*Source: ADR 0364; ADR 0369; ADR 0374.*
+
+## Changelog fragments
+
+<a id="cip-11"></a>**CIP-11** — Each pull request records its entry as `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` (date of
+writing plus a lower-case slug): one `###` heading and at least one paragraph, no `#` or `##` headings;
+`docs/changelog.d/README.md` is the writer's guide. Nobody writes `docs/CHANGELOG.md` directly: a person runs
+`node .github/scripts/generate-changelog.mjs fold` in a pull request labelled `changelog-fold`, which backfills missing
+tags, puts each fragment verbatim at the top of the section of the first tag that contains the commit that added it (no
+tag: `[Unreleased]`, newest first) and deletes it; nothing runs it automatically, and the release workflow never commits
+the changelog. GitHub Releases are the changelog's source of truth. The CI job `changelog fragment` (pull requests only)
+fails a malformed fragment and an edit of `docs/CHANGELOG.md` by a pull request that neither deletes a fragment nor
+carries `changelog-fold`, and warns when code (anything outside `docs/` that is not Markdown) changes without a fragment;
+the label `no-changelog` silences the warning. It is not a required check, so a missing fragment never blocks a merge.
+The 721 old `[Unreleased]` sections stay frozen in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`. Accepted by the
+owner: recent history spans three places (fragments, the changelog, the frozen journal; AGENTS.md names the reading
+order); labels are read when a run starts, so a label set after the push needs a re-run.
+*Source: ADR 0380; ADR 0158.*
+
+## Landing pull requests
+
+<a id="cip-12"></a>**CIP-12** — `main` lands without "up to date": the required checks are not strict (`strict: false` in
+the classic branch protection, `strict_required_status_checks_policy: false` in the ruleset "Protect Main"), and the
+ruleset has no `merge_queue` rule; adding a queue again is a new decision. What stays: the five required checks
+(`middleware (lint + typecheck + test)`, `schema (migrations on pgvector)`, `desktop (typecheck + test)`,
+`audit (high+critical block) (middleware)`, `audit (high+critical block) (desktop)`), `enforce_admins` and the pull
+request requirement. Squash merges take the pull request title as subject (`squash_merge_commit_title: PR_TITLE`), so
+the title's Conventional Commit type decides the release ([DEP-6](deployment.md#dep-6)). One coordinating session lands,
+serially, over REST: `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, only with
+the required checks green on the current head, never when `mergeable_state` is `dirty` or `blocked`, never with
+`update-branch` (a conflicting pull request goes back to its author, one merely behind lands as it is), about 30 s apart.
+After each batch it checks the `push` runs on `main`; when `main` turns red, landing stops and a fix goes first. Fork pull
+requests land only after review. The `merge_group` trigger, the `scope` answer for merge groups (always full) and the
+pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is
+`gh api -X PATCH …/branches/main/protection/required_status_checks -F strict=true` plus the ruleset flag. Known deviation:
+see DRIFT.md D-182. Accepted by the owner: two pull requests that are each green can break `main` together, and a
+`feat`/`fix` among them is released before anyone notices; the guards are procedure of the coordinating session, not
+enforced by GitHub.
+*Source: ADR 0437; ADR 0158; ADR 0381.*
+
+## SDK checks
+
+<a id="cip-13"></a>**CIP-13** — `middleware-checks` packs the four SDK packages and fails when npm already has the same
+version with different content: every file byte for byte except `README.md` and `CHANGELOG.md`, and `package.json` in
+every field a consumer resolves through (not `private`, `description`, `keywords`, `scripts`, `devDependencies`,
+`publishConfig`, `files`, `repository`, `homepage`, `bugs`, `author`, `contributors`, `funding`); a toolchain change that
+alters emitted files therefore needs a version raise. Once publishing is on (`NPM_PUBLISH_ENABLED == 'true'`), a pull
+request that changes a package's `src/` or a consumer field of its `package.json` against its base (`HEAD^1`) without
+raising the version fails. The release job applies the same comparison again ([DEP-15](deployment.md#dep-15)); a
+published version is immutable in content ([PLG-35](plugin-platform-services.md#plg-35)). The core-decoupling script and its CI
+job were deleted at zero; bringing the Dev Platform back into core is an ordinary decision made in review, not a
+ratchet. Accepted by the owner: the content check needs the public npm registry and fails, rather than passes, when it
+cannot reach it.
+*Source: ADR 0405; ADR 0063.*
