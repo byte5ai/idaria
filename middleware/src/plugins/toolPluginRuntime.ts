@@ -78,8 +78,9 @@ import type { UploadedPackageStore } from './uploadedPackageStore.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
- * Runtime for `kind: tool`, `kind: extension`, and `kind: integration`
- * plugins.
+ * Runtime for every plugin kind that is not a channel: tools, integrations,
+ * skills, models, archetypes and idaria's own infrastructure plugins
+ * (`pluginRuntimeOf` → `tool`).
  *
  * A plugin's `activate(ctx)` registers into the kernel's native-tool /
  * route / turn-hook / job / service registries during the call and returns
@@ -319,7 +320,7 @@ export class ToolPluginRuntime {
     }))(msg);
   }
 
-  /** Activates every tool- or extension-kind package that the registry
+  /** Activates every package of this runtime that the registry
    *  marks as active. Fails per-plugin (logs + circuit-breaker) rather
    *  than failing the whole boot. */
   async activateAllInstalled(): Promise<void> {
@@ -451,7 +452,7 @@ export class ToolPluginRuntime {
     }
   }
 
-  /** Activate a single tool/extension plugin. Idempotent — returns early
+  /** Activate a single plugin of this runtime. Idempotent — returns early
    *  if the plugin is already active, and joins an activation of the same id
    *  that is already running (#2733). */
   activate(agentId: string): Promise<void> {

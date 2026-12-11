@@ -508,7 +508,7 @@ async function migrateAnthropicKeyToCanonical(
 }
 
 // ---------------------------------------------------------------------------
-// Memory (extension-kind built-in, no secrets → always auto-install)
+// Memory (infrastructure built-in, no secrets → always auto-install)
 // ---------------------------------------------------------------------------
 
 type MemoryBackendChoice = 'postgres' | 'inmemory';
@@ -667,7 +667,7 @@ export async function bootstrapMemoryFromEnv(deps: BootstrapDeps): Promise<void>
 }
 
 // ---------------------------------------------------------------------------
-// Embeddings (extension-kind built-in, no secrets → always auto-install)
+// Embeddings (model built-in, no secrets → always auto-install)
 // ---------------------------------------------------------------------------
 
 /**
@@ -703,7 +703,7 @@ export async function bootstrapEmbeddingsFromEnv(
   // resolver THROWS on two active providers, and a throw there is a fatal
   // startup error, not a degraded plugin. Before #1041 there was only one
   // embedder; now the keyless in-process one (`@idaria/embedding-adapter-local`)
-  // is an extension built-in without a secret field, which is exactly the shape
+  // is a model built-in without a secret field, which is exactly the shape
   // the catch-all auto-installs — next to an already-installed Ollama adapter.
   //
   // A both-active state is not a valid operator state, so self-heal it here,
@@ -777,7 +777,7 @@ export async function bootstrapEmbeddingsFromEnv(
 }
 
 // ---------------------------------------------------------------------------
-// Orchestrator-Extras (extension-kind built-in, optional Anthropic key →
+// Orchestrator-Extras (infrastructure built-in, optional Anthropic key →
 // always auto-install)
 // ---------------------------------------------------------------------------
 
@@ -1194,7 +1194,7 @@ async function bootstrapOrchestratorExtrasFromEnv(
 }
 
 // ---------------------------------------------------------------------------
-// Verifier (extension-kind built-in, optional Anthropic key + opt-in flag →
+// Verifier (infrastructure built-in, optional Anthropic key + opt-in flag →
 // always auto-install)
 // ---------------------------------------------------------------------------
 
@@ -1274,7 +1274,7 @@ export async function bootstrapVerifierFromEnv(
 }
 
 // ---------------------------------------------------------------------------
-// Orchestrator (S+10-4a — extension-kind built-in, plugin-owned construction)
+// Orchestrator (S+10-4a — infrastructure built-in, plugin-owned construction)
 // ---------------------------------------------------------------------------
 
 /**

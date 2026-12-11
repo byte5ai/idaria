@@ -10,7 +10,7 @@
  * Today the Verifier is wired up by hand in `index.ts` — `new VerifierService({
  * orchestrator: baseOrchestrator, ... })` then the Teams bot + HTTP router
  * accept the wrapped instance. Phase 5 migrates that to `ctx.agents.wrap(...)`
- * so the Verifier becomes an extension package registering into this registry
+ * so the Verifier becomes a plugin package registering into this registry
  * rather than being hardcoded in the kernel wiring.
  *
  * For Phase 0c: the registry exists but nothing registers yet. The VerifierService

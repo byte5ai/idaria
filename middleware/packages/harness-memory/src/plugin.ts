@@ -8,7 +8,8 @@ import { MemorySeeder, type MemorySeedMode } from './seeder.js';
 /**
  * @idaria/memory — plugin entry point for the memory infrastructure.
  *
- * `kind: extension`. Provides three things to the kernel on activate():
+ * Infrastructure of idaria itself (kind: see `manifest.yaml`). Provides three
+ * things to the kernel on activate():
  *   1. The `memoryStore` service (root-level MemoryStore the kernel and
  *      cross-scope consumers read/write against — admin router, chat-session
  *      store, graph backfill, the Diagrams brand-logo auto-lookup, …). This

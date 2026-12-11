@@ -140,7 +140,7 @@ export async function activate(
 
   // STANDING DOWN BEATS THROWING.
   //
-  // This adapter is an extension-kind built-in with no secret field, which is
+  // This adapter is a model built-in with no secret field, which is
   // exactly the shape `bootstrapBuiltInPackages` auto-installs — so on a normal
   // install it lands next to `@idaria/embeddings`, which is auto-installed too.
   // Only one `embeddingClient` may exist: a second `ctx.services.provide` under

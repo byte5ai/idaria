@@ -12,7 +12,8 @@ import { createFastPathService, FAST_PATH_SERVICE } from './service.js';
 /**
  * @idaria/fast-path — the deterministic fast path, shared by every channel.
  *
- * `kind: extension`. Publishes `fastPath@1` (see service.ts). The chat-agent
+ * Infrastructure of idaria itself (kind: see `manifest.yaml`). Publishes
+ * `fastPath@1` (see service.ts). The chat-agent
  * wrapper of `@idaria/orchestrator` consults it for every non-canvas turn;
  * the canvas orchestrator uses its learned plan store and settings.
  */

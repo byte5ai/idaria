@@ -43,7 +43,7 @@ export interface AdminTranscriptionProviderDeps {
   readonly catalog: TranscriptionProviderCatalog;
   /** Live `transcription@1` service, resolved per request. */
   readonly getTranscription: () => TranscriptionService | undefined;
-  /** Runtime activation of a tool/extension plugin (ToolPluginRuntime). */
+  /** Runtime activation of a plugin of the tool runtime (ToolPluginRuntime). */
   readonly activate: (pluginId: string) => Promise<void>;
   readonly deactivate: (pluginId: string) => Promise<boolean>;
 }

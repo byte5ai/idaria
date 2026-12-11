@@ -214,7 +214,7 @@ export interface AdminEmbeddingProviderDeps {
    * reads the same as "plugin not active".
    */
   readonly getMemoryFeatureStatus?: () => MemoryFeatureStatusView | undefined;
-  /** Runtime activation of a tool/extension plugin (ToolPluginRuntime). */
+  /** Runtime activation of a plugin of the tool runtime (ToolPluginRuntime). */
   readonly activate: (pluginId: string) => Promise<void>;
   readonly deactivate: (pluginId: string) => Promise<boolean>;
 }

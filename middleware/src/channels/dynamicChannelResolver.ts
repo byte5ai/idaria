@@ -14,8 +14,8 @@ import type { UploadedPackageStore } from '../plugins/uploadedPackageStore.js';
 /**
  * Phase 5B — dynamic-import resolver for channel plugins.
  *
- * Mirrors the resolution path `ToolPluginRuntime` uses for tool /
- * extension / integration plugins:
+ * Mirrors the resolution path `ToolPluginRuntime` uses for every plugin
+ * that is not a channel:
  *   1. Look up the package source (uploaded → built-in fallback).
  *   2. Read `lifecycle.entry` from the catalog manifest (default
  *      `dist/plugin.js`).

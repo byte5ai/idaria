@@ -159,7 +159,7 @@ permissions:
     writes: ["agent:@idaria/fast-path:*"]
   # One triage call per non-canvas turn on the cheapest tier of the active
   # provider (class:fast). The calls counter is scoped to the plugin context,
-  # which for an extension lives as long as the activation — hence the high
+  # which for this plugin lives as long as the activation — hence the high
   # cap (same reasoning as @idaria/ui-orchestrator).
   llm:
     models_allowed:

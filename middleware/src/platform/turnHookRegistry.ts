@@ -12,7 +12,7 @@
  *                           FactExtractor, Verifier-equivalent side-channels)
  *
  * v1 (this file): registry exists, hook-points are wired into the Orchestrator,
- * but no extension plugin registers yet. The built-ins (ContextRetriever,
+ * but no plugin registers yet. The built-ins (ContextRetriever,
  * FactExtractor) still run as direct Orchestrator-owned steps; the migration
  * to TurnHook-based invocation happens in Phase 4 when KG is extracted.
  *

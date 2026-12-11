@@ -6,7 +6,8 @@ import { InMemoryKnowledgeGraph } from './inMemoryKnowledgeGraph.js';
 /**
  * @idaria/knowledge-graph-inmemory — plugin entry point.
  *
- * `kind: extension`. Provides on activate():
+ * Infrastructure of idaria itself (kind: see `manifest.yaml`). Provides on
+ * activate():
  *   - `knowledgeGraph` — in-memory entity store (process RAM, lost on restart).
  *   - `entityRefBus`   — ephemeral per-Turn in-memory pub/sub for EntityRef
  *     observations. New EntityRefBus instance per process — orthogonal to

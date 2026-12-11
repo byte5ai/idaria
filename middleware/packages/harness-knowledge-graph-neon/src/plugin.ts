@@ -27,7 +27,8 @@ import { NeonNudgeStateStore } from './nudgeStateStore.js';
 /**
  * @idaria/knowledge-graph-neon — plugin entry point.
  *
- * `kind: extension`. Provides on activate():
+ * Infrastructure of idaria itself (kind: see `manifest.yaml`). Provides on
+ * activate():
  *   - `knowledgeGraph` — durable Neon-Postgres + pgvector entity store.
  *   - `entityRefBus`   — ephemeral per-Turn in-memory pub/sub for EntityRef
  *     observations. New EntityRefBus instance per process — orthogonal to
