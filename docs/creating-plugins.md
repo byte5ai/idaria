@@ -298,9 +298,9 @@ archetype:
           working_mode, fast_path, agent_to_agent, consultation, helper,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
-  adds: [conversation_messages, agent_turn, own_identity_send,
+  adds: [conversation_messages, agent_turn, own_bot_send,
          session_capabilities]     # Kern-Dienste nur für Agenten des Archetyps
-  requires: [own_channel_identity]
+  requires: [own_bot]
   role_contract: |                 # schließt die Identität jedes Agenten ab
     …
 ```

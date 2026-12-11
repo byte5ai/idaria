@@ -146,7 +146,7 @@ Identitätsersatz ab (`workingModeIdentity.ts`, `services/workingModeContract.ts
 Neutralitätsvertrag und `requires_tools`. Einstellungen pro Agent deklariert der Archetyp
 (`archetype.agent_settings`); der Kernel validiert, speichert (`agents.archetype_settings`)
 und gibt sie als `AgentProfile.archetypeSettings` ans Plugin; nicht gesetzt = Instanz-
-Einstellung des Plugins. Readiness ist pro Kanal-Identität (`own_identity_channels`), Teams
+Einstellung des Plugins. Readiness ist pro Bot (`own_bot_channels`), Teams
 wird nur für Teams geprüft. Persönlichkeitsgrenzen bleiben im Kernel (`services/facilitatorContract.ts`).
 
 **Kanal-getriggerte Workflows (ADR 0028):** Eine Nachricht an einen Bot startet nur Workflows,
