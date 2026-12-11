@@ -87,8 +87,8 @@ export interface SetupRouteDeps extends SetupStateDeps {
    *  takes a slot like a login does, so parallel setup requests cannot run
    *  more argon2 at once than `AUTH_LOGIN_MAX_INFLIGHT` allows. */
   loginCapacity: Pick<LoginRateLimiter, 'acquireSlot'>;
-  /** Operator setup token; undefined = this boot has no token gate (desktop
-   *  kernel on loopback, or no wizard at all). */
+  /** Operator setup token; undefined = this boot has no token gate (no
+   *  wizard at all). */
   setupToken?: string;
   /** OB-61 back-compat: seed an `anthropic_api_key` the caller supplied,
    *  into the kernel scope only (#2313). */

@@ -2,8 +2,6 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
-import { isLoopbackAddress } from './loopbackOnly.js';
-
 /**
  * Operator authorisation for the first-user wizard (`POST /api/v1/auth/setup`).
  *
@@ -15,15 +13,10 @@ import { isLoopbackAddress } from './loopbackOnly.js';
  * `ADMIN_SETUP_TOKEN`, or — when that is unset — a token the kernel generates
  * and prints to its own log at boot.
  *
- * THE ONE EXEMPTION is the desktop app: its supervisor spawns the kernel with
- * `IDARIA_DESKTOP_EMBEDDED=true` AND binds it to a loopback address, so the
- * wizard is reachable from that machine only and the person at the keyboard is
- * the operator. Both conditions are required. The exemption deliberately does
- * NOT look at request headers (`Host`, `X-Forwarded-For`) or at
- * `PUBLIC_BASE_URL`: behind a reverse proxy every request can look local, and
- * a check a header can satisfy is decoration. A loopback bind alone does not
- * exempt either — a same-host reverse proxy makes a loopback-bound kernel
- * public — and neither does the flag alone.
+ * There is no exemption. The desktop app had one (its loopback kernel opened the
+ * wizard without a token) until the app was dropped (ADR 0455). A loopback bind
+ * alone never exempted: a same-host reverse proxy makes a loopback-bound kernel
+ * public, and request headers or `PUBLIC_BASE_URL` are no evidence either.
  *
  * Multi-replica / restarts: a generated token is persisted in
  * `platform_settings` (set-if-absent), so every replica and every restart
@@ -50,28 +43,12 @@ export interface SetupTokenPolicyInput {
   configured: string | undefined;
   /** `runAuthBootstrap(...).setupRequired`: the wizard is open on this boot. */
   setupRequired: boolean;
-  /** `IDARIA_DESKTOP_EMBEDDED` — set only by the desktop app's supervisor. */
-  desktopEmbedded: boolean;
-  /** `HOST` — the address the kernel's HTTP listener binds. */
-  host: string;
 }
 
 export type SetupTokenPolicy =
   | { kind: 'env'; token: string }
   | { kind: 'not_needed' }
-  | { kind: 'desktop_exempt' }
   | { kind: 'generate' };
-
-/**
- * True only for the desktop kernel: the supervisor's explicit flag AND a
- * literal loopback bind address. `localhost` is not accepted — it is a name,
- * and what it resolves to is not this function's to promise.
- */
-export function isDesktopLoopbackKernel(
-  input: Pick<SetupTokenPolicyInput, 'desktopEmbedded' | 'host'>,
-): boolean {
-  return input.desktopEmbedded && isLoopbackAddress(input.host);
-}
 
 /**
  * Decide how `/setup` is authorised on this boot. Pure — the boot wiring
@@ -79,13 +56,11 @@ export function isDesktopLoopbackKernel(
  *
  *   - an operator-configured token always wins;
  *   - no wizard on this boot → no token needed;
- *   - the desktop kernel (flag + loopback bind) → exempt;
  *   - everything else → a generated, persisted token.
  */
 export function resolveSetupTokenPolicy(input: SetupTokenPolicyInput): SetupTokenPolicy {
   if (input.configured !== undefined) return { kind: 'env', token: input.configured };
   if (!input.setupRequired) return { kind: 'not_needed' };
-  if (isDesktopLoopbackKernel(input)) return { kind: 'desktop_exempt' };
   return { kind: 'generate' };
 }
 
@@ -171,7 +146,7 @@ export class PgSetupTokenStore implements SetupTokenStore {
   }
 }
 
-export type SetupTokenSource = 'env' | 'generated' | 'desktop_exempt' | 'not_needed';
+export type SetupTokenSource = 'env' | 'generated' | 'not_needed';
 
 export interface SetupTokenBoot {
   /** The token `POST /setup` demands, or undefined when this boot has no token gate. */
@@ -213,12 +188,6 @@ export async function initSetupToken(deps: InitSetupTokenDeps): Promise<SetupTok
         );
       }
       return { token: undefined, source: 'not_needed' };
-
-    case 'desktop_exempt':
-      log(
-        '[auth] bootstrap: /setup wizard open without a setup token (desktop app, loopback listener)',
-      );
-      return { token: undefined, source: 'desktop_exempt' };
 
     case 'generate': {
       const candidate = (deps.generate ?? generateSetupToken)();

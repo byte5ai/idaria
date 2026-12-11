@@ -5556,8 +5556,9 @@ Woher das Token kommt (Boot-Wiring `initSetupToken` in `index.ts`):
 
 - `ADMIN_SETUP_TOKEN` gesetzt → dieses Token, es wird nie geloggt.
 - Kein Setup auf diesem Boot → kein Token, ein altes gespeichertes wird gelöscht.
-- Desktop-Kernel (`IDARIA_DESKTOP_EMBEDDED=true` **und** Loopback-`HOST`) → kein Token.
-  Eine Hälfte allein reicht nicht.
+- Eine Ausnahme gibt es nicht mehr: die frühere für den Desktop-Kernel
+  (`IDARIA_DESKTOP_EMBEDDED=true` **und** Loopback-`HOST`) ist mit der Desktop-App
+  entfallen (ADR 0455).
 - Sonst generiert, set-if-absent in `platform_settings` (`auth.setup_token`)
   gespeichert, also auf allen Replicas und über Neustarts gleich, und einmal pro Start
   geloggt: `[auth] bootstrap: /setup wizard unlocked — setup token: …`.
@@ -5577,8 +5578,7 @@ Tests: `test/auth/setupRoute.test.ts`, `test/auth/setupToken.test.ts`,
 `test/auth/userStoreFirstAdmin.test.ts`, `test/auth/bootstrap.test.ts`, gegen echtes
 Postgres `test/auth/userStoreFirstAdmin.pg.test.ts` und
 `test/auth/setupRouteConcurrency.pg.test.ts`; UI
-`web-ui/app/setup/__tests__/page.test.tsx`; Desktop
-`desktop/test/supervisorKernelEnv.test.mts`.
+`web-ui/app/setup/__tests__/page.test.tsx`.
 
 ### Passwort-Anmeldung mit Rate-Limit (`POST /api/v1/auth/login/:providerId`)
 
@@ -5924,7 +5924,7 @@ keine Maschine neu) vertragen das.
 zu `kg`, `disclosure`, `attachments`: `ok` / `unreachable` / `unknown` /
 `none`, abgeleitet aus `kg.pool` und ob `DATABASE_URL` gesetzt ist. `status`
 und HTTP-Code bleiben unverändert (503 nur bei totem Pool), weil
-Updater-Health-Gate und Desktop-Supervisor darauf schauen. Die Herkunft der
+das Updater-Health-Gate darauf schaut. Die Herkunft der
 Master-Keys steht bewusst **nicht** auf dem öffentlichen Endpoint
 (siehe `docs/security-architecture.md` §8): der Dev-Key-Hinweis wird nur bei
 laufender DB gezeigt und liest dann die authentifizierte Vault-Status-Route.
@@ -6758,8 +6758,8 @@ Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test
   completingUserKeyFor)` speichert nur, wenn die abschließende Session auf den Starter des Flows
   abbildet; sonst `McpOAuthCompleterMismatchError` (403, nichts gespeichert). Der Callback bleibt
   Public Path; `createOptionalSession` (`auth/requireAuth.ts`) hängt eine gültige Session an, ohne
-  selbst 401 zu antworten. Ausnahme nur Desktop-Kernel (`isDesktopLoopbackKernel` →
-  `mcpOAuthSessionlessCallback`). Der Auth-Failure-Hook in `index.ts` startet keinen Flow mehr und
+  selbst 401 zu antworten. Eine Ausnahme ohne Session gibt es nicht (die frühere für den
+  Desktop-Kernel ist mit der Desktop-App entfallen, ADR 0455). Der Auth-Failure-Hook in `index.ts` startet keinen Flow mehr und
   schreibt keine Authorize-URL in den Modelltext.
 - **Tool-Ausgaben pro Turn (#1961, ADR-0177).** `PerTurnBuffer` (`@idaria/diagrams`); Office
   und Diagrams legen Ausgaben unter der Turn-ID ab, der Sink (im Turn-Kontext aufgerufen) leert
@@ -7408,10 +7408,10 @@ Siehe §3 „Ersteinrichtung `POST /api/v1/auth/setup`“ und `docs/security-arc
 | Variable | Wirkung |
 |---|---|
 | `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Die Middleware generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
-| `IDARIA_DESKTOP_EMBEDDED` | `true`/`false`, Default `false`. Setzt **nur** der Supervisor der Desktop-App. Zusammen mit einer Loopback-`HOST` braucht der Wizard kein Token. Allein wirkt der Schalter nicht, und `HOST=127.0.0.1` ohne ihn auch nicht (Reverse-Proxy auf demselben Host). Nicht auf Servern setzen. |
+| `IDARIA_DESKTOP_EMBEDDED` | **Entfallen** mit der Desktop-App (ADR 0455). Ein übrig gebliebener Eintrag in einer Env-Datei wird ignoriert; der Wizard braucht auf jeder Installation das Setup-Token. |
 | `HOST` | Bind-Adresse des Kernels, Default `::`. Für die Setup-Token-Ausnahme zählt nur eine literale Loopback-Adresse (`127.0.0.0/8`, `::1`, `::ffff:127.x`), kein `localhost`. |
 | `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
-| `AUTH_PASSWORD_POLICY` | `strict` oder `relaxed`, Passwort-Policy für lokale Konten (ADR 0396), angewendet von Wizard, Admin-Anlage, Admin-Reset und `ADMIN_BOOTSTRAP_PASSWORD`. `strict`: mindestens 15 Zeichen, kein häufig benutztes Passwort, kein Wiederholungsmuster; E-Mail, Name, `idaria` und Hostname zählen nicht zur Länge. `relaxed`: mindestens 8 Zeichen, nur für Entwicklungs-Stacks. Nicht gesetzt: `relaxed` unter `NODE_ENV=development`, sonst `strict` (ausgeliefertes Image und Desktop-App sind `strict`). `relaxed` schreibt bei jedem Start eine Warnung ins Log, die Admin-UI zeigt sie an. Bestandskonten melden sich weiter an und werden beim nächsten Sign-in markiert, wenn ihr Passwort die Policy nicht erfüllt. |
+| `AUTH_PASSWORD_POLICY` | `strict` oder `relaxed`, Passwort-Policy für lokale Konten (ADR 0396), angewendet von Wizard, Admin-Anlage, Admin-Reset und `ADMIN_BOOTSTRAP_PASSWORD`. `strict`: mindestens 15 Zeichen, kein häufig benutztes Passwort, kein Wiederholungsmuster; E-Mail, Name, `idaria` und Hostname zählen nicht zur Länge. `relaxed`: mindestens 8 Zeichen, nur für Entwicklungs-Stacks. Nicht gesetzt: `relaxed` unter `NODE_ENV=development`, sonst `strict` (das ausgelieferte Image ist `strict`). `relaxed` schreibt bei jedem Start eine Warnung ins Log, die Admin-UI zeigt sie an. Bestandskonten melden sich weiter an und werden beim nächsten Sign-in markiert, wenn ihr Passwort die Policy nicht erfüllt. |
 
 ### Anmelde-Rate-Limit
 
@@ -7430,7 +7430,7 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 | Variable | Wirkung |
 |---|---|
 | `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess der Middleware, mit deren OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/operator/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-registry`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`middleware/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Middleware-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `middleware/.env`. |
-| `MCP_STDIO_RUN_AS` | Optional, POSIX-Benutzername (#2306, ADR-0270). Jedes stdio-MCP-Kind startet über `sudo -n -E -H -u <user> --`; das Image setzt `idaria-mcp`, legt den System-User an und liefert die sudoers-Regel (`node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`, `!use_pty`, `runcwd=~`). Das Kind läuft unter eigener UID: kein Lesen von `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`, Provider-Keys) und kein Zugriff auf `/data` (Entrypoint setzt `0700`). Gesetzt und der Wechsel klappt nicht (Probe `sudo … -- true`, Erfolg gecacht, Fehler 30 s): Connect wird mit `code: stdio_isolation_unavailable` abgewiesen (Discover → 502 `mcp_discover_failed`), kein Prozess, kein Fallback. Ungesetzt (from-source, Desktop): Kind läuft unter dem Middleware-User. Die Env des Kinds ist immer bereinigt: SDK-Basis + `LANG`/`LC_ALL`/`LC_CTYPE`/`TZ` + Config-Env der Zeile (`stdioLaunch`). Ein `/bin/sh`-Shim setzt `umask 077` und pro Server einen eigenen npm-Cache (`$HOME/.npm-cache/<sha256(id)[:16]>`); er ist zugleich Supervisor (#2329, ADR-0317): Server in eigener Prozessgruppe (`setsid`), bei SIGTERM oder totem sudo-Elternprozess TERM an die Gruppe, nach `MCP_STDIO_STOP_GRACE_S` (3 s) KILL — kein Waisenprozess unter `idaria-mcp`. Alle stdio-Server teilen den einen User und können gegenseitig ihre Config-Werte lesen (Restrisiko ADR-0270). Netz und CPU teilt das Kind weiter mit der Middleware. `GET /mcp-servers` meldet `stdioIsolationError`, wenn die Probe scheitert. |
+| `MCP_STDIO_RUN_AS` | Optional, POSIX-Benutzername (#2306, ADR-0270). Jedes stdio-MCP-Kind startet über `sudo -n -E -H -u <user> --`; das Image setzt `idaria-mcp`, legt den System-User an und liefert die sudoers-Regel (`node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`, `!use_pty`, `runcwd=~`). Das Kind läuft unter eigener UID: kein Lesen von `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`, Provider-Keys) und kein Zugriff auf `/data` (Entrypoint setzt `0700`). Gesetzt und der Wechsel klappt nicht (Probe `sudo … -- true`, Erfolg gecacht, Fehler 30 s): Connect wird mit `code: stdio_isolation_unavailable` abgewiesen (Discover → 502 `mcp_discover_failed`), kein Prozess, kein Fallback. Ungesetzt (from-source): Kind läuft unter dem Middleware-User. Die Env des Kinds ist immer bereinigt: SDK-Basis + `LANG`/`LC_ALL`/`LC_CTYPE`/`TZ` + Config-Env der Zeile (`stdioLaunch`). Ein `/bin/sh`-Shim setzt `umask 077` und pro Server einen eigenen npm-Cache (`$HOME/.npm-cache/<sha256(id)[:16]>`); er ist zugleich Supervisor (#2329, ADR-0317): Server in eigener Prozessgruppe (`setsid`), bei SIGTERM oder totem sudo-Elternprozess TERM an die Gruppe, nach `MCP_STDIO_STOP_GRACE_S` (3 s) KILL — kein Waisenprozess unter `idaria-mcp`. Alle stdio-Server teilen den einen User und können gegenseitig ihre Config-Werte lesen (Restrisiko ADR-0270). Netz und CPU teilt das Kind weiter mit der Middleware. `GET /mcp-servers` meldet `stdioIsolationError`, wenn die Probe scheitert. |
 | `REGISTRY_URLS` | JSON-Liste `[{name,url,token?}]` der Plugin-Registries (Hub-Quellen). Wird **nur beim ersten Boot** gelesen (#1483): `seedRegistriesOnFirstBoot` schreibt die Liste nach `platform_settings` → `registry.list`; danach verwaltet Admin · Registries sie, und eine geleerte Liste bleibt über Neustarts leer. Ungesetzt → `registry.idaria.ai` (ADR-0365; ältere Instanzen mit `hub.idaria.ai` laden dort weiter); `'[]'` → Instanz ohne Registry (ZIP-Upload geht weiter). DB-loser Boot seedet weiterhin bei jedem Start. |
 | `REGISTRY_FETCH_TIMEOUT_MS` | Deadline für den Index-Abruf einer Registry, Body inklusive (#1458). Default `5000`, Werte über `8000` werden geklemmt, damit `GET /api/v1/store/plugins` unter dem 10-s-Budget der Web-UI (`RSC_FETCH_TIMEOUT_MS`) antwortet. Ergebnisse cacht `RegistryClient` pro Registry (5 min ok, 60 s Fehler), parallele Anfragen teilen einen Abruf, jede Admin-Änderung leert den Cache. Artefakt-Downloads haben eine eigene 120-s-Deadline. |
 | `MCP_RESCAN_INTERVAL_MS` | Intervall des periodischen Re-Scans aller aktiven MCP-Server in ms (`src/index.ts`), Default 6 h, `0` schaltet ihn ab. Prüft bei jedem Lauf dieselbe Outbound-Regel und denselben stdio-Schalter wie ein manueller Discover. |
@@ -7454,7 +7454,6 @@ AGENTS.md jede Env-Variable an einer Stelle dokumentiert haben will:
 | `IDARIA_EXPECT_LOOPBACK=1` | Die Loopback-MCP-Tests **scheitern** statt sich selbst zu überspringen, wenn die Sandbox keinen 127.0.0.1-Listener erlaubt. Ohne das meldet ein Runner ohne Listener die ganze Datei grün, ohne etwas zu prüfen (#1017). CI setzt es. |
 | `IDARIA_CLI_LIVE_PROBE=1` | Startet die Live-Probe: echte `claude`-CLI mit dem Produktions-argv, die einen Shell-Befehl ablehnen muss. Kostet Abo-Kontingent und braucht eine eingeloggte CLI, daher opt-in. |
 | `IDARIA_CLI_NEGATIVE_CONTROL=1` | Ergänzt die Probe um die Gegenprobe mit dem argv von vor #991, das erwartungsgemäß ein Built-in-Tool erreicht. Lässt die CLI dabei bewusst einen Shell-Befehl auf dieser Maschine ausführen, deshalb ein eigener Schalter. |
-| `IDARIA_EMBEDDED_PG_IT=require` | Wird nur vom Desktop-Test `desktop/test/embeddedDb.integration.test.mts` gelesen (läuft mit `npm test` in `desktop/`), nicht von der Desktop-App. Die Datei **scheitert** dann, statt sich zu überspringen, wenn `desktop/node_modules` keine `@embedded-postgres`-Engine für die Plattform enthält oder der Test als root läuft (initdb verweigert root), und statt ihre pgvector-Prüfungen wegzulassen, wenn in der Engine kein pgvector eingespielt ist. Ohne den Schalter meldet ein solcher Lauf die Datei grün, obwohl er weniger oder nichts geprüft hat. Nur der Wert `require` wirkt. Der Workflow `desktop-apps` setzt ihn unter macOS und Linux, nachdem er pgvector eingespielt hat; unter Windows läuft der Test dort nicht, weil die Runner als Administrator laufen und `postgres.exe` unter einem solchen Konto nicht startet. |
 
 ### Privacy-Shield-Klammer
 
@@ -7690,7 +7689,6 @@ DIAGRAM_MAX_PNG_BYTES=900000               # <1 MB Teams-Limit (auch Manifest-De
 BUCKET_NAME, AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
 # Lokaler Attachment-Store ohne S3 (platform/attachmentStore.ts). Greift nur, wenn
 # die vier S3-Werte NICHT alle gesetzt sind; wird als `tigrisStore` veröffentlicht.
-# Die Desktop-App setzt ihn, wenn der Wizard-Schalter „Anhänge“ an ist.
 # GET /health → attachments.store: 's3' | 'filesystem' | 'none' (nie Pfad/Bucket).
 ATTACHMENT_STORE_DIR=/data/attachments     # Objekte unter sha256(key), 0700/0600, kein Ablauf
 WEB_CHAT_UPLOADS_PER_ACCOUNT=200          # ADR-0333: Web-Chat-Uploads pro Account (429 chat_upload.account_limit)
@@ -7772,15 +7770,12 @@ Feld des Plugins → `IDARIA_EMBEDDING_MODEL_DIR` → `PLATFORM_DATA_DIR/embeddi
 → legacy `var/embedding-models`.
 
 **Warum es diese Variable gibt.** Der alte Default `var/embedding-models` ist
-*relativ* und löst gegen das Arbeitsverzeichnis der Middleware auf — in der
-Desktop-App ist das `<app bundle>/Resources/idaria/middleware`, also **innerhalb
-der signierten Anwendung**. Der Download von ~129 MB dorthin gelingt und
-invalidiert dabei die Code-Signatur; Gatekeeper verweigert dann den nächsten
-Start, und die einzige Rettung ist eine Neuinstallation. Gewichte sind mutabler
-Per-User-State und gehören zum Rest davon (Vault, eingebettete DB,
-Plugin-Uploads), nie in die read-only Anwendung. Die Desktop-Shell setzt die
-Variable auf Electrons `userData`; Docker/Fly kommen über `PLATFORM_DATA_DIR`
-auf das gemountete Datenvolume. Nur der Legacy-Zweig kann im Bundle landen, und
+*relativ* und löst gegen das Arbeitsverzeichnis der Middleware auf. In der
+früheren Desktop-App (entfallen, ADR 0455) lag das **innerhalb der signierten
+Anwendung**, und der Download dorthin invalidierte die Code-Signatur. Gewichte
+sind mutabler State und gehören zum Rest davon (Vault, Plugin-Uploads), nie in
+das Anwendungsverzeichnis. Docker/Fly kommen über `PLATFORM_DATA_DIR` auf das
+gemountete Datenvolume; `IDARIA_EMBEDDING_MODEL_DIR` bleibt als Server-Option. Nur der Legacy-Zweig kann im Bundle landen, und
 er ist in jedem paketierten Deployment unerreichbar, weil dort mindestens eine
 der beiden anderen Variablen gesetzt ist.
 
@@ -9341,85 +9336,20 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   Eintrag in `scripts/copy-build-assets.mjs` + dieser CI-Schritt + der Pfad in
   `test/mcpDelegationBackfillMigration.pg.test.ts` (liest das Verzeichnis und nennt es noch
   „live migration series“); das Dockerfile kopiert es nicht.
-- **Desktop-Refresh (Electron 44.5.1, electron-builder 26.17.0) — erledigt (#1259).** `desktop` ist
-  das dritte Bein der Audit-Matrix, `npm audit` dort bei 0. Weil jeder Push auf `main` über
-  `auto-release.yml` sofort ein signiertes Release samt Update-Feeds baut, lief der Refresh vor dem
-  Merge als Dispatch-Build mit Wegwerf-Tag und durch `desktop-upgrade-smoke.yml` (#1270). Der Smoke
-  ersetzt die früher manuellen Schritte (2) und (2b): frische GitHub-Runner (macOS arm64, Windows x64
-  mit Basic-User-Token, Linux-AppImage mit gnome-keyring), keine produktive Installation.
-  (0a)/(0b) Brücken-Release v0.167.9 mit Hold-back-Hinweis und Secrets-Fix. (1) Der erste
-  Dispatch-Build (36899325147) war in allen Targets grün und trotzdem nicht startfähig: electron-builder
-  26 lässt das oberste `node_modules` jeder `extraResources`-Quelle weg (`app-builder-lib`
-  `util/filter.js`), der Kernel starb mit `ERR_MODULE_NOT_FOUND`. Gefunden hat das der erste
-  Smoke-Lauf (36981332723). Fix: eigene `extraResources`-Einträge für beide `node_modules`, Ausschluss
-  in den Eltern-Einträgen, `afterPack` prüft das Paket auf jeder Plattform, und
-  `scripts/check-packaged-runtime.test.mjs` lässt den Block durch electron-builders eigenen Kopiercode
-  laufen. Finaler Build 36984867502 (Tag `v0.0.0-desktop-refresh.5`), alle vier Targets grün.
-  (2)/(2b) Smoke-Lauf 36989068863: frische Installation und Upgrade über v0.167.14 auf allen drei
-  Plattformen grün, `secrets.enc` byte-identisch, jedes gespeicherte Secret feldweise gleich,
-  Recovery-Key unverändert, Provider-Key verifiziert. (2c) dieser Eintrag, CHANGELOG, `docs/upgrading.md`
-  und §4a nennen v0.167.14 als letztes Release auf Electron 37. (3) Required Checks
-  `audit (high+critical block) (desktop)` und `desktop (typecheck + test)` nach dem Merge.
-  **Nächster Electron-Major:** Dispatch-Build mit Wegwerf-Tag, dann `desktop-upgrade-smoke.yml` mit
-  dessen Run-ID (`desktop/README.md` § Install and upgrade smoke); nie auf einer produktiven
-  Installation.
-- **Beenden während des ersten UI-Ladens: erledigt.** `classifyBootFailure` meldet einen
-  Abbruch durch Beenden als `interrupted`; `presentBootFailure` loggt ihn nur noch (INFO), ohne
-  Fehlerdialog und ohne `[main] boot failed`. Vor `app.exit` wird das Desktop-Log geleert, damit
-  Shutdown-Zeilen nicht verloren gehen.
-- **Synchrones `safeStorage` endet mit Electron 46.** Electron 45 markiert
-  `safeStorage.isEncryptionAvailable`/`encryptString`/`decryptString` als deprecated, Electron 46
-  entfernt sie zusammen mit Chromiums synchronem OSCrypt-Backend (Electron
-  `docs/breaking-changes.md`). `desktop/src/secrets.ts` nutzt genau diese drei. Vor dem Sprung
-  auf 46 auf `isAsyncEncryptionAvailable`/`encryptStringAsync`/`decryptStringAsync` umstellen
-  (laut Electron dieselben Key-Stores, alte `secrets.enc` bleibt lesbar) und den Upgrade-Lauf
-  (2b) oben wiederholen. Dependabot ignoriert Electron-Majors nicht, der Bump-PR kommt also.
-- **Datenverzeichnis-Dialog ohne `defaultPath`** (`desktop/src/ipc.ts`): seit Electron 43 öffnet
-  `showOpenDialog` ohne `defaultPath` im Downloads-Ordner — für ein Postgres-Datenverzeichnis ein
-  schlechter Startpunkt. `defaultPath` auf das Home- oder das aktuelle Datenverzeichnis setzen.
 - **`test/graphBackfill.test.ts` ist zeitabhängig.** Zwei direkt nacheinander geloggte Turns
   bekommen dieselbe Turn-ID, wenn sie in dieselbe Millisekunde fallen (`SessionLogger`,
   millisekundengenaue Zeit); dann trägt der zweite rekonstruierte Turn die Entity des ersten. Im
   warmen Prozess passiert das auf Node 22 und 24 fast immer. Grün ist der Test nur, weil der
-  kalte erste Aufruf meist über die Millisekunde hinaus dauert — unter Electron 44s Node 24 in
-  rund 15–25 % der Läufe nicht. Test mit festen `time`-Werten schreiben oder die Turn-ID
+  kalte erste Aufruf meist über die Millisekunde hinaus dauert. Test mit festen `time`-Werten schreiben oder die Turn-ID
   kollisionsfrei machen.
-- **Zwei Node-Majors für denselben Kernel; auf Electrons Node läuft seine Test-Suite in keinem
-  CI-Job.** Entscheidung mit dem Desktop-Refresh: Die Desktop-App startet Kernel und Web-UI mit
-  Electrons eingebettetem Node (`ELECTRON_RUN_AS_NODE`, `desktop/src/supervisor.ts`), seit
-  Electron 44 also Node 24.21.0 — keine Electron-Linie, die noch Sicherheitsfixes bekommt, hat
-  Node 22. Server-Images, Entwicklung, CI und der Desktop-Release-Build, der den Kernel
-  installiert und baut, bleiben auf Node 22 (`docs/security-architecture.md` §4a). `engines` in
-  `middleware/package.json` bleibt deshalb `>=22.13.0 <23`: Mit `engine-strict`
-  (`middleware/.npmrc`) ist es ein Install-Gate für genau diese Toolchain, wie
-  `scripts/check-node-version.mjs` vor `npm install` und `npm test`. Die Desktop-Laufzeit geht
-  durch keins von beiden; eine Node-24-Freigabe dort öffnete nur die Toolchain. Der Job
-  `desktop (typecheck + test)` läuft auf Node 24, weil der Shell-Code im Electron-Hauptprozess
-  läuft. Den Kernel prüfen unter Electrons Node bisher nur „Verify native modules load under the
-  Electron ABI“ (`desktop-apps.yml`) und der Start einer gebauten App. **Offen:** ein CI-Bein,
-  das wie der Release-Build unter Node 22 installiert und baut und dann die Unit-Suite mit
-  Electrons Binary startet, an `npm test` und seinem `pretest`-Guard vorbei, aus `middleware/`:
-  `ELECTRON_RUN_AS_NODE=1 ../desktop/node_modules/.bin/electron --import tsx --test …`
-  (Electron lädt sein Binary beim ersten Aufruf herunter). Electrons Binary statt
-  `setup-node@24`, weil Electrons Node gegen BoringSSL gebaut ist: `node:crypto` kennt dort 28
-  Cipher, 9 Hashes und 4 Kurven (Node 24: 130/52/82), und fehlt dem Kernel oder einer
-  Abhängigkeit davon etwas, fällt es nur dort auf. Die Primitive des Kernels selbst
-  (sha1/sha256 als Hash und HMAC, `aes-256-gcm`, `hkdfSync`, `RSA-SHA256`, Ed25519) laufen
-  unter Electron 44.5.1, und die Unit-Suite lief dort lokal mit diesem Aufruf durch
-  (2026-10-01, macOS arm64): 10324 Tests, 2 rot — `cliSpawnGate` (liest die lokal installierte
-  `claude`-CLI, unter Node 22 genauso rot; seit 2026-10-05 behoben, der Miner liest das
-  Layout ab 2.1.286, siehe `docs/security-architecture.md`) und der `graphBackfill`-Flake. Required erst, wenn
-  der Flake behoben ist.
-- **Kleinkram aus dem Desktop-Refresh:** der Schritt „Allow git-https for git dependencies“ in
-  `desktop-apps.yml` ist tot (kein Lockfile zieht mehr eine git-Abhängigkeit); das leere
+- **Kleinkram in CI:** das leere
   Root-`package-lock.json` ohne `package.json` kann weg; der Audit-Schritt installiert
   `npm@latest` ungepinnt.
 - **Typecheck-Ratchet `test/` + `scripts/` (#573): 347 bekannte Fehler in 120 Dateien**
   (`middleware/test-typecheck-baseline.json`, Stand 2026-09-29). `npm run typecheck:test`
   blockt nur *neue* Fehler. Abbau: `npm run typecheck:test -- --report`, fixen,
   `-- --update` senkt die Baseline (nie erhöhen). Ziel: leere Baseline, dann den Ratchet
-  durch ein hartes `tsc -p test/tsconfig.json` ersetzen, wie `desktop` es mit
-  `typecheck:test` schon tut.
+  durch ein hartes `tsc -p test/tsconfig.json` ersetzen.
 - **Prompt-PII C0, Locale `nl`: strukturierter Recall 88,2 % statt 0,97.** Der Floor in
   `packages/harness-plugin-privacy-guard/src/validation/ci-baseline.json` steht für `nl` auf
   0.84 (de/en/es/fr/it: 0.97). Ursachen: NL-Adressen (`straat`/`gracht`/`plein`, Postcode
@@ -10378,228 +10308,20 @@ zu geben.
   Vault-Keys weiter `ANTHROPIC_API_KEY` (derselbe Key). Der Refresher sollte das
   zumindest als Warnung loggen.
 
-### Desktop-Shell: restliche Flächen folgen nicht der UI-Sprache (#1074 follow-up)
+### Lokaler Attachment-Store (`ATTACHMENT_STORE_DIR`) — Folgepunkte
 
-#1074 hat die Shell-Dialoge (Updater, Boot-Fehler, Recovery-Key) und die
-Menü-Überschriften auf die UI-Sprache umgestellt: Die Web-UI pusht ihre Sprache
-über `idaria:uiLocale`, `desktop/src/shellLocale.ts` hält und persistiert sie in
-`userData/ui-locale.json`. Offen sind:
+Der Store kam mit dem Wizard der Desktop-App und bleibt als Server-Option
+(`security-architecture.md` §10j); die Desktop-Punkte sind mit der App entfallen
+(ADR 0455). Offen:
 
-- **Tray-Menü** (`desktop/src/tray.ts`) — Labels fest auf Englisch.
-- **Datenordner-Auswahl und Cloud-Sync-Warnung** (`desktop/src/ipc.ts`,
-  `chooseDataDirWithSyncWarning`) — Titel, Buttons und Text fest auf Englisch.
-- **Lade- und Setup-Wizard-Seiten** (`desktop/src/renderer/wizard-i18n.js`) —
-  richten sich nach `navigator.language`, also nach der OS-Sprache. Seit #1074
-  sichtbar inkonsistent: ein Boot-Fehler- oder Recovery-Dialog spricht die
-  persistierte UI-Sprache, die Ladeseite dahinter die OS-Sprache. Die Reparatur
-  wäre, der Seite den Wert aus `shellLocale` mitzugeben, statt
-  `navigator.language` zu lesen.
-- **Electrons eigene `role:`-Menüeinträge** folgen der OS-Sprache; außerhalb
-  unserer Reichweite, nur zu benennen.
-
-### Desktop: Schlüsseldatei `secrets.enc` — offene Punkte
-
-Die Desktop-App erzeugt neue Schlüssel nur noch, wenn `secrets.enc` fehlt
-(ENOENT). Jede andere Lesestörung stoppt den Boot mit einem
-Wiederherstellungsdialog, und jedes Neuschreiben läuft über `.bak`, Temp-Datei
-und Rename (`desktop/src/secretsBlob.ts`, `secretsStore.ts`,
-security-architecture §8a). Bewusst offen:
-
-- **`platform-data/` im Pre-Update-Snapshot.** Der Snapshot enthält `pgdata/`
-  und `<snapshot>.secrets.enc`, aber nicht den Kernel-Tresor
-  `platform-data/vault.enc.json` und nicht `installed.json`. Ein Restore bringt
-  Datenbank und Schlüssel zurück, nicht den Tresorstand zum Snapshot-Zeitpunkt.
-- **Recovery-Key wieder einspielen.** `exportRecoveryKey` ist reine Anzeige. Es
-  gibt keinen Weg, einen gesicherten Schlüssel zu importieren, etwa nach
-  Verlust des Keychain-Eintrags oder beim Rechnerumzug. `.bak` und
-  Snapshot-Kopie sind mit demselben Keychain-Eintrag verschlüsselt und helfen
-  dort nicht.
-- **Bestätigter Neuanfang mit neuen Schlüsseln.** Der Fehlerdialog bietet
-  absichtlich keinen solchen Button, weil er auch bei einer bloß verweigerten
-  Keychain-Abfrage erscheint. Heute ist der Neuanfang ein manueller Schritt
-  (Datenordner beiseite verschieben). Ein eigener, bestätigter Weg außerhalb
-  dieses Dialogs wäre die Ergänzung, sinnvollerweise zusammen mit dem Import.
-- **Recovery-Key im Wizard erst nach der Ordnerwahl zeigen.** Der
-  Reveal-Button liest den Schlüssel aus `userData`, bevor `complete` den
-  gewählten Datenordner setzt (`ipc.ts`). Liegt dort schon eine `secrets.enc`,
-  gilt deren Schlüssel und nicht der angezeigte. Die Reparatur: den Override
-  zuerst anwenden oder den Schlüssel erst danach anzeigen.
-- **Verwaiste `.secrets.enc`-Kopien.** Das Pruning entfernt die Kopie zusammen
-  mit ihrem Snapshot-Ordner. Wer Snapshot-Ordner von Hand löscht, lässt die
-  Kopie daneben liegen.
-
-### Desktop: Passwörter für die eingebettete Postgres — offene Punkte
-
-Die eingebettete PostgreSQL verlangt für jede Verbindung ein SCRAM-Passwort,
-der Kernel verbindet sich als `idaria_kernel` ohne Superuser-Rechte
-(`desktop/src/embeddedDbAuth.ts`, security-architecture §8b). Weil
-`idaria_kernel` seine Datenbank besitzt, behandelt die Shell diese Datenbank
-als nicht vertrauenswürdig: Jede Wartungsverbindung pinnt einen festen
-`search_path` (Systemkataloge zuerst, überstimmt `ALTER DATABASE/ROLE ... SET`),
-der Ownership-Transfer schema-qualifiziert seine Aufrufe (`pg_catalog.format`)
-und pinnt den `search_path` zusätzlich selbst
-(`desktop/src/embeddedDbOwnership.ts`). Die Verifikation lehnt die Kernel-Rolle
-außerdem ab, wenn sie Mitglied irgendeiner Rolle ist.
-
-Unter macOS und Linux lauscht der Server nur auf einem Unix-Socket in
-`<userData>/pg-socket` (0700, Eigentümer geprüft; bei zu langem Pfad ein
-privates Temp-Verzeichnis pro Start), ohne TCP; die `DATABASE_URL` des Kernels
-nennt das Socket-Verzeichnis als Host (`desktop/src/embeddedDbEndpoint.ts`).
-Die Shell verbindet sich nur per SCRAM (`desktop/src/scramOnlyConnect.ts`:
-Klartext-, MD5- oder Login ohne SCRAM-Austausch wird abgelehnt, bevor ein
-Passwort rausgeht). "Bereit" heißt: `postmaster.pid` nennt den gestarteten
-Prozess mit Status `ready`, ohne Zugangsdaten; danach muss der erste
-Superuser-Login das eigene `data_directory` melden, bevor das Kernel-Passwort
-irgendwohin geht. Bewusst offen:
-
-- **Windows: Kernel-Pools sind inzwischen SCRAM-only.** Windows bleibt auf
-  `127.0.0.1`. Die Shell startet den Kernel mit `IDARIA_DB_REQUIRE_SCRAM=1`,
-  und die Pools des Kernels (`createNeonPool`, `coreMigrations`) nutzen dann
-  `ScramOnlyClient` (`new Pool({ Client })`): Klartext, MD5 oder ein Login
-  bzw. ReadyForQuery ohne von pg verifizierten SCRAM-Austausch scheitern, bevor
-  Passwort oder Query rausgehen. Stirbt der Server, stoppt die Shell zuerst den
-  Kernel und startet danach Datenbank und Kernel neu (`desktop/src/supervisor.ts`).
-  Überlebt der Kernel auch SIGKILL, startet nichts automatisch neu, und das
-  Tray zeigt den Fehler. Weiter möglich: auch unter
-  Windows ein Unix-Socket (PostgreSQL ab 13 kann AF_UNIX unter Windows 10
-  1803+) in einem Verzeichnis mit Nutzer-ACL, das nähme den freien Port ganz
-  weg.
-- **Windows: Port-Besetzung bricht den Start ab.** Zwischen Portwahl und
-  Serverstart sowie während einer Single-User-Reparatur ist der Port frei;
-  ein anderer lokaler Nutzer, der ihn dann bindet, bekommt kein Passwort, lässt
-  aber den Boot scheitern (der nächste Start wählt einen freien Port). Ein
-  automatischer Neuversuch mit neuem Port wäre die Ergänzung.
-- **Mitgliedschaft schlägt fehl statt sich zu reparieren.** Erhält
-  `idaria_kernel` je eine Rollen-Mitgliedschaft (heute nur über die geschlossene
-  Umleitung erreichbar, oder ein künftiges Feature, das bewusst eine vergibt),
-  bricht der Start ab statt sie zu entziehen; der Rückweg ist der
-  Pre-Update-Snapshot (security-architecture §8a). Ein `REVOKE` aller
-  Mitgliedschaften im Provisioning wäre die selbstheilende Alternative, falls
-  das je nötig wird.
-- **Kernel-Passwort im Kindprozess-Environment.** Es steckt in `DATABASE_URL`
-  und ist damit für Prozesse desselben OS-Nutzers lesbar (`ps eww`), dieselbe
-  Grenze wie bei `VAULT_KEY`. Die Härtung wäre die Übergabe per stdin/fd.
-- **Kein externer Zugriff auf die eingebettete Datenbank.** Beide Passwörter
-  bleiben verschlüsselt in `secrets.enc`, und kein unterstützter Weg gibt sie
-  heraus; ein lokales Werkzeug (psql, ein GUI-Client) kommt nicht mehr an die
-  Daten. Wird das gebraucht, wäre ein Operator-Export des Kernel-DSN hinter
-  einer Bestätigung im Hilfe-Menü die Ergänzung.
-- **Migration und Laufzeit teilen sich eine Rolle.** `idaria_kernel` besitzt
-  die Datenbank und führt Kern- und Plugin-Migrationen aus, beim Boot und bei
-  jeder Plugin-Aktivierung. Eine reine DML-Rolle für die Laufzeit bräuchte im
-  Kernel eine zweite DSN für Migrationen.
-- **pgvector-Updates.** Die Extension gehört dem Superuser. Ein
-  `ALTER EXTENSION vector UPDATE` nach einem Engine-Update mit neuerer
-  pgvector-Version kann nur die Shell ausführen; heute führt es niemand aus.
-- **Windows-Stop vor der Passwort-Reparatur.** Die Reparatur im Single-User-Modus
-  braucht einen gestoppten Server; `postgres.exe` wird dafür hart beendet (wie
-  jeder Stop dort), der Single-User-Lauf macht danach eine Crash-Recovery.
-
-### Desktop-Shell: Trust-Boundary Renderer → Main
-
-Wizard, Ladeseite, Web-UI und bei In-Window-OIDC auch IdP-Seiten laufen im
-selben Fenster mit demselben Preload. Seit 2026-09-30 gilt, Begründung und
-Details in [`security-architecture.md` §10i](security-architecture.md):
-
-- **IPC:** Jeder Kanal wird in `desktop/src/ipc.ts` über
-  `guardedHandle`/`guardedOn` mit genau einer Surface registriert, nie direkt
-  über `ipcMain`. `desktop/src/ipcSender.ts` entscheidet pro Aufruf anhand von
-  `event.senderFrame`. Setup-Kanäle antworten nur dem gebündelten
-  `wizard.html` im Main-Frame (Pfadvergleich gegen die Installation), und nur
-  solange der Navigator `wizard` zeigt. UI-Pings antworten nur dem Origin der
-  laufenden Web-UI. `getState` ist entfernt.
-- **Preload:** `desktop/src/bridgeSurface.ts` gibt der Web-UI nur
-  `uiReady`/`setUiLocale`, fremden Seiten gar nichts. Plugin-iframes erreichen
-  die Bridge der Web-UI über `window.parent.idaria`. Deshalb darf die
-  `app`-Surface nie eine Methode bekommen, die ein Geheimnis liefert oder
-  schreibt.
-- **Navigation:** `desktop/src/navigationGuards.ts` hängt an jedem
-  webContents und dessen Session. Fremde Links und Popups gehen in den
-  Systembrowser. `file:`, `javascript:`, `data:` und `about:blank` werden
-  abgelehnt. Same-App-Popups öffnen sandboxed und ohne Preload. Subframes
-  dürfen Webseiten und `about:`/`data:`/`blob:` laden, sonst nichts.
-  Web-Redirects bleiben bewusst offen, damit der In-Window-Login per
-  OIDC/Entra funktioniert; ein Redirect auf ein anderes Schema bricht die
-  Navigation ab.
-- **OS-Protokoll-Handler:** Die Session verweigert Electrons
-  `openExternal`-Permission, die Electron ohne Handler jeder Seite gewährt.
-  Damit startet keine Seite, kein Plugin-iframe und kein Redirect ein
-  Programm über ein eigenes Schema (`ms-settings:`, `search-ms:`, …). Web-Links
-  öffnet die Shell selbst, geprüft, über `shell.openExternal`.
-
-Offen:
-
-- **Prüfung auf paketierten Builds (macOS und Windows)** vor dem nächsten
-  Desktop-Release. Automatisch im Install-Smoke (`desktop-upgrade-smoke.yml`):
-  der Wizard komplett (Reveal zeigt den Key, Finish bootet), keine
-  `[ipc] … refused`-Zeile im Log (sonst stimmt der Pfadvergleich nicht:
-  asar-Pfad, Laufwerksbuchstabe), `Object.keys(window.idaria)` in der Web-UI
-  genau `uiReady` und `setUiLocale`, der Anhänge-Schalter (`/health` →
-  `attachments.store: filesystem`, Boot-Zeile, Ordner 0700 auf macOS/Linux).
-  Für Electron 44 belegt Lauf 36989068863 keine `[ipc]`-Zeile und die
-  Anhänge-Boot-Zeile auf allen drei Plattformen. Von Hand bleiben:
-  Plugin-Autor-Link, GitHub-Hilfe-Link und ein Link in einer Chat-Antwort
-  öffnen im Systembrowser; ein Same-App-Popup hat kein `window.idaria`; ein
-  Link mit eigenem Schema in einer Plugin-UI startet kein Programm (Log:
-  `[nav] blocked a subframe navigation`); der Entra-Login-Rundlauf klappt
-  inklusive Passwort-POST.
-- **Abmelden einer OIDC-Sitzung:** Die IdP-End-Session-URL öffnet jetzt im
-  Systembrowser, der einen eigenen Cookie-Speicher hat. Die IdP-Sitzung im
-  App-Fenster bleibt also bestehen. Folgepunkt für die Web-UI: in
-  `web-ui/app/_components/AuthBadge.tsx` bei vorhandener Desktop-Bridge direkt
-  auf `/login` gehen statt den IdP-Hop zu versuchen.
-- **Web-Redirects auf fremde Seiten** werden nicht blockiert. Das ist die
-  akzeptierte Rest-Ausnahme aus §10i: Solche Seiten bekommen keine Bridge,
-  jeder Handler lehnt sie ab, und auch sie erreichen keinen
-  OS-Protokoll-Handler.
-- **Übrige Session-Permissions: erledigt (deny-by-default mit Allowlist).** Request- und
-  Check-Handler teilen eine Regel (`canGrantPermission` in `desktop/src/navigationPolicy.ts`):
-  gewährt wird nur, was in `GRANTABLE_PERMISSIONS` steht, und nur dem Main-Frame eines eigenen
-  Dokuments der App (Origin von Kernel oder Web-UI laut `decideNavigation`, oder der gebündelte
-  Wizard per Dateipfad). Heute steht dort nur `clipboard-sanitized-write` für die Kopier-Knöpfe in
-  Web-UI und Wizard. Subframes bekommen nichts, auch nicht auf dem Origin der Web-UI, wo
-  Plugin-UIs und die Builder-Vorschau laufen; ob Plugin-UIs kopieren dürfen, bleibt eine
-  Produktentscheidung. Eine neue Funktion mit berechtigungspflichtiger Web-API trägt ihre
-  Permission samt Aufrufstellen in die Liste ein.
-
-### Desktop-Shell: Wizard-Schalter — Folgepunkte
-
-Seit 2026-09-30 gilt [`security-architecture.md` §10j](security-architecture.md):
-Ein Wizard-Schalter ändert die Kernel-Env oder existiert nicht. Übrig ist
-**Anhänge** (`ATTACHMENT_STORE_DIR` → lokaler `tigrisStore`, Readiness über
-`/health` → `attachments.store`, geprüft von `Supervisor.confirmCapabilities`).
-Semantisches Gedächtnis und Diagramme wurden aus dem Wizard entfernt, weil die
-Shell sie nicht einschalten kann. Offen:
-
-- **Semantisches Gedächtnis als echter Opt-in.** Darf nur mit Verdrahtung
-  zurück in den Wizard: Gewichte-Download aus der Shell heraus (heute nur über
-  die Admin-Route `POST /api/v1/admin/embedding-provider/local-model/fetch`,
-  also mit Operator-Session), danach Selbst-Reaktivierung des Adapters,
-  Neubewertung des Embedding-Gates und ein Readiness-Signal auf `/health`, das
-  die Shell prüft — plus ein `supervisorKernelEnv`-Test, der das pinnt.
-- **Diagramme** brauchen eine Owner-Entscheidung: gehosteter Renderer (ein
-  neuer Datenabfluss der Diagramm-Quellen an einen Dienst außerhalb des
-  Rechners) oder ein mitgelieferter Renderer (Kroki ist JVM-basiert und lässt
-  sich nicht bündeln). Selbst dann fehlt Speicher: `@idaria/diagrams` baut
-  einen eigenen S3-Client und nutzt den Kernel-Store nicht.
 - **Office- und Diagramm-Plugin auf den Kernel-Store umstellen.** Beide bauen
   eigene S3-Clients aus ihrer Plugin-Config; mit dem Kernel-`tigrisStore`
-  liefen `create_xlsx`/`create_docx` auch auf dem Desktop.
+  liefen `create_xlsx`/`create_docx` auch mit dem lokalen Store.
 - **Ablauf für den lokalen Store.** S3-Buckets bekommen eine 90-Tage-Lifecycle-
   Regel, `filesystemObjectStore.ts` löscht nichts.
-- **Schalter nach dem Setup ändern.** Es gibt keinen Einstellungs-Pfad; heute
-  nur „Setup erneut ausführen“ nach einem Boot-Fehler.
-- **Readiness sichtbar machen.** Die Prüfung schreibt heute nur eine Log-Zeile
-  (`[boot] attachments: …`, im Boot-Log des Wizards sichtbar). Eine Warnung
-  könnte zusätzlich in Tray oder Web-UI erscheinen.
 - **Wer schreibt in den Store?** Der Web-Chat hat keinen Datei-Upload. Heute
   landen dort nur Dateien von Kanälen, die über den Kernel-Store persistieren
   (Teams mit `TEAMS_ATTACHMENT_STORAGE_ENABLED=true`).
-- **Manuelle Prüfung auf paketierten Builds:** Wizard zeigt einen Schalter
-  plus Hinweis; `setup.json` enthält `capabilities: { attachments }`; das Log
-  zeigt `[boot] attachments: on, kept in the data folder on this computer`;
-  `GET http://127.0.0.1:8769/health` liefert `attachments.store: filesystem`;
-  `<Datenordner>/attachments` existiert mit 0700.
 
 ### Formeln in `create_xlsx` server-seitig auswerten (Option A, zurückgestellt)
 
@@ -10986,7 +10708,7 @@ in `TurnContextValue` fließen — analog `turnId`. `DiagramService` liest dann
 Durable, user-scoped Conversation-Memory über Channel-Grenzen hinweg.
 Treiber: idaria-ui-Orchestrator deklariert `requires:
 crossChannelConversationMemory@1`. Use-Case ist die "S-Bahn → Büro"-
-Continuity (Telegram unterwegs → Desktop-App im Büro nahtlos weiter).
+Continuity (Telegram unterwegs → idaria-ui im Büro nahtlos weiter).
 
 Spec liegt als RFC unter [docs/cross-channel-memory.md](cross-channel-memory.md).
 Kurzfassung:
@@ -11148,13 +10870,12 @@ Ein frischer Checkout braucht diese `dist/`-Exports auch für Tests.
 
 ### Amp-Orbs (2026-11-10)
 
-`.agents/setup` bereitet den Snapshot vor: Node aus der Root-`.nvmrc` für
-den Kernel, Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
-Lockfiles (das Operator-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Middleware-/Workspace-Build,
-native SQLite-/Sharp-Probes sowie Docker Compose und Buildx. Installationen
-nutzen auf beiden Node-Versionen das mit Node 22 gelieferte npm, damit Desktop-
-Install-Skripte nicht von neueren npm-Approval-Defaults übersprungen werden.
-Downloads der Node-Archive werden per SHA-256
+`.agents/setup` bereitet den Snapshot vor: eine Toolchain, Node aus der
+Root-`.nvmrc` für den Kernel, die npm-Abhängigkeiten von `middleware/` (das
+Operator-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen,
+den vollständigen Middleware-/Workspace-Build, native SQLite-/Sharp-Probes sowie
+Docker Compose und Buildx. Seit die Desktop-App entfallen ist (ADR 0455), gibt es
+keine zweite Node-Version mehr. Downloads des Node-Archivs werden per SHA-256
 geprüft. Fehlende ENV-Dateien werden aus den Vorlagen kopiert; existierende
 Dateien bleiben unverändert. Keine Logins oder produktiven Secrets im Setup.
 Modelle und optionale Python-/GPU-Sidecars werden nicht vorab heruntergeladen.
@@ -11175,15 +10896,14 @@ als direkten PATH-Eintrag für den Snapshot. Den Hook für den vorbereiteten
 Selektor `~/.config/idaria/orb-env.sh` registriert erst `.agents/resume` nach
 Aktivierung und bei jedem Wake erneut (idempotent). Nur während Setup einen
 `source`-Eintrag anzulegen reicht nicht: Dann startete ein frischer Orb trotz
-installierter Node-22-/24-Binaries mit Node 26. `.agents/resume.test.mjs`
+installiertem Node 22 mit Node 26. `.agents/resume.test.mjs`
 prüft die durch Profile-Reset und Resume laufende Aktivierung im CI-Job
 `middleware`, inklusive Wiederholung und erhaltener Profileinträge.
 
-Der Hook in `~/.bash_profile` wählt in neuen Login-Shells die
-Toolchain anhand des Git-Roots (auch in verlinkten Worktrees): unter
-`desktop/` Node 24, sonst Node 22. Wer aus dem Root `npm --prefix desktop`
-aufruft, muss Node 24 explizit im PATH setzen; die Auswahl erfolgt beim
-Shell-Start, nicht nach jedem Verzeichniswechsel.
+Der Hook in `~/.bash_profile` setzt in neuen Login-Shells innerhalb eines
+idaria-Checkouts (auch in verlinkten Worktrees) das Node aus dessen `.nvmrc`
+in den PATH; die Auswahl erfolgt beim Shell-Start, nicht nach jedem
+Verzeichniswechsel.
 
 Die Test-DSNs **nicht global exportieren** und `DATABASE_URL` nicht auf die
 Testdatenbank setzen: `npm test` würde PG-Suites parallel aktivieren, während
@@ -12260,7 +11980,7 @@ durch den Web-Sender unten.
   und hydratisiert nur einmal pro Full-Load, ein In-App-Wechsel von `/routines` nach
   `/chat` sähe sonst nichts —, wenn die Hydration fertig ist, wenn der aktive Chat
   wechselt, wenn der Browser-Tab wieder sichtbar wird und wenn das Fenster den Fokus
-  zurückbekommt (ein Desktop-/Electron-Fenster wird nie "hidden"). Die Antwort des PUT
+  zurückbekommt. Die Antwort des PUT
   (das gemergte Dokument) wird ebenso eingefaltet. Re-Read, Einfalten, Clear-Epoche und
   die Visibility-/Focus-Listener stecken im Hook `useProactiveRefresh`
   (`web-ui/app/_lib/chatProactiveRefresh.ts`), den `useChatSessions` einbindet. Findet
@@ -14524,8 +14244,6 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   Tags wie die Middleware. Image-, Service- und Updater-Namen bleiben `web-ui`. Fehlt am
   Pin das `Dockerfile`, schlägt der Leg fehl (kein Skip). `release.yml`/`auto-release.yml`
   reichen das Secret explizit durch.
-- **Desktop:** `desktop-apps.yml` baut das gebündelte UI aus demselben Pin, vor dem
-  git-https-Rewrite; `stage-runtime.mjs`, `paths.ts`, `electron-builder.yml` lesen weiter `./web-ui`.
 - **Lokal:** `node scripts/admin-ui-checkout.mjs [--ref <x>]` klont/fetcht nach `./web-ui`
   (gitignored, detached), verweigert bei uncommitteten Änderungen dort.
   `docker-compose.build.yaml` baut daraus.
@@ -14538,8 +14256,7 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   Test `middleware/test/pluginUiVocabulary.test.ts`. Tailwind 4.3.5 ist devDependency der
   Middleware, die Quellen landen nicht im Image (`.dockerignore`).
 - **Verträge, die der Core nicht mehr lesen kann,** sind als Literal gepinnt:
-  `MCP_INPUT_REPLY_PREFIX` (`middleware/test/mcpInputReplyContract.test.ts`) und die
-  Shell-Locales `de`/`en` (`desktop/test/shellLocale.test.mts`). Ändert sich eine Seite,
+  `MCP_INPUT_REPLY_PREFIX` (`middleware/test/mcpInputReplyContract.test.ts`). Ändert sich eine Seite,
   zieht der Pin-Bump das Literal mit.
 
 ## Operator-Capabilities: Microsoft-Funktionen nur, wo sie da sind (ADR 0398, #2464, 2026-12-07)

@@ -1,6 +1,6 @@
 # Checks out the operator UI (byte5ai/idaria-admin) at the commit this core
 # commit pins in admin-ui.json, into ./web-ui (ADR 0364). Every workflow that
-# builds the UI image or bundles the UI (publish-images, desktop-apps, build)
+# builds the UI image (publish-images, build)
 # goes through here, so the pin is read and validated in one place.
 #
 # The admin repository is public since 2026-12-01, so the checkout works

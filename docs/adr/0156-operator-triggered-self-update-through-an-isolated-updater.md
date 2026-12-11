@@ -43,7 +43,7 @@ without an audit store, and answers `202` at once because the update recreates t
 serves it. The updater pulls every image before stopping anything, pins the version, recreates each
 service with only its image changed, and waits for `/health` to report the new version; on any
 failure it restores the pin and the previous containers. The same ordering, gate and rollback serve
-a Docker engine and a Fly engine. The desktop app updates itself (ADR 0152).
+a Docker engine and a Fly engine.
 
 ## Consequences
 

@@ -122,8 +122,8 @@ for everyone.
    dismisses it, and the latest push must be approved by someone other than
    the person who pushed it. We aim to respond within 5 business days; if
    you don't hear back, ping the PR.
-5. **Required checks**: `middleware`, `schema`, `desktop` and the two
-   `audit` jobs. The memory-access suites run as part of `npm test`; the
+5. **Required checks**: `middleware`, `schema` and the `audit` job
+   (middleware). The memory-access suites run as part of `npm test`; the
    weekly `memory-acl-mutation` run checks that those suites actually catch
    broken access rules.
 6. **Merge**: once a PR is approved and its required checks are green,
@@ -161,10 +161,9 @@ Three rules keep that from turning into a surprise at the end:
   `.github/CODEOWNERS` and on any branch other than `main`. There is no
   release PR to approve: everything in the release was already approved on
   its way into `main`.
-- A release is published as soon as its container images are pushed. The
-  desktop installers are built on request: run the `Desktop apps` workflow
-  with the tag. GitHub's "Latest" flag marks the newest release that has
-  installers, not the newest release (ADR 0372).
+- A release is published as soon as its container images are pushed
+  (ADR 0372), and the highest published version carries GitHub's "Latest"
+  flag. idaria ships no desktop installers (ADR 0455).
 - Each GitHub Release gets a categorized changelog (Added/Changed/Fixed,
   generated from commit subjects by `.github/scripts/generate-changelog.mjs`)
   as part of the same step that creates the tag. This is the canonical,

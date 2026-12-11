@@ -20,24 +20,11 @@ name: auto-release
 # kernel's update check reads the release list and takes the highest published
 # version (`middleware/src/update/releaseLookup.ts`).
 #
-# The release is published WITHOUT the latest flag. That flag belongs to the
-# desktop installers: electron-updater (6.8.9, GitHubProvider) resolves the
-# version through `GET <repo>/releases/latest` and then asks that release for
-# `latest-mac.yml` / `latest.yml`. A release flagged latest without those
-# files is a 404 for every desktop install (#928). The installers are built on
-# request (`desktop-apps.yml`, workflow_dispatch with the tag); that workflow
-# moves the flag once the merged macOS feed and its installers are attached.
-# Until 2026-12-03 every release built them and was published only afterwards,
-# which put 35 to 60 minutes of macOS builds between "images pushed" and "can
-# be installed" (v0.254.0: images 16:00, published 16:18; v0.253.0: 13:55 and
-# 14:37).
-#
-# This relies on electron-updater reading `/releases/latest`. It does so while
-# `allowPrerelease` is false, which AppUpdater derives from the running version
-# (`hasPrereleaseComponents`); set-desktop-version.mjs writes plain semver.
-# With a prerelease version scheme it would read `releases.atom` instead, where
-# the flag is ignored and a published release without installers would be
-# offered. Do not adopt one without revisiting this.
+# The release is published WITH the latest flag. Until the desktop app was
+# dropped (ADR 0455) the flag belonged to its installers, because
+# electron-updater reads `/releases/latest` for its update feed; with no
+# installers any more the newest published release is simply the latest one.
+# Desktop apps installed before that find no feed on it and keep their version.
 #
 # HARD RULE: every tagged release gets a clean, categorized changelog with no
 # manual step required — enforced by construction, since it's part of the
@@ -76,15 +63,15 @@ permissions:
 # is serialized: it reads the last tag and pushes the next, and two of them at
 # once would compute the same version. Images of different releases build side
 # by side. Until 2026-12-02 the whole workflow was one
-# concurrency group, so the images of a release waited for the desktop builds
-# of the one before it: 40 minutes from merge to the start of the image build
-# for v0.253.0, for a change that only moved the operator UI pin.
+# concurrency group, so the images of a release waited for the (since dropped)
+# desktop builds of the one before it: 40 minutes from merge to the start of
+# the image build for v0.253.0, for a change that only moved the operator UI pin.
 #
 # Parallel artifacts can finish out of order, so nothing downstream sets a
 # pointer to "this run's version": `publish-images` points `:latest` and `:X.Y`
 # at the highest version that has an image, the kernel's update check takes
-# the highest published release, and `desktop-apps.yml` gives the latest flag
-# to the highest release that carries the macOS feed.
+# the highest published release, and `publish-release` gives the latest flag
+# to the highest published release, not to the one it just published.
 #
 # GitHub keeps one pending job per group: a third run while one `release` job
 # runs and one waits cancels the waiting one. Nothing is lost, the surviving
@@ -189,7 +176,7 @@ jobs:
           git tag -a "$new" -m "idaria $new"
           git push origin "$new"
           # --draft: the `publish-release` job below publishes it once its
-          # images are in the registry. Never --latest (see the top of this file).
+          # images are in the registry, and only then moves the latest flag.
           gh release create "$new" --notes-file /tmp/release-notes.md --title "idaria $new" --draft
           # Hand the new tag to the publish-images job below. A GITHUB_TOKEN
           # release does not fire a `release` event, so the image build must run
@@ -213,8 +200,8 @@ jobs:
       IDARIA_ADMIN_DEPLOY_KEY: ${{ secrets.IDARIA_ADMIN_DEPLOY_KEY }}
 
   # The release becomes visible, and installable by a server, once all three
-  # images are pushed (ADR 0372). Published without the latest flag: see the
-  # top of this file.
+  # images are pushed (ADR 0372). The latest flag then goes to the highest published
+  # version: see the top of this file.
   #
   # `always()` so this still evaluates when publish-images reports failure.
   #
@@ -222,17 +209,13 @@ jobs:
   # this job fails red. A published release whose images are missing would be
   # offered by Admin -> Update and fail at the pull. Recover by re-running the
   # failed `publish-images` leg and this job, or run `publish-images.yml` by
-  # hand for the tag and then: `gh release edit <tag> --draft=false --latest=false`.
+  # hand for the tag and then re-run this job (it also moves the latest flag).
   #
   # Do not leave a stuck draft sitting. The changelog range comes from
   # `git tag -l` while the tag is pushed before the release is created, so the
   # NEXT release's notes start after the stuck tag: those commits then appear in
   # no published release notes at all unless the draft is published.
-  #
-  # The desktop installers are not built here. Run `desktop-apps.yml` by hand
-  # with the tag (Actions -> Desktop apps -> Run workflow) when a release
-  # should reach the desktop apps; it attaches the installers and moves the
-  # latest flag.
+
   publish-release:
     needs: [release, publish-images]
     if: ${{ always() && needs.release.outputs.new_tag != '' }}
@@ -257,14 +240,17 @@ jobs:
           if [ "$IMAGES_RESULT" != "success" ]; then
             echo "::error::$TAG stays a DRAFT: publish-images finished $IMAGES_RESULT, so not every" >&2
             echo "         image of this version is in the registry and an update to it would" >&2
-            echo "         fail at the pull. Re-run the failed image leg and this job, or once" >&2
-            echo "         the images are pushed:" >&2
-            echo "           gh release edit $TAG --draft=false --latest=false" >&2
+            echo "         fail at the pull. Re-run the failed image leg, then this job." >&2
             exit 1
           fi
 
           gh release edit "$TAG" --draft=false --latest=false
-          echo "published $TAG (images: $IMAGES_RESULT); the latest flag stays with the desktop installers"
+          # Releases can publish out of order (ADR 0370), so the flag goes to the
+          # highest published version rather than to this run's tag.
+          highest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName --jq '.[].tagName' | sort -V | tail -1)
+          gh release edit "$highest" --latest
+          echo "published $TAG (images: $IMAGES_RESULT); latest is $highest"
 
   # ──────────────────────────────────────────────────────────────────────
   # SDK packages on npm (ADR 0405). The four packages plugin repositories build

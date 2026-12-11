@@ -126,17 +126,9 @@ export async function activate(
   // setup-form (Vault) post-install. The legacy installed.json fallback was
   // dropped; bootstrapKnowledgeGraphFromEnv migrates pre-S+12.5-3 entries
   // automatically on first boot.
-  //
-  // Desktop installer exception: the embedded Postgres binds a loopback port
-  // that can change between launches (collision → a new free port is chosen),
-  // but the vault froze the FIRST-boot DSN and bootstrap never refreshes it. So
-  // when the supervisor signals an embedded DB (IDARIA_EMBEDDED_DB=1), the live
-  // DATABASE_URL env is authoritative — otherwise a drifted port would make this
-  // eager connect crash-loop boot against a dead port. Cloud/server (flag unset)
-  // keep vault precedence unchanged.
-  const embeddedDbUrl =
-    process.env['IDARIA_EMBEDDED_DB'] === '1' ? process.env['DATABASE_URL'] : undefined;
-  const databaseUrl = embeddedDbUrl || (await ctx.secrets.get('database_url'));
+  // (The desktop app's IDARIA_EMBEDDED_DB=1, which let the environment's
+  // DATABASE_URL win over the vault, went with the app, ADR 0455.)
+  const databaseUrl = await ctx.secrets.get('database_url');
 
   if (!databaseUrl) {
     ctx.log(

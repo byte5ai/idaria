@@ -2,10 +2,9 @@
  * Operator authorisation for the first-user wizard (`auth/setupToken.ts`).
  *
  * The policy is small but it decides who can become admin of a fresh
- * install, so each branch is pinned — above all the exemption: ONLY the
- * desktop supervisor's explicit flag together with a literal loopback bind
- * skips the token. Either half alone does not, and no request header or
- * public URL is ever consulted.
+ * install, so each branch is pinned. There is no exemption: the desktop app's
+ * (its supervisor's flag plus a loopback bind) went with the app (ADR 0455),
+ * and no bind address, request header or public URL ever skips the token.
  */
 
 import { strict as assert } from 'node:assert';
@@ -17,7 +16,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   generateSetupToken,
   initSetupToken,
-  isDesktopLoopbackKernel,
   resolveSetupTokenPolicy,
   setupTokenMatches,
   type SetupTokenPolicyInput,
@@ -27,17 +25,11 @@ import {
 const OPEN: SetupTokenPolicyInput = {
   configured: undefined,
   setupRequired: true,
-  desktopEmbedded: false,
-  host: '::',
 };
 
 describe('resolveSetupTokenPolicy', () => {
   it('an operator-configured token always wins', () => {
-    for (const input of [
-      OPEN,
-      { ...OPEN, setupRequired: false },
-      { ...OPEN, desktopEmbedded: true, host: '127.0.0.1' },
-    ]) {
+    for (const input of [OPEN, { ...OPEN, setupRequired: false }]) {
       assert.deepEqual(
         resolveSetupTokenPolicy({ ...input, configured: 'operator-chosen-token-123' }),
         { kind: 'env', token: 'operator-chosen-token-123' },
@@ -51,42 +43,8 @@ describe('resolveSetupTokenPolicy', () => {
     });
   });
 
-  it('the desktop kernel (flag + literal loopback bind) is exempt', () => {
-    for (const host of ['127.0.0.1', '127.0.0.2', '::1', '::ffff:127.0.0.1']) {
-      assert.deepEqual(
-        resolveSetupTokenPolicy({ ...OPEN, desktopEmbedded: true, host }),
-        { kind: 'desktop_exempt' },
-        host,
-      );
-    }
-  });
-
-  it('the desktop flag WITHOUT a loopback bind still requires a token', () => {
-    for (const host of ['::', '0.0.0.0', '10.0.0.5', '192.168.1.20', 'localhost', 'idaria.example.com']) {
-      assert.deepEqual(
-        resolveSetupTokenPolicy({ ...OPEN, desktopEmbedded: true, host }),
-        { kind: 'generate' },
-        host,
-      );
-    }
-  });
-
-  it('a loopback bind WITHOUT the desktop flag still requires a token', () => {
-    // A same-host reverse proxy in front of a 127.0.0.1-bound kernel makes it
-    // public; the bind address alone proves nothing about who can reach it.
-    for (const host of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
-      assert.deepEqual(resolveSetupTokenPolicy({ ...OPEN, host }), { kind: 'generate' }, host);
-    }
-  });
-
-  it('servers generate a token', () => {
+  it('every open wizard generates a token', () => {
     assert.deepEqual(resolveSetupTokenPolicy(OPEN), { kind: 'generate' });
-  });
-
-  it('isDesktopLoopbackKernel needs both halves', () => {
-    assert.equal(isDesktopLoopbackKernel({ desktopEmbedded: true, host: '127.0.0.1' }), true);
-    assert.equal(isDesktopLoopbackKernel({ desktopEmbedded: false, host: '127.0.0.1' }), false);
-    assert.equal(isDesktopLoopbackKernel({ desktopEmbedded: true, host: '::' }), false);
   });
 });
 
@@ -212,19 +170,6 @@ describe('initSetupToken (boot wiring)', () => {
     assert.deepEqual(store.claims, [], 'an operator token is never persisted');
   });
 
-  it('desktop exempt: no token, nothing persisted', async () => {
-    const store = new MemoryTokenStore();
-    const boot = await initSetupToken({
-      ...OPEN,
-      desktopEmbedded: true,
-      host: '127.0.0.1',
-      store,
-      log: () => undefined,
-    });
-    assert.deepEqual(boot, { token: undefined, source: 'desktop_exempt' });
-    assert.deepEqual(store.claims, []);
-  });
-
   it('not needed: clears a token left over from a finished setup', async () => {
     const store = new MemoryTokenStore();
     store.stored = 'leftover-token-0123456789abcdef';
@@ -239,7 +184,7 @@ describe('initSetupToken (boot wiring)', () => {
  * `config` is parsed once at import, so each case loads `src/config.ts` in a
  * fresh child process with a controlled environment.
  */
-describe('config: ADMIN_SETUP_TOKEN and IDARIA_DESKTOP_EMBEDDED', () => {
+describe('config: ADMIN_SETUP_TOKEN', () => {
   const CONFIG_URL = pathToFileURL(
     resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'config.ts'),
   ).href;
@@ -247,7 +192,7 @@ describe('config: ADMIN_SETUP_TOKEN and IDARIA_DESKTOP_EMBEDDED', () => {
   function loadConfig(env: Record<string, string>): { ok: boolean; output: string } {
     const script =
       `const { config } = await import(${JSON.stringify(CONFIG_URL)});` +
-      'console.log(JSON.stringify({ token: config.ADMIN_SETUP_TOKEN ?? null, desktop: config.IDARIA_DESKTOP_EMBEDDED }));';
+      'console.log(JSON.stringify({ token: config.ADMIN_SETUP_TOKEN ?? null, desktop: "IDARIA_DESKTOP_EMBEDDED" in config }));';
     const base = { ...process.env };
     delete base['ADMIN_SETUP_TOKEN'];
     delete base['IDARIA_DESKTOP_EMBEDDED'];
@@ -263,7 +208,6 @@ describe('config: ADMIN_SETUP_TOKEN and IDARIA_DESKTOP_EMBEDDED', () => {
     const res = loadConfig({ ADMIN_SETUP_TOKEN: '' });
     assert.equal(res.ok, true, res.output);
     assert.match(res.output, /"token":null/);
-    assert.match(res.output, /"desktop":false/, 'the desktop exemption is off by default');
   });
 
   it('a token shorter than 16 characters fails boot and names the variable', () => {
@@ -278,13 +222,13 @@ describe('config: ADMIN_SETUP_TOKEN and IDARIA_DESKTOP_EMBEDDED', () => {
     assert.match(res.output, /ADMIN_SETUP_TOKEN/);
   });
 
-  it('a valid token and the desktop flag parse through', () => {
+  it('a valid token parses through; the dropped desktop flag is ignored, not an error', () => {
     const res = loadConfig({
       ADMIN_SETUP_TOKEN: 'operator-chosen-token-123',
       IDARIA_DESKTOP_EMBEDDED: 'true',
     });
     assert.equal(res.ok, true, res.output);
     assert.match(res.output, /"token":"operator-chosen-token-123"/);
-    assert.match(res.output, /"desktop":true/);
+    assert.match(res.output, /"desktop":false/, 'ADR 0455: the flag no longer reaches the config');
   });
 });

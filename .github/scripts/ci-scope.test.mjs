@@ -56,7 +56,7 @@ test('every job of ci.yml that needs scope runs when scope gives no answer', () 
   const gated = jobs.filter((job) => /\n    needs: (scope|\[scope(, [a-z0-9_-]+)*\])\n/.test(job));
   assert.deepEqual(
     gated.map((job) => job.match(/^  ([a-z0-9_-]+):/)[1]).sort(),
-    ['audit', 'desktop', 'middleware', 'middleware-checks', 'middleware-pg', 'middleware-unit', 'schema'],
+    ['audit', 'middleware', 'middleware-checks', 'middleware-pg', 'middleware-unit', 'schema'],
   );
   for (const job of gated) {
     const name = job.match(/^  ([a-z0-9_-]+):/)[1];

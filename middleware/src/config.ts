@@ -183,13 +183,6 @@ export const ConfigSchema = z.object({
   ADMIN_SETUP_TOKEN: optionalNonEmpty(
     z.string().min(SETUP_TOKEN_MIN_LENGTH).max(SETUP_TOKEN_MAX_LENGTH),
   ),
-  // Set to 'true' ONLY by the desktop app's supervisor for the kernel it
-  // spawns (desktop/src/supervisor.ts). Honoured solely together with a
-  // literal loopback HOST: then the first-user wizard needs no setup token,
-  // because the kernel is reachable from this machine only. A loopback HOST
-  // without this flag still needs the token (a same-host reverse proxy makes
-  // a loopback kernel public), and so does this flag without loopback.
-  IDARIA_DESKTOP_EMBEDDED: devFlag(),
   // Public origin for the absolute URLs the middleware hands to a browser:
   // the login `return` redirect, the Entra post-logout redirect, plugin flow
   // callbacks (`/bot-api/...`), and — unless their own override is set — the

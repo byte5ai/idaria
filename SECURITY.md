@@ -32,7 +32,7 @@ In scope:
 
 - The `idaria` platform code in this repository (middleware,
   plugin-api, channel-sdk, orchestrator, knowledge-graph, embeddings,
-  diagrams, verifier, desktop shell).
+  diagrams, verifier).
 - The operator UI (`byte5ai/idaria-admin`) as shipped in the
   `idaria-web-ui` image this repository publishes.
 - The reference capability plugins shipped in-tree (`agent-reference-maximum`,

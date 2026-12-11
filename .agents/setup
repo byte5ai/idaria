@@ -12,9 +12,8 @@ step() {
   printf '==> %s completed in %ss\n' "$label" "$((SECONDS - start))"
 }
 
-# Keep toolchains separate: the kernel enforces Node 22, desktop CI uses 24.
+# One toolchain: the kernel's Node from .nvmrc.
 node_version="$(tr -d '[:space:]' < .nvmrc)"
-desktop_node_version=24.22.2
 toolchains="$HOME/.local/share/idaria/toolchains"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
@@ -36,7 +35,6 @@ install_node() {
   mv -- "$toolchains/$archive" "$toolchains/node-v$version"
 }
 step "Node $node_version" install_node "$node_version"
-step "Desktop Node $desktop_node_version" install_node "$desktop_node_version"
 export PATH="$toolchains/node-v$node_version/bin:$PATH"
 
 packages=()
@@ -77,17 +75,9 @@ sudo docker exec idaria-orb-postgres psql -U idaria -d idaria_test -v ON_ERROR_S
   -c 'CREATE EXTENSION IF NOT EXISTS vector;'
 
 # The operator UI (byte5ai/idaria-admin) is not part of this checkout (ADR 0364).
-for workspace in middleware desktop; do
-  version=$node_version
-  [[ "$workspace" != desktop ]] || version=$desktop_node_version
-  # Use the kernel toolchain's npm for both runtimes. Node 24's bundled npm
-  # can silently skip dependency install scripts unless separately approved.
-  # The local embedding adapter uses the CPU provider.
-  step "Dependencies: $workspace" env PATH="$toolchains/node-v$version/bin:$PATH" \
-    ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
-    node "$toolchains/node-v$node_version/lib/node_modules/npm/bin/npm-cli.js" \
-    --prefix "$workspace" ci --include=dev --include=optional --no-audit --no-fund
-done
+# The local embedding adapter uses the CPU provider.
+step 'Dependencies: middleware' env ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
+  npm --prefix middleware ci --include=dev --include=optional --no-audit --no-fund
 step 'SQLite native addon' npm --prefix middleware run ensure-native-abi
 step 'Sharp native addon' node -e "require('./middleware/node_modules/sharp')({create:{width:1,height:1,channels:3,background:'white'}}).png().toBuffer().then(() => console.log('sharp OK'))"
 step 'Workspace and kernel build' npm --prefix middleware run build
@@ -104,7 +94,6 @@ if [[ -z "\${IDARIA_ORB_ENV_LOADED:-}" ]]; then
   if [[ -f "\$idaria_root/middleware/scripts/check-node-version.mjs" && -f "\$idaria_root/.nvmrc" ]]; then
     IDARIA_ORB_ENV_LOADED=1
     idaria_node=\$(tr -d '[:space:]' < "\$idaria_root/.nvmrc")
-    case "\$PWD/" in "\$idaria_root/desktop/"*) idaria_node=$desktop_node_version ;; esac
     case "\$PATH" in
       "$toolchains/node-v\$idaria_node/bin"|"$toolchains/node-v\$idaria_node/bin:"*) ;;
       *) export PATH="$toolchains/node-v\$idaria_node/bin:\$PATH" ;;

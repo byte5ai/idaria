@@ -60,8 +60,8 @@ docker compose logs middleware | grep "setup token"   # one-time token for the f
 Open `http://localhost:3333`, create the first admin with that token, and
 connect your LLM under **System → LLM access** (`/system/llm`).
 
-- **Without Docker:** let your AI assistant install the desktop app with
-  [one prompt](docs/getting-started.md#no-docker-let-your-ai-assistant-install-it).
+- **Hands-off:** let your AI assistant run these steps with
+  [one prompt](docs/getting-started.md#let-your-ai-assistant-set-it-up).
 - **Next steps:** the first run, optional features, pinned releases and
   troubleshooting are in [Getting started](docs/getting-started.md).
 - **Production:** [Deployment](docs/deployment.md) covers Render, Fly.io and your
@@ -93,7 +93,7 @@ idaria is split into a backend and an operator UI (ADR
 
 | Repository | Contains | Stack |
 |---|---|---|
-| [`byte5ai/idaria`](https://github.com/byte5ai/idaria) (this one) | kernel, built-in plugins, desktop shell, deployment files, release pipeline | Node 22, Express, Postgres with pgvector |
+| [`byte5ai/idaria`](https://github.com/byte5ai/idaria) (this one) | kernel, built-in plugins, deployment files, release pipeline | Node 22, Express, Postgres with pgvector |
 | [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) | operator UI (admin pages, chat, Builder) | Next.js 16, React 19, next-intl |
 
 The UI talks to the kernel only through the admin API, behind its own

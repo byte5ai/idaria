@@ -2034,16 +2034,17 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   and carries the field's `catalog_id` (fail closed without a server registry). The setting
   grants nothing.
 
-## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
+## 4a. Third-party npm dependencies: audit gate, Dependabot scope, one Node runtime
 
-Plugins are operator-curated (§4); the npm dependencies of the kernel, the
-web-ui and the desktop shell are not, so they rest on automated controls and on
-one rule about what counts as a runtime.
+Plugins are operator-curated (§4); the npm dependencies of the kernel are not,
+so they rest on automated controls and on one rule about what counts as a
+runtime. The operator UI's dependencies are audited in its own repository,
+`byte5ai/idaria-admin`.
 
 - **Audit gate.** The `audit (high+critical block)` job in
   `.github/workflows/ci.yml` runs `npm audit --audit-level=high` in every
-  directory that has its own `package.json` and `package-lock.json`:
-  `desktop`, `middleware` and `web-ui`. Before it audits, every leg runs
+  directory that has its own `package.json` and `package-lock.json`; today
+  that is `middleware` alone. Before it audits, every leg runs
   `.github/scripts/audit-scope.test.mjs`, which fails when a lockfile directory
   git tracks is missing from the matrix, or a leg names a directory without
   one. The root `package-lock.json` is an empty stub with no
@@ -2072,15 +2073,15 @@ one rule about what counts as a runtime.
   root or a workspace) to each vulnerable copy from `package-lock.json`,
   resolved the way Node resolves `node_modules`, and fails when a route starts
   at a dependency the entry does not name, at a production dependency, or
-  passes through `electron`, whose advisories count like production ones
-  (below). It does not rely on the report's `effects` links, which leave
+  passes through a devDependency that ships as a runtime, whose advisories
+  count like production ones (below). It does not rely on the report's `effects` links, which leave
   dependents out. An entry also says why the vulnerable code is not reachable,
   carries a review date that is not in the future, and expires at most 90 days
   later. An expired entry fails the leg, an entry within 14 days of its expiry
   is announced, and an entry or a `via` name that matches nothing any more is
   flagged for removal, which is why a clean tree goes through the gate too.
   Every leg checks the whole file in UTC: a malformed entry, or one whose review
-  date is ahead of UTC, fails all three legs, not only the leg it names.
+  date is ahead of UTC, fails every leg, not only the leg it names.
   Once the full tree has findings, a registry outage during the production-only
   audit fails the leg, whatever `AUDIT_ALLOW_REGISTRY_OUTAGE` says. Exceptions
   are only for advisories that no release fixes yet: when a fixed version
@@ -2103,63 +2104,25 @@ one rule about what counts as a runtime.
   reach `z.record(z.unknown())`, never the array schemas the advisory is about.
   Re-reviewed and renewed 2026-11-23 until 2027-02-21: botbuilder has had no
   release since 2025-08-27.
-- **Dependabot** has an npm block for every audited directory (`/desktop`,
-  `/middleware`, `/web-ui`); a new package directory gets one together with its
-  audit leg. GitHub's repository-level alerting is not counted on as a
-  backstop: the audit gate and the weekly version updates are the controls,
-  which is why every audit leg has to be a required check.
-- **`electron` is a runtime, not a build tool.** It sits in the desktop's
-  `devDependencies` because electron-builder packages the installed binary, but
-  the app runs on it and the supervisor starts the kernel and the web-ui under
-  its Node (`ELECTRON_RUN_AS_NODE`, `desktop/src/supervisor.ts`). Its
-  advisories count like production ones, its majors are never ignored in
-  Dependabot (Electron only patches its three newest majors), and the desktop's
-  `@types/node` follows Electron's embedded Node (Node 24 for Electron 44), not
-  the Node 22 of the server image. The release build's "Verify native modules
-  load under the Electron ABI" step is the check that the middleware's native
-  modules still load under that Node.
-- **Two Node majors run the same kernel.** The server images, development and
-  CI run the kernel and the web-ui on Node 22; the desktop app runs the same
-  builds on Electron's embedded Node, Node 24 since Electron 44, because no
-  Electron line that still gets security fixes embeds Node 22. `engines` in
+- **Dependabot** has an npm block for every audited directory (today
+  `/middleware`); a new package directory gets one together with its audit
+  leg. GitHub's repository-level alerting is not counted on as a backstop: the
+  audit gate and the weekly version updates are the controls, which is why
+  every audit leg has to be a required check.
+- **A devDependency that ships as a runtime counts as production.** The gate
+  keeps a per-workspace list of devDependencies that are packaged and run
+  rather than only used to build (`RUNTIME_DEV_DEPENDENCIES` in
+  `.github/scripts/audit-gate.mjs`). An advisory on a route through one of them
+  counts like a production one and cannot be excepted as development tooling.
+  The list is empty today; the desktop app's `electron` was its one entry until
+  the app was dropped ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)).
+  A workspace that starts packaging a runtime adds it there.
+- **One Node major runs the kernel.** The server images, development and CI run
+  the kernel on the Node major pinned in `.nvmrc`. `engines` in
   `middleware/package.json` (an install gate through `engine-strict` in
   `middleware/.npmrc`) and `middleware/scripts/check-node-version.mjs` pin the
-  toolchain that installs, builds and tests the kernel to Node 22, the desktop
-  release build included. The desktop runtime passes through neither, so
-  `engines` does not list Node 24. Plain Node 24 does not stand in for it
-  either: Electron's Node is built against BoringSSL, and its `node:crypto`
-  offers a fraction of Node's ciphers, hashes and curves. On Electron's Node
-  the kernel is checked only by that native-module step and by starting a
-  built app; no CI job runs its test suite there yet
-  (`docs/middleware-agent-handoff.md` §13).
-- **Windows update signatures.** electron-builder writes a `publisherName` into
-  the Windows app's `app-update.yml`; the release build reads it from the
-  certificate that signs the installer (Azure Trusted Signing), and
-  electron-updater refuses a downloaded update that is not Authenticode-signed
-  under that name. Apps installed from builds before electron-builder 26 carry
-  no `publisherName` and take their next update unchecked; every update after
-  that is checked.
-- **macOS update floor.** electron-builder writes no macOS minimum into
-  `latest-mac.yml`, so `desktop/scripts/merge-mac-update-feed.mjs` adds
-  `minimumSystemVersion` to the merged feed. It is the Darwin kernel version
-  (`22.0.0` for macOS 13, Electron 44's minimum), because electron-updater
-  compares it with `os.release()`; a product version such as `13.0` fails its
-  semver parse and lets every Mac update. Macs below the floor are not offered
-  the update and keep the version they run. `desktop/buildResources/afterPack.js`
-  fails every mac build whose packaged `LSMinimumSystemVersion` does not match
-  the floor, so an Electron major that raises the minimum cannot reach Macs it
-  does not start on.
-- **A held-back Mac is told, not reported current.** electron-updater answers
-  a feed above the OS floor with the same `update-not-available` event, and
-  the same feed version, as a current install. `desktop/src/updateHoldBack.ts`
-  tells the two apart: the user learns which macOS the release needs and that
-  updates, security fixes included, stop until the OS is updated — once per
-  floor at startup, and on every "Check for Updates…". Those Macs stay on an
-  Electron 37 build, a runtime without further Electron security fixes; an
-  OS update is the only remedy. Only builds that carry the handler can say
-  this, so a raised floor ships its message first, in a release the held-back
-  OS can still install (for macOS 13: v0.167.9 through v0.167.14, the last
-  release built on Electron 37).
+  toolchain that installs, builds and tests the kernel to that major, so the
+  runtime the tests ran on is the runtime that ships.
 
 ## 5. Signed artefact URLs
 
@@ -5733,12 +5696,7 @@ explicit here so a deployment can reason about them:
 
 At a minimum, your deployment vault holds:
 
-- Database connection string(s). On the desktop app the kernel keeps its
-  first-boot DSN here too. On installs first set up with password
-  authentication it names the restricted `idaria_kernel` role and carries
-  that role's password; an upgraded install keeps its older passwordless
-  DSN, which the new `pg_hba.conf` refuses and the live `DATABASE_URL`
-  overrides (§8b).
+- Database connection string(s).
 - Object-storage access key + secret.
 - HMAC signing secret for diagram URLs.
 - Upstream API tokens (one per integration).
@@ -5840,93 +5798,11 @@ authenticated `/api/v1/admin/vault-status`, which reports both sources
 (`master_key_source`, `keychain_key_source`); its `production_ready` requires
 both keys from env.
 
-## 8a. Desktop secret custody (`desktop/src/secrets.ts`)
+## 8a. Desktop secret custody (dropped)
 
-The desktop app has no deployment vault. It generates the kernel's master keys
-itself and hands them to the kernel as env vars on every spawn:
-
-- `VAULT_KEY` opens the kernel vault `platform-data/vault.enc.json` (session
-  signing key, skill-manifest signing key, plugin secrets) and is the HKDF root
-  for dataset link keys and cell encryption when no explicit secret is set
-  (§6a, §6b).
-- `CREDENTIAL_KEYCHAIN_KEY` encrypts the credential keychain rows in the
-  database, a separate trust domain.
-- The provider API keys entered in the setup wizard.
-
-The same file holds the embedded Postgres passwords (§8b): the bootstrap
-superuser's never leaves the shell, the kernel role's reaches the kernel only
-inside `DATABASE_URL`.
-
-All of these live in `secrets.enc` in the data folder, encrypted at rest with
-Electron `safeStorage` (Keychain on macOS, DPAPI on Windows, Secret Service on
-Linux). A packaged build refuses to write it in plaintext. Only an unpackaged
-dev run may, with a warning, and such a dev blob stays readable once OS
-encryption becomes available.
-
-**Replacing this file with new keys loses the data.** With a different
-`VAULT_KEY` the kernel fails at boot on its own vault, and every §6a/§6b
-ciphertext becomes unreadable. A different `CREDENTIAL_KEYCHAIN_KEY` does the
-same to stored credentials. The recovery key the app shows is `VAULT_KEY`
-itself, and it is display-only: there is no import path yet (handoff §13). The
-rules, in the Electron-free `secretsBlob.ts` and `secretsStore.ts`:
-
-- **Only ENOENT creates keys.** Every other failure throws
-  `SecretsUnreadableError` and writes nothing. The stages are: unreadable
-  (`read`), keychain refused (`decrypt`), no OS encryption in a packaged build
-  (`encryption-unavailable`), not JSON (`parse`), and wrong fields (`shape`,
-  where both keys must base64-decode to 32 bytes, the kernel's own check, and
-  the database passwords, when present, must be 64 hex characters). Boot
-  then stops at a dialog with advice for the failed stage
-  (`secretsRecovery.ts`) and without "Re-run setup". A refused keychain is
-  presented as "the file is most likely intact; allow access", never as
-  "restore or delete".
-- **The failure text never quotes the file.** The error's reason goes to the
-  log, the setup wizard and the dialog's support details. V8's JSON
-  `SyntaxError` quotes about ten characters on each side of the error, which
-  for a damaged file is a fragment of a key. So a `parse` failure reports only
-  `not valid JSON`, plus the position when V8 gives one, and the
-  `SyntaxError` is not attached as the error's `cause`.
-- **Every rewrite is backup, temp file, rename.** `secrets.enc` is first copied
-  to `secrets.enc.bak`, with mode 0600 set explicitly, and a failed copy aborts
-  the rewrite. The new bytes go to `secrets.enc.tmp-<pid>-<uuid>` (exclusive
-  create, fsync), and a rename replaces the file. Leftover temp files are swept
-  after a successful read, never next to an unreadable file.
-- **Write before cache, re-read before rewrite.** A key reaches the kernel only
-  after it is on disk. A change re-reads the file it replaces, so a file that
-  became unreadable is surfaced, not overwritten.
-- **The cache belongs to one path.** When setup switches the data folder, an
-  existing `secrets.enc` there is adopted. Only a missing one receives the keys
-  already handed out. A file that appears between the ENOENT read and the write
-  is left alone (`SecretsConflictError`).
-- **The wizard shows the key of the folder it sets up.** Its recovery-key step
-  comes before `complete` binds the chosen folder, so the wizard asks for the
-  key of that folder, and `secretsStore.preview` answers by the rule above
-  without binding the folder, writing to it or caching it. An existing valid
-  `secrets.enc` there answers with its own key. A missing one answers with the
-  persisted keys it will receive. An unreadable one throws the same
-  `SecretsUnreadableError` and stays as it is. The key shown and copied is the
-  key in use after setup. Main answers only for the current data folder or the
-  folder its picker returned last (`ipc.ts`).
-
-**Backups and their limits:**
-
-- `.bak` is one generation and sits next to the file, also inside a
-  cloud-synced data folder (only snapshots move to `userData`).
-- The pre-update snapshot (`updater.ts` → `dbSnapshot.ts`) copies `pgdata/`
-  and puts `secrets.enc` beside it as `<snapshot>.secrets.enc` (mode 0600).
-  Pruning removes both, and a failing secrets copy aborts the update like a
-  failing database copy.
-- `.bak` and the snapshot copy are encrypted with the same keychain item as the
-  live file. They protect against a damaged or rewritten file, not against a
-  lost keychain entry or a move to another machine.
-- **Documented gap:** `platform-data/` (the kernel vault `vault.enc.json`,
-  `installed.json`) is not part of the pre-update snapshot. Restoring `pgdata`
-  plus `secrets.enc` brings back the database and the keys for its
-  ciphertexts, not the kernel vault as it was at that time.
-
-**Starting over** is a manual step: move the whole data folder aside, or pick a
-different, empty folder in setup. Deleting only `secrets.enc` produces new keys
-next to the old kernel vault, which the kernel then cannot open.
+The desktop app generated the kernel's master keys itself and kept them in the
+OS keychain. It was dropped ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)); every install keeps its keys in its
+deployment vault and environment (§8).
 
 ## 8a-1. Database notifications are hints, never facts (#2088)
 
@@ -5971,176 +5847,29 @@ oversized payloads, flood), `middleware/test/facilitatorContractGuards.pg.test.t
 ("a forged NOTIFY changes nothing", against a second kernel on a real
 Postgres).
 
-## 8b. Desktop embedded Postgres: SCRAM passwords and a restricted kernel role
+## 8b. SCRAM-only database connections (`IDARIA_DB_REQUIRE_SCRAM`)
 
-The desktop app runs its own PostgreSQL 17 cluster (`desktop/src/embeddedDb.ts`).
-It used to be initialised with `initdb -A trust`: any local process, under any
-OS user, that reached the loopback port could log in as the bootstrap superuser
-without a password, and the kernel's own `DATABASE_URL` named that superuser,
-which can run `COPY ... TO PROGRAM` as the desktop user.
-`desktop/src/embeddedDbAuth.ts` replaces that:
+An operator whose Postgres authenticates with SCRAM can make the kernel refuse
+anything weaker. With `IDARIA_DB_REQUIRE_SCRAM=1`, every pool the kernel opens
+(the graph pool from `createNeonPool`, which plugins borrow, and core's
+migration pool) uses `ScramOnlyClient`
+(`middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`). A
+cleartext or MD5 request, a SASL offer without SCRAM-SHA-256, or an
+AuthenticationOk or ReadyForQuery without a verified exchange fails the
+connection with `IDARIA_SCRAM_REQUIRED` before the password or any query is
+sent, and a failed connection is closed. A connection counts as open only after
+pg's server-signature check passed, which makes the server prove it holds the
+role's verifier. Without the variable (the default) the pools keep pg's own
+client.
 
-- **Two roles, random SCRAM passwords.** `idaria`, the bootstrap superuser, is
-  used only by the shell (provisioning, extensions). `idaria_kernel` is what
-  the kernel connects as: it owns the `idaria` database and everything in it,
-  so the kernel's own migrations run unchanged, but it is `NOSUPERUSER
-  NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`. Both passwords are 32
-  random bytes (hex) in `secrets.enc` (§8a). The superuser's never leaves the
-  shell process. The kernel's reaches the kernel only inside `DATABASE_URL`,
-  under the same same-user environment boundary as `VAULT_KEY` (an accepted v1
-  limitation, `desktop/README.md`). Passwords reach the server as SCRAM
-  verifiers, so a failing `ALTER ROLE` cannot put one in the server log, which
-  the shell copies into its own.
-- **The shell owns `pg_hba.conf`.** Rules for exactly those two roles, all
-  `scram-sha-256`, no `trust`. The file is rewritten (temp file, rename)
-  whenever it differs, and only while the server is stopped, so a running
-  server never holds rules the shell did not write and no reload is ever
-  needed. The server starts with `-c hba_file=<pgdata>/pg_hba.conf`
-  (`desktop/src/embeddedDbEngine.ts`, which also runs `initdb` and the
-  single-user repairs), so `postgresql.auto.conf` cannot point it
-  elsewhere. No rule depends on the
-  client's OS identity (no `peer`, no `trust`): without the password, nobody
-  gets in.
-- **A private endpoint on macOS and Linux** (`desktop/src/embeddedDbEndpoint.ts`).
-  The server listens only on a Unix socket, `listen_addresses` empty, in
-  `<userData>/pg-socket`: created `0700`, checked to be a plain directory owned
-  by the desktop user, socket `0700` as well. The kernel's `DATABASE_URL` names
-  that directory as its host. Another OS user can neither connect nor put a
-  listener of their own where the shell and the kernel connect, so there is no
-  port to squat while the server is stopped. A socket path too long for
-  `sun_path`, or a directory that cannot be made private, moves the socket to a
-  fresh private directory under the OS temp folder, per start; never into the
-  chosen data folder, which may be cloud-synced. Windows keeps `127.0.0.1`.
-- **The shell trusts a server only after it has proven itself.** Readiness is
-  read from the server's own `postmaster.pid`: the process the shell spawned,
-  the expected port and socket directory or address, status `ready`. That
-  sends no credentials, and an authentication error is never taken as "up".
-  Every shell connection accepts SCRAM-SHA-256 and nothing else
-  (`desktop/src/scramOnlyConnect.ts`): a cleartext or MD5 request, a SASL offer
-  without SCRAM, or an AuthenticationOk or ReadyForQuery without a verified
-  exchange is refused before a password or a query is sent. A connection counts
-  as open only after pg's server-signature check passed, which makes the server
-  prove it holds the role's verifier. The first login after every start is the
-  superuser's and must report this cluster's `data_directory` before the kernel
-  password is offered. Before provisioning, before the verification and before
-  the DSN is handed to the kernel, the shell confirms again that its server
-  still runs and still holds the endpoint.
-- **The kernel's pools are SCRAM-only too.** The shell starts the kernel with
-  `IDARIA_DB_REQUIRE_SCRAM=1`, and every pool the kernel opens (the graph pool
-  from `createNeonPool`, which plugins borrow, and core's migration pool) then
-  uses `ScramOnlyClient`
-  (`middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`),
-  the shell's guard as a pg Client class (a desktop test keeps the two copies
-  in step). A cleartext or MD5 request, a SASL offer without SCRAM-SHA-256, or
-  an AuthenticationOk or ReadyForQuery without a verified exchange fails the
-  connection with `IDARIA_SCRAM_REQUIRED` before the password or any query is
-  sent, and a failed connection is closed. Without the variable (every server
-  deployment) the pools keep pg's own client.
-- **The kernel does not outlive its database.** When the embedded Postgres
-  exits without being asked to, the supervisor stops the kernel and the web UI
-  at once. Nothing restarts the database before the kernel is gone (start and
-  restart are refused meanwhile). The app then restarts the stack the ordinary
-  way, database first, and the new kernel gets the new server's DSN. A kernel
-  that does not exit even after SIGKILL is reported as an error, and the app
-  then leaves the restart to the user instead of starting a database within
-  that kernel's reach. A boot
-  whose database exits under it fails instead of starting or keeping a kernel
-  (`desktop/src/supervisor.ts`, `onDatabaseExit`).
-- **Residual risk on Windows.** The loopback port is free while the server is
-  stopped (between port selection and start, during a single-user repair, and
-  after the server exits). Another local user who binds it there fails the boot
-  but learns no password and is never taken for the server. A reconnect the
-  kernel attempts between the server's exit and its own fails at the SCRAM
-  check. What remains is availability: the next start picks another port when
-  the stored one is taken.
-- **Extensions are created by the shell.** pgvector's control file is not
-  `trusted`, so a non-superuser cannot `CREATE EXTENSION vector`. The shell
-  creates `vector` and `pg_trgm` as superuser, and the kernel's own
-  `CREATE EXTENSION IF NOT EXISTS` then short-circuits before its privilege
-  check. An engine without pgvector's files (an unstaged dev tree) is logged
-  and tolerated.
-- **Ordering that prevents a lockout.** New passwords are written to
-  `secrets.enc` and read back before the cluster is created or touched. On a
-  cluster from the trust era the superuser password is set first, and only
-  then does `pg_hba.conf` require passwords. The kernel password is set last,
-  after its database, the extensions and the ownership transfer, so an
-  interrupted run leaves a kernel that cannot log in, and the next start
-  repeats it.
-- **Password changes without a listener.** Whenever the superuser password
-  cannot be set over an authenticated connection, the shell sets it in
-  PostgreSQL's single-user mode (`postgres --single`) with the server stopped:
-  no port is open and no pg_hba.conf is consulted, and the session is the
-  bootstrap superuser by definition. That covers the trust-era migration, which
-  runs before the updated app ever starts the server, and a cluster that
-  refuses the stored password (a lost or regenerated `secrets.enc`, a `pgdata`
-  snapshot restored without its secrets copy): stop, single-user
-  `ALTER ROLE`, start. Both are logged at warn level. There is no moment in
-  which the running server accepts a connection without a password; a lost
-  secrets file still does not lock the local database for good.
-- **Trust-era ownership.** Everything the old kernel created as superuser is
-  moved to `idaria_kernel` one kind at a time (schemas, relations, sequences,
-  types, routines; extension members stay), because Postgres refuses
-  `REASSIGN OWNED` for the bootstrap superuser
-  (`desktop/src/embeddedDbOwnership.ts`).
-- **Superuser sessions treat the database as untrusted.** `idaria_kernel` owns
-  the `idaria` database, so it can set a per-database `search_path` and create
-  objects in schemas it controls (for example a function whose name a shell
-  statement would otherwise call unqualified). Every connection the shell opens
-  therefore pins `search_path = pg_catalog, pg_temp` as a startup option, which
-  outranks any `ALTER DATABASE`/`ALTER ROLE ... SET`, and the ownership
-  transfer both schema-qualifies its calls (`pg_catalog.format`) and pins its
-  own search_path (`desktop/src/embeddedDbOwnership.ts`). A statement the shell
-  runs there as the superuser cannot be redirected onto an object the owner
-  planted.
-- **Verification fails closed.** Every start ends with a check against the
-  running server: a random wrong password must be refused (`28P01`) for both
-  roles, and the kernel role must hold none of the privileged attributes and be
-  a member of no role — a membership (say in a predefined role such as
-  `pg_execute_server_program`) would restore a capability without setting an
-  attribute. Otherwise the start fails, the server is stopped and no DSN is
-  handed out. The two refused attempts appear in the log as `FATAL`; that is
-  the check.
-- **Rollback.** A build from before this change connects without a password
-  and cannot open a migrated cluster. The pre-update snapshot (§8a), taken
-  before the new version first starts, is the way back.
-- **The kernel vault's copy of the DSN.** The kernel freezes its first-boot
-  `DATABASE_URL` into its vault (`database_url`, §8) only when the database
-  plugin is first installed. On an install first set up with this version
-  that copy carries the kernel role's password, encrypted with `VAULT_KEY`;
-  an upgraded install keeps its older passwordless superuser DSN, which the
-  new `pg_hba.conf` refuses. On the desktop the live `DATABASE_URL` wins
-  (`IDARIA_EMBEDDED_DB=1`), so neither a stale copy nor one left behind by a
-  password repair is ever used.
+The setting was built for the desktop app's embedded PostgreSQL cluster, which
+went with the app ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)); the switch stays as a server option.
 
-Tests: `desktop/test/embeddedDbAuth.test.mts` (orderings and fail-closed paths
-against a simulated cluster, including that every server start happens on the
-shell's rules, that the ownership transfer schema-qualifies its calls and pins
-its own search_path, and that a kernel role carrying a role membership is
-refused), `desktop/test/embeddedDbIdentity.test.mts` (the superuser login and
-its data-directory check come before any kernel password, a server reporting
-another data directory or refusing SCRAM stops the start, and the server is
-re-confirmed before provisioning and verification),
-`desktop/test/scramOnlyConnect.test.mts` (a listener on loopback that asks for
-cleartext, MD5, no SCRAM, no authentication at all, reports ready without
-any authentication message, or forges the final signature gets no password and
-is refused, and the kernel's copy of the guard matches the shell's),
-`middleware/test/scramOnlyClient.test.ts` (the same listeners on loopback TCP
-against the kernel's pools with the variable set: no password and no query
-reach them, a SCRAM server is accepted, and without the variable pg's own
-client is in place), `desktop/test/supervisorDatabaseExit.test.mts` (a
-database exit stops the kernel before the database starts again, a kernel
-that does not exit leaves the restart to the user, a boot whose database exits
-fails before it spawns a kernel),
-`desktop/test/embeddedDbEndpoint.test.mts` (the private socket directory, its
-fallback, the server command line and the `postmaster.pid` check),
-`desktop/test/embeddedDb.integration.test.mts` (the real engine:
-passwordless and wrong-password clients refused, on macOS and Linux no TCP
-listener and an owner-only socket directory, no `COPY ... TO PROGRAM` for the
-kernel role, the trust-era migration including ownership, the single-user
-repair, and a kernel that redirects the database `search_path` and plants a
-shadow function still contained after migration; the desktop-apps workflow runs
-it with pgvector staged) and `desktop/test/secrets.test.mts` (persistence and
-read-back).
+Tests: `middleware/test/scramOnlyClient.test.ts` (listeners on loopback TCP
+that ask for cleartext, MD5, no SCRAM, no authentication at all, report ready
+without any authentication message, or forge the final signature get no
+password and no query; a SCRAM server is accepted; without the variable pg's
+own client is in place).
 
 ## 9. API-key authentication (`@idaria/api-key-auth`, issues #438 / #439)
 
@@ -6933,16 +6662,6 @@ back-compat `GET /api/v1/auth/login` puts the value into the web UI's
 straight to `/login`, so that back-compat route only serves old bookmarks and
 hand-made links. The password login never sends `return` to the server.
 
-**Desktop shell.** The desktop app loads the web UI from
-`http://127.0.0.1:<port>` (`desktop/src/supervisor.ts`) in a window with no
-address bar, so a return value that left the origin would replace the app
-window itself without showing it. The shell's navigation fence (§10i) is a
-second layer, not a replacement: it keeps navigations the web UI starts on
-the app's loopback origins and opens other web targets in the system
-browser, but it lets server redirects between web URLs through, because the
-in-window OIDC sign-in needs them. For the OIDC callback's redirect this
-check is the only layer.
-
 **Not covered here.** Absolute redirect targets that the server supplies,
 such as the IdP end-session URL behind sign-out (`idpLogout.url` in
 `web-ui/app/_components/AuthBadge.tsx`), are a separate trust boundary. They
@@ -7224,8 +6943,7 @@ Every operator page of the web-ui answers with:
 - **Why `'none'` breaks nothing shipped.** No operator page is framed by
   another operator page; the three iframe hosts in the web-ui load `/p/*` or
   `/bot-api/*`. The Teams channel plugin's tabs (`hub`, `tab-config` and the
-  configured `contentUrl`s) all resolve under `/p/*`, and the desktop shell
-  loads the UI as a top-level page (`loadURL`). Checked against a prebuilt
+  configured `contentUrl`s) all resolve under `/p/*`. Checked against a prebuilt
   image: `/login` is refused inside a cross-origin frame by default and shown
   with a matching `UI_FRAME_ANCESTORS`, and a plugin iframe inside
   `/plugin-ui/<id>` still renders.
@@ -7246,156 +6964,14 @@ exemption, override parsing), `web-ui/app/_lib/__tests__/proxySecurityHeaders.te
 (the headers on what `proxy()` returns, and the override read per request) and
 `web-ui/scripts/__tests__/runtimeImageUser.test.ts` (runtime stage `USER`).
 
-## 10i. Desktop shell: the renderer bridge is origin- and phase-gated
+## 10i. Desktop shell (dropped)
 
-The desktop app (`desktop/`) shows everything in one `BrowserWindow` with one
-preload: the bundled first-run wizard and loading screen (`file:`), the
-loopback web UI after boot, and whatever a server redirect lands the window on
-(an IdP page during an in-window OIDC/Entra sign-in).
-`webPreferences.preload` is fixed per webContents, so a preload per phase
-would need a second window. Three layers keep the setup channels with the
-wizard, above all the recovery-key export, which returns the vault master key
-(`VAULT_KEY`):
+The desktop app's window, renderer bridge and navigation fence went with the
+app ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)). The operator UI is reached only through a browser.
 
-- **Main decides every call from the sender frame** (`desktop/src/ipcSender.ts`,
-  wired in `ipc.ts`). Each channel is registered through `guardedHandle` /
-  `guardedOn` with exactly one surface. `event.senderFrame` is read
-  synchronously on entry, because Electron answers null for it once the frame
-  has navigated. A frame that is null, destroyed, detached or unreadable is
-  refused, and so is any subframe.
-  - Setup channels (`testLlmKey`, `chooseDataDir`, `exportRecoveryKey`,
-    `complete`) answer only when two things hold. The frame URL must be the
-    bundled `dist/renderer/wizard.html`, compared as a file path against the
-    install (`fileURLToPath`, dot segments resolved, case-insensitive on
-    Windows). And the window navigator must show the `wizard` view, so the key
-    is out of reach once setup is over. The path rule matters on its own: the
-    navigator claims a view before its page has loaded, so the previous
-    document can still be on screen while `view === 'wizard'`.
-    `exportRecoveryKey` also names the folder setup will complete with and
-    answers only for the current data folder or the folder the picker returned
-    last, so it reads no other folder's secrets (§8a).
-  - UI pings (`uiReady`, `uiLocale`) answer only the main frame at the running
-    web UI's exact origin, and nothing while no web UI serves.
-  - A refused invoke rejects with a fixed message; a refused event is dropped.
-    Both are logged without the URL's query or hash. Setup refusals log at warn
-    with the expected and the actual page, so a path mismatch in a packaged
-    build is diagnosable. UI refusals (routine after a stop or restart) log at
-    info.
-- **The preload exposes only the loaded document's surface**
-  (`desktop/src/bridgeSurface.ts`, `preload.ts`). The wizard gets the setup
-  methods and the boot stream, the loading screen the boot stream, the web UI
-  only `uiReady` and `setUiLocale`, and any other document no `window.idaria`
-  at all. This layer carries weight of its own: third-party plugin UIs run in
-  same-origin iframes of the web UI and can reach the bridge through
-  `window.parent.idaria`. Such a call leaves through the parent's bridge, so
-  Electron reports the MAIN frame with the web UI's origin, and no frame check
-  can tell it apart from the web UI. **The `app` surface must never carry a
-  method that returns or writes a secret.** The unused `getState` channel is
-  gone. `bridgeSurface.ts` is inlined into the sandboxed preload and stays
-  import-free; a test asserts the bundle requires nothing but `electron`.
-- **Navigation is fenced** (`navigationPolicy.ts`, `navigationGuards.ts`,
-  installed for every webContents and its session from
-  `app.on('web-contents-created')` before the window exists). Each way a
-  page can reach a new document has its own rule:
-  - `will-navigate` (main frame: links, `window.location`, form posts): the
-    current document decides. From the web UI, the kernel or a bundled page,
-    the window stays on the app's own loopback origins (web UI and kernel).
-    Any other `http(s)` target is prevented and handed to the system browser.
-    Every other scheme is refused, `file:` included. From a foreign page (an
-    IdP reached by a redirect), `http(s)` targets stay in the window so the
-    IdP's own form posts and hops work; script, data and file targets are
-    still refused.
-  - `will-frame-navigate` (subframes: plugin UIs, the builder preview,
-    anything a page embeds): any web page may load, as in a browser, and so
-    may what the browser renders in the page itself (`about:`, `data:`,
-    `blob:`). A custom scheme or `file:` is refused. Subframes never get the
-    bridge; the preload runs in main frames only.
-  - `will-redirect` (server redirects, any frame): web targets pass, so the
-    in-window sign-in keeps working. A redirect to any other scheme cancels
-    the navigation.
-  - `setWindowOpenHandler` decides by target. A same-app popup (attachment,
-    preview, download) opens as a sandboxed, context-isolated child without a
-    preload. Electron merges only security-related webPreferences from the
-    parent into such a child, never the preload, so the explicit flags are
-    belt and braces. `about:blank` and an empty `window.open()` are refused,
-    because Electron gives such a child the parent's webPreferences, preload
-    included. Any other web target is refused in the app and opened in the
-    system browser; any other scheme is just refused.
-    Chromium's implicit `noopener` already applies to `target="_blank"`, so a
-    missing `rel` attribute on such a link adds nothing here.
-  - The session never grants Electron's `openExternal` permission. Electron
-    asks for it before it hands a non-web URL to the OS protocol handler,
-    from any frame and after any redirect, and without a handler it grants
-    every request. Any frame could otherwise launch an installed app's
-    scheme (`ms-settings:`, `search-ms:`, …) without a prompt. This is the
-    backstop behind the event rules above.
-  - Every other permission is deny by default too. The request and check
-    handlers share one rule (`canGrantPermission`): a permission is granted
-    only if it is on `GRANTABLE_PERMISSIONS` and the main frame of one of the
-    app's own documents asks, a page on the kernel or web UI origin or the
-    bundled wizard (compared by file path). The list holds
-    `clipboard-sanitized-write` for the copy buttons. Subframes never get a
-    permission, not even on the web UI's origin, where plugin UIs and the
-    builder preview run. A same-app popup gets only what the list allows, and
-    a foreign page reached by a redirect gets nothing.
-  - So only vetted `http:`/`https:` URLs reach the OS. The shell passes
-    nothing else to `shell.openExternal`, and no page can make Electron hand
-    over anything else. The logs carry the target's origin or scheme, never
-    the query (OAuth codes, `id_token_hint`).
+## 10j. Filesystem attachment store (`ATTACHMENT_STORE_DIR`)
 
-Accepted residual: server redirects between web URLs are deliberately not
-guarded, so the in-window OIDC/Entra sign-in keeps working (kernel 302 to the
-IdP, the IdP's own steps, the callback on the kernel origin). A foreign
-document reached that way, or by a navigation from such a document, can be
-shown in the window. It gets no bridge, every handler refuses it, and the
-rules above still keep it from reaching the OS. The IdP end-session hop after
-a sign-out starts from the web UI, so it now opens in the system browser,
-which has its own cookie store.
-
-Main → renderer pushes (`bootProgress`, `bootLog`) are not sender-checked:
-every boot path loads a bundled page first and streams only while it is up,
-and the navigation fence keeps foreign documents off screen meanwhile.
-
-Tests: `desktop/test/ipcSender.test.mts` (the rules, synthetic frames),
-`ipcRegistration.test.mts` (every channel driven through the real
-`registerIpc`, nothing written on a refusal), `bridgeSurface.test.mts`
-(surfaces, what the preload really exposes, the sandbox-safe bundle),
-`navigationPolicy.test.mts` (including: every URL the kernel sends the window
-back to is trusted) and `navigationGuards.test.mts` (every path: main frame,
-subframes, redirects, popups, and the session's `openExternal` refusal).
-
----
-
-## 10j. Desktop shell: a wizard switch changes the kernel or does not exist
-
-The first-run wizard is where a desktop user decides what the local install
-does with their data, so a switch there has to be enforced, not just recorded.
-Until 2026-09-30 it offered three (attachments on the local disk, semantic
-memory, diagrams through a hosted service); `setup.json` stored them and
-`Supervisor.kernelEnv()` never read them, so every choice booted the same
-stack. The rule now:
-
-- **Every switch maps to kernel env the supervisor sets on each boot**
-  (`desktop/src/capabilities.ts` → `capabilityKernelEnv`, spread last in
-  `kernelEnv()`). The switch owns its keys: `withoutCapabilityEnv` drops an
-  inherited value first, so a switched-off capability cannot come back through
-  the launch environment.
-- **The kernel reports whether it took, and the supervisor checks.** After the
-  kernel answers `/health`, `confirmCapabilities` judges the reported state
-  against the switch (`attachmentReadiness`) and logs a warning on a mismatch.
-  The report carries the backend only, never a path or a bucket, because
-  `/health` is unauthenticated.
-- **main persists only parsed switches.** `complete` refuses a selection whose
-  shape it does not know (`Invalid capability selection.`) and writes the
-  parsed fields, never the renderer's object; `readSetup()` rebuilds the
-  selection from the file and drops keys older builds wrote.
-- **A capability nothing can switch on is not offered.** Semantic memory needs
-  its model fetched from the admin UI (an operator session the shell does not
-  have), and diagrams need a Kroki server and S3 storage a desktop install does
-  not ship. The wizard names where each is set up instead.
-
-**Attachments** is the one switch today. On, it sets `ATTACHMENT_STORE_DIR` to
-`<data folder>/attachments`, and the kernel publishes a filesystem store as its
+With `ATTACHMENT_STORE_DIR` set, the kernel publishes a filesystem store as its
 `tigrisStore` service when no S3 bucket is configured
 (`middleware/src/platform/attachmentStore.ts`; S3 keeps precedence).
 `/health` reports `attachments.store` as `s3`, `filesystem` or `none`. The
@@ -7410,14 +6986,12 @@ reason in the boot log, instead of failing the boot. Accepted limits: nothing
 expires objects (S3 buckets get a 90-day lifecycle rule), and one directory
 serves one instance.
 
-Tests: `desktop/test/supervisorKernelEnv.test.mts` (the switch decides the env,
-inherited values included; the readiness check runs after the kernel is
-healthy and before the web UI), `capabilities.test.mts`,
-`wizardConfig.test.mts` (every offered checkbox reaches the payload),
-`setupState.test.mts`, `ipcRegistration.test.mts`, and
-`middleware/test/filesystemObjectStore.test.ts` (traversal keys stay inside the
-store), `attachmentStore.test.ts` (selection, the `/health` projection, the
-composition-root wiring).
+The setting was built for the desktop app's first-run wizard and stays as a
+server option.
+
+Tests: `middleware/test/filesystemObjectStore.test.ts` (traversal keys stay
+inside the store), `attachmentStore.test.ts` (selection, the `/health`
+projection, the composition-root wiring).
 
 ---
 
@@ -7644,19 +7218,17 @@ below. The token comes from one of two places:
 The token is transported in the body only. A header copy would be a second
 spelling of the same credential with no caller that needs it.
 
-**The one exemption is the desktop app.** Its supervisor
-(`desktop/src/supervisor.ts`) spawns the kernel with
-`IDARIA_DESKTOP_EMBEDDED=true` and `HOST=127.0.0.1`. Only that combination
-opens the wizard without a token: the flag plus a literal loopback bind
-address, where the kernel is reachable from this machine alone. Either half
-alone still needs the token. A loopback bind behind a same-host reverse proxy
-is public, and the flag on a `::` bind is a misconfiguration. The decision is
-made at boot from configuration. It never reads `Host`, `X-Forwarded-For` or
-`PUBLIC_BASE_URL`. Behind a proxy every request can look local, and a check
-that a header can satisfy is decoration (the same reasoning as §10's loopback
-gate for `/api/dev`). The docker-compose stack publishes its ports on
-127.0.0.1 only, but the kernel inside the container binds `::` and cannot see
-how its port is published, so compose installs get a token too.
+**There is no exemption.** Every install needs the token, a kernel bound to
+`HOST=127.0.0.1` included: a loopback bind behind a same-host reverse proxy is
+public. Whether the wizard is gated never depends on `Host`,
+`X-Forwarded-For` or `PUBLIC_BASE_URL`. Behind a proxy every request can look
+local, and a check that a header can satisfy is decoration (the same reasoning
+as §10's loopback gate for `/api/dev`). The docker-compose stack publishes its
+ports on 127.0.0.1 only, but the kernel inside the container binds `::` and
+cannot see how its port is published, so compose installs get a token like
+every other. The desktop app was exempt while it existed (the
+`IDARIA_DESKTOP_EMBEDDED` flag plus a loopback bind); flag and exemption went
+with the app ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)), and a leftover flag is ignored.
 
 **One predicate for discovery and handler.** `resolveSetupState` returns
 `available`, `disabled_at_boot`, `no_local_provider` or `locked`. It is the
@@ -7716,12 +7288,10 @@ logs a skip.
   `AUTH_LOGIN_MAX_INFLIGHT` allows (503 `auth.busy` beyond it). Token guesses
   are not counted per client: the token is compared before anything else, and
   a generated one carries 192 bits. The token keeps unauthorised callers out.
-- A desktop kernel on loopback accepts the wizard from any local process.
-  That is the desktop trust model: the local user is the operator.
 
 Tests: `middleware/test/auth/setupRoute.test.ts` (token order, one predicate,
-409/410 mapping), `middleware/test/auth/setupToken.test.ts` (policy including
-both exemption halves, constant-time match, boot wiring),
+409/410 mapping), `middleware/test/auth/setupToken.test.ts` (policy,
+constant-time match, boot wiring),
 `middleware/test/auth/userStoreFirstAdmin.test.ts` (statement sequence without
 Postgres), and against real Postgres
 `middleware/test/auth/userStoreFirstAdmin.pg.test.ts` (N-way race, same-email
@@ -7753,7 +7323,7 @@ of key decides which layers apply:
 - `shared`: the TCP peer, under the default `socket` policy or as the
   fallback of the other two. In every shipped topology it is a proxy that all
   browsers behind it share: the web-ui container in compose, web-ui's or the
-  edge's address on Fly and Render, loopback on the desktop.
+  edge's address on Fly and Render.
 
 **Three layers, checked in this order.**
 
@@ -7939,9 +7509,8 @@ the cookie `Secure` flag does not move this key.
 
 - `socket` (default): the TCP peer, which cannot be forged, and always a
   `shared` key. It is the right choice when nothing in front of the web-ui
-  adds the client's address: the desktop app, and the compose stack reached
-  directly. The web-ui proxy forwards the browser's `X-Forwarded-For`
-  verbatim, and Next.js 16 fills it in with the socket peer only when it is
+  adds the client's address, such as the compose stack reached directly.
+  The web-ui proxy forwards the browser's `X-Forwarded-For` verbatim, and Next.js 16 fills it in with the socket peer only when it is
   absent (`x-forwarded-for ??= …`). A forged value and a real one are
   indistinguishable there, which is why that hop is not trusted on its own.
 - `xff:<n>`: the n-th entry counted from the **right**, the address the
@@ -8045,7 +7614,7 @@ before it hashes or writes, so a refused password changes neither the stored
 hash nor the session version. Sign-in applies only the maximum.
 
 - `strict` is the default wherever `NODE_ENV` is not exactly `development`,
-  which includes the shipped image and the desktop app. At least 15
+  which includes the shipped image. At least 15
   characters, because a local account has no second factor. The whole
   password must not be on the bundled common-password list, and must not be
   one shorter unit written repeatedly, alone or with up to two characters in
@@ -8167,19 +7736,16 @@ has already authenticated the user, so the reason is theirs to see.
   middleware machine. A shared limiter (Redis or Postgres) is on the roadmap
   for when the middleware runs more than one replica.
 - **A restart is the out-of-band unlock.** If the only admin is slowed down and
-  has no device cookie, restarting the middleware (the Fly machine, the compose
-  service, or quitting the desktop app) clears all limiter state. It needs no
+  has no device cookie, restarting the middleware (the Fly machine or the compose
+  service) clears all limiter state. It needs no
   admin session.
 - **A shared pair.** Clients on one key share its pairs: under `socket` every
-  browser behind the web-ui proxy, under `xff`/`header` a NAT, on the desktop
-  app every local sign-in (`127.0.0.1`). A sender that keeps failing on one
+  browser behind the web-ui proxy, under `xff`/`header` a NAT. A sender that keeps failing on one
   account, one wrong guess per 2-minute wait, keeps that pair shut for
   browsers without a device cookie for the account. Known browsers are
   unaffected, and so is every other account. A real fix needs per-browser
   attribution through web-ui, which its Next.js proxy cannot give: it cannot
-  see the browser's socket address when a header is present. A mistyping
-  desktop user meets the same backoff (2 minutes at most) and has a device
-  cookie after the first successful sign-in.
+  see the browser's socket address when a header is present.
 - **A shared client address under `xff`/`header`.** Behind one NAT, a sender
   that keeps the address's client bucket full makes colleagues without a
   device cookie wait for as long as it keeps going. It has to sit behind that
@@ -8497,9 +8063,8 @@ plain HTTP sending `x-forwarded-proto: https` and `x-forwarded-for: 1.2.3.4`:
 | `false` | **`false`** | `127.0.0.1` |
 
 Only naming an address the client does not have refuses the forgery. `loopback`
-is listed as trusted-and-forgeable on purpose: it is the right setting for a
-desktop install, where the shell really is a loopback proxy, and in that
-topology a forged header from something else on loopback is indistinguishable
+is listed as trusted-and-forgeable on purpose: it is the right setting when the
+only proxy runs on the same host, and in that topology a forged header from something else on loopback is indistinguishable
 from the real hop. That is a property of the deployment, not of the setting.
 
 ### What is enforced
@@ -8858,7 +8423,7 @@ without their credentials), CPU and memory, and `/proc` without `hidepid`
 deployment that wants more can remount `/proc` with `hidepid=2` or restrict the
 network on the host side.
 
-Without `MCP_STDIO_RUN_AS` (from-source runs, the desktop app) the child runs
+Without `MCP_STDIO_RUN_AS` (from-source runs) the child runs
 as the middleware's OS user, and the ADR-0211 trust model holds: it can read
 `/proc/1/environ` and the data directory and so every stored secret. For a
 command the admin typed that is the admin's own power; for a catalog entry it
@@ -8877,7 +8442,7 @@ catalog import, with
 `400 {"error":"mcp_stdio_disabled","code":"stdio_disabled"}`, and an existing
 stdio row is refused at connect time (Discover → `502` with
 `code: stdio_disabled`, re-scans, runtime calls) without starting a process.
-The built-in default is `true`, so from-source runs, the desktop app and
+The built-in default is `true`, so from-source runs and
 existing deployments keep working unchanged. The docker-compose stack ships
 with `MCP_STDIO_ENABLED=false` in `middleware/compose.defaults.env`; an operator
 who wants stdio servers sets `true` in `middleware/.env` (ADR-0211).
@@ -8901,7 +8466,7 @@ who wants stdio servers sets `true` in `middleware/.env` (ADR-0211).
 - With stdio on, an admin can run any command in the middleware container.
   Restricting manual stdio entries to the catalog grammar unless the operator
   opts in to free command lines is deferred.
-- With stdio on and `MCP_STDIO_RUN_AS` unset (from-source, desktop), every
+- With stdio on and `MCP_STDIO_RUN_AS` unset (from-source), every
   stdio server (and every catalog package it pulls) can read the middleware's
   keys and so every stored secret (accepted, ADR-0211). The container image
   runs stdio children as `idaria-mcp` instead (ADR-0270); they keep the
@@ -10014,50 +9579,15 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       and sets its own `frame-ancestors`. The exemption in
       `web-ui/app/_lib/securityHeaders.ts` is not widened, and the operator-UI
       headers are not moved into `next.config.ts` `headers()` (§10h).
-- [ ] A change to `desktop/src/secrets.ts` or its `secretsBlob.ts` /
-      `secretsStore.ts` core keeps the ENOENT-only creation rule and the
-      backup + temp file + rename write (§8a): a read, decrypt, parse or shape
-      failure throws `SecretsUnreadableError` and never regenerates keys, a
-      key is cached only after its write succeeded, and neither the error's
-      reason nor its `cause` quotes the file's content.
-- [ ] A change to the desktop's embedded Postgres (`desktop/src/embeddedDb.ts`,
-      `embeddedDbAuth.ts`, `embeddedDbOwnership.ts`, `embeddedDbEngine.ts`,
-      `embeddedDbEndpoint.ts`) never writes a `trust` rule
-      or rewrites pg_hba.conf while the server runs (password repairs go through
-      single-user mode), keeps the kernel's `DATABASE_URL` on the non-superuser
-      `idaria_kernel`, keeps the bootstrap password inside the shell, pins the
-      shell's `search_path` (system catalogs first) on every maintenance
-      connection and schema-qualifies the ownership transfer, and keeps the
-      fail-closed verification (wrong password refused for both roles, the
-      kernel role unprivileged and a member of no role) with its tests. The
-      shell's connections stay SCRAM-only (`scramOnlyConnect.ts`), the kernel
-      keeps `IDARIA_DB_REQUIRE_SCRAM=1` and every new kernel pool takes
-      `scramOnlyPoolOptions()`, a database exit stops the kernel before a
-      database starts again, readiness
-      sends no credentials and never counts an authentication error as "up",
-      the superuser login checks `data_directory` before a kernel password goes
-      out, and on macOS and Linux the server stays off TCP, its socket in an
-      owner-only directory outside the data folder (§8b).
-- [ ] A new desktop IPC channel is registered through `guardedHandle` /
-      `guardedOn` with an explicit surface, never bare `ipcMain`. The `app`
-      surface (the web UI and every plugin iframe in it) gets no method that
-      returns or writes a secret. A new bundled page is classified in
-      `bridgeSurface.ts` and checked by path in `ipcSender.ts` instead of
-      widening the wizard surface. A new window or session stays covered by
-      the `web-contents-created` guards, including the session's
-      `openExternal` refusal (§10i).
-- [ ] A new desktop wizard control changes what the supervisor hands the
-      kernel (`capabilityKernelEnv`), the kernel reports on `/health` whether
-      it took, and a test pins the wiring. Never a stored-but-unread
-      preference (§10j).
+- [ ] A new kernel database pool takes `scramOnlyPoolOptions()`, so
+      `IDARIA_DB_REQUIRE_SCRAM=1` covers it (§8b).
 - [ ] A store that maps caller-supplied keys onto the filesystem derives the
       path from a digest of the key, never from the key's text (§10j).
 - [ ] A path that creates an install's first principal goes through
       `UserStore.createFirstAdmin` (one transaction, table lock, count under
       the lock), never count-then-INSERT. A route that decides whether setup
       is open uses `resolveSetupState`, the predicate `/providers` reports.
-      Anything that skips the setup token keys on boot configuration (the
-      desktop flag plus a loopback bind), never on a request header or
+      Nothing skips the setup token, least of all on a request header or
       `PUBLIC_BASE_URL` (§10l).
 - [ ] A kernel service a channel can call takes its principal as an explicit
       argument and refuses when it is missing or blank. It never falls back
@@ -10132,19 +9662,6 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       before: an admin adds it only once the PR that adds the leg is on
       `main`, because a required context that never reports blocks every open
       PR. The PR records that admin step as an open point (handoff §13).
-- [ ] An Electron major bump in `desktop/` moves `@types/node` to Electron's
-      embedded Node major in the same PR. Before it merges, a `desktop-apps.yml`
-      dispatch build of the PR branch (throwaway tag) has passed on all four
-      targets, including "Verify native modules load under the Electron ABI"
-      and afterPack's checks of the packaged runtime and the macOS update floor
-      (§4a): a push to `main` releases through that same workflow. That build
-      has also passed `desktop-upgrade-smoke.yml` (`desktop/README.md`): a fresh
-      install and an install over the latest release on macOS, Windows and
-      Linux, with `secrets.enc` left byte-identical. The new runtime's
-      `safeStorage` has to decrypt the vault key, and a runtime that cannot must
-      stop the app, never re-key it. A build is never tried on real data: one
-      installed by hand takes no pre-update snapshot (only the updater's
-      install preflight does), and its kernel migrations run forward-only.
 - [ ] A sentence in the README, `docs/architecture.md`, this document or
       `CITATION.cff` that promises a security property names the control that
       enforces it and that control's default. Words like "signed", "verified",
@@ -10239,4 +9756,4 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 
 ---
 
-*Last reviewed: 2026-10 (§10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: answer-verifier verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the verifier could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a verifier re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no verifier evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the verifier decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the answer verifier's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's sub-agent, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy guard 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a sub-agent refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `guarded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the verifier is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or verifier claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded sub-agent again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*
+*Last reviewed: 2026-12 (desktop app dropped, ADR 0455: §4a names one Node runtime and keeps the runtime-devDependency rule with no entry, §8a and §10i reduced to a note, §8b is the kernel's SCRAM-only switch, §10j the filesystem attachment store, §10l has no setup-token exemption; §10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: answer-verifier verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the verifier could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a verifier re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no verifier evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the verifier decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the answer verifier's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's sub-agent, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy guard 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a sub-agent refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `guarded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the verifier is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or verifier claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded sub-agent again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*

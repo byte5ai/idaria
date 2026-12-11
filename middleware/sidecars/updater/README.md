@@ -177,8 +177,6 @@ is the seam working as intended.
 
 - **Kubernetes**: the same seam would fit — the update belongs to whatever
   reconciles the Deployment. Not implemented.
-- **Desktop**: already auto-updates via `electron-updater`
-  (`desktop/src/updater.ts`), out of scope here.
 
 Single-instance only, on both platforms. A scaled compose service or a
 multi-machine Fly app is refused rather than half-updated: replacing one

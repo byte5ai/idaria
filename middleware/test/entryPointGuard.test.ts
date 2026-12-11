@@ -33,19 +33,19 @@ import { describe, it } from 'node:test';
  *
  * WHY A REPO-WIDE GREP AND NOT JUST THE UNIT TESTS
  * ------------------------------------------------
- * `desktop/scripts/set-desktop-version.test.mjs` now drives the real CLI from
- * a path containing a space, which reproduces the same defect portably and
- * fails on any runner if the guard regresses. What it cannot do is notice a
- * FOURTH copy appearing in some other package — which is exactly how this
+ * The desktop app's `set-desktop-version.test.mjs` drove the real CLI from a
+ * path containing a space, which reproduced the same defect portably; it left
+ * with the app (ADR 0455). A unit test of one script cannot notice a FOURTH
+ * copy appearing in some other package — which is exactly how this
  * spread: the pattern is the first result for "esm main module" and looks
  * right on a developer's Mac. So the scan below covers the whole repository,
  * and it deliberately has NO per-file exclusion list: two guards in this repo
  * have already turned out to prove nothing because the exclusion list was
  * where they went blind.
  *
- * This file also lives in `middleware/test` on purpose rather than next to the
+ * This file lives in `middleware/test` on purpose rather than next to the
  * scripts it protects: `middleware (lint + typecheck + test)` is a required
- * status check on `main`, `desktop (typecheck + test)` is not.
+ * status check on `main`.
  *
  * WHAT THIS GUARD DOES NOT CATCH — measured, not assumed
  * ------------------------------------------------------
@@ -60,11 +60,10 @@ import { describe, it } from 'node:test';
  * neither token in the file and this guard stays green. Verified by planting
  * exactly that.
  *
- * That case is covered by the other half of the pair, and covered hard:
- * `desktop/scripts/set-desktop-version.test.mjs` drives the real CLI from a
- * path containing a space, and the same plant takes that suite from 217/217 to
- * 213/217. Two mechanisms, one blind spot each, and neither blind spot shared —
- * which is the only arrangement worth calling coverage.
+ * The other half of the pair, the desktop app's CLI test from a path with a
+ * space, covered that case until the app was dropped (ADR 0455). The guards
+ * that remain are small inline functions next to their entry point, so that
+ * blind spot is accepted until a shared helper returns.
  */
 
 /**
@@ -270,9 +269,9 @@ describe('entry-point guards compare paths as paths', () => {
     );
     const scanned = new Set(files.map((f) => relative(repoRoot, f)));
     for (const known of [
-      'desktop/scripts/isEntryPoint.mjs',
-      'desktop/scripts/set-desktop-version.mjs',
-      'desktop/scripts/merge-mac-update-feed.mjs',
+      '.github/scripts/audit-gate.mjs',
+      '.github/scripts/generate-changelog.mjs',
+      'scripts/dev-env/tunnel-gate.mjs',
       'middleware/sidecars/updater/src/server.mjs',
     ]) {
       assert.ok(scanned.has(known), `scan must reach ${known}`);
@@ -373,8 +372,8 @@ describe('entry-point guards compare paths as paths', () => {
     assert.deepEqual(
       offenders,
       [],
-      'Compare paths with fileURLToPath (and realpath both sides), or reuse ' +
-        'desktop/scripts/isEntryPoint.mjs. Concatenating the entry path into a ' +
+      'Compare paths with fileURLToPath (and realpath both sides), as ' +
+        'isEntryPoint in middleware/sidecars/updater/src/server.mjs does. Concatenating the entry path into a ' +
         'file:// URL is false on Windows, on paths that percent-encode, and ' +
         'through symlinks — and it fails SILENTLY.\nOffenders:\n' +
         offenders.map((o) => `  ${o.file}:${o.line}`).join('\n'),

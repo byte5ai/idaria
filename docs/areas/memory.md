@@ -14,7 +14,7 @@ state on the shared pool, [ADR-0115](../adr/0115-binary-objects-in-an-optional-s
 <a id="mem-1"></a>**MEM-1** — Agent memory is a typed knowledge graph (entities and typed relationships) in Postgres with
 `pgvector` embeddings: one store answers similarity search, direct queries and relationship walks. The store is a
 capability provider published as `knowledgeGraph@1`, exactly one active; its connection secret is in the vault
-(`database_url`, type `secret`; only `IDARIA_EMBEDDED_DB=1` reads `DATABASE_URL` from the environment), and without it
+(`database_url`, type `secret`; never `DATABASE_URL` from the environment, ADR 0455), and without it
 the Postgres provider publishes nothing. When `DATABASE_URL` is unset the in-memory provider
 `@idaria/knowledge-graph-inmemory` (no Postgres, no vectors) is selected instead.
 *Source: ADR 0004.*

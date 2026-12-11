@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 // Checks out the operator UI (byte5ai/idaria-admin) into ./web-ui at the commit
 // this core commit pins in admin-ui.json (ADR 0364). The layout matches what
-// release CI builds: docker-compose.build.yaml (context ./web-ui), the desktop
-// shell (desktop/scripts/stage-runtime.mjs, desktop/src/paths.ts) and
-// electron-builder.yml all read ./web-ui.
+// release CI builds: docker-compose.build.yaml (context ./web-ui) reads ./web-ui.
 //
 // Usage (from anywhere inside the repository):
 //   node scripts/admin-ui-checkout.mjs              # clone or fetch, check out the pin

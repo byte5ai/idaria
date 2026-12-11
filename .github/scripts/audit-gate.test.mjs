@@ -65,8 +65,8 @@ function exception(overrides = {}) {
   };
 }
 
-function decide({ full = report(), prod = clean, lockfile = lock(), entries = [exception()], workspace = 'web-ui', today = '2026-10-10' } = {}) {
-  return evaluate({ workspace, full, prod, lock: lockfile, exceptions: { exceptions: entries }, today });
+function decide({ full = report(), prod = clean, lockfile = lock(), entries = [exception()], workspace = 'web-ui', today = '2026-10-10', runtimeDevDependencies } = {}) {
+  return evaluate({ workspace, full, prod, lock: lockfile, exceptions: { exceptions: entries }, today, runtimeDevDependencies });
 }
 
 test('a development-only advisory with a valid exception passes and is reported', () => {
@@ -174,6 +174,10 @@ test('routes come from the lockfile, not from the report’s effects links', () 
   assert.match(result.failures[0], /next is not a devDependency/);
 });
 
+// No workspace ships a runtime in devDependencies today (ADR 0455 dropped the
+// desktop app); these cases inject one so the safeguard stays covered.
+const SHELL_RUNTIME = Object.freeze({ desktop: Object.freeze(['electron']) });
+
 test('a route through a runtime dependency fails', () => {
   const lockfile = {
     lockfileVersion: 3,
@@ -186,13 +190,13 @@ test('a route through a runtime dependency fails', () => {
       'node_modules/glob-lib': { version: '3.0.3', dev: true },
     },
   };
-  const result = decide({ lockfile, workspace: 'desktop', entries: [exception({ workspaces: ['desktop'], via: ['packager'] })] });
+  const result = decide({ lockfile, workspace: 'desktop', entries: [exception({ workspaces: ['desktop'], via: ['packager'] })], runtimeDevDependencies: SHELL_RUNTIME });
   assert.equal(result.failures.length, 1);
   assert.match(result.failures[0], /passes through node_modules\/electron, which ships as a runtime/);
 });
 
 test('"via" may not name a runtime', () => {
-  assert.match(exceptionProblems(exception({ workspaces: ['desktop'], via: ['electron'] })).join(), /runtime of desktop/);
+  assert.match(exceptionProblems(exception({ workspaces: ['desktop'], via: ['electron'] }), SHELL_RUNTIME).join(), /runtime of desktop/);
 });
 
 test('a route the exception does not name fails', () => {
@@ -328,7 +332,7 @@ test('a runtime installed under an alias is still a runtime', () => {
       'node_modules/glob-lib': { version: '3.0.3', dev: true },
     },
   };
-  const result = decide({ lockfile, workspace: 'desktop', entries: [exception({ workspaces: ['desktop'], via: ['packager', 'shell-runtime'] })] });
+  const result = decide({ lockfile, workspace: 'desktop', entries: [exception({ workspaces: ['desktop'], via: ['packager', 'shell-runtime'] })], runtimeDevDependencies: SHELL_RUNTIME });
   assert.equal(result.failures.length, 1);
   assert.match(result.failures[0], /passes through node_modules\/shell-runtime, which ships as a runtime/);
 });
