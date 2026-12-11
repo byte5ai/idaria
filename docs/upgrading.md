@@ -359,6 +359,84 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — the administrator is `admin` in code, routes and stored values
+
+**Breaking** for every client of the kernel API (the admin UI first), for plugin authors, and
+for an instance that sets `OPERATOR_TOOLS_DAILY_MODEL_CALLS`. The person who runs an instance
+is called the administrator; code, routes, fields, codes and stored values say `admin` where
+they said `operator`. The cut is hard: the kernel serves no old path and reads no old name.
+
+- **Update the admin UI together with the kernel** (the pinned UI of the release). An older UI
+  calls routes that no longer exist and gets `404` on most pages.
+- **Routes.** Every path under `/api/v1/operator/` is the same path under `/api/v1/admin/`:
+  `agents` (with everything below it), `agent-teams`, `archetypes`, `capabilities`, `channels`,
+  `conductors`, `default-agents`, `discretion/readerships`, `execution`, `mcp-call-log`,
+  `mcp-grants`, `mcp-oauth-clients`, `mcp-orchestrators`, `mcp-plugin-candidates`,
+  `mcp-registries`, `mcp-servers`, `memory/contexts`, `plugin-mcp-grants`,
+  `privacy/miss-reports`, `provenance`, `receipts`, `run-trace`, `security`, `skills`, `teams`,
+  `triggers`, `turns`, `workforce/plan`. Two exceptions:
+  - **The MCP OAuth callback stays** `/api/v1/operator/mcp-oauth/callback`. It is the redirect
+    URI registered at the authorization servers of your MCP servers and possibly in
+    `MCP_OAUTH_REDIRECT_URI`. Nothing to change there.
+  - **Skill promotion moved** from `/api/v1/admin/skills` (`GET /`, `POST /:skillId/promote`)
+    to `/api/v1/admin/skill-promotions`, because `/api/v1/admin/skills` is now the skill
+    management that was `/api/v1/operator/skills`.
+
+  The bearer-token endpoints under `/api/admin` are a different surface and did not change.
+- **Environment.** `OPERATOR_TOOLS_DAILY_MODEL_CALLS` is `ADMIN_TOOLS_DAILY_MODEL_CALLS`. The
+  kernel refuses to start while the old name is set and names both in the message. Rename the
+  variable before the update.
+- **Stored data is moved for you.** Core migration 0160 renames the send log table
+  `operator_direct_sends` to `admin_direct_sends` and rewrites the stored values listed below.
+  At start, before plugins load, the kernel rewrites `installed.json` (`origin: "operator"`,
+  and the setting `ai_disclosure_operator_note` of the agent runtime, whose text is kept under
+  `ai_disclosure_admin_note`). The UI preferences file `operator.json` of each user is moved to
+  `admin.json` on first use, and the avatar path in stored web chats is moved when the chats
+  are first listed.
+- **What is deliberately not rewritten:** rows of the audit trail (`admin_audit`) and of
+  workflow run steps keep the values they were written with (`operator_cancel`, action names
+  such as `operator_agents.*`); new rows carry the new values. Privacy receipts are signed and
+  keep their keys `operatorClearedFields` and `reason: "operator_setting"`, for old and new
+  receipts alike.
+- **A rollback of the kernel** to the release before is not supported after migration 0160 ran:
+  the older kernel finds neither the table nor the values it writes. Restore the database
+  backup taken before the update if you have to go back.
+- **API: fields, values and codes that changed.**
+
+  | Where | Before | Now |
+  |---|---|---|
+  | refusal when the session accessor is missing (HTTP 503) | `operator_auth.unavailable` | `admin_session.unavailable` |
+  | request header of an administrator job | `x-idaria-operator-job` | `x-idaria-admin-job` |
+  | `context_kind` of a model work run | `operator_job` | `admin_job` |
+  | room access: `how`, and the field naming who granted it | `operator` | `admin` |
+  | privacy field classification, `decision_basis` | `operator_override` | `admin_override` |
+  | trigger `pause_reason` | `operator` | `admin` |
+  | plugin `install_origin` / `origin` | `operator` | `admin` |
+  | workflow run step `actor` | `operator_cancel`, `operator_override` | `admin_cancel`, `admin_override` |
+  | audit actions and codes with the prefix | `operator_agents.…`, `operator_…` | `admin_agents.…`, `admin_…` |
+  | capability grant source, refusal | `operator_grant`, `denied_by_operator` | `admin_grant`, `denied_by_admin` |
+  | AI disclosure in answers and channel payloads | `operatorNote`, `source: "operator"` | `adminNote`, `source: "admin"` |
+  | setting of the agent runtime | `ai_disclosure_operator_note` | `ai_disclosure_admin_note` |
+
+  A client that matches a value not in this table and containing `operator` should expect
+  `admin` in its place; the OpenAPI document of the release is the reference.
+- **Plugin authors: manifest.** `listing.setup_profile.audience: operator` is `admin`, and the
+  kernel services `operatorJobs@1` and `operatorDirectSend@1` are `adminJobs@1` and
+  `adminDirectSend@1` in `requires` / `optional_requires`. A manifest that still uses an old
+  name is refused at load with a message naming the new one; the plugin is listed as installed
+  and not started until its updated version is installed.
+- **Plugin authors: `@idaria/plugin-api`.** `ctx.operatorAuth` is `ctx.adminSession`
+  (`AdminSessionAccessor`, `AdminPrincipal`, `AdminAuditEntry`); `OperatorJob*` is `AdminJob*`
+  (`AdminJobsService`, `ADMIN_JOBS_SERVICE_NAME`); `OperatorDirectSend*` and
+  `OPERATOR_DIRECT_SEND_*` are `AdminDirectSend*` and `ADMIN_DIRECT_SEND_*`;
+  `OperatorClearedFieldEntry` is `AdminClearedFieldEntry`. The receipt keys named above keep
+  their spelling. A plugin built against the old names does not compile against this release
+  and has to be rebuilt.
+- **Hub.** A registry entry whose setup profile still says `audience: operator` is listed
+  without its setup profile until the hub serves `admin`.
+- **Texts.** German texts that said "Betreiber" say "Administrator"; English texts say
+  "administrator". Adjust log filters and tests that match the old wording.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the

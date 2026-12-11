@@ -10251,7 +10251,7 @@ prüft die Mounts im Quelltext der Composition Root.
 |---|---|---|
 | `/admin/credentials` | `GET/POST /api/v1/admin/credentials` (`routes/adminCredentials.ts`) | nur Metadaten; `personal` widerruft nur der Owner (Session-`idaria_user_id`), `service` jede Admin-Session |
 | `/admin/credentials/asks?ask=<id>` | bestehendes `/api/v1/admin/credential-asks` | Pfad ist das Linkziel der Owner-Notice aus #2319; `ask` hebt eine Zeile hervor |
-| `/admin/skills` | `GET /api/v1/admin/skills`, `POST /:skillId/promote` | `promotable` = `published` und Owner gesetzt; Prüfung/Veröffentlichung hat weiter keine Route (ADR-0068) |
+| `/admin/skills` | `GET /api/v1/admin/skill-promotions`, `POST /:skillId/promote` (bis zur Umbenennung des Administrators `/api/v1/admin/skills`; dieser Pfad ist jetzt die Skill-Verwaltung, früher `/api/v1/operator/skills`) | `promotable` = `published` und Owner gesetzt; Prüfung/Veröffentlichung hat weiter keine Route (ADR-0068) |
 | `/admin/sandboxes` | `GET /api/v1/admin/sandboxes`, `POST /reap`, `POST /teardown` (`routes/adminSandboxes.ts`) | Registry kommt aus `sandbox_registry` (der Orchestrator-Plugin schreibt sie nur mit Graph-Pool); Sweep ist manuell, persistente Sandboxes nie; ohne Pool 503 |
 | `/admin/published-apps` | `GET /api/v1/admin/publish/apps`, `/apps/:appId/versions` (`routes/adminPublish.ts`, `services/publishAppCatalog.ts`) | nur lesend, nur Postgres; Rollback bleibt beim Tool |
 | `/admin/agents/:slug?tab=tools` (Abschnitt „Zugangsdaten“) | `GET/PUT/DELETE /api/v1/admin/agents/:slug/credential-grants[/:credentialId]` aus #2319 | benannte Credentials für `credentialBroker@1`; Angebot = aktive Keychain-Einträge ohne Grant; die Reach zeigt `credential_hosts` |
