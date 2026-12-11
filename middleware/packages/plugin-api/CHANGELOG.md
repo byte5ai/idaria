@@ -48,6 +48,25 @@ and `@idaria/channel-sdk` 0.5.0 (peer `@idaria/plugin-api` `^2.0.0`; the run-tra
 `RunAgentInvocation.internalHelper` is `helper`). The archetype manifest value `sub_agent` in
 `archetype.omits` and `archetype.omission_reasons` is `helper`.
 
+The same release carries the other renames of the glossary. Each is a hard cut as well:
+
+- **Group (ADR 0463).** A named set of people is a group, its people are members.
+  `TargetedSendResult.resolution` answers `{ kind: 'group'; members; partial }` where it
+  answered `{ kind: 'role'; holders; partial }`. `TargetedSendRequest.principal` is
+  `'user:<id>' | 'group:<key>'`; `role:<key>` is refused as an invalid principal with a message
+  that names `group:<key>`. `@idaria/channel-sdk` 0.5.0 follows (`Principal.groupKey`,
+  `GroupSource*`, `GroupMember*`).
+- **System function (ADR 0459).** The manifest kind `system-module` is `system-function`. No
+  exported type changes (the kind is a manifest value); doc comments follow. A package that
+  still declares the old kind is refused by name (`kind_retired`, `422 package.retired_kind`).
+- **Working mode and personality (ADR 0460, ADR 0461).** No exported type changes; doc comments
+  follow. In a manifest, `archetype.omits` and `archetype.omission_reasons` say `working_mode`
+  where they said `persona_skill`, and an agent template says `personality` where it said
+  `persona`. A manifest with an old word is refused by name
+  (`422 package.retired_manifest_name`).
+
+Since 1.139.1 the declaration snapshot differs only in the names listed in this entry.
+
 ## 1.139.1 — 2026-12-10
 
 Doc comments only: the examples in `pluginContext.ts` no longer name byte5. No type change;
