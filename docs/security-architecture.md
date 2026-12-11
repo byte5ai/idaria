@@ -2446,8 +2446,9 @@ one, because a granted path dispatches to a single route entry). The
 `ctx.uiRoutes` descriptor points at the shell. The data router's first
 middleware refuses a request without `req.teamsSsoUser` (fail closed: a host
 that does not know `'teams-sso'` would otherwise serve it like a granted
-`'public'` route), and the manifest's `compat.core` becomes `>=1.51.0 <2.0`, so
-such a host refuses the package at upload. Hand-written plugins follow the same
+`'public'` route), and the manifest's `compat.core` is `>=2.0 <3.0` (the builder constant
+`TEAMS_SSO_MIN_CORE`; `'teams-sso'` exists since plugin-api 1.51.0, so every 2.x host
+knows it, and a 1.x host refuses the package at upload). Hand-written plugins follow the same
 pattern (`idaria-plugin-starter`).
 
 Not part of this change: channel-teams still uses its own copy of the verifier

@@ -1031,7 +1031,7 @@ identity:
     Requires platformIdentity@1. Mutual exclusion with
     @idaria/cross-channel-conversation-memory-inmemory."
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
   node: ">=20"
 lifecycle: { entry: "dist/plugin.js" }
 provides:

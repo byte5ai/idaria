@@ -6607,7 +6607,8 @@ dem `v`-Flag der Browser (`web-ui/app/_lib/agentSlug.ts`).
   (auch über `lint_spec`): `access_scope_undeclared`, `access_scope_duplicate`,
   `ui_route_access_scope_mismatch` (Seite mit `data_binding` auf ein Tool mit Scope trägt
   denselben).
-- **Codegen:** Manifest `permissions.access_scopes`, `compat.core` `>=1.135.0 <2.0`
+- **Codegen:** Manifest `permissions.access_scopes`, `compat.core` `>=2.0 <3.0`
+  (`ACCESS_SCOPES_MIN_CORE`; Access-Scopes gibt es seit plugin-api 1.135.0, jeder 2.x-Kern kennt sie)
   (fehlen `permissions`/`compat` im Boilerplate-Manifest: `CodegenError`); die
   codegen-verwaltete Boilerplate-Datei `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, aus der Spec,
   nie aus Slot-Code). `registerToolkit` registriert damit `accessScope`, ohne

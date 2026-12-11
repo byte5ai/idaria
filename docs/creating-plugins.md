@@ -33,8 +33,16 @@ deklarieren ist (`system-function` oder `model`); ein installiertes startet
 nicht. Ein Plugin hat
 keine Persönlichkeit und keinen System-Prompt; Persönlichkeits-Vorlagen liefert es als
 `agent_templates:`. Plugins mit den neuen Kinds, `agent_templates:` oder
-`side_effects` verlangen den Kern mit plugin-api 1.78.0:
-`compat.core: ">=1.78.0 <2.0"`.
+`side_effects` gibt es seit plugin-api 1.78.0; jeder 2.x-Kern kennt sie.
+
+**Regel für `compat.core` (plugin-api 2.0.0, ADR 0462):** der Kern installiert ein Paket
+nur, wenn sein Bereich die plugin-api-Version des Kerns zulässt. Ein Kern mit plugin-api
+2.x lehnt jeden Bereich ab, der unter 2.0 endet (`">=1.0 <2.0"`, `">=1.83.0 <2.0"`), beim
+Upload mit `409 package.incompatible_core` und beim Installieren mit
+`409 install.incompatible_core`. Ein Plugin deklariert `compat.core: ">=2.0 <3.0"`; die
+Untergrenze ist mindestens 2.0.0 und steigt nur, wenn das Plugin etwas nutzt, das erst
+eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
+`">=2.0 <3.0"`.
 
 > **Quellen der Wahrheit (nicht halluzinieren):**
 > - Capability-Plugin (`integration` / `tool`): Referenzen
@@ -74,9 +82,9 @@ keine Persönlichkeit und keinen System-Prompt; Persönlichkeits-Vorlagen liefer
 
   | Wo | Eintrag |
   |---|---|
-  | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "1.117.0"`) |
+  | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "2.0.0"`) |
   | `peerDependencies` | wie bisher (der Host liefert sie zur Laufzeit) |
-  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=1.117.0 <2.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
+  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=2.0.0 <3.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
   | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
 
   Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.
@@ -120,8 +128,9 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
   `@idaria/ui-orchestrator`), holt dessen Hülle über `agentEnvelope@1`
   (`AGENT_ENVELOPE_SERVICE_NAME`): `resolve(agentId)` liefert den Chat-Agenten
   genau dieses Agenten oder `undefined`, ohne Modell. Andere Kinds bekommen
-  den Service nicht. Ein Plugin, das ihn nutzt, deklariert
-  `compat.core: ">=1.83.0 <2.0"`.
+  den Service nicht. Den Service gibt es seit plugin-api 1.83.0, also in jedem
+  2.x-Kern; ein Plugin, das ihn nutzt, deklariert wie jedes andere
+  `compat.core: ">=2.0 <3.0"`.
   Eine Systemfunktion bringt **keine Tools fürs Modell** (ADR 0413): Agenten
   bekommen Tools nur über den Grant ihres Plugins, und nur Capability-Plugins
   sind grantbar. Braucht die Infrastruktur eine Modell-Oberfläche, liefert sie
@@ -162,9 +171,8 @@ Nicht-personenbezogen-Eintrag des Operators sagt. Die Deklaration maskiert
 nur zusätzlich, sie gibt nie ein Feld frei. Es zählen nur Pfade, die eine
 Spalte der Ergebniszeilen nennen: `name`, `[].name`, `<items>[].name`; ein
 abschließendes `[N]` (Odoo-many2one `[id, label]`) maskiert die ganze Spalte.
-Tiefere Pfade ignoriert der Kern. Kerne vor 1.83.0 lesen die Option nicht;
-ein Plugin, das sich auf die Maskierung verlässt, deklariert
-`compat.core: ">=1.83.0 <2.0"`.
+Tiefere Pfade ignoriert der Kern. Die Option gibt es seit plugin-api 1.83.0, jeder
+2.x-Kern liest sie; `compat.core: ">=2.0 <3.0"` genügt.
 
 ```ts
 ctx.tools.register(spec, handler, {
@@ -371,7 +379,7 @@ identity:
   categories: ["<kategorie>"]
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"               # ein Bereich unter 2.0 wird abgelehnt (package.incompatible_core)
   node: ">=20"
 
 multi_instance: true
