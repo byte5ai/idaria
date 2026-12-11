@@ -34,7 +34,7 @@ describe('CULTURE_PRESETS registry (issue #59)', () => {
     }
   });
 
-  it('preset dimensions are a Partial<PersonaAxes> with axis values in [0,100]', () => {
+  it('preset dimensions are a Partial<PersonalityAxes> with axis values in [0,100]', () => {
     for (const p of CULTURE_PRESETS) {
       for (const [axis, value] of Object.entries(p.dimensions)) {
         assert.equal(typeof value, 'number', `${p.id}.${axis} not a number`);

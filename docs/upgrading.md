@@ -474,6 +474,62 @@ and for plugin authors who still declare it.
 - **Plugin authors:** declare `model` (a model provider) or `system-function` (infrastructure
   of idaria). Kind `agent` is unchanged: still retired, still read.
 
+## Next release — persona skills are working modes, persona is personality (ADR 0460, ADR 0461)
+
+**Breaking** for every client of the operator API that reads or writes working modes, an
+agent's identity, agent templates or a workforce plan, and for plugin authors whose manifest
+names the old words. The kernel accepts no old name as an alias.
+
+- **No rollback across this release.** Migrations `0151` and `0152` rename the table
+  `agent_persona_skills` to `agent_working_modes` and the column `agent_identities.persona` to
+  `personality`. If the update is rolled back to an older image afterwards (the self-updater
+  does that when the health gate fails), the older kernel cannot read the schema: it fails on
+  every config load and every identity read. Update forward again.
+- **Update the Operator UI with the kernel.** It has to be a version that uses the new names.
+  An older UI build against this kernel cannot attach working modes, and its identity
+  saves are refused (`400 identity_field_renamed`) as long as it sends `persona`.
+- **Check your plugins before you update.** A manifest that still uses an old word is
+  rejected when the kernel loads it, and the plugin does not start:
+  - an archetype plugin with `archetype.omits: [persona_skill]` or a key `persona_skill`
+    under `archetype.omission_reasons`: write `working_mode`;
+  - a plugin whose `agent_templates[]` entries carry `persona:`: write `personality:`.
+  The kernel log names the word to use (`[catalog] manifest rejected: …`). No plugin shipped
+  with idaria uses either.
+- **Every agent's system prompt changes once.** The section tag is `<personality>` instead of
+  `<persona>`. The kernel recompiles the stored prompts when it starts; nothing has to be
+  saved again.
+- **Routes.** `POST /api/v1/operator/agents/:slug/persona-skills` and
+  `DELETE …/persona-skills/:skillId` are now `…/working-modes` and `…/working-modes/:skillId`.
+- **Fields and values that changed name:**
+
+  | Where | Old | New |
+  |---|---|---|
+  | `GET /api/v1/operator/agents/:slug/graph` | `agent.personaSkillIds` | `agent.workingModeIds` |
+  | same, edges | `kind: "persona_skill"`, id `persona_skill:<agent>:<skill>` | `kind: "working_mode"`, id `working_mode:<agent>:<skill>` |
+  | `409 facilitator_omission`, manifest `archetype.omits` | `persona_skill` | `working_mode` |
+  | `GET`/`PUT /api/v1/operator/agents/:slug/identity` | `persona`, `persona_baseline` | `personality`, `personality_baseline` |
+  | `422 facilitator_contract_violation` | paths `persona.axes.<axis>`, `persona.custom_notes`; rules `persona_axis_above_bound`, `persona_axis_below_bound` | `personality.axes.<axis>`, `personality.custom_notes`; `personality_axis_above_bound`, `personality_axis_below_bound` |
+  | agent templates (list, prefill, export, manifest) | `persona` | `personality` |
+  | workforce plan | `agents[].persona`, `agents[].replace_persona_notes`, change fields `persona`, `persona_notes` | `agents[].personality`, `agents[].replace_personality_notes`, `personality`, `personality_notes` |
+  | package upload, install | `422 package.persona_declared`, `422 install.persona_declared` | `422 package.identity_declared`, `422 install.identity_declared` |
+  | admin audit action (new rows) | `agent.persona_skill_change` | `agent.working_mode_change` |
+
+- **Audit history is not rewritten.** Rows of the admin audit log and the builder audit log
+  written before the update keep their old action names.
+- **A workforce plan drafted before the update** carries the old keys and is rejected. Ask
+  for the plan again.
+- **Plugin manifests still must not declare** `persona`, `speaker`, `personality` or
+  `system_prompt` at the top level or under `identity`. That rule is unchanged; only its error
+  code says `identity_declared` now.
+- **No environment variable and no config key changes.**
+- **Importers of `@idaria/orchestrator`:** `PersonaSkillRow` → `WorkingModeLinkRow`,
+  `OrchestratorPersonaSkill` → `OrchestratorWorkingMode`, `personaSkillsFor` →
+  `workingModesFor`, `inferPersonaFamily` → `inferPersonalityFamily`, `PersonaModelFamily` →
+  `PersonalityModelFamily`, `UNKNOWN_PERSONA_FAMILY` → `UNKNOWN_PERSONALITY_FAMILY`,
+  `CLAUDE_PERSONA_TIERS` → `CLAUDE_PERSONALITY_TIERS`, `VENDOR_PERSONA_FAMILIES` →
+  `VENDOR_PERSONALITY_FAMILIES`. `@idaria/plugin-api` and `@idaria/channel-sdk` export nothing
+  that changed.
+
 ## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
 
 - **Behaviour change for existing workflows.** An `action` step that **throws** (an MCP call

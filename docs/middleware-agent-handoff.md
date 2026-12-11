@@ -220,7 +220,7 @@ src/
   Operator-Job `workforce_plan`, ein Modellaufruf plus höchstens eine Korrekturrunde) und
   `POST /api/v1/operator/workforce/plan/compile` (`{ plan }`, ohne Modell) antworten
   `{ plan, issues, steps }`. Der Belegschaftsplan ist Daten (`src/workforce/workforcePlan.ts`):
-  Agenten mit Identität, Persona, Fähigkeiten, dazu Teams, Konsultationen und offene Punkte.
+  Agenten mit Identität, Persönlichkeit, Fähigkeiten, dazu Teams, Konsultationen und offene Punkte.
   `workforcePlanCheck.ts` prüft gegen das Inventar (`workforceInventory.ts`),
   `workforcePlanCompile.ts` übersetzt als Diff in Aufrufe der bestehenden Operator-Routen. Der
   Kernel wendet nichts an: die Oberfläche ruft die Schritte nach Bestätigung einzeln auf; erneutes
@@ -249,14 +249,14 @@ src/
   erzeugt der Plan für Leitung → direktes Mitglied keine `consultation.*`-Schritte und keine
   Warnungen dazu (`consult_covered_by_team`); außerhalb einer Team-Kante gelten die alten Regeln. Leitet der
   Instanz-Standardagent ein Team, gilt das nicht (ADR 0366): Warnung `team_lead_is_default_agent`.
-  **Persona-Notiz:** Die freie Notiz eines bestehenden Agenten bleibt, der Plan hängt seine an;
-  Ersetzen nur mit `agents[].replace_persona_notes` als eigener Vorschlag `persona_notes`.
+  **Persönlichkeits-Notiz:** Die freie Notiz eines bestehenden Agenten bleibt, der Plan hängt seine an;
+  Ersetzen nur mit `agents[].replace_personality_notes` als eigener Vorschlag `personality_notes`.
   **Abhängigkeit eines Pakets:** `capabilities[].requires` nennt Eltern der `depends_on`-Kette,
   die nicht bereit sind (Warnung `capability_requires_system`). Gewährt wird nur das Paket selbst.
   **Mehrere Leitungen:** Mit `teams: { …, multipleLeads: true }` im Inventar darf ein Plan einen
   Agenten unter eine weitere Leitung hängen (ein Team-Schritt je fehlendem Paar, nichts wird
   gelöst); ohne das bleibt `team_two_leads` ein Fehler.
-  **Keine Team-Zusammensetzung in Texten:** Rolle, Beschreibung, Anweisungen und Persona-Notiz
+  **Keine Team-Zusammensetzung in Texten:** Rolle, Beschreibung, Anweisungen und Persönlichkeits-Notiz
   nennen keine anderen Agenten (Warnung `text_names_agents`); das Team sagt der Kernel je Zug.
   **Vorschau „über die Leitung für alle“:** Mit `teams: { …, reachConfirmation: true }` markiert
   der Übersetzer die Schritte, die der Kernel voraussichtlich mit 409 anhält
@@ -275,7 +275,7 @@ src/
   Timeout brechen den Modellaufruf über `LlmRequest.signal` ab (CLI-Provider beendet den
   Prozess); Inventar im Prompt höchstens `MAX_INVENTORY_PROMPT_CHARS` (60 000), stufenweise
   gekürzt (Store-Angebote zuerst), Entwurf höchstens `MAX_DRAFT_PROMPT_CHARS` (60 000), sonst
-  413 `workforce.prompt_too_large` ohne Modellaufruf; Vorlagen-Personas nur mit bekannten
+  413 `workforce.prompt_too_large` ohne Modellaufruf; Vorlagen-Persönlichkeiten nur mit bekannten
   Reglern und Notiz ≤ 500 Zeichen.
 - **Bereich eines Agenten (ADR-0377, Migration 0129):** `agents.area`, optionaler Freitext
   (getrimmt, Leerraum innen zusammengefasst, keine Steuerzeichen, 1–60 Zeichen, leer = `null`;
@@ -733,21 +733,21 @@ explizit kopiertem Kontext öffnet, trägt `turnStartedAt` **und** `turnTimeZone
 mit; turn-lose Fallbacks nehmen `today()`, nie `toISOString().slice(0, 10)`.
 
 **Charakter-Regler gegen die Modell-Grundhaltung (#1893, ADR-0217):** Ein
-Reglerwert ist eine Zielstufe; `personaDelta.ts` schreibt nur den Abstand zur
+Reglerwert ist eine Zielstufe; `personalityDelta.ts` schreibt nur den Abstand zur
 Grundhaltung der Modellfamilie, auf der der Agent läuft. Die Familie liefert
-`inferPersonaFamily` (`harness-orchestrator/src/personaFamily.ts`, auch
+`inferPersonalityFamily` (`harness-orchestrator/src/personalityFamily.ts`, auch
 `Orchestrator.familyOf`): `haiku`/`sonnet`/`opus`/`fable`, die Anbieter-Familien
-aus `basePersonas.ts`, sonst `unknown` — nicht mehr pauschal Sonnet. Bei
+aus `basePersonalities.ts`, sonst `unknown` — nicht mehr pauschal Sonnet. Bei
 „Auto" löst `OrchestratorRegistry.runModelFor` (= `resolveAgentRunModel`, die
 Auflösung des Builds) das Modell auf. Fable hat eine eigene, von Opus
 abgeleitete Grundhaltung. Die Identity-Routen liefern
-`persona_baseline: { family, axes }`; der Editor zeigt sie als
+`personality_baseline: { family, axes }`; der Editor zeigt sie als
 „Modell-Standard"-Punkt und Radar-Referenz, eine ungesetzte Achse steht darauf.
 
-### Arbeitsmodi statt Persona-Wechsel (#2051, Epic #2042)
+### Arbeitsmodi statt Identitätswechsel (#2051, Epic #2042)
 
-`workingModes.ts` (vorher `personaRouter.ts`) wählt pro Turn höchstens einen
-Arbeitsmodus aus `agent_persona_skills`; der Klassifikator sieht nur Name und
+`workingModes.ts` wählt pro Turn höchstens einen
+Arbeitsmodus aus `agent_working_modes`; der Klassifikator sieht nur Name und
 Beschreibung, der Skill-Text wird erst danach geladen. `withWorkingMode` hängt
 den Modus als Abschnitt „Arbeitsmodus: <Name>“ mit Vorrang-Satz **unter** die
 Identitätsschicht von `withAgentIdentity` — er ersetzt Identität,
@@ -763,10 +763,10 @@ nie über der Nachricht (Spec §5.14).
 
 **Arbeitsmodi bei Archetypen mit fester Identität (#2060, ADR-0023):** Für
 jeden Agenten außer `standard` prüft `services/workingModeContract.ts` beim
-Anhängen (`POST /builder/agents/:slug/persona-skills`) und beim Bearbeiten
+Anhängen (`POST /builder/agents/:slug/working-modes`) und beim Bearbeiten
 eines so genutzten Skills (`PATCH /builder/skills/:id`): kein Identitätsersatz
 (`findWorkingModeIdentityReplacement` in `workingModeIdentity.ts`:
-Identitätsfelder im Frontmatter, neuer Name, Persona, Sprechen als jemand
+Identitätsfelder im Frontmatter, neuer Name, Persönlichkeit, Sprechen als jemand
 anderes; Identitätsfelder im Request), beim Facilitator der
 Neutralitätsvertrag (`checkFacilitatorInstructions`), keine `requires_tools`
 bei einem Archetyp ohne Tool-Grants. Antwort `422
@@ -4743,8 +4743,8 @@ Drei neue deny-by-default Kernel-Services (Manifest-`optional_requires` ist
 das Gate, kein Katalogeintrag):
 
 - **`agentProvisioning`** (`src/platform/agentSetupService.ts`):
-  `ensureAgent({slug, name, description, pluginId, personaSkill?})` —
-  idempotent; Persona via `skills`-Upsert + `agent_persona_skills`-Link
+  `ensureAgent({slug, name, description, pluginId, workingMode?})` —
+  idempotent; Arbeitsmodus via `skills`-Upsert + `agent_working_modes`-Link
   (Wave 8 — Agents haben KEINE instructions-Spalte); attached nur das
   aufrufende Plugin; `fallback`-Slug verboten; bestehende Agenten werden nie
   mutiert. `configStore`/`orchestratorRegistry` werden **lazy pro Call**
@@ -6536,7 +6536,7 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
 - `GET /api/v1/operator/agents/:slug/template[?format=yaml]`: der Agent als
   **ein** `agent_templates`-Eintrag im Format des Manifest-Readers
   (`agents/agentTemplateExport.ts`, `agentTemplateManifest.ts`): Archetyp, Name,
-  Beschreibungen, Instruktionen, Sprache, Persona, Quality, Antwortlänge
+  Beschreibungen, Instruktionen, Sprache, Persönlichkeit, Quality, Antwortlänge
   (`verbosity`) und die IDs der aktivierten Capability-Grants. Nie
   Plugin-Config, Memory, Bindings, Verfügbarkeit oder Avatar. JSON default,
   `?format=yaml` als Download, `400 invalid_format`; ein Eintrag, den der
@@ -6632,7 +6632,7 @@ Secret-/OAuth-Setup-Feld), sonst `tool`. `template` wählt nur das Code-Layout
 und bleibt bewusst getrennt. Boilerplates `middleware/assets/boilerplate/integration`
 (Client + Toolkit) und `…/tool` (nur Toolkit); `plugin.ts` registriert jedes
 Toolkit-Tool über `registerTools.ts` (`ctx.tools.register`, Schema aus
-`z.toJSONSchema`) und gibt `{ close }` zurück. Keine Persona, kein `AGENT.md`,
+`z.toJSONSchema`) und gibt `{ close }` zurück. Keine Identität, kein `AGENT.md`,
 kein `prompt_partial`-Skill, kein `llm.prefers`, keine Delegation über
 `ctx.subAgent`: `permissions.subAgents` wird in der Builder-Spec abgelehnt (ein
 Capability-Plugin konsultiert nie einen Agenten, §5.4). Alte Drafts laden
@@ -7940,7 +7940,7 @@ Drei Eigenschaften sind load-bearing:
   Details« in der Nachricht übersteuern den Betreiber-Default für diesen Turn.
 
 Unbekannte Werte parsen zu `undefined` → `standard`; ein Tippfehler in einer
-Config wählt nie still eine Stufe. Die Persona-Achse `conciseness` bleibt
+Config wählt nie still eine Stufe. Die Persönlichkeits-Achse `conciseness` bleibt
 getrennt: sie steuert den Ton relativ zur Modell-Baseline, nicht den Umfang.
 
 **Pro Agent (Phase 2, Migration `0063_agent_identity_verbosity.sql`):**
@@ -9086,7 +9086,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   eine deterministische Verwaltungsebene, kein Orchestrator-Agent, keine versteckten
   Sub-Agents, kein Super-Agent ab Werk, Facilitator als eigene Agent-Art statt Plugin.
   Ohne Kompatibilitätsschicht, weil es noch keine Kundeninstallationen gibt. Die
-  Abschnitte dieses Dokuments zu Sub-Agents, Persona-Skills und
+  Abschnitte dieses Dokuments zu Sub-Agents, Arbeitsmodi und
   Fallback-Agent beschreiben den Stand vor dem Umbau. Stream S4 (Trigger,
   Seitenkanal, Fast Lane) beschreiben §3 „Agent-eigene Trigger“, §11
   „Daten-Seitenkanal“ und der Abschnitt „Fast Lane“. Offen daraus: proaktive
@@ -9126,7 +9126,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   bis der Canvas pro Agent dispatcht (#2059); die Modellschicht des Guards auf
   `claude-cli` startet pro Prüfung einen CLI-Prozess (Timeout 8 s, fail-closed)
   — Latenz messen; UI für
-  Verfügbarkeit und Default-Agent-Tabelle (S6/Agent Builder); Persona-Skills
+  Verfügbarkeit und Default-Agent-Tabelle (S6/Agent Builder); Arbeitsmodi
   ersetzen pro Turn noch die Identität samt Identitätsregeln (Arbeitsmodi, S2).
 - **Entfernt: Direct Line (#2052, Spec 2042 §5.2/§7).** Owner-Entscheidung:
   `#token`-Adressierung (`#strategist Frage`) und der Sticky-Modus sind ganz
@@ -12281,7 +12281,7 @@ durch den Web-Sender unten.
   nächsten Öffnen; die UI zeigt ein Badge "Geplante Routine · <Name>".
 - **Hydration faltet, ersetzt nicht.** Eine Zustellung macht die Server-Kopie neuer. Die
   Server-Kopie kennt aber nur, was `MessageSchema` deklariert (zod strippt den Rest):
-  Attachments, Privacy-Receipts, Routing, Persona, Follow-ups … gibt es nur im Browser.
+  Attachments, Privacy-Receipts, Routing, Persönlichkeit, Follow-ups … gibt es nur im Browser.
   `reconcileNewerRemote` vergleicht die Turns (Nicht-Proactive-Nachrichten) Position für
   Position. Ein Server-Turn passt zum lokalen, wenn (a) die Ids gleich sind **und** die
   lokale Nachricht fertig ist (`streaming !== true`) und ihr getrimmter Inhalt dem des
@@ -12569,7 +12569,7 @@ Dieser Change ist reine Doku/Copy, kein Verhaltenswechsel.
 - **Agent-Ebene (pro Orchestrator):** die im Agent-Builder / Operator-Tab „Grenzen"
   gesetzten Boundaries sind fest im gespeicherten `composed_prompt` als
   `## Boundaries`-Abschnitt einkompiliert (`middleware/src/services/agentIdentityPrompt.ts`,
-  Reihenfolge instructions → persona → boundaries → sycophancy).
+  Reihenfolge instructions → personality → boundaries → sycophancy).
 
 Diese beiden Blöcke wissen nichts voneinander → sie **stapeln**. Ein in beiden
 Ebenen gesetztes Verbot erscheint doppelt (ggf. in zwei Sprachen); Plugin-Default-
@@ -12612,7 +12612,7 @@ Hinweistexte, die das jetzt sagen: `messages/{en,de}.json`
 ### Boundaries schlagen die Anti-Sycophancy-Regeln (Präzedenz-Klausel, #1100)
 
 Der zusammengesetzte Identity-Prompt widersprach sich selbst. Die Compose-Reihenfolge
-in `agentIdentityPrompt.ts` ist ein Vertrag — `instructions → persona → ## Boundaries
+in `agentIdentityPrompt.ts` ist ein Vertrag — `instructions → personality → ## Boundaries
 → ## Anti-Sycophancy Protocol`. Eine `no-legal-advice`-Boundary rendert als *"You must
 NEVER … interpret laws or contracts …"*; zwei Abschnitte darunter erlaubt die High-Tier-Regel 5
 des Sycophancy-Guards genau das wieder: *"Flag when a question has regulatory, legal, or
@@ -13447,13 +13447,13 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   ab: fremde Plugin-Grants, Context-Memory-Modi, Default-Agent,
   Agent-to-Agent (Schalter und Chat-Policy), Sub-Agents,
   Tool-/MCP-Grants, Schedules. Antwort `409 facilitator_omission`.
-  Arbeitsmodi (Persona-Skills) sind seit #2060 erlaubt, siehe
+  Arbeitsmodi sind seit #2060 erlaubt, siehe
   „Arbeitsmodi bei Archetypen mit fester Identität“.
 - **Laufzeit (`buildOrchestratorForAgent`, `AgentRuntimeConfig.kind`):** kein
   Memory-Tool/-Binder, kein Recall (`contextRetriever`, `sessionBriefing`),
   kein Capture (`sessionLogger`, Knowledge Graph), kein Learning
   (`factExtractor`, `excerptExtractor`, Auto-Promote), keine Kalender-Tools,
-  keine Persona-Skills, kein Fast Path. `Orchestrator.agentKind` dreht die
+  keine Arbeitsmodi, kein Fast Path. `Orchestrator.agentKind` dreht die
   Grant-Regel um: ein Facilitator bekommt **nur** Tools seiner gegranteten
   Plugins (kein Owner oder kein Grant-Set = verweigert).
 - **Assistenz-Verweigerung:** `facilitatorAgent.ts` umschließt den
@@ -13495,7 +13495,7 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   `composeAgentIdentityPrompt` (Save), `recomposeStaleIdentities` (Boot) und
   beim Bauen des Agents nach Name und Steckbrief. Damit trägt ihn auch ein
   Facilitator ohne gespeicherte Identität.
-- `src/services/facilitatorContract.ts`: Persona-Grenzen (`sarcasm` ≤ 20,
+- `src/services/facilitatorContract.ts`: Persönlichkeitsgrenzen (`sarcasm` ≤ 20,
   `drama` ≤ 30, `humor` ≤ 60, `risk_tolerance` ≤ 60, `warmth` ≥ 30,
   Sycophancy-Guard nie `off`) und ein deterministischer Regel-Katalog für
   Operator-Anweisungen (Deutsch und Englisch, kein Modellaufruf). Verstoß:
@@ -13779,9 +13779,9 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   Ende). Laufzeitwahl
   `src/plugins/pluginRuntimeOf.ts`; `agent-template` und ein `skill` ohne
   Code sind reine Daten (`isDataOnlyPlugin`).
-- Ingest-Grenze `src/plugins/pluginBoundary.ts`: Persona/Speaker/
+- Ingest-Grenze `src/plugins/pluginBoundary.ts`: Identität/Speaker/
   Personality/System-Prompt, `prompt_partial`-Skills und `AGENT.md` außerhalb
-  einer Vorlage → `422 package.persona_declared`. `system-function` und
+  einer Vorlage → `422 package.identity_declared`. `system-function` und
   `archetype` verlangen beim Installieren eine Bestätigung
   (`409 install.system_function_confirmation_required`).
 - Built-ins: 9 × `system-function`, 4 × `model`. Die Builder-Referenzen
@@ -14040,7 +14040,7 @@ Leserkreis, Offenlegungsstufe).
   referenziert den Beitrag nur per ID.
 - **Nur mit eigener Identität (ADR-0379):** `src/consultation/contributionDelivery.ts`
   entscheidet vor B's Lauf, ob B im Gespräch verbunden ist: Web-Chat eines angemeldeten
-  Kontos (Persona) oder Gruppengespräch mit B's **eigenem** Bot (`channelIdentityFor`, nie der
+  Kontos (Identität) oder Gruppengespräch mit B's **eigenem** Bot (`channelIdentityFor`, nie der
   Default-Bot; Teams: `teams_conversation_refs`, sonst Roster als B's Bot). Sonst Ablehnung
   `not_connected` mit Grund und Ausweg für den Menschen. Im Messenger postet der Kernel B's
   Antwort sofort über B's Bot; `SemanticAnswer.contributions` trägt nur noch Web-Beiträge
@@ -14603,6 +14603,51 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
   Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`verifier`/`diagrams` ins
   SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.
+
+## Code-Namen: Arbeitsmodus und Persönlichkeit (ADR 0460, ADR 0461, 2026-12-11)
+
+Harter Schnitt nach dem Glossar vom 2026-12-08: das Wort „Persona“ gibt es im Code nicht mehr,
+ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wort haben.
+
+- **Arbeitsmodus (ADR 0460):** Tabelle `agent_working_modes` (Migration `0151`, vorher
+  `agent_persona_skills`), Routen `POST|DELETE /api/v1/operator/agents/:slug/working-modes[/:skillId]`,
+  Graph-Antwort `agent.workingModeIds` und Kante `kind: "working_mode"`, Archetyp-Auslassung
+  `working_mode`, Audit-Aktion `agent.working_mode_change`. Exporte von `@idaria/orchestrator`:
+  `WorkingModeLinkRow`, `OrchestratorWorkingMode`, `workingModesFor`,
+  `AgentGraphStore.listWorkingModes` / `addWorkingMode` / `removeWorkingMode` /
+  `listAllWorkingModeLinks` / `listAgentsByWorkingModeSkillId`.
+- **Persönlichkeit (ADR 0461):** Spalte `agent_identities.personality` (Migration `0152`),
+  Prompt-Abschnitt `<personality>` (`src/plugins/personalityCompose.ts`), Identity-Route mit
+  `personality` und `personality_baseline`, Facilitator-Vertrag mit `personality.axes.<Achse>`
+  und `personality_axis_above_bound` / `_below_bound`, Agent-Vorlagen und Workforce-Plan mit
+  `personality` (`replace_personality_notes`, `personality_notes`). Dateien:
+  `personalityCompose.ts`, `personalityDelta.ts`, `basePersonalities.ts`,
+  `builder/personalityTemplates.ts`, `harness-orchestrator/src/personalityFamily.ts`.
+  `verbosity`, `quality` und „Charakter“ (`AgentIdentityCharacter`) heißen weiter so.
+- **Identität:** Ein Plugin hat keine. Die Ingest-Codes heißen `package.identity_declared` und
+  `install.identity_declared`. Im Web-Chat erscheint ein Agent mit seiner Identität
+  (`webIdentityDelivery` in den Tests).
+- **Alte Eingaben werden benannt abgelehnt, nie still verworfen:** `archetype.omits:
+  [persona_skill]` und `agent_templates[].persona` im Manifest (`archetypeManifest.ts`,
+  `agentTemplateManifest.ts`), `persona` im Body von `PUT …/identity`
+  (`400 identity_field_renamed`; der Schreibweg ersetzt die ganze Identität und würde die
+  Persönlichkeit sonst leeren).
+- **Wo das alte Wort bleibt:** als erkanntes Wort in vier Listen (`IDENTITY_KEYS` in
+  `pluginBoundary.ts`, `IDENTITY_FRONTMATTER_KEYS` in `workingModeIdentity.ts`,
+  `WORKING_MODE_IDENTITY_FIELDS` in `routes/agentBuilder.ts`, `RETIRED_SPEC_KEYS` in
+  `builder/agentSpec.ts`), jeweils neben `personality`; in angewandten Migrationen, im
+  Changelog und in alten Audit-Zeilen (`agent.persona_skill_change`, `persona_updated`).
+- **Wächter:** `test/personaVocabularyGuard.test.ts` scheitert, wenn das Wort in
+  `middleware/src`, `middleware/packages`, `middleware/test` oder `middleware/assets` wieder
+  auftaucht. Die Liste der Ausnahmen steht mit Grund und Zeilenzahl im Test.
+- **Kein Rollback über `0151`/`0152`:** ein zurückgerolltes älteres Image liest das Schema
+  nicht mehr (`docs/upgrading.md`).
+- **Schema-CI:** Der zweite Durchlauf überspringt `0006`, `0053`, `0059` und `0063`, weil sie
+  die umbenannte Spalte nennen (`-- renames-column:` in `0152`). `0151` räumt eine von `0006`
+  neu angelegte leere Tabelle selbst weg.
+- **Offen außerhalb dieses Repos:** `byte5ai/idaria-admin` (Routen und Felder oben),
+  `idaria-agent-facilitator` (Abnahmematrix: Regeln `personality_axis_*`, Testdatei
+  `buildForAgentWorkingModes.test.ts`), Plugins mit `agent_templates[].persona`.
 
 ## Plugin-Kind entfernt: `extension` (ADR 0458, 2026-12-11)
 

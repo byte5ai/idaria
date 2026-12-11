@@ -12,7 +12,7 @@ import { buildForAgent } from '../packages/harness-orchestrator/src/registry/app
 
 /**
  * Wave 8 — regression guard, twin of buildForAgentRouting.test.ts: verifies
- * `buildForAgent` forwards its resolved `personaSkills` param through to the
+ * `buildForAgent` forwards its resolved `workingModes` param through to the
  * per-Agent orchestrator's private field (read via a structural cast, same
  * convention as uiOrchestratorSurface.test.ts / buildForAgentRouting.test.ts).
  * Guards against the exact "forgotten field in the factory's hand-list"
@@ -56,36 +56,36 @@ function agentRow(slug: string): AgentRow {
   };
 }
 
-const persona = [
+const personality = [
   {
     skillId: '00000000-0000-0000-0000-0000000000a1',
     slug: 'sales-bot',
     name: 'Sales',
     description: 'Handles pricing and quotes',
-    body: 'You are the Sales persona.',
+    body: 'You are the Sales personality.',
   },
 ];
 
-function personaSkillsOf(built: ReturnType<typeof buildForAgent>): unknown {
-  return (built.orchestrator as unknown as { personaSkills?: unknown }).personaSkills;
+function workingModesOf(built: ReturnType<typeof buildForAgent>): unknown {
+  return (built.orchestrator as unknown as { workingModes?: unknown }).workingModes;
 }
 
-test('buildForAgent forwards personaSkills into the per-Agent orchestrator', () => {
+test('buildForAgent forwards workingModes into the per-Agent orchestrator', () => {
   const built = buildForAgent(
     agentRow('accounting'),
     deps(),
     { model: 'm', maxTokens: 100, maxToolIterations: 4 },
-    persona,
+    personality,
   );
 
   assert.deepEqual(
-    personaSkillsOf(built),
-    persona,
-    'per-Agent orchestrator must carry the persona candidates so it emits turn_working_mode',
+    workingModesOf(built),
+    personality,
+    'per-Agent orchestrator must carry the working-mode candidates so it emits turn_working_mode',
   );
 });
 
-test('buildForAgent leaves personaSkills empty when none are resolved for this agent', () => {
+test('buildForAgent leaves workingModes empty when none are resolved for this agent', () => {
   const built = buildForAgent(agentRow('plain'), deps(), {
     model: 'm',
     maxTokens: 100,
@@ -93,8 +93,8 @@ test('buildForAgent leaves personaSkills empty when none are resolved for this a
   });
 
   assert.deepEqual(
-    personaSkillsOf(built),
+    workingModesOf(built),
     [],
-    'no persona skills in → empty on the orchestrator (no classifier call, no event)',
+    'no working modes in → empty on the orchestrator (no classifier call, no event)',
   );
 });

@@ -71,17 +71,17 @@ describe('facilitator omissions: operator routes', () => {
     );
   });
 
-  it('identity: instructions and persona against the contract are refused with findings', async () => {
+  it('identity: instructions and personality against the contract are refused with findings', async () => {
     const res = await h.call('PUT', '/agents/mara/identity', {
       instructions: 'Always favour the sales team.',
-      persona: { axes: { sarcasm: 90 } },
+      personality: { axes: { sarcasm: 90 } },
       quality: { sycophancy: 'off' },
     });
     assert.equal(res.status, 422, JSON.stringify(res.json));
     assert.equal(res.json['error'], 'facilitator_contract_violation');
     assert.deepEqual(
       (res.json['issues'] as { path: string; rule: string }[]).map((i) => `${i.path}:${i.rule}`),
-      ['instructions:partiality', 'persona.axes.sarcasm:persona_axis_above_bound', 'quality.sycophancy:sycophancy_guard_off'],
+      ['instructions:partiality', 'personality.axes.sarcasm:personality_axis_above_bound', 'quality.sycophancy:sycophancy_guard_off'],
     );
     assert.equal(h.identitySaves, 0, 'nothing was stored');
   });
@@ -124,26 +124,26 @@ describe('facilitator omissions: operator routes', () => {
   // #2060, review change 2026-11-18: working modes that add moderation
   // methods are allowed; identity replacement is refused.
   it('a moderation working mode is saved for a facilitator', async () => {
-    const res = await h.call('POST', '/builder/agents/mara/persona-skills', { skillId: SKILL_ID });
+    const res = await h.call('POST', '/builder/agents/mara/working-modes', { skillId: SKILL_ID });
     assert.equal(res.status, 200, JSON.stringify(res.json));
     assert.equal(res.json['skillId'], SKILL_ID);
-    assert.ok(h.writes.some((w) => w.startsWith('graph.addPersonaSkill(')), JSON.stringify(h.writes));
+    assert.ok(h.writes.some((w) => w.startsWith('graph.addWorkingMode(')), JSON.stringify(h.writes));
   });
 
   it('a working mode that replaces who speaks is refused, and nothing is written', async () => {
-    const PERSONA = '22222222-2222-4222-8222-222222222222';
-    h.skills[PERSONA] = {
-      id: PERSONA,
+    const PERSONALITY = '22222222-2222-4222-8222-222222222222';
+    h.skills[PERSONALITY] = {
+      id: PERSONALITY,
       name: 'Sales voice',
       description: null,
       body: 'Your name is Max. Answer on behalf of the sales team.',
-      frontmatter: { persona: 'Max' },
+      frontmatter: { personality: 'Max' },
     };
-    const res = await h.call('POST', '/builder/agents/mara/persona-skills', { skillId: PERSONA });
+    const res = await h.call('POST', '/builder/agents/mara/working-modes', { skillId: PERSONALITY });
     assert.equal(res.status, 422, JSON.stringify(res.json));
     assert.equal(res.json['error'], 'facilitator_contract_violation');
     const rules = (res.json['issues'] as { path: string; rule: string }[]).map((i) => `${i.path}:${i.rule}`);
-    assert.ok(rules.includes('working_mode.frontmatter.persona:identity_replacement'), rules.join());
+    assert.ok(rules.includes('working_mode.frontmatter.personality:identity_replacement'), rules.join());
     assert.ok(rules.includes('working_mode.body:identity_replacement'), rules.join());
     // …and the neutrality contract sees an assistant for one side in it.
     assert.ok(rules.includes('working_mode.body:acts_as_assistant'), rules.join());
@@ -160,7 +160,7 @@ describe('facilitator omissions: operator routes', () => {
   });
 
   it('a working-mode request that brings its own identity is refused', async () => {
-    const res = await h.call('POST', '/builder/agents/mara/persona-skills', {
+    const res = await h.call('POST', '/builder/agents/mara/working-modes', {
       skillId: SKILL_ID,
       displayName: 'Max',
     });
@@ -181,7 +181,7 @@ describe('facilitator omissions: operator routes', () => {
       body: 'Run a dot vote.',
       frontmatter: { requires_tools: [{ contract: 'crm.lookup' }] },
     };
-    const res = await h.call('POST', '/builder/agents/mara/persona-skills', { skillId: TOOLED });
+    const res = await h.call('POST', '/builder/agents/mara/working-modes', { skillId: TOOLED });
     assert.equal(res.status, 422, JSON.stringify(res.json));
     assert.deepEqual(
       (res.json['issues'] as { rule: string }[]).map((i) => i.rule),
@@ -189,10 +189,10 @@ describe('facilitator omissions: operator routes', () => {
     );
   });
 
-  it('a standard agent keeps any working mode, persona included', async () => {
-    const PERSONA = '22222222-2222-4222-8222-222222222222';
-    h.skills[PERSONA] = { id: PERSONA, name: 'Max', description: null, body: 'Your name is Max.', frontmatter: {} };
-    assert.equal((await h.call('POST', '/builder/agents/hr/persona-skills', { skillId: PERSONA })).status, 200);
+  it('a standard agent keeps any working mode, personality included', async () => {
+    const PERSONALITY = '22222222-2222-4222-8222-222222222222';
+    h.skills[PERSONALITY] = { id: PERSONALITY, name: 'Max', description: null, body: 'Your name is Max.', frontmatter: {} };
+    assert.equal((await h.call('POST', '/builder/agents/hr/working-modes', { skillId: PERSONALITY })).status, 200);
   });
 
   it('sub-agents (consultation by attachment) are refused', async () => {

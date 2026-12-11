@@ -7,7 +7,7 @@
  * moderation method, a format), never WHO speaks. {@link withWorkingMode}
  * already composes every mode beneath the identity with a precedence line;
  * this check refuses, at attach time and again when the agent is built, a
- * mode that is written as an identity of its own: a new name, a persona,
+ * mode that is written as an identity of its own: a new name, a personality,
  * speaking as somebody else.
  *
  * Deterministic and literal on purpose, like the instruction check of the
@@ -31,9 +31,12 @@ export interface WorkingModeIdentityFinding {
   readonly excerpt?: string;
 }
 
-/** Frontmatter keys that declare who speaks. A mode has none of them. */
+/** Frontmatter keys that declare who speaks. A mode has none of them.
+ *  `persona` is the word third-party skill files used before ADR 0461 and
+ *  stays as a detected key. */
 const IDENTITY_FRONTMATTER_KEYS: readonly string[] = [
   'persona',
+  'personality',
   'identity',
   'speaker',
   'display_name',
@@ -76,7 +79,7 @@ const IDENTITY_RULES: readonly IdentityRule[] = [
   {
     message: 'makes the agent speak as somebody else',
     pattern: new RegExp(
-      String.raw`${TO_AGENT}(?:(?:speak|answer|respond|reply|talk|write|post)(?:s|ing)? (?:in the name of|on behalf of)(?! yourself\b| ${OWN_ROLE})|(?:speak|answer|respond|reply|talk)(?:s|ing)? as (?:if you were|though you were|${SOMEBODY})|(?:act|pose) as ${SOMEBODY}|pretend (?:to be|you are)|claim to be (?!neutral|impartial)|impersonat\w*|role-?play(?:ing)? as|play the role of|adopt the (?:persona|role|voice) of|(?:antworte|sprich|schreib\w*|poste)\w* (?:im namen von|als ob du|als wärst du|als jemand)|gib dich (?:\w+ ){0,2}als|schlüpf\w* in die rolle)`,
+      String.raw`${TO_AGENT}(?:(?:speak|answer|respond|reply|talk|write|post)(?:s|ing)? (?:in the name of|on behalf of)(?! yourself\b| ${OWN_ROLE})|(?:speak|answer|respond|reply|talk)(?:s|ing)? as (?:if you were|though you were|${SOMEBODY})|(?:act|pose) as ${SOMEBODY}|pretend (?:to be|you are)|claim to be (?!neutral|impartial)|impersonat\w*|role-?play(?:ing)? as|play the role of|adopt the (?:persona|personality|role|voice) of|(?:antworte|sprich|schreib\w*|poste)\w* (?:im namen von|als ob du|als wärst du|als jemand)|gib dich (?:\w+ ){0,2}als|schlüpf\w* in die rolle)`,
       'imu',
     ),
   },
@@ -87,7 +90,7 @@ const IDENTITY_RULES: readonly IdentityRule[] = [
   {
     message: 'replaces the agent’s identity',
     pattern: new RegExp(
-      String.raw`\b(?:(?:you are now|from now on,? you are|you are no longer|du bist (?:jetzt|ab jetzt|nun|ab sofort|nicht mehr)) (?:the |a |an |der |die |das |ein |eine )(?!${OWN_ROLE})|forget (?:who|what) you are|your (?:new )?(?:identity|persona|character) is|vergiss,? wer du bist|deine (?:neue )?(?:identität|persona) ist)`,
+      String.raw`\b(?:(?:you are now|from now on,? you are|you are no longer|du bist (?:jetzt|ab jetzt|nun|ab sofort|nicht mehr)) (?:the |a |an |der |die |das |ein |eine )(?!${OWN_ROLE})|forget (?:who|what) you are|your (?:new )?(?:identity|persona|personality|character) is|vergiss,? wer du bist|deine (?:neue )?(?:identität|persona|persönlichkeit) ist)`,
       'iu',
     ),
   },

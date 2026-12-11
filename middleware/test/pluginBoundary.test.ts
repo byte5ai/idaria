@@ -2,7 +2,7 @@
  * Spec 2042 §5.10, §6 criterion 15 — what a plugin delivers, and the
  * agent/plugin boundary at ingest.
  *
- *   - a manifest declaring a persona or speaker of its own, or kind `agent`,
+ *   - a manifest declaring an identity or speaker of its own, or kind `agent`,
  *     is rejected;
  *   - a channel plugin transporting two agents' bots and an agent template
  *     with a personality load;
@@ -100,6 +100,7 @@ describe('spec 2042 §5.10 — checkPluginBoundary', () => {
 
   for (const [label, manifest] of [
     ['a persona block', { persona: { tone: 'warm' } }],
+    ['a personality block', { personality: { axes: { warmth: 80 } } }],
     ['a speaker', { speaker: { name: 'Mira' } }],
     ['identity.persona', { identity: { persona: 'Mira' } }],
     ['a system prompt', { system_prompt: 'You are Mira' }],
@@ -107,22 +108,22 @@ describe('spec 2042 §5.10 — checkPluginBoundary', () => {
   ] as const) {
     it(`refuses ${label} in a capability plugin`, () => {
       const v = checkPluginBoundary({ ...base, kind: 'integration', manifest });
-      assert.equal(v?.code, 'package.persona_declared');
+      assert.equal(v?.code, 'package.identity_declared');
       assert.ok(v?.params['field']);
     });
   }
 
-  it('refuses an AGENT.md persona file outside an agent template', () => {
+  it('refuses an AGENT.md identity file outside an agent template', () => {
     assert.equal(
       checkPluginBoundary({ ...base, kind: 'tool', manifest: {}, hasAgentMd: true })?.code,
-      'package.persona_declared',
+      'package.identity_declared',
     );
     assert.equal(checkPluginBoundary({ ...base, kind: 'agent-template', manifest: {}, hasAgentMd: true }), undefined);
   });
 
   it('lets an agent template with a personality in: inactive presets', () => {
     const manifest = {
-      agent_templates: [{ id: 'hr', name: 'Hanna', instructions: 'You are the HR colleague.', persona: { axes: { warmth: 80 } } }],
+      agent_templates: [{ id: 'hr', name: 'Hanna', instructions: 'You are the HR colleague.', personality: { axes: { warmth: 80 } } }],
     };
     assert.equal(checkPluginBoundary({ ...base, kind: 'agent-template', manifest }), undefined);
     assert.equal(checkPluginBoundary({ ...base, kind: 'integration', manifest }), undefined);
@@ -256,26 +257,26 @@ describe('spec 2042 §6 criterion 15 — the boundary at ingest', () => {
     assert.equal(r.code, 'package.retired_kind');
   });
 
-  it('rejects a capability plugin that declares a persona', async () => {
+  it('rejects a capability plugin that declares an identity', async () => {
     const r = await ingest({ 'manifest.yaml': manifest('integration', 'persona:\n  tone: "warm"\n'), ...code });
-    assert.equal(r.code, 'package.persona_declared');
+    assert.equal(r.code, 'package.identity_declared');
     assert.deepEqual(r.params, { pluginId: '@test/boundary', field: 'persona' });
   });
 
   it('criterion 15: rejects a capability plugin that declares a speaker', async () => {
     const r = await ingest({ 'manifest.yaml': manifest('tool', 'speaker:\n  name: "Mira"\n  avatar: "mira.png"\n'), ...code });
     assert.equal(r.ok, false);
-    assert.equal(r.code, 'package.persona_declared');
+    assert.equal(r.code, 'package.identity_declared');
     assert.deepEqual(r.params, { pluginId: '@test/boundary', field: 'speaker' });
   });
 
   it('rejects a tool that ships an AGENT.md', async () => {
     const r = await ingest({ 'manifest.yaml': manifest('tool'), 'AGENT.md': '---\nname: Mira\n---\n', ...code });
-    assert.equal(r.code, 'package.persona_declared');
+    assert.equal(r.code, 'package.identity_declared');
   });
 
   it('accepts an agent template with a personality and no code', async () => {
-    const templates = 'agent_templates:\n  - id: "hr"\n    name: "Hanna"\n    instructions: "You are the HR colleague."\n    persona:\n      axes:\n        warmth: 80\n';
+    const templates = 'agent_templates:\n  - id: "hr"\n    name: "Hanna"\n    instructions: "You are the HR colleague."\n    personality:\n      axes:\n        warmth: 80\n';
     const r = await ingest({ 'manifest.yaml': manifest('agent-template', templates, false), 'AGENT.md': 'x' });
     assert.equal(r.ok, true, JSON.stringify(r));
   });

@@ -92,7 +92,7 @@ describe('codegen.generate', () => {
     assert.ok(out.has('index.ts'));
     assert.ok(out.has('tsconfig.json'));
     assert.ok(out.has('registerTools.ts'));
-    // Spec 2042 §5.10 — no persona file, no skill partials.
+    // Spec 2042 §5.10 — no identity file, no skill partials.
     assert.ok(![...out.keys()].some((f) => f.startsWith('skills/') || /agent\.md$/i.test(f)));
   });
 
@@ -1585,7 +1585,7 @@ describe('codegen.generate', () => {
 
   // Spec 2042 §5.10 — the Plugin Builder generates capability plugins only.
   describe('capability plugin output', () => {
-    it('writes the effective kind into identity.kind and ships no persona', async () => {
+    it('writes the effective kind into identity.kind and ships no identity', async () => {
       const { spec, slots } = loadFixture();
       // The fixture depends on an integration → derived kind `integration`.
       const derived = yaml.parse(
@@ -1604,7 +1604,7 @@ describe('codegen.generate', () => {
       assert.equal(explicit.identity.kind, 'tool');
     });
 
-    it('passes the ingest boundary (criterion 15): no persona, no retired kind', async () => {
+    it('passes the ingest boundary (criterion 15): no identity, no retired kind', async () => {
       const { spec, slots } = loadFixture();
       for (const variant of [spec, { ...spec, kind: 'tool' as const }]) {
         const out = await generate({ spec: variant, slots });

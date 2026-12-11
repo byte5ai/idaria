@@ -1,15 +1,15 @@
-import type { PersonaConfig } from './builder/agentSpec.js';
+import type { PersonalityConfig } from './builder/agentSpec.js';
 import {
-  computePersonaDeltas,
+  computePersonalityDeltas,
   significantDeltas,
-  type PersonaAxisDelta,
-  type PersonaModelFamily,
-} from './personaDelta.js';
+  type PersonalityAxisDelta,
+  type PersonalityModelFamily,
+} from './personalityDelta.js';
 
 /**
- * Phase 3 / OB-67 Slice 9 — XML `<persona>`-section builder.
+ * Phase 3 / OB-67 Slice 9 — XML `<personality>`-section builder.
  *
- * Lifts a PersonaConfig + model family to a deterministic system-prompt
+ * Lifts a PersonalityConfig + model family to a deterministic system-prompt
  * fragment. Only delta-based axes (operator-set values that diverge
  * meaningfully from the family default) and the optional `custom_notes`
  * carry through — neutral axes are silenced so the prompt stays terse
@@ -17,7 +17,7 @@ import {
  *
  * Output shape:
  *
- *   <persona>
+ *   <personality>
  *   You communicate with the following intentional traits, relative to
  *   your default behaviour for this model:
  *   - directness: very high — lead with the core point, skip pleasantries
@@ -26,15 +26,15 @@ import {
  *
  *   Personal notes from the operator:
  *   Antworte auf Deutsch wenn der User auf Deutsch schreibt.
- *   </persona>
+ *   </personality>
  *
  * Empty input or all-neutral axes → empty string. The orchestrator's
- * compose path treats empty-string as "no persona section" and emits
+ * compose path treats empty-string as "no personality section" and emits
  * the unmodified prompt — cache shape stays byte-identical to a
- * persona-less profile.
+ * personality-less profile.
  */
 
-const PERSONA_AXIS_PROSE: Record<
+const PERSONALITY_AXIS_PROSE: Record<
   string,
   Record<'lower' | 'higher', { slightly: string; strong: string }>
 > = {
@@ -165,34 +165,34 @@ const MAGNITUDE_PREFIX: Record<'slightly' | 'strong', string> = {
   strong: 'strongly',
 };
 
-export interface ComposePersonaInput {
-  persona: PersonaConfig | undefined;
-  family: PersonaModelFamily;
+export interface ComposePersonalityInput {
+  personality: PersonalityConfig | undefined;
+  family: PersonalityModelFamily;
 }
 
 /**
- * Render the `<persona>…</persona>` system-prompt section. Returns an
+ * Render the `<personality>…</personality>` system-prompt section. Returns an
  * empty string when there is nothing meaningful to emit (operator
  * cleared the block, all axes are within neutral threshold AND no
  * custom_notes).
  */
-export function composePersonaSection({
-  persona,
+export function composePersonalitySection({
+  personality,
   family,
-}: ComposePersonaInput): string {
-  if (!persona) return '';
+}: ComposePersonalityInput): string {
+  if (!personality) return '';
 
   const deltas = significantDeltas(
-    computePersonaDeltas(persona.axes, family),
+    computePersonalityDeltas(personality.axes, family),
   );
-  const notes = persona.custom_notes?.trim() ?? '';
+  const notes = personality.custom_notes?.trim() ?? '';
 
   if (deltas.length === 0 && notes.length === 0) {
     return '';
   }
 
   const lines: string[] = [];
-  lines.push('<persona>');
+  lines.push('<personality>');
   if (deltas.length > 0) {
     lines.push(
       'You communicate with the following intentional traits, relative ' +
@@ -207,12 +207,12 @@ export function composePersonaSection({
     lines.push('Personal notes from the operator:');
     lines.push(notes);
   }
-  lines.push('</persona>');
+  lines.push('</personality>');
   return lines.join('\n');
 }
 
-function formatAxisLine(d: PersonaAxisDelta): string {
-  const prose = PERSONA_AXIS_PROSE[d.axis as string];
+function formatAxisLine(d: PersonalityAxisDelta): string {
+  const prose = PERSONALITY_AXIS_PROSE[d.axis as string];
   if (!prose) {
     // Forward-compat: an unknown axis name falls back to a numeric line.
     const dirWord = d.direction === 'lower' ? 'lower' : 'higher';

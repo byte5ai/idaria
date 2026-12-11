@@ -699,9 +699,9 @@ describe('PreviewChatService', () => {
   });
 
   // Spec 2042 §5.10 — the preview is a turn of a neutral draft agent: no
-  // persona from the plugin, only the draft plugin's tools.
+  // identity from the plugin, only the draft plugin's tools.
   describe('neutral draft agent (default prompt)', () => {
-    it('offers exactly the draft plugin\'s tools and no persona text from the spec', async () => {
+    it('offers exactly the draft plugin\'s tools and no identity text from the spec', async () => {
       const draft = await store.create('alice@example.com', 'Weather');
       await store.update('alice@example.com', draft.id, {
         spec: {
@@ -751,7 +751,7 @@ describe('PreviewChatService', () => {
       const prompt = built.options.systemPrompt;
       assert.match(prompt, /^# Preview/);
       assert.match(prompt, /neutral draft agent/);
-      for (const leaked of ['Wetterfrosch', 'gereimt', 'Anti-Sycophancy', '<persona>']) {
+      for (const leaked of ['Wetterfrosch', 'gereimt', 'Anti-Sycophancy', '<personality>']) {
         assert.equal(prompt.includes(leaked), false, `prompt must not contain '${leaked}'`);
       }
     });

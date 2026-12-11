@@ -3,7 +3,7 @@
  *
  * Each preset maps to a kemia-curated prompt wording that the agent
  * identity prompt (`services/agentIdentityPrompt.ts`) compiles into the
- * system prompt between persona and sycophancy.
+ * system prompt between personality and sycophancy.
  *
  * Operators pick from this structured registry via the Builder UI;
  * unknown IDs (legacy persisted values, future presets) are surfaced
@@ -37,7 +37,7 @@ export { BOUNDARY_PRESETS, getBoundaryPreset, type BoundaryPreset };
 export type BoundaryCategory = BoundaryPresetCategory;
 
 /**
- * German label mapping — the resolver in `PersonaPillar.tsx` falls back
+ * German label mapping — the operator UI falls back
  * to this when no i18n bundle is loaded. Keys mirror `labelKey` above.
  *
  * Kept inline (rather than a separate i18n bundle) for the Phase B.5

@@ -72,7 +72,7 @@ describe('archetype agent settings: manifest (#2066)', () => {
       method.type === 'enum' ? method.options.map((o) => o.value) : [],
       ['ranked', 'single', 'approval', 'consent'],
     );
-    assert.equal(read.descriptor.omits.includes('persona_skill'), false, 'working modes are allowed');
+    assert.equal(read.descriptor.omits.includes('working_mode'), false, 'working modes are allowed');
   });
 
   it('a block without agent_settings has none', () => {

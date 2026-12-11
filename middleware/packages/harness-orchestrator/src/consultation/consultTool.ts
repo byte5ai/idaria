@@ -11,7 +11,7 @@
  * tool, so A's privacy shield interns the returned text exactly as it interns
  * any sub-agent narration. What reaches the user is B's contribution as B's
  * own message (ADR-0379): posted through B's bot while A's turn runs, or
- * carried with the answer where the UI shows every agent as its own persona.
+ * carried with the answer where the UI shows every agent as its own identity.
  */
 
 import type { Contribution } from '@idaria/plugin-api';
@@ -109,7 +109,7 @@ export type ConsultOutcome =
       readonly modelView?: ContributionModelView;
       /**
        * `own_message`: B's bot already posted it. `answer`: it travels on A's
-       * structured answer (web persona, or a failure B could not post itself).
+       * structured answer (web identity, or a failure B could not post itself).
        */
       readonly via: 'own_message' | 'answer';
     };

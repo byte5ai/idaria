@@ -536,7 +536,7 @@ describe('C0 locale patterns (#482 — es/fr/nl miss classes)', () => {
     const text = 'Reembolsa los gastos de viaje de 899 € al empleado.';
     assert.ok((await typesIn(text)).has('amount'));
     assert.ok(await masks(text, '899 €'));
-    assert.ok(await masks('Un vale de 150 € por persona.', '150 €'));
+    assert.ok(await masks('Un vale de 150 € por personality.', '150 €'));
   });
 
   // es — local mobile/landline grouped 3-3-3 with no +country / leading 0.

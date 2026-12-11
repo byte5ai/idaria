@@ -33,7 +33,7 @@ export interface AgentSpeaker {
   readonly avatarUrl?: string;
 }
 
-/** The management layer. Not an agent: no persona, no name of its own. */
+/** The management layer. Not an agent: no identity, no name of its own. */
 export interface SystemSpeaker {
   readonly kind: 'system';
 }

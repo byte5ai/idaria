@@ -1,29 +1,29 @@
 import {
-  inferPersonaFamily,
-  type ClaudePersonaTier,
-  type PersonaModelFamily,
+  inferPersonalityFamily,
+  type ClaudePersonalityTier,
+  type PersonalityModelFamily,
 } from '@idaria/orchestrator';
 
-import { getBaseProfile } from './basePersonas.js';
+import { getBaseProfile } from './basePersonalities.js';
 import {
-  CORE_PERSONA_AXES,
-  EXTENDED_PERSONA_AXES,
-  type PersonaAxes,
+  CORE_PERSONALITY_AXES,
+  EXTENDED_PERSONALITY_AXES,
+  type PersonalityAxes,
 } from './builder/agentSpec.js';
 
 /**
- * Phase 3 / OB-67 Slice 8 — model-family persona defaults + delta-compute.
+ * Phase 3 / OB-67 Slice 8 — model-family personality defaults + delta-compute.
  *
  * Each Anthropic model family (Sonnet, Opus, Haiku, Fable) ships
  * with its own baseline behaviour: Sonnet defaults to balanced and
  * mildly diplomatic, Opus is more expansive + reflective, Haiku is
- * tighter and more direct. When the operator sets `persona.directness:
+ * tighter and more direct. When the operator sets `personality.directness:
  * 50` we should NOT emit a "be moderately direct" instruction — that's
  * already the family default. Only deviations matter.
  *
  * The defaults below are heuristic — confidence tier "estimated"
  * (qualitative-from-sources, no controlled measurement). They are good
- * enough to drive delta-emission for Phase 3; Phase-4 / harness-persona
+ * enough to drive delta-emission for Phase 3; a later pass
  * may refine them empirically once Builder-ops data accumulates.
  *
  * Threshold model (Kemia convention):
@@ -35,13 +35,13 @@ import {
  */
 
 /**
- * #1893 — the family a persona is measured against: one of the Anthropic
- * tiers below, or a vendor family from `basePersonas.ts` (`unknown` for a
+ * #1893 — the family a personality is measured against: one of the Anthropic
+ * tiers below, or a vendor family from `basePersonalities.ts` (`unknown` for a
  * model nobody profiled). Defined in the orchestrator package next to the one
  * mapper ({@link inferFamilyFromModel}), because the turn loop picks the
  * per-family prompt by the same keys.
  */
-export type { PersonaModelFamily } from '@idaria/orchestrator';
+export type { PersonalityModelFamily } from '@idaria/orchestrator';
 
 /**
  * Per-family baseline. Every axis carries a 0–100 estimate of the
@@ -49,7 +49,7 @@ export type { PersonaModelFamily } from '@idaria/orchestrator';
  * comparison ("Opus is noticeably more expansive than Haiku at the same
  * prompt") — refine with empirical data later.
  */
-export const FAMILY_DEFAULTS: Record<ClaudePersonaTier, Required<PersonaAxes>> = {
+export const FAMILY_DEFAULTS: Record<ClaudePersonalityTier, Required<PersonalityAxes>> = {
   sonnet: {
     formality: 50,
     directness: 55,
@@ -121,8 +121,8 @@ export const STRONG_THRESHOLD = 30;
 export type DeltaMagnitude = 'neutral' | 'slightly' | 'strong';
 export type DeltaDirection = 'lower' | 'higher';
 
-export interface PersonaAxisDelta {
-  axis: keyof PersonaAxes;
+export interface PersonalityAxisDelta {
+  axis: keyof PersonalityAxes;
   /** Operator-set value 0–100. */
   value: number;
   /** Family-default for this axis. */
@@ -137,7 +137,7 @@ export interface PersonaAxisDelta {
 
 /**
  * Compute deltas for every axis the operator has set. Axes that are
- * unset (undefined in `persona.axes`) are skipped — the operator
+ * unset (undefined in `personality.axes`) are skipped — the operator
  * intentionally chose to inherit the family default. Axes whose delta
  * is within `NEUTRAL_THRESHOLD` are also skipped at the call site
  * (compose) — they are still returned here for telemetry / preview.
@@ -145,19 +145,19 @@ export interface PersonaAxisDelta {
  * The default Claude family path (haiku|sonnet|opus) is unchanged.
  * Issue #58 — callers may also pass a `string` family id (e.g.
  * `'openai-gpt'`) to opt into the multi-family `BASE_PROFILES` registry
- * from `basePersonas.ts`. Unknown ids fall back to the `'unknown'`
+ * from `basePersonalities.ts`. Unknown ids fall back to the `'unknown'`
  * profile. Since #1893 the runtime passes them: a non-Anthropic model is
  * measured against its vendor profile, an unprofiled one against `unknown`.
  */
-export function computePersonaDeltas(
-  axes: PersonaAxes | undefined,
-  family: PersonaModelFamily | string,
-): PersonaAxisDelta[] {
+export function computePersonalityDeltas(
+  axes: PersonalityAxes | undefined,
+  family: PersonalityModelFamily | string,
+): PersonalityAxisDelta[] {
   if (!axes) return [];
   const base = resolveBaseAxes(family);
-  const out: PersonaAxisDelta[] = [];
+  const out: PersonalityAxisDelta[] = [];
 
-  for (const axis of [...CORE_PERSONA_AXES, ...EXTENDED_PERSONA_AXES]) {
+  for (const axis of [...CORE_PERSONALITY_AXES, ...EXTENDED_PERSONALITY_AXES]) {
     const value = axes[axis];
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const baseValue = base[axis];
@@ -186,8 +186,8 @@ export function computePersonaDeltas(
  * Useful at the compose call site so the XML section stays terse.
  */
 export function significantDeltas(
-  deltas: readonly PersonaAxisDelta[],
-): PersonaAxisDelta[] {
+  deltas: readonly PersonalityAxisDelta[],
+): PersonalityAxisDelta[] {
   return deltas.filter((d) => d.magnitude !== 'neutral');
 }
 
@@ -196,15 +196,15 @@ export function significantDeltas(
  * (`haiku` / `sonnet` / `opus`, current runtime path) or a multi-family
  * id from the `BASE_PROFILES` registry (preparation for future
  * non-Anthropic providers). The lookup is a static discriminator — a
- * `PersonaModelFamily` literal short-circuits to `FAMILY_DEFAULTS`, any
+ * `PersonalityModelFamily` literal short-circuits to `FAMILY_DEFAULTS`, any
  * other string consults the new registry, and an unknown id falls back
  * to the `unknown` profile.
  */
-function isClaudeTier(family: string): family is ClaudePersonaTier {
+function isClaudeTier(family: string): family is ClaudePersonalityTier {
   return Object.prototype.hasOwnProperty.call(FAMILY_DEFAULTS, family);
 }
 
-function resolveBaseAxes(family: PersonaModelFamily | string): Required<PersonaAxes> {
+function resolveBaseAxes(family: PersonalityModelFamily | string): Required<PersonalityAxes> {
   return isClaudeTier(family) ? FAMILY_DEFAULTS[family] : getBaseProfile(family).dimensions;
 }
 
@@ -213,19 +213,19 @@ function resolveBaseAxes(family: PersonaModelFamily | string): Required<PersonaA
  * unset slider means and what the editor draws as the "model default" tick.
  * A slider set to this value emits nothing.
  */
-export function personaBaseline(family: PersonaModelFamily | string): Required<PersonaAxes> {
+export function personalityBaseline(family: PersonalityModelFamily | string): Required<PersonalityAxes> {
   return resolveBaseAxes(family);
 }
 
 /**
- * Map a concrete model id to its persona family (#1893): the Anthropic tiers
+ * Map a concrete model id to its personality family (#1893): the Anthropic tiers
  * (`haiku`, `sonnet`, `opus`, `fable`), the vendor families of
- * `basePersonas.ts`, else `unknown`. A class ref or `auto` is not a model and
+ * `basePersonalities.ts`, else `unknown`. A class ref or `auto` is not a model and
  * maps to `unknown` — resolve it first (`OrchestratorRegistry.runModelFor`).
  *
- * The orchestrator package's {@link inferPersonaFamily}, re-exported under
+ * The orchestrator package's {@link inferPersonalityFamily}, re-exported under
  * this name: the family decides which axes are emitted at all, and the turn
  * loop picks the per-family prompt by the same keys, so a second mapper would
  * let the preview, the stored prompt and the running agent disagree.
  */
-export const inferFamilyFromModel = inferPersonaFamily;
+export const inferFamilyFromModel = inferPersonalityFamily;

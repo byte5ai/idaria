@@ -41,7 +41,7 @@ function record(
     longDescription: null,
     instructions: 'You are the support agent.',
     accentColor: null,
-    persona: null,
+    personality: null,
     quality,
     composed,
     revision: 3,
@@ -54,7 +54,7 @@ function record(
 function currentText(family: 'sonnet' | 'opus'): string {
   const out = composeAgentIdentityPrompt({
     instructions: 'You are the support agent.',
-    persona: null,
+    personality: null,
     quality: QUALITY,
     family,
   });

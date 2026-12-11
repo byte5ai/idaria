@@ -1,9 +1,9 @@
 /**
- * Culture / industry presets for quick persona calibration.
+ * Culture / industry presets for quick personality calibration.
  *
- * Orthogonal to F3 personaTemplates: a template sets identity + axes;
+ * Orthogonal to F3 personalityTemplates: a template sets identity + axes;
  * a culture preset overlays axes only. Selection is one-shot — the
- * Agent Builder's persona editor assembles the full merged persona and
+ * Agent Builder's personality editor assembles the full merged personality and
  * saves it with the agent's identity. Preset id itself is NOT persisted.
  *
  * Ported 1:1 from `byte5ai/kemia@main:src/lib/culture-presets.ts`.
@@ -14,7 +14,7 @@
  * @see Issue #59
  */
 
-import type { PersonaAxes } from './agentSpec.js';
+import type { PersonalityAxes } from './agentSpec.js';
 
 export type CulturePresetId =
   | 'saas-startup'
@@ -26,12 +26,12 @@ export type CulturePresetId =
 
 export interface CulturePreset {
   id: CulturePresetId;
-  /** i18n key in the "Persona" namespace. */
+  /** i18n key in the "Personality" namespace. */
   labelKey: string;
   /** Short German description (fallback when no i18n bundle is loaded). */
   descriptionDe: string;
   /** Partial overlay — only the named axes are overwritten. */
-  dimensions: Partial<PersonaAxes>;
+  dimensions: Partial<PersonalityAxes>;
 }
 
 export const CULTURE_PRESETS: readonly CulturePreset[] = [
@@ -151,9 +151,9 @@ export function getCulturePreset(id: string): CulturePreset | undefined {
  * unchanged. Returns a new object — never mutates the input.
  */
 export function applyCulturePreset(
-  existing: PersonaAxes | undefined,
+  existing: PersonalityAxes | undefined,
   presetId: string,
-): PersonaAxes {
+): PersonalityAxes {
   const preset = getCulturePreset(presetId);
   if (!preset) return { ...(existing ?? {}) };
   return { ...(existing ?? {}), ...preset.dimensions };

@@ -353,7 +353,7 @@ export type {
   McpServerRow,
   McpToolVerdictAckRow,
   McpToolVerdictRow,
-  PersonaSkillRow,
+  WorkingModeLinkRow,
   PluginMcpGrantRow,
   ScheduleInput,
   ScheduleRow,
@@ -546,16 +546,16 @@ export type { ResolvedAgentRuntime } from './registry/agentRuntime.js';
 // plugin's activate path.
 export { buildOrchestratorForAgent, rosterAgentNames } from './buildOrchestrator.js';
 export {
-  CLAUDE_PERSONA_TIERS,
-  VENDOR_PERSONA_FAMILIES,
-  UNKNOWN_PERSONA_FAMILY,
-  inferPersonaFamily,
-} from './personaFamily.js';
+  CLAUDE_PERSONALITY_TIERS,
+  VENDOR_PERSONALITY_FAMILIES,
+  UNKNOWN_PERSONALITY_FAMILY,
+  inferPersonalityFamily,
+} from './personalityFamily.js';
 export type {
-  ClaudePersonaTier,
-  PersonaModelFamily,
-  VendorPersonaFamily,
-} from './personaFamily.js';
+  ClaudePersonalityTier,
+  PersonalityModelFamily,
+  VendorPersonalityFamily,
+} from './personalityFamily.js';
 export type {
   AgentRuntimeConfig,
   BuiltOrchestrator,

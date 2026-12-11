@@ -3,7 +3,7 @@
  *
  * Plugin entry-point lives in `./plugin.js` (`activate`) — that one is
  * loaded by the kernel via `manifest.lifecycle.entry`. Re-exports here are
- * for programmatic consumers (tests, future persona plugin) that want
+ * for programmatic consumers (tests) that want
  * strong types and helpers for the `responseGuard@1` shape.
  */
 

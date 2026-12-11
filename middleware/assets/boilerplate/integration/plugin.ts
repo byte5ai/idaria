@@ -38,7 +38,7 @@ export const PLUGIN_ID = '{{AGENT_ID}}' as const;
  *   - Every toolkit tool is registered via `ctx.tools.register` (see
  *     `registerTools.ts`). The kernel offers the tools to the agents the
  *     operator granted this plugin to; the calling agent decides when to
- *     use them. The plugin has no persona, no system prompt and no model
+ *     use them. The plugin has no identity, no system prompt and no model
  *     loop of its own.
  */
 export interface PluginHandle {

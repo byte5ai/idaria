@@ -40,7 +40,7 @@ import type { KernelBuiltMarker } from '../kernelBuilt.js';
  * orchestrator `DomainTool`s.
  *
  * #2050 — these are the agent's INTERNAL HELPERS (spec 2042 §5.2, §5.6): no
- * name or persona towards people, their output is the agent's own work, and
+ * name or personality towards people, their output is the agent's own work, and
  * their envelope is a subset of the agent's (tools, model policy, budget). See
  * `internalHelpers.ts` for the shared rules.
  *

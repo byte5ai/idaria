@@ -19,8 +19,8 @@ const NOTIFICATION_PREVIEW_CHARS = 140;
  *   - every toolkit tool is registered via `ctx.tools.register`
  *     (`registerTools.ts`); the kernel offers the tools to the agents the
  *     operator granted this plugin to;
- *   - the plugin has no persona, no system prompt and no model loop of its
- *     own — the former persona ships as agent templates in manifest.yaml;
+ *   - the plugin has no identity, no system prompt and no model loop of its
+ *     own — the former identity ships as agent templates in manifest.yaml;
  *   - every register()/provide() disposer is called in `close()`.
  */
 export interface PluginHandle {

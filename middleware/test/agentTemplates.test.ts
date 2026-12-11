@@ -31,7 +31,7 @@ const HANNA = {
   instructions: 'You are the HR colleague of the team.',
   language: 'de',
   verbosity: 'brief',
-  persona: { axes: { warmth: 80, formality: 40 } },
+  personality: { axes: { warmth: 80, formality: 40 } },
   capabilities: ['@idaria/integration-odoo', '@idaria/integration-odoo', '@idaria/unknown'],
 };
 
@@ -52,7 +52,7 @@ describe('agent_templates: manifest block', () => {
     assert.equal(t?.archetype, 'standard');
     assert.equal(t?.name, 'Hanna');
     assert.deepEqual(t?.capabilities, ['@idaria/integration-odoo', '@idaria/unknown']);
-    assert.deepEqual(t?.persona, { axes: { warmth: 80, formality: 40 } });
+    assert.deepEqual(t?.personality, { axes: { warmth: 80, formality: 40 } });
   });
 
   it('lets a capability plugin and an archetype plugin carry templates', () => {
@@ -80,7 +80,7 @@ describe('agent_templates: manifest block', () => {
       [{ ...HANNA, mood: 'grumpy' }],
       [{ ...HANNA, id: 'Has Spaces' }],
       [{ ...HANNA, name: '' }],
-      [{ ...HANNA, persona: { axes: { warmth: 300 } } }],
+      [{ ...HANNA, personality: { axes: { warmth: 300 } } }],
       [{ ...HANNA, language: 'not a tag!' }],
       [{ ...HANNA, verbosity: 'verbose-ish' }],
       [HANNA, HANNA],
@@ -163,7 +163,7 @@ describe('GET /api/v1/admin/agent-templates', () => {
       instructions: 'You are the HR colleague of the team.',
       language: 'de',
       verbosity: 'brief',
-      persona: { axes: { warmth: 80, formality: 40 } },
+      personality: { axes: { warmth: 80, formality: 40 } },
       quality: null,
     });
     // The status and the slug are the Agent Builder's; nothing is granted.

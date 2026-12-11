@@ -63,7 +63,7 @@ const EMPTY = {
   longDescription: null,
   instructions: null,
   accentColor: null,
-  persona: null,
+  personality: null,
   quality: null,
   composed: { text: null, family: null },
 };
@@ -101,6 +101,8 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
       '0063_agent_identity_verbosity.sql',
       // #2043 — `language` is in `META_COLUMNS` as well.
       '0069_agent_identity_language.sql',
+      // ADR 0461 — renames the column 0053 added; the store selects the new name.
+      '0152_agent_identity_personality.sql',
     ]) {
       const sql = await readFile(resolve(MIGRATIONS_DIR, file), 'utf8');
       // Twice: the schema CI gate double-applies every file in the series.
@@ -332,7 +334,7 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
   it('round-trips the character documents through JSONB', async () => {
     const saved = await store.save(agentId, {
       ...EMPTY,
-      persona: {
+      personality: {
         template: 'customer-service',
         axes: { directness: 80, warmth: 20 },
         custom_notes: 'Antworte auf Deutsch.',
@@ -341,47 +343,47 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
         sycophancy: 'high',
         boundaries: { presets: ['no-pii'], custom: ['Never quote prices.'] },
       },
-      composed: { text: '<persona>…</persona>', family: 'opus' },
+      composed: { text: '<personality>…</personality>', family: 'opus' },
     });
-    assert.equal(saved.persona?.template, 'customer-service');
-    assert.equal(saved.persona?.axes?.directness, 80);
+    assert.equal(saved.personality?.template, 'customer-service');
+    assert.equal(saved.personality?.axes?.directness, 80);
     assert.equal(saved.quality?.sycophancy, 'high');
     assert.deepEqual(saved.quality?.boundaries?.presets, ['no-pii']);
-    assert.equal(saved.composed.text, '<persona>…</persona>');
+    assert.equal(saved.composed.text, '<personality>…</personality>');
     assert.equal(saved.composed.family, 'opus');
 
     const reread = await store.getByAgentId(agentId);
-    assert.deepEqual(reread?.persona, saved.persona);
+    assert.deepEqual(reread?.personality, saved.personality);
     assert.deepEqual(reread?.quality, saved.quality);
   });
 
   it('bumps the revision for a character change that touches no text', async () => {
     const first = await store.save(agentId, {
       ...EMPTY,
-      persona: { axes: { directness: 60 } },
+      personality: { axes: { directness: 60 } },
       composed: { text: 'a', family: 'sonnet' },
     });
     const second = await store.save(agentId, {
       ...EMPTY,
-      persona: { axes: { directness: 90 } },
+      personality: { axes: { directness: 90 } },
       composed: { text: 'b', family: 'sonnet' },
     });
     // The Teams package renders this identity, and its manifest version is
-    // the revision — a persona-only edit that did not bump it could not be
+    // the revision — a personality-only edit that did not bump it could not be
     // re-published at all.
     assert.equal(second.revision, first.revision + 1);
   });
 
   it('treats an unchanged character as a no-op save', async () => {
-    const persona = { axes: { directness: 60 } };
+    const personality = { axes: { directness: 60 } };
     const first = await store.save(agentId, {
       ...EMPTY,
-      persona,
+      personality,
       composed: { text: 'a', family: 'sonnet' },
     });
     const again = await store.save(agentId, {
       ...EMPTY,
-      persona: { axes: { directness: 60 } },
+      personality: { axes: { directness: 60 } },
       composed: { text: 'a', family: 'sonnet' },
     });
     assert.equal(again.revision, first.revision);
@@ -390,7 +392,7 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
   it('recompose refreshes the prompt WITHOUT bumping the revision', async () => {
     const saved = await store.save(agentId, {
       ...EMPTY,
-      persona: { axes: { directness: 90 } },
+      personality: { axes: { directness: 90 } },
       composed: { text: 'built for sonnet', family: 'sonnet' },
     });
     const recomposed = await store.recompose(agentId, {

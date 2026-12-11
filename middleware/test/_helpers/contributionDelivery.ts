@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { ContributionDelivery, PostOutcome } from '../../src/consultation/contributionDelivery.js';
 
 /** The web chat: the colleague is connected, its contribution travels with A's answer. */
-export function webPersonaDelivery(): ContributionDelivery {
+export function webIdentityDelivery(): ContributionDelivery {
   return {
     connect: async () => ({ connected: true, identity: { kind: 'web' } }),
     startTyping: () => () => undefined,

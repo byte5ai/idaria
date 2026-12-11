@@ -17,10 +17,10 @@ ADR-0014); ein Plugin liefert genau eines davon:
 | `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
 | `agent-template` | Vorlagen für Agenten (inaktive Metadaten, §1) | – (reine Daten, kein Code) | |
 
-Kein Plugin ist ein Akteur: keine Persona, kein Speaker, keine eigene Identität.
+Kein Plugin ist ein Akteur: keine Persönlichkeit, kein Speaker, keine eigene Identität.
 Ein Manifest mit `persona`/`speaker`/`personality`/`system_prompt`, einem
 `prompt_partial`-Skill oder einem `AGENT.md` (außer in einer Agent-Vorlage)
-weist der Kern beim Upload ab (`422 package.persona_declared`). Das frühere
+weist der Kern beim Upload ab (`422 package.identity_declared`). Das frühere
 Kind `agent` ist **ausgemustert**: Upload, Installation und Update eines
 solchen Pakets antworten `422 package.retired_kind` bzw. `422
 install.retired_kind`, auch als Update eines Pakets, das unter diesem Kind
@@ -31,7 +31,7 @@ nicht mehr (ADR 0458): der Kern lehnt ein Paket, das es noch deklariert, mit
 denselben Codes ab und nennt in der Meldung das Kind, das stattdessen zu
 deklarieren ist (`system-function` oder `model`); ein installiertes startet
 nicht. Ein Plugin hat
-keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
+keine Persönlichkeit und keinen System-Prompt; Persönlichkeits-Vorlagen liefert es als
 `agent_templates:`. Plugins mit den neuen Kinds, `agent_templates:` oder
 `side_effects` verlangen den Kern mit plugin-api 1.78.0:
 `compat.core: ">=1.78.0 <2.0"`.
@@ -212,7 +212,7 @@ agent_templates:
     instructions: "Du bist die HR-Kollegin des Teams. …"
     language: "de"                # BCP 47, optional
     verbosity: "brief"            # Antwortumfang: tldr | brief | standard | detailed | max
-    persona: { axes: { warmth: 80, formality: 40 } }   # wie im Agent Builder
+    personality: { axes: { warmth: 80, formality: 40 } }   # wie im Agent Builder
     quality: { sycophancy: "low" }
     capabilities: ["@idaria/integration-odoo"]         # nur Vorschläge
 ```
@@ -287,7 +287,7 @@ archetype:
   description: { en: "…", de: "…" }
   noun: "a facilitator"            # für Ablehnungssätze der API
   omits: [plugin_grant, tool_grant, memory, default_agent, channel_binding,
-          persona_skill, fast_path, agent_to_agent, consultation, sub_agent,
+          working_mode, fast_path, agent_to_agent, consultation, sub_agent,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
   adds: [conversation_messages, agent_turn, own_identity_send,
@@ -310,7 +310,7 @@ archetype:
 ## 2. Scaffold aus der Boilerplate (Capability-Plugin)
 
 Wähle `tool` (lokale Logik, kein externes System) oder `integration`
-(externes System mit Zugangsdaten). Ein Capability-Plugin hat keine Persona
+(externes System mit Zugangsdaten). Ein Capability-Plugin hat keine Persönlichkeit
 und keinen System-Prompt; Rolle und Charakter gehören einem Agenten (Agent
 Builder), siehe Spec 2042 §5.10 und ADR-0014.
 

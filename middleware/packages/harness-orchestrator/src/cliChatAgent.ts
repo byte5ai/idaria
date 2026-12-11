@@ -210,7 +210,7 @@ export {
 
 /**
  * OM-83 (#992) — the runtime context every CLI-backed turn carries in its
- * system prompt. Appended AFTER the caller's persona so identity stays with
+ * system prompt. Appended AFTER the caller's identity so identity stays with
  * idaria's text; it exists because `--system-prompt` drops the CLI's default
  * prompt entirely (intended: the CLI's self-description made the model believe
  * it was "Claude Code in the middleware repo" and route users out of idaria),
@@ -306,14 +306,14 @@ const NO_HISTORY_NOTE =
   'that no conversation has taken place.';
 
 /**
- * Compose the `--system-prompt` value: the caller's persona (or a neutral
+ * Compose the `--system-prompt` value: the caller's identity (or a neutral
  * default when none is configured), the idaria runtime context, an honesty
  * sentence naming the kernel-native capabilities that are absent this turn
  * (#1102), and — when this turn carries no conversation history (#1087) — the
  * note that says so instead of letting the model deny the conversation.
  */
 export function composeCliSystemPrompt(
-  persona: string | undefined,
+  identity: string | undefined,
   absentCapabilities?: readonly string[],
   options?: {
     readonly conversationHistoryAvailable?: boolean;
@@ -321,8 +321,8 @@ export function composeCliSystemPrompt(
     readonly memoryInstructions?: string;
   },
 ): string {
-  const base = typeof persona === 'string' && persona.trim().length > 0
-    ? persona.trimEnd()
+  const base = typeof identity === 'string' && identity.trim().length > 0
+    ? identity.trimEnd()
     : DEFAULT_CLI_SYSTEM_PROMPT;
   const sections = [base, CLI_RUNTIME_CONTEXT];
   if (absentCapabilities !== undefined && absentCapabilities.length > 0) {

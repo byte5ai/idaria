@@ -77,7 +77,7 @@ function makeStubGraph(): Record<string, unknown> {
     getSkillVerdictByModel: () => Promise.resolve(legacyRow()),
     upsertSkillVerdict: () => Promise.resolve(),
     listSubAgentsBySkillId: () => Promise.resolve([]),
-    listAgentsByPersonaSkillId: () => Promise.resolve([]),
+    listAgentsByWorkingModeSkillId: () => Promise.resolve([]),
   };
 }
 

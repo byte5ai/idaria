@@ -6,8 +6,8 @@ import { retiredKindUploadMessage, type RetiredKindManifest } from './retiredPlu
  * package enters the instance (upload, Hub download, install).
  *
  * Only agents are actors. A plugin delivers capabilities, a channel, a model,
- * an archetype, a system function or agent templates; it never has a persona,
- * a speaker or an identity of its own. A manifest that declares one is
+ * an archetype, a system function or agent templates; it never has an identity,
+ * a speaker or a personality of its own. A manifest that declares one is
  * refused, and so is a package of the retired kind `agent` (criterion 15).
  *
  * Allowed on purpose:
@@ -25,12 +25,12 @@ import { retiredKindUploadMessage, type RetiredKindManifest } from './retiredPlu
 
 export type BoundaryViolationCode =
   | 'package.retired_kind'
-  | 'package.persona_declared';
+  | 'package.identity_declared';
 
 export interface BoundaryViolation {
   readonly code: BoundaryViolationCode;
   readonly message: string;
-  /** Where in the manifest, e.g. `persona`, `skills[0]`, `AGENT.md`. */
+  /** Where in the manifest, e.g. `speaker`, `skills[0]`, `AGENT.md`. */
   readonly field: string;
   /** What the client needs to say it in the operator's locale. */
   readonly params: Readonly<Record<string, string>>;
@@ -41,13 +41,16 @@ export interface BoundaryCheckInput {
   readonly kind: PluginKind;
   /** The parsed manifest document. */
   readonly manifest: unknown;
-  /** Whether the package root holds an `AGENT.md` / `agent.md` (the persona
+  /** Whether the package root holds an `AGENT.md` / `agent.md` (the identity
    *  file of the retired agent plugins). */
   readonly hasAgentMd: boolean;
 }
 
-/** Manifest keys that give a package a persona or a voice of its own. */
-const PERSONA_KEYS = ['persona', 'speaker', 'personality', 'system_prompt'] as const;
+/** Manifest keys that give a package an identity or a voice of its own.
+ *  `persona` is the word plugins used before ADR 0461; it stays in the list
+ *  so that an old manifest is still refused. `agent_templates[].personality`
+ *  is another path and is allowed. */
+const IDENTITY_KEYS = ['persona', 'speaker', 'personality', 'system_prompt'] as const;
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -75,18 +78,18 @@ export function checkPluginBoundary(input: BoundaryCheckInput): BoundaryViolatio
 
   const doc = asRecord(input.manifest) ?? {};
   const identity = asRecord(doc['identity']) ?? {};
-  for (const key of PERSONA_KEYS) {
-    if (doc[key] !== undefined && doc[key] !== null) return personaViolation(input.pluginId, key);
-    if (identity[key] !== undefined && identity[key] !== null) return personaViolation(input.pluginId, `identity.${key}`);
+  for (const key of IDENTITY_KEYS) {
+    if (doc[key] !== undefined && doc[key] !== null) return identityViolation(input.pluginId, key);
+    if (identity[key] !== undefined && identity[key] !== null) return identityViolation(input.pluginId, `identity.${key}`);
   }
   // `prompt_partial` skills are the role-and-tone prompt of a model loop of
-  // the plugin's own: the persona of the retired agent plugins.
+  // the plugin's own: the identity of the retired agent plugins.
   const skills = Array.isArray(doc['skills']) ? doc['skills'] : [];
   for (const [i, s] of skills.entries()) {
-    if (asRecord(s)?.['kind'] === 'prompt_partial') return personaViolation(input.pluginId, `skills[${String(i)}]`);
+    if (asRecord(s)?.['kind'] === 'prompt_partial') return identityViolation(input.pluginId, `skills[${String(i)}]`);
   }
   if (input.hasAgentMd && input.kind !== 'agent-template') {
-    return personaViolation(input.pluginId, 'AGENT.md');
+    return identityViolation(input.pluginId, 'AGENT.md');
   }
   return undefined;
 }
@@ -105,11 +108,11 @@ export function retiredKindViolation(retired: RetiredKindManifest): BoundaryViol
   };
 }
 
-function personaViolation(id: string, where: string): BoundaryViolation {
+function identityViolation(id: string, where: string): BoundaryViolation {
   return {
-    code: 'package.persona_declared',
+    code: 'package.identity_declared',
     field: where,
     params: { pluginId: id, field: where },
-    message: `a plugin has no persona, speaker or identity of its own ('${where}'); identity and personality belong to an agent, or to an agent template as inactive presets (spec 2042 §5.10)`,
+    message: `a plugin has no identity, speaker or personality of its own ('${where}'); identity and personality belong to an agent, or to an agent template as inactive presets (spec 2042 §5.10)`,
   };
 }

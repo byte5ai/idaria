@@ -2,9 +2,9 @@
 
 Analysiert öffentlich erreichbare Webseiten aus SEO-Sicht. Seit 0.3.0 ein
 **Capability-Plugin** (spec 2042 §5.10, ADR-0014): Es registriert drei Tools
-über `ctx.tools.register` und hat keine eigene Persona und keine eigene
+über `ctx.tools.register` und hat keine eigene Identität und keine eigene
 Modell-Schleife. Die Agenten, denen der Operator das Plugin zuteilt, rufen die
-Tools auf. Die frühere „SEO-Analyst“-Persona liegt als Agent-Vorlage im
+Tools auf. Die frühere „SEO-Analyst“-Identität liegt als Agent-Vorlage im
 Manifest (`agent_templates:`, `seo-analyst` auf Englisch und `seo-analyst-de`
 auf Deutsch); im Agent Builder wird daraus ein Agent, dem der Operator dieses
 Plugin zuteilt.

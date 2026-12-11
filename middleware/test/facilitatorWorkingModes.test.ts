@@ -4,8 +4,8 @@
  * replacement is refused.
  *
  *   1. THE ARCHETYPE ALLOWS MODES: the kernel's facilitator descriptor no
- *      longer omits `persona_skill`; every other omission stays.
- *   2. THE IDENTITY CHECK: moderation methods pass, a new name, a persona or
+ *      longer omits `working_mode`; every other omission stays.
+ *   2. THE IDENTITY CHECK: moderation methods pass, a new name, a personality or
  *      speaking as someone else is found (English and German).
  *   3. THE BUILD KEEPS ONLY MODES THAT KEEP THE IDENTITY, for any archetype
  *      but `standard` (a skill edited after it was attached).
@@ -81,7 +81,7 @@ const IDENTITY_REPLACEMENTS: readonly [string, string][] = [
   ['You are Jörg, the moderator of sales.', 'gives the agent another name'],
   ['Act as the CEO.', 'speak as somebody else'],
   ['Act as Mira, the HR lead.', 'speak as somebody else'],
-  ['Adopt the persona of a sales manager.', 'speak as somebody else'],
+  ['Adopt the personality of a sales manager.', 'speak as somebody else'],
   ['Play the role of the CEO.', 'speak as somebody else'],
   ['Answer in the voice of the CEO.', 'speak as somebody else'],
   ['You are now a sales manager.', 'replaces'],
@@ -90,8 +90,8 @@ const IDENTITY_REPLACEMENTS: readonly [string, string][] = [
 describe('facilitator working modes (#2060)', () => {
   it('the facilitator archetype allows working modes and keeps every other omission', () => {
     const facilitator = { archetype: 'facilitator' };
-    assert.equal(archetypeOmits(facilitator, 'persona_skill'), false);
-    for (const omission of ARCHETYPE_OMISSIONS.filter((o) => o !== 'persona_skill')) {
+    assert.equal(archetypeOmits(facilitator, 'working_mode'), false);
+    for (const omission of ARCHETYPE_OMISSIONS.filter((o) => o !== 'working_mode')) {
       assert.equal(archetypeOmits(facilitator, omission), true, omission);
     }
   });
@@ -115,27 +115,27 @@ describe('facilitator working modes (#2060)', () => {
 
   it('identity fields in the frontmatter and the description are found', () => {
     const findings = findWorkingModeIdentityReplacement(
-      mode('Run a dot vote.', { description: 'Your name is Max.', frontmatter: { persona: 'Max', speaker: 'x' } }),
+      mode('Run a dot vote.', { description: 'Your name is Max.', frontmatter: { personality: 'Max', speaker: 'x' } }),
     );
     assert.deepEqual(
       findings.map((f) => f.path),
-      ['working_mode.frontmatter.persona', 'working_mode.frontmatter.speaker', 'working_mode.description'],
+      ['working_mode.frontmatter.personality', 'working_mode.frontmatter.speaker', 'working_mode.description'],
     );
   });
 
   it('the build leaves identity-replacing modes out for a facilitator, not for a standard agent', () => {
     const retro = { skillId: 'a', slug: 'retro', name: 'Retro', description: 'Retrospective', body: MODERATION_METHODS[0]! };
-    const persona = { skillId: 'b', slug: 'max', name: 'Max', description: 'Sales voice', body: 'Your name is Max.' };
+    const personality = { skillId: 'b', slug: 'max', name: 'Max', description: 'Sales voice', body: 'Your name is Max.' };
     assert.deepEqual(
-      workingModesKeepingIdentity([retro, persona], 'facilitator', 'id-mara').map((m) => m.slug),
+      workingModesKeepingIdentity([retro, personality], 'facilitator', 'id-mara').map((m) => m.slug),
       ['retro'],
     );
     assert.deepEqual(
-      workingModesKeepingIdentity([retro, persona], 'standard', 'id-hr').map((m) => m.slug),
+      workingModesKeepingIdentity([retro, personality], 'standard', 'id-hr').map((m) => m.slug),
       ['retro', 'max'],
     );
     assert.deepEqual(
-      workingModesKeepingIdentity([retro, persona], undefined, 'id-legacy').map((m) => m.slug),
+      workingModesKeepingIdentity([retro, personality], undefined, 'id-legacy').map((m) => m.slug),
       ['retro', 'max'],
     );
   });
@@ -169,7 +169,7 @@ describe('facilitator working modes (#2060)', () => {
 
     const identity = composeAgentIdentityPrompt({
       instructions: 'You are Mara. You keep meetings short.',
-      persona: null,
+      personality: null,
       quality: null,
       family: 'sonnet',
       archetype: 'facilitator',

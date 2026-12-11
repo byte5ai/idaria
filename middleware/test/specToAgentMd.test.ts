@@ -14,7 +14,7 @@ import { emptyAgentSpec } from '../src/plugins/builder/types.js';
  * spurious key reorderings.
  *
  * Spec 2042 §5.10 — a Plugin Builder draft is a capability plugin: the
- * document carries identity, kind and playbook, never a persona, quality
+ * document carries identity, kind and playbook, never a personality, quality
  * settings or role text — also not for a draft stored before the change.
  */
 
@@ -72,7 +72,7 @@ describe('specToAgentMd · frontmatter', () => {
     assert.equal(integration.identity.kind, 'integration');
   });
 
-  it('never emits persona, quality or role text, even from an old draft', () => {
+  it('never emits personality, quality or role text, even from an old draft', () => {
     const legacy = {
       ...makeSpec({ id: 'demo', name: 'Demo' }),
       skill: { role: 'Du bist ein Stratege.', tonality: 'scharf' },

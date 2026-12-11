@@ -1,11 +1,11 @@
 /**
- * Ready-made persona archetypes for quick agent calibration.
+ * Ready-made personality archetypes for quick agent calibration.
  *
  * Ported from `byte5ai/kemia@main:src/lib/templates.ts`. kemia's full
  * template carries `role.{jobTitle,tasks,boundaries,behaviorRules}`
  * which lives under `spec.skill` in idaria — that block is captured
  * here as `suggested_skill` so the UI can offer "Also prefill skill
- * fields?" while keeping the persona-only path additive.
+ * fields?" while keeping the personality-only path additive.
  *
  * Axis keys mechanically converted from kemia camelCase
  * (`riskTolerance`) to idaria snake_case (`risk_tolerance`).
@@ -13,9 +13,9 @@
  * @see Issue #53
  */
 
-import type { PersonaAxes } from './agentSpec.js';
+import type { PersonalityAxes } from './agentSpec.js';
 
-export type PersonaTemplateId =
+export type PersonalityTemplateId =
   | 'customer-service'
   | 'sales-dev'
   | 'content-marketing'
@@ -23,34 +23,34 @@ export type PersonaTemplateId =
   | 'software-engineer'
   | 'team-lead';
 
-export interface PersonaTemplateIdentity {
+export interface PersonalityTemplateIdentity {
   /** Free-form metaphor — kemia's "Assistent", "Berater", "Analyst", … */
   creature: string;
   /** Short tone descriptor — "Hilfsbereit, geduldig, lösungsorientiert", … */
   vibe: string;
 }
 
-export interface PersonaTemplateSuggestedSkill {
+export interface PersonalityTemplateSuggestedSkill {
   /** Default `spec.skill.role` value. */
   role: string;
   /** Default `spec.skill.tonality` value. */
   tonality: string;
 }
 
-export interface PersonaTemplate {
-  id: PersonaTemplateId;
+export interface PersonalityTemplate {
+  id: PersonalityTemplateId;
   labelKey: string;
   /** Short German description used in the gallery card subtitle. */
   description: string;
-  /** Full PersonaAxes overlay applied to `spec.persona.axes`. */
-  axes: Required<PersonaAxes>;
+  /** Full PersonalityAxes overlay applied to `spec.personality.axes`. */
+  axes: Required<PersonalityAxes>;
   /** Optional identity block — surfaced in the gallery card preview. */
-  identity?: PersonaTemplateIdentity;
+  identity?: PersonalityTemplateIdentity;
   /** Optional pre-fill suggestion for `spec.skill.{role,tonality}`. */
-  suggested_skill?: PersonaTemplateSuggestedSkill;
+  suggested_skill?: PersonalityTemplateSuggestedSkill;
 }
 
-export const PERSONA_TEMPLATES: readonly PersonaTemplate[] = [
+export const PERSONALITY_TEMPLATES: readonly PersonalityTemplate[] = [
   {
     id: 'customer-service',
     labelKey: 'template.customer-service',
@@ -215,6 +215,6 @@ export const PERSONA_TEMPLATES: readonly PersonaTemplate[] = [
   },
 ];
 
-export function getPersonaTemplate(id: string): PersonaTemplate | undefined {
-  return PERSONA_TEMPLATES.find((t) => t.id === id);
+export function getPersonalityTemplate(id: string): PersonalityTemplate | undefined {
+  return PERSONALITY_TEMPLATES.find((t) => t.id === id);
 }

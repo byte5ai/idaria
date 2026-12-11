@@ -38,7 +38,7 @@ import { publishRoutineAnswer } from '../src/plugins/routines/routineRunner.js';
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import type { Trigger } from '../src/triggers/types.js';
-import { webPersonaDelivery } from './_helpers/contributionDelivery.js';
+import { webIdentityDelivery } from './_helpers/contributionDelivery.js';
 import { createVerifierHarness } from './_helpers/verifierServiceHarness.js';
 import { approved } from './_helpers/verifierVerdictFixtures.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
@@ -197,7 +197,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     const lines: string[] = [];
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store,
       getRegistry: () => registry,
       log: (line: string) => lines.push(line),

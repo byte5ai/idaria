@@ -8,7 +8,7 @@ diesem Package zitierst — es ist die kanonische Karte. Catalog-Key:
 **Capability-Plugin** (spec 2042 §5.10, ADR-0014, seit 0.4.0): Manifest-Kind
 `integration`, Tools über `ctx.tools.register` — genau wie die Boilerplates des
 Plugin Builders (`middleware/assets/boilerplate/{integration,tool}`). Ein Plugin
-hat keine Persona, keinen System-Prompt, keine `prompt_partial`-Skills und keine
+hat keine Identität, keinen System-Prompt, keine `prompt_partial`-Skills und keine
 eigene Modell-Schleife; die aufrufenden Agenten entscheiden, wann sie die Tools
 nutzen. Rolle und Tonfall gehören einem Agenten: Dieses Package liefert sie nur
 als inaktive Agent-Vorlagen im Manifest (`agent_templates:`), aus denen der
@@ -89,14 +89,14 @@ sind Plugin-Verantwortung.
 `ctx.routes.register`, `ctx.jobs.register`, `ctx.services.provide` — die
 Disposes müssen in `close()` symmetrisch laufen, sonst leakt der Kernel.
 
-### Pattern: Agent-Vorlagen statt Persona
+### Pattern: Agent-Vorlagen statt Identität
 
 **Datei**: `manifest.yaml`
 
 **Wann verwenden**: Das Plugin passt zu einer bestimmten Rolle (z. B. ein
 Wissensbegleiter für die Notiz-Tools). Die Rolle steht dann als inaktive
 Vorlage im Block `agent_templates:` (flach: `id`, `name`, `short_description`,
-`long_description`, `instructions`, `language`, `persona`, `quality`,
+`long_description`, `instructions`, `language`, `personality`, `quality`,
 `capabilities`; eine Vorlage pro Sprache). Sie läuft nie von selbst und gewährt
 nichts: Der Operator macht im Agent Builder einen Agenten daraus und teilt ihm
 die Capability zu. Ein `persona:`/`speaker:`-Block oder eine `AGENT.md` direkt am

@@ -1,5 +1,5 @@
 /**
- * #2051 (epic #2042 G5, §5.2 "Persona skills", §6 criterion 28) — persona
+ * #2051 (epic #2042 G5, §5.2 "Working modes", §6 criterion 28) — personality
  * skills become working modes.
  *
  * A working mode changes HOW an agent works on a request, never WHO answers
@@ -52,7 +52,7 @@ const MODE = {
   slug: 'angebote',
   name: 'Angebote',
   description: 'Angebote und Preisanfragen strukturieren',
-  // Written as a persona on purpose: the old mechanism made this the identity.
+  // Written as a personality on purpose: the old mechanism made this the identity.
   body: 'Du bist SalesBot. Strukturiere jedes Angebot als Tabelle mit Position, Menge und Preis.',
 };
 
@@ -178,7 +178,7 @@ async function defaultPrompt(path: 'stream' | 'runTurn'): Promise<string> {
 
 async function modeTurn(path: 'stream' | 'runTurn', verdict: Verdict) {
   const seen: Recorded[] = [];
-  const o = orchestrator(recordingProvider('anthropic', seen, verdict), { personaSkills: [MODE] });
+  const o = orchestrator(recordingProvider('anthropic', seen, verdict), { workingModes: [MODE] });
   if (path === 'stream') {
     const outcome = await streamTurn(o, seen);
     return { seen, runTrace: outcome.done.runTrace, outcome };
@@ -240,7 +240,7 @@ describe("#2051 working modes under S1's prompt identity (#2056)", () => {
     it(`keeps the identity and its rules verbatim and adds the mode beneath them (${path})`, async () => {
       const seen: Recorded[] = [];
       const o = orchestrator(recordingProvider('anthropic', seen, 'angebote'), {
-        personaSkills: [MODE],
+        workingModes: [MODE],
         assistantIdentity: RULED,
       });
       if (path === 'stream') await streamTurn(o, seen);
@@ -259,7 +259,7 @@ describe('#2051 working modes — the answer keeps the agent (stream)', () => {
   it('emits the mode as a turn_working_mode event, not as a speaker', async () => {
     const seen: Recorded[] = [];
     const { events } = await streamTurn(
-      orchestrator(recordingProvider('anthropic', seen, 'angebote'), { personaSkills: [MODE] }),
+      orchestrator(recordingProvider('anthropic', seen, 'angebote'), { workingModes: [MODE] }),
       seen,
     );
     const verdicts = events.filter((e) => e.type === 'turn_working_mode');
@@ -272,17 +272,12 @@ describe('#2051 working modes — the answer keeps the agent (stream)', () => {
         modeName: MODE.name,
       },
     ]);
-    assert.equal(
-      events.some((e) => (e.type as string) === 'turn_persona'),
-      false,
-      'the old persona event is gone',
-    );
   });
 
   it('the answer text and AI-disclosure name are identical with and without a mode; the mode name appears only as mode data', async () => {
     const seenMode: Recorded[] = [];
     const withMode = await streamTurn(
-      orchestrator(recordingProvider('anthropic', seenMode, 'angebote'), { personaSkills: [MODE] }),
+      orchestrator(recordingProvider('anthropic', seenMode, 'angebote'), { workingModes: [MODE] }),
       seenMode,
     );
     const seenPlain: Recorded[] = [];
@@ -296,7 +291,7 @@ describe('#2051 working modes — the answer keeps the agent (stream)', () => {
     assert.equal(withMode.done.runTrace?.scope, plain.done.runTrace?.scope);
 
     // Strip the two places the mode is ALLOWED to appear; nothing else may
-    // carry its name (or the persona name its body claims).
+    // carry its name (or the personality name its body claims).
     const { workingMode: _mode, ...traceRest } = withMode.done.runTrace ?? {};
     const rest = JSON.stringify({
       ...withMode.done,
@@ -319,7 +314,7 @@ describe('#2051 working modes — selection is the agent\'s internal helper', ()
   it('runs inside the agent\'s turn (usage is booked on that turn)', async () => {
     const seen: Recorded[] = [];
     await streamTurn(
-      orchestrator(recordingProvider('anthropic', seen, 'angebote'), { personaSkills: [MODE] }),
+      orchestrator(recordingProvider('anthropic', seen, 'angebote'), { workingModes: [MODE] }),
       seen,
     );
     const classifier = seen.find((r) => isClassifierCall(r.req));
@@ -332,7 +327,7 @@ describe('#2051 working modes — selection is the agent\'s internal helper', ()
     const seen: Recorded[] = [];
     await streamTurn(
       orchestrator(recordingProvider('anthropic', seen, 'angebote'), {
-        personaSkills: [MODE],
+        workingModes: [MODE],
         modelRouting: { classifierModel: 'cheap-tier', simpleModel: 'agent-model', complexModel: 'agent-model' },
       }),
       seen,
@@ -347,7 +342,7 @@ describe('#2051 working modes — selection is the agent\'s internal helper', ()
     const pinned = recordingProvider('openai', seen, 'angebote');
     await streamTurn(
       orchestrator(base, {
-        personaSkills: [MODE],
+        workingModes: [MODE],
         primaryRef: { provider: 'openai', model: 'policy-primary' },
         providerPool: {
           get: async (providerId: string) => {

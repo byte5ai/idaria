@@ -10,7 +10,7 @@
  * pattern documented in `docs/harness-platform/PLAN-admin-ui-theming.md`.
  *
  * The CSS is co-located inline because this view is rendered standalone
- * (not embedded in the web-ui shell). When the upcoming Persona-Pillar
+ * (not embedded in the web-ui shell). When an operator-UI page for it
  * lands in `web-ui`, that React surface can call the same JSON routes
  * and replace this view; until then this is the operator surface for
  * the snapshot lifecycle.

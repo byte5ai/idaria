@@ -25,7 +25,7 @@ import type { ModelPolicy } from '@idaria/plugin-api';
 
 import {
   AgentGraphStore,
-  type PersonaSkillRow,
+  type WorkingModeLinkRow,
   type ScheduleRow,
   type SkillRow,
   type SkillToolBindingRow,
@@ -731,7 +731,7 @@ function mapBinding(row: ChannelBindingDbRow): ChannelBindingRow {
  * the LEFT JOIN keeps an agent without an identity intact.
  *
  * COALESCE, not a raw column: `composed_prompt` is the identity's authored
- * text WITH its persona, boundaries and sycophancy sections compiled in
+ * text WITH its personality, boundaries and sycophancy sections compiled in
  * (migration 0053), and it is what the agent should actually speak with. It
  * is NULL for a row written before those existed, or for one whose settings
  * compile to nothing — and then the raw `instructions` is exactly right. The
@@ -1382,7 +1382,7 @@ export class ConfigStore {
       schedules,
       skills,
       mcpServers,
-      personaSkillLinks,
+      workingModeLinks,
       skillToolBindings,
       selections,
       availabilityPrincipals,
@@ -1398,7 +1398,7 @@ export class ConfigStore {
       graph.listAllSchedules(),
       graph.listSkills(),
       graph.listMcpServers(),
-      graph.listAllPersonaSkillLinks(),
+      graph.listAllWorkingModeLinks(),
       graph.listAllSkillToolBindings(),
       this.routing.listSelections(),
       this.routing.listAvailabilityPrincipals(),
@@ -1422,7 +1422,7 @@ export class ConfigStore {
       schedules,
       skills,
       mcpServers,
-      personaSkillLinks,
+      workingModeLinks,
       skillToolBindings,
       tombstones,
       selections,
@@ -1497,8 +1497,8 @@ export interface ConfigSnapshot {
   readonly toolGrants?: readonly ToolGrantRow[];
   readonly schedules?: readonly ScheduleRow[];
   readonly skills?: readonly SkillRow[];
-  /** Wave 8 — Agent → direct-answer persona-skill links. */
-  readonly personaSkillLinks?: readonly PersonaSkillRow[];
+  /** Wave 8 — Agent → working-mode links. */
+  readonly workingModeLinks?: readonly WorkingModeLinkRow[];
   readonly mcpServers?: readonly McpServerRow[];
   /** Epic #459 W4 — operator bindings of skill capability contracts. */
   readonly skillToolBindings?: readonly SkillToolBindingRow[];

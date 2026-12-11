@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — vocabulary superseded by [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md) (product terms "moderator" and "moderation"; the decision stays)
+Accepted — vocabulary superseded by [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md) (product terms "moderator" and "moderation"; the decision stays); names superseded by [ADR-0460](0460-a-skill-an-agent-works-by-is-a-working-mode-in-code-and-schema.md) (omission `working_mode`, route `/working-modes`) and [ADR-0461](0461-how-an-agent-speaks-is-its-personality-in-code-and-schema.md) (`personality.*` issue paths and rules)
 
 - **Date:** 2026-11-20
 - **Deciders:** Owner (byte5); spec author iret77 (review changes of 2026-11-18)

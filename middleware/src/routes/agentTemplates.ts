@@ -136,7 +136,7 @@ function prefillDto(
       instructions: template.instructions ?? null,
       language: template.language ?? null,
       verbosity: template.verbosity ?? null,
-      persona: template.persona ?? null,
+      personality: template.personality ?? null,
       quality: template.quality ?? null,
     },
     // ADR-0433 — the third body: the agent's upload ingest, written through

@@ -5,7 +5,7 @@ externes System, keine Zugangsdaten. Claude-Guide: [CLAUDE.md](./CLAUDE.md);
 der vollständige Package-Contract steht in `../integration/CLAUDE.md`.
 
 Ein Capability-Plugin liefert Tools, die der Operator einzelnen Agenten
-gewährt. Es hat keine Persona und keinen System-Prompt.
+gewährt. Es hat keine Identität und keinen System-Prompt.
 
 ## Layout
 

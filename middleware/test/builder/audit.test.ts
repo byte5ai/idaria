@@ -127,7 +127,7 @@ describe('audit log — appendAudit + listAudit (issue #56)', () => {
 
   it('writes a row visible via listAudit', async () => {
     const logger = createAuditLogger(store);
-    await logger.log(draftId, 'alice@example.com', 'persona_updated', {
+    await logger.log(draftId, 'alice@example.com', 'personality_updated', {
       template: 'software-engineer',
     });
 
@@ -137,14 +137,14 @@ describe('audit log — appendAudit + listAudit (issue #56)', () => {
     const ev = page.events[0]!;
     assert.equal(ev.draftId, draftId);
     assert.equal(ev.userEmail, 'alice@example.com');
-    assert.equal(ev.action, 'persona_updated');
+    assert.equal(ev.action, 'personality_updated');
     assert.deepEqual(ev.details, { template: 'software-engineer' });
     assert.ok(typeof ev.createdAt === 'number' && ev.createdAt > 0);
   });
 
   it('listAudit returns newest-first', async () => {
     const logger = createAuditLogger(store);
-    await logger.log(draftId, 'alice@example.com', 'persona_updated', { n: 1 });
+    await logger.log(draftId, 'alice@example.com', 'personality_updated', { n: 1 });
     await logger.log(draftId, 'alice@example.com', 'quality_updated', { n: 2 });
     await logger.log(draftId, 'alice@example.com', 'spec_patched', { n: 3 });
 
@@ -152,7 +152,7 @@ describe('audit log — appendAudit + listAudit (issue #56)', () => {
     assert.equal(page.total, 3);
     assert.deepEqual(
       page.events.map((e) => e.action),
-      ['spec_patched', 'quality_updated', 'persona_updated'],
+      ['spec_patched', 'quality_updated', 'personality_updated'],
     );
   });
 
@@ -176,7 +176,7 @@ describe('audit log — appendAudit + listAudit (issue #56)', () => {
 
   it('owner-scoped: a different user sees an empty page', async () => {
     const logger = createAuditLogger(store);
-    await logger.log(draftId, 'alice@example.com', 'persona_updated', {});
+    await logger.log(draftId, 'alice@example.com', 'personality_updated', {});
     const otherPage = await store.listAudit('bob@example.com', draftId);
     assert.equal(otherPage.total, 0);
     assert.equal(otherPage.events.length, 0);
@@ -192,14 +192,14 @@ describe('audit log — resilience (issue #56)', () => {
     const store = new DraftStore({ dbPath: path.join(tmpRoot, 'drafts.db') });
     // intentionally not opened
     const logger = createAuditLogger(store);
-    await logger.log('any', 'any@example.com', 'persona_updated', {});
+    await logger.log('any', 'any@example.com', 'personality_updated', {});
     // If we got here without throwing, the fire-and-forget contract holds.
     assert.ok(true);
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
   it('noopAuditLogger satisfies the AuditLogger contract', async () => {
-    await noopAuditLogger.log('any', 'any@example.com', 'persona_updated', {});
+    await noopAuditLogger.log('any', 'any@example.com', 'personality_updated', {});
     assert.ok(true);
   });
 });

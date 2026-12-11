@@ -254,7 +254,7 @@ function toRefusal(
  * `input_transformations` array — empty when nothing was dropped, absent
  * entirely without the header. A drop means the turn SILENTLY lost part of
  * what it replayed: `prefix_binding_mismatch` is something in the middleware
- * editing the turn mid-flight (the finalize pass, a persona hop),
+ * editing the turn mid-flight (the finalize pass, a working-mode hop),
  * `model_binding_mismatch` is an expected provider fallback. Neither is an
  * error, and neither is visible anywhere else, so it goes to the log.
  *
@@ -497,7 +497,7 @@ function buildParams(req: LlmRequest): Record<string, unknown> {
     messages: toAnthropicMessages(req.messages, supportsThinkingReplay(req.model)),
     ...(system !== undefined ? { system } : {}),
     // #1207 — a replayed block whose prefix no longer matches (the finalize
-    // pass editing `system`/`tools`, a persona hop, a steer merged into an
+    // pass editing `system`/`tools`, a working-mode hop, a steer merged into an
     // earlier message, privacy masking) is DROPPED instead of failing the
     // turn with a 400. `adaptive` is the only thinking mode these models
     // accept, and it is never a behaviour change: the field is sent only to a

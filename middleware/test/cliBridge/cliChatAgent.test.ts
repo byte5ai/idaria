@@ -534,8 +534,8 @@ describe('CliChatAgent CLI process boundary (OM-81, OM-83)', () => {
   });
 
   it('composeCliSystemPrompt keeps the caller prompt first and appends the runtime context once', () => {
-    const composed = composeCliSystemPrompt('Persona text.');
-    assert.ok(composed.startsWith('Persona text.'));
+    const composed = composeCliSystemPrompt('Identity text.');
+    assert.ok(composed.startsWith('Identity text.'));
     assert.equal(composed.split('mcp__idaria__').length, 2);
     assert.equal(composeCliSystemPrompt(undefined), composeCliSystemPrompt(''));
   });
@@ -546,17 +546,17 @@ describe('CliChatAgent CLI process boundary (OM-81, OM-83)', () => {
   // some of these tools: only the still-absent ones are named.
   it('composeCliSystemPrompt appends no honesty sentence when nothing is absent', () => {
     assert.equal(
-      composeCliSystemPrompt('Persona text.', []),
-      composeCliSystemPrompt('Persona text.'),
+      composeCliSystemPrompt('Identity text.', []),
+      composeCliSystemPrompt('Identity text.'),
     );
     assert.equal(
-      composeCliSystemPrompt('Persona text.', undefined),
-      composeCliSystemPrompt('Persona text.'),
+      composeCliSystemPrompt('Identity text.', undefined),
+      composeCliSystemPrompt('Identity text.'),
     );
   });
 
   it('composeCliSystemPrompt names the absent capabilities and forbids claiming them', () => {
-    const composed = composeCliSystemPrompt('Persona text.', [
+    const composed = composeCliSystemPrompt('Identity text.', [
       'remember facts across turns',
       'book calendar meetings',
     ]);
@@ -564,8 +564,8 @@ describe('CliChatAgent CLI process boundary (OM-81, OM-83)', () => {
     assert.match(composed, /book calendar meetings/);
     // Behaviour, not just a list: it must forbid the invented "Gespeichert!".
     assert.match(composed, /never claim/i);
-    // Still appended after the runtime context, so the persona stays first.
-    assert.ok(composed.startsWith('Persona text.'));
+    // Still appended after the runtime context, so the identity stays first.
+    assert.ok(composed.startsWith('Identity text.'));
   });
 
   it('absentKernelCapabilities maps unadvertised kernel-native tools to phrases', () => {
@@ -1485,18 +1485,18 @@ describe('CliChatAgent conversation memory (#1087)', () => {
   });
 
   it('composeCliSystemPrompt states the missing history without denying the conversation', () => {
-    const withHistory = composeCliSystemPrompt('Persona.', [], {
+    const withHistory = composeCliSystemPrompt('Identity.', [], {
       conversationHistoryAvailable: true,
     });
-    const without = composeCliSystemPrompt('Persona.', [], {
+    const without = composeCliSystemPrompt('Identity.', [], {
       conversationHistoryAvailable: false,
     });
 
     assert.doesNotMatch(withHistory, /no transcript of earlier turns/i);
     assert.match(without, /no transcript of earlier turns/i);
     assert.match(without, /never claim that no conversation has taken place/i);
-    // The note is additive: persona and runtime context stay untouched.
-    assert.ok(without.startsWith('Persona.'), without);
+    // The note is additive: identity and runtime context stay untouched.
+    assert.ok(without.startsWith('Identity.'), without);
   });
 });
 

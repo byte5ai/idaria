@@ -103,10 +103,10 @@ export interface HydrateDeps {
   /** Scan-verdict policy gate (issue #454) — see `mcpGrantPolicy.ts`. Applied
    *  to both the sub-agent grant path and the top-level DomainTool pass. */
   readonly blockedMcpGrant?: (serverId: string, toolName: string) => boolean;
-  /** Persona skills attached to this agent (issue #456): skills whose
+  /** Working modes attached to this agent (issue #456): skills whose
    *  frontmatter declares `requires_tools` contracts get their OPERATOR-bound
    *  MCP tools registered as DomainTools with skill attribution. */
-  readonly personaSkills?: readonly SkillRow[];
+  readonly workingModes?: readonly SkillRow[];
   /** Operator bindings for skill capability contracts (issue #456). */
   readonly skillToolBindings?: readonly SkillToolBindingRow[];
   /**
@@ -623,14 +623,14 @@ export function registerDbSubAgentTools(
     tools.push(mcpGrantToDomainTool(deps.mcpManager, cfg, descriptor));
   }
 
-  // Skill capability contracts (epic #459 W4, issue #456): persona skills may
+  // Skill capability contracts (epic #459 W4, issue #456): working modes may
   // declare `requires_tools`; only OPERATOR-bound contracts materialize, and
   // unbound contracts fail closed (skill text attaches, capability absent).
   // Calls run with skill attribution so the audit log names the skill.
   const bindingByKey = new Map(
     (deps.skillToolBindings ?? []).map((b) => [`${b.skillId} ${b.contract}`, b]),
   );
-  for (const skill of deps.personaSkills ?? []) {
+  for (const skill of deps.workingModes ?? []) {
     for (const required of parseRequiresTools(skill.frontmatter)) {
       const binding = bindingByKey.get(`${skill.id} ${required.contract}`);
       if (!binding) {

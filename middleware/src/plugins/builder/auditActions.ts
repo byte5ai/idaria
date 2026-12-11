@@ -11,7 +11,7 @@
  */
 
 export const BuilderAuditAction = {
-  PERSONA_UPDATED: 'persona_updated',
+  PERSONALITY_UPDATED: 'personality_updated',
   QUALITY_UPDATED: 'quality_updated',
   SPEC_PATCHED: 'spec_patched',
   SLOT_FILLED: 'slot_filled',

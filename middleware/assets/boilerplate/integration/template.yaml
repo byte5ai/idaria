@@ -21,7 +21,7 @@ description: |
   external API endpoint (HTTP/SDK), toolkit.ts exposes tools that call this
   client, and plugin.ts registers every tool with the kernel's tool runtime
   (`ctx.tools.register`, see registerTools.ts). Credentials come from its own
-  setup fields or from a `depends_on` integration plugin. No persona, no
+  setup fields or from a `depends_on` integration plugin. No identity, no
   system prompt, no model loop. Reference:
   middleware/packages/agent-reference-maximum/.
 

@@ -368,7 +368,7 @@ describe('turnContext reaches tool handlers (W3-A)', () => {
       handler: async () => {
         const ctx = turnContext.current();
         observed.push(ctx?.activeWorkingModeSkillId);
-        if (ctx) ctx.activeWorkingModeSkillId = 'persona-x';
+        if (ctx) ctx.activeWorkingModeSkillId = 'mode-x';
         return 'ok';
       },
       spec: {
@@ -395,7 +395,7 @@ describe('turnContext reaches tool handlers (W3-A)', () => {
     for await (const _ of orchestrator.chatStream({ userMessage: 'los', sessionScope: 's' })) {
       // drain
     }
-    assert.deepEqual(observed, [undefined, 'persona-x'], 'live-store mutation was lost');
+    assert.deepEqual(observed, [undefined, 'mode-x'], 'live-store mutation was lost');
   });
 
   it('MUTATION CHECK: an abandoned stream still tears the turn down INSIDE the scope', async () => {

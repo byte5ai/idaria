@@ -2,8 +2,8 @@ schema_version: "1"
 
 # Capability plugin of kind `integration` (spec 2042 §5.10, ADR-0014) and
 # the Plugin Builder's pattern source. Tools are registered via ctx.tools
-# (registerTools.ts), exactly like the Builder boilerplates. No persona and
-# no model loop of its own; the former persona ships as the agent templates
+# (registerTools.ts), exactly like the Builder boilerplates. No identity and
+# no model loop of its own; the former identity ships as the agent templates
 # below. The id keeps its historical `agent-` prefix because installed
 # instances reference it.
 identity:
@@ -146,7 +146,7 @@ permissions:
 
 integrations: []
 
-# Inactive presets (spec 2042 §5.10): the former persona of this package.
+# Inactive presets (spec 2042 §5.10): the former identity of this package.
 # An operator turns a template into an agent in the Agent Builder and grants
 # the suggested capability there; installing this plugin creates no agent and
 # grants nothing. One template per language.

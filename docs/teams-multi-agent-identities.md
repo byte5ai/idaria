@@ -312,7 +312,7 @@ vertikale Seite ohne Tabs; die Abschnitte in Reihenfolge:
 |---|---|
 | **Teams-Identität** | Identität anlegen, Live-Provisioning-Status, Fehler, `teams_bots`-Block |
 | **Teams-Zuordnung** | Consent-Status, Installationsliste, Installation in ein Team |
-| **Persona und Verhalten** | Link in den Agent Builder (Abschnitt 7) |
+| **Persönlichkeit und Verhalten** | Link in den Agent Builder (Abschnitt 7) |
 | **Zugewiesene Plugins** | Plugin-Zuweisung des Agenten |
 | **Tool-Grants** | Tool-Freigaben |
 | **MCP-Server** | MCP-Server und -Grants |
@@ -788,24 +788,24 @@ Alle Routen hängen hinter `requireAuth`.
 
 Wie ein Agent *klingt* und *sich verhält*, wird nicht in der Teams-Konfiguration
 gestaltet, sondern im **nativen Agent Builder** von idaria. Die Teams-Identität liefert
-Namen, Icon und Bot-Endpunkt; der Builder liefert Persona und Leitplanken. Es gibt
-**keine externe Persona-Anbindung** — der Builder ist Teil des Produkts.
+Namen, Icon und Bot-Endpunkt; der Builder liefert Persönlichkeit und Leitplanken. Es gibt
+**keine externe Persönlichkeits-Anbindung** — der Builder ist Teil des Produkts.
 
-Von der Agent-Detailseite führt der Abschnitt „Persona und Verhalten" mit dem Button
+Von der Agent-Detailseite führt der Abschnitt „Persönlichkeit und Verhalten" mit dem Button
 **„Agent Builder öffnen"** direkt dorthin: auf `/store/builder/<draft-id>`, wenn sich
 genau ein Builder-Entwurf eindeutig zuordnen lässt, sonst auf die Übersicht
-`/store/builder`. Die UI sagt das auch: „Persona, Tonalität und Verhalten werden im
+`/store/builder`. Die UI sagt das auch: „Persönlichkeit, Tonalität und Verhalten werden im
 Agent Builder entworfen. Diese Seite weist dem Orchestrator nur Fähigkeiten zu."
 
-Im Builder liegt die Persona im Tab **Persona** (neben Übersicht, Spec, Slots, Skills,
-Versionen). Die PersonaPillar („Charakter prägen") bietet:
+Im Builder liegt die Persönlichkeit im Tab **Persönlichkeit** (neben Übersicht, Spec, Slots, Skills,
+Versionen). Der Bereich „Charakter prägen" bietet:
 
 - **12 Achsen**, jede einzeln optional, Skala 0–100 mit Neutralwert 50 — 8 Kern-Achsen
   (`formality`, `directness`, `warmth`, `humor`, `sarcasm`, `conciseness`,
   `proactivity`, `autonomy`) und 4 erweiterte (`risk_tolerance`, `creativity`, `drama`,
   `philosophy`). Ein Radar-Diagramm zeigt das Profil; ein Klick auf eine Achsen-
   beschriftung springt zum passenden Slider.
-- **Persona-Templates** — sechs Archetypen (Customer Service, Sales Dev, Content
+- **Persönlichkeits-Vorlagen** — sechs Archetypen (Customer Service, Sales Dev, Content
   Marketing, Research Analyst, Software Engineer, Team Lead), die das komplette
   12-Achsen-Profil setzen.
 - **Culture-Presets** — sechs Branchen-Overlays (SaaS-Startup, Enterprise-Corporate,
@@ -818,7 +818,7 @@ Versionen). Die PersonaPillar („Charakter prägen") bietet:
   mit sehr niedriger oder sehr hoher `directness` wird als Warnung an der betroffenen
   Achse markiert, bevor daraus ein widersprüchlicher System-Prompt wird.
 - **Prompt-Preview** direkt unter der Pillar: die kompilierten Prompt-Abschnitte
-  (`header`, `persona`, `custom_notes`, `boundaries`, `sycophancy`, `skill`) samt
+  (`header`, `personality`, `custom_notes`, `boundaries`, `sycophancy`, `skill`) samt
   Token-Zahl und Health-Band, mit Kopieren-Button.
 
 Die Snapshot-Ebene (`middleware/src/profileSnapshots/`) hält **unveränderliche**
@@ -830,7 +830,7 @@ werden übersprungen. Der Score ist ausdrücklich heuristisch, keine Freigabe-In
 
 Praktisch heißt das: einen Agenten erst im Builder fertig gestalten und einen
 deploy-fähigen Snapshot erzeugen, dann die Teams-Identität provisionieren. Beides ist
-unabhängig — eine Persona-Änderung erfordert keine Neu-Provisionierung des Bots, und
+unabhängig — eine Änderung der Persönlichkeit erfordert keine Neu-Provisionierung des Bots, und
 umgekehrt.
 
 ---
@@ -1149,7 +1149,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | Conversation-Refs pro Bot | `middleware/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
 | Memory-ACL im Detail | [`middleware-agent-handoff.md`](middleware-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
 | Operator-UI Teams-Identität | `web-ui/app/operator/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |
-| Agent Builder (Persona) | `web-ui/app/store/builder/[id]/`, `middleware/src/plugins/builder/`, `middleware/src/profileSnapshots/` |
+| Agent Builder (Persönlichkeit) | `web-ui/app/store/builder/[id]/`, `middleware/src/plugins/builder/`, `middleware/src/profileSnapshots/` |
 | Capability-Contract `teamsProvisioner@1` | `idaria-m365-connector/docs/teams-provisioner.md` |
 | Setup-Felder Teams-Channel | `idaria-channel-teams/manifest.yaml` |
 | App-Paket-Template | `idaria-channel-teams/appPackage/` |

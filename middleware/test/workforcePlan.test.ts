@@ -91,7 +91,7 @@ const EXAMPLE = {
       name: 'Buchhalter',
       role: 'Buchhaltung',
       instructions: 'Du bist der Buchhalter.',
-      persona: { axes: { formality: 80, humor: 10 } },
+      personality: { axes: { formality: 80, humor: 10 } },
       capabilities: [ODOO],
     },
     {
@@ -99,7 +99,7 @@ const EXAMPLE = {
       name: 'HR-Mitarbeiter',
       role: 'Personal',
       instructions: 'Du bist der HR-Kollege.',
-      persona: { axes: { warmth: 85 } },
+      personality: { axes: { warmth: 85 } },
       capabilities: [ODOO],
     },
   ],
@@ -334,7 +334,7 @@ describe('workforce plan: compile', () => {
       accent_color: null,
       verbosity: null,
       language: null,
-      persona: { axes: { formality: 80, humor: 10 } },
+      personality: { axes: { formality: 80, humor: 10 } },
       quality: null,
     });
     assert.deepEqual(byId.get(`agent.capability:hr:${ODOO}`)?.request, {
@@ -377,7 +377,7 @@ describe('workforce plan: compile', () => {
           identity: {
             display_name: null, short_description: 'Leitung', long_description: null,
             instructions: 'Du bist die Geschäftsführung.', accent_color: null, verbosity: null,
-            language: null, persona: null, quality: null,
+            language: null, personality: null, quality: null,
           },
         }),
         agent('buchhaltung', { consultable: true, capabilities: [ODOO] }),
@@ -406,12 +406,12 @@ describe('workforce plan: compile', () => {
           identity: {
             display_name: 'Berta', short_description: 'Buchhaltung', long_description: 'Lang',
             instructions: 'Alt', accent_color: '#112233', verbosity: 'brief', language: 'de',
-            persona: { axes: { formality: 80 } }, quality: null,
+            personality: { axes: { formality: 80 } }, quality: null,
           },
         }),
       ],
     });
-    const raw = { slug: 'buchhaltung', name: 'Berta', instructions: 'Neu', persona: { axes: { formality: 20 } }, capabilities: [ODOO] };
+    const raw = { slug: 'buchhaltung', name: 'Berta', instructions: 'Neu', personality: { axes: { formality: 20 } }, capabilities: [ODOO] };
     // Nothing of an existing identity is overwritten until the operator confirmed the field.
     const proposed = checked({ version: 1, agents: [raw] }, inv);
     assert.deepEqual(ids(compileWorkforcePlan(proposed, inv)), [`agent.capability:buchhaltung:${ODOO}`]);
@@ -419,7 +419,7 @@ describe('workforce plan: compile', () => {
       identityProposals(proposed, inv).map((p) => [p.field, p.before, p.after, p.confirmed]),
       [
         ['instructions', 'Alt', 'Neu', false],
-        ['persona', { axes: { formality: 80 } }, { axes: { formality: 20 } }, false],
+        ['personality', { axes: { formality: 80 } }, { axes: { formality: 20 } }, false],
       ],
     );
     // A confirmed field is written; the unconfirmed one keeps its stored value.
@@ -429,7 +429,7 @@ describe('workforce plan: compile', () => {
     assert.deepEqual(steps[0]?.request?.body, {
       display_name: 'Berta', short_description: 'Buchhaltung', long_description: 'Lang',
       instructions: 'Neu', accent_color: '#112233', verbosity: 'brief', language: 'de',
-      persona: { axes: { formality: 80 } }, quality: null,
+      personality: { axes: { formality: 80 } }, quality: null,
       // ADR-0216 — an identity edited since the plan was compiled is a 409.
       expected_revision: 4,
     });
@@ -722,7 +722,7 @@ describe('workforce plan: agent templates of a capability', () => {
     capabilities: [
       {
         id: ODOO, name: 'Odoo', description: 'ERP', kind: 'integration', unavailable: false, state: 'ready', writes: true, requires: [], networkOutbound: [],
-        templates: [{ id: 'accountant', name: 'Accountant', role: 'Books', instructions: 'You keep the books.', persona: { axes: { formality: 90 } } }],
+        templates: [{ id: 'accountant', name: 'Accountant', role: 'Books', instructions: 'You keep the books.', personality: { axes: { formality: 90 } } }],
       },
     ],
   });
@@ -758,7 +758,7 @@ describe('workforce plan: agent templates of a capability', () => {
 
 describe('workforce plan: a model never overwrites an existing identity', () => {
   it('confirms no change in a model answer and keeps what the operator confirmed in the draft', () => {
-    const answer = { version: 1, agents: [{ slug: 'hr', name: 'HR', instructions: 'Neu', confirmed_changes: ['instructions#made-up', 'persona#made-up'] }] };
+    const answer = { version: 1, agents: [{ slug: 'hr', name: 'HR', instructions: 'Neu', confirmed_changes: ['instructions#made-up', 'personality#made-up'] }] };
     const fresh = sanitizeModelPlan(answer, inventory()) as { agents: { confirmed_changes: string[] }[] };
     assert.deepEqual(fresh.agents[0]?.confirmed_changes, []);
     const draft = checked({ version: 1, agents: [{ slug: 'hr', name: 'HR', instructions: 'Neu', confirmed_changes: ['instructions#seen'] }] });
@@ -910,7 +910,7 @@ describe('workforce plan: a confirmation covers what the operator saw and nothin
           identityRevision: 3,
           identity: {
             display_name: null, short_description: 'Buchhaltung', long_description: null, instructions: 'Alt',
-            accent_color: null, verbosity: null, language: null, persona: null, quality: null,
+            accent_color: null, verbosity: null, language: null, personality: null, quality: null,
           },
         }),
       ],
@@ -987,7 +987,7 @@ describe('workforce plan: a package\'s texts reach the model cut and as data', (
       capabilities: [
         {
           id: ODOO, name: long, description: long, kind: 'integration', unavailable: false, state: 'ready', writes: false, requires: [], networkOutbound: [],
-          templates: [{ id: 't', name: long, role: long, instructions: long, persona: null }],
+          templates: [{ id: 't', name: long, role: long, instructions: long, personality: null }],
         },
       ],
     });
@@ -1016,7 +1016,7 @@ describe('workforce plan: an empty text in a model\'s answer states nothing', ()
         user = call.user;
         return JSON.stringify({
           version: 1,
-          agents: [{ slug: 'alt', name: 'alt', role: '', description: '  ', instructions: '', area: '', language: '', persona: { axes: { formality: 80 } } }],
+          agents: [{ slug: 'alt', name: 'alt', role: '', description: '  ', instructions: '', area: '', language: '', personality: { axes: { formality: 80 } } }],
         });
       },
     };
@@ -1044,7 +1044,7 @@ describe('workforce plan: a text does not say who is in a team', () => {
     assert.equal(warned({ description: 'Arbeitet mit Carla CRM zusammen.' })[0]?.path, 'agents.0.description');
     assert.equal(warned({ instructions: 'Frag den Agenten crm.' }).length, 0, 'a slug of three letters is too short to tell');
     assert.equal(warned({ instructions: 'Zahlen liefert der buchhalter der Instanz.' })[0]?.path, 'agents.0.instructions');
-    assert.equal(warned({ persona: { axes: {}, custom_notes: 'Stimmt sich mit Carla ab.' } })[0]?.path, 'agents.0.persona');
+    assert.equal(warned({ personality: { axes: {}, custom_notes: 'Stimmt sich mit Carla ab.' } })[0]?.path, 'agents.0.personality');
   });
 
   it('is silent for a role and a way of working, and for the agent\'s own name', () => {
@@ -1056,7 +1056,7 @@ describe('workforce plan: a text does not say who is in a team', () => {
     const renamed = inventory({
       agents: [
         agent('assistent', { isInstanceDefault: true }),
-        agent('finanzen', { identity: { display_name: 'Frieda Finanz', short_description: null, long_description: null, instructions: null, accent_color: null, verbosity: null, language: null, persona: null, quality: null } }),
+        agent('finanzen', { identity: { display_name: 'Frieda Finanz', short_description: null, long_description: null, instructions: null, accent_color: null, verbosity: null, language: null, personality: null, quality: null } }),
       ],
     });
     const issues = checkWorkforcePlan(
@@ -1179,7 +1179,7 @@ describe('workforce plan: the team is the permission to ask (ADR-0387)', () => {
   });
 });
 
-describe('workforce plan: a persona change keeps the sliders it does not name', () => {
+describe('workforce plan: a personality change keeps the sliders it does not name', () => {
   const stored = { axes: { formality: 75, humor: 5, warmth: 35 }, custom_notes: 'Tabellen statt Fließtext.' };
   const inv = inventory({
     agents: [
@@ -1187,25 +1187,25 @@ describe('workforce plan: a persona change keeps the sliders it does not name', 
         identityRevision: 2,
         identity: {
           display_name: null, short_description: 'Buchhaltung', long_description: null, instructions: 'Alt',
-          accent_color: null, verbosity: null, language: null, persona: stored, quality: null,
+          accent_color: null, verbosity: null, language: null, personality: stored, quality: null,
         },
       }),
     ],
   });
   const raw = (confirmed: string[]) =>
     confirming(
-      { version: 1, agents: [{ slug: 'buchhalter', name: 'buchhalter', persona: { axes: { formality: 90, risk_tolerance: 10 } } }] },
+      { version: 1, agents: [{ slug: 'buchhalter', name: 'buchhalter', personality: { axes: { formality: 90, risk_tolerance: 10 } } }] },
       inv,
       confirmed,
     );
 
-  it('shows only the sliders that change and writes the merged persona', () => {
+  it('shows only the sliders that change and writes the merged personality', () => {
     assert.deepEqual(
       identityProposals(checked(raw([]), inv), inv).map((p) => [p.field, p.before, p.after]),
-      [['persona', { axes: { formality: 75 } }, { axes: { formality: 90, risk_tolerance: 10 } }]],
+      [['personality', { axes: { formality: 75 } }, { axes: { formality: 90, risk_tolerance: 10 } }]],
     );
-    const steps = compileWorkforcePlan(checked(raw(['persona']), inv), inv);
-    assert.deepEqual(steps[0]?.request?.body['persona'], {
+    const steps = compileWorkforcePlan(checked(raw(['personality']), inv), inv);
+    assert.deepEqual(steps[0]?.request?.body['personality'], {
       axes: { formality: 90, humor: 5, warmth: 35, risk_tolerance: 10 },
       custom_notes: 'Tabellen statt Fließtext.',
     });
@@ -1213,68 +1213,68 @@ describe('workforce plan: a persona change keeps the sliders it does not name', 
 
   const withNotes = (notes: string, extra: Record<string, unknown> = {}) => ({
     version: 1,
-    agents: [{ slug: 'buchhalter', name: 'buchhalter', persona: { axes: { formality: 90 }, custom_notes: notes }, ...extra }],
+    agents: [{ slug: 'buchhalter', name: 'buchhalter', personality: { axes: { formality: 90 }, custom_notes: notes }, ...extra }],
   });
-  const personaOf = (plan: unknown) => compileWorkforcePlan(checked(plan, inv), inv)[0]?.request?.body['persona'] as Record<string, unknown> | undefined;
+  const personalityOf = (plan: unknown) => compileWorkforcePlan(checked(plan, inv), inv)[0]?.request?.body['personality'] as Record<string, unknown> | undefined;
 
   it('adds a note to the stored one instead of replacing it, and shows what would be written', () => {
     const added = 'Tabellen statt Fließtext.\nSpricht in der Sie-Form.';
     const proposals = identityProposals(checked(withNotes('Spricht in der Sie-Form.'), inv), inv);
     assert.deepEqual(proposals.map((p) => [p.field, p.before, p.after]), [
-      ['persona', { axes: { formality: 75 }, custom_notes: 'Tabellen statt Fließtext.' }, { axes: { formality: 90 }, custom_notes: added }],
+      ['personality', { axes: { formality: 75 }, custom_notes: 'Tabellen statt Fließtext.' }, { axes: { formality: 90 }, custom_notes: added }],
     ]);
-    assert.equal(personaOf(confirming(withNotes('Spricht in der Sie-Form.'), inv, ['persona']))?.['custom_notes'], added);
+    assert.equal(personalityOf(confirming(withNotes('Spricht in der Sie-Form.'), inv, ['personality']))?.['custom_notes'], added);
     // A note that already holds the stored one is taken as it is.
     const holds = 'Tabellen statt Fließtext. Immer mit Beleg.';
-    assert.equal(personaOf(confirming(withNotes(holds), inv, ['persona']))?.['custom_notes'], holds);
+    assert.equal(personalityOf(confirming(withNotes(holds), inv, ['personality']))?.['custom_notes'], holds);
   });
 
   it('never cuts the stored note when both do not fit', () => {
     const long = 'x'.repeat(1990);
     const tight = inventory({
-      agents: [agent('buchhalter', { identity: { ...inv.agents[0]!.identity!, persona: { axes: {}, custom_notes: long } } })],
+      agents: [agent('buchhalter', { identity: { ...inv.agents[0]!.identity!, personality: { axes: {}, custom_notes: long } } })],
     });
-    const body = compileWorkforcePlan(checked(confirming(withNotes('y'.repeat(100)), tight, ['persona']), tight), tight)[0]?.request?.body;
-    const notes = (body?.['persona'] as { custom_notes: string }).custom_notes;
+    const body = compileWorkforcePlan(checked(confirming(withNotes('y'.repeat(100)), tight, ['personality']), tight), tight)[0]?.request?.body;
+    const notes = (body?.['personality'] as { custom_notes: string }).custom_notes;
     assert.equal(notes.length, 2000);
     assert.ok(notes.startsWith(`${long}\n`));
   });
 
   it('replaces the note only as its own confirmed proposal', () => {
-    const replace = (confirmed: string[]) => confirming(withNotes('Nur noch Stichpunkte.', { replace_persona_notes: true }), inv, confirmed);
+    const replace = (confirmed: string[]) => confirming(withNotes('Nur noch Stichpunkte.', { replace_personality_notes: true }), inv, confirmed);
     assert.deepEqual(
       identityProposals(checked(replace([]), inv), inv).map((p) => [p.field, p.before, p.after, p.confirmed]),
       [
-        ['persona', { axes: { formality: 75 } }, { axes: { formality: 90 } }, false],
-        ['persona_notes', 'Tabellen statt Fließtext.', 'Nur noch Stichpunkte.', false],
+        ['personality', { axes: { formality: 75 } }, { axes: { formality: 90 } }, false],
+        ['personality_notes', 'Tabellen statt Fließtext.', 'Nur noch Stichpunkte.', false],
       ],
     );
     assert.equal(compileWorkforcePlan(checked(replace([]), inv), inv).length, 0);
     // The sliders alone keep the note; the note alone keeps the sliders.
-    assert.deepEqual(personaOf(replace(['persona'])), { axes: { formality: 90, humor: 5, warmth: 35 }, custom_notes: 'Tabellen statt Fließtext.' });
-    assert.deepEqual(personaOf(replace(['persona_notes'])), { axes: { formality: 75, humor: 5, warmth: 35 }, custom_notes: 'Nur noch Stichpunkte.' });
-    assert.deepEqual(personaOf(replace(['persona', 'persona_notes'])), {
+    assert.deepEqual(personalityOf(replace(['personality'])), { axes: { formality: 90, humor: 5, warmth: 35 }, custom_notes: 'Tabellen statt Fließtext.' });
+    assert.deepEqual(personalityOf(replace(['personality_notes'])), { axes: { formality: 75, humor: 5, warmth: 35 }, custom_notes: 'Nur noch Stichpunkte.' });
+    assert.deepEqual(personalityOf(replace(['personality', 'personality_notes'])), {
       axes: { formality: 90, humor: 5, warmth: 35 },
       custom_notes: 'Nur noch Stichpunkte.',
     });
   });
 
   it('is no proposal when the plan repeats what is stored', () => {
-    const same = { version: 1, agents: [{ slug: 'buchhalter', name: 'buchhalter', persona: { axes: { formality: 75 } } }] };
+    const same = { version: 1, agents: [{ slug: 'buchhalter', name: 'buchhalter', personality: { axes: { formality: 75 } } }] };
     assert.deepEqual(identityProposals(checked(same, inv), inv), []);
   });
 
-  it('gives a new agent the persona of the plan as it is', () => {
-    const fresh = { version: 1, agents: [{ slug: 'neu', name: 'Neu', instructions: 'x', persona: { axes: { formality: 90 } } }] };
+  it('gives a new agent the personality of the plan as it is', () => {
+    const fresh = { version: 1, agents: [{ slug: 'neu', name: 'Neu', instructions: 'x', personality: { axes: { formality: 90 } } }] };
     const steps = compileWorkforcePlan(checked(fresh, inv), inv);
-    assert.deepEqual(steps.find((step) => step.kind === 'agent.identity')?.request?.body['persona'], { axes: { formality: 90 } });
+    assert.deepEqual(steps.find((step) => step.kind === 'agent.identity')?.request?.body['personality'], { axes: { formality: 90 } });
   });
 });
 
 describe('workforce plan: filling an empty field is shown, and the default agent is confirmed (#2460)', () => {
   const empty = {
     display_name: null, short_description: null, long_description: null, instructions: 'Stored',
-    accent_color: null, verbosity: null, language: null, persona: null, quality: null,
+    accent_color: null, verbosity: null, language: null, personality: null, quality: null,
   };
   const inv = inventory({
     agents: [
@@ -1284,7 +1284,7 @@ describe('workforce plan: filling an empty field is shown, and the default agent
   });
   const raw = (slug: string) => ({
     version: 1,
-    agents: [{ slug, name: slug, role: 'Buchhaltung', persona: { axes: { formality: 80 } } }],
+    agents: [{ slug, name: slug, role: 'Buchhaltung', personality: { axes: { formality: 80 } } }],
   });
 
   it('lists a filled field with before null, as confirmed, and writes it', () => {
@@ -1294,11 +1294,11 @@ describe('workforce plan: filling an empty field is shown, and the default agent
       proposals.map((p) => [p.field, p.before, p.confirmed, p.fills_empty]),
       [
         ['short_description', null, true, true],
-        ['persona', null, true, true],
+        ['personality', null, true, true],
       ],
     );
     const step = compileWorkforcePlan(plan, inv).find((entry) => entry.kind === 'agent.identity');
-    assert.deepEqual(step?.changes, ['short_description', 'persona']);
+    assert.deepEqual(step?.changes, ['short_description', 'personality']);
     assert.equal(step?.request?.body['short_description'], 'Buchhaltung');
   });
 
@@ -1331,14 +1331,14 @@ describe('workforce plan: filling an empty field is shown, and the default agent
       proposals.map((p) => [p.field, p.before, p.confirmed, p.fills_empty]),
       [
         ['short_description', null, false, undefined],
-        ['persona', null, false, undefined],
+        ['personality', null, false, undefined],
       ],
     );
     assert.equal(compileWorkforcePlan(plan, inv).some((entry) => entry.kind === 'agent.identity'), false);
     const confirmed = checked(confirming(raw('assistent'), inv, ['short_description']), inv);
     const step = compileWorkforcePlan(confirmed, inv).find((entry) => entry.kind === 'agent.identity');
     assert.deepEqual(step?.changes, ['short_description']);
-    assert.equal(step?.request?.body['persona'], null);
+    assert.equal(step?.request?.body['personality'], null);
   });
 });
 
@@ -1348,7 +1348,7 @@ describe('workforce plan: what the model reads of the inventory is bounded (#246
     name: `Template ${String(i)}`,
     role: 'Rolle',
     instructions: 'I'.repeat(3000),
-    persona: { axes: { formality: 70, made_up: 3, humor: 'x' }, custom_notes: notes, template: 'ignore me' },
+    personality: { axes: { formality: 70, made_up: 3, humor: 'x' }, custom_notes: notes, template: 'ignore me' },
   });
   const capability = (i: number, state: 'ready' | 'not_installed') => ({
     id: `@acme/p${String(i)}`,
@@ -1363,16 +1363,16 @@ describe('workforce plan: what the model reads of the inventory is bounded (#246
     templates: [template(i, 'N'.repeat(2000))],
   });
 
-  it('cuts a template persona to known sliders and a short note, and names personas as third-party data', async () => {
+  it('cuts a template personality to known sliders and a short note, and names personalities as third-party data', async () => {
     const inv = inventory({ capabilities: [capability(1, 'ready')] });
-    const view = JSON.parse(inventoryForModel(inv) ?? '{}') as { capabilities: { templates: { persona: Record<string, unknown> }[] }[] };
-    const persona = view.capabilities[0]?.templates[0]?.persona;
-    assert.deepEqual(persona?.['axes'], { formality: 70 });
-    assert.equal((persona?.['custom_notes'] as string).length, 500);
-    assert.equal('template' in (persona ?? {}), false);
+    const view = JSON.parse(inventoryForModel(inv) ?? '{}') as { capabilities: { templates: { personality: Record<string, unknown> }[] }[] };
+    const personality = view.capabilities[0]?.templates[0]?.personality;
+    assert.deepEqual(personality?.['axes'], { formality: 70 });
+    assert.equal((personality?.['custom_notes'] as string).length, 500);
+    assert.equal('template' in (personality ?? {}), false);
     const model = scripted(JSON.stringify({ version: 1, agents: [{ slug: 'a', name: 'A', instructions: 'x' }] }));
     await generateWorkforcePlan({ prompt: 'x', inventory: inv, model });
-    assert.match(model.calls[0]?.system ?? '', /personas \(with their notes\)/);
+    assert.match(model.calls[0]?.system ?? '', /personalities \(with their notes\)/);
   });
 
   it('shortens a large inventory, store offers first, and keeps what the instance has', () => {

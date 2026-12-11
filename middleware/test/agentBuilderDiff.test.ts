@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type {
-  PersonaSkillRow,
+  WorkingModeLinkRow,
   ScheduleRow,
   SkillRow,
   SubAgentRow,
@@ -107,7 +107,7 @@ function grant(overrides: Partial<ToolGrantRow> = {}): ToolGrantRow {
   };
 }
 
-function personaLink(overrides: Partial<PersonaSkillRow> = {}): PersonaSkillRow {
+function personaLink(overrides: Partial<WorkingModeLinkRow> = {}): WorkingModeLinkRow {
   return {
     agentId: AGENT_ID,
     skillId: SKILL_ID,
@@ -235,33 +235,33 @@ test('idempotent: identical graph-populated snapshot yields zero actions', () =>
   assert.equal(diffSnapshots(populated, populated).actions.length, 0);
 });
 
-// ── Wave 8 — direct-answer persona-skill links ──────────────────────────────
+// ── Wave 8 — working-mode links ──────────────────────────────
 
-test('attaching a persona skill rebuilds the owning agent (reason: graph)', () => {
+test('attaching a working mode rebuilds the owning agent (reason: graph)', () => {
   const before = snap({ skills: [skill()] });
-  const after = snap({ skills: [skill()], personaSkillLinks: [personaLink()] });
+  const after = snap({ skills: [skill()], workingModeLinks: [personaLink()] });
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
 });
 
-test('removing a persona-skill link rebuilds the owning agent', () => {
-  const before = snap({ skills: [skill()], personaSkillLinks: [personaLink()] });
-  const after = snap({ skills: [skill()], personaSkillLinks: [] });
+test('removing a working-mode link rebuilds the owning agent', () => {
+  const before = snap({ skills: [skill()], workingModeLinks: [personaLink()] });
+  const after = snap({ skills: [skill()], workingModeLinks: [] });
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
 });
 
-test('editing a persona-referenced skill body rebuilds the agent (no sub-agent involved)', () => {
+test('editing a personality-referenced skill body rebuilds the agent (no sub-agent involved)', () => {
   const before = snap({
     skills: [skill()],
-    personaSkillLinks: [personaLink()],
+    workingModeLinks: [personaLink()],
   });
   const after = snap({
     skills: [skill({ body: 'You are now upbeat and casual.' })],
-    personaSkillLinks: [personaLink()],
+    workingModeLinks: [personaLink()],
   });
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
 });
 
-test("another agent's persona-skill link does NOT rebuild this agent", () => {
+test("another agent's working-mode link does NOT rebuild this agent", () => {
   const before = snap({
     agents: [agent(), agent({ id: OTHER_AGENT_ID, slug: 'other' })],
     skills: [skill()],
@@ -269,18 +269,18 @@ test("another agent's persona-skill link does NOT rebuild this agent", () => {
   const after = snap({
     agents: [agent(), agent({ id: OTHER_AGENT_ID, slug: 'other' })],
     skills: [skill()],
-    personaSkillLinks: [personaLink({ agentId: OTHER_AGENT_ID })],
+    workingModeLinks: [personaLink({ agentId: OTHER_AGENT_ID })],
   });
   const plan = diffSnapshots(before, after);
-  // Only the OTHER agent (whose persona list actually changed) rebuilds.
+  // Only the OTHER agent (whose personality list actually changed) rebuilds.
   assert.equal(plan.actions.length, 1);
   assert.equal((plan.actions[0] as { agent: AgentRow }).agent.slug, 'other');
 });
 
-test('idempotent: identical persona-populated snapshot yields zero actions', () => {
+test('idempotent: identical personality-populated snapshot yields zero actions', () => {
   const populated = snap({
     skills: [skill()],
-    personaSkillLinks: [personaLink()],
+    workingModeLinks: [personaLink()],
   });
   assert.equal(diffSnapshots(populated, populated).actions.length, 0);
 });

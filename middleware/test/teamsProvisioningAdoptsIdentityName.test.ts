@@ -8,7 +8,7 @@
  * platform-wide identity — one bot wearing two names.
  *
  * THE HARD CONDITION. An identity somebody actually authored must never be
- * overwritten by a provisioning run. Losing a curated persona, description and
+ * overwritten by a provisioning run. Losing a curated personality, description and
  * tone is strictly worse than the mismatch this repairs, so the "already
  * named" case is the most important thing this file pins.
  *
@@ -155,7 +155,7 @@ function blankIdentity(agentId: string): AgentIdentityRecord {
     longDescription: null,
     instructions: null,
     accentColor: null,
-    persona: null,
+    personality: null,
     quality: null,
     composed: { text: null, family: null },
     revision: 1,
@@ -320,7 +320,7 @@ describe('teams provisioning adopts the display name into the agent identity (#9
   });
 
   it('leaves an AUTHORED identity completely untouched', async () => {
-    // The case that matters most: someone built this persona by hand.
+    // The case that matters most: someone built this personality by hand.
     identityStore.rows.set(AGENT_ID, curatedIdentity());
 
     const res = await provision({ display_name: 'Messias' });

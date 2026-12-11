@@ -33,7 +33,7 @@ import {
   type ConsultationBrokerStore,
 } from '../../src/consultation/consultationBroker.js';
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
-import { ownBotDelivery, webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { ownBotDelivery, webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import type { ConsultationGrant } from '../../src/consultation/consultationStore.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 import { runAsRoutedSender } from '../_helpers/kernelBootHandles.js';
@@ -196,7 +196,7 @@ describe('consultation broker', () => {
       ['anna', A()],
       ['ben', colleague({ id: 'b', slug: 'ben' })],
     ]);
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store, getRegistry: () => registry });
 
     const noGrant = await inTurn(() => broker.consult(request()));
     assert.equal(noGrant.kind === 'refused' && noGrant.reason, 'no_grant');
@@ -233,7 +233,7 @@ describe('consultation broker', () => {
       ['ben', colleague({ id: 'b', slug: 'ben' })],
       ['fac', colleague({ id: 'f', slug: 'fac', archetype: 'facilitator' })],
     ]);
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store, getRegistry: () => registry });
     const r1 = await inTurn(() => broker.consult(request()));
     assert.equal(r1.kind === 'refused' && r1.reason, 'may_not_consult');
     switches.a.mayConsult = true;
@@ -248,7 +248,7 @@ describe('consultation broker', () => {
 
     const scoped = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ channelScope: ['slack'] }) }).store,
       getRegistry: () => registry,
     });
@@ -263,7 +263,7 @@ describe('consultation broker', () => {
       ['ben', colleague({ id: 'b', slug: 'ben', plugins: ['@idaria/crm'], seen })],
     ]);
     const g = grant({ allowedCapabilities: ['@idaria/crm'], memoryAccess: 'none' });
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store: fakeStore({ grant: g }).store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store: fakeStore({ grant: g }).store, getRegistry: () => registry });
     const askersFloor = async () => ({ capabilities: new Set<string>() }) as never;
     const out = await turnContext.run({ turnId: 'turn-1', turnDate: '2026-11-20', audienceFloor: askersFloor }, () =>
       broker.consult(request({ userId: 'u-sales-1' })),
@@ -283,7 +283,7 @@ describe('consultation broker', () => {
     ]);
     const g = grant({ allowedCapabilities: ['@idaria/odoo-hr', '@idaria/crm'] });
     assert.deepEqual([...consultationEnvelope(g, registry.get('anna')!, registry.get('ben')!)], ['@idaria/crm']);
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store: fakeStore({ grant: g }).store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store: fakeStore({ grant: g }).store, getRegistry: () => registry });
     const out = await inTurn(() => broker.consult(request({ userId: 'u-sales-1' })));
     assert.equal(out.kind, 'answered');
     assert.deepEqual(seen[0]!.allowed, ['@idaria/crm']);
@@ -335,7 +335,7 @@ describe('consultation broker', () => {
       ['ben', colleague({ id: 'b', slug: 'ben', name: 'Ben' })],
       ['bad', colleague({ id: 'x', slug: 'bad', name: 'Bad', fail: true })],
     ]);
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store, getRegistry: () => registry });
     const first = await inTurn(() => broker.consult(request()));
     const second = await inTurn(() => broker.consult(request({ callsThisTurn: 1, sequence: 2 })));
     assert.ok(first.kind === 'answered' && second.kind === 'answered');
@@ -357,7 +357,7 @@ describe('consultation broker', () => {
     };
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant() }).store,
       getRegistry: () => new Map([['anna', A()], ['ben', slow]]),
       timeoutMs: 20,
@@ -388,7 +388,7 @@ describe('consultation broker', () => {
     // Default disclosure: `none` → regenerated without memory; nothing of it.
     const none = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet' }) }).store,
       getRegistry: registry,
     });
@@ -402,7 +402,7 @@ describe('consultation broker', () => {
 
     const existence = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet', disclosure: { context: 'existence' } }) }).store,
       getRegistry: registry,
     });
@@ -416,7 +416,7 @@ describe('consultation broker', () => {
     const neutral = 'I have nothing on that.';
     const withheld = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet' }) }).store,
       getRegistry: () =>
         new Map([
@@ -434,7 +434,7 @@ describe('consultation broker', () => {
     });
     const absent = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet' }) }).store,
       getRegistry: () =>
         new Map([
@@ -459,7 +459,7 @@ describe('consultation broker', () => {
     ]);
     const full = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ allowedCapabilities: ['@idaria/crm'] }) }).store,
       getRegistry: () => registry,
     });
@@ -472,7 +472,7 @@ describe('consultation broker', () => {
     const memoryKnowledge: DiscretionLabel = { kind: 'context', key: 'members:abc', readers: salesReaders };
     const redacted = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet', disclosure: { context: 'redacted' } }) }).store,
       getRegistry: () =>
         new Map([
@@ -492,7 +492,7 @@ describe('consultation broker', () => {
     const audits: string[][] = [];
     const without = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant() }).store,
       getRegistry: () =>
         new Map([
@@ -508,7 +508,7 @@ describe('consultation broker', () => {
 
     const withGrant = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant() }).store,
       getRegistry: () =>
         new Map([
@@ -528,7 +528,7 @@ describe('consultation broker', () => {
   it('depth 1: no consultation starts inside a consultation run', async () => {
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant() }).store,
       getRegistry: () => new Map([['anna', A()], ['ben', colleague({ id: 'b', slug: 'ben' })]]),
     });
@@ -563,7 +563,7 @@ describe('consultation broker', () => {
     };
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ allowedCapabilities: ['@idaria/crm'] }) }).store,
       getRegistry: () => new Map([['anna', A(['@idaria/crm'])], ['ben', { ...slow, plugins: [{ pluginId: '@idaria/crm', enabled: true }] }]]),
       timeoutMs: 20,
@@ -585,7 +585,7 @@ describe('consultation broker', () => {
     const seen: Seen[] = [];
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet', allowedCapabilities: ['@idaria/crm'] }) }).store,
       getRegistry: () =>
         new Map([
@@ -613,7 +613,7 @@ describe('consultation broker', () => {
     const memoryKnowledge: DiscretionLabel = { kind: 'context', key: 'members:abc', readers: salesReaders };
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ memoryAccess: 'discreet', disclosure: { context: 'redacted' } }) }).store,
       getRegistry: () =>
         new Map([
@@ -647,7 +647,7 @@ describe('consultation broker', () => {
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
       getDelivery: () => ({
-        ...webPersonaDelivery(),
+        ...webIdentityDelivery(),
         connect: async () => ({ connected: false, cause: 'direct_conversation' }),
       }),
       isAvailableTo: (agentId, sender) => {
@@ -702,7 +702,7 @@ describe('consultation broker', () => {
     for (const [reason, { store }] of cases) {
       const broker = createConsultationBroker({
         consultationRuns: runAsConsultation,
-        getDelivery: webPersonaDelivery,
+        getDelivery: webIdentityDelivery,
         store,
         getRegistry: () => registry,
         isAvailableTo: (_id, sender) => sender.principal === 'user:anna@example.com',
@@ -815,7 +815,7 @@ describe('consultation broker', () => {
   it('criterion 4: the day budget is taken atomically with the ledger entry', async () => {
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: fakeStore({ grant: grant({ maxCallsPerDay: 3 }), today: 3 }).store,
       getRegistry: () => new Map([['anna', A()], ['ben', colleague({ id: 'b', slug: 'ben' })]]),
     });
@@ -828,7 +828,7 @@ describe('consultation broker', () => {
       ['anna', A()],
       ['ben', colleague({ id: 'b', slug: 'ben', name: 'Ben' })],
     ]);
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store: fakeStore({ grant: grant() }).store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store: fakeStore({ grant: grant() }).store, getRegistry: () => registry });
     assert.deepEqual(broker.targetsFor('anna'), []);
     await broker.refresh();
     assert.deepEqual(broker.targetsFor('anna'), [{ slug: 'ben', displayName: 'Ben' }]);
@@ -849,7 +849,7 @@ describe('ADR-0382: a consultation offers and asks only colleagues available to 
     ]);
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store,
       getRegistry: () => registry,
       isAvailableTo: (agentId, sender) => agentId === 'b' && sender.principal === ANNA_SENDER.principal,
@@ -889,7 +889,7 @@ describe('ADR-0382: a consultation offers and asks only colleagues available to 
   it('whether a colleague exists is not told: an unknown or disabled one gets the hidden text', async () => {
     const { store } = fakeStore({ grant: grant() });
     const registry = new Map([['anna', A()], ['off', { ...colleague({ id: 'o', slug: 'off' }), agent: { id: 'o', slug: 'off', name: 'off', status: 'disabled' } } as never]]);
-    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webPersonaDelivery, store, getRegistry: () => registry });
+    const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store, getRegistry: () => registry });
     for (const toAgentSlug of ['lisa', 'off']) {
       const out = await inTurn(() => broker.consult(request({ toAgentSlug })));
       assert.ok(out.kind === 'refused');
@@ -976,7 +976,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     const { store, calls } = fakeStore(state);
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store: { ...store, listActivePairs: async () => [] },
       getRegistry: () => ({
         get: (slug: string) => entries.get(slug),
@@ -1294,7 +1294,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     const { store } = fakeStore({ grant: undefined });
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store,
       getRegistry: () =>
         new Map([
@@ -1386,7 +1386,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     ]);
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
-      getDelivery: webPersonaDelivery,
+      getDelivery: webIdentityDelivery,
       store,
       getRegistry: () => entries,
       isAvailableTo: () => true,

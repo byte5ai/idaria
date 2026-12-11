@@ -5,7 +5,7 @@ import type { DraftStore } from './draftStore.js';
  *
  * Fire-and-forget logging surface for mutating Builder tools. Every
  * write is wrapped in a try/catch so a logging failure can never break
- * the calling tool — the operator's persona / quality / spec edit still
+ * the calling tool — the operator's personality / quality / spec edit still
  * lands; only the audit row is lost. Errors are swallowed silently
  * (intentional — there is no actionable signal for the operator).
  *

@@ -709,7 +709,7 @@ export function adaptManifestV1(
   // #2088 — `identity.kind` decides which runtime runs the package and what
   // it may be attached to, so a value the kernel does not know is REJECTED.
   // It used to become `agent` silently: a manifest of a newer kind (or with a
-  // typo) was then loaded as a persona-bearing agent plugin. A manifest
+  // typo) was then loaded as an identity-bearing agent plugin. A manifest
   // without the field keeps its historical meaning, `agent`.
   const rawKind = identity['kind'];
   if (rawKind !== undefined && rawKind !== null && !(PLUGIN_KINDS as readonly unknown[]).includes(rawKind)) {

@@ -14,7 +14,7 @@ import type {
 /**
  * Spec 2042 §5.10 — the Plugin Builder preview is a turn of a neutral draft
  * agent. Its system prompt names the draft plugin and its tools, marks the
- * turn as a preview and never carries a persona, quality settings, role text
+ * turn as a preview and never carries an identity, quality settings, role text
  * or skill files — not even from a draft stored before the change, and not
  * from a stray `skills/` directory in the extracted package.
  */
@@ -68,7 +68,7 @@ describe('previewDraftAgentPrompt — neutral draft agent', () => {
     assert.match(out, /- Klimahistorie/);
   });
 
-  it('carries no persona, quality or role text from an old draft or a skills dir', async () => {
+  it('carries no identity, quality or role text from an old draft or a skills dir', async () => {
     await fs.mkdir(path.join(previewDir, 'skills'));
     await fs.writeFile(
       path.join(previewDir, 'skills', 'weather-expert.md'),
@@ -88,7 +88,7 @@ describe('previewDraftAgentPrompt — neutral draft agent', () => {
       'sarkastisch',
       'gereimt',
       'nie lügen',
-      '<persona>',
+      '<personality>',
       'Boundaries',
       'Anti-Sycophancy',
     ]) {

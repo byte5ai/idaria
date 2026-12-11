@@ -67,13 +67,13 @@ const MIN_NAME_LENGTH = 4;
 
 /** The texts of a plan's agent that describe it and are written into its identity. */
 function describingTexts(agent: WorkforcePlanAgent): [string, string][] {
-  const notes = agent.persona?.custom_notes;
+  const notes = agent.personality?.custom_notes;
   return (
     [
       ['role', agent.role],
       ['description', agent.description],
       ['instructions', agent.instructions],
-      ['persona', typeof notes === 'string' ? notes : undefined],
+      ['personality', typeof notes === 'string' ? notes : undefined],
     ] as [string, string | undefined][]
   ).filter((entry): entry is [string, string] => entry[1] !== undefined);
 }

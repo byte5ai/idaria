@@ -179,7 +179,7 @@ describe('BuildPipeline', () => {
     assert.equal(throwSnap?.phase, 'draft_not_found');
   });
 
-  // Spec 2042 §5.10 — a capability plugin ships no persona: no AGENT.md,
+  // Spec 2042 §5.10 — a capability plugin ships no identity: no AGENT.md,
   // even for a draft stored before the change that still carries
   // persona/quality.
   it('writes no AGENT.md and no skills, even for an old draft with persona/quality', async () => {

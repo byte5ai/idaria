@@ -4,7 +4,7 @@
  *  1. `GET /api/v1/operator/agents/:slug/template` returns ONE
  *     `agent_templates:` entry in exactly the format the manifest reader
  *     takes (`plugins/agentTemplateManifest.ts`): name, descriptions,
- *     instructions, language, persona, quality, archetype and the granted
+ *     instructions, language, personality, quality, archetype and the granted
  *     capability plugin ids — never plugin configuration (credentials),
  *     memory, bindings, channels or disabled grants.
  *  2. Round trip: export → the manifest reader accepts it → the prefill of
@@ -81,7 +81,7 @@ function record(agentId: string, fields: Partial<AgentIdentityRecord>): AgentIde
     accentColor: null,
     verbosity: null,
     language: null,
-    persona: null,
+    personality: null,
     quality: null,
     composed: { text: 'compiled prompt', family: 'claude' },
     revision: 3,
@@ -100,7 +100,7 @@ const SEO_IDENTITY = record('agent-1', {
   accentColor: '#112233',
   verbosity: 'brief',
   language: 'de',
-  persona: { template: 'research-analyst', axes: { directness: 70, warmth: 40 } },
+  personality: { template: 'research-analyst', axes: { directness: 70, warmth: 40 } },
   quality: { sycophancy: 'high', boundaries: { presets: ['no-pii'], custom: [] } },
 });
 
@@ -169,7 +169,7 @@ describe('#2049 — export an agent as an agent template', () => {
       instructions: 'You are the SEO analyst of the marketing team.',
       language: 'de',
       verbosity: 'brief',
-      persona: { template: 'research-analyst', axes: { directness: 70, warmth: 40 } },
+      personality: { template: 'research-analyst', axes: { directness: 70, warmth: 40 } },
       quality: { sycophancy: 'high', boundaries: { presets: ['no-pii'], custom: [] } },
       // The disabled grant and the channel plugin are no capability of it.
       capabilities: [ODOO],
@@ -217,7 +217,7 @@ describe('#2049 — export an agent as an agent template', () => {
         instructions: SEO_IDENTITY.instructions,
         language: SEO_IDENTITY.language,
         verbosity: SEO_IDENTITY.verbosity,
-        persona: SEO_IDENTITY.persona,
+        personality: SEO_IDENTITY.personality,
         quality: SEO_IDENTITY.quality,
       });
       assert.deepEqual(prefill['agent'], { name: 'Sophie', description: 'SEO analyst', archetype: 'standard' });
@@ -251,12 +251,12 @@ describe('#2049 — export an agent as an agent template', () => {
   });
 
   it('refuses loudly an identity the manifest reader would reject', async () => {
-    h = await harness(new Map([['agent-1', record('agent-1', { persona: { axes: { warmth: 300 } } } as Partial<AgentIdentityRecord>)]]));
+    h = await harness(new Map([['agent-1', record('agent-1', { personality: { axes: { warmth: 300 } } } as Partial<AgentIdentityRecord>)]]));
     const res = await fetch(`${h.base}/seo/template`);
     assert.equal(res.status, 409);
     const body = (await res.json()) as Record<string, string>;
     assert.equal(body['error'], 'template_export_invalid');
-    assert.match(body['reason'] ?? '', /persona/);
+    assert.match(body['reason'] ?? '', /personality/);
   });
 
   it('answers 404 for an unknown agent, 400 for an unknown format, 503 without the identity store', async () => {

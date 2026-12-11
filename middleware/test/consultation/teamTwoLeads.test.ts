@@ -31,7 +31,7 @@ import {
   type ConsultRegistryEntry,
 } from '../../src/consultation/consultationBroker.js';
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
-import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 import { runAsRoutedSender } from '../_helpers/kernelBootHandles.js';
 
@@ -86,7 +86,7 @@ function twoLeads() {
   ]);
   const broker = createConsultationBroker({
     consultationRuns: runAsConsultation,
-    getDelivery: webPersonaDelivery,
+    getDelivery: webIdentityDelivery,
     store: {
       // No switch and no grant row anywhere: only the assignment permits.
       getSwitches: async (id: string) => ({ consultable: id === 'l', mayConsult: id === 'f' }),

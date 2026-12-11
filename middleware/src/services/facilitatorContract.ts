@@ -4,7 +4,7 @@
  *
  * Two deterministic checks, no model call:
  *
- *   1. PERSONA BOUNDS. Personality stays configurable, but only inside a
+ *   1. PERSONALITY BOUNDS. Personality stays configurable, but only inside a
  *      range in which the neutrality contract stays credible: a sarcastic or
  *      dramatic moderator is not trusted, and the sycophancy guard must be
  *      on, because a moderator who flatters one voice is partial.
@@ -22,19 +22,19 @@
  * the point where an operator needs a reproducible answer.
  */
 
-import type { PersonaAxes, PersonaConfig, QualityConfig } from '../plugins/builder/agentSpec.js';
+import type { PersonalityAxes, PersonalityConfig, QualityConfig } from '../plugins/builder/agentSpec.js';
 import type { SycophancyLevel } from '../plugins/sycophancyGuard.js';
 
-/** Upper bounds per persona axis (0–100). An axis not listed is free. */
-export const FACILITATOR_PERSONA_MAX: Readonly<Partial<Record<keyof PersonaAxes, number>>> = {
+/** Upper bounds per personality axis (0–100). An axis not listed is free. */
+export const FACILITATOR_PERSONALITY_MAX: Readonly<Partial<Record<keyof PersonalityAxes, number>>> = {
   sarcasm: 20,
   drama: 30,
   humor: 60,
   risk_tolerance: 60,
 };
 
-/** Lower bounds per persona axis. A cold moderator is not accepted either. */
-export const FACILITATOR_PERSONA_MIN: Readonly<Partial<Record<keyof PersonaAxes, number>>> = {
+/** Lower bounds per personality axis. A cold moderator is not accepted either. */
+export const FACILITATOR_PERSONALITY_MIN: Readonly<Partial<Record<keyof PersonalityAxes, number>>> = {
   warmth: 30,
 };
 
@@ -42,7 +42,7 @@ export const FACILITATOR_PERSONA_MIN: Readonly<Partial<Record<keyof PersonaAxes,
 export const FACILITATOR_DEFAULT_SYCOPHANCY: Exclude<SycophancyLevel, 'off'> = 'medium';
 
 export interface FacilitatorContractIssue {
-  /** Where the problem is: `persona.axes.sarcasm`, `quality.sycophancy`, `instructions`. */
+  /** Where the problem is: `personality.axes.sarcasm`, `quality.sycophancy`, `instructions`. */
   readonly path: string;
   /** Stable rule id for the UI and for tests. */
   readonly rule: string;
@@ -51,28 +51,28 @@ export interface FacilitatorContractIssue {
   readonly excerpt?: string;
 }
 
-export function validateFacilitatorPersona(
-  persona: PersonaConfig | null | undefined,
+export function validateFacilitatorPersonality(
+  personality: PersonalityConfig | null | undefined,
   quality: QualityConfig | null | undefined,
 ): readonly FacilitatorContractIssue[] {
   const issues: FacilitatorContractIssue[] = [];
-  const axes = persona?.axes ?? {};
-  for (const [axis, max] of Object.entries(FACILITATOR_PERSONA_MAX)) {
-    const value = axes[axis as keyof PersonaAxes];
+  const axes = personality?.axes ?? {};
+  for (const [axis, max] of Object.entries(FACILITATOR_PERSONALITY_MAX)) {
+    const value = axes[axis as keyof PersonalityAxes];
     if (value !== undefined && value > max) {
       issues.push({
-        path: `persona.axes.${axis}`,
-        rule: 'persona_axis_above_bound',
+        path: `personality.axes.${axis}`,
+        rule: 'personality_axis_above_bound',
         message: `${axis} may be at most ${String(max)} for a facilitator (is ${String(value)})`,
       });
     }
   }
-  for (const [axis, min] of Object.entries(FACILITATOR_PERSONA_MIN)) {
-    const value = axes[axis as keyof PersonaAxes];
+  for (const [axis, min] of Object.entries(FACILITATOR_PERSONALITY_MIN)) {
+    const value = axes[axis as keyof PersonalityAxes];
     if (value !== undefined && value < min) {
       issues.push({
-        path: `persona.axes.${axis}`,
-        rule: 'persona_axis_below_bound',
+        path: `personality.axes.${axis}`,
+        rule: 'personality_axis_below_bound',
         message: `${axis} must be at least ${String(min)} for a facilitator (is ${String(value)})`,
       });
     }
@@ -84,7 +84,7 @@ export function validateFacilitatorPersona(
       message: 'the sycophancy guard cannot be switched off for a facilitator',
     });
   }
-  const notes = checkFacilitatorInstructions(persona?.custom_notes ?? null, 'persona.custom_notes');
+  const notes = checkFacilitatorInstructions(personality?.custom_notes ?? null, 'personality.custom_notes');
   return [...issues, ...notes];
 }
 
@@ -198,12 +198,12 @@ export class FacilitatorContractError extends Error {
 /** Everything the save path checks for a facilitator, in one call. */
 export function assertFacilitatorIdentity(input: {
   readonly instructions: string | null | undefined;
-  readonly persona: PersonaConfig | null | undefined;
+  readonly personality: PersonalityConfig | null | undefined;
   readonly quality: QualityConfig | null | undefined;
 }): void {
   const issues = [
     ...checkFacilitatorInstructions(input.instructions),
-    ...validateFacilitatorPersona(input.persona, input.quality),
+    ...validateFacilitatorPersonality(input.personality, input.quality),
   ];
   if (issues.length > 0) throw new FacilitatorContractError(issues);
 }

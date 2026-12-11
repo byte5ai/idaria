@@ -2,15 +2,15 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
-  PERSONA_TEMPLATES,
-  getPersonaTemplate,
-  type PersonaTemplateId,
-} from '../src/plugins/builder/personaTemplates.ts';
+  PERSONALITY_TEMPLATES,
+  getPersonalityTemplate,
+  type PersonalityTemplateId,
+} from '../src/plugins/builder/personalityTemplates.ts';
 
-describe('PERSONA_TEMPLATES registry (issue #53)', () => {
+describe('PERSONALITY_TEMPLATES registry (issue #53)', () => {
   it('ships 6 archetypes', () => {
-    assert.equal(PERSONA_TEMPLATES.length, 6);
-    const ids = PERSONA_TEMPLATES.map((t) => t.id).sort();
+    assert.equal(PERSONALITY_TEMPLATES.length, 6);
+    const ids = PERSONALITY_TEMPLATES.map((t) => t.id).sort();
     assert.deepEqual(ids, [
       'content-marketing',
       'customer-service',
@@ -22,7 +22,7 @@ describe('PERSONA_TEMPLATES registry (issue #53)', () => {
   });
 
   it('every template has all 12 axes set as numbers in [0, 100]', () => {
-    const expected: (keyof PersonaTemplate['axes'])[] = [
+    const expected: (keyof PersonalityTemplate['axes'])[] = [
       'formality',
       'directness',
       'warmth',
@@ -36,7 +36,7 @@ describe('PERSONA_TEMPLATES registry (issue #53)', () => {
       'drama',
       'philosophy',
     ];
-    for (const t of PERSONA_TEMPLATES) {
+    for (const t of PERSONALITY_TEMPLATES) {
       for (const axis of expected) {
         const v = t.axes[axis];
         assert.equal(typeof v, 'number', `${t.id}.${axis} not number`);
@@ -46,13 +46,13 @@ describe('PERSONA_TEMPLATES registry (issue #53)', () => {
   });
 
   it('every template has labelKey == "template.<id>"', () => {
-    for (const t of PERSONA_TEMPLATES) {
+    for (const t of PERSONALITY_TEMPLATES) {
       assert.equal(t.labelKey, `template.${t.id}`);
     }
   });
 
   it('every template has non-empty description + identity + suggested_skill', () => {
-    for (const t of PERSONA_TEMPLATES) {
+    for (const t of PERSONALITY_TEMPLATES) {
       assert.ok(t.description.length > 0, `${t.id}: empty description`);
       assert.ok(t.identity, `${t.id}: missing identity`);
       assert.ok(t.identity!.creature.length > 0);
@@ -64,7 +64,7 @@ describe('PERSONA_TEMPLATES registry (issue #53)', () => {
   });
 
   it('snapshot — customer-service axes verbatim from kemia', () => {
-    const cs = getPersonaTemplate('customer-service');
+    const cs = getPersonalityTemplate('customer-service');
     assert.ok(cs);
     assert.deepEqual(cs.axes, {
       formality: 75,
@@ -85,30 +85,30 @@ describe('PERSONA_TEMPLATES registry (issue #53)', () => {
   });
 
   it('snapshot — software-engineer is the most direct + concise', () => {
-    const eng = getPersonaTemplate('software-engineer');
+    const eng = getPersonalityTemplate('software-engineer');
     assert.ok(eng);
     assert.equal(eng.axes.directness, 80);
     assert.equal(eng.axes.conciseness, 80);
   });
 });
 
-describe('getPersonaTemplate', () => {
+describe('getPersonalityTemplate', () => {
   it('returns undefined for unknown id', () => {
-    assert.equal(getPersonaTemplate('does-not-exist'), undefined);
+    assert.equal(getPersonalityTemplate('does-not-exist'), undefined);
   });
 
   it('returns the template for a valid id', () => {
-    const t = getPersonaTemplate('research-analyst');
+    const t = getPersonalityTemplate('research-analyst');
     assert.ok(t);
     assert.equal(t.id, 'research-analyst');
     assert.equal(t.axes.formality, 80);
   });
 
-  it('id literal narrows to PersonaTemplateId', () => {
-    const id: PersonaTemplateId = 'team-lead';
-    assert.ok(getPersonaTemplate(id));
+  it('id literal narrows to PersonalityTemplateId', () => {
+    const id: PersonalityTemplateId = 'team-lead';
+    assert.ok(getPersonalityTemplate(id));
   });
 });
 
 // Local re-import to keep the test file self-contained for the axis-keys assertion.
-type PersonaTemplate = (typeof PERSONA_TEMPLATES)[number];
+type PersonalityTemplate = (typeof PERSONALITY_TEMPLATES)[number];

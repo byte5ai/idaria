@@ -115,7 +115,7 @@ const probe = (built: ReturnType<typeof buildForAgent>): Probe => built.orchestr
 const field = (built: ReturnType<typeof buildForAgent>, name: string): unknown =>
   (built.orchestrator as unknown as Record<string, unknown>)[name];
 
-const PERSONA_SKILL = [{ skillId: 's1', slug: 'mara-coach', name: 'Coach', description: '', body: 'Be a coach.' }];
+const WORKING_MODE = [{ skillId: 's1', slug: 'mara-coach', name: 'Coach', description: '', body: 'Be a coach.' }];
 const IDENTITY_SKILL = [{ skillId: 's2', slug: 'max', name: 'Max', description: '', body: 'Your name is Max.' }];
 
 describe('facilitator runtime omissions', () => {
@@ -167,13 +167,13 @@ describe('facilitator runtime omissions', () => {
   // replaces who speaks is dropped at build for a facilitator only.
   it('working modes: moderation modes are built, identity-replacing ones dropped', () => {
     const { deps } = setup();
-    const fac = buildForAgent(row(), deps, RUNTIME, [...PERSONA_SKILL, ...IDENTITY_SKILL], [ENGINE]);
-    const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), deps, RUNTIME, [...PERSONA_SKILL, ...IDENTITY_SKILL], []);
+    const fac = buildForAgent(row(), deps, RUNTIME, [...WORKING_MODE, ...IDENTITY_SKILL], [ENGINE]);
+    const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), deps, RUNTIME, [...WORKING_MODE, ...IDENTITY_SKILL], []);
     assert.deepEqual(
-      (field(fac, 'personaSkills') as { slug: string }[]).map((m) => m.slug),
+      (field(fac, 'workingModes') as { slug: string }[]).map((m) => m.slug),
       ['mara-coach'],
     );
-    assert.equal((field(std, 'personaSkills') as unknown[]).length, 2);
+    assert.equal((field(std, 'workingModes') as unknown[]).length, 2);
   });
 
   it('fast path: never consulted; a private request gets the refusal without a model call', async () => {

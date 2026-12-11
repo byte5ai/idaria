@@ -281,9 +281,9 @@ describe('specPatcher', () => {
   });
 });
 
-// Spec 2042 §5.10 — persona, quality and the role prompt belong to agents.
-describe('specPatcher — retired persona fields', () => {
-  for (const path of ['/persona', '/quality', '/skill', '/persona/custom_notes']) {
+// Spec 2042 §5.10 — personality, quality and the role prompt belong to agents.
+describe('specPatcher — retired personality fields', () => {
+  for (const path of ['/persona', '/personality', '/quality', '/skill', '/persona/custom_notes']) {
     it(`refuses add/replace on ${path}`, () => {
       const spec = parseAgentSpec(validBase);
       for (const op of ['add', 'replace'] as const) {

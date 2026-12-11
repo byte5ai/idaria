@@ -30,7 +30,7 @@ import type { Pool } from 'pg';
 import type { AnswerVerbosity } from '@idaria/orchestrator';
 
 import type {
-  PersonaConfig,
+  PersonalityConfig,
   QualityConfig,
 } from '../plugins/builder/agentSpec.js';
 
@@ -39,7 +39,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 /**
- * The authored CHARACTER of an identity: the persona axes and the quality
+ * The authored CHARACTER of an identity: the personality axes and the quality
  * block (boundaries + sycophancy).
  *
  * Same shapes the Agent Builder's spec carries and `agent.md` frontmatter
@@ -48,7 +48,7 @@ import type {
  * opened that control.
  */
 export interface AgentIdentityCharacter {
-  readonly persona: PersonaConfig | null;
+  readonly personality: PersonalityConfig | null;
   readonly quality: QualityConfig | null;
 }
 
@@ -60,7 +60,7 @@ export interface AgentIdentityCharacter {
 export interface AgentIdentityComposedPrompt {
   /** `null` = nothing authored; the platform assistant identity applies. */
   readonly text: string | null;
-  /** Which model family the persona deltas were computed against. */
+  /** Which model family the personality deltas were computed against. */
   readonly family: string | null;
   /**
    * #1033 — the compiled prompt for EVERY family the agent's model policy
@@ -127,12 +127,12 @@ export type AgentIdentityTextInput = AgentIdentityText;
 /**
  * One identity write: the authored text, the character, and the prompt the
  * caller compiled from both. They travel together because they are one
- * edit — storing the persona without its compiled prompt would leave the
+ * edit — storing the personality without its compiled prompt would leave the
  * running agent speaking with the previous character until the next
  * unrelated save.
  */
 export interface AgentIdentitySaveInput extends AgentIdentityText {
-  readonly persona: PersonaConfig | null;
+  readonly personality: PersonalityConfig | null;
   readonly quality: QualityConfig | null;
   readonly composed: AgentIdentityComposedPrompt;
   /**
@@ -206,7 +206,7 @@ export interface AgentIdentityFallback {
  * disagreeing about it would ship two different names for one agent.
  */
 export interface ResolvedAgentIdentity {
-  readonly persona: PersonaConfig | null;
+  readonly personality: PersonalityConfig | null;
   readonly quality: QualityConfig | null;
   readonly displayName: string;
   readonly shortDescription: string | null;
@@ -231,7 +231,7 @@ export function resolveAgentIdentity(
     longDescription: nonEmpty(identity?.longDescription),
     instructions: nonEmpty(identity?.instructions),
     accentColor: nonEmpty(identity?.accentColor),
-    persona: identity?.persona ?? null,
+    personality: identity?.personality ?? null,
     quality: identity?.quality ?? null,
     revision: identity?.revision ?? 1,
     hasAvatar: identity?.avatar !== null && identity?.avatar !== undefined,
@@ -251,7 +251,7 @@ function nonEmpty(value: string | null | undefined): string | null {
 
 /** Everything except the three BYTEA columns. */
 const META_COLUMNS =
-  'agent_id, display_name, short_description, long_description, instructions, accent_color, verbosity, language, persona, quality, composed_prompt, composed_family, composed_prompts, avatar_etag, revision, created_at, updated_at';
+  'agent_id, display_name, short_description, long_description, instructions, accent_color, verbosity, language, personality, quality, composed_prompt, composed_family, composed_prompts, avatar_etag, revision, created_at, updated_at';
 
 interface AgentIdentityMetaRow {
   agent_id: string;
@@ -263,7 +263,7 @@ interface AgentIdentityMetaRow {
   verbosity: AnswerVerbosity | null;
   /** #2043 — absent on a DB that predates migration 0069. */
   language?: string | null;
-  persona: PersonaConfig | null;
+  personality: PersonalityConfig | null;
   quality: QualityConfig | null;
   composed_prompt: string | null;
   composed_family: string | null;
@@ -293,7 +293,7 @@ function mapRow(row: AgentIdentityMetaRow): AgentIdentityRecord {
     accentColor: row.accent_color,
     verbosity: row.verbosity,
     language: row.language ?? null,
-    persona: row.persona,
+    personality: row.personality,
     quality: row.quality,
     composed: {
       text: row.composed_prompt,
@@ -316,7 +316,7 @@ function mapRow(row: AgentIdentityMetaRow): AgentIdentityRecord {
  * Did this write change anything? The no-op-save guard, and therefore the
  * gate in front of a Teams re-publish.
  *
- * Covers the character as well as the text: a persona edit changes the
+ * Covers the character as well as the text: a personality edit changes the
  * package's compiled prompt but none of its five text columns, so a
  * text-only comparison would call the most consequential edit in this form
  * "unchanged". JSON comparison of a document that always comes back from the
@@ -336,7 +336,7 @@ function sameContent(
     nonEmpty(a.accentColor) === nonEmpty(b.accentColor) &&
     (a.verbosity ?? null) === (b.verbosity ?? null) &&
     nonEmpty(a.language ?? null) === nonEmpty(b.language ?? null) &&
-    JSON.stringify(a.persona ?? null) === JSON.stringify(b.persona ?? null) &&
+    JSON.stringify(a.personality ?? null) === JSON.stringify(b.personality ?? null) &&
     JSON.stringify(a.quality ?? null) === JSON.stringify(b.quality ?? null)
   );
 }
@@ -393,7 +393,7 @@ export class AgentIdentityStore {
    *
    * NEVER OVERWRITES AN AUTHORED NAME. That is the whole point of the method
    * existing instead of a `save()` from the caller: an operator who wrote a
-   * name (and a persona, and a tone) must not lose it because someone re-ran
+   * name (and a personality, and a tone) must not lose it because someone re-ran
    * provisioning. Losing curated work is strictly worse than the mismatch
    * this repairs.
    *
@@ -464,7 +464,7 @@ export class AgentIdentityStore {
       nonEmpty(input.instructions),
       nonEmpty(input.accentColor),
       input.verbosity ?? null,
-      input.persona === null ? null : JSON.stringify(input.persona),
+      input.personality === null ? null : JSON.stringify(input.personality),
       input.quality === null ? null : JSON.stringify(input.quality),
       input.composed.text,
       input.composed.family,
@@ -477,7 +477,7 @@ export class AgentIdentityStore {
     const res = await this.pool.query<AgentIdentityMetaRow>(
       `INSERT INTO agent_identities (
          agent_id, display_name, short_description, long_description,
-         instructions, accent_color, verbosity, persona, quality,
+         instructions, accent_color, verbosity, personality, quality,
          composed_prompt, composed_family, composed_prompts, language
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)
        ON CONFLICT (agent_id) DO UPDATE SET
@@ -488,7 +488,7 @@ export class AgentIdentityStore {
          accent_color      = EXCLUDED.accent_color,
          verbosity         = EXCLUDED.verbosity,
          language          = EXCLUDED.language,
-         persona           = EXCLUDED.persona,
+         personality           = EXCLUDED.personality,
          quality           = EXCLUDED.quality,
          composed_prompt   = EXCLUDED.composed_prompt,
          composed_family   = EXCLUDED.composed_family,
@@ -509,7 +509,7 @@ export class AgentIdentityStore {
 
   /**
    * Refresh ONLY the compiled prompt, for the one input that changes outside
-   * this form: the agent's model. Persona axes are emitted as deltas against
+   * this form: the agent's model. Personality axes are emitted as deltas against
    * the model family's baseline, so re-routing an agent from Sonnet to Opus
    * changes which traits need saying — without touching a single identity
    * field.

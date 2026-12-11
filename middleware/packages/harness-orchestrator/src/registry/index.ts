@@ -8,7 +8,7 @@ import type { GuardDirectoryEntry } from '../identityGuard/deterministic.js';
 import type { ChatSessionStore, SessionConfigSnapshot } from '../chatSessionStore.js';
 
 import type {
-  PersonaSkillRow,
+  WorkingModeLinkRow,
   SkillRow,
   SubAgentRow,
   ToolGrantRow,
@@ -16,7 +16,7 @@ import type {
 import {
   buildForAgent,
   diffSnapshots,
-  personaSkillsFor,
+  workingModesFor,
   resolveAgentRunModel,
   type DiffAction,
   type DiffPlan,
@@ -584,7 +584,7 @@ export class OrchestratorRegistry {
           action.agent,
           this.#buildDeps(),
           this.runtimeConfig(),
-          personaSkillsFor(graph.personaSkillsByAgent.get(action.agent.id) ?? []),
+          workingModesFor(graph.workingModesByAgent.get(action.agent.id) ?? []),
           this.grantedPluginIdsFor(action.agent, plugins),
           consultableColleaguesOf(action.agent.id, graph.snapshot),
         );
@@ -637,7 +637,7 @@ export class OrchestratorRegistry {
           action.agent,
           this.#buildDeps(),
           this.runtimeConfig(),
-          personaSkillsFor(graph.personaSkillsByAgent.get(action.agent.id) ?? []),
+          workingModesFor(graph.workingModesByAgent.get(action.agent.id) ?? []),
           this.grantedPluginIdsFor(action.agent, plugins),
           consultableColleaguesOf(action.agent.id, graph.snapshot),
         );
@@ -711,7 +711,7 @@ export class OrchestratorRegistry {
   /**
    * #1893 — the concrete model `agent` would run on if built now, with the
    * build's own resolution (policy primary, `model_routing.main`, platform
-   * default; active provider). The persona compile measures the character
+   * default; active provider). The personality compile measures the character
    * against this model's family. `undefined` when nothing resolves.
    */
   runModelFor(agent: Pick<AgentRow, 'modelRouting' | 'modelPolicy'>): string | undefined {
@@ -1086,9 +1086,9 @@ interface GraphIndex {
   readonly subAgentsByAgent: Map<string, SubAgentRow[]>;
   readonly grantsByAgent: Map<string, ToolGrantRow[]>;
   readonly skillsByAgent: Map<string, SkillRow[]>;
-  /** Wave 8 — direct-answer persona skills attached directly to the Agent
-   *  (via `agent_persona_skills`), independent of any sub-agent. */
-  readonly personaSkillsByAgent: Map<string, SkillRow[]>;
+  /** Wave 8 — working modes attached directly to the Agent
+   *  (via `agent_working_modes`), independent of any sub-agent. */
+  readonly workingModesByAgent: Map<string, SkillRow[]>;
   /** #2047/#2056 — the snapshot the index was built from (colleague names). */
   readonly snapshot: ConfigSnapshot;
 }
@@ -1097,7 +1097,7 @@ function indexGraph(snap: ConfigSnapshot): GraphIndex {
   const subAgents = snap.subAgents ?? [];
   const grants = snap.toolGrants ?? [];
   const skills = snap.skills ?? [];
-  const personaLinks: readonly PersonaSkillRow[] = snap.personaSkillLinks ?? [];
+  const modeLinks: readonly WorkingModeLinkRow[] = snap.workingModeLinks ?? [];
 
   const subAgentsByAgent = groupBy(subAgents, (s) => s.parentAgentId);
   const subParent = new Map<string, string>(
@@ -1105,15 +1105,15 @@ function indexGraph(snap: ConfigSnapshot): GraphIndex {
   );
   const skillsById = new Map<string, SkillRow>(skills.map((s) => [s.id, s]));
 
-  const personaLinksByAgent = groupBy(personaLinks, (l) => l.agentId);
-  const personaSkillsByAgent = new Map<string, SkillRow[]>();
-  for (const [agentId, links] of personaLinksByAgent) {
+  const modeLinksByAgent = groupBy(modeLinks, (l) => l.agentId);
+  const workingModesByAgent = new Map<string, SkillRow[]>();
+  for (const [agentId, links] of modeLinksByAgent) {
     const resolved: SkillRow[] = [];
     for (const l of links) {
       const sk = skillsById.get(l.skillId);
       if (sk) resolved.push(sk);
     }
-    personaSkillsByAgent.set(agentId, resolved);
+    workingModesByAgent.set(agentId, resolved);
   }
 
   const grantsByAgent = new Map<string, ToolGrantRow[]>();
@@ -1138,7 +1138,7 @@ function indexGraph(snap: ConfigSnapshot): GraphIndex {
     skillsByAgent.set(agentId, refSkills);
   }
 
-  return { subAgentsByAgent, grantsByAgent, skillsByAgent, personaSkillsByAgent, snapshot: snap };
+  return { subAgentsByAgent, grantsByAgent, skillsByAgent, workingModesByAgent, snapshot: snap };
 }
 
 function groupBy<T, K>(
