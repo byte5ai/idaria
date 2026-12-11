@@ -696,9 +696,9 @@ the update does not come up, restore the database backup together with the old i
   UI).
 - **Chat stream.** The final event carries `fastLaneDecision` instead of `fastPathDecision`
   (`@idaria/channel-sdk`: `FastLaneDecision`, `FastLaneDecisionStep`, `FastLaneDecisionUi`).
-  Messages stored before the update keep the old field in their session file; it is no
-  longer read, so the "how was this decided" detail is missing on those old messages. The
-  answers themselves are unchanged.
+  Messages stored before the update are moved: memory migration
+  `0003_chat_session_fast_lane_decision.sql` renames the key in every stored web chat, so
+  the "how was this decided" detail of old messages stays.
 - **Blueprint plugins.** A blueprint (manifest `archetype`) that omits the fast lane writes
   `fast_lane` in `archetype.omits` and `archetype.omission_reasons`. A manifest that still
   names `fast_path` is not loaded, with a message that names both values

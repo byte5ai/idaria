@@ -54,6 +54,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // History: applied migration files are never edited.
   'migrations/0096_agent_fast_lane.sql': 'applied migration; it describes the step from the fast path to the agent fast lane',
   'packages/plugin-api/CHANGELOG.md': 'released entries name the feature as it was called then',
+  'packages/harness-memory-postgres/src/migrations/0003_chat_session_fast_lane_decision.sql':
+    'the migration that moves the former key in stored chat sessions names it',
   // The cut itself: code and tests that name the retired spelling to refuse or move it.
   'packages/harness-plugin-fast-lane/src/retiredConfigKeys.ts': 'refuses the retired setup keys by name',
   'src/plugins/fastLaneStoredConfig.ts': 'moves the retired setup keys of the stored configuration',
