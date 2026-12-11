@@ -347,7 +347,7 @@ describe('VerifierService.chatStream — enforce releases an unconfirmed answer 
 describe('VerifierService.chatStream — enforce release rules without a verdict', () => {
   it('releases control-flow terminals unverified, with the text of their own answer', async () => {
     const terminals: [string, DoneEvent][] = [
-      ['choice card', done({ pendingUserChoice: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } })],
+      ['choice card', done({ pendingClarifyingQuestion: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } })],
       [
         'MCP input form',
         done({

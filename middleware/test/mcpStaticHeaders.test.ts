@@ -139,7 +139,7 @@ describe('McpConfigService endpoint and header secrets (#1912)', () => {
         { key: 'region', label: 'region', type: 'string', required: true, secret: false },
         { key: 'header_x_api_key', label: 'h', type: 'string', required: true, secret: true },
       ],
-      delegation: 'per_user',
+      signInMode: 'per_user',
       ...overrides,
     }) as McpServerRow;
 

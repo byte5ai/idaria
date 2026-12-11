@@ -9,11 +9,11 @@
  *
  * Resolution is now explicit and per server:
  *
- *   delegation = 'service'   one shared identity, deliberately opted into. The
+ *   sign_in_mode = 'service'   one shared identity, deliberately opted into. The
  *                            key stays `operator`, so servers grandfathered by
  *                            migration 0031 keep the token they already have.
  *
- *   delegation = 'per_user'  the caller's own identity or nothing. An
+ *   sign_in_mode = 'per_user'  the caller's own identity or nothing. An
  *                            unresolvable identity yields `null`, the caller
  *                            gets no token, and the call fails closed through
  *                            the existing `onAuthFailure` path.
@@ -22,9 +22,9 @@
  * through `resolveMcpUserKey`, so the fallback cannot reappear by accident.
  */
 
-import type { McpDelegation, McpServerRow } from '@idaria/orchestrator';
+import type { McpSignInMode, McpServerRow } from '@idaria/orchestrator';
 
-/** The shared key used when a server opts into `service` delegation. Matches
+/** The shared key used when a server opts into the shared sign-in (`service`). Matches
  *  the historical literal so pre-0031 stored tokens keep resolving. */
 export const SERVICE_USER_KEY = 'operator';
 
@@ -33,30 +33,30 @@ export const SERVICE_USER_KEY = 'operator';
  *  need to find. */
 export const UNRESOLVED_IDENTITY = 'unresolved';
 
-/** Just the delegation-relevant slice of a server row, so callers (and tests)
+/** Just the sign-in-relevant slice of a server row, so callers (and tests)
  *  need not build a whole `McpServerRow`. */
-export interface DelegationTarget {
-  readonly delegation: McpDelegation;
+export interface SignInModeTarget {
+  readonly signInMode: McpSignInMode;
 }
 
 /**
  * The identity this call acts as, or `null` when a `per_user` server has no
  * resolvable caller.
  *
- * @param server     the target server (its `delegation` mode decides).
+ * @param server     the target server (its `signInMode` decides).
  * @param candidate  the caller's own identity — a session `sub`/`email`, or the
  *                   turn context's `mcpUserKey`. Blank/whitespace counts as
  *                   absent.
- * @param serviceKey the shared key for `service` delegation. Defaults to the
+ * @param serviceKey the shared key for the shared sign-in (`service`). Defaults to the
  *                   historical `operator` literal so grandfathered tokens keep
  *                   resolving; only override it in tests.
  */
 export function resolveMcpUserKey(
-  server: DelegationTarget,
+  server: SignInModeTarget,
   candidate: string | null | undefined,
   serviceKey: string = SERVICE_USER_KEY,
 ): string | null {
-  if (server.delegation === 'service') return serviceKey;
+  if (server.signInMode === 'service') return serviceKey;
   const trimmed = typeof candidate === 'string' ? candidate.trim() : '';
   return trimmed === '' ? null : trimmed;
 }
@@ -64,7 +64,7 @@ export function resolveMcpUserKey(
 /** The identity to write to `mcp_call_log`. Never null-by-omission: an
  *  unattributable call is recorded AS unattributable. */
 export function auditIdentity(
-  server: DelegationTarget,
+  server: SignInModeTarget,
   candidate: string | null | undefined,
   serviceKey: string = SERVICE_USER_KEY,
 ): string {
@@ -75,9 +75,9 @@ export function auditIdentity(
  *  Returned through the auth provider's `blockedReason` before anything is
  *  sent (#1906), so the turn fails closed with a reason instead of silently
  *  borrowing the operator's authority. */
-export function delegationBlockedMessage(serverName: string): string {
+export function signInBlockedMessage(serverName: string): string {
   return (
-    `🔒 The MCP server "${serverName}" is set to per-user delegation, but this conversation has no ` +
+    `🔒 The MCP server "${serverName}" is set to sign in as the user, but this conversation has no ` +
     `mapped user identity, so there is no one to act as. Nothing was sent to the server. ` +
     `Either sign in through a channel that maps your identity, or have an operator switch this ` +
     `server to a shared service identity in the MCP Control Center.`
@@ -90,9 +90,9 @@ export function delegationBlockedMessage(serverName: string): string {
  * wrong there (#1907): the run has no channel, and only a routine created
  * after the owner identity was recorded carries one.
  */
-export function delegationBlockedUnattendedMessage(serverName: string): string {
+export function signInBlockedUnattendedMessage(serverName: string): string {
   return (
-    `🔒 The MCP server "${serverName}" is set to per-user delegation, but this call (a routine, ` +
+    `🔒 The MCP server "${serverName}" is set to sign in as the user, but this call (a routine, ` +
     `trigger, workflow or API-key call) has no user identity to act as. Nothing was sent to the server. ` +
     `A routine runs as its owner only when it was created from a signed-in chat: delete it and create ` +
     `it again there. Otherwise have an operator switch this server to a shared service identity in ` +
@@ -100,12 +100,33 @@ export function delegationBlockedUnattendedMessage(serverName: string): string {
   );
 }
 
-/** Narrow an untrusted string to a delegation mode. */
-export function parseDelegation(value: unknown): McpDelegation | null {
+/**
+ * The body field the routes read before the hard cut to `signInMode`. No
+ * alias is read. A request that still sends it is refused by name: on the
+ * grants route the old field would otherwise be ignored and the grant saved
+ * with the mode the caller did not ask for.
+ */
+export const RETIRED_SIGN_IN_MODE_FIELD = 'delegation';
+
+/** The `400` answer for a body that still carries the retired field, or undefined. */
+export function retiredSignInModeFieldRefusal(
+  body: unknown,
+): { error: 'retired_field'; field: string; renamed_to: 'signInMode'; message: string } | undefined {
+  if (body === null || typeof body !== 'object' || !Object.hasOwn(body, RETIRED_SIGN_IN_MODE_FIELD)) return undefined;
+  return {
+    error: 'retired_field',
+    field: RETIRED_SIGN_IN_MODE_FIELD,
+    renamed_to: 'signInMode',
+    message: `the field '${RETIRED_SIGN_IN_MODE_FIELD}' is called 'signInMode': rename it in the request`,
+  };
+}
+
+/** Narrow an untrusted string to a sign-in mode. */
+export function parseSignInMode(value: unknown): McpSignInMode | null {
   return value === 'per_user' || value === 'service' ? value : null;
 }
 
 /** Convenience for callers that hold a full row. */
-export function serverDelegation(server: Pick<McpServerRow, 'delegation'>): McpDelegation {
-  return server.delegation;
+export function serverSignInMode(server: Pick<McpServerRow, 'signInMode'>): McpSignInMode {
+  return server.signInMode;
 }

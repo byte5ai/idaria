@@ -10,7 +10,7 @@ import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
 
 /**
  * Route tests for the MCP grant surface (W0c, #862):
- * `PUT /mcp-grants` (single additive grant + allowlist replace + delegation
+ * `PUT /mcp-grants` (single additive grant + allowlist replace + sign-in mode
  * write) and `DELETE /mcp-grants/:grantId`.
  *
  * The W0c review found the changed routes shipping with zero route tests and
@@ -21,7 +21,7 @@ import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
  *    normalize to ONE tool name — a revoke must delete BOTH, or the agent
  *    silently keeps a tool the operator just revoked.
  *  - Gate scope: only tools that would be WRITTEN pass the verdict gate. An
- *    already-granted tool whose ack went stale ("granted but not callable")
+ *    already-granted tool whose acknowledgement went stale ("granted but not callable")
  *    must not veto an unrelated clean edit — the dispatch guard blocks it at
  *    call time regardless.
  */
@@ -37,8 +37,8 @@ interface StubOptions {
   grants?: ReadonlyArray<Record<string, unknown>>;
   /** toolName → verdict severity; tools absent here have NO verdict. */
   verdicts?: Record<string, string>;
-  /** toolNames whose needing-ack verdict has a matching ack. */
-  acked?: readonly string[];
+  /** toolNames whose needing-acknowledgement verdict has a matching acknowledgement. */
+  acknowledged?: readonly string[];
   /** #2054 — installed capability plugins (all granted to the agent). */
   heldPlugins?: readonly string[];
   /** ADR-0418 — the server is reserved for plugins. */
@@ -50,7 +50,7 @@ interface Harness {
   audits: Array<Record<string, unknown>>;
   calls: {
     applyAllowlist: Array<Record<string, unknown>>;
-    setDelegation: Array<[string, string]>;
+    setSignInMode: Array<[string, string]>;
     bumpEpoch: string[];
     deleteGrant: string[];
   };
@@ -74,13 +74,13 @@ function grantRow(id: string, toolRef: string): Record<string, unknown> {
 async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
   const calls: Harness['calls'] = {
     applyAllowlist: [],
-    setDelegation: [],
+    setSignInMode: [],
     bumpEpoch: [],
     deleteGrant: [],
   };
   const verdicts = opts.verdicts ?? {};
   const audits: Array<Record<string, unknown>> = [];
-  const acked = new Set(opts.acked ?? []);
+  const acknowledged = new Set(opts.acknowledged ?? []);
   const server = {
     id: SERVER_ID,
     name: 'odoo-mcp',
@@ -89,7 +89,7 @@ async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
     status: 'enabled',
     lastDiscoveredAt: null,
     discoveredTools: [],
-    delegation: 'service',
+    signInMode: 'service',
     source: 'manual',
     registryId: null,
     license: null,
@@ -117,22 +117,22 @@ async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
           : { serverId: SERVER_ID, toolName, severity, contentHash: `hash:${toolName}` },
       );
     },
-    getMcpToolVerdictAck: (_sid: string, toolName: string) =>
+    getMcpToolVerdictAcknowledgement: (_sid: string, toolName: string) =>
       Promise.resolve(
-        acked.has(toolName)
+        acknowledged.has(toolName)
           ? { serverId: SERVER_ID, toolName, contentHash: `hash:${toolName}` }
           : undefined,
       ),
     // refreshMcpGrantPolicy reads these in bulk.
     listMcpToolVerdicts: () => Promise.resolve([]),
-    listMcpToolVerdictAcks: () => Promise.resolve([]),
+    listMcpToolVerdictAcknowledgements: () => Promise.resolve([]),
     applyMcpToolAllowlist: (input: Record<string, unknown>) => {
       calls.applyAllowlist.push(input);
       return Promise.resolve();
     },
-    setMcpServerDelegation: (serverId: string, delegation: string) => {
-      calls.setDelegation.push([serverId, delegation]);
-      return Promise.resolve({ ...server, delegation });
+    setMcpServerSignInMode: (serverId: string, signInMode: string) => {
+      calls.setSignInMode.push([serverId, signInMode]);
+      return Promise.resolve({ ...server, signInMode });
     },
     bumpMcpGrantEpoch: (serverId: string) => {
       calls.bumpEpoch.push(serverId);
@@ -255,8 +255,8 @@ describe('PUT /mcp-grants (allowlist replace, W0c #862)', () => {
     );
   });
 
-  it('gates only tools that would be written — a stale-acked EXISTING grant cannot veto a clean edit', async () => {
-    // send_email is granted and its high_risk verdict lost its ack (the
+  it('gates only tools that would be written — a stale-acknowledged EXISTING grant cannot veto a clean edit', async () => {
+    // send_email is granted and its high_risk verdict lost its acknowledgement (the
     // "granted but not callable" state the matrix exists to display). Adding
     // the clean list_tickets must succeed; the dispatch guard handles
     // send_email at call time.
@@ -265,7 +265,7 @@ describe('PUT /mcp-grants (allowlist replace, W0c #862)', () => {
       verdicts: {
         read_ticket: 'no_signals',
         list_tickets: 'no_signals',
-        send_email: 'high_risk', // no ack → currently blocked
+        send_email: 'high_risk', // no acknowledgement → currently blocked
       },
     });
     const res = await putGrants(h, {
@@ -315,31 +315,45 @@ describe('PUT /mcp-grants (allowlist replace, W0c #862)', () => {
     assert.deepEqual(h.calls.applyAllowlist[0]!['revokeIds'], [], 'single mode never revokes');
   });
 
-  it('writes the server delegation mode when requested and reports the server scope', async () => {
+  it('writes the server sign-in mode when requested and reports the server scope', async () => {
     h = await makeHarness({ grants: [], verdicts: { read_ticket: 'no_signals' } });
     const res = await putGrants(h, {
       agentSlug: 'sales',
       mcpServerId: SERVER_ID,
       toolNames: ['read_ticket'],
-      delegation: 'per_user',
+      signInMode: 'per_user',
     });
     assert.equal(res.status, 200);
     const body = (await res.json()) as Record<string, unknown>;
-    assert.equal(body['delegation'], 'per_user');
-    assert.equal(body['delegationScope'], 'server');
-    assert.deepEqual(h.calls.setDelegation, [[SERVER_ID, 'per_user']]);
+    assert.equal(body['signInMode'], 'per_user');
+    assert.equal(body['signInModeScope'], 'server');
+    assert.deepEqual(h.calls.setSignInMode, [[SERVER_ID, 'per_user']]);
   });
 
-  it('rejects an invalid delegation value with 400 invalid_delegation', async () => {
+  it('rejects an invalid sign-in mode with 400 invalid_sign_in_mode', async () => {
     h = await makeHarness();
     const res = await putGrants(h, {
       agentSlug: 'sales',
       mcpServerId: SERVER_ID,
       toolNames: ['read_ticket'],
-      delegation: 'both_please',
+      signInMode: 'both_please',
     });
     assert.equal(res.status, 400);
-    assert.equal(((await res.json()) as Record<string, unknown>)['error'], 'invalid_delegation');
+    assert.equal(((await res.json()) as Record<string, unknown>)['error'], 'invalid_sign_in_mode');
+  });
+
+  it('refuses the retired body field delegation by name and writes nothing', async () => {
+    h = await makeHarness({ grants: [], verdicts: { read_ticket: 'no_signals' } });
+    const res = await putGrants(h, {
+      agentSlug: 'sales',
+      mcpServerId: SERVER_ID,
+      toolNames: ['read_ticket'],
+      delegation: 'service',
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.deepEqual([body['error'], body['field'], body['renamed_to']], ['retired_field', 'delegation', 'signInMode']);
+    assert.deepEqual(h.calls.setSignInMode, []);
   });
 
   it('rejects an unknown mcpServerId with 404 mcp_server_not_found', async () => {

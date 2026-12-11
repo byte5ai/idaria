@@ -9,7 +9,7 @@ import { createConversationSendService } from '../src/channels/conversationSendS
 // Posting into a conversation as an agent's own identity: named outcomes,
 // never a throw; first-registrant ownership like every provider registry in
 // this kernel. What a permitted post does is pinned in
-// `ownIdentitySend.test.ts`, its authorization in `scopedSendService.test.ts`.
+// `ownBotSend.test.ts`, its authorization in `scopedSendService.test.ts`.
 // This file pins what is refused before anything reaches a channel.
 
 describe('conversationSend', () => {
@@ -32,7 +32,7 @@ describe('conversationSend', () => {
     const logs: string[] = [];
     const service = createConversationSendService({
       providers,
-      ownIdentity: { identityFor: () => ({ channelKey: '28:bot' }) },
+      ownBot: { identityFor: () => ({ channelKey: '28:bot' }) },
       log: (m) => logs.push(m),
     });
     const input = { agentSlug: 'mara', channelType: 'teams', conversationId: 'conv-1', message: { text: 'nudge' } };
@@ -55,7 +55,7 @@ describe('conversationSend', () => {
     assert.deepEqual(sent, ['conv-1:nudge']);
   });
 
-  it('without own-identity wiring (no registry, no database) every send fails closed', async () => {
+  it('without own-bot wiring (no registry, no database) every send fails closed', async () => {
     const sent: string[] = [];
     const providers = new ConversationSendRegistry();
     providers.register('plugin-teams', provider(sent));
@@ -69,7 +69,7 @@ describe('conversationSend', () => {
     // whatever was authorized.
     const notAdded = createConversationSendService({
       providers,
-      ownIdentity: { identityFor: () => ({ channelKey: '28:bot' }), archetypeAddsOwnIdentitySend: () => false },
+      ownBot: { identityFor: () => ({ channelKey: '28:bot' }), archetypeAddsOwnBotSend: () => false },
       log: () => undefined,
     });
     const closed = await notAdded.sendToConversation(
@@ -95,7 +95,7 @@ describe('conversationSend: reactions (spec 2043 §5.14)', () => {
   function service(provider: ConversationSendProvider, opts: { noIdentity?: boolean } = {}) {
     const providers = new ConversationSendRegistry();
     providers.register('plugin-teams', provider);
-    return createConversationSendService({ providers, ownIdentity: { identityFor: () => (opts.noIdentity ? undefined : { channelKey: '28:bot' }) }, log: () => undefined });
+    return createConversationSendService({ providers, ownBot: { identityFor: () => (opts.noIdentity ? undefined : { channelKey: '28:bot' }) }, log: () => undefined });
   }
 
   it('a channel that declares reactions and has the method reacts as the agent\'s own identity', async () => {

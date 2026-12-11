@@ -75,12 +75,12 @@ import {
   type WebRouteRequest,
   type WebRouteResult,
 } from './routes/chat.js';
-import { createOperatorAgentChannelIdentitiesRouter } from './routes/operatorAgentChannelIdentities.js';
-import { createAgentChannelIdentityStore } from './platform/agentChannelIdentityStore.js';
+import { createOperatorAgentBotsRouter } from './routes/operatorAgentBots.js';
+import { createAgentBotStore } from './platform/agentBotStore.js';
 import {
-  createAgentChannelIdentityService,
-  type AgentChannelIdentityService,
-} from './platform/agentChannelIdentityService.js';
+  createAgentBotService,
+  type AgentBotService,
+} from './platform/agentBotService.js';
 import {
   createOperatorAgentsRouter,
   RESERVED_AGENT_SLUGS,
@@ -360,7 +360,7 @@ import { GithubIssueCreator } from './plugins/builder/githubIssueCreator.js';
 import { createGitHubDeviceProvider } from './issues/githubOAuthProvider.js';
 import { createIssuesRouter } from './issues/issuesRouter.js';
 import { GitHubAppTokenProvider } from './plugins/builder/githubAppAuth.js';
-import { UserChoiceCoordinator } from './plugins/builder/userChoiceCoordinator.js';
+import { ClarifyingQuestionCoordinator } from './plugins/builder/clarifyingQuestionCoordinator.js';
 import {
   isUpstreamAllowlisted,
   loadGitHubAppConfig,
@@ -762,10 +762,10 @@ import {
 import {
   SERVICE_USER_KEY,
   auditIdentity,
-  delegationBlockedMessage,
-  delegationBlockedUnattendedMessage,
+  signInBlockedMessage,
+  signInBlockedUnattendedMessage,
   resolveMcpUserKey,
-} from './services/mcpDelegation.js';
+} from './services/mcpSignInMode.js';
 import {
   McpOAuthService,
   isPublicHttpsEndpoint,
@@ -848,7 +848,7 @@ import { TargetedSendRegistry } from './channels/targetedSendRegistry.js';
 import { createTargetedDeliveryService } from './channels/targetedDeliveryService.js';
 import { ConversationSendRegistry } from './channels/conversationSendRegistry.js';
 import { createConversationSendService } from './channels/conversationSendService.js';
-import { createOwnIdentityPostLog } from './channels/ownIdentityPostLog.js';
+import { createOwnBotPostLog } from './channels/ownBotPostLog.js';
 import { publishConversationRostersService } from './channels/rosterService.js';
 import { ObservedConversationInvites } from './platform/observedConversationInvites.js';
 import { PgObservedInvitePersistence } from './platform/observedInvitePersistence.js';
@@ -1425,7 +1425,7 @@ async function main(): Promise<void> {
     identityFor: (agentSlug, channelType) =>
       serviceRegistry
         .get<MultiOrchestratorRegistry>('orchestratorRegistry')
-        ?.channelIdentityFor(agentSlug, channelType),
+        ?.botFor(agentSlug, channelType),
     isEngine: (pluginId) => {
       const engine = resolveFacilitationEngine(facilitationEngineSources());
       return engine.state === 'bound' && engine.pluginId === pluginId;
@@ -1771,7 +1771,7 @@ async function main(): Promise<void> {
       );
     },
   });
-  const ownIdentityPostLog = createOwnIdentityPostLog();
+  const ownBotPostLog = createOwnBotPostLog();
   // #2088 — an installed plugin of kind `archetype` registers the archetype
   // its manifest describes; see `platform/archetypeRegistrySync.ts`.
   const archetypeRegistry = createArchetypeRegistrySync({
@@ -2139,7 +2139,7 @@ async function main(): Promise<void> {
     (system) => pluginCatalog.get(system)?.plugin.tool_side_effects,
   );
   const consultationStore = new ConsultationStore(() => serviceRegistry.get<Pool>('graphPool'));
-  // ADR-0379 — bound further down with the own-identity sends; until then no
+  // ADR-0379 — bound further down with the own-bot sends; until then no
   // colleague counts as connected, so nothing is consulted.
   const contributionDeliveryRef: { current?: ContributionDelivery } = {};
   // Availability routing (spec 2042 §5.3), asked outside a routed turn too.
@@ -2240,7 +2240,7 @@ async function main(): Promise<void> {
       return agent && !agent.deleted ? { id: agent.id, slug: agent.slug } : undefined;
     },
     ownChannelKey: (slug, channelType) =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, channelType)
+      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.botFor(slug, channelType)
         ?.channelKey,
     identityOwnerFor: (channelType, channelKey) =>
       serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
@@ -2289,7 +2289,7 @@ async function main(): Promise<void> {
       return agent && !agent.deleted ? { id: agent.id, slug: agent.slug } : undefined;
     },
     ownChannelKey: (slug, channelType) =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, channelType)
+      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.botFor(slug, channelType)
         ?.channelKey,
     isAvailableTo: isAgentAvailableTo,
     isInService: (agentId) => {
@@ -3353,7 +3353,7 @@ async function main(): Promise<void> {
   // dispatch + promptDoc aggregation (same path as render_diagram).
 
   // S+10-4a: the five kernel-side native tools (chatParticipants /
-  // askUserChoice / suggestFollowUps / findFreeSlots / bookMeeting) are
+  // clarifyingQuestion / suggestFollowUps / findFreeSlots / bookMeeting) are
   // now constructed inside the @idaria/orchestrator plugin's
   // activate() — they're orchestrator-internal concerns, no kernel-side
   // consumer left them.
@@ -3898,9 +3898,9 @@ async function main(): Promise<void> {
   // McpManager (auth provider) and the operator router (begin/callback routes)
   // reference the same instance.
   //
-  // W0-1: this is now ONLY the shared key for servers whose `delegation` is
+  // W0-1: this is now ONLY the shared key for servers whose `sign-in mode` is
   // `service`. It is no longer a fallback for unresolved identities — see
-  // services/mcpDelegation.ts.
+  // services/mcpSignInMode.ts.
   const mcpOAuthUserKey = SERVICE_USER_KEY;
   // Redirect URI the OAuth callback lands on: explicit override, else derived
   // from the public base. The service activates when either is configured.
@@ -4359,7 +4359,7 @@ async function main(): Promise<void> {
                 // the customer's MCP server holding the OPERATOR's token.
                 // Now a `per_user` server with no identity gets no token and
                 // the call fails closed through onAuthFailure below;
-                // `service` delegation is the explicit shared-identity
+                // the shared sign-in (`service`) is the explicit shared-identity
                 // opt-in.
                 const userKey = resolveMcpUserKey(
                   server,
@@ -4393,7 +4393,7 @@ async function main(): Promise<void> {
               // #1906 / ADR-0206 — checked before anything is sent: a
               // `per_user` OAuth server with no caller identity gets no
               // request at all, so "Nothing was sent to the server" is true.
-              // Only OAuth servers: delegation decides whose OAuth token a
+              // Only OAuth servers: sign-in mode decides whose OAuth token a
               // call carries, and a server without OAuth (stdio, open, static
               // vault headers) has no per-user credential to withhold —
               // blocking it would break every identity-less caller (trigger,
@@ -4410,8 +4410,8 @@ async function main(): Promise<void> {
                   kernelTurnIdentity()?.mcpUnattended === true ||
                   currentDispatchCaller()?.principalKind === 'api_key';
                 return noHuman
-                  ? delegationBlockedUnattendedMessage(server.name)
-                  : delegationBlockedMessage(server.name);
+                  ? signInBlockedUnattendedMessage(server.name)
+                  : signInBlockedMessage(server.name);
               },
               onAuthFailure: async (cfg: McpServerConfig, failure?: string) => {
                 const server = (await mcpAuditStore.listMcpServers()).find((s) => s.id === cfg.id);
@@ -4426,7 +4426,7 @@ async function main(): Promise<void> {
                   currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
-                if (userKey === null) return delegationBlockedMessage(server.name);
+                if (userKey === null) return signInBlockedMessage(server.name);
                 // Only OAuth-protected servers get an auth prompt (cached
                 // discovery keeps this cheap per call). With the metadata
                 // unreadable there is nothing to prompt for: the raw failure
@@ -4506,7 +4506,7 @@ async function main(): Promise<void> {
     serviceRegistry.provide('mcp', createPluginMcpHostService(mcpManager, mcpAuditStore));
     // Scan-verdict grant policy (issue #454): load once before the initial
     // hydration below so blocked (server, tool) pairs never materialize.
-    // The Builder routes refresh it after discover/ack and trigger reloads.
+    // The Builder routes refresh it after discover/acknowledgement and trigger reloads.
     if (graphPool) {
       try {
         await refreshMcpGrantPolicy();
@@ -4758,7 +4758,7 @@ async function main(): Promise<void> {
       // while that bot is still the routine's agent's.
       deliveryRefusal: ({ agentSlug, channel, conversationRef }) =>
         ownBotRefusal(conversationRef, agentSlug, channel, (slug, type) =>
-          serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, type)?.channelKey,
+          serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.botFor(slug, type)?.channelKey,
         ),
       // #1743 / ADR 0240 — a routine whose creator's zone is unknown runs in the instance's.
       defaultTimeZone: config.PROACTIVE_TIMEZONE,
@@ -5960,10 +5960,10 @@ async function main(): Promise<void> {
 
   // Spec 2042 §5.3 — an agent's own bot on Telegram, Discord, Slack: the
   // channel plugin runs it (`agentIdentities@1`), the kernel stores the key.
-  const agentChannelIdentities: AgentChannelIdentityService | undefined = graphPool
-    ? createAgentChannelIdentityService({
+  const agentBots: AgentBotService | undefined = graphPool
+    ? createAgentBotService({
         providers: agentIdentityProviderRegistry,
-        store: createAgentChannelIdentityStore(graphPool),
+        store: createAgentBotStore(graphPool),
         reload: async () => {
           await serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.reload();
         },
@@ -5983,8 +5983,8 @@ async function main(): Promise<void> {
   channelTypesOfPluginRef.current = channelTypesOfPlugin;
   // Named here, not inline, for the wiring-pin tests' lazy
   // `createOperatorAgentsRouter\(\{…\}\)` match.
-  const releaseAgentChannelBots = agentChannelIdentities
-    ? (agentId: string) => agentChannelIdentities.releaseAll(agentId)
+  const releaseAgentChannelBots = agentBots
+    ? (agentId: string) => agentBots.releaseAll(agentId)
     : undefined;
   // #1881 (ADR-0218) — a delete moves the slug-keyed memory under the
   // tombstone (with its discretion labels) and removes the slug's public MCP
@@ -6002,9 +6002,9 @@ async function main(): Promise<void> {
   app.use(
     '/api/v1/operator/agents',
     requireAuth,
-    createOperatorAgentChannelIdentitiesRouter({
+    createOperatorAgentBotsRouter({
       getService: () =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry') ? agentChannelIdentities : undefined,
+        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry') ? agentBots : undefined,
       findAgent: async (slug) => {
         const agent = await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.getAgentBySlug(slug);
         return agent ? { id: agent.id, slug: agent.slug, name: agent.name ?? agent.slug } : undefined;
@@ -6050,7 +6050,7 @@ async function main(): Promise<void> {
         serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
       getChatSessionStore,
       // Spec 2042 §5.3 — a purged agent's own bots are stopped first.
-      releaseChannelIdentities: releaseAgentChannelBots,
+      releaseBots: releaseAgentChannelBots,
       channelTypesOf: channelTypesOfPlugin,
       getFacilitationEngineState: () => serviceRegistry.get<unknown>('facilitationEngine'),
       getPluginCatalog: () => pluginCatalog,
@@ -6969,7 +6969,7 @@ async function main(): Promise<void> {
       getMessages: () => conversationMessages?.hub,
       engineSources: facilitationEngineSources,
       reportedEngineState: () => serviceRegistry.get<unknown>('facilitationEngine'),
-      ownPosts: ownIdentityPostLog,
+      ownPosts: ownBotPostLog,
       getPrivateMessages: () => privateMessageRouter,
       getAddressedMessages: () => addressedMessageRouter,
       getLinkRequests: () => linkRequestRouter,
@@ -7107,7 +7107,7 @@ async function main(): Promise<void> {
         const agent = getRegistry()?.get(slug)?.built.bundle.agent;
         return agent ? emitterOf(agent) : undefined;
       },
-      ownChannelKey: (slug, channel) => getRegistry()?.channelIdentityFor(slug, channel)?.channelKey,
+      ownChannelKey: (slug, channel) => getRegistry()?.botFor(slug, channel)?.channelKey,
       dataPlanGuardOf: (slug) => getRegistry()?.get(slug)?.built.dataPlanGuard,
       // The agent's OWN read tools: granted plugin tools without write
       // capabilities, and MCP tools their server declares read-only — never
@@ -7283,7 +7283,7 @@ async function main(): Promise<void> {
       const bots: { slug: string; name: string; channelKey: string }[] = [];
       for (const raw of keys) {
         const channelKey = normalizeAgentIdentityKey(raw);
-        const owner = registry.identityForChannel(channelType, channelKey);
+        const owner = registry.botForChannel(channelType, channelKey);
         if (!owner || bots.some((b) => b.slug === owner.agent.slug)) continue;
         bots.push({ slug: owner.agent.slug, name: owner.agent.name ?? owner.agent.slug, channelKey });
       }
@@ -7301,7 +7301,7 @@ async function main(): Promise<void> {
       const bots: { slug: string; name: string; channelKey: string }[] = [];
       for (const appId of present) {
         const channelKey = `28:${appId}`;
-        const owner = registry.identityForChannel(channelType, channelKey);
+        const owner = registry.botForChannel(channelType, channelKey);
         if (!owner || seen.has(owner.agent.slug)) continue;
         seen.add(owner.agent.slug);
         bots.push({ slug: owner.agent.slug, name: owner.agent.name ?? owner.agent.slug, channelKey });
@@ -7364,7 +7364,7 @@ async function main(): Promise<void> {
       createChatPeerAgentsProvider({
         resolveTurn: () => ambientTurnFrom(routineTurnContext.current()),
         resolveOpener: (channelType, botChannelKey) =>
-          getRegistry()?.identityForChannel(channelType, botChannelKey)?.agent.slug,
+          getRegistry()?.botForChannel(channelType, botChannelKey)?.agent.slug,
         listPresent: presentBots,
         peerGate,
       }),
@@ -7376,7 +7376,7 @@ async function main(): Promise<void> {
       listServers: () => conductorMcpServerStore.listMcpServers(),
       getMcp: () => runtimeMcpManager,
       toConfig: mcpRowToConfig,
-      // Same policy the orchestrator dispatch enforces (scan verdicts, acks, disabled servers).
+      // Same policy the orchestrator dispatch enforces (scan verdicts, acknowledgements, disabled servers).
       dispatchDenial: mcpDispatchDenial,
       log: (m) => console.log(m),
     });
@@ -7475,7 +7475,7 @@ async function main(): Promise<void> {
       // ad-hoc outbound webhook without an installed connector.
       // `mcp:<serverId>:<tool>` ids are connected MCP servers' tools — dispatched to the
       // McpManager in the operator trust class (same as the Control Center test-call),
-      // service delegation only; see mcpActionInvoker.ts.
+      // the shared sign-in only; see mcpActionInvoker.ts.
       invokeAction: (toolId, input) =>
         toolId === WEBHOOK_POST_ACTION_ID
           ? invokeWebhookPostAction(input)
@@ -7659,7 +7659,7 @@ async function main(): Promise<void> {
         // SAME provisioned-identity table inbound routing uses — so "who
         // opened it" and "who was addressed" can never be two different answers.
         resolveOpener: (channelType, botChannelKey) =>
-          getRegistry()?.identityForChannel(channelType, botChannelKey)?.agent.slug,
+          getRegistry()?.botForChannel(channelType, botChannelKey)?.agent.slug,
         // Presence (see `presentBots` above) — the gate below decides who of
         // the present may actually take part.
         listPartners: presentBots,
@@ -8236,7 +8236,7 @@ async function main(): Promise<void> {
       // installed plugin is actually configured (never reads secret VALUES).
       vault: secretVault,
       // Issue #453 — read-only code-scan verdict on the detail response
-      // plus the operator ack endpoint. Lookup only, never scans on GET.
+      // plus the operator acknowledgement endpoint. Lookup only, never scans on GET.
       verdicts: pluginVerdictLookup,
       // #884 — the Hub's "X of Y ready" count called every plugin ready while
       // the LLM provider it routes through had no verified credential. This is
@@ -9359,7 +9359,7 @@ async function main(): Promise<void> {
   // (operator-facing endpoints) share the same instances. All three are
   // backed by the v2 schema on `drafts.db`, so no extra storage backend
   // appears for this feature.
-  const builderUserChoice = new UserChoiceCoordinator({ bus: builderSpecBus });
+  const builderClarifyingQuestion = new ClarifyingQuestionCoordinator({ bus: builderSpecBus });
   const builderTriageLog = new BuilderTriageLog({ dbPath: DRAFTS_DB_PATH });
   await builderTriageLog.open();
   const builderGithubIssueCache = new GithubIssueCache({ dbPath: DRAFTS_DB_PATH });
@@ -9457,7 +9457,7 @@ async function main(): Promise<void> {
     // surfacing as the misleading "Required: source" error in the Builder
     // chat. See BUILDER_AGENT_MAX_TOKENS in config.ts.
     helperMaxTokens: config.BUILDER_AGENT_MAX_TOKENS,
-    userChoice: builderUserChoice,
+    clarifyingQuestion: builderClarifyingQuestion,
     triageLog: builderTriageLog,
     githubIssueCache: builderGithubIssueCache,
     upstreamIssueConfig,
@@ -9508,7 +9508,7 @@ async function main(): Promise<void> {
       previewSecretBuffer.clear();
       // Wake any pending ask_user_choice promises so the turns waiting
       // on them resolve before we close the DB.
-      builderUserChoice.cancelAll();
+      builderClarifyingQuestion.cancelAll();
       await builderGithubIssueCache.close();
       await builderTriageLog.close();
       await builderWorkaroundStateStore.close();
@@ -9616,7 +9616,7 @@ async function main(): Promise<void> {
       // submitted issues.
       issueReporting: {
         store: draftStore,
-        userChoice: builderUserChoice,
+        clarifyingQuestion: builderClarifyingQuestion,
         githubIssueCache: builderGithubIssueCache,
         ...(builderIssueCreator ? { issueCreator: builderIssueCreator } : {}),
         bus: builderSpecBus,
@@ -9789,21 +9789,21 @@ async function main(): Promise<void> {
   // Constructed after the conductor block so the group resolver + binding
   // lookup are already set when Postgres is available; deny-by-default for
   // plugins like every other kernel service.
-  // #2043 — sending as an agent's OWN identity: identity from the registry
+  // #2043 — sending as an agent's OWN bot: identity from the registry
   // (never the default bot). A post into a conversation is authorized by an
   // execution scope; the message subscriptions are where people are looked up.
-  const ownIdentitySend = {
+  const ownBotSend = {
     identityFor: (agentSlug: string, channelType: string) =>
-      getRegistry()?.channelIdentityFor(agentSlug, channelType),
+      getRegistry()?.botFor(agentSlug, channelType),
     ...(conversationMessages ? { subscriptions: conversationMessages.hub } : {}),
-    archetypeAddsOwnIdentitySend: (agentSlug: string) =>
-      archetypeAdds(getRegistry()?.get(agentSlug)?.agent, 'own_identity_send'),
+    archetypeAddsOwnBotSend: (agentSlug: string) =>
+      archetypeAdds(getRegistry()?.get(agentSlug)?.agent, 'own_bot_send'),
     getRoster: (
       channelType: string,
       conversationId: string,
       opts?: { readonly asChannelKey?: string },
     ) => conversationRosterRegistry.getRoster(channelType, conversationId, opts),
-    // The AI marking of own-identity posts, by the rule of the agent's turn
+    // The AI marking of own-bot posts, by the rule of the agent's turn
     // answers; folded only where the channel has no AI label of its own.
     disclosure: {
       disclosureFor: (agentSlug: string, channelType: string, text?: string) =>
@@ -9815,10 +9815,10 @@ async function main(): Promise<void> {
   // as its own identity; nowhere else is it consulted.
   contributionDeliveryRef.current = createContributionDelivery({
     providers: conversationSendRegistry,
-    identityFor: ownIdentitySend.identityFor,
+    identityFor: ownBotSend.identityFor,
     ...(graphPool ? { botPresence: createBotPresenceStore(graphPool, (m) => console.log(m)) } : {}),
-    getRoster: ownIdentitySend.getRoster,
-    disclosure: ownIdentitySend.disclosure,
+    getRoster: ownBotSend.getRoster,
+    disclosure: ownBotSend.disclosure,
     log: (m) => console.log(m),
   });
   // #2043 — 'agentTurn@2': the engine runs a turn as a facilitator, as an
@@ -9832,9 +9832,9 @@ async function main(): Promise<void> {
     executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),
     maxTurnsPerMinute: config.AGENT_TURN_MAX_PER_MINUTE,
     // #2048 — the audience of a facilitator's turn is the conversation, read
-    // as the agent's OWN identity (never the default bot's view).
+    // as the agent's OWN bot (never the default bot's view).
     roster: async (channelType, conversationId, agentSlug) => {
-      const identity = getRegistry()?.channelIdentityFor(agentSlug, channelType);
+      const identity = getRegistry()?.botFor(agentSlug, channelType);
       if (!identity) return undefined;
       return conversationRosterRegistry.getRoster(channelType, conversationId, {
         asChannelKey: identity.channelKey,
@@ -9852,7 +9852,7 @@ async function main(): Promise<void> {
     providers: targetedSendRegistry,
     ...(targetedGroupResolver ? { resolveGroupMembers: targetedGroupResolver } : {}),
     ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
-    ownIdentity: ownIdentitySend,
+    ownBot: ownBotSend,
     log: (m) => console.log(m),
   });
   // #2319 — the owner notice of a credential ask goes out through it.
@@ -9863,9 +9863,9 @@ async function main(): Promise<void> {
     // #330 C3b — conversation-addressed proactive send (group nudges).
     conversation: createConversationSendService({
       providers: conversationSendRegistry,
-      ownIdentity: ownIdentitySend,
+      ownBot: ownBotSend,
       ...(conversationMessages ? { openQuestions: conversationMessages.openQuestions } : {}),
-      onOwnIdentityDelivered: ownIdentityPostLog.record,
+      onOwnBotDelivered: ownBotPostLog.record,
       log: (m) => console.log(m),
     }),
     // #2091 — 'conversationSend@2': sends drawn from an execution scope.
@@ -9874,7 +9874,7 @@ async function main(): Promise<void> {
       direct: {
         providers: targetedSendRegistry,
         ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
-        ownIdentity: ownIdentitySend,
+        ownBot: ownBotSend,
         log: (m) => console.log(m),
       },
       messages: () => conversationMessages?.hub,
@@ -9892,8 +9892,8 @@ async function main(): Promise<void> {
       declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.direct_messages ?? null,
       findPerson: directoryStore ? (personId) => directoryStore.findById(personId) : undefined,
       providers: targetedSendRegistry,
-      identityFor: ownIdentitySend.identityFor,
-      disclosure: ownIdentitySend.disclosure,
+      identityFor: ownBotSend.identityFor,
+      disclosure: ownBotSend.disclosure,
       ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
       log: (m) => console.log(m),
     },

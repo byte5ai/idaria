@@ -1,4 +1,4 @@
-// Posting into a conversation as an agent's OWN identity: the kernel-internal
+// Posting into a conversation as an agent's OWN bot: the kernel-internal
 // delivery behind 'conversationSend@2' (`scopedSendService.ts`). Deliberately
 // thin next to targetedDeliveryService: no principal resolution, one
 // conversation, one delivery, and like every delivery path here,
@@ -28,13 +28,13 @@ import { CARD_QUESTION_KINDS, CONVERSATION_REACTIONS, type ConversationReaction,
 import type { MessageSubscription } from './conversationMessages/store.js';
 import type { ConversationSendRegistry } from './conversationSendRegistry.js';
 import {
-  markOwnIdentityMessage,
-  ownIdentitySendNotAdded,
+  markOwnBotMessage,
+  ownBotSendNotAdded,
   readPoll,
   resolveMentions,
   unreachable,
-  type OwnIdentityDeps,
-} from './ownIdentitySend.js';
+  type OwnBotDeps,
+} from './ownBotSend.js';
 import {
   canGoOutAsText,
   cardAsPlainMessage,
@@ -69,7 +69,7 @@ export interface ConversationCardUpdateInput {
 }
 
 /**
- * #2091 — what an own-identity action stands on: an execution scope
+ * #2091 — what an own-bot action stands on: an execution scope
  * authorized it (`conversationSend@2`) for a process, and `subscriptions`
  * are that process's. Mentions are resolved against them.
  */
@@ -110,8 +110,8 @@ const NO_GROUND =
 
 export function createConversationSendService(deps: {
   providers: ConversationSendRegistry;
-  /** Own-identity sends. Absent (no registry) → every send is refused. */
-  ownIdentity?: OwnIdentityDeps;
+  /** Own-bot sends. Absent (no registry) → every send is refused. */
+  ownBot?: OwnBotDeps;
   /**
    * #2086 — where a card or poll that went out as plain text keeps its open
    * question, so a typed reply can become a `card_answer`. Absent: such a card
@@ -119,7 +119,7 @@ export function createConversationSendService(deps: {
    */
   openQuestions?: OpenCardQuestionStore;
   /** Told about every message that went out as an agent's own identity. */
-  onOwnIdentityDelivered?: (agentSlug: string, channelType: string, conversationId: string) => void;
+  onOwnBotDelivered?: (agentSlug: string, channelType: string, conversationId: string) => void;
   log?: (msg: string) => void;
 }): ConversationSendService {
   const log = deps.log ?? (() => undefined);
@@ -201,7 +201,7 @@ export function createConversationSendService(deps: {
     // default bot. So only a provider that DECLARED it is asked.
     if (provider.supports?.asChannelKey !== true) {
       log(
-        `[channels] own-identity send to ${input.channelType}/${input.conversationId} refused: the channel plugin does not declare supports.asChannelKey`,
+        `[channels] own-bot send to ${input.channelType}/${input.conversationId} refused: the channel plugin does not declare supports.asChannelKey`,
       );
       return unreachable(
         'no_identity',
@@ -217,8 +217,8 @@ export function createConversationSendService(deps: {
     const outgoing = plain.message;
     // Mentions degrade by contract: a channel without them shows plain text.
     const { mentions, ...withoutMentions } = outgoing;
-    const marked = markOwnIdentityMessage(
-      deps.ownIdentity?.disclosure,
+    const marked = markOwnBotMessage(
+      deps.ownBot?.disclosure,
       { agentSlug: input.agentSlug, channelType: input.channelType, target: input.conversationId },
       mentions && provider.supports.mentions !== true ? withoutMentions : outgoing,
       provider.supports,
@@ -239,11 +239,11 @@ export function createConversationSendService(deps: {
     }
   }
 
-  async function sendAsOwnIdentity(
+  async function sendAsOwnBot(
     input: ConversationSendInput,
     ground: AuthorizedSendGround,
   ): Promise<TargetedDeliveryOutcome> {
-    const identity = ownIdentityOf(input);
+    const identity = ownBotOf(input);
     if ('outcome' in identity) return identity;
     let poll: TargetedMessage['poll'];
     if (input.message.poll !== undefined) {
@@ -268,18 +268,18 @@ export function createConversationSendService(deps: {
     };
     const outcome = await deliver(input, message, identity.channelKey);
     if (outcome.outcome === 'delivered') {
-      deps.onOwnIdentityDelivered?.(input.agentSlug, input.channelType, input.conversationId);
+      deps.onOwnBotDelivered?.(input.agentSlug, input.channelType, input.conversationId);
     }
     return outcome;
   }
 
-  /** The identity an own-identity action goes out as, or the refusal. */
-  function ownIdentityOf(scope: {
+  /** The identity an own-bot action goes out as, or the refusal. */
+  function ownBotOf(scope: {
     agentSlug: string;
     channelType: string;
-  }): { own: OwnIdentityDeps; channelKey: string } | Extract<TargetedDeliveryOutcome, { outcome: 'unreachable' }> {
-    const own = deps.ownIdentity;
-    const notAdded = ownIdentitySendNotAdded(own, scope.agentSlug);
+  }): { own: OwnBotDeps; channelKey: string } | Extract<TargetedDeliveryOutcome, { outcome: 'unreachable' }> {
+    const own = deps.ownBot;
+    const notAdded = ownBotSendNotAdded(own, scope.agentSlug);
     if (notAdded) {
       return unreachable('not_permitted', notAdded) as Extract<TargetedDeliveryOutcome, { outcome: 'unreachable' }>;
     }
@@ -300,7 +300,7 @@ export function createConversationSendService(deps: {
     // back as the same answer event.
     const asText = deps.openQuestions !== undefined;
     return {
-      asOwnIdentity: provider.supports?.asChannelKey === true,
+      asOwnBot: provider.supports?.asChannelKey === true,
       mentions: provider.supports?.mentions === true,
       // Only when the method is really there, and as a named identity.
       reactions: provider.supports?.reactions === true && provider.supports.asChannelKey === true && typeof provider.react === 'function',
@@ -337,7 +337,7 @@ export function createConversationSendService(deps: {
       if (!ground) {
         return { outcome: 'unreachable', code: 'not_permitted', message: NO_GROUND };
       }
-      const identity = ownIdentityOf(input);
+      const identity = ownBotOf(input);
       if ('outcome' in identity) return identity;
       const provider = deps.providers.get(input.channelType);
       if (!provider) {
@@ -386,7 +386,7 @@ export function createConversationSendService(deps: {
         return { outcome: 'unreachable', code: 'channel_error', message: `unknown reaction '${String(input.reaction)}'` };
       }
       if (!ground) return { outcome: 'unreachable', code: 'not_permitted', message: NO_GROUND };
-      const identity = ownIdentityOf(input);
+      const identity = ownBotOf(input);
       if ('outcome' in identity) return { outcome: 'unreachable', code: identity.code, message: identity.message };
       const provider = deps.providers.get(input.channelType);
       if (!provider || !capabilitiesOf(provider).reactions || !provider.react) {
@@ -413,7 +413,7 @@ export function createConversationSendService(deps: {
         );
         return { outcome: 'unreachable', code: 'not_permitted', message: NO_GROUND };
       }
-      return sendAsOwnIdentity(input, ground);
+      return sendAsOwnBot(input, ground);
     },
   };
 }

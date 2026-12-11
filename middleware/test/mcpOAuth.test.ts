@@ -13,9 +13,9 @@ import {
   SERVICE_USER_KEY,
   UNRESOLVED_IDENTITY,
   auditIdentity,
-  parseDelegation,
+  parseSignInMode,
   resolveMcpUserKey,
-} from '../src/services/mcpDelegation.js';
+} from '../src/services/mcpSignInMode.js';
 import {
   redactAuditError,
   redactSecrets,
@@ -705,42 +705,42 @@ describe('W0-1 D1 — RFC 9207 iss validation at the OAuth callback', () => {
   });
 });
 
-describe('W0-1 D2 — delegation: fail closed instead of borrowing the operator identity', () => {
+describe('W0-1 D2 — sign-in mode: fail closed instead of borrowing the operator identity', () => {
   it('per_user + resolvable identity → that identity', () => {
-    assert.equal(resolveMcpUserKey({ delegation: 'per_user' }, 'alice@example.com'), 'alice@example.com');
+    assert.equal(resolveMcpUserKey({ signInMode: 'per_user' }, 'alice@example.com'), 'alice@example.com');
   });
 
   it('per_user + UNRESOLVABLE identity → null (never the operator)', () => {
     for (const candidate of [null, undefined, '', '   ']) {
-      const resolved = resolveMcpUserKey({ delegation: 'per_user' }, candidate);
+      const resolved = resolveMcpUserKey({ signInMode: 'per_user' }, candidate);
       assert.equal(resolved, null, `candidate ${JSON.stringify(candidate)} must not resolve`);
       assert.notEqual(resolved, SERVICE_USER_KEY);
       assert.notEqual(resolved, 'operator');
     }
   });
 
-  it('service delegation is the explicit opt-in that keeps a shared identity', () => {
-    assert.equal(resolveMcpUserKey({ delegation: 'service' }, null), SERVICE_USER_KEY);
+  it('the shared sign-in is the explicit opt-in that keeps a shared identity', () => {
+    assert.equal(resolveMcpUserKey({ signInMode: 'service' }, null), SERVICE_USER_KEY);
     // Grandfathered rows must keep resolving to the historical literal, or
     // migration 0031 would silently orphan their stored tokens.
     assert.equal(SERVICE_USER_KEY, 'operator');
   });
 
-  it('service delegation ignores a caller identity (one shared token by design)', () => {
-    assert.equal(resolveMcpUserKey({ delegation: 'service' }, 'alice@example.com'), SERVICE_USER_KEY);
+  it('the shared sign-in ignores a caller identity (one shared token by design)', () => {
+    assert.equal(resolveMcpUserKey({ signInMode: 'service' }, 'alice@example.com'), SERVICE_USER_KEY);
   });
 
   it('audit identity is never blank — an unattributable call is recorded as such', () => {
-    assert.equal(auditIdentity({ delegation: 'per_user' }, null), UNRESOLVED_IDENTITY);
-    assert.equal(auditIdentity({ delegation: 'per_user' }, 'bob'), 'bob');
-    assert.equal(auditIdentity({ delegation: 'service' }, null), SERVICE_USER_KEY);
+    assert.equal(auditIdentity({ signInMode: 'per_user' }, null), UNRESOLVED_IDENTITY);
+    assert.equal(auditIdentity({ signInMode: 'per_user' }, 'bob'), 'bob');
+    assert.equal(auditIdentity({ signInMode: 'service' }, null), SERVICE_USER_KEY);
   });
 
-  it('parseDelegation rejects anything outside the CHECK constraint', () => {
-    assert.equal(parseDelegation('per_user'), 'per_user');
-    assert.equal(parseDelegation('service'), 'service');
+  it('parseSignInMode rejects anything outside the CHECK constraint', () => {
+    assert.equal(parseSignInMode('per_user'), 'per_user');
+    assert.equal(parseSignInMode('service'), 'service');
     for (const bad of ['operator', 'PER_USER', '', null, undefined, 1, {}]) {
-      assert.equal(parseDelegation(bad), null, `${JSON.stringify(bad)} must not parse`);
+      assert.equal(parseSignInMode(bad), null, `${JSON.stringify(bad)} must not parse`);
     }
   });
 
@@ -760,7 +760,7 @@ describe('W0-1 D2 — delegation: fail closed instead of borrowing the operator 
       vault: { get: async () => 'SHARED-OPERATOR-TOKEN', set: async () => {} } as never,
       redirectUri: 'https://host/cb',
     });
-    const server = { id: 'srv-1', name: 'srv', delegation: 'per_user' as const };
+    const server = { id: 'srv-1', name: 'srv', signInMode: 'per_user' as const };
     const userKey = resolveMcpUserKey(server, undefined);
     assert.equal(userKey, null);
     // The production call sites short-circuit on null, so the operator's token
@@ -852,7 +852,7 @@ describe('W0-1 D3 — concurrent refresh is single-flight (MUTATION-CHECKED)', (
       name: 'srv',
       endpoint: 'https://srv.example/mcp',
       transport: 'http',
-      delegation: 'per_user',
+      signInMode: 'per_user',
     } as never;
     return { svc, server, tokenPosts: () => tokenPosts, tokenWrites };
   }
@@ -1032,7 +1032,7 @@ describe('refresh keeps what the provider leaves out (RFC 6749 §5.1/§6)', () =
       name: 'srv',
       endpoint: 'https://srv.example/mcp',
       transport: 'http',
-      delegation: 'per_user',
+      signInMode: 'per_user',
     } as never;
     return {
       getToken: () => svc.getValidAccessToken(server, 'user-a'),
@@ -1801,7 +1801,7 @@ describe('RFC 8707 resource indicator on token requests', () => {
       name: 'srv',
       endpoint: 'https://srv.example/mcp',
       transport: 'http',
-      delegation: 'per_user',
+      signInMode: 'per_user',
     } as never;
 
     const { authorizeUrl } = await svc.beginAuthorization(server, 'user-a');

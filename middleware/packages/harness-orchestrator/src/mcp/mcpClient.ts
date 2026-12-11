@@ -270,7 +270,7 @@ export type McpCallOutcome = 'ok' | 'fail' | 'input_required';
  * - `input_required`  the tool asked for user input; parked for a chat turn, or
  *                     refused for an unattended caller.
  * - `blocked`         nothing was sent: the auth provider had no identity to
- *                     act as (`per_user` delegation, #1906).
+ *                     act as (`per_user` sign-in mode, #1906).
  * - `outcome_unknown` the request was sent and no answer came (ADR-0205).
  */
 export type McpCallStatus =
@@ -333,7 +333,7 @@ export type McpCallObserver = (entry: McpCallLogEntry) => void;
 /** Dispatch-time policy gate (issue #454, codex-fold 2). Returns a
  *  model-facing error string to DENY the call, or null to allow it. Runs on
  *  every `callTool`, so policy changes (re-discover found a risk, operator
- *  acked one) apply immediately — no registry rebuild required for
+ *  acknowledged one) apply immediately — no registry rebuild required for
  *  enforcement. Denied calls are still audit-logged. */
 export type McpCallGuard = (serverId: string, toolName: string) => string | null;
 
@@ -649,7 +649,7 @@ function looksTransient(text: string): boolean {
 const HTTP_NOT_FOUND = 404;
 
 /** The literal an auth provider records for a call with no identity to act
- *  as (`UNRESOLVED_IDENTITY` in the kernel's `mcpDelegation.ts`). */
+ *  as (`UNRESOLVED_IDENTITY` in the kernel's `mcpSignInMode.ts`). */
 const UNRESOLVED_ACTING_IDENTITY = 'unresolved';
 
 /**
@@ -1617,7 +1617,7 @@ export class McpManager {
     }
     // Dispatch-time policy gate (issue #454): checked on EVERY call, so a
     // verdict that turned risky on re-discover blocks immediately and an
-    // operator ack unblocks immediately — independent of registry rebuilds.
+    // operator acknowledgement unblocks immediately — independent of registry rebuilds.
     try {
       const denial = this.options?.guard?.(cfg.id, toolName);
       if (denial) {

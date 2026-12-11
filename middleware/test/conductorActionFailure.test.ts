@@ -161,7 +161,7 @@ describe('MCP action invoker throws a typed McpActionError', () => {
     id: '2f1c7a10-0000-4000-8000-000000000001',
     name: 'pleo',
     status: 'enabled',
-    delegation: 'service',
+    signInMode: 'service',
     discoveredTools: [],
   };
   function invoker(over: { status?: string; server?: Record<string, unknown>; denial?: string | null }) {
@@ -184,7 +184,7 @@ describe('MCP action invoker throws a typed McpActionError', () => {
   });
 
   it('marks local refusals as refused', async () => {
-    for (const over of [{ server: { status: 'disabled' } }, { server: { delegation: 'per_user' } }, { denial: 'scan verdict blocks it' }]) {
+    for (const over of [{ server: { status: 'disabled' } }, { server: { signInMode: 'per_user' } }, { denial: 'scan verdict blocks it' }]) {
       await assert.rejects(invoker(over)(MCP_ID, {}), (err: unknown) => err instanceof McpActionError && err.mcpStatus === 'refused');
     }
   });

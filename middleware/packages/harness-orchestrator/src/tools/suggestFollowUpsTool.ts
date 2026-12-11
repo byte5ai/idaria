@@ -94,7 +94,7 @@ export const suggestFollowUpsToolSpec = {
 
 /**
  * Orchestrator-side handler for `suggest_follow_ups`. Unlike
- * `AskUserChoiceTool`, this is **non-blocking** — the turn runs to
+ * `ClarifyingQuestionTool`, this is **non-blocking** — the turn runs to
  * completion, and the stored suggestions are drained as a sidecar on the
  * final `done` event. The LLM invokes it alongside (not instead of) its
  * natural answer.

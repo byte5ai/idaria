@@ -80,7 +80,7 @@ export function principalOfChannelUser(author: { readonly id: string }): string 
  */
 export function createSubscriptionGroundCheck(deps: {
   engineSources: () => FacilitationEngineSources;
-  getConfigStore: () => Pick<ConfigStore, 'getAgentById' | 'listChannelIdentities'> | undefined;
+  getConfigStore: () => Pick<ConfigStore, 'getAgentById' | 'listBots'> | undefined;
 }): (subscription: MessageSubscription) => Promise<string | undefined> {
   return async (subscription) => {
     const installed = deps
@@ -94,7 +94,7 @@ export function createSubscriptionGroundCheck(deps: {
     if (!agent) return 'the agent was deleted';
     if (agent.status !== 'enabled') return 'the agent is disabled';
     if (!archetypeAdds(agent, 'conversation_messages')) return 'the agent is not a facilitator';
-    const identities = await store.listChannelIdentities();
+    const identities = await store.listBots();
     const own = identities.find(
       (identity) => identity.agentId === agent.id && identity.channelType === subscription.channelType,
     );
@@ -112,7 +112,7 @@ export interface ConversationMessagesWiringDeps {
   readonly invites: Pick<ObservedConversationInvites, 'get'>;
   readonly botPresence?: Pick<BotPresenceStore, 'botAppIdsIn'>;
   readonly engineSources: () => FacilitationEngineSources;
-  readonly getConfigStore: () => Pick<ConfigStore, 'getAgentById' | 'listChannelIdentities'> | undefined;
+  readonly getConfigStore: () => Pick<ConfigStore, 'getAgentById' | 'listBots'> | undefined;
   /** LISTEN for subscription changes of other machines (one pooled
    *  connection). Off = the periodic reconcile alone. */
   readonly listen: boolean;
@@ -167,7 +167,7 @@ export async function wireConversationMessages(
     store,
     typedReplies: { store: openQuestions },
     resolveAgent: (slug) => deps.getRegistry()?.get(slug)?.agent,
-    identityFor: (slug, channelType) => deps.getRegistry()?.channelIdentityFor(slug, channelType),
+    identityFor: (slug, channelType) => deps.getRegistry()?.botFor(slug, channelType),
     isBotPresent: createBotPresenceCheck({
       invites: deps.invites,
       ...(deps.botPresence ? { botPresence: deps.botPresence } : {}),

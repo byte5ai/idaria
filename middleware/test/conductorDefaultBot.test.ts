@@ -23,7 +23,7 @@ import type { EphemeralAttachment } from '../src/conductor/ephemeralAttachmentsS
  * default bot; normal chat routed it to the active agent `fallback`, but the
  * Conductor looked only at provisioned identities (`agent_teams_identities`),
  * where the default bot has no row — and its `say` step could not have spoken
- * back either (`channelIdentityFor` → none).
+ * back either (`botFor` → none).
  */
 
 const DEFAULT_BOT = '28:737c6ddd-6d4e-4599-8dc3-260281ea906e';
@@ -63,24 +63,24 @@ function registry(world: FakeWorld): OrchestratorRegistry {
   });
   const isActive = (slug: string | undefined): slug is string =>
     slug !== undefined && world.active.includes(slug);
-  const identityForChannel = (type: string, key: string) => {
+  const botForChannel = (type: string, key: string) => {
     const slug = type === 'teams' ? world.identities[key] : undefined;
     return isActive(slug) ? entry(slug) : undefined;
   };
   return {
-    identityForChannel,
+    botForChannel,
     identityOwnerFor: (type: string, key: string) => {
       const slug = type === 'teams' ? world.identities[key] : undefined;
       return slug ? `id-${slug}` : undefined;
     },
     resolveByChannel: (type: string, key: string) => {
-      const owned = identityForChannel(type, key);
+      const owned = botForChannel(type, key);
       if (owned) return owned;
       const bound = world.bindings?.[key];
       if (isActive(bound)) return entry(bound);
       return isActive(world.fallback) ? entry(world.fallback) : undefined;
     },
-    channelIdentityFor: (slug: string, type: string) => {
+    botFor: (slug: string, type: string) => {
       if (type !== 'teams' || !isActive(slug)) return undefined;
       const key = Object.keys(world.identities).find((k) => world.identities[k] === slug);
       return key ? { channelType: 'teams', channelKey: key } : undefined;

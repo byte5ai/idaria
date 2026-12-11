@@ -263,14 +263,14 @@ describe('disconnect and delete routes', () => {
   type Audit = Parameters<NonNullable<AgentBuilderRouterOptions['auditMcpOAuthDisconnect']>>[0];
 
   /** The operator router over the harness. The server is on `service`
-   *  delegation, so the acting identity is the shared `operator`. */
+   *  sign-in mode, so the acting identity is the shared `operator`. */
   async function api(h: ReturnType<typeof mcpOAuthHarness>): Promise<{
     base: string;
     audits: Audit[];
     deletedServers: string[];
     changed: string[];
   }> {
-    (h.server as { delegation: string }).delegation = 'service';
+    (h.server as { signInMode: string }).signInMode = 'service';
     const audits: Audit[] = [];
     const deletedServers: string[] = [];
     const changed: string[] = [];

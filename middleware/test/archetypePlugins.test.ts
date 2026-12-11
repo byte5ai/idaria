@@ -58,7 +58,7 @@ const FACILITATOR_BLOCK = {
   omits: [...ARCHETYPE_OMISSIONS],
   omission_reasons: { memory: 'a facilitator keeps no general memory (plugin wording)' },
   adds: [...ARCHETYPE_ADDITIONS],
-  requires: ['own_channel_identity'],
+  requires: ['own_bot'],
   role_contract: CONTRACT,
 };
 
@@ -144,7 +144,7 @@ describe('the archetype descriptor of a manifest', () => {
       id: 'facilitator',
       omits: [...ARCHETYPE_OMISSIONS],
       adds: [...ARCHETYPE_ADDITIONS],
-      requires: ['own_channel_identity'],
+      requires: ['own_bot'],
       noun: 'a facilitator',
       label: { en: 'Facilitator', de: 'Facilitator' },
       labelPlural: { en: 'Facilitators', de: 'Facilitatoren' },
@@ -256,7 +256,7 @@ describe('registration: what is installed is what is enforced', () => {
     assert.match(getArchetype('facilitator')?.omissionReasons?.memory ?? '', /plugin wording/);
     assert.equal(archetypeOmits({ archetype: 'facilitator' }, 'memory'), true);
     assert.equal(archetypeAdds({ archetype: 'facilitator' }, 'agent_turn'), true);
-    assert.equal(archetypeRequires({ archetype: 'facilitator' }, 'own_channel_identity'), true);
+    assert.equal(archetypeRequires({ archetype: 'facilitator' }, 'own_bot'), true);
 
     // Unchanged installed set: nothing is done twice.
     assert.deepEqual(await h.sync.sync(), { registered: [], removed: [], conflicts: [] });

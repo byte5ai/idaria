@@ -11,7 +11,7 @@ import {
   type CacheFetch,
 } from '../../src/plugins/builder/githubIssueCache.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
-import { UserChoiceCoordinator } from '../../src/plugins/builder/userChoiceCoordinator.js';
+import { ClarifyingQuestionCoordinator } from '../../src/plugins/builder/clarifyingQuestionCoordinator.js';
 import { reportPlatformIssueTool } from '../../src/plugins/builder/tools/reportPlatformIssue.js';
 import type { BuilderToolContext } from '../../src/plugins/builder/tools/types.js';
 
@@ -350,10 +350,10 @@ describe('reportPlatformIssueTool', () => {
   });
 });
 
-describe('askUserChoiceTool', () => {
+describe('clarifyingQuestionTool', () => {
   it('returns unavailable when the coordinator is not wired', async () => {
-    const { askUserChoiceTool } = await import(
-      '../../src/plugins/builder/tools/askUserChoice.js'
+    const { clarifyingQuestionTool } = await import(
+      '../../src/plugins/builder/tools/clarifyingQuestion.js'
     );
     const tmp = mkdtempSync(join(tmpdir(), 'ask-tool-test-'));
     const dbPath = join(tmp, 'd.db');
@@ -385,7 +385,7 @@ describe('askUserChoiceTool', () => {
       templateRoot: '/tmp/x',
       referenceCatalog: {},
     };
-    const result = await askUserChoiceTool.run(
+    const result = await clarifyingQuestionTool.run(
       {
         question: 'Workaround?',
         options: [
@@ -401,8 +401,8 @@ describe('askUserChoiceTool', () => {
   });
 
   it('resolves with the operator-picked value', async () => {
-    const { askUserChoiceTool } = await import(
-      '../../src/plugins/builder/tools/askUserChoice.js'
+    const { clarifyingQuestionTool } = await import(
+      '../../src/plugins/builder/tools/clarifyingQuestion.js'
     );
     const tmp = mkdtempSync(join(tmpdir(), 'ask-tool-test-'));
     const dbPath = join(tmp, 'd.db');
@@ -410,7 +410,7 @@ describe('askUserChoiceTool', () => {
     await store.open();
     const draft = await store.create('alice@example.com', 'X');
     const bus = new SpecEventBus();
-    const coord = new UserChoiceCoordinator({
+    const coord = new ClarifyingQuestionCoordinator({
       bus,
       timeoutMs: 5000,
       generateId: () => 'cid-1',
@@ -438,9 +438,9 @@ describe('askUserChoiceTool', () => {
       buildFailureBudget: { recordFail: () => 0, reset: () => undefined, limit: 1000 },
       templateRoot: '/tmp/x',
       referenceCatalog: {},
-      userChoice: coord,
+      clarifyingQuestion: coord,
     };
-    const pending = askUserChoiceTool.run(
+    const pending = clarifyingQuestionTool.run(
       {
         question: 'Workaround or pause?',
         options: [

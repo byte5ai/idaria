@@ -66,7 +66,7 @@ function setup() {
   const turnService = (callerPluginId = ENGINE) =>
     createScopedAgentTurnService({
       engineTurns: runAsEngineTurn,
-      getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => ['teams'] }) as never,
+      getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithBot: () => ['teams'] }) as never,
       callerPluginId,
       isEngine: () => true,
       history: new AgentTurnHistory(),

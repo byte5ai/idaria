@@ -12,7 +12,7 @@ import type { Request, Response } from 'express';
 import type { McpServerRow } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../auth/adminAuditLog.js';
-import { resolveMcpUserKey } from '../services/mcpDelegation.js';
+import { resolveMcpUserKey } from '../services/mcpSignInMode.js';
 import type { DirectoryPerson, DirectoryStore } from './directoryStore.js';
 import { teamsSsoUserOf } from '../auth/requestIdentity.js';
 import { verifiedCallerOnly } from '../auth/verifiedCaller.js';
@@ -79,7 +79,7 @@ export function createDirectoryConnectRouter(deps: DirectoryConnectDeps): Router
         res.status(404).json({ code: 'directory.unknown_server' });
         return;
       }
-      // A service-delegated server is the operator's to connect, not a person's.
+      // A server with the shared sign-in is the operator's to connect, not a person's.
       if (resolveMcpUserKey(server, person.externalId) !== person.externalId) {
         res.status(409).json({ code: 'directory.not_per_user' });
         return;

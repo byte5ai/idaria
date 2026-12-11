@@ -13,7 +13,7 @@ import {
 
 class FakeVerdictStore implements SkillVerdictStore {
   readonly verdicts = new Map<string, SkillVerdictRow>();
-  readonly acks = new Map<string, { ackedBy: string; ackedAt: Date }>();
+  readonly acknowledgements = new Map<string, { acknowledgedBy: string; acknowledgedAt: Date }>();
   upsertVerdictCalls = 0;
 
   async getVerdict(contentHash: string, verifierVersion: string): Promise<SkillVerdictRow | undefined> {
@@ -25,15 +25,15 @@ class FakeVerdictStore implements SkillVerdictStore {
     this.verdicts.set(this.verdictKey(row.contentHash, row.verifierVersion), row);
   }
 
-  async getAck(
+  async getAcknowledgement(
     contentHash: string,
     verifierVersion: string,
-  ): Promise<{ ackedBy: string; ackedAt: Date } | undefined> {
-    return this.acks.get(this.verdictKey(contentHash, verifierVersion));
+  ): Promise<{ acknowledgedBy: string; acknowledgedAt: Date } | undefined> {
+    return this.acknowledgements.get(this.verdictKey(contentHash, verifierVersion));
   }
 
-  async upsertAck(contentHash: string, verifierVersion: string, ackedBy: string): Promise<void> {
-    this.acks.set(this.verdictKey(contentHash, verifierVersion), { ackedBy, ackedAt: new Date() });
+  async upsertAcknowledgement(contentHash: string, verifierVersion: string, acknowledgedBy: string): Promise<void> {
+    this.acknowledgements.set(this.verdictKey(contentHash, verifierVersion), { acknowledgedBy, acknowledgedAt: new Date() });
   }
 
   private verdictKey(contentHash: string, verifierVersion: string): string {
@@ -108,16 +108,16 @@ describe('getOrComputeVerdict', () => {
   });
 });
 
-describe('acks', () => {
+describe('acknowledgements', () => {
   it('are keyed by content_hash and verifier_version', async () => {
     const store = new FakeVerdictStore();
-    await store.upsertAck('hash-ack', 'v1', 'user-1');
+    await store.upsertAcknowledgement('hash-acknowledgement', 'v1', 'user-1');
 
-    assert.deepEqual(await store.getAck('hash-ack', 'v1'), {
-      ackedBy: 'user-1',
-      ackedAt: (await store.getAck('hash-ack', 'v1'))?.ackedAt,
+    assert.deepEqual(await store.getAcknowledgement('hash-acknowledgement', 'v1'), {
+      acknowledgedBy: 'user-1',
+      acknowledgedAt: (await store.getAcknowledgement('hash-acknowledgement', 'v1'))?.acknowledgedAt,
     });
-    assert.equal(await store.getAck('hash-ack', 'v2'), undefined);
+    assert.equal(await store.getAcknowledgement('hash-acknowledgement', 'v2'), undefined);
   });
 });
 

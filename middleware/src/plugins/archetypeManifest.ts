@@ -79,6 +79,46 @@ const RENAMED_OMISSIONS: Readonly<Record<string, { readonly to: ArchetypeOmissio
   sub_agent: { to: 'helper', adr: 'ADR 0462' },
 };
 
+/**
+ * The words of `adds` and `requires` that named the agent's bot before the
+ * code said bot (as an identity of the agent on a channel). Refused the same
+ * way: by name, with the word to write instead.
+ */
+const RENAMED_ADDITIONS: Readonly<Record<string, ArchetypeAddition>> = {
+  [['own', 'identity', 'send'].join('_')]: 'own_bot_send',
+};
+const RENAMED_REQUIREMENTS: Readonly<Record<string, ArchetypeRequirement>> = {
+  [['own', 'channel', 'identity'].join('_')]: 'own_bot',
+};
+
+function renamedBotWordIn(
+  names: unknown,
+  field: 'adds' | 'requires',
+  renamed: Readonly<Record<string, string>>,
+): RenamedManifestWord | undefined {
+  if (!Array.isArray(names)) return undefined;
+  for (const name of names) {
+    const to = typeof name === 'string' && Object.hasOwn(renamed, name) ? renamed[name] : undefined;
+    if (to !== undefined) {
+      return {
+        field: `archetype.${field}`,
+        name: String(name),
+        renamedTo: to,
+        message: `archetype.${field} names '${String(name)}', which is called '${to}' since an agent's channel account is its bot: rename it in the manifest`,
+      };
+    }
+  }
+  return undefined;
+}
+
+/** The renamed bot word an `archetype:` block still names in `adds` or `requires`. */
+function renamedBotWordOf(rawArchetype: Record<string, unknown>): RenamedManifestWord | undefined {
+  return (
+    renamedBotWordIn(rawArchetype['adds'], 'adds', RENAMED_ADDITIONS) ??
+    renamedBotWordIn(rawArchetype['requires'], 'requires', RENAMED_REQUIREMENTS)
+  );
+}
+
 /** A renamed word a manifest still uses: where, which, and what to write. */
 export interface RenamedManifestWord {
   /** Path in the manifest, as the refusal names it (`archetype.omits`). */
@@ -116,7 +156,8 @@ export function renamedOmissionOf(rawArchetype: unknown): RenamedManifestWord | 
   const inOmits = Array.isArray(omits) ? renamedOmissionIn(omits, 'omits') : undefined;
   if (inOmits) return inOmits;
   const reasons = rawArchetype['omission_reasons'];
-  return isObject(reasons) ? renamedOmissionIn(Object.keys(reasons), 'omission_reasons') : undefined;
+  const inReasons = isObject(reasons) ? renamedOmissionIn(Object.keys(reasons), 'omission_reasons') : undefined;
+  return inReasons ?? renamedBotWordOf(rawArchetype);
 }
 
 /** The rejection of a renamed omission named under `field`, if there is one. */
@@ -205,6 +246,8 @@ export function readArchetypeManifest(
   if (renamedOmit !== undefined) return { error: renamedOmit };
   const omits = readList<ArchetypeOmission>(raw['omits'], ARCHETYPE_OMISSIONS, 'omits', true);
   if ('error' in omits) return omits;
+  const renamedBotWord = renamedBotWordOf(raw);
+  if (renamedBotWord !== undefined) return { error: renamedBotWord.message };
   const adds = readList<ArchetypeAddition>(raw['adds'], ARCHETYPE_ADDITIONS, 'adds', false);
   if ('error' in adds) return adds;
   const requires = readList<ArchetypeRequirement>(raw['requires'], ARCHETYPE_REQUIREMENTS, 'requires', false);

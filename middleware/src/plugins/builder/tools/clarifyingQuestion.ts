@@ -36,7 +36,7 @@ type Result =
   | { ok: true; answer: string }
   | { ok: false; reason: 'cancelled' | 'timeout' | 'unavailable' };
 
-export const askUserChoiceTool: BuilderTool<Input, Result> = {
+export const clarifyingQuestionTool: BuilderTool<Input, Result> = {
   id: 'ask_user_choice',
   description:
     'Show the operator a smart-card with 2 to 4 buttons and wait for them ' +
@@ -51,10 +51,10 @@ export const askUserChoiceTool: BuilderTool<Input, Result> = {
     'counts as selecting a confirmation option.',
   input: InputSchema,
   async run(input, ctx) {
-    if (!ctx.userChoice) {
+    if (!ctx.clarifyingQuestion) {
       return { ok: false, reason: 'unavailable' };
     }
-    const { result } = ctx.userChoice.create({
+    const { result } = ctx.clarifyingQuestion.create({
       draftId: ctx.draftId,
       question: input.question,
       options: input.options,

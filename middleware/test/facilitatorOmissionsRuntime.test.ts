@@ -209,7 +209,7 @@ describe('facilitator runtime omissions', () => {
     const withReader = { ...deps, attachmentReader: {} } as OrchestratorDeps;
     const fac = buildForAgent(row(), withReader, RUNTIME, undefined, [ENGINE]);
     const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), withReader, RUNTIME, undefined, []);
-    for (const name of ['askUserChoiceTool', 'suggestFollowUpsTool', 'chatParticipantsTool', 'attachmentReader', 'readAttachmentTool']) {
+    for (const name of ['clarifyingQuestionTool', 'suggestFollowUpsTool', 'chatParticipantsTool', 'attachmentReader', 'readAttachmentTool']) {
       assert.equal(field(fac, name), undefined, `${name} must not exist for a facilitator`);
       assert.notEqual(field(std, name), undefined, `${name} stays for a standard agent`);
     }
@@ -476,7 +476,7 @@ describe('facilitator and other agents', () => {
         slug === agent.slug
           ? { agent, built: { bundle: { agent: { chat: () => Promise.reject(new Error('must not run')) } } } }
           : undefined,
-      identityForChannel: () => undefined,
+      botForChannel: () => undefined,
     }) as never;
 
   it('agent-to-agent: the peer gate is closed in both directions, whatever the switches say', async () => {

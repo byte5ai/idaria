@@ -71,7 +71,7 @@ const RESPONSE_VALUE_MAX = 4_000;
 
 /** One field the server wants filled in. Free text by construction — this is
  *  NOT the 2-4 button shape `ask_user_choice` uses, which is exactly why the
- *  channel payload is a sibling of `pendingUserChoice` and not a reuse. */
+ *  channel payload is a sibling of `pendingClarifyingQuestion` and not a reuse. */
 export interface McpInputField {
   readonly name: string;
   readonly label?: string;
@@ -174,7 +174,7 @@ export type PutPendingMcpInputResult = 'stored' | 'replay_capped';
  * reliably on both paths — reads that sentinel out of the batch's tool results
  * and claims the record, binding it to `{userId, sessionId}` at that moment.
  * The linkage is the tool result itself, exactly the mechanism
- * `extractToolEmittedChoice` already uses for plugin-emitted choice cards.
+ * `extractToolEmittedClarifyingQuestion` already uses for plugin-emitted choice cards.
  *
  * The security property is unchanged: a record can only ever be REPLAYED via
  * `take()` with the full triple, and it only acquires an owner from the turn
@@ -692,7 +692,7 @@ export const MCP_INPUT_REQUIRED_SENTINEL_PREFIX = '[mcp_input_required:';
 /**
  * The sentinel embeds the correlation id, which is what lets the orchestrator
  * link a parked record to THIS turn without any ambient context — see
- * {@link PendingMcpInputStore}. Same idea as the `_pendingUserChoice` payload
+ * {@link PendingMcpInputStore}. Same idea as the `_pendingClarifyingQuestion` payload
  * plugins emit in their tool-result strings.
  */
 export function mcpInputRequiredSentinel(record: PendingMcpInput): string {
@@ -880,7 +880,7 @@ export function parseMcpInputReply(
  * Scans in submission order and claims the FIRST sentinel; every later one in
  * the same batch is dropped, so a model that fired several MCP calls gets
  * exactly one card and no orphaned records linger. Deterministic with the
- * dispatch order, matching `extractToolEmittedChoice`'s documented rule.
+ * dispatch order, matching `extractToolEmittedClarifyingQuestion`'s documented rule.
  *
  * `results` carries the model-facing strings the orchestrator already holds — no
  * ambient context is consulted, which is the whole point (see

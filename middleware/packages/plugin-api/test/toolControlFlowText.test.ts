@@ -9,7 +9,7 @@
  *
  * The fixtures below are copied from their PRODUCERS — the app layer builds
  * the auth prompts (`middleware/src/index.ts` `onAuthFailure`,
- * `middleware/src/services/mcpDelegation.ts` `delegationBlockedMessage`) and
+ * `middleware/src/services/mcpSignInMode.ts` `signInBlockedMessage`) and
  * `McpManager`/tool handlers build the `Error:` strings — because this package
  * sits below both and cannot import them. If a producer's wording changes, the
  * pin here is what fails.
@@ -34,10 +34,10 @@ const AUTH_PROMPT_NEEDS_CLIENT =
   'one-time app registration.\n' +
   '<mcp-auth-required serverId="s-1" server="Strava" needsClient="true"></mcp-auth-required>';
 
-/** `mcpDelegation.ts` — per-user server with no caller identity. Carries NO
+/** `mcpSignInMode.ts` — per-user server with no caller identity. Carries NO
  *  machine block, so only the prefix identifies it. */
-const DELEGATION_BLOCKED =
-  '🔒 The MCP server "HR Payroll" is set to per-user delegation, but this ' +
+const SIGN_IN_BLOCKED =
+  '🔒 The MCP server "HR Payroll" is set to sign in as the user, but this ' +
   'conversation has no mapped user identity, so there is no one to act as. ' +
   'Nothing was sent to the server. Either sign in through a channel that maps ' +
   'your identity, or have an operator switch this server to a shared service ' +
@@ -58,9 +58,9 @@ describe('#1097 — isControlFlowToolResult', () => {
     assert.equal(isControlFlowToolResult(AUTH_PROMPT_CONNECT), true);
     assert.equal(isControlFlowToolResult(AUTH_PROMPT_NEEDS_CLIENT), true);
     assert.equal(
-      isControlFlowToolResult(DELEGATION_BLOCKED),
+      isControlFlowToolResult(SIGN_IN_BLOCKED),
       true,
-      'the delegation-blocked prompt carries no <mcp-auth-required> block — the prefix must carry it',
+      'the sign-in-blocked prompt carries no <mcp-auth-required> block — the prefix must carry it',
     );
   });
 

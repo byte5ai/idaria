@@ -226,12 +226,12 @@ describe('GET /mcp-servers/:id/auth-status', () => {
   });
 
   /** The operator router over the harness, acting as the shared identity
-   *  `operator` (the server row is switched to `service` delegation, so no
+   *  `operator` (the server row is switched to the shared sign-in (`service`), so no
    *  session is needed to resolve a user key). */
   async function authStatus(
     h: ReturnType<typeof mcpOAuthHarness>,
   ): Promise<Record<string, unknown>> {
-    (h.server as { delegation: string }).delegation = 'service';
+    (h.server as { signInMode: string }).signInMode = 'service';
     const options: AgentBuilderRouterOptions = {
       getConfigStore: () => ({}) as never,
       getGraphStore: () => h.graph,

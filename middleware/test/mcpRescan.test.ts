@@ -66,7 +66,7 @@ describe('rescanAllMcpServers (#463)', () => {
       },
       listMcpToolVerdicts: async (version: string) =>
         version === CURRENT_VERIFIER_VERSION ? upserted : [],
-      listMcpToolVerdictAcks: async () => [],
+      listMcpToolVerdictAcknowledgements: async () => [],
     } as unknown as AgentGraphStore;
     const manager = {
       listTools: async (cfg: { id: string }) => {
@@ -106,7 +106,7 @@ describe('rescanAllMcpServers (#463)', () => {
       bumpMcpGrantEpoch: async () => 0,
       bumpSkillBindingEpoch: async () => 0,
       listMcpToolVerdicts: async () => [],
-      listMcpToolVerdictAcks: async () => [],
+      listMcpToolVerdictAcknowledgements: async () => [],
       recordMcpServerScan: async () => {
         throw new Error('column does not exist');
       },
@@ -124,7 +124,7 @@ describe('rescanAllMcpServers (#463)', () => {
     const graph = {
       listMcpServers: async () => [server(DEAD, 'dead', 'enabled')],
       listMcpToolVerdicts: async () => [],
-      listMcpToolVerdictAcks: async () => [],
+      listMcpToolVerdictAcknowledgements: async () => [],
       recordMcpServerScan: async (_id: string, error: string | null) => {
         scans.push(error);
       },

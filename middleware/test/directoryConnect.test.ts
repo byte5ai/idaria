@@ -34,9 +34,9 @@ const person = (status: DirectoryPerson['status'] = 'active'): DirectoryPerson =
   deprovisionedAt: null,
 });
 
-const SERVER = { id: 'srv-1', name: 'Notion', delegation: 'per_user', transport: 'http', endpoint: 'https://mcp.example' };
+const SERVER = { id: 'srv-1', name: 'Notion', signInMode: 'per_user', transport: 'http', endpoint: 'https://mcp.example' };
 
-async function serve(opts: { oid?: string; personStatus?: DirectoryPerson['status']; delegation?: string; before?: RequestHandler }) {
+async function serve(opts: { oid?: string; personStatus?: DirectoryPerson['status']; signInMode?: string; before?: RequestHandler }) {
   const calls: { begin: unknown[]; complete: { completer: string | null; opts: unknown }[] } = { begin: [], complete: [] };
   const app = express();
   app.use(express.json());
@@ -52,7 +52,7 @@ async function serve(opts: { oid?: string; personStatus?: DirectoryPerson['statu
         findByExternalId: async (_s, tenant, oid) =>
           tenant === TENANT && oid === OID ? person(opts.personStatus) : null,
       },
-      listServers: async () => [{ ...SERVER, delegation: opts.delegation ?? 'per_user' } as never],
+      listServers: async () => [{ ...SERVER, signInMode: opts.signInMode ?? 'per_user' } as never],
       oauth: {
         isProtected: async () => true,
         beginAuthorization: async (_server, userKey, actor, o) => {
@@ -95,7 +95,7 @@ describe('ADR-0301 · directory connect routes', () => {
     for (const [opts, status, code] of [
       [{ oid: 'someone-else' }, 403, 'directory.not_a_person'],
       [{ oid: OID, personStatus: 'deprovisioned' as const }, 403, 'directory.not_a_person'],
-      [{ oid: OID, delegation: 'service' }, 409, 'directory.not_per_user'],
+      [{ oid: OID, signInMode: 'service' }, 409, 'directory.not_per_user'],
     ] as const) {
       const h = await serve(opts);
       try {

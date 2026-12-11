@@ -95,7 +95,7 @@ das Plugin selbst spricht nie mit Menschen.
       - `reference-maximum` — **PRIMÄR** für komplexe Specs (≥2 Tools,
         Smart-Cards, BG-Jobs, Routes, Service.provide,
         ctx.knowledgeGraph, ctx.llm, tool-emittiertes
-        `_pendingUserChoice`). `INTEGRATION.md` zuerst lesen — sie ist
+        `_pendingClarifyingQuestion`). `INTEGRATION.md` zuerst lesen — sie ist
         der kanonische Pattern-Index, jeder Block trägt Datei:Zeile-Refs.
       - `seo-analyst` — Sekundär für kompakte Plugins vom kind `tool`
         OHNE authentifizierte externe API, die nur 1–2 Analyzer-Tools

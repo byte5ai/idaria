@@ -18,7 +18,7 @@ import {
   GithubIssueCreator,
   type CreatorFetch,
 } from '../../src/plugins/builder/githubIssueCreator.js';
-import { UserChoiceCoordinator } from '../../src/plugins/builder/userChoiceCoordinator.js';
+import { ClarifyingQuestionCoordinator } from '../../src/plugins/builder/clarifyingQuestionCoordinator.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
 import { signIn } from '../_helpers/requestIdentity.js';
@@ -56,7 +56,7 @@ async function createHarness(opts: {
   const draft = await store.create(userEmail, 'Direct Create Test');
 
   const bus = new SpecEventBus();
-  const coord = new UserChoiceCoordinator({ bus, timeoutMs: 5000 });
+  const coord = new ClarifyingQuestionCoordinator({ bus, timeoutMs: 5000 });
   const cache = new GithubIssueCache({ dbPath, fetch: opts.cacheFetch });
   await cache.open();
 
@@ -84,7 +84,7 @@ async function createHarness(opts: {
       quota: new DraftQuota({ store, max: 50 }),
       issueReporting: {
         store,
-        userChoice: coord,
+        clarifyingQuestion: coord,
         githubIssueCache: cache,
         ...(issueCreator ? { issueCreator } : {}),
         upstream: {

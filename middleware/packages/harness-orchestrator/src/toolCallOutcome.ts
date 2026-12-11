@@ -16,7 +16,7 @@
 
 import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import type { AskObserver } from './tools/domainQueryTool.js';
-import { ASK_USER_CHOICE_TOOL_NAME } from './tools/askUserChoiceTool.js';
+import { CLARIFYING_QUESTION_TOOL_NAME } from './tools/clarifyingQuestionTool.js';
 import { SUGGEST_FOLLOW_UPS_TOOL_NAME } from './tools/suggestFollowUpsTool.js';
 import type { TurnHookPayload } from './turnHooks.js';
 import { V4_RENDER_TOOL_NAME } from './v4RenderSideChannel.js';
@@ -27,7 +27,7 @@ export const BOOKKEEPING_TOOL_NAMES: ReadonlySet<string> = new Set([
   MEMORY_TOOL_NAME,
   V4_RENDER_TOOL_NAME,
   SUGGEST_FOLLOW_UPS_TOOL_NAME,
-  ASK_USER_CHOICE_TOOL_NAME,
+  CLARIFYING_QUESTION_TOOL_NAME,
 ]);
 
 export function isBookkeepingTool(name: string): boolean {

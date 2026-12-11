@@ -113,7 +113,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     // Each agent has a bot of its own on the test channel (ADR-0134).
     for (const slug of ['management', 'accounting', 'hr']) {
       await pool.query(
-        `INSERT INTO agent_channel_identities (agent_id, channel_type, channel_key) VALUES ($1, $2, $3)`,
+        `INSERT INTO agent_bots (agent_id, channel_type, channel_key) VALUES ($1, $2, $3)`,
         [id(slug), CHANNEL_TYPE, `bot:${slug}`],
       );
     }
@@ -126,7 +126,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     coInvite = new TeamCoInvite({
       store: teams,
       identityOwnerFor: (channelType, channelKey) =>
-        snapshot.channelIdentities?.find((i) => i.channelType === channelType && i.channelKey === channelKey)
+        snapshot.bots?.find((i) => i.channelType === channelType && i.channelKey === channelKey)
           ?.agentId,
       agentById: (agentId) => {
         const agent = new SnapshotRoutingView(snapshot).agentById(agentId);
@@ -134,7 +134,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
       },
       ownChannelKey: (slug, channelType) => {
         const agent = snapshot.agents.find((a) => a.slug === slug);
-        return snapshot.channelIdentities?.find((i) => i.agentId === agent?.id && i.channelType === channelType)
+        return snapshot.bots?.find((i) => i.agentId === agent?.id && i.channelType === channelType)
           ?.channelKey;
       },
       isAvailableTo: (agentId, sender) => {
@@ -402,7 +402,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   });
 
   it('a member without a bot of its own is never replaced by another bot', async () => {
-    await pool.query(`DELETE FROM agent_channel_identities WHERE agent_id = $1`, [ids['accounting']]);
+    await pool.query(`DELETE FROM agent_bots WHERE agent_id = $1`, [ids['accounting']]);
     await reload();
     await personAdds('room-ops', 'bot:management', MARTA);
     assert.deepEqual(statusIn(await invitations(), 'room-ops'), { accounting: 'no_own_bot', hr: 'invited' });

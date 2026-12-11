@@ -53,7 +53,7 @@ import {
   type TurnContextValue,
 } from '@idaria/orchestrator';
 
-import { UNRESOLVED_IDENTITY, auditIdentity } from '../../src/services/mcpDelegation.js';
+import { UNRESOLVED_IDENTITY, auditIdentity } from '../../src/services/mcpSignInMode.js';
 import { McpManager, Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 // ── fake MCP server ─────────────────────────────────────────────────────────
@@ -253,11 +253,11 @@ function harness(
     onToolCall: (entry) => audit.push(entry),
     auth: {
       // Mirrors the production wiring in `src/index.ts`: the identity is
-      // resolved from the TURN CONTEXT, per server delegation mode.
+      // resolved from the TURN CONTEXT, per server sign-in mode.
       getToken: async () => null,
       onAuthFailure: async () => null,
       resolveIdentity: async () =>
-        auditIdentity({ delegation: 'per_user' }, turnContext.current()?.mcpUserKey),
+        auditIdentity({ signInMode: 'per_user' }, turnContext.current()?.mcpUserKey),
     },
   });
   const registry = new NativeToolRegistry();
@@ -487,7 +487,7 @@ describe('MCP audit attribution on a streaming turn (W3-A)', () => {
     assert.notEqual(
       row.actingIdentity,
       UNRESOLVED_IDENTITY,
-      'per_user delegation recorded `unresolved` despite a resolvable caller',
+      'per_user sign-in mode recorded `unresolved` despite a resolvable caller',
     );
     assert.equal(row.actingIdentity, 'alice@example.com');
     // The row must be attributed to THIS turn, never to the adapter's outer

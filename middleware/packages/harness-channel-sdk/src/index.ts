@@ -210,7 +210,7 @@ export type {
   RunAgentInvocation,
   DiagramAttachment,
   OutgoingFileAttachment,
-  PendingUserChoice,
+  PendingClarifyingQuestion,
   PendingSlotCard,
   // #544 W2-1 — MCP mid-call input request.
   McpInputCardField,

@@ -166,9 +166,9 @@ describe('agent step — a revoked grant ends the discussion run', () => {
       get: (slug: string) => (slug === 'hr' ? entry : undefined),
       list: () => [entry],
       resolveByChannel: () => entry,
-      identityForChannel: () => undefined,
+      botForChannel: () => undefined,
       identityOwnerFor: () => undefined,
-      channelIdentityFor: () => undefined,
+      botFor: () => undefined,
     } as unknown as OrchestratorRegistry;
   }
   const step = { id: 'speak', kind: 'agent', agentId: 'hr', prompt: 'p', say: { channel: 'teams' } } as unknown as Step;

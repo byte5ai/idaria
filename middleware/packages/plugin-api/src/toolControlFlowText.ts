@@ -61,8 +61,8 @@ export const TOOL_ERROR_PREFIX = 'Error:';
 
 /**
  * Exact prefix every MCP auth prompt starts with (`onAuthFailure` in
- * `middleware/src/index.ts`, `delegationBlockedMessage` in
- * `middleware/src/services/mcpDelegation.ts`). The producers live in the app
+ * `middleware/src/index.ts`, `signInBlockedMessage` in
+ * `middleware/src/services/mcpSignInMode.ts`). The producers live in the app
  * layer, so the prefix is pinned by `toolControlFlowText.test.ts` against the
  * real message shapes rather than shared by import.
  */

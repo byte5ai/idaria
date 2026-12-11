@@ -56,7 +56,7 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
       removeChannelBinding: async (channelType: string, channelKey: string) => {
         bindings = bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
       },
-      listChannelIdentities: async () => [],
+      listBots: async () => [],
     } as unknown as ConfigStore;
     const app = express();
     app.use(express.json());

@@ -4,7 +4,7 @@
 // that opens a facilitation), the turn's own answer is dropped instead of
 // being posted next to it. A counter, never a log of what was said.
 
-export interface OwnIdentityPostLog {
+export interface OwnBotPostLog {
   record(agentSlug: string, channelType: string, conversationId: string): void;
   count(agentSlug: string, channelType: string, conversationId: string): number;
 }
@@ -12,7 +12,7 @@ export interface OwnIdentityPostLog {
 const keyOf = (agentSlug: string, channelType: string, conversationId: string): string =>
   JSON.stringify([agentSlug, channelType, conversationId]);
 
-export function createOwnIdentityPostLog(): OwnIdentityPostLog {
+export function createOwnBotPostLog(): OwnBotPostLog {
   const counts = new Map<string, number>();
   return {
     record(agentSlug, channelType, conversationId) {

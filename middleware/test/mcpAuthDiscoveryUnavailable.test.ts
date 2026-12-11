@@ -277,7 +277,7 @@ describe('MCP operator routes on discovery failures', () => {
       status: 'enabled',
       lastDiscoveredAt: null,
       discoveredTools: [],
-      delegation: 'service',
+      signInMode: 'service',
       source: 'manual',
       registryId: null,
       license: null,
@@ -291,8 +291,8 @@ describe('MCP operator routes on discovery failures', () => {
     };
     const graph = {
       listMcpServers: () => Promise.resolve([row]),
-      setMcpServerDelegation: (_id: string, delegation: 'per_user' | 'service') => {
-        row.delegation = delegation;
+      setMcpServerSignInMode: (_id: string, signInMode: 'per_user' | 'service') => {
+        row.signInMode = signInMode;
         return Promise.resolve({ ...row });
       },
       getMcpOAuthToken: () => Promise.resolve(undefined),
@@ -420,8 +420,8 @@ describe('MCP operator routes on discovery failures', () => {
     assert.equal(body['code'], 'issuer_mismatch');
   });
 
-  async function putDelegation(base: string, body: unknown): Promise<Response> {
-    return fetch(`${base}/delegation`, {
+  async function putSignInMode(base: string, body: unknown): Promise<Response> {
+    return fetch(`${base}/sign-in-mode`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -430,31 +430,41 @@ describe('MCP operator routes on discovery failures', () => {
 
   it('#1933 — switching to service needs a confirmation, and is audited', async () => {
     const base = await harness({ upstreamStatus: 401, discover: unavailable });
-    assert.equal((await putDelegation(base, { delegation: 'per_user' })).status, 200);
+    assert.equal((await putSignInMode(base, { signInMode: 'per_user' })).status, 200);
     audits.length = 0;
-    const refused = await putDelegation(base, { delegation: 'service' });
+    const refused = await putSignInMode(base, { signInMode: 'service' });
     assert.equal(refused.status, 409);
-    assert.equal(((await refused.json()) as { error: string }).error, 'delegation_confirmation_required');
+    assert.equal(((await refused.json()) as { error: string }).error, 'sign_in_mode_confirmation_required');
     assert.equal(audits.length, 0);
-    const ok = await putDelegation(base, { delegation: 'service', confirm: true });
+    const ok = await putSignInMode(base, { signInMode: 'service', confirm: true });
     assert.equal(ok.status, 200);
     assert.deepEqual(
       audits
-        .filter((a) => a['action'] === 'mcp_server.delegation_change')
+        .filter((a) => a['action'] === 'mcp_server.sign_in_mode_change')
         .map((a) => [
-          (a['before'] as { delegation: string }).delegation,
-          (a['after'] as { delegation: string }).delegation,
+          (a['before'] as { signInMode: string }).signInMode,
+          (a['after'] as { signInMode: string }).signInMode,
         ]),
       [['per_user', 'service']],
     );
   });
 
+  it('the retired body field delegation is refused by name, never read as the mode', async () => {
+    const base = await harness({ upstreamStatus: 401, discover: unavailable });
+    audits.length = 0;
+    const res = await putSignInMode(base, { delegation: 'service', confirm: true });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.deepEqual([body['error'], body['field'], body['renamed_to']], ['retired_field', 'delegation', 'signInMode']);
+    assert.equal(audits.length, 0);
+  });
+
   it('#1933 — a malformed server id is 404', async () => {
     const base = await harness({ upstreamStatus: 401, discover: unavailable });
-    const res = await fetch(base.replace(SERVER_ID, 'not-a-uuid') + '/delegation', {
+    const res = await fetch(base.replace(SERVER_ID, 'not-a-uuid') + '/sign-in-mode', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ delegation: 'per_user' }),
+      body: JSON.stringify({ signInMode: 'per_user' }),
     });
     assert.equal(res.status, 404);
   });

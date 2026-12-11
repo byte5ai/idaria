@@ -51,7 +51,7 @@ export type ConductorRunErrorCode =
    *  it may have taken effect. Retrying it is safe only for an idempotent action. */
   | 'action_outcome_unknown'
   /** The call was refused before it reached the service: server disabled, missing, not
-   *  service-delegated, blocked by policy, or it asked for input a run cannot give. */
+   *  set to the shared sign-in, blocked by policy, or it asked for input a run cannot give. */
   | 'action_refused'
   /** The service answered with an error (MCP `tool_error`). */
   | 'action_tool_error'

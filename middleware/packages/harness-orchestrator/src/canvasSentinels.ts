@@ -3,8 +3,8 @@
  *
  * Tier-3 tools (and, for `_pendingMutation`, the canvas client) emit structured
  * canvas payloads as in-band JSON sentinels embedded in their result string —
- * the same mechanism as `_pendingUserChoice` / `_pendingRoutineList`
- * (`parseToolEmittedChoice` / `parseToolEmittedRoutineList` in orchestrator.ts).
+ * the same mechanism as `_pendingClarifyingQuestion` / `_pendingRoutineList`
+ * (`parseToolEmittedClarifyingQuestion` / `parseToolEmittedRoutineList` in orchestrator.ts).
  *
  * This module ships the PARSERS and the authorization GATE only. They are NOT
  * yet wired into the orchestrator tool loop: enforcing the gate needs the

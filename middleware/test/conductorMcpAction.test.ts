@@ -7,7 +7,7 @@ import { mcpActionId, parseMcpActionId } from '../src/conductor/mcpActionId.js';
 import { createMcpActionInvoker, listMcpActions } from '../src/conductor/mcpActionInvoker.js';
 
 // MCP tools as Conductor action steps: id algebra, catalog derivation, and the
-// fail-closed dispatcher (service delegation only, errors never become results).
+// fail-closed dispatcher (the shared sign-in only, errors never become results).
 
 function server(over: Partial<McpServerRow> = {}): McpServerRow {
   return {
@@ -31,7 +31,7 @@ function server(over: Partial<McpServerRow> = {}): McpServerRow {
     kgIngest: false,
     configSchema: [],
     config: {},
-    delegation: 'service',
+    signInMode: 'service',
     ...over,
   } as McpServerRow;
 }
@@ -45,8 +45,8 @@ describe('mcp action ids', () => {
     assert.equal(parseMcpActionId('mcp::tool'), null);
   });
 
-  it('derives sorted ids for enabled service-delegated servers only, skipping nameless tools', () => {
-    const entries = listMcpActions([server(), server({ id: 'srv-2', status: 'disabled' }), server({ id: 'srv-3', delegation: 'per_user' })]);
+  it('derives sorted ids for enabled servers with the shared sign-in only, skipping nameless tools', () => {
+    const entries = listMcpActions([server(), server({ id: 'srv-2', status: 'disabled' }), server({ id: 'srv-3', signInMode: 'per_user' })]);
     assert.deepEqual(entries, [
       { id: 'mcp:srv-1:attach_receipt', serverName: 'Pleo' },
       { id: 'mcp:srv-1:list_missing_receipts', serverName: 'Pleo' },
@@ -89,13 +89,13 @@ describe('createMcpActionInvoker', () => {
     assert.deepEqual(calls[0]?.args, {});
   });
 
-  it('fails closed: unknown server, disabled server, non-service delegation — no call issued', async () => {
-    const { invoke, calls } = harness([server({ id: 'srv-1' }), server({ id: 'srv-off', status: 'disabled' }), server({ id: 'srv-user', delegation: 'per_user' })]);
+  it('fails closed: unknown server, disabled server, a sign-in mode other than service — no call issued', async () => {
+    const { invoke, calls } = harness([server({ id: 'srv-1' }), server({ id: 'srv-off', status: 'disabled' }), server({ id: 'srv-user', signInMode: 'per_user' })]);
     await assert.rejects(invoke('mcp:ghost:tool', {}), /mcp server not found/);
     await assert.rejects(invoke('mcp:srv-off:tool', {}), /mcp server disabled/);
-    await assert.rejects(invoke('mcp:srv-user:tool', {}), /service delegation/);
-    const { invoke: invokeUndefined } = harness([server({ delegation: undefined as unknown as 'service' })]);
-    await assert.rejects(invokeUndefined('mcp:srv-1:tool', {}), /service delegation/);
+    await assert.rejects(invoke('mcp:srv-user:tool', {}), /the shared sign-in/);
+    const { invoke: invokeUndefined } = harness([server({ signInMode: undefined as unknown as 'service' })]);
+    await assert.rejects(invokeUndefined('mcp:srv-1:tool', {}), /the shared sign-in/);
     assert.equal(calls.length, 0);
   });
 

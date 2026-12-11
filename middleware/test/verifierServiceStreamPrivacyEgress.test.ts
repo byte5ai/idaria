@@ -82,7 +82,7 @@ describe('VerifierService.chatStream — privacy egress', () => {
   it('a degraded or clarification done is not verified but is still finalized and delivered', async () => {
     for (const special of [
       { ...DONE, degraded: true } as ChatStreamEvent,
-      { ...DONE, pendingUserChoice: { question: 'Welche?', options: [] } } as unknown as ChatStreamEvent,
+      { ...DONE, pendingClarifyingQuestion: { question: 'Welche?', options: [] } } as unknown as ChatStreamEvent,
     ]) {
       const { orchestrator, state } = stubOrchestrator({ stream: [special], handOver: true, privacyActive: true });
       const { pipeline, inputs } = verdicts([APPROVED]);

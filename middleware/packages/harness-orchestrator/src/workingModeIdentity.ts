@@ -2,7 +2,7 @@
  * #2060 — a working mode never replaces who answers (spec 2043 §2.3, AVE §5.2).
  *
  * An agent of an archetype other than `standard` (today: the facilitator) has
- * a fixed identity: its name, its channel identity and, for the facilitator,
+ * a fixed identity: its name, its bot and, for the facilitator,
  * the neutrality contract. A working mode may change HOW it works (a
  * moderation method, a format), never WHO speaks. {@link withWorkingMode}
  * already composes every mode beneath the identity with a precedence line;

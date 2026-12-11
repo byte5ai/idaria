@@ -1,7 +1,7 @@
-// Sending as an agent's OWN channel identity (#2043): what the conversation
+// Sending as an agent's OWN bot (#2043): what the conversation
 // send and the targeted (DM) send share.
 //
-// A facilitator never speaks through another agent's bot. So an own-identity
+// A facilitator never speaks through another agent's bot. So an own-bot
 // send resolves the agent's identity and stops with `no_identity` when there
 // is none; there is no fallback to the default bot. Permission does not come
 // from an ephemeral attachment (the discussion relay's scope): a post into a
@@ -26,8 +26,8 @@ import { applyAiDisclosure, parsePrincipal, resolveAiDisclosure } from '@idaria/
 import type { ConversationMessageHub } from './conversationMessages/hub.js';
 import type { MessageSubscription } from './conversationMessages/store.js';
 
-export interface OwnIdentityDeps {
-  /** The agent's OWN identity on a channel; never the default bot. */
+export interface OwnBotDeps {
+  /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** The message subscriptions people are looked up in. Absent (no
    *  database) = nobody is found, so no person is mentioned or written to. */
@@ -41,16 +41,16 @@ export interface OwnIdentityDeps {
   ) => Promise<ConversationRoster | undefined>;
   /**
    * #2088 — does the agent's archetype add posting as its own identity
-   * (`own_identity_send` in its descriptor)? Absent = not asked (hosts
+   * (`own_bot_send` in its descriptor)? Absent = not asked (hosts
    * without an agent registry, unit tests).
    */
-  readonly archetypeAddsOwnIdentitySend?: (agentSlug: string) => boolean;
+  readonly archetypeAddsOwnBotSend?: (agentSlug: string) => boolean;
   /** The AI marking of what an agent posts as itself; see
-   *  {@link markOwnIdentityMessage}. Absent = the text goes out as given. */
-  readonly disclosure?: OwnIdentityDisclosure;
+   *  {@link markOwnBotMessage}. Absent = the text goes out as given. */
+  readonly disclosure?: OwnBotDisclosure;
 }
 
-export interface OwnIdentityDisclosure {
+export interface OwnBotDisclosure {
   /** The instance's disclosure for this agent on this channel, by the same
    *  rule as its turn answers. `undefined` = the operator turned it off. */
   /** `text` is the message being posted: the line follows its language (ADR-0320). */
@@ -80,8 +80,8 @@ export interface OwnIdentityDisclosure {
  * `agentTurn` returns its text without the sentence, so the marking is
  * decided here, at the send, and only here.
  */
-export function markOwnIdentityMessage(
-  disclosure: OwnIdentityDisclosure | undefined,
+export function markOwnBotMessage(
+  disclosure: OwnBotDisclosure | undefined,
   at: { readonly agentSlug: string; readonly channelType: string; readonly target: string },
   message: TargetedMessage,
   supports: SendProviderCapabilities | undefined,
@@ -90,7 +90,7 @@ export function markOwnIdentityMessage(
   if (!disclosure || supports?.aiLabel === true) return unchanged;
   let line: AiDisclosure | undefined;
   let alreadyShown: boolean;
-  const scope = `own-identity::${at.agentSlug}::${at.channelType}::${at.target}`;
+  const scope = `own-bot::${at.agentSlug}::${at.channelType}::${at.target}`;
   try {
     line = disclosure.disclosureFor(at.agentSlug, at.channelType, message.text);
     alreadyShown = disclosure.seen.hasSeen(scope);
@@ -113,9 +113,9 @@ export function markOwnIdentityMessage(
   };
 }
 
-/** The refusal for an agent whose archetype does not add own-identity sends. */
-export function ownIdentitySendNotAdded(deps: OwnIdentityDeps | undefined, agentSlug: string): string | undefined {
-  if (!deps?.archetypeAddsOwnIdentitySend || deps.archetypeAddsOwnIdentitySend(agentSlug)) return undefined;
+/** The refusal for an agent whose archetype does not add own-bot sends. */
+export function ownBotSendNotAdded(deps: OwnBotDeps | undefined, agentSlug: string): string | undefined {
+  if (!deps?.archetypeAddsOwnBotSend || deps.archetypeAddsOwnBotSend(agentSlug)) return undefined;
   return `the archetype of agent '${agentSlug}' does not add posting as its own identity`;
 }
 
@@ -154,7 +154,7 @@ function rosterMatch(roster: ConversationRoster | undefined, userIdLowerCase: st
  * roster provider). `undefined` = not a person of these conversations.
  */
 export async function resolveChannelUser(
-  deps: OwnIdentityDeps,
+  deps: OwnBotDeps,
   subscriptions: readonly MessageSubscription[],
   userOrPrincipal: string,
 ): Promise<ChannelUserRef | undefined> {
@@ -186,7 +186,7 @@ export async function resolveChannelUser(
 /** Mentions resolved to channel user references. A person who is not part of
  *  the conversation is left out: the text stays as it is. */
 export async function resolveMentions(
-  deps: OwnIdentityDeps,
+  deps: OwnBotDeps,
   subscriptions: readonly MessageSubscription[],
   mentions: readonly { readonly user: unknown; readonly text: unknown }[] | undefined,
 ): Promise<TargetedMention[]> {

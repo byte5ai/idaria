@@ -10,7 +10,7 @@ import type { DraftStore } from '../plugins/builder/draftStore.js';
 import type { GithubIssueCache } from '../plugins/builder/githubIssueCache.js';
 import type { GithubIssueCreator } from '../plugins/builder/githubIssueCreator.js';
 import type { SpecEventBus } from '../plugins/builder/specEventBus.js';
-import type { UserChoiceCoordinator } from '../plugins/builder/userChoiceCoordinator.js';
+import type { ClarifyingQuestionCoordinator } from '../plugins/builder/clarifyingQuestionCoordinator.js';
 import type {
   AgentSpecSkeleton,
   IssueRef,
@@ -22,7 +22,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
 /**
  * Native issue-reporting routes. Provides:
  *
- *   POST /drafts/:id/user-choice/:choiceId      — resolve a pending
+ *   POST /drafts/:id/clarifying-question/:choiceId      — resolve a pending
  *                                                  ask_user_choice
  *   POST /drafts/:id/workarounds/confirm-issue  — confirm a browser-
  *                                                  submitted issue
@@ -46,7 +46,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface BuilderIssueReportingDeps {
   store: DraftStore;
-  userChoice: UserChoiceCoordinator;
+  clarifyingQuestion: ClarifyingQuestionCoordinator;
   githubIssueCache: GithubIssueCache;
   /**
    * Issue #206 (v1.2) — GitHub-App-backed direct issue creator. Wired
@@ -72,7 +72,7 @@ export function registerBuilderIssueReportingRoutes(
   deps: BuilderIssueReportingDeps,
 ): void {
   router.post(
-    '/drafts/:id/user-choice/:choiceId',
+    '/drafts/:id/clarifying-question/:choiceId',
     async (req: Request, res: Response) => {
       const email = readEmail(req);
       if (!email) return sendJson(res, 401, { code: 'auth.missing' });
@@ -87,10 +87,10 @@ export function registerBuilderIssueReportingRoutes(
 
       const body = (req.body ?? {}) as { value?: unknown; answer?: unknown; cancel?: unknown };
       if (body.cancel === true) {
-        const ok = deps.userChoice.cancel({ draftId, choiceId });
+        const ok = deps.clarifyingQuestion.cancel({ draftId, choiceId });
         return sendJson(res, ok ? 200 : 404, {
           ok,
-          ...(ok ? {} : { code: 'builder.user_choice_not_found' }),
+          ...(ok ? {} : { code: 'builder.clarifying_question_not_found' }),
         });
       }
       const answer = typeof body.answer === 'string' ? body.answer.trim() : '';
@@ -99,17 +99,17 @@ export function registerBuilderIssueReportingRoutes(
         : body.value === undefined && answer.length > 0 && answer.length <= 2000 ? { answer } : null;
       if (!selection) {
         return sendJson(res, 400, {
-          code: 'builder.user_choice_invalid_value',
+          code: 'builder.clarifying_question_invalid_value',
         });
       }
-      const ok = deps.userChoice.resolve({
+      const ok = deps.clarifyingQuestion.resolve({
         draftId,
         choiceId,
         ...selection,
       });
       return sendJson(res, ok ? 200 : 404, {
         ok,
-        ...(ok ? {} : { code: 'builder.user_choice_not_found' }),
+        ...(ok ? {} : { code: 'builder.clarifying_question_not_found' }),
       });
     },
   );

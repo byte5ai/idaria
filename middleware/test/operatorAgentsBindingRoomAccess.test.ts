@@ -54,7 +54,7 @@ class FakeStore {
 const registry = {
   reload: () => Promise.resolve({ actions: [] }),
   instanceDefaultAgent: () => undefined,
-  identityForChannel: () => undefined,
+  botForChannel: () => undefined,
   resolveBinding: () => undefined,
   list: () => [],
   get: () => undefined,

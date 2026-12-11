@@ -92,7 +92,7 @@ describe('VerifierService.chatStream — enforce releases the text the verdict i
 describe('VerifierService.chatStream — enforce releases without a verdict carry their own answer', () => {
   it('a choice card releases its own text, not the response streamed before it', async () => {
     const card = done(
-      { pendingUserChoice: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } },
+      { pendingClarifyingQuestion: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } },
       'Welches Quartal meinst du?',
     );
     const script = rerunTurn(card);

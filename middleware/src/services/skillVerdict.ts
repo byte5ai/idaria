@@ -114,8 +114,8 @@ export interface SkillVerdictRow {
 export interface SkillVerdictStore {
   getVerdict(contentHash: string, verifierVersion: string): Promise<SkillVerdictRow | undefined>;
   upsertVerdict(row: SkillVerdictRow): Promise<void>;
-  getAck(contentHash: string, verifierVersion: string): Promise<{ ackedBy: string; ackedAt: Date } | undefined>;
-  upsertAck(contentHash: string, verifierVersion: string, ackedBy: string): Promise<void>;
+  getAcknowledgement(contentHash: string, verifierVersion: string): Promise<{ acknowledgedBy: string; acknowledgedAt: Date } | undefined>;
+  upsertAcknowledgement(contentHash: string, verifierVersion: string, acknowledgedBy: string): Promise<void>;
 }
 
 /**

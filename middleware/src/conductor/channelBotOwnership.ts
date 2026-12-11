@@ -35,7 +35,7 @@ import type { OrchestratorRegistry } from '@idaria/orchestrator';
 
 type BotRegistry = Pick<
   OrchestratorRegistry,
-  'identityForChannel' | 'identityOwnerFor' | 'resolveByChannel' | 'channelIdentityFor' | 'list'
+  'botForChannel' | 'identityOwnerFor' | 'resolveByChannel' | 'botFor' | 'list'
 >;
 
 /** The active agent a `channel_bindings` row binds this conversation to. */
@@ -108,7 +108,7 @@ export function resolveAddressedBot(
   conversationId?: string,
 ): AddressedBotResolution {
   const key = channelBotKey(rawBotKey);
-  const owned = registry.identityForChannel(channelType, key);
+  const owned = registry.botForChannel(channelType, key);
   if (owned) return { kind: 'agent', agentSlug: owned.agent.slug, via: 'identity' };
   const ownerAgentId = registry.identityOwnerFor(channelType, key);
   if (ownerAgentId !== undefined) {
@@ -139,7 +139,7 @@ export function speakingIdentityFor(
   defaultBotKey: DefaultChannelBotKey | undefined,
   conversationId?: string,
 ): { channelType: string; channelKey: string } | undefined {
-  const own = registry.channelIdentityFor(agentSlug, channelType);
+  const own = registry.botFor(agentSlug, channelType);
   if (own) return own;
   const configured = defaultBotKey?.(channelType);
   if (!configured) return undefined;

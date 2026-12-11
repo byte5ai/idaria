@@ -362,7 +362,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
           };
         }
         // The engine gets the text WITHOUT the AI disclosure sentence a turn
-        // folds into its answer. It posts this text through an own-identity
+        // folds into its answer. It posts this text through an own-bot
         // send, and the marking is decided there: the channel's AI label, or
         // the sentence once. Left in, a labelling channel showed both.
         const text = withoutFoldedAiDisclosure(answer.text, answer.aiDisclosure);
@@ -413,7 +413,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
           ? { shortDescription: agent.identityShortDescription.trim() }
           : {}),
         ...(language ? { language } : {}),
-        ownIdentityChannelTypes: registry?.channelTypesWithIdentity?.(agent.slug) ?? [],
+        ownBotChannelTypes: registry?.channelTypesWithBot?.(agent.slug) ?? [],
         ...(Object.keys(archetypeSettings).length > 0 ? { archetypeSettings } : {}),
       };
     },

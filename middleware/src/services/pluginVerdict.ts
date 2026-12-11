@@ -29,8 +29,8 @@ export interface PluginVerdictRow {
   readonly scannerVersion: string;
   readonly rationale: string | null;
   readonly computedAt: Date;
-  readonly ackBy: string | null;
-  readonly ackAt: Date | null;
+  readonly acknowledgedBy: string | null;
+  readonly acknowledgedAt: Date | null;
 }
 
 export interface PluginVerdictStore {
@@ -44,9 +44,9 @@ export interface PluginVerdictStore {
     verifierVersion: string,
   ): Promise<PluginVerdictRow | undefined>;
   /**
-   * Rewrites the scan columns. An existing operator ack survives only while
-   * the new severity is equal or BETTER than the severity acked (recorded
-   * at ack time); a WORSE re-scan result clears the ack — the operator
+   * Rewrites the scan columns. An existing operator acknowledgement survives only while
+   * the new severity is equal or BETTER than the severity acknowledged (recorded
+   * at acknowledgement time); a WORSE re-scan result clears the acknowledgement — the operator
    * never saw those findings.
    */
   upsertPluginVerdict(row: PluginVerdictRow): Promise<void>;
@@ -55,11 +55,11 @@ export interface PluginVerdictStore {
     verifierVersion: string,
   ): Promise<Map<string, PluginVerdictRow>>;
   /** Returns undefined when no verdict row exists to acknowledge. */
-  upsertPluginVerdictAck(
+  upsertPluginVerdictAcknowledgement(
     contentHash: string,
     verifierVersion: string,
-    ackedBy: string,
-  ): Promise<{ ackBy: string; ackAt: Date } | undefined>;
+    acknowledgedBy: string,
+  ): Promise<{ acknowledgedBy: string; acknowledgedAt: Date } | undefined>;
 }
 
 export interface ScheduleScanInput {
@@ -112,8 +112,8 @@ export function createPluginScanScheduler(
           scannerVersion: PLUGIN_SCANNER_VERSION,
           rationale: null,
           computedAt: new Date(),
-          ackBy: null,
-          ackAt: null,
+          acknowledgedBy: null,
+          acknowledgedAt: null,
         });
 
         const result = await deps.scanner.scan(input.installedDir);
@@ -126,8 +126,8 @@ export function createPluginScanScheduler(
           scannerVersion: result.scannerVersion,
           rationale: result.rationale,
           computedAt: new Date(),
-          ackBy: null,
-          ackAt: null,
+          acknowledgedBy: null,
+          acknowledgedAt: null,
         });
         log(
           `[plugin-scan] verdict id=${input.pluginId} sha=${input.sha256.slice(0, 12)} severity=${result.severity} findings=${result.findings.length}`,
@@ -149,7 +149,7 @@ export interface PluginVerdictView {
   readonly scanner_version: string;
   readonly rationale: string | null;
   readonly computed_at: string;
-  readonly ack: { by: string; at: string } | null;
+  readonly acknowledgement: { by: string; at: string } | null;
 }
 
 export function toPluginVerdictView(row: PluginVerdictRow): PluginVerdictView {
@@ -159,7 +159,7 @@ export function toPluginVerdictView(row: PluginVerdictRow): PluginVerdictView {
     scanner_version: row.scannerVersion,
     rationale: row.rationale,
     computed_at: row.computedAt.toISOString(),
-    ack: row.ackBy && row.ackAt ? { by: row.ackBy, at: row.ackAt.toISOString() } : null,
+    acknowledgement: row.acknowledgedBy && row.acknowledgedAt ? { by: row.acknowledgedBy, at: row.acknowledgedAt.toISOString() } : null,
   };
 }
 
@@ -173,7 +173,7 @@ export interface PluginVerdictLookup {
   /** Lookup only — never triggers a scan (safe on GET paths). */
   getForPlugin(pluginId: string): Promise<PluginVerdictView | undefined>;
   /** Acknowledge the current verdict; undefined when nothing is scanned. */
-  ack(pluginId: string, ackedBy: string): Promise<{ by: string; at: string } | undefined>;
+  acknowledge(pluginId: string, acknowledgedBy: string): Promise<{ by: string; at: string } | undefined>;
 }
 
 export function createPluginVerdictLookup(
@@ -191,15 +191,15 @@ export function createPluginVerdictLookup(
           await deps.store.getLatestPluginVerdict(pluginId, PLUGIN_SCANNER_VERSION);
       return row ? toPluginVerdictView(row) : undefined;
     },
-    async ack(pluginId, ackedBy) {
+    async acknowledge(pluginId, acknowledgedBy) {
       const sha = resolveHash(pluginId);
       if (!sha) return undefined;
-      const ack = await deps.store.upsertPluginVerdictAck(
+      const acknowledgement = await deps.store.upsertPluginVerdictAcknowledgement(
         sha,
         PLUGIN_SCANNER_VERSION,
-        ackedBy,
+        acknowledgedBy,
       );
-      return ack ? { by: ack.ackBy, at: ack.ackAt.toISOString() } : undefined;
+      return acknowledgement ? { by: acknowledgement.acknowledgedBy, at: acknowledgement.acknowledgedAt.toISOString() } : undefined;
     },
   };
 }

@@ -45,7 +45,7 @@ function harness(options: { refuse?: ExecutionRefusalCode; channelFails?: boolea
     callerPluginId: ENGINE,
     execution: () => (options.noDatabase ? undefined : execution),
     conversation: {
-      capabilities: () => ({ asOwnIdentity: true, mentions: true, poll: false, reactions: options.noReactions !== true }),
+      capabilities: () => ({ asOwnBot: true, mentions: true, poll: false, reactions: options.noReactions !== true }),
       react: (input: unknown, ground: unknown) => {
         order.push(`react(${JSON.stringify(input)})`);
         grounds.push(ground);
@@ -263,7 +263,7 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
   });
 });
 
-describe('#2091 the own-identity path under an established permission', () => {
+describe('#2091 the own-bot path under an established permission', () => {
   function sendService(identity: boolean) {
     const sent: { conversationId: string; asChannelKey?: string }[] = [];
     const service = createConversationSendService({
@@ -276,11 +276,11 @@ describe('#2091 the own-identity path under an established permission', () => {
           },
         }),
       } as never,
-      ownIdentity: {
+      ownBot: {
         identityFor: () => (identity ? { channelKey: '28:aaaa-mara' } : undefined),
         // No message subscription at all.
         subscriptions: { subscriptionsOf: () => [], findAuthor: () => Promise.resolve(undefined) },
-        archetypeAddsOwnIdentitySend: () => true,
+        archetypeAddsOwnBotSend: () => true,
       } as never,
     });
     return { service, sent };

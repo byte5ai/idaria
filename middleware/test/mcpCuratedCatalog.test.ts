@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import {
   entryMatches,
   isTrustedCatalogSource,
+  CatalogFormatError,
   McpCuratedCatalog,
   parseCatalogDocument,
   verifyCatalogEntry,
@@ -29,7 +30,7 @@ function pleoEntry(overrides: Record<string, unknown> = {}): Record<string, unkn
       vendor: 'Pleo Technologies A/S',
       vendor_verified: true,
       auth: { kind: 'oauth', issuer: 'https://mcp.pleo.io' },
-      recommended_delegation: 'service',
+      recommended_sign_in_mode: 'service',
       recommended_access: 'plugin_only',
       tools: {
         read: ['pleo_search_company_expenses', 'pleo_get_employees'],
@@ -89,13 +90,25 @@ describe('parseCatalogDocument (ADR-0418)', () => {
     assert.throws(() => parseCatalogDocument({ catalog_version: 2, servers: [pleoEntry()] }, HUB), /catalog_version/);
   });
 
+  it('refuses a document that still uses the retired key recommended_delegation, by name', () => {
+    const retired = pleoEntry({ recommended_delegation: 'service' });
+    delete (retired['catalog'] as Record<string, unknown>)['recommended_sign_in_mode'];
+    assert.throws(
+      () => parseCatalogDocument(doc(pleoEntry(), retired), HUB),
+      (err: unknown) =>
+        err instanceof CatalogFormatError &&
+        err.code === 'retired_catalog_key' &&
+        /recommended_delegation, which is called recommended_sign_in_mode/.test(err.message),
+    );
+  });
+
   it('drops an entry whose catalog object does not parse in full, never fills defaults', () => {
     const cases: Record<string, unknown>[] = [
       { id: 'Not Valid' },
       { vendor_verified: 'yes' },
       { auth: { kind: 'oauth' } },
       { auth: { kind: 'oauth', issuer: 'http://mcp.pleo.io' } },
-      { recommended_delegation: 'shared' },
+      { recommended_sign_in_mode: 'shared' },
       { recommended_access: 'agents' },
       { tools: { read: ['a'], write: ['a'] } },
       { test_tools: ['pleo_batch_add_receipts_to_expenses'] },

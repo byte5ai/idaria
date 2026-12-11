@@ -74,10 +74,10 @@ describe('#2066 agents.archetype_settings (pg)', { skip: !pgAvailable }, () => {
     const config = new ConfigStore(pool);
     const agent = await config.createAgent({ slug: 'tilda', name: 'Tilda', archetype: 'facilitator' });
     await pool.query(
-      `INSERT INTO agent_channel_identities (agent_id, channel_type, channel_key) VALUES ($1, 'telegram', 'tg:4242')`,
+      `INSERT INTO agent_bots (agent_id, channel_type, channel_key) VALUES ($1, 'telegram', 'tg:4242')`,
       [agent.id],
     );
-    const own = (await config.listChannelIdentities()).filter((i) => i.agentId === agent.id);
+    const own = (await config.listBots()).filter((i) => i.agentId === agent.id);
     assert.deepEqual(own.map((i) => [i.channelType, i.channelKey]), [['telegram', 'tg:4242']]);
   });
 

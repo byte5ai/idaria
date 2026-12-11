@@ -20,7 +20,7 @@ import { MEMORY_TOOL_NAME } from '../packages/harness-orchestrator/src/registry/
 import { KNOWLEDGE_GRAPH_TOOL_NAME } from '../packages/harness-orchestrator/src/knowledgeGraphTool.js';
 import { QUERY_DATASET_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/queryDatasetTool.js';
 import { CHAT_PARTICIPANTS_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/chatParticipantsTool.js';
-import { ASK_USER_CHOICE_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/askUserChoiceTool.js';
+import { CLARIFYING_QUESTION_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/clarifyingQuestionTool.js';
 import { SUGGEST_FOLLOW_UPS_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/suggestFollowUpsTool.js';
 import { READ_ATTACHMENT_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
 import { CONSULT_TOOL_NAME } from '../packages/harness-orchestrator/src/consultation/consultTool.js';
@@ -60,7 +60,7 @@ const KERNEL_REGISTERED_TOOLS = [
   KNOWLEDGE_GRAPH_TOOL_NAME,
   QUERY_DATASET_TOOL_NAME,
   CHAT_PARTICIPANTS_TOOL_NAME,
-  ASK_USER_CHOICE_TOOL_NAME,
+  CLARIFYING_QUESTION_TOOL_NAME,
   SUGGEST_FOLLOW_UPS_TOOL_NAME,
   READ_ATTACHMENT_TOOL_NAME,
   CONSULT_TOOL_NAME,

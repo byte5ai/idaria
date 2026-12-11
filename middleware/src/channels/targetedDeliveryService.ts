@@ -18,8 +18,8 @@ import { parsePrincipal } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER } from '@idaria/plugin-api';
 
 import { boundUnreachableOutcome, thrownChannelErrorText } from './channelErrorText.js';
-import { sendDirectAsOwnIdentity } from './ownIdentityDirectSend.js';
-import type { OwnIdentityDeps } from './ownIdentitySend.js';
+import { sendDirectAsOwnBot } from './ownBotDirectSend.js';
+import type { OwnBotDeps } from './ownBotSend.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 
 export interface TargetedDeliveryService {
@@ -29,7 +29,7 @@ export interface TargetedDeliveryService {
       channelType: string;
       principal: string;
       message: TargetedMessage;
-      /** #2043 — send as this agent's OWN identity (`ownIdentityDirectSend.ts`). */
+      /** #2043 — send as this agent's OWN bot (`ownBotDirectSend.ts`). */
       asAgentSlug?: string;
       userRef?: { kind: string; id: string };
     },
@@ -48,8 +48,8 @@ export function createTargetedDeliveryService(deps: {
    *  conductor channel-binding store). Absent = providers materialize 1:1
    *  conversations themselves (Teams proactive messaging can). */
   lookupConversationRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
-  /** #2043 — own-identity sends. Absent → `asAgentSlug` answers `no_identity`. */
-  ownIdentity?: OwnIdentityDeps;
+  /** #2043 — own-bot sends. Absent → `asAgentSlug` answers `no_identity`. */
+  ownBot?: OwnBotDeps;
   log?: (msg: string) => void;
 }): TargetedDeliveryService {
   const log = deps.log ?? (() => undefined);
@@ -130,10 +130,10 @@ export function createTargetedDeliveryService(deps: {
     async sendToPrincipal(input, callerPluginId) {
       // #2043 — a different scope and a different sender; nothing below runs.
       if (typeof input.asAgentSlug === 'string' && input.asAgentSlug.trim().length > 0) {
-        return sendDirectAsOwnIdentity(
+        return sendDirectAsOwnBot(
           {
             providers: deps.providers,
-            ...(deps.ownIdentity ? { ownIdentity: deps.ownIdentity } : {}),
+            ...(deps.ownBot ? { ownBot: deps.ownBot } : {}),
             ...(deps.lookupConversationRefs ? { lookupConversationRefs: deps.lookupConversationRefs } : {}),
             log,
           },

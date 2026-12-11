@@ -1,4 +1,4 @@
-// Direct message as an agent's OWN channel identity (#2043): the
+// Direct message as an agent's OWN bot (#2043): the
 // `asAgentSlug` branch of the targeted-send service.
 //
 // A facilitator reminds a person privately, or reports to the initiator, as
@@ -22,16 +22,16 @@ import { parsePrincipal } from '@idaria/channel-sdk';
 
 import { boundUnreachableOutcome, thrownChannelErrorText } from './channelErrorText.js';
 import {
-  markOwnIdentityMessage,
-  ownIdentitySendNotAdded,
+  markOwnBotMessage,
+  ownBotSendNotAdded,
   resolveChannelUser,
   unreachable,
-  type OwnIdentityDeps,
-} from './ownIdentitySend.js';
+  type OwnBotDeps,
+} from './ownBotSend.js';
 import type { MessageSubscription } from './conversationMessages/store.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 
-export interface OwnIdentityDirectSendInput {
+export interface OwnBotDirectSendInput {
   channelType: string;
   principal: string;
   message: TargetedMessage;
@@ -40,9 +40,9 @@ export interface OwnIdentityDirectSendInput {
   userRef?: { kind: string; id: string };
 }
 
-export interface OwnIdentityDirectSendDeps {
+export interface OwnBotDirectSendDeps {
   providers: TargetedSendRegistry;
-  ownIdentity?: OwnIdentityDeps;
+  ownBot?: OwnBotDeps;
   lookupConversationRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
   log: (msg: string) => void;
 }
@@ -66,9 +66,9 @@ function report(principalId: string, outcome: TargetedDeliveryOutcome): Targeted
   };
 }
 
-export async function sendDirectAsOwnIdentity(
-  deps: OwnIdentityDirectSendDeps,
-  input: OwnIdentityDirectSendInput,
+export async function sendDirectAsOwnBot(
+  deps: OwnBotDirectSendDeps,
+  input: OwnBotDirectSendInput,
   callerPluginId: string | undefined,
   /** #2091 — an execution scope authorized the message: the recipient is
    *  looked up in these subscriptions (the process's) instead of all the
@@ -89,8 +89,8 @@ export async function sendDirectAsOwnIdentity(
     };
   }
   const principalId = principal.userId;
-  const own = deps.ownIdentity;
-  const notAdded = ownIdentitySendNotAdded(own, input.asAgentSlug);
+  const own = deps.ownBot;
+  const notAdded = ownBotSendNotAdded(own, input.asAgentSlug);
   if (notAdded) return report(principalId, unreachable('not_permitted', notAdded));
   const identity = own?.identityFor(input.asAgentSlug, input.channelType);
   if (!own || !identity) {
@@ -110,7 +110,7 @@ export async function sendDirectAsOwnIdentity(
   const known = subscriptions.length > 0 ? await resolveChannelUser(own, subscriptions, principalId) : undefined;
   if (!known) {
     deps.log(
-      `[channels] own-identity DM by '${input.asAgentSlug}' to '${principalId}' (${input.channelType}) refused (not a person of a conversation it moderates)`,
+      `[channels] own-bot DM by '${input.asAgentSlug}' to '${principalId}' (${input.channelType}) refused (not a person of a conversation it moderates)`,
     );
     return report(
       principalId,
@@ -146,7 +146,7 @@ export async function sendDirectAsOwnIdentity(
   // honours `asChannelKey` is asked to send as the agent.
   if (provider.supports?.asChannelKey !== true) {
     deps.log(
-      `[channels] own-identity DM by '${input.asAgentSlug}' (${input.channelType}) refused: the channel plugin does not declare supports.asChannelKey`,
+      `[channels] own-bot DM by '${input.asAgentSlug}' (${input.channelType}) refused: the channel plugin does not declare supports.asChannelKey`,
     );
     return report(
       principalId,
@@ -164,7 +164,7 @@ export async function sendDirectAsOwnIdentity(
   // message carries text only; a `card` slipped into it is not handed to the
   // channel unvalidated.
   const { card: _card, ...withoutCard } = input.message;
-  const marked = markOwnIdentityMessage(
+  const marked = markOwnBotMessage(
     own.disclosure,
     { agentSlug: input.asAgentSlug, channelType: input.channelType, target: `user:${principalId}` },
     withoutCard,
@@ -178,19 +178,19 @@ export async function sendDirectAsOwnIdentity(
         marked.message,
         { asChannelKey: identity.channelKey },
       ),
-      { channelType: input.channelType, operation: 'own-identity direct send' },
+      { channelType: input.channelType, operation: 'own-bot direct send' },
       deps.log,
     );
     if (outcome.outcome === 'delivered') marked.delivered();
   } catch (err) {
     outcome = unreachable(
       'channel_error',
-      thrownChannelErrorText(err, { channelType: input.channelType, operation: `own-identity direct send to '${principalId}'` }, deps.log),
+      thrownChannelErrorText(err, { channelType: input.channelType, operation: `own-bot direct send to '${principalId}'` }, deps.log),
     );
   }
   if (outcome.outcome === 'unreachable') {
     deps.log(
-      `[channels] own-identity DM by '${input.asAgentSlug}' to '${principalId}' (${input.channelType}) unreachable: ${outcome.code}`,
+      `[channels] own-bot DM by '${input.asAgentSlug}' to '${principalId}' (${input.channelType}) unreachable: ${outcome.code}`,
     );
   }
   return report(principalId, outcome);

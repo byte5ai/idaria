@@ -36,7 +36,7 @@ function serverRow(id: string, overrides: Record<string, unknown>): Record<strin
     status: 'enabled',
     lastDiscoveredAt: null,
     discoveredTools: [],
-    delegation: 'service',
+    signInMode: 'service',
     source: 'manual',
     registryId: null,
     license: null,
@@ -88,7 +88,7 @@ async function makeHarness(
       return Promise.resolve({ id: '66666666-6666-4666-8666-666666666666', ...input });
     },
     listMcpToolVerdicts: () => Promise.resolve([]),
-    listMcpToolVerdictAcks: () => Promise.resolve([]),
+    listMcpToolVerdictAcknowledgements: () => Promise.resolve([]),
   };
   const refuseOauth = (name: string) => () => {
     oauthCalls.push(name);

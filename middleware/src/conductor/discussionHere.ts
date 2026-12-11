@@ -28,13 +28,13 @@ import type { ConductorDiscussionService } from './discussionService.js';
 export interface AmbientTurn {
   channelType: string;
   conversationId: string;
-  /** Channel identity key of the bot that received the turn (Teams: `28:<appId>`). */
+  /** Channel key of the bot that received the turn (Teams: `28:<appId>`). */
   botChannelKey?: string;
 }
 
 export type AmbientTurnResolver = () => AmbientTurn | undefined;
 
-/** Maps a bot's channel identity key back to the agent that owns it. */
+/** Maps a bot's channel key back to the agent that owns it. */
 export type OpenerResolver = (channelType: string, botChannelKey: string) => string | undefined;
 
 /**

@@ -120,7 +120,7 @@ describe('facilitation engine auto-attach', () => {
       getConfigStore: () =>
         ({
           getAgentById: () => Promise.resolve(agent),
-          listChannelIdentities: () => Promise.resolve(identities),
+          listBots: () => Promise.resolve(identities),
         }) as never,
     });
     const subscription = {

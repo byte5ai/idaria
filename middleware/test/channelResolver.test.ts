@@ -306,7 +306,7 @@ test('#2060: a binding to a facilitator is rejected at resolve time, never answe
       { channelType: 'teams', channelKey: '28:default-bot', agentId: mara, createdAt: new Date(0) },
     ],
     // …while its OWN bot routes to it.
-    channelIdentities: [{ channelType: 'teams', channelKey: '28:mara-bot', agentId: mara }],
+    bots: [{ channelType: 'teams', channelKey: '28:mara-bot', agentId: mara }],
   } as ConfigSnapshot);
   const logs: Array<{ msg: string; fields?: Record<string, unknown> }> = [];
   const resolver = new ChannelResolver({
@@ -340,7 +340,7 @@ test('#2088: a conversation bound to a deleted agent is refused; the default age
       ...twoAgentSnap.channelBindings,
       { channelType: 'teams', channelKey: '19:sales-team@thread.v2', agentId: gone, createdAt: new Date(0) },
     ],
-    channelIdentities: [{ channelType: 'teams', channelKey: '28:gone-bot', agentId: gone }],
+    bots: [{ channelType: 'teams', channelKey: '28:gone-bot', agentId: gone }],
     tombstones: [
       { id: gone, slug: 'mira', name: 'Mira', archetype: 'standard', deletedAt: '2026-11-19T10:00:00.000Z', deletedBy: null },
     ],

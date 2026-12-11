@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { SERVICE_USER_KEY } from '../src/services/mcpDelegation.js';
+import { SERVICE_USER_KEY } from '../src/services/mcpSignInMode.js';
 
 /**
  * Migration 0031 (W0-1, D2) — the delegation BACKFILL predicate, against a REAL
@@ -58,7 +58,7 @@ import { SERVICE_USER_KEY } from '../src/services/mcpDelegation.js';
  */
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'mcpDelegationBackfillMigration',
+  label: 'mcpSignInModeBackfillMigration',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'DATABASE_URL'],
   timeoutMs: 1_500,
 });
@@ -335,29 +335,37 @@ describe('migration 0031 — delegation backfill predicate (pg)', { skip: !pgAva
  *     top-level MCP grants by 0014.
  *   • `plugin_mcp_grants` (0012) is the plugin sibling (plugins have no
  *     agents-table row — decision recorded on #458).
- *   • `delegation` lives on `mcp_servers` ONLY (0031). #862's literal wording
- *     "delegation choice per assignment" would require per-(agent, server)
- *     storage that does not exist; the coordinator resolved that drift:
- *     delegation STAYS per-server, the assignment UI displays it read-only and
- *     links to the per-server setting, whose global effect must be labeled.
+ *   • The sign-in mode lives on `mcp_servers` ONLY: 0031 added it as the
+ *     column `delegation`, 0158 renamed that column to `sign_in_mode`. #862's
+ *     literal wording "delegation choice per assignment" would require
+ *     per-(agent, server) storage that does not exist; the coordinator
+ *     resolved that drift: the mode STAYS per-server, the assignment UI
+ *     displays it read-only and links to the per-server setting, whose global
+ *     effect must be labeled.
  *
- * These tests pin that decision. If one fails, someone widened delegation to
- * per-assignment (or moved the grant tables) — that is a design change with
+ * These tests pin that decision under both names of the column. If one fails,
+ * someone widened the sign-in mode to per-assignment (or moved the grant
+ * tables) — that is a design change with
  * its own migration and review, not something a UI wave may do as a side
  * effect. Static file scans only, so the gate holds even where no Postgres is
  * reachable and the suite above is skipped.
  */
-describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
+describe('W0c schema-fit gate — the sign-in mode stays per-server (#860)', () => {
   const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 
-  /** SUBSTRING match on purpose, not `\bdelegation\b`: `_` is a word
+  const ADDED_IN = '0031_mcp_oauth_iss_delegation.sql';
+  const RENAMED_IN = '0158_bot_sign_in_mode_acknowledgement.sql';
+
+  /** Both names of the column: `delegation` (0031) and `sign_in_mode` (0158),
+   *  so a per-assignment column cannot come back under the old word either.
+   *  SUBSTRING match on purpose, not a word boundary: `_` is a word
    *  character, so a word-boundary regex never fires after `delegation` in
-   *  `delegation_mode`, `mcp_delegation` or `delegation_override` — the most
+   *  `delegation_mode`, `mcp_delegation` or `sign_in_mode_override` — the most
    *  natural names for a per-assignment column, and exactly the evasion the
-   *  W0c review demonstrated with a synthetic migration. `/delegation/i`
-   *  matches only 0031 in today's tree, so the tightening costs nothing
-   *  (`/delegat/` would over-match 0006/0015). */
-  const DELEGATION_ANYWHERE = /delegation/i;
+   *  W0c review demonstrated with a synthetic migration. The matcher hits
+   *  only 0031 and 0158 in today's tree (`/delegat/` would over-match
+   *  0006/0015). */
+  const SIGN_IN_MODE_ANYWHERE = /delegation|sign_?in_?mode/i;
 
   async function executableMigrations(): Promise<ReadonlyMap<string, string>> {
     const names = (await readdir(MIGRATIONS_DIR)).filter((n) => n.endsWith('.sql')).sort();
@@ -370,30 +378,45 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
     return new Map(entries);
   }
 
-  it('no migration but 0031 touches `delegation` — no per-assignment storage exists', async () => {
+  it('no migration but 0031 and 0158 touches the sign-in mode — no per-assignment storage exists', async () => {
     const migrations = await executableMigrations();
     const mentioning = [...migrations]
-      .filter(([, sql]) => DELEGATION_ANYWHERE.test(sql))
+      .filter(([, sql]) => SIGN_IN_MODE_ANYWHERE.test(sql))
       .map(([name]) => name);
     assert.deepEqual(
       mentioning,
-      ['0031_mcp_oauth_iss_delegation.sql'],
-      'a migration beyond 0031 introduces delegation DDL — the #860 per-server decision was overturned without a design pass',
+      [ADDED_IN, RENAMED_IN],
+      'a migration beyond 0031 and 0158 introduces sign-in mode DDL — the #860 per-server decision was overturned without a design pass',
     );
   });
 
-  it('0031 attaches `delegation` to mcp_servers and never to a grant table', async () => {
-    const sql = (await executableMigrations()).get('0031_mcp_oauth_iss_delegation.sql');
+  it('0031 attaches the column to mcp_servers and never to a grant table', async () => {
+    const sql = (await executableMigrations()).get(ADDED_IN);
     assert.ok(sql, 'migration 0031 is missing');
     assert.match(sql, /ALTER TABLE mcp_servers\s+ADD COLUMN delegation TEXT NOT NULL DEFAULT 'per_user'/);
     assert.doesNotMatch(
       sql,
       /agent_tool_grants|plugin_mcp_grants/,
-      '0031 must not reach into the grant tables — delegation is a server property',
+      '0031 must not reach into the grant tables — the sign-in mode is a server property',
     );
   });
 
-  it('agent_tool_grants (0003) carries the per-agent MCP assignment — and no delegation column', async () => {
+  it('0158 renames the column on mcp_servers, keeps both values and never touches a grant table', async () => {
+    const sql = (await executableMigrations()).get(RENAMED_IN);
+    assert.ok(sql, 'migration 0158 is missing');
+    assert.match(sql, /ARRAY\['mcp_servers', 'delegation', 'sign_in_mode'\]/);
+    assert.match(sql, /RENAME CONSTRAINT mcp_servers_delegation_chk TO mcp_servers_sign_in_mode_chk/);
+    assert.doesNotMatch(
+      sql,
+      /agent_tool_grants|plugin_mcp_grants/,
+      '0158 must not reach into the grant tables — the sign-in mode is a server property',
+    );
+    // A rename only: no statement of 0158 writes a mode, so `per_user` cannot
+    // become `service` (or the reverse) on the way.
+    assert.doesNotMatch(sql, /\bUPDATE\b|\bINSERT\b|\bDEFAULT\b|'per_user'|'service'/i);
+  });
+
+  it('agent_tool_grants (0003) carries the per-agent MCP assignment — and no sign-in mode column', async () => {
     const sql = (await executableMigrations()).get('0003_agent_builder_graph.sql');
     assert.ok(sql, 'migration 0003 is missing');
     const createTable = /CREATE TABLE IF NOT EXISTS agent_tool_grants \(([^;]+)\);/.exec(sql)?.[1];
@@ -404,16 +427,16 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
     }
     assert.doesNotMatch(
       createTable,
-      DELEGATION_ANYWHERE,
-      'agent_tool_grants gained a delegation column — per-assignment delegation needs its own design pass, not this table',
+      SIGN_IN_MODE_ANYWHERE,
+      'agent_tool_grants gained a sign-in mode column — a per-assignment mode needs its own design pass, not this table',
     );
   });
 
-  it('plugin_mcp_grants (0012) is keyed (plugin_id, mcp_server_id) — and no delegation column', async () => {
+  it('plugin_mcp_grants (0012) is keyed (plugin_id, mcp_server_id) — and no sign-in mode column', async () => {
     const sql = (await executableMigrations()).get('0012_plugin_mcp_grants.sql');
     assert.ok(sql, 'migration 0012 is missing');
     assert.match(sql, /PRIMARY KEY \(plugin_id, mcp_server_id\)/);
-    assert.doesNotMatch(sql, DELEGATION_ANYWHERE);
+    assert.doesNotMatch(sql, SIGN_IN_MODE_ANYWHERE);
   });
 
   it('0014 pins the grant identity the per-agent UI builds on: (agent_id, mcp_server_id, tool_ref)', async () => {
@@ -431,29 +454,29 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
     // and all five gate tests PASSED, because `\bdelegation\b` never matches
     // `delegation_mode` (`_` is a word character). This self-test pins the
     // hardened matcher against that evasion and its neighbours — if someone
-    // relaxes DELEGATION_ANYWHERE back to word boundaries, this fails first.
+    // relaxes SIGN_IN_MODE_ANYWHERE back to word boundaries, this fails first.
     const synthetic0049 = [
       "ALTER TABLE agent_tool_grants ADD COLUMN delegation_mode TEXT NOT NULL DEFAULT 'inherit';",
       "ALTER TABLE agent_tool_grants ADD CONSTRAINT agent_tool_grants_delegation_mode_chk",
       "  CHECK (delegation_mode IN ('inherit', 'service', 'per_user'));",
     ].join('\n');
-    assert.match(synthetic0049, DELEGATION_ANYWHERE, 'the gate matcher no longer sees delegation_mode DDL');
+    assert.match(synthetic0049, SIGN_IN_MODE_ANYWHERE, 'the gate matcher no longer sees delegation_mode DDL');
     assert.doesNotMatch(
       synthetic0049,
       /\bdelegation\b/i,
       'sanity: the OLD word-boundary matcher really was blind to this DDL — if this fires, the fixture drifted',
     );
-    for (const evasion of ['mcp_delegation', 'agent_delegation_override', 'DELEGATION_MODE']) {
-      assert.match(`ADD COLUMN ${evasion} TEXT`, DELEGATION_ANYWHERE, `matcher misses "${evasion}"`);
+    for (const evasion of ['mcp_delegation', 'agent_delegation_override', 'DELEGATION_MODE', 'sign_in_mode', 'grant_sign_in_mode', 'signinmode_override']) {
+      assert.match(`ADD COLUMN ${evasion} TEXT`, SIGN_IN_MODE_ANYWHERE, `matcher misses "${evasion}"`);
     }
   });
 
-  it('the sibling migration dirs cannot smuggle grant-table or delegation DDL past the scan', async () => {
+  it('the sibling migration dirs cannot smuggle grant-table or sign-in mode DDL past the scan', async () => {
     // `executableMigrations()` reads only `middleware/migrations/`. Two more
     // live migration series exist (`src/services/graph/migrations/`,
     // `packages/harness-knowledge-graph-neon/src/migrations/`) that the scan
     // above never sees — DDL added there would be invisible to the gate. Pin
-    // that they stay out of the delegation/grant-table business entirely, so
+    // that they stay out of the sign-in-mode/grant-table business entirely, so
     // `middleware/migrations/` remains the single place such DDL can appear
     // (where the tests above catch it).
     const SIBLING_DIRS = [
@@ -467,8 +490,8 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
         const sql = stripWholeLineSqlComments(await readFile(new URL(name, dir), 'utf8'));
         assert.doesNotMatch(
           sql,
-          DELEGATION_ANYWHERE,
-          `${dir.pathname}${name} mentions delegation — that DDL belongs in middleware/migrations/ where the gate scans it`,
+          SIGN_IN_MODE_ANYWHERE,
+          `${dir.pathname}${name} mentions the sign-in mode — that DDL belongs in middleware/migrations/ where the gate scans it`,
         );
         assert.doesNotMatch(
           sql,
@@ -479,11 +502,12 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
     }
   });
 
-  it('no source code reads or writes a delegation key out of grant config JSONB (the no-DDL side door)', async () => {
-    // `agent_tool_grants.config` (JSONB, 0003) could hold per-assignment
-    // delegation with ZERO migrations — the one widening no SQL scan can see.
-    // The convention (recorded on `McpDelegation` in agentGraphStore.ts) is
-    // that storing any `config.delegation*` key on a grant row is forbidden;
+  it('no source code reads or writes a sign-in mode key out of grant config JSONB (the no-DDL side door)', async () => {
+    // `agent_tool_grants.config` (JSONB, 0003) could hold a per-assignment
+    // mode with ZERO migrations — the one widening no SQL scan can see.
+    // The convention (recorded on `McpSignInMode` in agentGraphStore.ts) is
+    // that storing any `config.signInMode*` key on a grant row is forbidden,
+    // under the former word `delegation` as well;
     // this scan enforces it across the middleware and the orchestrator
     // package. Comment lines are stripped so prose may explain the rule.
     const SRC_ROOTS = [
@@ -491,14 +515,14 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
       new URL('../packages/harness-orchestrator/src/', import.meta.url),
     ];
     const FORBIDDEN = [
-      // config.delegation / config?.delegation / config['delegation'] / config["delegation"]
-      /config\??\.(delegation)|config\?*\[[`'"]delegation/i,
-      // SQL JSONB access: config->'delegation', config->>'delegation…'
-      /config\s*->>?\s*'delegation/i,
-      // SQL JSONB write: jsonb_set(config, '{delegation…}')
-      /jsonb_set\([^)]*config[^)]*delegation/i,
-      // object literal delegation key flowing into a grant config param
-      /delegation[a-zA-Z]*\s*:[^,\n]*\}\s*as\s*ToolGrantInput/i,
+      // config.signInMode / config?.signInMode / config['sign_in_mode'] / config["delegation"]
+      /config\??\.(delegation|sign_?in_?mode)|config\?*\[[`'"](delegation|sign_?in_?mode)/i,
+      // SQL JSONB access: config->'sign_in_mode', config->>'delegation…'
+      /config\s*->>?\s*'(delegation|sign_?in_?mode)/i,
+      // SQL JSONB write: jsonb_set(config, '{sign_in_mode…}')
+      /jsonb_set\([^)]*config[^)]*(delegation|sign_?in_?mode)/i,
+      // object literal key flowing into a grant config param
+      /(delegation|sign_?in_?mode)[a-zA-Z]*\s*:[^,\n]*\}\s*as\s*ToolGrantInput/i,
     ];
     for (const root of SRC_ROOTS) {
       const files = (await readdir(root, { recursive: true })).filter(
@@ -518,7 +542,7 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
           assert.doesNotMatch(
             code,
             pattern,
-            `${root.pathname}${rel} touches a delegation key on config JSONB (${pattern}) — per-assignment delegation via grant config is forbidden by the #860 W0c decision`,
+            `${root.pathname}${rel} touches a sign-in mode key on config JSONB (${pattern}) — a per-assignment mode via grant config is forbidden by the #860 W0c decision`,
           );
         }
       }

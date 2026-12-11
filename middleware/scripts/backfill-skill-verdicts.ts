@@ -24,11 +24,11 @@ async function main(): Promise<void> {
     getVerdict: (contentHash, verifierVersion) =>
       graph.getSkillVerdict(contentHash, verifierVersion),
     upsertVerdict: (row) => graph.upsertSkillVerdict(row),
-    getAck: (contentHash, verifierVersion) =>
-      graph.getSkillVerdictAck(contentHash, verifierVersion),
-    upsertAck: (contentHash, verifierVersion, ackedBy) =>
+    getAcknowledgement: (contentHash, verifierVersion) =>
+      graph.getSkillVerdictAcknowledgement(contentHash, verifierVersion),
+    upsertAcknowledgement: (contentHash, verifierVersion, acknowledgedBy) =>
       graph
-        .upsertSkillVerdictAck(contentHash, verifierVersion, ackedBy)
+        .upsertSkillVerdictAcknowledgement(contentHash, verifierVersion, acknowledgedBy)
         .then(() => undefined),
   };
 

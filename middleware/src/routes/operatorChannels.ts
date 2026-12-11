@@ -6,7 +6,7 @@ import {
   archetypeOf,
   assertArchetypeAllows,
   ConfigValidationError,
-  type ChannelIdentityRow,
+  type BotRow,
   type ConfigStore,
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
@@ -40,17 +40,17 @@ import { answerInternalError, failedText } from './internalErrorAnswer.js';
 /**
  * The provisioned-bot keys, or none.
  *
- * FEATURE-DETECTED rather than called outright. `listChannelIdentities`
+ * FEATURE-DETECTED rather than called outright. `listBots`
  * arrived with the per-bot routing fix and the store is injected here through
  * an interface every test builds its own double for; calling it blind would
  * turn "this double predates the method" into a 500 on a route that has
  * nothing to do with Teams. No method, and no rows, mean the same thing to
  * the guard below: there is no provisioned bot claiming this key.
  */
-async function listChannelIdentitiesSafely(
+async function listBotsSafely(
   store: ConfigStore,
-): Promise<readonly ChannelIdentityRow[]> {
-  const list = (store as Partial<ConfigStore>).listChannelIdentities;
+): Promise<readonly BotRow[]> {
+  const list = (store as Partial<ConfigStore>).listBots;
   if (typeof list !== 'function') return [];
   return list.call(store);
 }
@@ -330,7 +330,7 @@ export function createOperatorChannelsRouter(
       // Re-binding to the SAME agent is allowed and is a no-op by
       // construction — it agrees with the identity — so it is not worth an
       // error the operator cannot act on.
-      const identities = await listChannelIdentitiesSafely(live.store);
+      const identities = await listBotsSafely(live.store);
       const owner = identities.find(
         (row) =>
           row.channelType === body.channel_type &&

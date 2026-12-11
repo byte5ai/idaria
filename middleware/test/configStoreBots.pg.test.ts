@@ -1,5 +1,5 @@
 /**
- * `ConfigStore.listChannelIdentities` against a real Postgres.
+ * `ConfigStore.listBots` against a real Postgres.
  *
  * The projection `28:` + lower(app_id) is the whole contract: it must equal,
  * byte for byte, the key the Teams plugin builds with `teamsBotKey()` and
@@ -26,7 +26,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'configStoreChannelIdentities',
+  label: 'configStoreBots',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'DATABASE_URL'],
   timeoutMs: 1_500,
 });
@@ -42,7 +42,7 @@ const MIGRATION_FILE = '0049_agent_teams_identities.sql';
 
 const SCHEMA = `chanident_${String(process.pid)}`;
 
-describe('ConfigStore.listChannelIdentities (pg)', { skip: !pgAvailable }, () => {
+describe('ConfigStore.listBots (pg)', { skip: !pgAvailable }, () => {
   let pool: Pool;
   let store: ConfigStore;
 
@@ -85,7 +85,7 @@ describe('ConfigStore.listChannelIdentities (pg)', { skip: !pgAvailable }, () =>
     await insert('agent-hr', 'hr-bitch', '3D78D742-EEFB-4FB2-BAE5-3687F24C46FC');
     await insert('agent-messias', 'messias', '19ad2729-f7d3-4099-9d2a-7da1230c9533');
 
-    const rows = await store.listChannelIdentities();
+    const rows = await store.listBots();
 
     assert.deepEqual(
       rows.map((r) => ({ ...r })),
@@ -110,7 +110,7 @@ describe('ConfigStore.listChannelIdentities (pg)', { skip: !pgAvailable }, () =>
     await insert('agent-pending', 'pending-bot', null);
     await insert('agent-empty', 'empty-bot', '');
 
-    assert.deepEqual(await store.listChannelIdentities(), []);
+    assert.deepEqual(await store.listBots(), []);
   });
 
   it('returns nothing when the platform identity table is absent', async () => {
@@ -124,7 +124,7 @@ describe('ConfigStore.listChannelIdentities (pg)', { skip: !pgAvailable }, () =>
     });
     try {
       await barePool.query(`CREATE SCHEMA IF NOT EXISTS ${bare}`);
-      assert.deepEqual(await new ConfigStore(barePool).listChannelIdentities(), []);
+      assert.deepEqual(await new ConfigStore(barePool).listBots(), []);
     } finally {
       await barePool.query(`DROP SCHEMA IF EXISTS ${bare} CASCADE`);
       await barePool.end();

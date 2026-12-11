@@ -173,10 +173,10 @@ export type SpecBusEvent =
       /**
        * Native issue-reporting: the builder agent invoked `ask_user_choice`
        * and the UI should render a smart card with the listed buttons.
-       * The operator's pick is POSTed to the user-choice route and the
+       * The operator's pick is POSTed to the clarifying-question route and the
        * coordinator resolves the pending tool call.
        */
-      type: 'user_choice_required';
+      type: 'clarifying_question_required';
       choiceId: string;
       question: string;
       options: ReadonlyArray<{
@@ -187,12 +187,12 @@ export type SpecBusEvent =
     }
   | {
       /**
-       * Companion to `user_choice_required`. Sent once the choice was
+       * Companion to `clarifying_question_required`. Sent once the choice was
        * resolved (operator clicked, dismissed, or timed out). Multi-tab
        * clients use this to clear the smart card on every tab. `value`
        * is `null` when the choice was cancelled or timed out.
        */
-      type: 'user_choice_resolved';
+      type: 'clarifying_question_resolved';
       choiceId: string;
       value: string | null;
     }

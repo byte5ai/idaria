@@ -82,8 +82,8 @@ function makeStubGraph(): Record<string, unknown> {
       verdicts.set(`${row.contentHash}:${row.verifierVersion}`, row);
       return Promise.resolve();
     },
-    getSkillVerdictAck: () => Promise.resolve(undefined),
-    upsertSkillVerdictAck: () => Promise.resolve(undefined),
+    getSkillVerdictAcknowledgement: () => Promise.resolve(undefined),
+    upsertSkillVerdictAcknowledgement: () => Promise.resolve(undefined),
 
     // Touched by the post-import reload.
     listSkills: () => Promise.resolve([...skills.values()]),

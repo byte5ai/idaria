@@ -411,7 +411,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       };
       const service = createScopedAgentTurnService({
         engineTurns: runAsEngineTurn,
-        getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => [] }) as never,
+        getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithBot: () => [] }) as never,
         callerPluginId: ENGINE,
         isEngine: () => true,
         history: new AgentTurnHistory(),

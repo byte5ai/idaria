@@ -125,7 +125,7 @@ export function routesHarness(): RoutesHarness {
       listAllAgentPlugins: () => Promise.resolve([]),
       listChannelBindings: () => Promise.resolve([]),
       listChannelBindingsForAgent: () => Promise.resolve([]),
-      listChannelIdentities: () => Promise.resolve([]),
+      listBots: () => Promise.resolve([]),
       resolveBinding: () => Promise.resolve(undefined),
       getAgentChannelPolicy: () => Promise.resolve(undefined),
       // #2315 — config revisions are bookkeeping, not a write under test.

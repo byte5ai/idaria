@@ -23,7 +23,7 @@ const DEFAULT_BOT = '28:bbbbbbbb-1111-2222-3333-444444444444';
 function registry(): OrchestratorRegistry {
   const entry = (slug: string) => ({ agent: { slug, id: `id-${slug}` }, bindings: [] });
   return {
-    identityForChannel: (type: string, key: string) =>
+    botForChannel: (type: string, key: string) =>
       type === 'teams' && key === MONA_BOT ? entry('mona-test') : undefined,
     identityOwnerFor: (type: string, key: string) =>
       type === 'teams' && key === MONA_BOT ? 'id-mona-test' : undefined,

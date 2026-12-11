@@ -2,8 +2,8 @@
  * Spec 2042 §5.3 + §5.14, criterion 30, on an agent's OWN Telegram bot (S7).
  *
  * The chain end to end with a `tg:` key and the real registry lookup:
- *   1. the agent's bot is an identity row (`agent_channel_identities`, here as
- *      a snapshot row) → `OrchestratorRegistry.channelIdentityFor` = `tg:<id>`;
+ *   1. the agent's bot is an identity row (`agent_bots`, here as
+ *      a snapshot row) → `OrchestratorRegistry.botFor` = `tg:<id>`;
  *   2. the agent posts a poll; Telegram declares no poll, so the kernel posts
  *      it as numbered text through exactly that bot (`asChannelKey`) and keeps
  *      the question open;
@@ -80,7 +80,7 @@ async function registryWithMiraBot(): Promise<OrchestratorRegistry> {
     agents: [mira],
     agentPlugins: [],
     channelBindings: [],
-    channelIdentities: [{ channelType: 'telegram', channelKey: MIRA_BOT, agentId: MIRA_ID }],
+    bots: [{ channelType: 'telegram', channelKey: MIRA_BOT, agentId: MIRA_ID }],
   };
   const registry = new OrchestratorRegistry(
     { loadSnapshot: () => Promise.resolve(snapshot) } as unknown as ConfigStore,
@@ -93,7 +93,7 @@ async function registryWithMiraBot(): Promise<OrchestratorRegistry> {
 
 async function setup() {
   const registry = await registryWithMiraBot();
-  const identityFor = (slug: string, channelType: string) => registry.channelIdentityFor(slug, channelType);
+  const identityFor = (slug: string, channelType: string) => registry.botFor(slug, channelType);
   const openQuestions = new InMemoryOpenCardQuestionStore();
   const posted: Array<{ conversationId: string; message: TargetedMessage; asChannelKey?: string }> = [];
   const telegram: ConversationSendProvider = {
@@ -108,7 +108,7 @@ async function setup() {
   providers.register('@idaria/channel-telegram', telegram);
   const send = createConversationSendService({
     providers,
-    ownIdentity: { identityFor } as never,
+    ownBot: { identityFor } as never,
     openQuestions,
   });
   const hub = new ConversationMessageHub({
@@ -142,7 +142,7 @@ const reply = (receivedBy: string, messageId: string) =>
 describe("a poll on an agent's own Telegram bot, answered in plain text (criterion 30, S7)", () => {
   it('the registry names the bot as the agent’s identity', async () => {
     const h = await setup();
-    assert.deepEqual(h.registry.channelIdentityFor('mira', 'telegram'), { channelType: 'telegram', channelKey: MIRA_BOT });
+    assert.deepEqual(h.registry.botFor('mira', 'telegram'), { channelType: 'telegram', channelKey: MIRA_BOT });
   });
 
   it('the poll goes out as numbered text through exactly the agent’s bot and stays open', async () => {

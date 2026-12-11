@@ -7,7 +7,7 @@
 // facilitation opened with an empty participant list.
 //
 // `getRoster(channelType, conversationId, { agentSlug })` now reads the roster
-// as that agent's OWN identity. The kernel resolves the channel key; a plugin
+// as that agent's OWN bot. The kernel resolves the channel key; a plugin
 // never states one. Two rules keep the option from becoming a way to look
 // into chats through somebody else's bot:
 //
@@ -25,7 +25,7 @@ import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/service
 import type { ConversationRosterRegistry } from './rosterRegistry.js';
 
 export interface ConversationRosterRequestOptions {
-  /** Read the roster as this agent's own channel identity. */
+  /** Read the roster as this agent's own bot. */
   readonly agentSlug?: string;
   /** #2091 — bypass the channel's cache and ask the platform now. */
   readonly fresh?: boolean;
@@ -42,7 +42,7 @@ export interface ConversationRostersService {
 
 export interface RosterServiceDeps {
   readonly registry: Pick<ConversationRosterRegistry, 'getRoster' | 'types'>;
-  /** The agent's OWN identity on a channel; never the default bot. */
+  /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** Is this plugin the instance's facilitation engine right now? */
   readonly isEngine: (pluginId: string) => boolean;

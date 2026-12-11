@@ -51,7 +51,7 @@ function snapshot(options: { management?: Partial<AgentRow>; principals?: readon
     agentPlugins: [],
     channelBindings: options.binding ? [{ agentId: 'id-management', channelType: 'teams', channelKey: options.binding }] : [],
     availabilityPrincipals: (options.principals ?? [MARTA]).map((principal) => ({ agentId: 'id-management', principal })),
-    channelIdentities: agents.map((a) => ({ agentId: a.id, channelType: 'teams', channelKey: `28:${a.slug}` })),
+    bots: agents.map((a) => ({ agentId: a.id, channelType: 'teams', channelKey: `28:${a.slug}` })),
   } as unknown as ConfigSnapshot;
 }
 

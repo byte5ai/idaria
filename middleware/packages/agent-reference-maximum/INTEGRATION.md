@@ -204,7 +204,7 @@ Plugin entscheidet selbst.
 oder Prosa drumherum schreiben. `extractor.ts:parseLlmExtractionPayload`
 zeigt das robuste-{...}-Find-Pattern, das in jedem LLM-Plugin auftaucht.
 
-### Pattern: Tool-emittiertes _pendingUserChoice (Smart-Card-Short-Circuit)
+### Pattern: Tool-emittiertes _pendingClarifyingQuestion (Smart-Card-Short-Circuit)
 
 **Datei**: `toolkit.ts:180` + `toolkit.ts:209`
 
@@ -215,14 +215,14 @@ Buttons; ein Klick fired einen frischen Turn mit dem gewählten value als
 userMessage. Die Tool-Beschreibung sagt dem aufrufenden Agenten, dass er nie
 selbst eine Option wählt.
 
-**Kern-API**: das Tool returnt ein Ergebnis mit `_pendingUserChoice`-
+**Kern-API**: das Tool returnt ein Ergebnis mit `_pendingClarifyingQuestion`-
 Schlüssel (`registerToolkit` serialisiert es als JSON), der Orchestrator parst
 ihn und treibt den Short-Circuit:
 
 ```ts
 return {
   ok: true,
-  _pendingUserChoice: {
+  _pendingClarifyingQuestion: {
     question: 'Welcher John?',
     rationale: 'Mehrere Treffer; bitte exakte Notiz auswählen.',
     options: [
@@ -233,7 +233,7 @@ return {
 };
 ```
 
-**Validation**: der Orchestrator (`parseToolEmittedChoice`) prüft
+**Validation**: der Orchestrator (`parseToolEmittedClarifyingQuestion`) prüft
 defensive: question muss non-empty string sein, options muss ≥1 valider
 Eintrag (`{label: string, value: string}`). Malformed payloads werden
 silent ignoriert — der Tool-Result fließt dann als Plain-Text in den
@@ -246,11 +246,11 @@ identisch — kein neuer Render-Pfad nötig.
 
 **Wichtig — kein Mix mit Errors**: ein Tool-Result mit `is_error: true`
 wird vom Parser ignoriert. Wenn dein Tool failed, gib eine echte
-Fehler-Antwort zurück; das `_pendingUserChoice`-Pattern ist ausschließlich
+Fehler-Antwort zurück; das `_pendingClarifyingQuestion`-Pattern ist ausschließlich
 für ok-Antworten.
 
 **Submission-Order Tiebreak**: bei mehreren Tools im selben Batch, die
-alle `_pendingUserChoice` emittieren, gewinnt der erste in
+alle `_pendingClarifyingQuestion` emittieren, gewinnt der erste in
 Submission-Order. Plugin-Code sollte sich nicht darauf verlassen — bei
 Mehrfach-Choices kommt nur eine durch.
 

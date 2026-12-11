@@ -6,7 +6,7 @@
  *
  *  1. The turn short-circuits on a parked `input_required` result, and the
  *     `done` event carries `pendingMcpInput` — including the server attribution.
- *  2. `pendingUserChoice` is the deterministic winner when both are pending in
+ *  2. `pendingClarifyingQuestion` is the deterministic winner when both are pending in
  *     the SAME tool batch, and the losing MCP record stays replayable.
  *  3. The full two-turn round trip: the card answer replays the call as an
  *     orchestrator-driven FORCED call, the collected values reach the server
@@ -42,7 +42,7 @@ import type {
 } from '@idaria/llm-provider';
 import type { ChatStreamEvent, PendingMcpInputCard } from '@idaria/channel-sdk';
 import {
-  AskUserChoiceTool,
+  ClarifyingQuestionTool,
   InMemoryPendingMcpInputStore,
   MCP_INPUT_REQUIRED_SENTINEL_PREFIX,
   NativeToolRegistry,
@@ -294,7 +294,7 @@ function harness(
     nativeToolRegistry: registry,
     pendingMcpInput: store,
     ...(opts?.noReplayer ? {} : { mcpInputReplay: replayer }),
-    ...(opts?.withChoiceTool ? { askUserChoiceTool: new AskUserChoiceTool() } : {}),
+    ...(opts?.withChoiceTool ? { clarifyingQuestionTool: new ClarifyingQuestionTool() } : {}),
   });
   return { orchestrator, store, seenRequests, replayCalls };
 }
@@ -319,7 +319,7 @@ async function runStream(
 function doneEvent(events: ChatStreamEvent[]): {
   answer: string;
   pendingMcpInput?: PendingMcpInputCard;
-  pendingUserChoice?: unknown;
+  pendingClarifyingQuestion?: unknown;
 } {
   const done = events.find((e) => e.type === 'done');
   assert.ok(done, 'no done event');
@@ -433,7 +433,7 @@ describe('MCP input_required short-circuits the turn (#544 W2-1)', () => {
 // ── 2. deterministic winner ─────────────────────────────────────────────────
 
 describe('both pendings in one batch (#544 W2-1)', () => {
-  it('MUTATION CHECK: pendingUserChoice wins deterministically and the MCP record survives', async () => {
+  it('MUTATION CHECK: pendingClarifyingQuestion wins deterministically and the MCP record survives', async () => {
     const h = harness(
       [
         // ONE batch, both tools. Dispatch order must not decide the outcome.
@@ -452,7 +452,7 @@ describe('both pendings in one batch (#544 W2-1)', () => {
     const done = doneEvent(await runStream(h.orchestrator, 'Ticket', 'sess-1', 'u1'));
     // The winner, asserted in BOTH directions: a rule that merely "prefers" the
     // choice card while still emitting the MCP card would pass a one-sided check.
-    assert.ok(done.pendingUserChoice, 'the choice card must win');
+    assert.ok(done.pendingClarifyingQuestion, 'the choice card must win');
     assert.equal(done.pendingMcpInput, undefined, 'the MCP card must not also ship');
     // …and the loser is not destroyed: the parked call is still replayable, so
     // the user can resolve the clarification and continue.
@@ -478,7 +478,7 @@ describe('both pendings in one batch (#544 W2-1)', () => {
     // Same outcome as the previous test with the batch reversed — that is what
     // "deterministic" means here. A `??`-style "whichever drained first" rule
     // turns exactly one of these two red.
-    assert.ok(done.pendingUserChoice);
+    assert.ok(done.pendingClarifyingQuestion);
     assert.equal(done.pendingMcpInput, undefined);
   });
 });
@@ -630,7 +630,7 @@ async function runBuffered(
   userMessage: string,
   sessionScope?: string,
   userId?: string,
-): Promise<{ answer: string; pendingMcpInput?: PendingMcpInputCard; pendingUserChoice?: unknown }> {
+): Promise<{ answer: string; pendingMcpInput?: PendingMcpInputCard; pendingClarifyingQuestion?: unknown }> {
   return orchestrator.runTurn({
     userMessage,
     ...(sessionScope !== undefined ? { sessionScope } : {}),
@@ -650,7 +650,7 @@ describe('buffered path — runTurn (#544 W2-1)', () => {
     assert.equal(h.seenRequests.length, 1, 'the model was called again after the park');
   });
 
-  it('MUTATION CHECK: pendingUserChoice wins here too', async () => {
+  it('MUTATION CHECK: pendingClarifyingQuestion wins here too', async () => {
     const h = harness(
       [
         toolCallStream([
@@ -668,7 +668,7 @@ describe('buffered path — runTurn (#544 W2-1)', () => {
     const result = await runBuffered(h.orchestrator, 'Ticket', 'sess-1', 'u1');
     // The buffered copy of the winner rule, pinned independently of the
     // streaming one — a change applied to only one of the two turns this red.
-    assert.ok(result.pendingUserChoice, 'the choice card must win on the buffered path');
+    assert.ok(result.pendingClarifyingQuestion, 'the choice card must win on the buffered path');
     assert.equal(result.pendingMcpInput, undefined);
     assert.equal(h.store.size(), 1, 'the losing MCP record was discarded');
   });
@@ -755,7 +755,7 @@ describe('regression — the shared short-circuit path (#544 W2-1)', () => {
       { withChoiceTool: true },
     );
     const done = doneEvent(await runStream(h.orchestrator, 'Frage', 'sess-1', 'u1'));
-    assert.ok(done.pendingUserChoice);
+    assert.ok(done.pendingClarifyingQuestion);
     assert.equal(done.pendingMcpInput, undefined);
     assert.equal(h.seenRequests.length, 1);
   });

@@ -23,7 +23,7 @@ import type {
   DiagramAttachment,
   FollowUpOption,
   OutgoingFileAttachment,
-  PendingUserChoice,
+  PendingClarifyingQuestion,
   SemanticAnswer,
 } from '@idaria/channel-sdk';
 import {
@@ -1330,7 +1330,7 @@ export interface CliTurnAttachments {
  * nothing drains an empty object.
  */
 export interface CliTurnCards {
-  readonly pendingUserChoice?: PendingUserChoice;
+  readonly pendingClarifyingQuestion?: PendingClarifyingQuestion;
   readonly followUpOptions?: FollowUpOption[];
   readonly pendingSlotCard?: PendingSlotCard;
   readonly pendingOAuthConsent?: boolean;

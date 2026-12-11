@@ -70,12 +70,12 @@ function registry(seen: Seen, handBack: LabelSet | undefined): OrchestratorRegis
       },
     },
   });
-  const identityForChannel = (channelType: string, key: string) =>
+  const botForChannel = (channelType: string, key: string) =>
     channelType === 'teams' && key === BOT_KEY ? entryFor('belegbert') : undefined;
   return {
-    identityForChannel,
-    identityOwnerFor: (channelType: string, key: string) => identityForChannel(channelType, key)?.agent.id,
-    resolveByChannel: (channelType: string, key: string) => identityForChannel(channelType, key),
+    botForChannel,
+    identityOwnerFor: (channelType: string, key: string) => botForChannel(channelType, key)?.agent.id,
+    resolveByChannel: (channelType: string, key: string) => botForChannel(channelType, key),
     get: (slug: string) => entryFor(slug),
   } as unknown as OrchestratorRegistry;
 }

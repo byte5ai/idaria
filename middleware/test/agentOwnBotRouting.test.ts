@@ -2,9 +2,9 @@
  * Spec 2042 §5.3, §8 item 20 — an agent's own bot on Telegram (and every
  * other non-Teams channel) routes like a provisioned Teams bot.
  *
- * The rows come from `agent_channel_identities` (migration 0105) through
- * `ConfigStore.listChannelIdentities`; routing sees only the generic
- * `ChannelIdentityRow`. What is pinned here:
+ * The rows come from `agent_bots` (migration 0105) through
+ * `ConfigStore.listBots`; routing sees only the generic
+ * `BotRow`. What is pinned here:
  *
  *   - a turn through agent X's bot goes to X, exclusively, whatever the group
  *     conversation is bound to and whatever the sender selected;
@@ -84,7 +84,7 @@ function snapshot(over: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
     agents: [agent('mira', MIRA_ID), agent('otto', OTTO_ID), agent('standard', DEFAULT_ID)],
     agentPlugins: [],
     channelBindings: [],
-    channelIdentities: [
+    bots: [
       { channelType: 'telegram', channelKey: MIRA_BOT, agentId: MIRA_ID },
       { channelType: 'telegram', channelKey: OTTO_BOT, agentId: OTTO_ID },
     ],
@@ -209,8 +209,8 @@ function teamsSnapshot(): ConfigSnapshot {
   return {
     ...base,
     agents: [...base.agents, { ...agent('mona', MONA_ID), name: 'Mona' }],
-    // The projection `ConfigStore.listChannelIdentities` builds from 0049.
-    channelIdentities: [{ channelType: 'teams', channelKey: MONA_BOT, agentId: MONA_ID }],
+    // The projection `ConfigStore.listBots` builds from 0049.
+    bots: [{ channelType: 'teams', channelKey: MONA_BOT, agentId: MONA_ID }],
     // A selection someone stored in Mona's personal bot chat before S7.
     selections: [
       { channelType: 'teams', conversationKey: PERSONAL_CHAT, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },

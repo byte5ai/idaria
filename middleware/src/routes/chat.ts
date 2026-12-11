@@ -272,13 +272,13 @@ function webSessionAccountOf(req: Request): WebSessionAccount | undefined {
 /**
  * W4-1 — the missing `mcpUserKey` PRODUCER for the HTTP chat paths.
  *
- * Migration 0031 made MCP delegation explicit per server. A `per_user` server
+ * Migration 0031 made MCP sign-in mode explicit per server. A `per_user` server
  * resolves its OAuth token under the CALLER's identity, which the auth provider
  * in `src/index.ts` reads as `turnContext.current()?.mcpUserKey`. The MCP
  * discover route set that; the chat routes never did, so every `per_user`
  * server was unreachable from chat: no token was sent, the audit row recorded
  * the literal `unresolved`, and the turn failed closed with
- * `delegationBlockedMessage`. New servers default to `per_user`, so every
+ * `signInBlockedMessage`. New servers default to `per_user`, so every
  * newly-created server was broken out of the box.
  *
  * The scope established here is the OUTER one; the orchestrator opens its own

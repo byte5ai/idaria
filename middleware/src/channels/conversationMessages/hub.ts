@@ -84,7 +84,7 @@ export interface ConversationMessageHubDeps {
   readonly resolveAgent: (
     agentSlug: string,
   ) => ({ readonly id: string; readonly slug: string } & ArchetypeBearer) | undefined;
-  /** The agent's OWN identity on a channel; never the default bot. */
+  /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** Was this identity observed in the conversation? */
   readonly isBotPresent: (

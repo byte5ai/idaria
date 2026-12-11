@@ -13,7 +13,7 @@ import { sessionOf } from './requestIdentity.js';
  * would look up a token that was never stored.
  *
  * W0-1 (D2): the old `|| 'operator'` tail is gone. Whether an unresolved
- * identity may borrow a shared one is the server's `delegation` decision,
+ * identity may borrow a shared one is the server's `sign-in mode` decision,
  * applied by `resolveMcpUserKey` — never an implicit default here. Callers
  * must treat `null` as "no identity" and must NOT invent a substitute.
  *

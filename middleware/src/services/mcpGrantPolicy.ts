@@ -7,7 +7,7 @@
  * 1. **Dispatch guard** (`mcpDispatchDenial`, wired into `McpManager` as its
  *    call guard): runs on EVERY tool call, so policy changes apply instantly
  *    without waiting for a registry rebuild. Denies (a) pairs whose current
- *    verdict needs an ack that is missing or stale, and (b) pairs with no
+ *    verdict needs an acknowledgement that is missing or stale, and (b) pairs with no
  *    current verdict at all — "never scanned" must not be a bypass (codex
  *    fold 2; pre-0008 installs see a clear re-discover message on first use
  *    instead of a silent unscanned call).
@@ -22,8 +22,8 @@
  * is empty: every MCP call is refused as unscanned, and no server is named for
  * the privacy bypass or the knowledge-graph ingest.
  *
- * Refresh points: boot, after every discover scan, after every ack. The
- * discover/ack routes additionally bump the affected grants' config epoch so
+ * Refresh points: boot, after every discover scan, after every acknowledgement. The
+ * discover/acknowledgement routes additionally bump the affected grants' config epoch so
  * the registry diff actually rebuilds the agents whose tool surface changed
  * (a bare `reload()` sees no graph change from verdict rows alone).
  */
@@ -65,7 +65,7 @@ let refreshGeneration = 0;
 /** ADR 0447 rule 6 — the store the policy reads, bound at boot (resolved late). */
 let boundGraph: (() => AgentGraphStore | undefined) | undefined;
 
-/** Recompute the policy state from the persisted verdicts + acks of the bound
+/** Recompute the policy state from the persisted verdicts + acknowledgements of the bound
  *  store; without a bound store (or before it resolves) nothing changes.
  *  Concurrent refreshes are serialized by generation: only the most recently
  *  STARTED refresh publishes, so an older read finishing late can never
@@ -81,24 +81,24 @@ export async function refreshMcpGrantPolicy(): Promise<void> {
   if (graph === undefined) return;
   refreshGeneration += 1;
   const generation = refreshGeneration;
-  const [verdicts, acks, servers, pluginGrants] = await Promise.all([
+  const [verdicts, acknowledgements, servers, pluginGrants] = await Promise.all([
     graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION),
-    graph.listMcpToolVerdictAcks(CURRENT_VERIFIER_VERSION),
+    graph.listMcpToolVerdictAcknowledgements(CURRENT_VERIFIER_VERSION),
     graph.listMcpServers(),
     // Optional on narrow test doubles; a store without it reads as "no plugin
     // tool lists", which closes every `pluginOnly` server (fail closed).
     typeof graph.listPluginMcpGrants === 'function' ? graph.listPluginMcpGrants() : Promise.resolve([]),
   ]);
   if (generation !== refreshGeneration) return; // a newer refresh superseded us
-  const ackByKey = new Map(acks.map((a) => [key(a.serverId, a.toolName), a]));
+  const acknowledgementByKey = new Map(acknowledgements.map((a) => [key(a.serverId, a.toolName), a]));
   const nextBlocked = new Map<string, Severity>();
   const nextScanned = new Set<string>();
   for (const v of verdicts) {
     const k = key(v.serverId, v.toolName);
     nextScanned.add(k);
     if (!MCP_SEVERITIES_NEEDING_ACK.has(v.severity)) continue;
-    const ack = ackByKey.get(k);
-    if (!ack || ack.contentHash !== v.contentHash) {
+    const acknowledgement = acknowledgementByKey.get(k);
+    if (!acknowledgement || acknowledgement.contentHash !== v.contentHash) {
       nextBlocked.set(k, v.severity);
     }
   }

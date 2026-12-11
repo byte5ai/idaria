@@ -92,7 +92,7 @@ describe('facilitator omissions: operator routes', () => {
         bindings: [{ channel_type: 'teams', channel_key: '28:default-bot' }],
       }),
       'channel_binding',
-      /speaks only as its own channel identity/,
+      /speaks only as its own bot/,
     );
     h.assertRefused(
       await h.call('PUT', '/channels/binding', {
@@ -110,7 +110,7 @@ describe('facilitator omissions: operator routes', () => {
         target: 'agent:id-mara',
       }),
       'channel_binding',
-      /own channel identity/,
+      /own bot/,
     );
     // Clearing stale rows stays possible, and a standard agent is unaffected.
     assert.equal((await h.call('PUT', '/agents/mara/bindings', { bindings: [] })).status, 200);

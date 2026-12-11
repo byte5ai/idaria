@@ -330,7 +330,7 @@ export type {
   AgentStatus,
   ChannelBindingInput,
   ChannelBindingRow,
-  ChannelIdentityRow,
+  BotRow,
   ConfigSnapshot,
   PrivacyProfile,
 } from './registry/configStore.js';
@@ -345,13 +345,13 @@ export type {
   CanvasPos,
   McpCallLogRow,
   McpConfigField,
-  McpDelegation,
+  McpSignInMode,
   McpOAuthClientAcquisition,
   McpOAuthTokenInvalidReason,
   McpRegistryRow,
   McpServerInput,
   McpServerRow,
-  McpToolVerdictAckRow,
+  McpToolVerdictAcknowledgementRow,
   McpToolVerdictRow,
   WorkingModeLinkRow,
   PluginMcpGrantRow,
@@ -564,7 +564,7 @@ export type {
 // Orchestrator class + options
 export {
   Orchestrator,
-  parseToolEmittedChoice,
+  parseToolEmittedClarifyingQuestion,
   // W3-A — the outer half of the timeout hierarchy; see the ORDERING INVARIANT
   // block next to `DEFAULT_TOOL_DISPATCH_TIMEOUT_MS`.
   resolveToolDispatchTimeoutMs,
@@ -1067,11 +1067,11 @@ export {
   chatParticipantsToolSpec,
 } from './tools/chatParticipantsTool.js';
 export {
-  AskUserChoiceTool,
-  ASK_USER_CHOICE_TOOL_NAME,
-  askUserChoiceToolSpec,
-} from './tools/askUserChoiceTool.js';
-export type { PendingUserChoice } from './tools/askUserChoiceTool.js';
+  ClarifyingQuestionTool,
+  CLARIFYING_QUESTION_TOOL_NAME,
+  clarifyingQuestionToolSpec,
+} from './tools/clarifyingQuestionTool.js';
+export type { PendingClarifyingQuestion } from './tools/clarifyingQuestionTool.js';
 export {
   SuggestFollowUpsTool,
   SUGGEST_FOLLOW_UPS_TOOL_NAME,

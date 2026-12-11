@@ -39,7 +39,7 @@ export function wireSessionCapabilities(deps: {
   const hub = new SessionCapabilityHub({
     readiness: deps.readiness,
     meetingSources: deps.meetingSources,
-    identityFor: (slug, channelType) => deps.getRegistry()?.channelIdentityFor(slug, channelType),
+    identityFor: (slug, channelType) => deps.getRegistry()?.botFor(slug, channelType),
     subscriptionsIn: (channelType, conversationId) =>
       deps.getMessages()?.subscriptionsIn(channelType, conversationId) ?? [],
     principalOf: principalOfChannelUser,

@@ -35,7 +35,7 @@ import type { BuildStatusSnapshot } from './buildPipeline.js';
 import type { SmokeStatusSnapshot } from './runtimeSmokeOrchestrator.js';
 import type { SlotTypecheckService } from './slotTypecheckPipeline.js';
 import type { SpecEventBus } from './specEventBus.js';
-import type { UserChoiceCoordinator } from './userChoiceCoordinator.js';
+import type { ClarifyingQuestionCoordinator } from './clarifyingQuestionCoordinator.js';
 import type { BuilderTriageLog } from './builderTriageLog.js';
 import type { GithubIssueCache } from './githubIssueCache.js';
 import type { JsonPatch } from './specPatcher.js';
@@ -314,7 +314,7 @@ export interface BuilderAgentDeps {
    * functional. Wired by `index.ts` once the coordinator + cache +
    * triage-log + upstream config are constructed.
    */
-  userChoice?: UserChoiceCoordinator;
+  clarifyingQuestion?: ClarifyingQuestionCoordinator;
   triageLog?: BuilderTriageLog;
   githubIssueCache?: GithubIssueCache;
   upstreamIssueConfig?: {
@@ -401,7 +401,7 @@ export class BuilderAgent {
   private readonly maxIterations: number;
   private readonly maxConsecutiveBuildFailures: number;
   private readonly templateRoot: string;
-  private readonly userChoice?: UserChoiceCoordinator;
+  private readonly clarifyingQuestion?: ClarifyingQuestionCoordinator;
   private readonly triageLog?: BuilderTriageLog;
   private readonly githubIssueCache?: GithubIssueCache;
   private readonly directIssueCreateAvailable: boolean;
@@ -446,7 +446,7 @@ export class BuilderAgent {
     this.maxConsecutiveBuildFailures =
       deps.maxConsecutiveBuildFailures ?? DEFAULT_MAX_CONSECUTIVE_BUILD_FAILURES;
     this.templateRoot = deps.templateRoot;
-    this.userChoice = deps.userChoice;
+    this.clarifyingQuestion = deps.clarifyingQuestion;
     this.triageLog = deps.triageLog;
     this.githubIssueCache = deps.githubIssueCache;
     this.directIssueCreateAvailable = deps.directIssueCreateAvailable ?? false;
@@ -567,7 +567,7 @@ export class BuilderAgent {
       buildFailureBudget,
       templateRoot: this.templateRoot,
       userMessage: opts.userMessage,
-      ...(this.userChoice ? { userChoice: this.userChoice } : {}),
+      ...(this.clarifyingQuestion ? { clarifyingQuestion: this.clarifyingQuestion } : {}),
       ...(this.triageLog ? { triageLog: this.triageLog } : {}),
       ...(this.githubIssueCache ? { githubIssueCache: this.githubIssueCache } : {}),
       ...(this.upstreamIssueConfig
@@ -797,7 +797,7 @@ export class BuilderAgent {
     // #2214 — a stop wakes the event loop below and dismisses this draft's
     // open choice cards, so a turn waiting on `ask_user_choice` ends too.
     const onAbort = (): void => {
-      this.userChoice?.cancelForDraft(opts.draftId);
+      this.clarifyingQuestion?.cancelForDraft(opts.draftId);
       wake();
     };
     opts.signal?.addEventListener('abort', onAbort, { once: true });

@@ -20,7 +20,7 @@ function registry(ran: string[]): OrchestratorRegistry {
     built: { bundle: { agent: { chat: async () => { ran.push(slug); return { text: `answered by ${slug}` }; } } } },
   });
   return {
-    identityForChannel: () => undefined,
+    botForChannel: () => undefined,
     identityOwnerFor: () => undefined,
     resolveByChannel: () => undefined,
     get: (slug: string) => entryFor(slug),

@@ -4,7 +4,7 @@
 // The kernel takes the authorization from the named execution scope first
 // (#2090): the target must be one the scope lists, and the scope must be
 // open, inside its deadline and budget, and not stopped. Only then the action
-// goes through the own-identity path (`conversationSendService.ts`). Whether
+// goes through the own-bot path (`conversationSendService.ts`). Whether
 // the agent may post somewhere is the scope's answer and nothing else's, so a
 // `closing` scope still posts to a conversation whose reservation was
 // released.
@@ -40,7 +40,7 @@ export interface ScopedSendServiceDeps {
   /** The caller's execution authorization; absent without a database. */
   readonly execution: () => ExecutionAuthorizationService | undefined;
   readonly conversation: ConversationSendService;
-  /** An own-identity direct message, permitted by the scope. */
+  /** An own-bot direct message, permitted by the scope. */
   readonly direct: (
     input: { channelType: string; principal: string; message: TargetedMessage; asAgentSlug: string; userRef?: { kind: string; id: string } },
     subscriptions: ReturnType<ConversationMessageHub['subscriptionsOfProcess']>,

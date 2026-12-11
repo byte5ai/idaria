@@ -28,7 +28,7 @@ import {
   type AgentPluginRow,
   type AgentRow,
   type ChannelBindingRow,
-  type ChannelIdentityRow,
+  type BotRow,
   type ConfigSnapshot,
   type ConfigStore,
 } from './configStore.js';
@@ -193,12 +193,12 @@ export class OrchestratorRegistry {
   /** ADR-0366 — the inactive default grants last logged (`logInactiveDefaultGrants`). */
   private inactiveDefaultGrantsLogged: string | undefined;
   /**
-   * Provisioned channel identities from the last snapshot. Flat, not indexed
+   * Provisioned bots from the last snapshot. Flat, not indexed
    * per agent: the lookup is always key → agent and the list is one row per
    * provisioned bot (single digits in practice), so a scan costs less than
    * keeping a second map in sync across four diff actions.
    */
-  private channelIdentities: readonly ChannelIdentityRow[] = [];
+  private bots: readonly BotRow[] = [];
   /**
    * #2088 — the bindings that point to a DELETED agent, with the tombstone.
    * Kept apart from the active entries (a tombstone is never built), and
@@ -272,7 +272,7 @@ export class OrchestratorRegistry {
       // them on this branch too is what makes a bot start routing to its own
       // agent on the next reconcile instead of only after some unrelated
       // config edit forces a rebuild.
-      this.channelIdentities = safe.channelIdentities ?? [];
+      this.bots = safe.bots ?? [];
       this.deletedBindings = bindingsOfTombstones(safe);
       this.adoptSnapshot(safe);
       return plan;
@@ -377,7 +377,7 @@ export class OrchestratorRegistry {
       this.buildingSnapshot = undefined;
     }
 
-    this.channelIdentities = snap.channelIdentities ?? [];
+    this.bots = snap.bots ?? [];
     this.deletedBindings = bindingsOfTombstones(snap);
     this.adoptSnapshot(snap);
     this.logInactiveDefaultGrants();
@@ -728,7 +728,7 @@ export class OrchestratorRegistry {
     channelType: string,
     channelKey: string,
   ): ActiveAgent | undefined {
-    const identity = this.identityForChannel(channelType, channelKey);
+    const identity = this.botForChannel(channelType, channelKey);
     if (identity) return identity;
     for (const entry of this.active.values()) {
       for (const binding of entry.bindings) {
@@ -760,11 +760,11 @@ export class OrchestratorRegistry {
    * down the normal path — bindings, then the platform fallback — so an
    * orphaned identity row degrades instead of dead-ending the bot.
    */
-  identityForChannel(
+  botForChannel(
     channelType: string,
     channelKey: string,
   ): ActiveAgent | undefined {
-    const match = this.channelIdentities.find(
+    const match = this.bots.find(
       (i) => i.channelType === channelType && i.channelKey === channelKey,
     );
     if (!match) return undefined;
@@ -778,7 +778,7 @@ export class OrchestratorRegistry {
    * Is this key a provisioned bot's own identity — WHATEVER state that bot's
    * agent is in?
    *
-   * The counterpart of {@link identityForChannel}, and the difference is the
+   * The counterpart of {@link botForChannel}, and the difference is the
    * whole point: that method answers "which live agent owns this bot", so it
    * returns `undefined` both when the key belongs to nobody AND when it
    * belongs to an agent the registry cannot currently serve (deleted,
@@ -812,13 +812,13 @@ export class OrchestratorRegistry {
     channelType: string,
     channelKey: string,
   ): string | undefined {
-    return this.channelIdentities.find(
+    return this.bots.find(
       (i) => i.channelType === channelType && i.channelKey === channelKey,
     )?.agentId;
   }
 
   /**
-   * WHICH BOT IS THIS AGENT — the reverse of {@link identityForChannel}.
+   * WHICH BOT IS THIS AGENT — the reverse of {@link botForChannel}.
    *
    * Inbound routing asks "whose turn is this key", and both methods above
    * answer that. Speaking asks the opposite question: an agent is about to
@@ -828,7 +828,7 @@ export class OrchestratorRegistry {
    * its own name and avatar — indistinguishable, from the chat, from the
    * agent actually having said it.
    *
-   * Returns the agent's provisioned channel identity (for Teams, the
+   * Returns the agent's provisioned bot (for Teams, the
    * `28:<appId>` key), or `undefined` when the agent has none. Callers must
    * treat `undefined` as "this agent cannot speak in its own name here" and
    * refuse — never as licence to borrow another identity.
@@ -836,25 +836,25 @@ export class OrchestratorRegistry {
    * `slug` is matched among the ACTIVE agents: an identity row for an agent
    * the registry cannot serve names a bot nothing is behind.
    */
-  channelIdentityFor(
+  botFor(
     slug: string,
     channelType: string,
   ): { channelType: string; channelKey: string } | undefined {
     const entry = [...this.active.values()].find((e) => e.agent.slug === slug);
     if (!entry) return undefined;
-    const match = this.channelIdentities.find(
+    const match = this.bots.find(
       (i) => i.channelType === channelType && i.agentId === entry.agent.id,
     );
     return match ? { channelType: match.channelType, channelKey: match.channelKey } : undefined;
   }
 
   /** #2043 — the channel types an active agent has an identity of its own on. */
-  channelTypesWithIdentity(slug: string): string[] {
+  channelTypesWithBot(slug: string): string[] {
     const entry = [...this.active.values()].find((e) => e.agent.slug === slug);
     if (!entry) return [];
     return [
       ...new Set(
-        this.channelIdentities.filter((i) => i.agentId === entry.agent.id).map((i) => i.channelType),
+        this.bots.filter((i) => i.agentId === entry.agent.id).map((i) => i.channelType),
       ),
     ].sort();
   }

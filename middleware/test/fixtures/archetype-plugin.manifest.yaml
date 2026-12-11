@@ -25,7 +25,7 @@ archetype:
     en: "Facilitators"
     de: "Facilitatoren"
   description:
-    en: "An impartial moderator of group processes: leads a group through an agreed process (decisions, votes, prioritisations, collecting ideas) to a result the group owns. Serves no particular person, holds no business capabilities and no general memory, and always speaks as its own channel identity."
+    en: "An impartial moderator of group processes: leads a group through an agreed process (decisions, votes, prioritisations, collecting ideas) to a result the group owns. Serves no particular person, holds no business capabilities and no general memory, and always speaks as its own bot."
     de: "Ein unparteiischer Moderator von Gruppenprozessen: führt eine Gruppe durch einen vereinbarten Prozess (Entscheidungen, Abstimmungen, Priorisierungen, Ideensammlungen) zu einem Ergebnis, das der Gruppe gehört. Dient keiner einzelnen Person, hat keine fachlichen Fähigkeiten und kein allgemeines Gedächtnis und spricht immer als eigene Kanalidentität."
   noun: "a facilitator"
   omits:
@@ -44,7 +44,7 @@ archetype:
     tool_grant: "a facilitator only gets the tools of its archetype plugin; other tool grants would make it partial"
     memory: "a facilitator has no general memory; its only memory is the record of each facilitation"
     default_agent: "a facilitator cannot be the default agent; it never answers for or as someone"
-    channel_binding: "a facilitator speaks only as its own channel identity; a channel binding would let it answer through another agent's"
+    channel_binding: "a facilitator speaks only as its own bot; a channel binding would let it answer through another agent's"
     fast_path: "a facilitator does not use the fast lane"
     agent_to_agent: "a facilitator neither talks to other agents nor is addressed by them"
     consultation: "a facilitator neither consults other agents nor is consulted by them"
@@ -114,10 +114,10 @@ archetype:
   adds:
     - "conversation_messages"
     - "agent_turn"
-    - "own_identity_send"
+    - "own_bot_send"
     - "session_capabilities"
   requires:
-    - "own_channel_identity"
+    - "own_bot"
   # Closes the identity of every facilitator, after the operator's own
   # sections; no identity setting removes it. One text: it is addressed to the
   # model, which answers in the language of the group either way.

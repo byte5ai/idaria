@@ -11,12 +11,12 @@ import { after, before, describe, it } from 'node:test';
 
 import express from 'express';
 
-import { createOperatorAgentChannelIdentitiesRouter } from '../src/routes/operatorAgentChannelIdentities.js';
+import { createOperatorAgentBotsRouter } from '../src/routes/operatorAgentBots.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 const calls: string[] = [];
 
-describe('operator channel-identities router — preview draft agents', () => {
+describe('operator bots router — preview draft agents', () => {
   let server: Server;
   let base: string;
 
@@ -25,7 +25,7 @@ describe('operator channel-identities router — preview draft agents', () => {
     app.use(express.json());
     app.use(
       '/operator/agents',
-      createOperatorAgentChannelIdentitiesRouter({
+      createOperatorAgentBotsRouter({
         getService: () =>
           ({
             overview: async () => {
@@ -38,7 +38,7 @@ describe('operator channel-identities router — preview draft agents', () => {
             },
             remove: async () => {
               calls.push('remove');
-              return { ok: false, status: 404, error: 'identity_not_found', message: 'none' };
+              return { ok: false, status: 404, error: 'bot_not_found', message: 'none' };
             },
           }) as never,
         findAgent: async (slug: string) => ({ id: `id-${slug}`, slug, displayName: slug }) as never,
@@ -52,7 +52,7 @@ describe('operator channel-identities router — preview draft agents', () => {
   after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
   it('refuses a bot for a preview draft agent before any plugin is asked', async () => {
-    const res = await fetch(`${base}/builder-preview-abc/channel-identities/telegram`, {
+    const res = await fetch(`${base}/builder-preview-abc/bots/telegram`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ credentials: { token: 'fake-token' } }),
@@ -63,8 +63,8 @@ describe('operator channel-identities router — preview draft agents', () => {
   });
 
   it('still reads and removes for a preview draft agent', async () => {
-    assert.equal((await fetch(`${base}/builder-preview-abc/channel-identities`)).status, 200);
-    await fetch(`${base}/builder-preview-abc/channel-identities/telegram`, { method: 'DELETE' });
+    assert.equal((await fetch(`${base}/builder-preview-abc/bots`)).status, 200);
+    await fetch(`${base}/builder-preview-abc/bots/telegram`, { method: 'DELETE' });
     assert.deepEqual(calls, ['overview', 'remove']);
   });
 });

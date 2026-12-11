@@ -238,14 +238,14 @@ export function toSemanticAnswer(
     combined.length > 0 ? combined : undefined;
 
   let interactive: OutgoingInteractive | undefined;
-  if (r.pendingUserChoice) {
+  if (r.pendingClarifyingQuestion) {
     interactive = {
       kind: 'choice',
-      question: r.pendingUserChoice.question,
-      ...(r.pendingUserChoice.rationale
-        ? { rationale: r.pendingUserChoice.rationale }
+      question: r.pendingClarifyingQuestion.question,
+      ...(r.pendingClarifyingQuestion.rationale
+        ? { rationale: r.pendingClarifyingQuestion.rationale }
         : {}),
-      options: r.pendingUserChoice.options.map((o) => ({
+      options: r.pendingClarifyingQuestion.options.map((o) => ({
         label: o.label,
         value: o.value,
       })),

@@ -60,7 +60,7 @@ import type { PublishKnownRefs } from './publishValidation.js';
 import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { ConductorDiscussionAdmin } from './discussionAdmin.js';
 import { ConductorSayService } from './sayService.js';
-import type { AgentChannelIdentityResolver, ConductorSayDeps } from './sayService.js';
+import type { AgentBotResolver, ConductorSayDeps } from './sayService.js';
 import { ConductorDiscussionService, type DiscussionReservations } from './discussionService.js';
 import type { SecretVault } from '../secrets/vault.js';
 import { ConductorWebhookEndpointStore } from './webhookEndpointStore.js';
@@ -158,7 +158,7 @@ export type { EphemeralAttachment } from './ephemeralAttachmentsStore.js';
 
 export { ConductorSayService, formatUtterance, stripFencedJson, SAY_TEXT_MAX_CHARS } from './sayService.js';
 export type {
-  AgentChannelIdentityResolver,
+  AgentBotResolver,
   ConductorSayInput,
   ConductorSayOutcome,
   ConductorSayDeps,
@@ -533,7 +533,7 @@ export async function wireConductor(deps: {
   // just-provisioned identity has to work without a restart, and a revoked one
   // has to stop working just as fast. The configured default bot speaks for
   // the agent it routes to — the same answer the inbound check gives.
-  const agentChannelIdentity: AgentChannelIdentityResolver = (agentSlug, channelType, conversationId) => {
+  const agentBot: AgentBotResolver = (agentSlug, channelType, conversationId) => {
     const registry = deps.getRegistry();
     return registry
       ? speakingIdentityFor(registry, agentSlug, channelType, deps.defaultChannelBotKey, conversationId)
@@ -589,7 +589,7 @@ export async function wireConductor(deps: {
             say: new ConductorSayService({
               attachments: ephemeralAttachments,
               providers: deps.conversationSendProviders,
-              identityFor: agentChannelIdentity,
+              identityFor: agentBot,
               ...(deps.peerGate ? { peerGate: deps.peerGate } : {}),
               ...(deps.mutualGrant ? { mutualGrant: deps.mutualGrant } : {}),
               log,
@@ -745,7 +745,7 @@ export async function wireConductor(deps: {
     // The SAME resolver the say service uses — the start gate and the delivery
     // rule must answer "can this agent speak as itself" identically, or a
     // discussion passes the gate and then goes half-silent.
-    identityFor: agentChannelIdentity,
+    identityFor: agentBot,
     ...(deps.conversationReservations ? { reservations: deps.conversationReservations } : {}),
     ...(deps.peerGate ? { peerGate: deps.peerGate } : {}),
     ...(deps.mutualGrant ? { mutualGrant: deps.mutualGrant } : {}),

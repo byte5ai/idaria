@@ -22,7 +22,7 @@ function row(transport: 'stdio' | 'http', keys: readonly string[]): McpServerRow
     status: 'enabled',
     lastDiscoveredAt: null,
     discoveredTools: [],
-    delegation: 'service',
+    signInMode: 'service',
     source: 'marketplace',
     registryId: null,
     license: null,

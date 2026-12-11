@@ -1,5 +1,5 @@
 /**
- * Provisioned channel identities outrank channel bindings (#860 follow-up).
+ * Provisioned bots outrank channel bindings (#860 follow-up).
  *
  * THE BUG THIS PINS DOWN
  * ----------------------
@@ -116,7 +116,7 @@ function snapshot(over: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
   };
 }
 
-const PROVISIONED: ConfigSnapshot['channelIdentities'] = [
+const PROVISIONED: ConfigSnapshot['bots'] = [
   { channelType: 'teams', channelKey: HR_BOT_KEY, agentId: HR_ID },
   { channelType: 'teams', channelKey: MESSIAS_BOT_KEY, agentId: MESSIAS_ID },
 ];
@@ -135,7 +135,7 @@ async function resolverFor(snap: ConfigSnapshot): Promise<ChannelResolver> {
 
 test('two provisioned bots in one chat route to two different agents', async () => {
   const resolver = await resolverFor(
-    snapshot({ channelIdentities: PROVISIONED }),
+    snapshot({ bots: PROVISIONED }),
   );
 
   const hr = resolver.resolve('teams', HR_BOT_KEY);
@@ -150,7 +150,7 @@ test('two provisioned bots in one chat route to two different agents', async () 
 
 test('a provisioned identity is exclusive — nothing less specific may override it', async () => {
   const resolver = await resolverFor(
-    snapshot({ channelIdentities: PROVISIONED }),
+    snapshot({ bots: PROVISIONED }),
   );
 
   const hr = resolver.resolve('teams', HR_BOT_KEY);
@@ -164,7 +164,7 @@ test('a group-chat binding does not steal a provisioned bot key', async () => {
   // channel adapter knows not to prefer the conversation hit.
   const resolver = await resolverFor(
     snapshot({
-      channelIdentities: PROVISIONED,
+      bots: PROVISIONED,
       channelBindings: [
         {
           channelType: 'teams',
@@ -196,7 +196,7 @@ test('a group-chat binding does not steal a provisioned bot key', async () => {
 
 test('an unknown bot key still reaches the default agent', async () => {
   const resolver = await resolverFor(
-    snapshot({ channelIdentities: PROVISIONED }),
+    snapshot({ bots: PROVISIONED }),
   );
 
   const unknown = resolver.resolve('teams', '28:00000000-0000-0000-0000-000000000000');
@@ -208,7 +208,7 @@ test('an unknown bot key still reaches the default agent', async () => {
 
 test('an identity only claims its own channel type', async () => {
   const resolver = await resolverFor(
-    snapshot({ channelIdentities: PROVISIONED }),
+    snapshot({ bots: PROVISIONED }),
   );
 
   const wrongType = resolver.resolve('telegram', HR_BOT_KEY);
@@ -232,7 +232,7 @@ test('a provisioned bot whose agent is gone is REFUSED, never served by the defa
   // bot's agent cannot serve it.
   const resolver = await resolverFor(
     snapshot({
-      channelIdentities: [
+      bots: [
         { channelType: 'teams', channelKey: HR_BOT_KEY, agentId: 'ghost' },
       ],
     }),
@@ -255,7 +255,7 @@ test('the refusal names the agent that is missing', async () => {
   const registry = new OrchestratorRegistry(
     fakeStore(
       snapshot({
-        channelIdentities: [
+        bots: [
           { channelType: 'teams', channelKey: HR_BOT_KEY, agentId: 'ghost' },
         ],
       }),
@@ -286,7 +286,7 @@ test('an unknown key still reaches the default agent — only OWNED keys are ref
   // exceeded, so the default-agent table applies as usual.
   const resolver = await resolverFor(
     snapshot({
-      channelIdentities: [
+      bots: [
         { channelType: 'teams', channelKey: HR_BOT_KEY, agentId: 'ghost' },
       ],
     }),
@@ -340,7 +340,7 @@ test('identity routing survives a reload that changes nothing else', async () =>
 
   assert.equal(resolver.resolve('teams', HR_BOT_KEY).agent?.agent.slug, 'standard');
 
-  snap = snapshot({ channelIdentities: PROVISIONED });
+  snap = snapshot({ bots: PROVISIONED });
   const plan = await registry.reload();
   assert.equal(plan.actions.length, 0, 'no agent-level change — fast path');
 
@@ -352,7 +352,7 @@ test('identity routing survives a reload that changes nothing else', async () =>
 test('the routing decision is logged with its match source', async () => {
   const lines: Array<{ msg: string; fields?: Record<string, unknown> }> = [];
   const registry = new OrchestratorRegistry(
-    fakeStore(snapshot({ channelIdentities: PROVISIONED })),
+    fakeStore(snapshot({ bots: PROVISIONED })),
     deps(),
     { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },
   );

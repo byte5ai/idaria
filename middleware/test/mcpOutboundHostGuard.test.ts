@@ -274,7 +274,7 @@ describe('rescanAllMcpServers with a refusing guard', () => {
       kgIngest: false,
       configSchema: [],
       config: {},
-      delegation: 'service',
+      signInMode: 'service',
     };
   }
 
@@ -297,7 +297,7 @@ describe('rescanAllMcpServers with a refusing guard', () => {
       bumpMcpGrantEpoch: () => Promise.resolve(0),
       bumpSkillBindingEpoch: () => Promise.resolve(0),
       listMcpToolVerdicts: () => Promise.resolve([]),
-      listMcpToolVerdictAcks: () => Promise.resolve([]),
+      listMcpToolVerdictAcknowledgements: () => Promise.resolve([]),
     };
     const guarded = new McpManager({ connectGuard: createMcpConnectGuard({ stdioEnabled: true }) });
     // The real guarded manager for the blocked row; a stub for the good one

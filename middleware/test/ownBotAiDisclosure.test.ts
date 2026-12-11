@@ -29,7 +29,7 @@ import {
 import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
 import { createConversationSendService } from '../src/channels/conversationSendService.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { markOwnIdentityMessage } from '../src/channels/ownIdentitySend.js';
+import { markOwnBotMessage } from '../src/channels/ownBotSend.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import { CONVERSATION, ENGINE, hubFixture, MARA_KEY, processOf, readAll } from './_helpers/conversationMessagesFixture.js';
@@ -57,7 +57,7 @@ describe('withoutFoldedAiDisclosure', () => {
   });
 });
 
-describe('own-identity sends: the AI marking', () => {
+describe('own-bot sends: the AI marking', () => {
   let supports: SendProviderCapabilities;
   let outcome: TargetedDeliveryOutcome;
   let posted: TargetedMessage[];
@@ -72,7 +72,7 @@ describe('own-identity sends: the AI marking', () => {
     level = disclosure();
     const f = hubFixture(new InMemoryConversationMessageStore());
     await readAll(f, 'mara');
-    const ownIdentity = {
+    const ownBot = {
       identityFor: (slug: string) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
       subscriptions: f.hub,
       getRoster: () =>
@@ -108,11 +108,11 @@ describe('own-identity sends: the AI marking', () => {
         return Promise.resolve(outcome);
       },
     });
-    const conversationSend = createConversationSendService({ providers: conversations, ownIdentity });
+    const conversationSend = createConversationSendService({ providers: conversations, ownBot });
     const targetedSend = createTargetedDeliveryService({
       providers: users,
       lookupConversationRefs: () => Promise.resolve(new Map()),
-      ownIdentity,
+      ownBot,
     });
     post = (text, conversationId = CONVERSATION) =>
       conversationSend.sendToConversation(
@@ -169,7 +169,7 @@ describe('own-identity sends: the AI marking', () => {
   });
 
   it('a throwing policy lookup blocks no send and marks with the shipping default', () => {
-    const marked = markOwnIdentityMessage(
+    const marked = markOwnBotMessage(
       {
         disclosureFor: () => {
           throw new Error('registry gone');

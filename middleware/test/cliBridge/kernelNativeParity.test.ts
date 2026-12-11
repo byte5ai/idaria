@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { AskUserChoiceTool } from '../../packages/harness-orchestrator/src/tools/askUserChoiceTool.js';
+import { ClarifyingQuestionTool } from '../../packages/harness-orchestrator/src/tools/clarifyingQuestionTool.js';
 import {
   KERNEL_NATIVE_TOOL_NAMES,
   registerKernelNativeTools,
@@ -40,7 +40,7 @@ function stubInstance(tag: string, seen: Array<[string, unknown]>) {
 function allInstances(seen: Array<[string, unknown]>): KernelNativeInstances {
   return {
     knowledgeGraphTool: stubInstance('query_knowledge_graph', seen),
-    askUserChoiceTool: stubInstance('ask_user_choice', seen),
+    clarifyingQuestionTool: stubInstance('ask_user_choice', seen),
     suggestFollowUpsTool: stubInstance('suggest_follow_ups', seen),
     findFreeSlotsTool: stubInstance('find_free_slots', seen),
     bookMeetingTool: stubInstance('book_meeting', seen),
@@ -122,7 +122,7 @@ describe('registerKernelNativeTools (#1102 parity)', () => {
     // No calendar this Agent — find_free_slots/book_meeting must not advertise.
     registerKernelNativeTools(registry, {
       knowledgeGraphTool: stubInstance('kg', []),
-      askUserChoiceTool: stubInstance('choice', []),
+      clarifyingQuestionTool: stubInstance('choice', []),
       suggestFollowUpsTool: stubInstance('follow', []),
       findFreeSlotsTool: undefined,
       bookMeetingTool: undefined,
@@ -136,13 +136,13 @@ describe('registerKernelNativeTools (#1102 parity)', () => {
   it('dispatching ask_user_choice schedules the real card on the tool instance', async () => {
     // The other half of the card path (drain → done event) is covered in
     // cliChatAgent.test.ts with a stub. This closes the loop with a REAL
-    // AskUserChoiceTool: a loopback dispatch must land in `handle` and leave a
+    // ClarifyingQuestionTool: a loopback dispatch must land in `handle` and leave a
     // pending card the orchestrator's drain will pick up — no stub in between.
-    const choiceTool = new AskUserChoiceTool();
+    const choiceTool = new ClarifyingQuestionTool();
     const registry = new NativeToolRegistry();
     registerKernelNativeTools(registry, {
       knowledgeGraphTool: undefined,
-      askUserChoiceTool: choiceTool,
+      clarifyingQuestionTool: choiceTool,
       suggestFollowUpsTool: undefined,
       findFreeSlotsTool: undefined,
       bookMeetingTool: undefined,

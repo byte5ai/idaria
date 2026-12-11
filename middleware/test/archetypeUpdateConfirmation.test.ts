@@ -22,7 +22,7 @@ import { PackageUploadService } from '../src/plugins/packageUploadService.js';
 import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploadedPackageStore.js';
 import { buildZip } from './_helpers/pluginPackageZip.js';
 
-const DESCRIPTOR = { id: 'facilitator', omits: ['memory', 'tool_grant'], adds: ['agent_turn'], requires: ['own_channel_identity'], noun: 'a facilitator' };
+const DESCRIPTOR = { id: 'facilitator', omits: ['memory', 'tool_grant'], adds: ['agent_turn'], requires: ['own_bot'], noun: 'a facilitator' };
 const tool = { kind: 'tool', requires: ['graphPool'] } as never;
 const archetypeOnPool = { kind: 'archetype', archetype: DESCRIPTOR, requires: ['graphPool@^1'] } as never;
 const archetypeOwnDb = { kind: 'archetype', archetype: DESCRIPTOR, requires: [] } as never;

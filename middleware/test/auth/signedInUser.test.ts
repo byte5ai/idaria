@@ -95,7 +95,7 @@ describe('ADR 0449 · routes that record a person', () => {
     ['grant a credential', (u) => createOperatorCredentialGrantRouter(untouched(u)), 'PUT', `/agents/sales/credential-grants/${ID}`],
     ['upload a package', (u) => createPackagesRouter({ maxBytes: 1, store: untouched(u) } as never), 'POST', '/upload'],
     ['remove a package', (u) => createPackagesRouter({ maxBytes: 1, registry: untouched(u), store: untouched(u) } as never), 'DELETE', '/plugin'],
-    ['acknowledge a code scan', (u) => createStoreRouter(untouched(u)), 'POST', '/plugin/verdict/ack'],
+    ['acknowledge a code scan', (u) => createStoreRouter(untouched(u)), 'POST', '/plugin/verdict/acknowledgement'],
     ['start an update', (u) => createAdminUpdateRouter(untouched(u)), 'POST', '/'],
     ['take a profile snapshot', (u) => createProfilesRouter({ profilesDir: '/nowhere', snapshots: untouched(u) } as never), 'POST', '/sales/snapshot'],
   ];

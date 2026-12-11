@@ -251,10 +251,10 @@ export interface OutgoingFileAttachment {
 
 /** Pending Smart-Card clarification request — populated when the model
  *  invoked `ask_user_choice` and the orchestrator short-circuited the turn.
- *  Mirrors the kernel-side `PendingUserChoice` from
- *  `middleware/src/tools/askUserChoiceTool.ts`; assignment-compatible by
+ *  Mirrors the kernel-side `PendingClarifyingQuestion` from
+ *  `middleware/src/tools/clarifyingQuestionTool.ts`; assignment-compatible by
  *  structure. */
-export interface PendingUserChoice {
+export interface PendingClarifyingQuestion {
   question: string;
   rationale?: string;
   options: Array<{ label: string; value: string }>;
@@ -285,7 +285,7 @@ export interface McpInputCardField {
  * short-circuited the turn so the channel can collect the fields; the answer
  * arrives as a fresh turn carrying `MCP_INPUT_REPLY_PREFIX`.
  *
- * A SIBLING of {@link PendingUserChoice}, deliberately not a reuse: a choice
+ * A SIBLING of {@link PendingClarifyingQuestion}, deliberately not a reuse: a choice
  * card is 2-4 mutually exclusive buttons chosen by the model, this is N free-text
  * fields demanded by a third-party server. Collapsing them would force one of
  * the two into a shape it does not have.
@@ -875,17 +875,17 @@ export interface ChatTurnResult {
    * with a meaningful `answer` — `answer` will usually be empty or short
    * pre-question text.
    */
-  pendingUserChoice?: PendingUserChoice;
+  pendingClarifyingQuestion?: PendingClarifyingQuestion;
   /**
    * Set when the orchestrator short-circuits because an MCP tool answered
    * `resultType: "input_required"` (#544 W2-1). Channels with rich UI render an
    * input form; channels without one degrade to a plain-text prompt, exactly as
-   * the `pendingUserChoice` path already does. A submitted answer fires a fresh
+   * the `pendingClarifyingQuestion` path already does. A submitted answer fires a fresh
    * turn carrying the reply envelope, which the orchestrator resolves and
-   * replays. Mutually exclusive with `pendingUserChoice` — when both were
+   * replays. Mutually exclusive with `pendingClarifyingQuestion` — when both were
    * pending in one batch, the choice card wins.
    *
-   * A SIBLING of `pendingUserChoice`, not a reuse: free-text fields, not buttons.
+   * A SIBLING of `pendingClarifyingQuestion`, not a reuse: free-text fields, not buttons.
    */
   pendingMcpInput?: PendingMcpInputCard;
   /**
@@ -1309,11 +1309,11 @@ export type ChatStreamEvent =
       correlationId?: string;
       /**
        * Present when the turn ended because Claude invoked `ask_user_choice`.
-       * See ChatTurnResult.pendingUserChoice for semantics.
+       * See ChatTurnResult.pendingClarifyingQuestion for semantics.
        */
-      pendingUserChoice?: PendingUserChoice;
+      pendingClarifyingQuestion?: PendingClarifyingQuestion;
       /**
-       * #544 W2-1 — MCP mid-call input request. Sibling of `pendingUserChoice`
+       * #544 W2-1 — MCP mid-call input request. Sibling of `pendingClarifyingQuestion`
        * on the same `done` event; see ChatTurnResult.pendingMcpInput.
        */
       pendingMcpInput?: PendingMcpInputCard;

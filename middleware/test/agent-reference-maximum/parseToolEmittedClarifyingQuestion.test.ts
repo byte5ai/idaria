@@ -1,14 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { parseToolEmittedChoice } from '@idaria/orchestrator';
+import { parseToolEmittedClarifyingQuestion } from '@idaria/orchestrator';
 
-describe('parseToolEmittedChoice (OB-29-4)', () => {
-  it('parses well-formed _pendingUserChoice payload', () => {
-    const r = parseToolEmittedChoice(
+describe('parseToolEmittedClarifyingQuestion (OB-29-4)', () => {
+  it('parses well-formed _pendingClarifyingQuestion payload', () => {
+    const r = parseToolEmittedClarifyingQuestion(
       JSON.stringify({
         ok: true,
-        _pendingUserChoice: {
+        _pendingClarifyingQuestion: {
           question: 'Welcher John?',
           rationale: 'mehrere Treffer',
           options: [
@@ -25,21 +25,21 @@ describe('parseToolEmittedChoice (OB-29-4)', () => {
   });
 
   it('returns undefined for non-JSON content', () => {
-    assert.equal(parseToolEmittedChoice('plain text'), undefined);
+    assert.equal(parseToolEmittedClarifyingQuestion('plain text'), undefined);
   });
 
-  it('returns undefined when _pendingUserChoice key is absent', () => {
+  it('returns undefined when _pendingClarifyingQuestion key is absent', () => {
     assert.equal(
-      parseToolEmittedChoice('{"ok":true,"matches":[]}'),
+      parseToolEmittedClarifyingQuestion('{"ok":true,"matches":[]}'),
       undefined,
     );
   });
 
   it('returns undefined when question is empty', () => {
     assert.equal(
-      parseToolEmittedChoice(
+      parseToolEmittedClarifyingQuestion(
         JSON.stringify({
-          _pendingUserChoice: {
+          _pendingClarifyingQuestion: {
             question: '',
             options: [{ label: 'a', value: 'a' }],
           },
@@ -51,9 +51,9 @@ describe('parseToolEmittedChoice (OB-29-4)', () => {
 
   it('returns undefined when options array is empty', () => {
     assert.equal(
-      parseToolEmittedChoice(
+      parseToolEmittedClarifyingQuestion(
         JSON.stringify({
-          _pendingUserChoice: {
+          _pendingClarifyingQuestion: {
             question: 'Q?',
             options: [],
           },
@@ -64,9 +64,9 @@ describe('parseToolEmittedChoice (OB-29-4)', () => {
   });
 
   it('skips malformed option entries', () => {
-    const r = parseToolEmittedChoice(
+    const r = parseToolEmittedClarifyingQuestion(
       JSON.stringify({
-        _pendingUserChoice: {
+        _pendingClarifyingQuestion: {
           question: 'Q?',
           options: [
             { label: 'good', value: 'a' },
@@ -84,9 +84,9 @@ describe('parseToolEmittedChoice (OB-29-4)', () => {
 
   it('returns undefined when ALL option entries are malformed', () => {
     assert.equal(
-      parseToolEmittedChoice(
+      parseToolEmittedClarifyingQuestion(
         JSON.stringify({
-          _pendingUserChoice: {
+          _pendingClarifyingQuestion: {
             question: 'Q?',
             options: [{ label: 42 }, { foo: 'bar' }],
           },
@@ -97,9 +97,9 @@ describe('parseToolEmittedChoice (OB-29-4)', () => {
   });
 
   it('omits rationale when not a string', () => {
-    const r = parseToolEmittedChoice(
+    const r = parseToolEmittedClarifyingQuestion(
       JSON.stringify({
-        _pendingUserChoice: {
+        _pendingClarifyingQuestion: {
           question: 'Q?',
           rationale: 42,
           options: [{ label: 'a', value: 'a' }],

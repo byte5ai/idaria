@@ -7,7 +7,7 @@ import type { SpecEventBus } from './specEventBus.js';
  *
  * The `ask_user_choice` tool calls `create(...)` to register a pending
  * choice and wait for the operator's pick. The UI receives the
- * `user_choice_required` event via the SpecEventBus and renders a
+ * `clarifying_question_required` event via the SpecEventBus and renders a
  * Smart-Card with two to four buttons. When the operator clicks one,
  * the route handler calls `resolve(...)` and the tool returns with
  * the chosen value.
@@ -60,7 +60,7 @@ interface PendingEntry {
   resolve: (outcome: ChoiceOutcome) => void;
 }
 
-export interface UserChoiceCoordinatorOptions {
+export interface ClarifyingQuestionCoordinatorOptions {
   bus: SpecEventBus;
   /** Timeout after which a pending choice resolves to `timeout`.
    *  Default five minutes. */
@@ -72,14 +72,14 @@ export interface UserChoiceCoordinatorOptions {
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 
-export class UserChoiceCoordinator {
+export class ClarifyingQuestionCoordinator {
   private readonly bus: SpecEventBus;
   private readonly timeoutMs: number;
   private readonly generateId: () => string;
   private readonly now: () => number;
   private readonly pending = new Map<string, PendingEntry>();
 
-  constructor(opts: UserChoiceCoordinatorOptions) {
+  constructor(opts: ClarifyingQuestionCoordinatorOptions) {
     this.bus = opts.bus;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.generateId = opts.generateId ?? (() => randomUUID());
@@ -87,7 +87,7 @@ export class UserChoiceCoordinator {
   }
 
   /**
-   * Register a pending choice and emit the `user_choice_required` event.
+   * Register a pending choice and emit the `clarifying_question_required` event.
    * Returns a promise that resolves when the operator picks an option,
    * or when the coordinator times out / is cancelled.
    */
@@ -124,13 +124,13 @@ export class UserChoiceCoordinator {
       timer = setTimeout(() => {
         if (this.pending.has(choiceId)) {
           entry.resolve({ ok: false, choiceId, reason: 'timeout' });
-          this.bus.emit(input.draftId, { type: 'user_choice_resolved', choiceId, value: null });
+          this.bus.emit(input.draftId, { type: 'clarifying_question_resolved', choiceId, value: null });
         }
       }, this.timeoutMs);
     });
 
     this.bus.emit(input.draftId, {
-      type: 'user_choice_required',
+      type: 'clarifying_question_required',
       choiceId,
       question: input.question,
       options: input.options,
@@ -143,7 +143,7 @@ export class UserChoiceCoordinator {
    * Resolve a pending choice. Returns true when the choiceId matched a
    * live entry, false when the choice was unknown (already resolved,
    * timed out, or never created). The bus emits a
-   * `user_choice_resolved` event so multi-tab clients can dismiss the
+   * `clarifying_question_resolved` event so multi-tab clients can dismiss the
    * card.
    */
   resolve(input: {
@@ -157,7 +157,7 @@ export class UserChoiceCoordinator {
     const response = 'value' in input ? { value: input.value } : { answer: input.answer };
     entry.resolve({ ok: true, choiceId: input.choiceId, ...response });
     this.bus.emit(input.draftId, {
-      type: 'user_choice_resolved',
+      type: 'clarifying_question_resolved',
       choiceId: input.choiceId,
       value: 'value' in input ? input.value : null,
     });
@@ -178,7 +178,7 @@ export class UserChoiceCoordinator {
       reason: 'cancelled',
     });
     this.bus.emit(input.draftId, {
-      type: 'user_choice_resolved',
+      type: 'clarifying_question_resolved',
       choiceId: input.choiceId,
       value: null,
     });

@@ -340,19 +340,19 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     maxTurnsPerMinute: 60,
     log,
   });
-  const ownIdentity = {
-    identityFor: (slug: string, channelType: string) => registry.channelIdentityFor(slug, channelType),
+  const ownBot = {
+    identityFor: (slug: string, channelType: string) => registry.botFor(slug, channelType),
     subscriptions: messagesWiring.hub,
-    archetypeAddsOwnIdentitySend: (slug: string) => archetypeAdds(registry.get(slug)?.agent, 'own_identity_send'),
+    archetypeAddsOwnBotSend: (slug: string) => archetypeAdds(registry.get(slug)?.agent, 'own_bot_send'),
     getRoster: (channelType: string, conversationId: string) => rosters.getRoster(channelType, conversationId),
   };
   publishSendServices({
     serviceRegistry: services,
-    targeted: createTargetedDeliveryService({ providers: targetedProviders, ownIdentity, log }),
-    conversation: createConversationSendService({ providers: conversationProviders, ownIdentity, log }),
+    targeted: createTargetedDeliveryService({ providers: targetedProviders, ownBot, log }),
+    conversation: createConversationSendService({ providers: conversationProviders, ownBot, log }),
     scoped: {
       executionFor: (pluginId) => execution.serviceFor(pluginId),
-      direct: { providers: targetedProviders, ownIdentity, log },
+      direct: { providers: targetedProviders, ownBot, log },
       messages: () => messagesWiring.hub,
       readiness: (request) => capabilityHub.check(request),
       log,

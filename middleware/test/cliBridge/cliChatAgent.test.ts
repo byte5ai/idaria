@@ -842,7 +842,7 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
     return events;
   }
 
-  const CHOICE: CliTurnCards['pendingUserChoice'] = {
+  const CHOICE: CliTurnCards['pendingClarifyingQuestion'] = {
     question: 'Umsatz wonach?',
     options: [
       { label: 'Nach Kunde', value: 'kunde' },
@@ -859,12 +859,12 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
 
   it('attaches a drained choice card to the done event', async () => {
     const calls = { n: 0 };
-    const agent = agentWithDrain(() => ({ pendingUserChoice: CHOICE }), calls);
+    const agent = agentWithDrain(() => ({ pendingClarifyingQuestion: CHOICE }), calls);
     const events = await collect(agent);
 
     const done = events.find((e) => e.type === 'done');
     assert.ok(done && done.type === 'done');
-    assert.deepEqual(done.pendingUserChoice, CHOICE);
+    assert.deepEqual(done.pendingClarifyingQuestion, CHOICE);
     assert.equal(calls.n, 1, 'drainTurnCards must run exactly once');
   });
 
@@ -881,7 +881,7 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
     assert.ok(done && done.type === 'done');
     assert.deepEqual(done.followUpOptions, followUpOptions);
     assert.equal(done.pendingOAuthConsent, true);
-    assert.equal(done.pendingUserChoice, undefined);
+    assert.equal(done.pendingClarifyingQuestion, undefined);
   });
 
   it('adds no card fields when the turn scheduled nothing', async () => {
@@ -891,14 +891,14 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
 
     const done = events.find((e) => e.type === 'done');
     assert.ok(done && done.type === 'done');
-    assert.equal(done.pendingUserChoice, undefined);
+    assert.equal(done.pendingClarifyingQuestion, undefined);
     assert.equal(done.followUpOptions, undefined);
     assert.equal(calls.n, 1);
   });
 
   it('drains once to clear card state even when the turn fails', async () => {
     const calls = { n: 0 };
-    const agent = agentWithDrain(() => ({ pendingUserChoice: CHOICE }), calls, {
+    const agent = agentWithDrain(() => ({ pendingClarifyingQuestion: CHOICE }), calls, {
       emitResult: false,
     });
     const events = await collect(agent);

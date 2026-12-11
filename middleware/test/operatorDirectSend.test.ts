@@ -640,7 +640,7 @@ describe('operatorDirectSend@1 · review follow-ups (#2590)', () => {
     });
     const conversationSend = createConversationSendService({
       providers: conversations,
-      ownIdentity: { identityFor: () => ({ channelKey: 'bot-belegbert' }) },
+      ownBot: { identityFor: () => ({ channelKey: 'bot-belegbert' }) },
       log: () => undefined,
     });
     // A direct send leaves no execution scope and no subscription behind, so

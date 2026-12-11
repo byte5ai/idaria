@@ -470,7 +470,7 @@ export function startWorkflowTriggerReconcile(opts: {
       running = false;
     }
   };
-  // No tick at boot: the first one waits an interval, so the channel identities a
+  // No tick at boot: the first one waits an interval, so the bots a
   // chain's origin is resolved against are registered before owed runs are evaluated.
   const timer = setInterval(() => void tick(), opts.intervalMs ?? RECONCILE_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ASK_USER_CHOICE_TOOL_NAME = 'ask_user_choice';
+export const CLARIFYING_QUESTION_TOOL_NAME = 'ask_user_choice';
 
 const MAX_OPTIONS = 4;
 const MIN_OPTIONS = 2;
@@ -9,15 +9,15 @@ const VALUE_MAX = 200;
 const QUESTION_MAX = 500;
 const RATIONALE_MAX = 280;
 
-const AskUserChoiceOptionSchema = z.object({
+const ClarifyingQuestionOptionSchema = z.object({
   label: z.string().min(1).max(LABEL_MAX),
   value: z.string().min(1).max(VALUE_MAX).optional(),
 });
 
-const AskUserChoiceInputSchema = z
+const ClarifyingQuestionInputSchema = z
   .object({
     question: z.string().min(3).max(QUESTION_MAX),
-    options: z.array(AskUserChoiceOptionSchema).min(MIN_OPTIONS).max(MAX_OPTIONS),
+    options: z.array(ClarifyingQuestionOptionSchema).min(MIN_OPTIONS).max(MAX_OPTIONS),
     rationale: z.string().max(RATIONALE_MAX).optional(),
   })
   .superRefine((data, ctx) => {
@@ -35,16 +35,16 @@ const AskUserChoiceInputSchema = z
     });
   });
 
-export type AskUserChoiceInput = z.infer<typeof AskUserChoiceInputSchema>;
+export type ClarifyingQuestionInput = z.infer<typeof ClarifyingQuestionInputSchema>;
 
-export interface PendingUserChoice {
+export interface PendingClarifyingQuestion {
   question: string;
   rationale?: string;
   options: Array<{ label: string; value: string }>;
 }
 
-export const askUserChoiceToolSpec = {
-  name: ASK_USER_CHOICE_TOOL_NAME,
+export const clarifyingQuestionToolSpec = {
+  name: CLARIFYING_QUESTION_TOOL_NAME,
   description:
     'Stellt dem User eine Rückfrage mit 2–4 vordefinierten Antwort-Buttons (Smart Card). Der aktuelle Turn endet sofort nach dem Call; ein Klick erzeugt einen neuen User-Turn mit dem Label als Eingabe.\n' +
     '\n' +
@@ -114,8 +114,8 @@ export const askUserChoiceToolSpec = {
  * the model never sees it in a follow-up iteration. Still useful for the
  * session log + dev-UI trace.
  */
-export class AskUserChoiceTool {
-  private pending: PendingUserChoice | undefined;
+export class ClarifyingQuestionTool {
+  private pending: PendingClarifyingQuestion | undefined;
 
   async handle(input: unknown): Promise<string> {
     // First-call-wins guard. With parallel tool dispatch in the orchestrator,
@@ -131,7 +131,7 @@ export class AskUserChoiceTool {
           'ask_user_choice wurde in diesem Turn bereits aufgerufen — nur der erste Call zählt. Lass weitere Aufrufe weg.',
       });
     }
-    const parsed = AskUserChoiceInputSchema.safeParse(input);
+    const parsed = ClarifyingQuestionInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid ask_user_choice input — ${parsed.error.issues
         .map((i) => `${i.path.join('.')}: ${i.message}`)
@@ -155,10 +155,10 @@ export class AskUserChoiceTool {
   }
 
   /**
-   * Returns and clears the pending user-choice, if any. Idempotent: a second
+   * Returns and clears the pending clarifying question, if any. Idempotent: a second
    * call in the same turn (or one without a prior `handle()`) returns undefined.
    */
-  takePending(): PendingUserChoice | undefined {
+  takePending(): PendingClarifyingQuestion | undefined {
     const p = this.pending;
     this.pending = undefined;
     return p;

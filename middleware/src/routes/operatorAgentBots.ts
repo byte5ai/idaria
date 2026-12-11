@@ -1,13 +1,13 @@
 // Operator routes for an agent's own bots on channels other than Teams
 // (spec 2042 §5.3). Mounted next to the operator-agents router:
 //
-//   GET    /api/v1/operator/agents/:slug/channel-identities
+//   GET    /api/v1/operator/agents/:slug/bots
 //          → which channels can run a bot for this agent, the fields the
 //            operator fills in, and the agent's bot per channel with status
-//   PUT    /api/v1/operator/agents/:slug/channel-identities/:channelType
+//   PUT    /api/v1/operator/agents/:slug/bots/:channelType
 //          body { credentials: { <field>: <value> } }
 //          → the plugin checks and starts the bot; the routing key is stored
-//   DELETE /api/v1/operator/agents/:slug/channel-identities/:channelType
+//   DELETE /api/v1/operator/agents/:slug/bots/:channelType
 //          → the plugin stops the bot and forgets the credentials; the row goes
 //
 // Teams has its own provisioning chain (`/:slug/teams-identity`).
@@ -17,20 +17,20 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
-import type { AgentChannelIdentityService, IdentityAgent } from '../platform/agentChannelIdentityService.js';
+import type { AgentBotService, IdentityAgent } from '../platform/agentBotService.js';
 import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.js';
 
 const CHANNEL_TYPE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
-export interface OperatorAgentChannelIdentitiesOptions {
+export interface OperatorAgentBotsOptions {
   /** Undefined while the database or the orchestrator registry is not up. */
-  readonly getService: () => AgentChannelIdentityService | undefined;
+  readonly getService: () => AgentBotService | undefined;
   /** A live agent by slug; deleted agents are not found. */
   readonly findAgent: (slug: string) => Promise<IdentityAgent | undefined>;
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
 }
 
-export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgentChannelIdentitiesOptions): Router {
+export function createOperatorAgentBotsRouter(options: OperatorAgentBotsOptions): Router {
   const router = Router();
 
   const audit = async (entry: AuditEntryInput): Promise<void> => {
@@ -46,10 +46,10 @@ export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgen
   };
 
   /** Service and agent, or the response is already sent. */
-  async function context(req: Request, res: Response): Promise<{ service: AgentChannelIdentityService; agent: IdentityAgent } | undefined> {
+  async function context(req: Request, res: Response): Promise<{ service: AgentBotService; agent: IdentityAgent } | undefined> {
     const service = options.getService();
     if (!service) {
-      res.status(503).json({ error: 'agent_identities_unavailable', message: 'the agent registry is not running' });
+      res.status(503).json({ error: 'agent_bots_unavailable', message: 'the agent registry is not running' });
       return undefined;
     }
     const slug = req.params['slug'];
@@ -88,7 +88,7 @@ export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgen
     if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
   };
 
-  router.get('/:slug/channel-identities', async (req: Request, res: Response) => {
+  router.get('/:slug/bots', async (req: Request, res: Response) => {
     try {
       const ctx = await context(req, res);
       if (!ctx) return;
@@ -98,7 +98,7 @@ export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgen
     }
   });
 
-  router.put('/:slug/channel-identities/:channelType', async (req: Request, res: Response) => {
+  router.put('/:slug/bots/:channelType', async (req: Request, res: Response) => {
     try {
       const channelType = channelTypeParam(req, res);
       if (!channelType) return;
@@ -112,7 +112,7 @@ export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgen
         if (result.error !== 'invalid_input') {
           await audit({
             actor: auditActorFromRequest(req),
-            action: 'agent.channel_identity.set',
+            action: 'agent.bot.set',
             target: `agent:${ctx.agent.id}`,
             after: { channelType, refused: result.error },
           });
@@ -122,17 +122,17 @@ export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgen
       }
       await audit({
         actor: auditActorFromRequest(req),
-        action: 'agent.channel_identity.set',
+        action: 'agent.bot.set',
         target: `agent:${ctx.agent.id}`,
-        after: { channelType, channelKey: result.identity.channelKey },
+        after: { channelType, channelKey: result.bot.channelKey },
       });
-      res.status(201).json({ ok: true, identity: result.identity });
+      res.status(201).json({ ok: true, bot: result.bot });
     } catch (err) {
       fail(res, err);
     }
   });
 
-  router.delete('/:slug/channel-identities/:channelType', async (req: Request, res: Response) => {
+  router.delete('/:slug/bots/:channelType', async (req: Request, res: Response) => {
     try {
       const channelType = channelTypeParam(req, res);
       if (!channelType) return;
@@ -145,7 +145,7 @@ export function createOperatorAgentChannelIdentitiesRouter(options: OperatorAgen
       }
       await audit({
         actor: auditActorFromRequest(req),
-        action: 'agent.channel_identity.delete',
+        action: 'agent.bot.delete',
         target: `agent:${ctx.agent.id}`,
         before: { channelType, channelKey: result.removed.channelKey },
         after: { released: result.released },

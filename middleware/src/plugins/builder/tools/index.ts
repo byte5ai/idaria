@@ -1,4 +1,4 @@
-import { askUserChoiceTool } from './askUserChoice.js';
+import { clarifyingQuestionTool } from './clarifyingQuestion.js';
 import { fillSlotTool } from './fillSlot.js';
 import { getBuildStatusTool } from './getBuildStatus.js';
 import { inspectGeneratedArtifactTool } from './inspectGeneratedArtifact.js';
@@ -27,7 +27,7 @@ export type {
 } from './types.js';
 export type { LintIssue, LintSeverity } from './lintSpec.js';
 export {
-  askUserChoiceTool,
+  clarifyingQuestionTool,
   fillSlotTool,
   getBuildStatusTool,
   inspectGeneratedArtifactTool,
@@ -64,7 +64,7 @@ export function builderTools(): ReadonlyArray<BuilderTool<unknown, unknown>> {
     getBuildStatusTool as unknown as BuilderTool<unknown, unknown>,
     runtimeSmokeStatusTool as unknown as BuilderTool<unknown, unknown>,
     suggestDependsOnTool as unknown as BuilderTool<unknown, unknown>,
-    askUserChoiceTool as unknown as BuilderTool<unknown, unknown>,
+    clarifyingQuestionTool as unknown as BuilderTool<unknown, unknown>,
     reportPlatformIssueTool as unknown as BuilderTool<unknown, unknown>,
   ];
 }

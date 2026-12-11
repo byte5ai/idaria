@@ -15,7 +15,7 @@ import {
   type CacheFetch,
 } from '../../src/plugins/builder/githubIssueCache.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
-import { UserChoiceCoordinator } from '../../src/plugins/builder/userChoiceCoordinator.js';
+import { ClarifyingQuestionCoordinator } from '../../src/plugins/builder/clarifyingQuestionCoordinator.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
@@ -25,7 +25,7 @@ interface TestApp {
   store: DraftStore;
   draftId: string;
   userEmail: string;
-  coord: UserChoiceCoordinator;
+  coord: ClarifyingQuestionCoordinator;
   cache: GithubIssueCache;
   bus: SpecEventBus;
   tmpRoot: string;
@@ -57,7 +57,7 @@ async function createTestApp(fetch: CacheFetch): Promise<TestApp> {
   const draft = await store.create(userEmail, 'Issue Route Test');
 
   const bus = new SpecEventBus();
-  const coord = new UserChoiceCoordinator({ bus, timeoutMs: 5000 });
+  const coord = new ClarifyingQuestionCoordinator({ bus, timeoutMs: 5000 });
   const cache = new GithubIssueCache({ dbPath, fetch });
   await cache.open();
 
@@ -76,7 +76,7 @@ async function createTestApp(fetch: CacheFetch): Promise<TestApp> {
       quota: new DraftQuota({ store, max: 50 }),
       issueReporting: {
         store,
-        userChoice: coord,
+        clarifyingQuestion: coord,
         githubIssueCache: cache,
         upstream: {
           owner: 'byte5ai',
@@ -111,7 +111,7 @@ async function createTestApp(fetch: CacheFetch): Promise<TestApp> {
   };
 }
 
-describe('builderIssueReporting — user-choice route', () => {
+describe('builderIssueReporting — clarifying-question route', () => {
   let app: TestApp;
 
   afterEach(async () => {
@@ -131,7 +131,7 @@ describe('builderIssueReporting — user-choice route', () => {
       ],
     });
     const response = await fetch(
-      `${app.baseUrl}/api/v1/builder/drafts/${app.draftId}/user-choice/${choiceId}`,
+      `${app.baseUrl}/api/v1/builder/drafts/${app.draftId}/clarifying-question/${choiceId}`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -148,7 +148,7 @@ describe('builderIssueReporting — user-choice route', () => {
       Promise.resolve(mockResponse({ status: 200, body: {} })),
     );
     const response = await fetch(
-      `${app.baseUrl}/api/v1/builder/drafts/${app.draftId}/user-choice/nope`,
+      `${app.baseUrl}/api/v1/builder/drafts/${app.draftId}/clarifying-question/nope`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

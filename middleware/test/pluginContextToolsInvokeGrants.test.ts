@@ -46,7 +46,7 @@ const ODOO_BASE_TOOL = 'odoo_base_ping';
 const OWN_TOOL = 'caller_read';
 const EXECUTE = 'execute';
 const FIND_FREE_SLOTS = 'find_free_slots';
-const ASK_USER_CHOICE = 'ask_user_choice';
+const CLARIFYING_QUESTION = 'ask_user_choice';
 const QUERY_KNOWLEDGE_GRAPH = 'query_knowledge_graph';
 const DELIVER_DATA = 'deliver_data';
 const MEMORY = 'memory';
@@ -234,7 +234,7 @@ function harness(
   tool(DELIVER_DATA);
   // Kernel tools whose registry handler serves one agent's own instances.
   tool(FIND_FREE_SLOTS);
-  tool(ASK_USER_CHOICE);
+  tool(CLARIFYING_QUESTION);
   tool(QUERY_KNOWLEDGE_GRAPH);
   // The provider's root-bound handler: `invoke('memory')` must never reach it.
   tool(MEMORY);
@@ -546,7 +546,7 @@ describe('kernel tools bound to one agent never run through invoke', () => {
   it('whoever calls, and for whichever agent', async () => {
     for (const kind of ['integration', 'system-function']) {
       const h = harness({ kind });
-      for (const name of [ASK_USER_CHOICE, FIND_FREE_SLOTS, QUERY_KNOWLEDGE_GRAPH]) {
+      for (const name of [CLARIFYING_QUESTION, FIND_FREE_SLOTS, QUERY_KNOWLEDGE_GRAPH]) {
         await assertRefused(h, () => h.invoke(name), OWN_LOOP_ONLY);
         await assertRefused(h, () => h.inTurn('dev', () => h.invoke(name)), OWN_LOOP_ONLY);
         await assertRefused(h, () => actingAgent.run(h.grantsOf('dev'), () => h.invoke(name)), OWN_LOOP_ONLY);

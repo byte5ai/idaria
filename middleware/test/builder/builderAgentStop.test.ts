@@ -15,9 +15,9 @@ import {
 import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import {
-  UserChoiceCoordinator,
+  ClarifyingQuestionCoordinator,
   type ChoiceOutcome,
-} from '../../src/plugins/builder/userChoiceCoordinator.js';
+} from '../../src/plugins/builder/clarifyingQuestionCoordinator.js';
 import type { BuilderTool } from '../../src/plugins/builder/tools/index.js';
 
 async function collect(stream: AsyncIterable<BuilderEvent>): Promise<BuilderEvent[]> {
@@ -52,7 +52,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
       options: AskOptions | undefined,
     ) => Promise<string>;
     tools: BuilderTool<unknown, unknown>[];
-    userChoice?: UserChoiceCoordinator;
+    clarifyingQuestion?: ClarifyingQuestionCoordinator;
   }): BuilderAgent {
     return new BuilderAgent({
       resolveProvider: async () => ({ provider: {} as never, modelId: 'claude-haiku-4-5-20251001' }),
@@ -73,7 +73,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
       }),
       tools: opts.tools,
       templateRoot: tmp,
-      ...(opts.userChoice ? { userChoice: opts.userChoice } : {}),
+      ...(opts.clarifyingQuestion ? { clarifyingQuestion: opts.clarifyingQuestion } : {}),
     });
   }
 
@@ -158,13 +158,13 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
   });
 
   it('cancels the open choice card of the stopped turn', async () => {
-    const userChoice = new UserChoiceCoordinator({ bus });
+    const clarifyingQuestion = new ClarifyingQuestionCoordinator({ bus });
     let outcome: Promise<ChoiceOutcome> | undefined;
     const agent = makeAgent({
       tools: [],
-      userChoice,
+      clarifyingQuestion,
       ask: async () => {
-        outcome = userChoice.create({
+        outcome = clarifyingQuestion.create({
           draftId,
           question: 'which domain?',
           options: [
@@ -190,7 +190,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
     await run;
     const result = await outcome;
     assert.equal(result.ok, false);
-    assert.equal(userChoice.pendingCount(), 0);
+    assert.equal(clarifyingQuestion.pendingCount(), 0);
   });
 
   it('waits for a tool call already running, and still delivers its patch', async () => {

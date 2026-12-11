@@ -14,7 +14,7 @@
  *  - four tables are deliberately read WITH tombstones, because a deleted
  *    agent must keep its place there: `channel_bindings` (a conversation
  *    bound to a deleted agent is refused, never handed to the default agent),
- *    the channel identities (a deleted agent's bot stays quiet, never answers
+ *    the bots (a deleted agent's bot stays quiet, never answers
  *    as another agent), and #2055's `agent_default_entries` and
  *    `agent_selections` (an entry or a selection naming a deleted agent gives
  *    "<name> was deleted" until it is changed).

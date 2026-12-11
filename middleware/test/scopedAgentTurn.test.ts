@@ -125,7 +125,7 @@ function harness(options: {
   };
   const service = createScopedAgentTurnService({
     engineTurns: runAsEngineTurn,
-    getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => ['teams'] }) as never,
+    getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithBot: () => ['teams'] }) as never,
     callerPluginId: ENGINE,
     isEngine: () => options.isEngine !== false,
     history,
