@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — superseded in part by [ADR-0166](0166-archetype-plugin-database-roles-are-opt-in.md) (own database roles are opt-in)
+Accepted — superseded in part by [ADR-0166](0166-archetype-plugin-database-roles-are-opt-in.md) (own database roles are opt-in); vocabulary superseded by [ADR-0457](0457-blueprint-replaces-archetype-as-the-product-term.md) (product term "blueprint" for "archetype"; the decision stays)
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

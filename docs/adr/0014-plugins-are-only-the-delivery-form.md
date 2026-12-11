@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — superseded in part by [ADR-0458](0458-the-plugin-kind-extension-is-gone.md) (the retired kind `extension` is no longer read at all)
+Accepted — superseded in part by [ADR-0458](0458-the-plugin-kind-extension-is-gone.md) (the retired kind `extension` is no longer read at all); vocabulary superseded by [ADR-0454](0454-system-function-replaces-system-module-as-the-product-term.md) (product term "system function" for "system module"; the decision stays)
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

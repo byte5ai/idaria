@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — vocabulary superseded by [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md) (product terms "moderator" and "moderation"; the decision stays)
 
 - **Date:** 2026-11-20
 - **Deciders:** Owner (byte5); spec author iret77 (review changes of 2026-11-18)

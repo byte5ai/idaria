@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — vocabulary superseded by [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md) (product terms "moderator" and "moderation"; the decision stays) and by [ADR-0457](0457-blueprint-replaces-archetype-as-the-product-term.md) (product term "blueprint" for "archetype")
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — vocabulary superseded by [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md) (product terms "moderator" and "moderation"; the decision stays)
 
 - **Date:** 2026-11-21
 - **Deciders:** Owner (byte5: close every gap of spec B); implemented by stream G2 (#2068)
