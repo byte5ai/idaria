@@ -231,6 +231,11 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'users_set_updated_at',
   'fact_check_contradictions',
   'fact_check_verdicts',
+  // Names of the time before the fact check got its name (knowledge-graph
+  // 0043 renames both tables); protected like `agent_subagents` above, since
+  // knowledge-graph 0012 still creates them on a fresh database.
+  'verifier_contradictions',
+  'verifier_verdicts',
 ]);
 
 /**
