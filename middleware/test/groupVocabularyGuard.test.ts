@@ -63,6 +63,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'test/principal.test.ts': '`role:eng` as a prefix that no longer parses',
   'test/moduleOwnTurnStores.test.ts': 'the global key of the time before ADR 0442',
   'src/platform/kernelSqlRelations.ts': 'the old relation names stay protected from plugins',
+  'packages/plugin-api/CHANGELOG.md': 'the 2.0.0 entry names what a plugin author has to replace',
   // False friends: a database role is a `kind: \'role\'` object of a plugin's database.
   'src/platform/pluginDataService.ts': 'database role',
   'test/pluginDataMemory.test.ts': 'database role',
