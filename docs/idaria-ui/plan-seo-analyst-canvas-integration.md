@@ -45,9 +45,9 @@ Two back-to-back canvas turns, same session:
 | Turn | Path | Result |
 |------|------|--------|
 | `b9425508` (Dynamics) | main turn calls `dynamics_query` **directly** | `dynamics_query` → **2× `canvas_publish_rows`** → `recipe captured: courses_next_week` ✅ |
-| `b66dadc2` (SEO) | main turn calls `query_seo_analyst` (sub-agent) | sub-agent runs `analyze_page` (4795 b) + `check_technical_seo` (1323 b) ok; `query_seo_analyst` returns 6993 b of **text**; plan-runner materialised 5 steps → **0× `canvas_publish_rows`, no recipe** ❌ |
+| `b66dadc2` (SEO) | main turn calls `query_seo_analyst` (helper) | helper runs `analyze_page` (4795 b) + `check_technical_seo` (1323 b) ok; `query_seo_analyst` returns 6993 b of **text**; plan-runner materialised 5 steps → **0× `canvas_publish_rows`, no recipe** ❌ |
 
-## Diagnosis — the real boundary is integration-tool vs. agent-sub-agent
+## Diagnosis — the real boundary is integration-tool vs. agent-helper
 
 The split is **not** SEO-specific and **not** about "native vs. non-native" tools. It is
 **how the data-fetching capability is reached**:
@@ -57,20 +57,20 @@ The split is **not** SEO-specific and **not** about "native vs. non-native" tool
   producer + recipe-capture layer therefore *sees* the call and its structured JSON
   result → it can publish rows and record a replayable `RefreshSource.tool`.
 - **SEO (and Papierkram)** are *agent* plugins → their capabilities are wrapped behind a
-  `query_*` **sub-agent** (`query_seo_analyst`). The sub-agent runs its own nested LLM
+  `query_*` **helper** (`query_seo_analyst`). The helper runs its own nested LLM
   loop, calls `analyze_page` *internally*, and returns **synthesised text**. The canvas
   producer + recipe layer see only that opaque text — **not** the structured
   `SeoPageReport`, **not** the replayable `analyze_page` call.
 
 **→ The canvas Tier-2 producer/refresh layer only observes flat, main-turn-level tool
-calls. Work done inside a `query_*` sub-agent is invisible to it.** That is why Dynamics
+calls. Work done inside a `query_*` helper is invisible to it.** That is why Dynamics
 renders + refreshes and SEO does not. Concrete consequences:
 
-1. **No structured payload to publish.** The main turn holds only the sub-agent's text,
+1. **No structured payload to publish.** The main turn holds only the helper's text,
    so it has nothing to hand to `canvas_publish_rows` — and the skeleton's `issues`
    container (if any) never gets filled.
 2. **No replayable recipe.** A recipe could only name `query_seo_analyst` + the user-ish
-   input → a `canvas_refresh` would re-run the **sub-agent** (LLM in the seat), not the
+   input → a `canvas_refresh` would re-run the **helper** (LLM in the seat), not the
    deterministic, model-free replay the system promises. The inner `analyze_page` call is
    unreachable to `ctx.tools.invoke`.
 3. **Skeleton has no SEO shape anyway.** The composition system prompt's examples are all

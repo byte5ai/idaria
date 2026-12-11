@@ -359,6 +359,79 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — "sub-agent" is "helper" everywhere; plugin-api 2.0.0 (ADR 0462)
+
+**Breaking** for every deployment that sets one of five environment variables, for every
+plugin, for the operator UI and for scripts that call the operator API. The code now uses the
+product word **helper** for what one agent runs inside itself. Old names are not aliased: what
+still carries one is refused by name.
+
+**Back up the database before you update, and do not rely on the automatic rollback.** This
+release renames a table and a column (core migration `0153_agent_helpers.sql`,
+knowledge-graph migration `0042_helper_usage_source.sql`). The self-updater rolls back images,
+not migrations: the previous kernel cannot read the renamed schema and fails on every agent
+graph read. If the update does not come up, restore the database backup together with the old
+image.
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets *before* you update:
+
+  | Old | New |
+  |---|---|
+  | `SUB_AGENT_MODEL` | `HELPER_MODEL` |
+  | `SUB_AGENT_MAX_TOKENS` | `HELPER_MAX_TOKENS` |
+  | `SUB_AGENT_MAX_ITERATIONS` | `HELPER_MAX_ITERATIONS` |
+  | `SUB_AGENT_EFFORT` | `HELPER_EFFORT` |
+  | `LONG_RUNNING_SUBAGENT_TOOLS` | `LONG_RUNNING_HELPER_TOOLS` |
+
+  The refusal reads `Invalid configuration: - SUB_AGENT_MODEL: renamed to HELPER_MODEL (ADR 0462)…`.
+- **Orchestrator config key.** A stored `sub_agent_model` in the configuration of
+  `@idaria/orchestrator` stops its activation with `RetiredConfigKeyError`; set `helper_model`
+  and remove the old key. No manifest ever declared the key, so only a hand-edited
+  configuration is affected.
+- **Plugins: `@idaria/plugin-api` is 2.0.0.** This kernel installs or updates a plugin only if
+  its `compat.core` admits 2.x (`">=2.0 <3.0"`); the usual `">=1.0 <2.0"` is refused with
+  `409 package.incompatible_core`. Installed plugins keep running. Update every plugin from the
+  Hub after the kernel update, and rebuild your own:
+  - renamed types: `LocalSubAgentTool`, `LocalSubAgentToolSpec`, `LocalSubAgentToolResult` →
+    `LocalHelperTool`, `LocalHelperToolSpec`, `LocalHelperToolResult`; `SubAgentNode` →
+    `HelperNode`; `AgentGraph.subAgents` → `helpers`; `ToolGrantNode.subAgentId` → `helperId`;
+    `EdgeKind 'subagent'` → `'helper'`; `PrivacySubAgentResultV4Request` →
+    `PrivacyHelperResultV4Request`; `PrivacyGuardService.subAgentResultV4` → `helperResultV4`.
+  - removed: `ctx.subAgent`, `SubAgentAccessor` and its four error classes, and the manifest
+    permission `permissions.subAgents`. A manifest that still declares the permission is not
+    loaded (log line `manifest rejected: plugin '<id>': 'permissions.subAgents' was removed …`)
+    and an upload answers `422 package.retired_permission`. Remove the key. **Check your
+    installed plugins for it before you update:** one that declares it disappears from the
+    catalog at the next start until a version without the key is installed.
+  - an archetype plugin lists the omission `helper` instead of `sub_agent` in `archetype.omits`
+    and `archetype.omission_reasons` (`@idaria/agent-facilitator` needs the matching release).
+  - `@idaria/llm-provider-api` 0.2.0: the `ModelRole` value `'subagent'` is `'helper'`.
+    `@idaria/channel-sdk` 0.5.0 peers on `@idaria/plugin-api ^2.0.0`; the run-trace field
+    `RunAgentInvocation.internalHelper` is `helper`.
+- **Operator API** (the operator UI of the same release follows; update both together):
+  - routes `POST /api/v1/operator/agents/:slug/subagents` and `PATCH`/`DELETE …/subagents/:id`
+    are `…/helpers` and `…/helpers/:id`; the error code `subagent_not_found` is
+    `helper_not_found`;
+  - graph and grant payloads: `subAgents` → `helpers`, `subAgentId` → `helperId`,
+    `subAgentName` → `helperName`, `sub_agent_id` → `helper_id`, node and edge ids
+    `subagent:<uuid>` → `helper:<uuid>`, and the values of `kind`, `holderKind` and
+    `caller_kind` `'subagent'` → `'helper'`.
+- **Stored data** is moved by the migrations: `mcp_call_log.caller_kind`, `tasks.kind`
+  (`subagent.<name>` → `helper.<name>`), `token_usage.source` (`sub-agent …` → `helper …`, so
+  the usage page keeps one history per helper) and the privacy pseudo-tool `sub-agent` →
+  `helper`. **Not moved:** rows of the admin audit log keep the action `agent.subagent_change`
+  and the target `subagent:<id>`; new rows say `agent.helper_change` and `helper:<id>`. A
+  report that filters the audit log by action has to name both.
+- **Privacy guard setting `non_personal_fields`.** An entry that names the pseudo-tool
+  explicitly (`sub-agent:<field>`) has to be rewritten to `helper:<field>`; the kernel does not
+  edit plugin configuration.
+- **What the model sees** changes once: tool descriptions and refusal notices say "helper"
+  ("Helfer" in German prompts). The `ask_<name>` tools of your helpers keep their names; only
+  the fallback for a helper whose name has no letter or digit is now `ask_helper`.
+- **Log lines** start with `[helper <name>]` and `[cli-helper <label>]`; adjust log filters
+  and alerts that match the old prefixes.
+
 ## Next release — the plugin kind `extension` is gone (ADR 0458)
 
 **Breaking** for an instance that still has a plugin version of kind `extension` installed,

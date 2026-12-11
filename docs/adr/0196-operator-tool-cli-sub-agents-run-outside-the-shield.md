@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0462](0462-the-code-says-helper.md) (naming: a CLI helper)
 
 - **Date:** 2026-11-26
 - **Deciders:** Owner (byte5) — decided after the recommendation of the wave-5 recheck,

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0462](0462-the-code-says-helper.md) (the reserved name family `subAgent:` is gone with `ctx.subAgent`)
 
 - **Date:** 2026-12-09
 - **Deciders:** Owner

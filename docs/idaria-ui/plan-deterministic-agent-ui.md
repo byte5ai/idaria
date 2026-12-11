@@ -22,7 +22,7 @@ An agent's canvas interaction splits into two fundamentally different modes:
 This contract makes mode (2) a first-class, declarative capability. An agent
 opts a tool into the deterministic fast-path; the orchestrator then dispatches
 that tool **directly** when a canvas action names it — no skeleton, no
-sub-agent, no model turn. Measured dispatch on the first consumer
+helper, no model turn. Measured dispatch on the first consumer
 (`x_studio_load_page`): **~4 ms**.
 
 ## How an agent declares it
@@ -75,7 +75,7 @@ Tools live in two places, so dispatch tries both in order:
 1. **Native registry** (`ctx.tools.invoke`) — integration tools
    (`dynamics_fetchxml`, …) and the orchestrator's own producer tools. Top-level.
 2. **`agentToolInvoker` service** (retired with #2508; the name is reserved) — originally for **agent-plugin**
-   tools, which lived *inside* the `query_<domain>` sub-agent, not the native
+   tools, which lived *inside* the `query_<domain>` helper, not the native
    registry. Since S3c (spec 2042 §5.10) there are no agent plugins: the
    service runs one tool a capability plugin registered with the kernel
    (`src/platform/pluginToolInvoker.ts`), after checking that the plugin is

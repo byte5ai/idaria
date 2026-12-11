@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — superseded in part by [ADR-0366](0366-the-instance-default-agent-holds-only-the-base-modules.md) (the instance default agent holds only the base modules)
+Accepted — superseded in part by [ADR-0366](0366-the-instance-default-agent-holds-only-the-base-modules.md) (the instance default agent holds only the base modules) and by [ADR-0462](0462-the-code-says-helper.md) (naming: sub-agents and internal helpers are helpers, `agent_helpers`)
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

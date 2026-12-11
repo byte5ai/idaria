@@ -33,16 +33,16 @@ Line numbers drift; the names are what to search for.
 
 | Site | Operation | Context | Note |
 |---|---|---|---|
-| `streaming.ts` (`completeWithFallback`, stream) from `orchestrator.ts` and `localSubAgent.ts` | complete | AT | main loop, sub-agents, dynamic agents; routine turns through the ambient `turnContext` |
+| `streaming.ts` (`completeWithFallback`, stream) from `orchestrator.ts` and `localHelper.ts` | complete | AT | main loop, helpers, dynamic agents; routine turns through the ambient `turnContext` |
 | `orchestrator.ts` `maybeRouteCardsFromText`, `maybeDirectLineNote`; `modelRouter.ts`, `personaRouter.ts` | complete | AT | |
-| `workingModes.ts` (`routeTurnWorkingMode`), `dataPlanGuard.ts` (`createLlmDataPlanJudge`), `summaryBoundaryGuard.ts` (`createLlmSummaryJudge`), `identityGuard/llmJudge.ts` (`createLlmIdentityJudge`) | complete | AT | the agent's internal helpers: working-mode classifier, data-plan and fast-lane summary boundary judges, identity guard judge |
+| `workingModes.ts` (`routeTurnWorkingMode`), `dataPlanGuard.ts` (`createLlmDataPlanJudge`), `summaryBoundaryGuard.ts` (`createLlmSummaryJudge`), `identityGuard/llmJudge.ts` (`createLlmIdentityJudge`) | complete | AT | the agent's helpers: working-mode classifier, data-plan and fast-lane summary boundary judges, identity guard judge |
 | `securityScreener.ts` (`screenInboundTurn`) | complete | AT | on routine turns through the running agent's turn (`routineRunner.ts` `runOnce`, scheduled or "run now") |
-| `cliChatAgent.ts`, `cliSubAgent.ts` | run_loop | AT (OJ for the Plugin Builder) | |
+| `cliChatAgent.ts`, `cliHelper.ts` | run_loop | AT (OJ for the Plugin Builder) | |
 | `orchestrator.ts` `recallCliContext`, `recordCliTurn` | embed, complete | AT | |
 | `knowledgeGraphTool.ts` | embed | AT; **NONE through the public MCP server** | |
 | `tools/transcribeRecordingTool.ts` | transcribe | AT | |
 | `sessionLogger.ts` → `ingestTurn` | embed, complete | AT | |
-| `tasks/subAgentTaskTool.ts` | complete | AT inline; **NONE when re-driven by the resume driver** | only with `LONG_RUNNING_SUBAGENT_TOOLS` |
+| `tasks/helperTaskTool.ts` | complete | AT inline; **NONE when re-driven by the resume driver** | only with `LONG_RUNNING_HELPER_TOOLS` |
 
 ## Verifier, fast lane, plan runner
 
@@ -130,7 +130,7 @@ refused and listed at `GET /api/v1/admin/model-gateway`.
 | 3 | ~~Security screener on routine turns~~ | Done (S4): a routine run, scheduled or "run now", is the turn of the agent that runs it (`runOnce`); a scheduled one also runs inside its trigger firing |
 | 4 | ~~Boot graph backfill (`BACKFILL_AT_STARTUP=1`)~~ | Done (S3b): one maintenance run `graph_backfill` (embed only), started by `system:boot` |
 | 5 | ~~Public MCP server tool dispatch~~ | Done (S3b): each call runs in the agent turn of the agent the API key is bound to |
-| 6 | ~~Long-running sub-agent tasks re-driven at boot / interval~~ | Done (S3b): `<tool>_start` stores its turn's context (kind, owner, agent) with the task input; the runner executes in it, fresh or re-driven. A task stored before has none and fails |
+| 6 | ~~Long-running helper tasks re-driven at boot / interval~~ | Done (S3b): `<tool>_start` stores its turn's context (kind, owner, agent) with the task input; the runner executes in it, fresh or re-driven. A task stored before has none and fails |
 | 7 | ~~Plugin Builder auto-fix, runtime smoke~~ | Done (S3b): each auto-fix turn is an operator job `plugin_builder_autofix`, each smoke run one `plugin_builder_preview`. Preview refresh and rebuilds make no model call of their own; a draft's `activate()` that does is gap 8 |
 | 8 | Plugin background code (`activate()`, `ctx.jobs`, timers) calling `ctx.llm` / `embeddingClient` | Refused (S3b, by design): background code has no context. Index upkeep goes through `maintenanceRun@1` (embed only), as the knowledge graph's sweep does |
 | 9 | A channel's `transcribeStream` outside a turn | Refused (S3b, by design): live sessions run in their execution scope |

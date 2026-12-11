@@ -256,8 +256,9 @@ Mehrfach-Choices kommt nur eine durch.
 
 ## Nicht mehr Teil des Patterns
 
-- **Helfer-Delegation aus einem Plugin-Tool** (`ctx.helper.ask`, früher
-  `analyze_url` → SEO-Analyst): ein Capability-Plugin fragt keinen Agenten.
+- **Ein Plugin-Tool, das einen Agenten fragt** (früher
+  `analyze_url` → SEO-Analyst; den `ctx`-Accessor dafür gibt es seit plugin-api 2.0.0
+  nicht mehr, ADR 0462): ein Capability-Plugin fragt keinen Agenten.
   Beratung zwischen Agenten läuft über die Agenten selbst (spec 2042 §5.4).
 - **`prompt_partial`-Skills und `AGENT.md`**: Rolle, Tonfall und Grenzen
   gehören einem Agenten; als Vorlage stehen sie in `agent_templates:`.

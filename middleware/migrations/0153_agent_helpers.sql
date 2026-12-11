@@ -45,23 +45,28 @@
 DO $$
 DECLARE
   r record;
+  -- Every lookup is pinned to the schema this file runs in: with a search
+  -- path of several schemas a bare to_regclass() would find a table of the
+  -- same name in a later one and read the rename as already done.
+  here    text := quote_ident(current_schema()) || '.';
+  helpers regclass;
+  grants  regclass := to_regclass(here || 'agent_tool_grants');
 BEGIN
   -- Table.
-  IF to_regclass('agent_subagents') IS NOT NULL AND to_regclass('agent_helpers') IS NULL THEN
-    ALTER TABLE agent_subagents RENAME TO agent_helpers;
+  IF to_regclass(here || 'agent_subagents') IS NOT NULL AND to_regclass(here || 'agent_helpers') IS NULL THEN
+    EXECUTE format('ALTER TABLE %s RENAME TO agent_helpers', to_regclass(here || 'agent_subagents'));
   END IF;
+  helpers := to_regclass(here || 'agent_helpers');
 
   -- Column.
   IF EXISTS (
     SELECT 1 FROM pg_attribute
-     WHERE attrelid = to_regclass('agent_tool_grants')
-       AND attname = 'subagent_id' AND NOT attisdropped
+     WHERE attrelid = grants AND attname = 'subagent_id' AND NOT attisdropped
   ) AND NOT EXISTS (
     SELECT 1 FROM pg_attribute
-     WHERE attrelid = to_regclass('agent_tool_grants')
-       AND attname = 'helper_id' AND NOT attisdropped
+     WHERE attrelid = grants AND attname = 'helper_id' AND NOT attisdropped
   ) THEN
-    ALTER TABLE agent_tool_grants RENAME COLUMN subagent_id TO helper_id;
+    EXECUTE format('ALTER TABLE %s RENAME COLUMN subagent_id TO helper_id', grants);
   END IF;
 
   -- Constraints of both tables (a primary-key or unique constraint takes its
@@ -69,7 +74,7 @@ BEGIN
   FOR r IN
     SELECT c.conrelid::regclass AS tbl, c.conname
       FROM pg_constraint c
-     WHERE c.conrelid IN (to_regclass('agent_helpers'), to_regclass('agent_tool_grants'))
+     WHERE c.conrelid IN (helpers, grants)
        AND c.conname LIKE '%subagent%'
        AND NOT EXISTS (
          SELECT 1 FROM pg_constraint n
@@ -84,25 +89,25 @@ BEGIN
     SELECT i.indexrelid::regclass AS idx, ic.relname
       FROM pg_index i
       JOIN pg_class ic ON ic.oid = i.indexrelid
-     WHERE i.indrelid IN (to_regclass('agent_helpers'), to_regclass('agent_tool_grants'))
+     WHERE i.indrelid IN (helpers, grants)
        AND ic.relname LIKE '%subagent%'
-       AND to_regclass(replace(ic.relname, 'subagent', 'helper')) IS NULL
+       AND to_regclass(here || quote_ident(replace(ic.relname, 'subagent', 'helper'))) IS NULL
   LOOP
     EXECUTE format('ALTER INDEX %s RENAME TO %I', r.idx, replace(r.relname, 'subagent', 'helper'));
   END LOOP;
 
   -- Trigger.
-  IF to_regclass('agent_helpers') IS NOT NULL
+  IF helpers IS NOT NULL
      AND EXISTS (
        SELECT 1 FROM pg_trigger
-        WHERE tgrelid = to_regclass('agent_helpers') AND tgname = 'agent_subagents_notify' AND NOT tgisinternal
+        WHERE tgrelid = helpers AND tgname = 'agent_subagents_notify' AND NOT tgisinternal
      )
      AND NOT EXISTS (
        SELECT 1 FROM pg_trigger
-        WHERE tgrelid = to_regclass('agent_helpers') AND tgname = 'agent_helpers_notify' AND NOT tgisinternal
+        WHERE tgrelid = helpers AND tgname = 'agent_helpers_notify' AND NOT tgisinternal
      )
   THEN
-    ALTER TRIGGER agent_subagents_notify ON agent_helpers RENAME TO agent_helpers_notify;
+    EXECUTE format('ALTER TRIGGER agent_subagents_notify ON %s RENAME TO agent_helpers_notify', helpers);
   END IF;
 END
 $$;

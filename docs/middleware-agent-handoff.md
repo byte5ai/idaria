@@ -21,7 +21,7 @@ nicht nur ein Chatbot.
 
 ### Drei-Schichten-Architektur (mental model)
 
-1. **Execution-Layer** — Orchestrator + Domain-Sub-Agents. Tool-Loop gegen
+1. **Execution-Layer** — Orchestrator + Domain-Helfer. Tool-Loop gegen
    Anthropic Claude. **Läuft vollständig lokal in-process** (kein Managed
    Agent mehr).
 2. **Knowledge-Layer** — Lokaler Knowledge-Graph über Sessions, Turns und
@@ -61,7 +61,7 @@ nicht nur ein Chatbot.
 │   ├── Dockerfile
 │   └── .env                           # Lokale Credentials (nicht im Repo)
 ├── skills/
-│   ├── odoo-accounting/SKILL.md       # System-Prompts für Sub-Agents
+│   ├── odoo-accounting/SKILL.md       # System-Prompts für Helfer
 │   ├── odoo-hr/SKILL.md
 │   └── confluence-playbook/SKILL.md
 ├── scripts/                           # Repo-level Scripts (nicht Middleware-scripts!)
@@ -88,7 +88,7 @@ src/
 │   └── devGraph.ts                    # Unauth. Graph-Inspect (flag-gated)
 ├── services/
 │   ├── orchestrator.ts                # Tool-Loop, chat + chatStream
-│   ├── localSubAgent.ts               # Generischer Sub-Agent-Loop
+│   ├── localHelper.ts               # Generischer Helfer-Loop
 │   ├── odooClient.ts                  # JSON-RPC + UID-Cache + TLS-Bypass
 │   ├── odooCore.ts                    # Whitelist + Red-Line-Filter (shared)
 │   ├── odooToolkit.ts                 # Baut odoo_execute-Tool pro Scope
@@ -132,7 +132,7 @@ src/
 - Außerhalb des Chat-Agenten (2026-12-09): `uploadIngestDeciderOf(bundle.agent)` liefert den
   Entscheider; `runCallWithUploadIngest` (öffentlicher MCP-Endpunkt, `wirePublicMcp.ts`) und
   `runTurnWithUploadIngest` (Routinen, `routineOrchestrator.ts`) laufen darunter. Namensnetz
-  `withUploadNamesMasked` in `Orchestrator.dispatchTool`, `LocalSubAgent` und
+  `withUploadNamesMasked` in `Orchestrator.dispatchTool`, `LocalHelper` und
   `ToolDispatchService` sowie `withholdThrownToolError`, dazu Namen aus `turnUploads@1`
   (`noteUploadNameHandedOut`); fehlt der Entscheider, gilt `off` (`uploadIngestDeciderOrClosed`);
   bei `off` fallen alle `[attachments-info]`-Blöcke; `attachmentKeyCheck` lehnt bei `off` ab
@@ -683,7 +683,7 @@ src/
     Daten: Balken/Line/Pie/Scatter aus einem JSON-Spec.)
   - `get_chat_participants` (unser eigenes Tool, **nur auf Turns mit
     Roster-Provider** — seit #1108, siehe Unterabschnitt unten)
-  - Eine DomainTool-Instanz pro Sub-Agent (`query_odoo_accounting`,
+  - Eine DomainTool-Instanz pro Helfer (`query_odoo_accounting`,
     `query_odoo_hr`, `query_confluence_playbook`)
 - **Methoden:** `chat()` blockierend, `chatStream()` als Async-Generator
   mit `ChatStreamEvent`-Events. Beide enden auf dieselben drei Arten (Antwort,
@@ -752,7 +752,7 @@ Beschreibung, der Skill-Text wird erst danach geladen. `withWorkingMode` hängt
 den Modus als Abschnitt „Arbeitsmodus: <Name>“ mit Vorrang-Satz **unter** die
 Identitätsschicht von `withAgentIdentity` — er ersetzt Identität,
 Persönlichkeit und Grenzen nie (INV-3); ohne Modus ist der Prompt
-byte-identisch. Die Auswahl ist ein interner Helfer des Agenten: sie läuft im
+byte-identisch. Die Auswahl ist ein Helfer des Agenten: sie läuft im
 Turn-Kontext auf `modelRouting.classifierModel`, sonst auf dem Primärmodell
 der Policy (`resolvePrimaryExecution()`), Usage-Source `working-mode-router`.
 Ergebnis: Stream-Event `turn_working_mode` (`bucket`, `classifierModel`,
@@ -932,11 +932,11 @@ Zwei Regeln, die beim Erweitern zählen:
   Dateisystem beim Aufruf — ein beim Konstruieren aufgelöster String verpasst
   genau die Installation, die der Operator gerade angestoßen hat. Deshalb ist
   der Dep eine Funktion (`() => string`), kein `string`.
-- **Jede Spawn-Site einzeln.** `createCliSubAgent` baut seine eigenen
+- **Jede Spawn-Site einzeln.** `createCliHelper` baut seine eigenen
   `CliChatAgentDeps` und erbt nichts vom Chat-Agent, also bekommen
-  `ask_<slug>`-Sub-Agents, Agent-Builder und Preview-Chat die Regel explizit
+  `ask_<slug>`-Helfer, Agent-Builder und Preview-Chat die Regel explizit
   gereicht (kernel-seitig über `resolveClaudeCliBin()` aus
-  `src/platform/cliBinary.ts`, im Package über `SubAgentToolDeps`). Ein Test in
+  `src/platform/cliBinary.ts`, im Package über `HelperToolDeps`). Ein Test in
   `cliBinaryResolverGrant.test.ts` scannt die Call-Sites und schlägt fehl, wenn
   eine neue es vergisst.
 
@@ -1055,7 +1055,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
   3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` und das
      Subscription-CLI-Backend (`CliChatAgent.captureTurnContext`, `agentGrants: orchestrator`)
      öffnen den Agenten-Turn (`openAgentTurn`) und beenden ihn, wenn der Turn zurückkehrt;
-     gelesen wird über `currentAgentTurn()`. Ein Helper (auch `createCliSubAgent`, ohne
+     gelesen wird über `currentAgentTurn()`. Ein Helper (auch `createCliHelper`, ohne
      `agentGrants`) läuft im Turn seines Agenten. Eine Konsultation läuft außerhalb des
      fragenden Turns (`outsideAgentTurn` im `consultationBroker`), der Turn des Befragten
      öffnet sich darin als eigener.
@@ -1104,7 +1104,8 @@ Marke wird von den Schreibern des Turn-Zustands mit `NotKernelBuiltError`
 
 **Kernel-Dienstnamen gehören dem Kernel (#2707, ADR 0445).** `KERNEL_PUBLISHED_SERVICE_NAMES`
 (`platform/kernelServiceNames.ts`) listet jeden Namen, den der Kernel per
-`serviceRegistry.provide` registriert, dazu die Namensfamilie `subAgent:` (`ctx.subAgent`).
+`serviceRegistry.provide` registriert. Die frühere reservierte Namensfamilie für
+`ctx`-Aufrufe eines Plugins an einen Agenten ist mit plugin-api 2.0.0 entfallen (ADR 0462).
 Ein nicht gebündeltes Plugin darf diese Namen weder
 `provide`n noch `replace`n, auch solange der Kernel sie noch nicht veröffentlicht hat; Lesen
 bleibt Sache des Grant-Gates. `test/kernelServiceNames.test.ts` parst alle
@@ -1184,7 +1185,7 @@ sonst könnte ein Plugin ihn ohne Agent-Envelope rufen):
   `valid_minutes` gilt bis zum Widerruf.
 
 Beide Tools sind `modelDispatchOnly` (ein Plugin-`ctx.tools.invoke` wird abgelehnt, ein
-Helfer-Sub-Agent bekommt sie nicht, `adaptNativeToolForSubAgent`) und haben pro Aufruf das
+ein Helfer bekommt sie nicht, `adaptNativeToolForHelper`) und haben pro Aufruf das
 Discretion-System `credential:<name>` (`kernelSystem` als Funktion des Inputs in
 `NativeToolRegistrationOptions`, gelesen von `Orchestrator.toolSystemOf(name, input)`), also
 Integrations-Egress-Check und Read-Labels wie ein Plugin-Tool, getrennt je Credential. Auf dem
@@ -1684,36 +1685,36 @@ bzw. Token sind ihr Check). Das Provider-DTO trägt `requiresApiKey` + `hasKey`;
 "Schlüssel ändern/entfernen" erscheint nur mit gespeichertem Key, der
 Test-Button heißt bei Keyless "Verbindung testen".
 
-### Sub-Agents (lokal, in-process)
+### Helfer (lokal, in-process)
 
-- **Datei:** `services/localSubAgent.ts` (`LocalSubAgent`-Klasse).
-- **Rolle:** Ein Sub-Agent pro Domain. Interface `Askable` = `.ask(question): Promise<string>`.
+- **Datei:** `services/localHelper.ts` (`LocalHelper`-Klasse).
+- **Rolle:** Ein Helfer pro Domain. Interface `Askable` = `.ask(question): Promise<string>`.
 - **Tool-Loop:** eigener kleinerer Loop gegen `messages.create`. Nutzt
   dasselbe SDK + Anthropic-Modell. Hat eigene `maxIterations`
-  (`SUB_AGENT_MAX_ITERATIONS`, default 16) und eigene Tools.
-- **Logging:** jede Tool-Ausführung loggt `[sub-agent <name>] <tool> → ok|ERR (<ms>, <chars>)`.
-- **Kein Memory-Tool:** Sub-Agents sollen nicht eigenständig in den
+  (`HELPER_MAX_ITERATIONS`, default 16) und eigene Tools.
+- **Logging:** jede Tool-Ausführung loggt `[helper <name>] <tool> → ok|ERR (<ms>, <chars>)`.
+- **Kein Memory-Tool:** Helfer sollen nicht eigenständig in den
   globalen Memory schreiben — nur der Orchestrator tut das. Das hält den
   Memory scharf fokussiert.
 
-### Interne Helfer (DB-Sub-Agents, #2050, Epic #2042)
+### Helfer (DB-Helfer, #2050, Epic #2042)
 
-DB-Sub-Agents (`agent_subagents`, Tool `ask_<name>`, Agent-Builder-Knoten
-„Helfer“) sind **interne Helfer** eines Agenten, keine Agenten (Spec 2042
-§5.6). Die Regeln liegen in `registry/internalHelpers.ts`; Speichern
+DB-Helfer (`agent_helpers`, Tool `ask_<name>`, Agent-Builder-Knoten
+„Helfer“) sind **Helfer** eines Agenten, keine Agenten (Spec 2042
+§5.6). Die Regeln liegen in `registry/helperRules.ts`; Speichern
 (`routes/agentBuilder.ts`: `assertHelperWriteAllowed`,
 `assertHelperGrantHeldByAgent`, `409 helper_refused` mit Code
 `helper_name_collision` / `helper_grant_not_held_by_agent` /
-`helper_model_not_allowed`) und Laufzeit (`buildSubAgentDomainTools` mit
+`helper_model_not_allowed`) und Laufzeit (`buildHelperDomainTools` mit
 `parentHolds`, `parentModelPolicy`, `parentBudget`, `reservedToolNames`) nutzen
 sie gemeinsam. Der Kernel verdrahtet `liveParent` = `reg.get(slug)` in
 `src/index.ts`, damit jeder Tool-Aufruf eines Helfers live gegen die Grants
 des Agenten prüft (Entzug beim Agenten sperrt den nächsten Aufruf, nativ und
-MCP). Der Helfer-Prompt trägt `INTERNAL_HELPER_CONTRACT` (keine Vorstellung,
+MCP). Der Helfer-Prompt trägt `HELPER_CONTRACT` (keine Vorstellung,
 kein Name), die Tool-Beschreibung sagt dem Agentenmodell, das Ergebnis als
 eigene Arbeit zu nutzen. `maxTokens`/`maxIterations` sind durch das Budget des
 Agenten gedeckelt, Usage läuft auf den Turn des Agenten. Helfer-Läufe stehen im
-Run-Trace mit `internalHelper: true` und nie in `agentsConsulted`. Bei
+Run-Trace mit `helper: true` und nie in `agentsConsulted`. Bei
 kollidierenden Tool-Namen fallen zur Laufzeit alle Beteiligten weg. Ein
 Spezialist, den Menschen ansprechen sollen, wird als eigener Agent angelegt.
 
@@ -1724,7 +1725,7 @@ User → Orchestrator.chatStream
   ├─ memory (orchestrator-eigene Writes)
   ├─ query_knowledge_graph (eigener Lookup)
   └─ query_odoo_hr (DomainTool)
-        └─ LocalSubAgent.ask
+        └─ LocalHelper.ask
               └─ messages.create + odoo_execute
                     └─ executeOdoo (services/odooCore.ts)
                           ├─ Whitelist-Check
@@ -1817,14 +1818,14 @@ den Tools, die diese Sentinels überhaupt erst erzeugen. Bis dahin emittiert
 niemand sie — Wiring jetzt wäre spekulativ.
 ### Write-Capabilities + `structured?`-Tool-Output (idaria UI, PR-8)
 
-`plugin-api` additiv: `LocalSubAgentToolResult.structured?`
+`plugin-api` additiv: `LocalHelperToolResult.structured?`
 (`StructuredToolOutput` — die **getypte Alternative** zum
 `_pendingStructuredPayload`-Sentinel-im-String) und der `WriteCapability`-
 Vertrag (ein Tool deklariert pro `dataClass`/`operation`, was es mutieren darf).
 **Wichtig:** `writeCapabilities` ist **kein** Feld auf `NativeToolSpec` — der
 Spec geht via `buildToolsList` verbatim in die Anthropic-Tool-Liste, und
 Anthropic lehnt unbekannte Felder ab (gleicher Grund, warum `piiFields` am
-LocalSubAgentTool-**Wrapper** hängt, nicht am Spec; seit plugin-api 1.83.0
+LocalHelperTool-**Wrapper** hängt, nicht am Spec; seit plugin-api 1.83.0
 auch an `ToolRegistrationOptions`, siehe „S3b: Contract-Schritt“). Der Anbindungspunkt
 (Manifest-Annotation / Registration-Metadata, non-model-facing) wird mit dem
 ersten Consumer (PR-9) verdrahtet. `deriveMutabilityCapabilities(caps, dataClass)` in
@@ -1834,7 +1835,7 @@ LLM-Call) `editable` / `canAddItems` / `canRemoveItems` / `canReorder` ab:
 `delete`→`canRemoveItems`, `reorder`→`canReorder`. **Fehlende Annotation ⇒
 read-only** (strenger Default gegen Rollback-Hölle). Noch **nicht** verdrahtet:
 Manifest-Loader-Parsing von `writeCapabilities` + System-Prompt-Emission +
-das Threading von `structured` durch `localSubAgent.ts` kommen mit dem
+das Threading von `structured` durch `localHelper.ts` kommen mit dem
 Canvas-Orchestrator (PR-9, erster Consumer).
 
 ### idaria-ui-orchestrator (Tier-2, Skeleton, PR-9a)
@@ -1945,7 +1946,7 @@ Macht den `canvasChatAgent` zum echten Tier-2-Composer. Für einen Canvas-Turn
 2. **Requirement-Handoff**: der delegierte Hauptturn bekommt die
    `dataRequirements` als `[canvas-context]`-Block an die `userMessage`
    angehängt (containerIds + exakte fieldKeys + Instruktion) — Tier-3
-   Sub-Agents liefern ihre `_pendingStructuredPayload`s damit genau passend
+   Helfer liefern ihre `_pendingStructuredPayload`s damit genau passend
    zu dem, was das Skeleton versprochen hat.
 3. **Synthese-Fortsetzung** (`src/surfaceSynthesis.ts`, erweitert):
    `startSurfaceSeq`/`baseRevision`/`baseTree` setzen die Zähler **nach** dem
@@ -3395,7 +3396,7 @@ heutige konkrete `modelId` festzunageln; die Konsumenten lösen sie über
 `resolveConfiguredModel` / `resolveModelRefStrict` auf (#1079) — Orchestrator,
 Verifier und Extras einmal bei der Aktivierung (das Assignment reaktiviert das
 Plugin), die Issue-Umformulierung (`issuesRouter`, liest `orchestrator_model`)
-pro Aufruf. Die Sub-Agents lesen keinen dieser Keys (`SUB_AGENT_MODEL` bzw. das
+pro Aufruf. Die Helfer lesen keinen dieser Keys (`HELPER_MODEL` bzw. das
 Manifest) und lösen in `DynamicAgentRuntime.activate()` auf. Kann der Provider
 gar kein Modell liefern (auch keine Nachbarklasse), antwortet der
 POST fail-closed mit `400 providers.model_class_unavailable`. Qualifizierte IDs
@@ -3426,25 +3427,25 @@ Policy und ist als Fallback markiert (Receipt `fallbackUsed`, Chip
 nutzbaren Fallback) endet er mit der `system`-Notiz `model_unavailable`
 (plugin-api 1.102.0) statt still auf einem anderen Provider zu laufen.
 
-**Sub-Agents fallen auf das Orchestrator-Modell zurück.** Weil die Sub-Agents
+**Helfer fallen auf das Orchestrator-Modell zurück.** Weil die Helfer
 ihr Modell selbst auflösen, kann es nach einem Provider-Wechsel veralten — eine
-konkrete Claude-ID in `SUB_AGENT_MODEL` oder im Manifest läuft gegen den neuen
+konkrete Claude-ID in `HELPER_MODEL` oder im Manifest läuft gegen den neuen
 Provider ins `model_not_found`. Der Orchestrator veröffentlicht deshalb pro Turn,
 wo er läuft: `TurnContextValue.orchestratorExecution` (mutabler Holder, gesetzt
-nach `resolveTurnExecution` und nach jedem eigenen #1033-W3-Hop). `LocalSubAgent`
-nimmt das als seinen Fallback (`subAgentModelFallback.ts`) und springt mit
+nach `resolveTurnExecution` und nach jedem eigenen #1033-W3-Hop). `LocalHelper`
+nimmt das als seinen Fallback (`helperModelFallback.ts`) und springt mit
 derselben Logik wie der Orchestrator (`streamMessageEvents`, `fallbackReasonFor`)
 — nur vor jedem Output, nur bei Verfügbarkeitsfehlern, und auf einen ANDEREN
 Provider nur in Iteration 0 (danach trägt das Transkript tool_use/tool_result im
 Format des Primär-Adapters). Auf demselben Provider hilft der Sprung nur bei
 `model_not_found`; Key- oder Endpoint-Fehler (`isProviderWideFailure`) träfen das
 zweite Modell genauso. Ein Konfigurationsfehler (`model_not_found`, `auth`)
-öffnet pro Sub-Agent einen Cooldown von zehn Minuten (`PrimaryModelCooldown`),
+öffnet pro Helfer einen Cooldown von zehn Minuten (`PrimaryModelCooldown`),
 in dem die Läufe direkt auf dem Orchestrator-Modell starten; beides loggt eine
 Warnung mit beiden Modellen. Außerhalb eines Orchestrator-Turns (Builder,
 Preview, Tests) ist der Holder leer und es gibt keinen Fallback. Der
-CLI-Sub-Agent (`claude-cli`) ist nicht betroffen — dort führt die CLI den Loop.
-Der Fallback ist ein Sicherheitsnetz: das richtige Sub-Agent-Modell bleibt eine
+CLI-Helfer (`claude-cli`) ist nicht betroffen — dort führt die CLI den Loop.
+Der Fallback ist ein Sicherheitsnetz: das richtige Helfer-Modell bleibt eine
 Konfigurationsfrage.
 
 **Domain-Tools überleben eine Re-Aktivierung des Orchestrators.** Jede
@@ -3452,7 +3453,7 @@ Provider-Umstellung (ebenso Key-Speichern, Reactivate) aktiviert
 `@idaria/orchestrator` neu; das Plugin veröffentlicht dabei einen neuen
 `chatAgent`-Orchestrator und eine neue `orchestratorRegistry`, beide ohne
 Domain-Tools. Früher wurden nur die Boot-Instanzen hydratisiert — nach der
-Umstellung fehlten allen Agents ihre `query_*`-Sub-Agents bis zum Neustart.
+Umstellung fehlten allen Agents ihre `query_*`-Helfer bis zum Neustart.
 Jetzt ruft `toolPluginRuntime.onActivated` für dieses Plugin
 `rebindOrchestratorToolsRef` (`src/index.ts`): Kernel-Tools +
 `dynamicAgentRuntime.attachOrchestrator` auf den LIVE-Chat-Orchestrator,
@@ -3469,7 +3470,7 @@ Modellwechsel auf der LLM-Zugangsseite (#1400), OAuth-Login, Setup-Editor —
 enden in `reactivateAgent` → `toolPluginRuntime.onActivated`; Regressionstests
 pro Auslöser in `test/orchestratorReactivationTriggers.test.ts`. Vor dem
 Re-Bind wartet `onActivated` auf den Refresh des geteilten Anthropic-Clients;
-DB-definierte Sub-Agents bekommen `currentAnthropicClient()` statt des
+DB-definierte Helfer bekommen `currentAnthropicClient()` statt des
 Boot-`client` aus der ENV.
 
 ### Fehlercodes für die UI: `verifyErrorCode` + `ProviderVerification.code` (issue #604)
@@ -3633,7 +3634,7 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
   ohne Identität bekommen keinen Request. Server ohne OAuth laufen wie bisher.
 - **Routinen:** `routines.mcp_user_key` (Routines-Migration 0007) = `mcpUserKey`
   des anlegenden Turns; der Lauf handelt als Owner.
-- **Audit-Caller:** `auditCaller` — Sub-Agent (`mcpSubAgentName`), API-Key
+- **Audit-Caller:** `auditCaller` — Helfer (`mcpHelperName`), API-Key
   (`principalKind: 'api_key'`), Platzhalter-Turn (`turnIdIsPlaceholder`) = kein Turn.
 - **Data-Actions:** `readOnlyHint`-MCP-Tools sind eigene Read-Tools für
   `deliver_data`; Zeilen kommen aus `structuredContent` (`mcpReadToolInvoker`,
@@ -3648,8 +3649,8 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
   `delegation_confirmation_required` ohne `confirm: true`, malformed id → 404; Admin-Audit
   `mcp_server.delegation_change`. `auth-status` hat neu `discoveryError` und
   `sharedAuthorization`.
-- **Grants:** Core-Migration (Unique-Index `agent_tool_grants_subagent_uidx`) macht
-  Sub-Agent-Grants idempotent; Helper bekommen die entdeckten Deskriptoren; nicht mehr
+- **Grants:** Core-Migration (Unique-Index `agent_tool_grants_helper_uidx`) macht
+  Helfer-Grants idempotent; Helper bekommen die entdeckten Deskriptoren; nicht mehr
   angebotene Tools gehen an kein Modell; native Namen >64 Zeichen bekommen `_<8hex>`,
   Kollisionen → `mcp_tool_name_collision`.
 - **Result-Safety:** Bild/Audio/Blob → Platzhalter; `capToolResultText` (200k) auf den
@@ -3800,7 +3801,7 @@ erkennt alle drei Formen. Tests: `test/privacyMaskingEdges.test.ts`,
 1.47.0).** Tool-Eingaben laufen auf Realwerten: `promptSurrogateToolInput.ts`
 (`restorePromptSurrogatesInToolInput` vor dem Handler in
 `Orchestrator.dispatchToolDeadlined` — nicht für Domain-Tools, deren Frage an
-das Sub-Agent-Modell geht — und in `LocalSubAgent.dispatch`;
+das Helfer-Modell geht — und in `LocalHelper.dispatch`;
 `remaskEchoedValues` für intern-exempte Ergebnisse, Service-Methode
 `remaskPromptValues`) (#1544). Surrogat-Generatoren in `v4/pseudonym.ts`:
 IBAN 22 Zeichen, Beträge/Daten wertbewusst und ohne Epoch, E-Mail folgt dem
@@ -3845,7 +3846,7 @@ Werte. Schlüssel ist `FieldKey`
 Envelope-`model` (ihr Input zählt nicht); Input und Envelope widersprechen
 sich → `!` (`CONFLICTING_SCOPE`, passt auf keinen scoped Eintrag, Alt-Einträge
 gelten weiter); Datensatz-ID bei `query_dataset`; sonst `-`. Kandidaten kommen
-aus allen internierten Tools außer `sub-agent`, Canvas-Produzenten und `v4_*`;
+aus allen internierten Tools außer `helper`, Canvas-Produzenten und `v4_*`;
 nie `key`/`value`/`groups` eines gruppierten `query_dataset`-Ergebnisses, nie
 Pfade, die selbst Werte sind (C0-Identitätstreffer oder Personennamen-Form
 „Anna Müller", `valueLikeFieldName.ts` — derselbe Filter im Kernel vor jeder
@@ -5228,8 +5229,8 @@ auf `ANTHROPIC_API_KEY` zurück, sonst auf einen unauthentifizierten
 `ANTHROPIC_API_KEY` geseedet wurde (`src/plugins/bootstrap.ts`), ist das
 derselbe Key: Host-Consumer (Plan-Runner-Gate, Teams, Builder) nutzen ihn nach
 dem Löschen weiter, nur der Orchestrator verweigert. Bereits gebaute
-dynamische Sub-Agenten behalten ihren Provider bis zum nächsten Rebuild — siehe
-§13 „Dynamische Sub-Agenten übernehmen Key-Änderungen erst nach Rebuild".
+dynamische Helfer behalten ihren Provider bis zum nächsten Rebuild — siehe
+§13 „Dynamische Helfer übernehmen Key-Änderungen erst nach Rebuild".
 
 ### Reasoning-Blöcke im Tool-Loop: `ReasoningPart` (#1207)
 
@@ -5259,7 +5260,7 @@ Regeln, die daraus folgen:
   Feld ein 400). Prefix-Edits führen damit zu einem **Drop statt zu einem
   Fehler** — der Turn läuft weiter, aber ohne das Reasoning ab der ersten
   geänderten Stelle. Der Finalize-Pass editiert `system` bzw. `tools` noch
-  mitten im Turn (eigenes Issue). `LocalSubAgent` hält `system` über den
+  mitten im Turn (eigenes Issue). `LocalHelper` hält `system` über den
   ganzen Lauf fest: die Abschluss-Notiz (Repeat-Failure / letzte Iteration)
   hängt als Text-Block am neuesten, noch nicht gesendeten User-Turn, hinter
   dessen `tool_result`-Blöcken (#1212). Jeder Drop steht als
@@ -5774,8 +5775,8 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   dem Umbinden von `input`, und legen ihn als `turnContext.toolReplayLedger`
   ab. Ohne Bindung bekommt jeder Turn einen turn-lokalen Ledger ohne
   Ergebnisse (nur für die Wiederholungssperre unten).
-- **Nähte.** `dispatchToolDeadlined` (Orchestrator), `LocalSubAgent.dispatch`
-  (`subagent:<name>`) und `ToolDispatchService.invoke` (`dispatch`, CLI-Sub-
+- **Nähte.** `dispatchToolDeadlined` (Orchestrator), `LocalHelper.dispatch`
+  (`helper:<name>`) und `ToolDispatchService.invoke` (`dispatch`, CLI-Sub-
   Agent über den Loopback-Snapshot) fragen `decide()` vor dem Handler: im
   ersten Lauf `execute` + `record()` (Rohergebnis nach der Deadline-Firewall
   oder die geworfene Exception), im Wiedereintritt `replay` über Cursor pro
@@ -5788,19 +5789,19 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   hält der Ledger fest (`drainAttachments` → `recordAttachments`) und gibt es
   für im Wiedereintritt abgespielte Tools einmal pro Lauf zurück — bei einem
   Replay bleibt der Sink ja leer.
-- **Abbruch.** Post-Batch-Check in beiden Tool-Loops und im `LocalSubAgent`,
+- **Abbruch.** Post-Batch-Check in beiden Tool-Loops und im `LocalHelper`,
   dazu der autoritative Check am Ende von `runTurnCore` bzw. am Terminal-Event
-  im Stream (fängt gefaltete Sub-Agent-Antworten).
+  im Stream (fängt gefaltete Helfer-Antworten).
   `ToolReplayAbortError` → Resample behält die erste Antwort, Retry hält sie
   mit `failed` zurück. Wirft ein Wiedereintritt aus anderem Grund, loggt
   `reentryFailureLine` nur Run-ID, Fehlerklasse und `reentry_turn_failed`,
   nie die Fehlermeldung. MCP-Input-Card-Antworten und aufgezeichnete
   MRTR-Sentinels/Connect-Prompts sind nicht abspielbar → Abbruch.
-- **Sub-Agent unter Privacy Shield.** Hat ein Domain-Tool-Dispatch Datasets
-  gebrückt oder ein Bypass-Tool genutzt, wird der Sub-Agent im
+- **Helfer unter Privacy Shield.** Hat ein Domain-Tool-Dispatch Datasets
+  gebrückt oder ein Bypass-Tool genutzt, wird der Helfer im
   Wiedereintritt neu ausgeführt (`rerun`), seine inneren Calls werden
   abgespielt und im neuen Scope neu interniert; sonst wird das Ergebnis samt
-  Sub-Agent-Events (Trace, Postconditions) abgespielt.
+  Helfer-Events (Trace, Postconditions) abgespielt.
 - **Eine Anfrage, ein Datensatz — der gelieferte.** Ein Wiedereintritt feuert
   keine Per-Call-Hooks (`onBeforeTurn`, `onAfterToolCall`), ingestiert kein
   MCP-Ergebnis erneut in den KG und bucht keinen Bypass erneut. Der Trace
@@ -5845,7 +5846,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
 - **Wiederholungssperre.** Unabhängig vom Verifier verweigert jede Naht die
   identische Wiederholung eines Write-Calls, dessen Ausgang unbekannt ist
   (geworfen oder Withheld-Notiz), für die ganze Anfrage — damit auch in den
-  Eltern-Loops und beim CLI-Sub-Agent (offener Punkt aus der
+  Eltern-Loops und beim CLI-Helfer (offener Punkt aus der
   Tool-Fehler-Politik, §13).
 - **Uploads einmal pro Anfrage.** `ingestAttachments` läuft vor dem Modell und
   außerhalb des Tool-Dispatch; ein CSV/XLSX wird dabei per
@@ -5886,7 +5887,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   der „ausgeführt, Antwort verloren“ nicht von „nie ausgeführt“
   unterscheiden kann. Turns ohne Request-Ledger behalten den einen Retry
   (#542; offener Punkt in §13). Wirft `internToolResultV4`, geben alle Nähte
-  (Orchestrator-Dispatch, `LocalSubAgent`, `ToolDispatchService`,
+  (Orchestrator-Dispatch, `LocalHelper`, `ToolDispatchService`,
   MCP-Input-Card-Replay) die Notiz `internFailedNotice`
   (`privacyInternPolicy.ts`) statt des Rohergebnisses ans Modell, im ersten
   Lauf wie im Wiedereintritt; `query_dataset` behält seinen eigenen Text.
@@ -5897,7 +5898,7 @@ Tests: `test/toolReplayLedger.test.ts`, `test/toolReplaySeams.test.ts`,
 `test/verifierServiceWriteSafety.test.ts`, `test/verifierStreamRetry.test.ts`,
 `test/verifierReentryRecords.test.ts`, `test/verifierDeliveredTurnRecord.test.ts`,
 `test/requestTurnRecord.test.ts`,
-`test/verifierSubAgentReplay.test.ts`, `test/verifierResampleKillSwitch.test.ts`,
+`test/verifierHelperReplay.test.ts`, `test/verifierResampleKillSwitch.test.ts`,
 `test/longRunningTaskReplayLedger.test.ts`,
 `test/orchestrator/parentLoopThrownCallRepeat.test.ts`,
 `test/verifierReentryAttachments.test.ts`,
@@ -6548,7 +6549,7 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
 - `GET /api/v1/operator/agents/:slug/graph` (Agent Builder): jeder Helfer-Knoten
   trägt `outOfService: { code, reason } | null`, Codes
   `helper_model_not_allowed` / `helper_name_conflict` (`helpersOutOfService`,
-  dieselben Regeln wie die Laufzeit, #2050; siehe „Interne Helfer“ oben).
+  dieselben Regeln wie die Laufzeit, #2050; siehe „Helfer“ oben).
 
 **Breite-Reichweite-Bestätigung** (`agents/broadReachGate.ts`,
 `requireBroadReachConfirmation`). Fragt nur, wenn eine Änderung einen Agenten
@@ -6633,8 +6634,9 @@ und bleibt bewusst getrennt. Boilerplates `middleware/assets/boilerplate/integra
 (Client + Toolkit) und `…/tool` (nur Toolkit); `plugin.ts` registriert jedes
 Toolkit-Tool über `registerTools.ts` (`ctx.tools.register`, Schema aus
 `z.toJSONSchema`) und gibt `{ close }` zurück. Keine Persona, kein `AGENT.md`,
-kein `prompt_partial`-Skill, kein `llm.prefers`, keine Delegation über
-`ctx.subAgent`: `permissions.subAgents` wird in der Builder-Spec abgelehnt (ein
+kein `prompt_partial`-Skill, kein `llm.prefers`, kein Aufruf eines Agenten
+aus dem Plugin: die dafür ausgemusterte Permission (`retiredPluginPermissions.ts`,
+ADR 0462) wird in der Builder-Spec und im Manifest abgelehnt (ein
 Capability-Plugin konsultiert nie einen Agenten, §5.4). Alte Drafts laden
 weiter (Persona-/Quality-/Skill-Keys werden beim Lesen entfernt, alte
 Template-IDs `agent-integration`/`agent-pure-llm` als Alias gelesen); ein
@@ -6731,9 +6733,9 @@ Chat-Route und AutoFix) lässt pro Draft genau einen laufenden Turn zu.
   Choice-Karten des Drafts bricht `UserChoiceCoordinator.cancelForDraft` ab.
   Bereits gemeldete Patches und Tool-Ergebnisse gehen noch raus, dann
   `error builder.turn_stopped`. Ein gestoppter Turn schreibt keinen
-  Assistant-Eintrag. Der Sub-Agent hält über `AskOptions.signal`
-  (harness-orchestrator) an der nächsten Grenze an: `LocalSubAgent` vor jedem
-  Model-Call und vor dem Tool-Dispatch, der CLI-Sub-Agent vor dem Re-Prompt.
+  Assistant-Eintrag. Der Helfer hält über `AskOptions.signal`
+  (harness-orchestrator) an der nächsten Grenze an: `LocalHelper` vor jedem
+  Model-Call und vor dem Tool-Dispatch, der CLI-Helfer vor dem Re-Prompt.
   Ein laufender Model-Call läuft aus, kann den Draft aber nicht mehr ändern.
 - **Timeout.** Chat- und AutoFix-Turns brechen nach dem Turn-Budget über
   denselben Abort ab (`error builder.turn_timeout`).
@@ -6925,8 +6927,8 @@ gebraucht werden (externe Consumer), reimplementierbar als dünne Wrapper.
 
 Die Skills (`skills/<name>/SKILL.md`) waren für die Managed-Agent-Runtime
 geschrieben (Bash/curl/$env-Variablen). Statt alle drei zu rewriten, wird
-der **Runtime-Override** beim Sub-Agent-Bootstrapping (in `index.ts`,
-Funktion `buildSubAgentSystemPrompt`) vorangestellt: der Sub-Agent wird
+der **Runtime-Override** beim Helfer-Bootstrapping (in `index.ts`,
+Funktion `buildHelperSystemPrompt`) vorangestellt: der Helfer wird
 explizit instruiert, die HTTP/curl-Abschnitte zu ignorieren und direkt die
 Tools zu nutzen. Funktionierte on first try.
 
@@ -7023,7 +7025,7 @@ verschluckt der Backfill stumm.
 
 ### Problem, das gelöst wird
 
-Wenn der Sub-Agent `odoo_execute` auf `hr.employee` mit `search_read`
+Wenn der Helfer `odoo_execute` auf `hr.employee` mit `search_read`
 aufruft, liefert Odoo Records mit IDs. Diese IDs gehen normalerweise
 verloren, sobald der Agent eine Prose-Zusammenfassung zurückgibt. Für
 den Knowledge-Graph brauchen wir die strukturierten IDs aber permanent.
@@ -7131,7 +7133,7 @@ Siehe `docs/security-architecture.md` §10.
 
 Wird vom Orchestrator aufgerufen, wenn der User auf prior art verweist.
 End-to-End verifiziert: der Orchestrator nutzt das Tool von selbst, ohne
-dass man ihn zwingt. `find_entity` (und das Sub-Agent-Tool `query_graph`)
+dass man ihn zwingt. `find_entity` (und das Helfer-Tool `query_graph`)
 bleiben bei `name_contains`, also einer Substring-Suche.
 
 ### Exakte Entity-Auflösung: `findEntities({ model, id })` (plugin-api 1.21.0)
@@ -7250,7 +7252,7 @@ migrations/0029_datasets.sql`); pro Dataset genau EIN `Dataset`-Graph-Node
 
 Ein Ordner `skills/<name>/` mit einer `SKILL.md`. Frontmatter enthält
 `name` + `description`. Body ist Prose, wird als System-Prompt des
-Sub-Agents geladen (mit Runtime-Override-Preamble davor).
+Helfer geladen (mit Runtime-Override-Preamble davor).
 
 ### Aktuelle Skills
 
@@ -7270,18 +7272,18 @@ Sub-Agents geladen (mit Runtime-Override-Preamble davor).
 
 Die Skills wurden **nicht umgeschrieben** nach der Managed→Lokal-
 Migration. Statt dessen überschreibt der Preamble in
-`index.ts:buildSubAgentSystemPrompt()` die HTTP/curl-Anweisungen:
+`index.ts:buildHelperSystemPrompt()` die HTTP/curl-Anweisungen:
 
 > Ignoriere alle Abschnitte des Skills, die `curl`, `$odoo_proxy_*`-Env-
 > Variablen oder Bash-Snippets referenzieren — diese beschreiben die
 > alte Managed-Agent-Laufzeit.
 
-Funktioniert in der Praxis. Falls ein Sub-Agent dennoch curl-Muster
+Funktioniert in der Praxis. Falls ein Helfer dennoch curl-Muster
 produziert, Skill selbst anpassen.
 
 ### Cross-Referenz: `query_dataset` (#430) ist kein Skill
 
-AGENTS.md's Doku-Regel ordnet "Neue Route / Tool / Sub-Agent" §3 **und**
+AGENTS.md's Doku-Regel ordnet "Neue Route / Tool / Helfer" §3 **und**
 §8 zu. #430's `query_dataset`-Tool ist ein natives Orchestrator-Tool ohne
 eigenen `skills/<name>/SKILL.md`-Ordner — es gehört also inhaltlich nicht
 in "Aktuelle Skills" oben. Referenz statt Duplikat: volle Doku in §3
@@ -7326,7 +7328,7 @@ npm test         # alles
 
 ### Was **nicht** abgedeckt ist
 
-- `LocalSubAgent.ask` (Tool-Loop) — würde Anthropic-Mock brauchen
+- `LocalHelper.ask` (Tool-Loop) — würde Anthropic-Mock brauchen
 - `Orchestrator.chat/chatStream` — selbes Thema
 - `OdooClient` (JSON-RPC + Auth) — würde HTTP-Mock oder Vitest brauchen
 - `ConfluenceClient` — selbes
@@ -7498,7 +7500,7 @@ Entity-Recall lassen sie weg (beide Backends, Neon ohne Migration im
 eine Briefing-Zusammenfassung erbt das Flag, und es wird nur geschrieben, wenn
 gesetzt (ein Backfill aus Transkripten löscht es nicht). Tail und
 Session-Briefing derselben Session behalten sie. Der Bypass-Resolver steckt jetzt in `privacyBypassResolver.ts`: ein Tool
-mit Eigentümer fällt nie auf den Sub-Agent-Owner durch.
+mit Eigentümer fällt nie auf den Helfer-Owner durch.
 
 **Restlecks S2-N15 (#1534, #1535, #1536).** Unter einem Shield (Provider läuft
 oder `IDARIA_PRIVACY_FORCE_GUARDED`) verweigern beide Memory-Namespacer
@@ -7547,7 +7549,7 @@ nicht importieren kann.
 
 | Variable | Wirkung |
 |---|---|
-| `IDARIA_CLI_SPAWN_TIMEOUT_MS` | Wanduhr-Budget **eines** CLI-geführten Chat-Turns (Shape 3) in Millisekunden, Default `600000`. Vorher fest 120 s ohne Override, während ein einzelner Aufruf des eigenen `query_seo_analyst`-Sub-Agenten 69–75 s dauert — zwei davon waren garantiert über dem Limit. Das Leerlauf-Limit (60 s ohne Ausgabe) bleibt getrennt bestehen. Nicht-numerische oder nicht-positive Werte werden ignoriert. Priorität: explizite `spawnTimeoutMs`-Dependency > ENV > Default. |
+| `IDARIA_CLI_SPAWN_TIMEOUT_MS` | Wanduhr-Budget **eines** CLI-geführten Chat-Turns (Shape 3) in Millisekunden, Default `600000`. Vorher fest 120 s ohne Override, während ein einzelner Aufruf des eigenen `query_seo_analyst`-Helfer 69–75 s dauert — zwei davon waren garantiert über dem Limit. Das Leerlauf-Limit (60 s ohne Ausgabe) bleibt getrennt bestehen. Nicht-numerische oder nicht-positive Werte werden ignoriert. Priorität: explizite `spawnTimeoutMs`-Dependency > ENV > Default. |
 
 ### Sandbox-Container-Limits (#576 `execute`, #581 `publish`)
 
@@ -7626,7 +7628,7 @@ Setup-Felder, nicht mehr die Env.
 | `VERIFIER_MODEL` / `verifier_model` | Modell für Claim-Extraktion und Evidence-Judge. |
 | `VERIFIER_MAX_CLAIMS` / `verifier_max_claims` | Höchstzahl geprüfter Claims pro Antwort, Default `20`. |
 | `VERIFIER_AMOUNT_TOLERANCE` / `verifier_amount_tolerance` | Absolute Toleranz für Betrags- und Summenvergleiche in der Einheit des Felds (`0.01` = ein Cent bzw. 0,01 Urlaubstage, nicht 1 %), Default `0.01` (#1564). |
-| `VERIFIER_MAX_RETRIES` / `verifier_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Sub-Agent, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
+| `VERIFIER_MAX_RETRIES` / `verifier_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Helfer, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
 | `VERIFIER_RESAMPLE_ON_BORDERLINE` / `verifier_resample_on_borderline` | `false` schaltet in `enforce` die zweite Stichprobe für Grenzfall-Antworten ab (nur `chat()`); jeder andere Wert lässt sie an. Default `true`. Die Stichprobe führt, wie der Retry, keinen aufgezeichneten externen Call erneut aus. Wie alle `VERIFIER_*` nur beim ersten Boot übernommen. |
 
 ### `middleware/config.ts` — alle Env-Variablen mit zod-Schema
@@ -7638,10 +7640,10 @@ ANTHROPIC_API_KEY
 ORCHESTRATOR_MODEL=claude-opus-4-7
 ORCHESTRATOR_MAX_TOKENS=32000   # inkl. Thinking
 MAX_TOOL_ITERATIONS=12
-# Sub-agents
-SUB_AGENT_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
-SUB_AGENT_MAX_TOKENS=16000
-SUB_AGENT_MAX_ITERATIONS=16
+# Helpers
+HELPER_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
+HELPER_MAX_TOKENS=16000
+HELPER_MAX_ITERATIONS=16
 SKILLS_DIR=../skills                # relativ zum middleware root
 # Verzeichnis-Fassade (ADR-0416): keine Env-Variable. Die Tagesgrenze ist die Instanz-Einstellung
 # platform_settings.directory_resolve_daily_limit (Standard 2000), heute nur per SQL änderbar.
@@ -8316,7 +8318,7 @@ endet auf dieselben drei Arten wie der Stream:
   `error_max_turns` = `limit`, sonstiges `is_error`-Ergebnis = `model`, sonst
   `internal`. stderr und CLI-Text stehen nur im Log (`turn failed`,
   `turn failed after committed tools`, mit `correlationId`). Ein degradierter
-  Turn eines CLI-Sub-Agenten (`createCliSubAgent`) geht als Tool-Ergebnis „did
+  Turn eines CLI-Helfer (`createCliHelper`) geht als Tool-Ergebnis „did
   not finish … already ran: … Do not ask it to repeat them“ an das rufende
   Modell (kein `Error:`-Ergebnis, kein Re-Prompt).
 - **`error.message` des Streams ist öffentlich:** Orchestrator und CLI setzen
@@ -8442,7 +8444,7 @@ interniert heißt seit dem Tool-Error-Fix nicht ungeprüft (siehe den Absatz
 „Tool-Fehler an den Dispatch-Nähten“ unten).
 #1105 schloss die beiden Nähte seiner Repros (`Orchestrator.dispatchTool`,
 `ToolDispatchService.afterDispatch`), **#1097** die restlichen zwei:
-`LocalSubAgent.dispatch` (Fehler eines Tools *innerhalb* eines Sub-Agents) und
+`LocalHelper.dispatch` (Fehler eines Tools *innerhalb* eines Helfer) und
 `Orchestrator.guardReplayResult` (fehlgeschlagener MCP-Input-Replay — der
 `McpManager` wirft nie, er liefert einen `Error: …`-String). Alle vier Guards
 sitzen an derselben Stelle: nach Intern-Exemption-Allowlist und Operator-Bypass,
@@ -8489,13 +8491,13 @@ Herkunft:
   Rejection-Zweige beider Loops sind nur noch Backstops mit derselben Notice.
   `ToolDispatchService.thrownResult` ersetzt das frühere `maskErrorText`
   (das die Message als Dataset internierte) durch dieselbe Notice
-  (`origin: 'dispatcher'`), und `LocalSubAgent.dispatch` macht aus einem
-  werfenden inneren Tool ein `is_error`-Tool-Result, statt den Sub-Agent
+  (`origin: 'dispatcher'`), und `LocalHelper.dispatch` macht aus einem
+  werfenden inneren Tool ein `is_error`-Tool-Result, statt den Helfer
   abbrechen zu lassen. Der Aufruf kann vor der Exception schon gewirkt haben
   (Write committet, Antwort läuft in den Timeout): die Notice sagt dem
-  Modell, dass der Ausgang unbekannt ist, und der Sub-Agent verweigert für den
+  Modell, dass der Ausgang unbekannt ist, und der Helfer verweigert für den
   Rest des Laufs eine identische Wiederholung (gleiches Tool, gleicher
-  kanonischer Input; `subAgentUnknownOutcome.ts`) — auch ohne
+  kanonischer Input; `helperUnknownOutcome.ts`) — auch ohne
   Privacy-Provider und auch dann, wenn eine Tool-Bridge die Exception selbst
   gefangen und die Notice zurückgegeben hat (`isWithheldToolErrorNotice`,
   Erkennung an der Form; wer sie imitiert, blockiert nur die eigene
@@ -8515,10 +8517,10 @@ Herkunft:
 - **MCP-Connect-Prompt**: byte-identisch durchgereicht (Connect-Karte muss
   überleben) und quittiert — aber nur der Text, den `McpManager` im selben
   Dispatch erzeugt hat; alles andere mit diesem Präfix wird interniert. Der
-  Tool-Call eines Sub-Agents ist Teil des Eltern-Dispatches: sein Prompt wird
-  in beiden Mints eingetragen, die Eltern-Naht reicht eine Sub-Agent-Antwort
+  Tool-Call eines Helfer ist Teil des Eltern-Dispatches: sein Prompt wird
+  in beiden Mints eingetragen, die Eltern-Naht reicht eine Helfer-Antwort
   durch, die ihn byte-gleich wiederholt, und behandelt jede andere wie eine
-  normale Sub-Agent-Antwort.
+  normale Helfer-Antwort.
 Die Kernel-eigenen Absagen aus `dispatchToolInner` (Tool nicht verfügbar /
 nicht gegrantet / unbekannt) sind per Provenienz ausgenommen, nicht per Form.
 Jeder behandelte Fehler schreibt einen PII-freien Eintrag in
@@ -8561,13 +8563,13 @@ Erster Nutzer: der SEO-Analyst (0.2.0, #1344) für gesperrte und nicht
 erreichbare Ziel-URLs.
 Auf dem **öffentlichen MCP-Endpunkt** läuft jeder Tool-Handler mit dem
 Privacy-Handle des Dispatches als ambientem `turnContext.privacyHandle`
-(`runHandlerInPrivacyScope`): der Sub-Agent eines Domain-Tools bekommt
+(`runHandlerInPrivacyScope`): der Helfer eines Domain-Tools bekommt
 die verschachtelte Gate-Variante (`PrivacyTurnHandle.forNestedCalls`),
 interniert damit seine inneren Ergebnisse und sieht innere Fehler nur als
 Withheld-Notice. Diese Maskierung zählt nicht für `masked()` des
 Call-Ergebnisses, ein Fehlschlag darin verwirft den Call. Ohne Handle läuft
 dort kein Handler (`requirePrivacyHandle`; ein Dispatcher ohne `withPrivacy`
-wird vor dem Dispatch abgewiesen). Vorher fand der Sub-Agent dort keinen
+wird vor dem Dispatch abgewiesen). Vorher fand der Helfer dort keinen
 Handle, und sein Provider bekam innere Daten und Fehlertexte im Klartext.
 Ohne Privacy-Provider fließt der Text wie jedes andere Tool-Ergebnis roh —
 Parität; intern-exempte Self-Tools bekommen diese Ausnahme nicht, ihre
@@ -8798,7 +8800,7 @@ die Canvas-Sentinel-Extractoren (`_pendingCanvasTree` etc.), das
   es nicht raus.
 
 Ein Request mit Red-Line-Feld wird server-side mit 403-equivalent
-abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
+abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 — lesbar für das LLM, damit es alternative Strategien finden kann).
 
 ---
@@ -8838,7 +8840,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Seiten mit Scope nicht).
   (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
   (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
-  dazu Konsultation, Sub-Agenten, Verifier-Wiederholung und Generator-Turns).
+  dazu Konsultation, Helfer, Verifier-Wiederholung und Generator-Turns).
   (9) Entra-Konten (Urheber, Administrator) gegen das Verzeichnis prüfen: eine im
   Verzeichnis deprovisionierte Person behält ihr aktives Konto, bis es deaktiviert
   wird (wie beim Session-Gate). (10) Wenn `scopedToolsInWorkflows` eingeschaltet
@@ -9010,7 +9012,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 - **MCP Welle 6 — Reste (2026-11-27):** #2312 Per-User-OAuth-Connect für Kanal-Nutzer ohne
   idaria-Login — erledigt (ADR-0301, Teams-SSO-gebunden; andere Kanäle nur per Identitäts-Verknüpfung
   mit einer Verzeichnis-Person, Connect dann in Teams oder Web); MCP-Bilder
-  auch für Sub-Agenten/CLI/Public MCP (ADR-0272); stdio-Kinder teilen einen OS-User (ADR-0270).
+  auch für Helfer/CLI/Public MCP (ADR-0272); stdio-Kinder teilen einen OS-User (ADR-0270).
 - **Kanal-Konto-Links (W35, ADR-0280) — Reste:** (#2324 erledigt, ADR-0302: Origin-Kanaltyp pro
   Plugin geprüft, Links auf deaktivierte Konten gelten nicht); Slack, Discord
   und WhatsApp sollten `CoreApi.channelIdentityLinks` statt reiner Allow-Listen nutzen;
@@ -9084,9 +9086,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Facilitators (#2043): Specs im Entwurf.** `specs/2042-agents-as-virtual-employees/`
   und `specs/2043-native-facilitators/` legen das Zielmodell fest: nur Agenten plus
   eine deterministische Verwaltungsebene, kein Orchestrator-Agent, keine versteckten
-  Sub-Agents, kein Super-Agent ab Werk, Facilitator als eigene Agent-Art statt Plugin.
+  Helfer, kein Super-Agent ab Werk, Facilitator als eigene Agent-Art statt Plugin.
   Ohne Kompatibilitätsschicht, weil es noch keine Kundeninstallationen gibt. Die
-  Abschnitte dieses Dokuments zu Sub-Agents, Persona-Skills und
+  Abschnitte dieses Dokuments zu Helfer, Persona-Skills und
   Fallback-Agent beschreiben den Stand vor dem Umbau. Stream S4 (Trigger,
   Seitenkanal, Fast Lane) beschreiben §3 „Agent-eigene Trigger“, §11
   „Daten-Seitenkanal“ und der Abschnitt „Fast Lane“. Offen daraus: proaktive
@@ -9804,15 +9806,15 @@ Stand nach dem Fix „Tool-Fehler an den Dispatch-Nähten“ (§11,
   für ein Steuerzeichen (`… control character U+0001 …`) kommt als
   `U[masked:phone]` beim Modell an, weil C0 `+0001` als Telefonnummer liest.
 - **Abo-CLI-Pfad** läuft seit ADR-0195 (#2239) mit eigenem Privacy-Handle; die
-  Builder-/Preview-Sub-Agents laufen als Operator-Jobs außerhalb des Shields
+  Builder-/Preview-Helfer laufen als Operator-Jobs außerhalb des Shields
   (ADR-0196).
-- **Öffentlicher MCP-Endpunkt, Sub-Agent:** das Gate redigiert keine
-  Tool-Fehler, also sieht der Sub-Agent eines Domain-Tools innere
+- **Öffentlicher MCP-Endpunkt, Helfer:** das Gate redigiert keine
+  Tool-Fehler, also sieht der Helfer eines Domain-Tools innere
   `Error:`-Texte nur als Withheld-Notice und kann sich nicht am Hinweis
   korrigieren. Redigierte Hinweise dort zuzulassen wäre eine eigene
   Entscheidung: C1-Kosten und Per-Turn-State im Provider für einen Request, der
   nie finalisiert wird. Außerdem fehlt dem öffentlichen Dispatcher die
-  Sub-Agent-Dataset-Brücke (`subAgentResultV4`); die Antwort des Sub-Agents
+  Helfer-Dataset-Brücke (`helperResultV4`); die Antwort des Helfer
   wird dort erneut als Datum interniert.
 - **Plugin-eigene Modellaufrufe (`ctx.llm`)** laufen auf keinem Einstiegspfad
   durch den Privacy Shield, im Chat so wenig wie am öffentlichen Endpunkt: der
@@ -9822,7 +9824,7 @@ Stand nach dem Fix „Tool-Fehler an den Dispatch-Nähten“ (§11,
   Ergebnis des Tools. Eine Prompt-Maskierung für diese Aufrufe (nach dem
   Muster von `maskUserPrompt`) wäre eine eigene Entscheidung.
 - **Connect-Prompt** wird per Provenienz erkannt (`McpAuthPromptMint`), nicht
-  mehr am Präfix. Offen: paraphrasiert ein Sub-Agent den Prompt, statt ihn
+  mehr am Präfix. Offen: paraphrasiert ein Helfer den Prompt, statt ihn
   byte-gleich weiterzugeben, wird seine Antwort an der Eltern-Naht interniert
   (sofern er kein Dataset interniert hat) und die Connect-Karte fehlt in der
   Antwort. Ein typisiertes Control-Flow-Ergebnis statt Prosa wäre die
@@ -9833,10 +9835,10 @@ Stand nach dem Fix „Tool-Fehler an den Dispatch-Nähten“ (§11,
   nicht erkennt.
 - **Wiederholung nach einer Exception:** seit dem Replay-Ledger (§3)
   verweigern innerhalb derselben Anfrage auch die Eltern-Loops (gepuffert und
-  Stream) und der Abo-CLI-Sub-Agent (über die `dispatch`-Naht seines
+  Stream) und der Abo-CLI-Helfer (über die `dispatch`-Naht seines
   Loopback-Snapshots) die identische Wiederholung eines Write-Calls, der mit
   einer Exception oder der Withheld-Notiz endete — nahtübergreifend,
-  `LocalSubAgent` behält zusätzlich seine Sperre pro Lauf. Offen bleibt:
+  `LocalHelper` behält zusätzlich seine Sperre pro Lauf. Offen bleibt:
   (a) der **Haupt**-Abo-CLI-Agent (`CliChatAgent` als Chat-Agent) läuft ohne
   Orchestrator-Turn und hat keinen Ledger, dort sperrt nichts; (b) zwei
   identische Calls im **selben** parallelen Batch laufen beide, die Sperre
@@ -9895,9 +9897,9 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
   Binder committen auf jedem Pfad.
 - **Kein positives Read-only im Plugin-Vertrag.** Auf einem Wiedereintritt
   dürfen nur Kernel-Lese-Tools neu laufen; jeder Plugin-, MCP-, Domain- und
-  Sub-Agent-Call, den der erste Lauf nicht machte, bricht ab — auch reine
+  Helfer-Call, den der erste Lauf nicht machte, bricht ab — auch reine
   Lesezugriffe. Eine `readOnly`-Deklaration auf `NativeToolRegistration`,
-  `DomainTool` und `LocalSubAgentTool` (dort fehlt auch ein
+  `DomainTool` und `LocalHelperTool` (dort fehlt auch ein
   `writeCapabilities`-Träger) würde mehr Wiedereintritte zu Ende laufen
   lassen. Fehlendes `writeCapabilities` darf dafür NICHT reichen.
 - **Correction-Retry auf Write-Turns bricht oft ab.** `traceMissingCallVerdict`
@@ -9912,12 +9914,12 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
   Roh-Sentinels per Tool-Name (FIFO) zu; ein Retry, der Calls umsortiert,
   könnte eine Surface mit dem falschen Ergebnis bauen. Für Canvas-Turns
   bleibt es beim Zurückhalten ohne Retry, bis die Zuordnung per Call-ID läuft.
-- **Abo-CLI-Sub-Agent: Obligation-Re-Prompt.** Der zweite CLI-Spawn bei
+- **Abo-CLI-Helfer: Obligation-Re-Prompt.** Der zweite CLI-Spawn bei
   fehlendem `expectedTurnToolUse` wird angewiesen, aber nicht daran gehindert,
   einen erfolgreichen Write zu wiederholen; der Ledger zeichnet im ersten
   Lauf nur auf. Ein „replay-or-execute“-Modus für diesen Spawn wäre der Fix.
 - **Abgespielte Status-Abfragen.** Ein `_status` eines langlaufenden
-  Sub-Agent-Tasks wird im Wiedereintritt mit dem Stand des ersten Laufs
+  Helfer-Tasks wird im Wiedereintritt mit dem Stand des ersten Laufs
   abgespielt — gewollt (gleiche Evidenz), aber kein Live-Stand. Der Runner
   selbst läuft seit `runDetachedFromRequestLedger` auf eigenem Ledger; er
   erbt aber weiterhin den übrigen Turn-Kontext des Dispatches (Privacy-Handle,
@@ -10024,7 +10026,7 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
 
 ### MRTR-Sentinel über Skill-Bindung und `ctx.mcp` (#570 follow-up)
 
-Die skill-gebundenen MCP-Tools (`subAgentToolHydration.ts`, Domain-Tools des
+Die skill-gebundenen MCP-Tools (`helperToolHydration.ts`, Domain-Tools des
 Orchestrators) und der Plugin-Accessor `ctx.mcp.callTool` (`pluginContext.ts`)
 rufen den `McpManager` in einem `turnContext.run(...)` mit **neu gebautem**
 Store auf und reichen nur ausgewählte Felder weiter. `mcpInputSentinelMint`
@@ -10062,7 +10064,7 @@ Seit plugin-api 1.21.0 kann `findEntities` einen Datensatz über `id` exakt
 adressieren (§7), der Verifier nutzt das. Die Agenten-Tools tun es noch nicht:
 `query_graph` (`createGraphLookupTool` in `idaria-integration-odoo`, `src/graphLookupTool.ts`)
 und `find_entity` in `query_knowledge_graph` kennen nur `name_contains`. Ein
-Sub-Agent, der nach „Partner 42“ fragt, bekommt so auch 142, 420 oder
+Helfer, der nach „Partner 42“ fragt, bekommt so auch 142, 420 oder
 „Halle 42“. Offen: einen optionalen `id`-Input an beide Tools, Beschreibung und
 §7 entsprechend anpassen.
 
@@ -10282,7 +10284,7 @@ Dieselbe Klasse wie oben, außerhalb des Scopes von #1076:
   Provider melden, während Teams noch die alte (oder keine) Instanz hält.
 - **Plan-Runner und Verifier** halten den KG-Wrapper von extras aus ihrem
   eigenen `activate()`.
-- **Dynamische Sub-Agents** lösen `hostProviderId` einmal je Aktivierung auf
+- **Dynamische Helfer** lösen `hostProviderId` einmal je Aktivierung auf
   (`src/index.ts`, `dynamicAgentRuntime.ts`).
 
 ### `ctx.llm` friert den geerbten Provider bei Kontext-Erzeugung ein
@@ -10353,26 +10355,25 @@ Auflösungsstufen, lässt aber den rohen `?? configuredModelRef`-Schwanz weg und
 Agent-Slug statt `DEFAULT_ORCHESTRATOR_MODEL` (selbst ein Klassen-Ref) als
 letzte Stufe durchzulassen. Registry-**unbekannte** konkrete IDs (eigene Vendor-IDs, nackte
 CLI-Aliase) gehen unverändert roh durch — genau deshalb bleibt der Zustand
-„Provider ohne Modelle" erreichbar, und `buildSubAgentDomainTools`
-**überspringt** einen Sub-Agenten, dessen Modell-Ref zu nichts auflöst (geloggt
-wie ein nicht auflösbarer Tool-Grant), statt `class:balanced` an `LocalSubAgent`
+„Provider ohne Modelle" erreichbar, und `buildHelperDomainTools`
+**überspringt** einen Helfer, dessen Modell-Ref zu nichts auflöst (geloggt
+wie ein nicht auflösbarer Tool-Grant), statt `class:balanced` an `LocalHelper`
 zu geben.
 
-### Dynamische Sub-Agenten übernehmen Key-Änderungen erst nach Rebuild (#1080 follow-up)
+### Dynamische Helfer übernehmen Key-Änderungen erst nach Rebuild (#1080 follow-up)
 
 - `src/plugins/dynamicAgentRuntime.ts` (`activate()`, ~Z. 498-534) löst den
   Provider **einmal** auf: `liveAnthropicProvider()` bzw.
   `providerPool.get(hostProviderId)`. Die Pool-Invalidierung aus #1080 erreicht
-  bereits gebaute Sub-Agenten deshalb nicht. Nach einem Boot ohne Key bleiben
-  Anthropic-Sub-Agenten auch nach dem Speichern eines Keys auf dem
+  bereits gebaute Helfer deshalb nicht. Nach einem Boot ohne Key bleiben
+  Anthropic-Helfer auch nach dem Speichern eines Keys auf dem
   unauthentifizierten `''`-Client, bis sie neu gebaut werden (Neustart oder
   Rebuild). Nicht-Anthropic-Agenten, deren Aktivierung mangels Key
   fehlgeschlagen ist, werden nie erneut aktiviert. Umgekehrt nutzen gebaute
-  Sub-Agenten einen gelöschten Key weiter. Der Chat-Pfad ist zu, weil der
-  Orchestrator ohne Key `chatAgent@1` nicht mehr published; Plugins mit
-  `permissions.subAgents.calls`-Grant erreichen sie aber weiterhin über
-  `ctx.subAgent.ask` (`src/platform/pluginContext.ts`, Service
-  `subAgent:<id>`). Das begrenzt den Schaden, behebt ihn aber nicht.
+  Helfer einen gelöschten Key weiter. Der Chat-Pfad ist zu, weil der
+  Orchestrator ohne Key `chatAgent@1` nicht mehr published; der frühere Weg
+  eines Plugins zu einem Agenten ist mit plugin-api 2.0.0 entfallen (ADR 0462).
+  Das begrenzt den Schaden, behebt ihn aber nicht.
   Reparatur: Provider pro Aufruf spät auflösen oder die dynamischen Agenten
   bei einem Credential-Write neu bauen.
 - Auf env-geseedeten Installationen nutzen Host-Consumer nach dem Löschen des
@@ -10819,7 +10820,7 @@ Objektformen und dass solcher Text Text bleibt.
   und einen lokalisierten „zurückgehalten“-Status für einen zurückgehaltenen
   Turn.
 - **Mitausgelieferte Inhalte ungeprüft.** Das Urteil gilt `done.answer`;
-  Tool-Output, Sub-Agent-Antworten, Surfaces und der Skeleton-Text gehen mit
+  Tool-Output, Helfer-Antworten, Surfaces und der Skeleton-Text gehen mit
   einem freigegebenen Turn raus, ohne selbst geprüft zu sein. Erfindet der
   Composer Zahlen im Skeleton, wäre ein Skeleton ohne Freitext in `enforce`
   (oder eine Prüfung seines Texts) der nächste Schritt.
@@ -11095,8 +11096,8 @@ Optionen aus dem Issue:
 
 Randbedingungen für jede Variante:
 
-- Sub-Agent-Aufrufe reichen das Handle über `turnContext.privacyHandle` weiter
-  (`localSubAgent.ts`, `toolDispatchService.ts`). Eine Posture pro Agent muss
+- Helfer-Aufrufe reichen das Handle über `turnContext.privacyHandle` weiter
+  (`localHelper.ts`, `toolDispatchService.ts`). Eine Posture pro Agent muss
   diese Grenze überleben, sonst gilt `strict` nur für den äußersten Turn.
 - Der Onboarding-Seed legt den Fallback-Agent mit `'strict'` an
   (`registry/onboarding.ts`). Sobald `strict` etwas erzwingt, ist Masking für
@@ -11248,7 +11249,7 @@ Fly-Engine des Updaters) ist davon nicht betroffen, siehe [`deployment.md`](depl
 Gute Einstiegs-Prompts, geordnet nach erwartetem Gewinn:
 
 **Klein & konkret:**
-- "Schau dir `services/localSubAgent.ts` an und schreib einen Mock-SDK-
+- "Schau dir `services/localHelper.ts` an und schreib einen Mock-SDK-
   Test, der den Tool-Loop auf Happy-Path + Error-Path abdeckt."
 - "Füge dem `knowledgeGraphTool` einen Query-Typ `entity_neighbors` hinzu,
   der alle Turns + benachbarten Entities eines Entity-IDs zurückgibt."
@@ -11927,20 +11928,20 @@ unverändert; kein Key, aber angemeldete Claude-CLI → CLI-Pfad; keins von beid
 
 `BuilderProviderResolution` trägt dafür entweder `provider` (API, In-Process-Loop) oder
 `cliModel` (Abo, CLI besitzt die Loop). Builder- und Preview-Chat verzweigen in ihrer
-`defaultBuildSubAgent` auf `createCliSubAgent` — dieselbe Verzweigung, die die
+`defaultBuildHelper` auf `createCliHelper` — dieselbe Verzweigung, die die
 Dynamic-Agent-Runtime für hochgeladene Agenten seit #309 macht, aus demselben Grund: der
 Completion-Adapter lehnt jede Anfrage mit Tools ab.
 
-**Live-Anzeige und `fill_slot`-Pflicht auf dem Abo-Weg (#1072):** `createCliSubAgent().ask()`
+**Live-Anzeige und `fill_slot`-Pflicht auf dem Abo-Weg (#1072):** `createCliHelper().ask()`
 erfüllt jetzt den vollen `Askable`-Vertrag `ask(question, observer?, options?)` (`AskOptions`
-liegt dafür neben `Askable` in `tools/domainQueryTool.ts`, `localSubAgent.ts` re-exportiert
+liegt dafür neben `Askable` in `tools/domainQueryTool.ts`, `localHelper.ts` re-exportiert
 den Typ). `CliChatAgent.chat(input, hooks?)` reicht jedes Lifecycle-Event an
 `hooks.onEvent` und nach einem erfolgreichen Turn die CLI-Usage an `hooks.onUsage`; ein
 terminales `is_error` wirft weiterhin. (Bis #1325 meldete `chatStream()` einen solchen Turn
 noch als normales `done`; das ist behoben, siehe unten.)
 
-`CliObserverBridge` (`cliSubAgentObserverBridge.ts`) übersetzt die Events pro `ask()` auf den
-`AskObserver`, wie `LocalSubAgent` + `streaming.ts` ihn treiben:
+`CliObserverBridge` (`cliHelperObserverBridge.ts`) übersetzt die Events pro `ask()` auf den
+`AskObserver`, wie `LocalHelper` + `streaming.ts` ihn treiben:
 
 - `tool_use` / `tool_result` → `onSubToolUse` / `onSubToolResult`, der Präfix
   `mcp__idaria__` wird abgeschnitten (das Builder-UI und die Pflichtprüfung vergleichen nackte
@@ -11963,15 +11964,15 @@ nicht sieht, darf er lesende Calls erneut ausführen, zustandsändernde aber nic
 Re-Prompt reitet in `userMessage`, nicht in `priorTurns` (dort würde auf 600 Zeichen gekürzt).
 Fehlt das Tool danach immer noch → Warnung, Antwort wird trotzdem zurückgegeben.
 `maxEscalations: 0` schaltet den Re-Prompt ab. Ein fehlschlagender Re-Prompt lässt das ganze
-`ask()` scheitern (Parität zu `LocalSubAgent`; das Builder-UI zeigt `builder.ask_failed`); der
+`ask()` scheitern (Parität zu `LocalHelper`; das Builder-UI zeigt `builder.ask_failed`); der
 Fehler nennt das erwartete Tool und die schon gelaufenen Tools (`cause` = Originalfehler), deren
 Seiteneffekte bestehen bleiben.
 
 Rest-Unschärfen: Der Re-Prompt-Spawn nutzt den System-Prompt vom Turn-Start und sieht
 Spec-Patches des ersten Spawns nicht; Token-Zahlen stammen nur aus Text-Deltas (die CLI
 liefert keine Tool-Input-Deltas); Usage ist pro Spawn, nicht pro Modell-Iteration.
-`dynamicAgentRuntime.ts` und `registry/subAgentTools.ts` bleiben unverändert. Auf einem
-`claude-cli`-Host bekommen deren CLI-Sub-Agenten trotzdem keinen Observer:
+`dynamicAgentRuntime.ts` und `registry/helperTools.ts` bleiben unverändert. Auf einem
+`claude-cli`-Host bekommen deren CLI-Helfer trotzdem keinen Observer:
 `ToolDispatchService.dispatch` ruft `domainTool.handle(input)` ohne Observer auf, und fremde
 Tool-Calls landen dort nur in `console.error`, nicht in `recordForeignToolCall`. Eigene Unit
 nach #1079.
@@ -12004,7 +12005,7 @@ Tiefe des Operator-Werts `context_tail_size`: `buildOrchestratorForAgent` reicht
   Isolation). Der Text kommt über stdin vor den Verlauf (`System Hint:`-Kopf,
   Rollenmarker neutralisiert), nie über argv; die `kg_recall`/`kg_graph`-
   Annotationen gehen vor dem Spawn raus. Deadline 15 s (`recallTimeoutMs`). Nur für
-  Chat-Turns (`sessionScope` gesetzt), nie für CLI-Sub-Agenten.
+  Chat-Turns (`sessionScope` gesetzt), nie für CLI-Helfer.
 - `recordTurn` → `Orchestrator.recordCliTurn(input, turn)`: nach einem erfolgreichen Turn
   und vor dem `done` dieselbe Persistenz wie im In-Process-`done`-Zweig —
   `SessionLogger.log` (Markdown-Transkript, Chat-Session-Spiegel, Graph-`Session`/`Turn`
@@ -12036,7 +12037,7 @@ Stattdessen bindet `CliChatAgent` pro Turn (`bindTurnMemory` →
 `Orchestrator.bindCliTurnMemory` → `bindTurnMemoryForTurn`, also `MemoryBinder` wie
 In-Process, plus Readiness-Gate des Memory-Plugins) einen Handler. Ist einer da,
 annonciert der Turn `CLI_MEMORY_TOOL_SPEC` (die sechs Kommandos als JSON-Schema, geteilt
-mit dem Sub-Agent-Memory-Tool aus #904) und reicht dem Loopback-Server
+mit dem Helfer-Memory-Tool aus #904) und reicht dem Loopback-Server
 `turnMemoryDispatch` statt der geteilten `ToolDispatchService`: `memory` geht an den
 gebundenen Handler, alles andere an die geteilte Dispatch; die Memory-Regeln
 (`CLI_MEMORY_RULES` plus Tier-Block) kommen in den System-Prompt. Wirft
@@ -12108,8 +12109,8 @@ Plugin-`ctx.llm` schreibt `plugin <id>` (Builder-Preview: `plugin <id> (preview)
 gestreamte Pfad — überspringen Provider, die selbst buchen
 (`providerRecordsOwnUsage` in `@idaria/usage-telemetry`, heute die Provider-ID
 `claude-cli`) — sonst zählt jeder Abo-Call doppelt. Folge: ein auf `claude-cli`
-laufender Sub-Agent erscheint nur als `claude-cli-completion`, nicht unter
-`sub-agent <name>`. ⚠️ Die Prüfung hängt an der Provider-ID, nicht am
+laufender Helfer erscheint nur als `claude-cli-completion`, nicht unter
+`helper <name>`. ⚠️ Die Prüfung hängt an der Provider-ID, nicht am
 Wire-Format; ein zweiter Provider auf dem `claude-cli`-Wire bräuchte einen
 eigenen Eintrag. `BuilderAgent.runTurn`
 öffnet einen Turn-Scope (`sessionScope: builder:<draftId>`), damit
@@ -12121,7 +12122,7 @@ Zone ab — Totals und Chart decken denselben Zeitraum. Stündliche Buckets sind
 nach Instant gruppiert (DST-sicher); eine Zone, die Postgres nicht kennt, fällt
 auf UTC zurück; `bucket=hour` verlangt `since`. Die Zeitreihe ist lückenlos (Leer-Buckets =
 0). `byModel`/`bySource` tragen `cacheCreationTokens`; `bySource` faltet alle
-`sub-agent builder-*` zu einer Zeile (`group: 'builder'`, `members`) und kappt
+`helper builder-*` zu einer Zeile (`group: 'builder'`, `members`) und kappt
 nach `BY_SOURCE_LIMIT` (10) auf eine `other`-Zeile.
 
 „Preis unbekannt" (#1389) wird beim Lesen aufgelöst, ohne Schema-Änderung
@@ -12924,7 +12925,7 @@ dafür schneller und billiger als der Forced-Tool-Router.
   persistiert über `MessageSchema.fastPathDecision` (`chatSessions.ts`).
 
 Tests: `test/fastPathDecisionModel.test.ts`,
-`test/subAgentToolHydrationTopLevel.test.ts` (readOnly-Hint, Kürzung),
+`test/helperToolHydrationTopLevel.test.ts` (readOnly-Hint, Kürzung),
 `test/chatSessionsMirrorVerifier.test.ts` (Persistenz),
 `web-ui/app/_components/chat/__tests__/DecisionBadge.test.tsx`.
 
@@ -13017,15 +13018,15 @@ Balkendiagramm ohne LLM in 3,7 s (vorher als komplex gegated: Agent, ~28 s).
 Passt ein gewähltes Diagramm nicht zu den Zeilen (z. B. 69 > 50), meldet
 `ui.layout` jetzt `table` (was gezeigt wird), und der Client nennt den Grund.
 
-## Fast Path: Lese-Tools von Sub-Agenten (`fast_path_agent_tools`, 2026-11-03)
+## Fast Path: Lese-Tools von Helfern (`fast_path_agent_tools`, 2026-11-03)
 
 Live-Befund: Der Builder-Agent `@idaria/agent-github-issue-tracker` lief als
-Sub-Agent (`query_github_issue_tracker`). Jev gatete „alle offenen Issues“
+Helfer (`query_github_issue_tracker`). Jev gatete „alle offenen Issues“
 korrekt als Daten (0,85), fand aber keine Quelle (`source=none`): Das Tool
-`list_open_issues` existierte nur in der Haiku-Schleife des Sub-Agenten
+`list_open_issues` existierte nur in der Haiku-Schleife des Helfer
 (217 KB JSON → 88k Input-Tokens, 7,2 s, dazu der Haupt-Agent).
 
-- `DomainTool.subAgentTools()` (`domainQueryTool.ts`), gesetzt vom
+- `DomainTool.helperTools()` (`domainQueryTool.ts`), gesetzt vom
   `dynamicAgentRuntime` aus den gebridgten Toolkit-Tools.
 - `Orchestrator.offeredToolDefinitions` gibt sie mit `via` = Domain-Tool und
   `agentId` aus, mit eigenem `invoke` (der Tool-Handler, ohne Modell). Nur
@@ -13445,7 +13446,7 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   (`PluginCapabilityLookup.facilitatorGrantable`).
 - **Schreibzeit (Routen):** `operatorAgents.ts` und `agentBuilder.ts` lehnen
   ab: fremde Plugin-Grants, Context-Memory-Modi, Default-Agent,
-  Agent-to-Agent (Schalter und Chat-Policy), Sub-Agents,
+  Agent-to-Agent (Schalter und Chat-Policy), Helfer,
   Tool-/MCP-Grants, Schedules. Antwort `409 facilitator_omission`.
   Arbeitsmodi (Persona-Skills) sind seit #2060 erlaubt, siehe
   „Arbeitsmodi bei Archetypen mit fester Identität“.
@@ -14036,7 +14037,7 @@ Leserkreis, Offenlegungsstufe).
     (`result.expired`), seine Antwort wird verworfen.
 - **Zwei Sichten:** Nutzer-Sicht = B's Antwort (restauriert), als
   eigene Nachricht von B (nächster Punkt); Modell-Sicht = derselbe Text als Tool-Ergebnis,
-  das A's Privacy Shield wie jede Sub-Agent-Erzählung interniert (maskiert). A
+  das A's Privacy Shield wie jede Helfer-Erzählung interniert (maskiert). A
   referenziert den Beitrag nur per ID.
 - **Nur mit eigener Identität (ADR-0379):** `src/consultation/contributionDelivery.ts`
   entscheidet vor B's Lauf, ob B im Gespräch verbunden ist: Web-Chat eines angemeldeten
@@ -14194,7 +14195,7 @@ Audit-Aktionen: `agent.consultation_change` (je Agent eine Zeile),
   (Kriterium 16 zweiter Teil end-to-end).
 - Ausgangsprüfung der Antwort läuft auf dem nicht-streamenden Pfad; beim Streaming
   schützt sie nur die gespeicherte Zeile. Gehört in den satzweisen Emitter (S1).
-- Abo-CLI-Pfad (`ToolDispatchService`) und Sub-Agent-Innenaufrufe labeln nicht und
+- Abo-CLI-Pfad (`ToolDispatchService`) und Helfer-Innenaufrufe labeln nicht und
   prüfen keine Leserschaft (Turn ohne Diskretionszustand); mit S3 `run_loop`.
 - MCP-Tools sind in einer Rückfrage nicht nutzbar (`allowed_capabilities` kennt nur
   Plugin-IDs); Offenlegungsstufen auf Capability-Grants (`agent_plugins`) fehlen.
@@ -14225,11 +14226,11 @@ Audit-Aktionen: `agent.consultation_change` (je Agent eine Zeile),
 Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
 
 - **Keine Agent-Plugin-Laufzeit mehr.** `dynamicAgentRuntime.ts`,
-  `subAgentHostModel.ts`, die `query_*`-Domain-Tools und ihre Propagation über
+  `helperHostModel.ts`, die `query_*`-Domain-Tools und ihre Propagation über
   die Per-Agent-Orchestratoren (`reconcileRuntimeDomainTool`, `liveDomainTools`,
   `attachDynamicAgents`, `scopeDomainTools.ts`) sind gelöscht.
   `pluginRuntimeOf(agent | undefined)` → `none`. `runtimeToolPropagation.ts`
-  hydriert nur noch die DB-definierten Sub-Agent-Tools (Agent Builder) und
+  hydriert nur noch die DB-definierten Helfer-Tools (Agent Builder) und
   bindet sie nach jeder Reaktivierung des Orchestrator-Plugins neu.
 - **Noch installiertes `agent`-Plugin:** startet keinen Code. Beim Boot
   (`blockRetiredAgentPlugins`, nach dem Tool-Runtime-Boot) und bei jeder
@@ -14665,4 +14666,46 @@ und ohne Doppel-Lesen.
   `test/pluginEgressSource.test.ts`, `test/storeCatalogProjection.test.ts`.
 - **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Store-Filter, `LegacyKindNotice`,
   Kind-Union), `idaria-hub` (Kind-Liste des Registry-Vertrags). Upgrade-Hinweis:
+  `docs/upgrading.md`.
+
+## Helfer statt Sub-Agent im Code (ADR 0462, 2026-12-11)
+
+Der Code benutzt das Produktwort: was ein Agent in sich selbst laufen lässt, ist ein **Helfer**
+(`helper`). Das frühere Wort und „interner Helfer“ gibt es in `middleware/src`,
+`middleware/packages` und `middleware/test` nicht mehr; `test/helperVocabularyGuard.test.ts`
+schlägt fehl, wenn eines zurückkommt (Allow-List: Paket-Changelogs, angewendete Migrationen,
+die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
+
+- **Schema:** Core-Migration `0153_agent_helpers.sql`: Tabelle `agent_helpers`, Spalte
+  `agent_tool_grants.helper_id`, Constraints, Indizes, Trigger `agent_helpers_notify`,
+  `notify_agents_changed()` mit dem neuen Tabellennamen; Werte `mcp_call_log.caller_kind`,
+  `tasks.kind`, Privacy-Pseudo-Tool. KG-Serie `0042_helper_usage_source.sql`:
+  `token_usage.source`. Audit-Zeilen behalten `agent.subagent_change` / `subagent:<id>`.
+  `AgentGraphStore` nennt zwei der Namen als String (`agent_helpers_parent_agent_id_name_key`,
+  ON-CONFLICT-Ziel von `agent_tool_grants_helper_uidx`).
+- **Dateien:** `localHelper.ts`, `cliHelper.ts`, `cliHelperObserverBridge.ts`,
+  `helperEffort.ts`, `helperModelFallback.ts`, `helperModelRefusal.ts`
+  (`HelperModelRefusalError`; `HelperRefusalError` bleibt die abgelehnte Helfer-Änderung),
+  `helperUnknownOutcome.ts`, `registry/helperTools.ts`, `registry/helperMemoryTool.ts`,
+  `registry/helperRules.ts` (vorher `internalHelpers.ts`), `tasks/helperTaskTool.ts`,
+  `src/agents/helperToolHydration.ts`, plugin-api `localHelperTool.ts`.
+- **Routen und Felder:** `/api/v1/operator/agents/:slug/helpers[/:id]`, `helper_not_found`,
+  `helpers`, `helperId`, `helperName`, `helper_id`, `helper:<uuid>`, `kind`/`holderKind`/
+  `caller_kind` `'helper'`, Archetyp-Auslassung `helper`.
+- **ENV (§10):** `HELPER_MODEL`, `HELPER_MAX_TOKENS`, `HELPER_MAX_ITERATIONS`, `HELPER_EFFORT`,
+  `LONG_RUNNING_HELPER_TOOLS`; Config-Key `helper_model`. Ein alter Name wird nicht still
+  ignoriert: `src/retiredHelperEnv.ts` lässt `loadConfig` scheitern,
+  `packages/harness-orchestrator/src/retiredConfigKeys.ts` die Aktivierung des Orchestrators.
+- **Entfernt:** der `ctx`-Accessor, mit dem ein Plugin einen Agenten fragte, seine vier
+  Fehlerklassen, die Manifest-Permission dazu und das reservierte Dienstnamen-Präfix. Ein
+  Manifest mit der Permission wird beim Laden mit Namen abgelehnt, ein Upload mit
+  `422 package.retired_permission` (`src/plugins/retiredPluginPermissions.ts`).
+- **Pakete:** `@idaria/plugin-api` 2.0.0, `@idaria/llm-provider-api` 0.2.0 (`ModelRole 'helper'`),
+  `@idaria/channel-sdk` 0.5.0 (`RunAgentInvocation.helper`). Alle Built-in-Manifeste, die
+  Boilerplates und der Default für ein Manifest ohne `compat.core` stehen auf `">=2.0 <3.0"`.
+- **Tests:** `test/helperVocabularyGuard.test.ts`, `test/helperRetiredNames.test.ts`,
+  `test/helperRenameMigration.pg.test.ts`.
+- **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Routen, Felder, i18n-Keys
+  `kind_subagent`, `subagent_not_found`, `sub_agent`), die Plugin-Repos (`compat.core`,
+  umbenannte Typen), `idaria-agent-facilitator` (`archetype.omits`). Upgrade-Hinweis:
   `docs/upgrading.md`.
