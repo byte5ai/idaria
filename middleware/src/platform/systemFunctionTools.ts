@@ -24,7 +24,7 @@ import type { PluginKind } from '../api/admin-v1.js';
  * when the plugin is not a system module. `kind` is the kind of the INSTALLED
  * plugin's catalogue entry, never a value the plugin states.
  */
-export function systemModuleToolNotice(
+export function systemFunctionToolNotice(
   kind: PluginKind | undefined,
   pluginId: string,
   toolName: string,
@@ -38,12 +38,12 @@ export function systemModuleToolNotice(
 }
 
 /** Logs each (plugin, tool) notice once per process. */
-export function createSystemModuleToolWarner(
+export function createSystemFunctionToolWarner(
   warn: (line: string) => void,
 ): (kind: PluginKind | undefined, pluginId: string, toolName: string) => void {
   const seen = new Set<string>();
   return (kind, pluginId, toolName) => {
-    const notice = systemModuleToolNotice(kind, pluginId, toolName);
+    const notice = systemFunctionToolNotice(kind, pluginId, toolName);
     if (notice === undefined) return;
     const key = `${pluginId}\u0000${toolName}`;
     if (seen.has(key)) return;
@@ -53,4 +53,4 @@ export function createSystemModuleToolWarner(
 }
 
 /** The process-wide warner `ctx.tools.register` uses. */
-export const warnSystemModuleTool = createSystemModuleToolWarner((line) => console.warn(line));
+export const warnSystemFunctionTool = createSystemFunctionToolWarner((line) => console.warn(line));

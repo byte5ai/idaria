@@ -64,7 +64,7 @@ export interface ToolInvokeRequest {
   readonly callerPluginId: string;
   /** The caller is infrastructure of the instance (`kind: system-function` in
    *  its installed manifest). Decides one thing: whether it may name an agent. */
-  readonly callerIsSystemModule: boolean;
+  readonly callerIsSystemFunction: boolean;
   /** The plugins the caller declares it builds on (`depends_on`, transitive). */
   readonly callerDependsOn: ReadonlySet<string>;
   readonly tool: ToolInvokeTarget;
@@ -103,7 +103,7 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
   const { tool, agent } = req;
   // First, so a plugin that may not name an agent learns it on every call,
   // its own tools included.
-  if (agent.kind === 'named' && !req.callerIsSystemModule) return refuse('naming_an_agent_not_allowed');
+  if (agent.kind === 'named' && !req.callerIsSystemFunction) return refuse('naming_an_agent_not_allowed');
   if (tool.ownerPluginId !== undefined && tool.ownerPluginId === req.callerPluginId) {
     return allow('own_tool');
   }
@@ -122,11 +122,11 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
  * turn hook, a service the fast lane asks) acts on its own account.
  */
 function agentLendsReach(
-  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemModule' | 'callerPluginId'>,
+  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemFunction' | 'callerPluginId'>,
 ): boolean {
   const { agent } = req;
   if (agent.kind !== 'acting' && agent.kind !== 'turn') return false;
-  return req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId);
+  return req.callerIsSystemFunction || agent.grants.holdsPlugin(req.callerPluginId);
 }
 
 /**
@@ -136,7 +136,7 @@ function agentLendsReach(
  * the operator grant for those calls.
  */
 export function runsOnOwnAccount(
-  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemModule' | 'callerPluginId'>,
+  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemFunction' | 'callerPluginId'>,
 ): boolean {
   return req.agent.kind !== 'named' && !agentLendsReach(req);
 }
@@ -154,7 +154,7 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
   // A system module is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
-  if (req.callerIsSystemModule) return refuse('system_module_names_no_agent');
+  if (req.callerIsSystemFunction) return refuse('system_module_names_no_agent');
   // No kernel tool runs without an agent otherwise.
   if (tool.ownerPluginId === undefined) return refuse('kernel_tool_needs_an_agent');
   return refuse('plugin_not_a_dependency');

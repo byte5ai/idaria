@@ -8,26 +8,26 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import {
-  createSystemModuleToolWarner,
-  systemModuleToolNotice,
-} from '../src/platform/systemModuleTools.js';
+  createSystemFunctionToolWarner,
+  systemFunctionToolNotice,
+} from '../src/platform/systemFunctionTools.js';
 
 describe('ADR 0413 · model-facing tools of a system module', () => {
   it('names a system module that registers a tool', () => {
-    const notice = systemModuleToolNotice('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
+    const notice = systemFunctionToolNotice('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
     assert.match(notice ?? '', /'@idaria\/ui-orchestrator'.*'canvas_publish_rows'.*ADR 0413/);
   });
 
   it('says nothing for capability plugins, other kinds, or an unknown kind', () => {
     for (const kind of ['tool', 'integration', 'skill', 'channel', 'model', 'archetype'] as const) {
-      assert.equal(systemModuleToolNotice(kind, '@acme/p', 'x'), undefined, kind);
+      assert.equal(systemFunctionToolNotice(kind, '@acme/p', 'x'), undefined, kind);
     }
-    assert.equal(systemModuleToolNotice(undefined, '@acme/p', 'x'), undefined);
+    assert.equal(systemFunctionToolNotice(undefined, '@acme/p', 'x'), undefined);
   });
 
   it('warns once per plugin and tool', () => {
     const lines: string[] = [];
-    const warn = createSystemModuleToolWarner((line) => lines.push(line));
+    const warn = createSystemFunctionToolWarner((line) => lines.push(line));
     warn('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
     warn('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
     warn('system-function', '@idaria/ui-orchestrator', 'canvas_publish_lumen');

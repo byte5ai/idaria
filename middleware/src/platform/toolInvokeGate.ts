@@ -138,7 +138,7 @@ function targetOf(toolName: string, tool: InvokedTool): ToolInvokeTarget {
 
 export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
   const { pluginId } = deps;
-  const callerIsSystemModule = deps.installedKind === 'system-function';
+  const callerIsSystemFunction = deps.installedKind === 'system-function';
   const callerDependsOn: ReadonlySet<string> = new Set(deps.dependsOn);
 
   // Same answer as `agentEnvelope@1`: an enabled agent the registry serves,
@@ -181,7 +181,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
 
   const gate: ToolInvokeGate = {
     assertMayNameAgent(toolName, namedAgentId) {
-      if (namedAgentId === undefined || callerIsSystemModule) return;
+      if (namedAgentId === undefined || callerIsSystemFunction) return;
       throw new ToolInvokePermissionError(
         toolInvokeRefusalMessage(pluginId, toolName, 'naming_an_agent_not_allowed'),
       );
@@ -212,7 +212,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       // there would cost a database round trip for nothing.
       const onOwnAccount = runsOnOwnAccount({
         agent: agentOf(undefined),
-        callerIsSystemModule,
+        callerIsSystemFunction,
         callerPluginId: pluginId,
       });
       return onOwnAccount ? capability : undefined;
@@ -220,7 +220,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     assertCovered(toolName, tool, namedAgentId, operatorKernelCapabilities) {
       const decision = decideToolInvoke({
         callerPluginId: pluginId,
-        callerIsSystemModule,
+        callerIsSystemFunction,
         callerDependsOn,
         tool: targetOf(toolName, tool),
         agent: agentOf(namedAgentId),

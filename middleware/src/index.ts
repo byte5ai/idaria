@@ -151,7 +151,7 @@ import {
   type AgentNamesProvider,
   type MaintenanceRunService,
 } from '@idaria/plugin-api';
-import { createModelPassthrough, systemModuleOnlyService } from './platform/modelPassthrough.js';
+import { createModelPassthrough, systemFunctionOnlyService } from './platform/modelPassthrough.js';
 import { archetypeProcessesServiceName, SYSTEM_SPEAKER, type ArchetypeProcessesService } from '@idaria/plugin-api';
 import type { ProcessMemoryService, TranscriptionService } from '@idaria/plugin-api';
 import { PgTurnReceiptStore, startTurnReceiptReaper } from './receipts/store.js';
@@ -3580,11 +3580,11 @@ async function main(): Promise<void> {
   const kindOfPlugin = (pluginId: string) => pluginCatalog.get(pluginId)?.plugin.kind;
   serviceRegistry.provide(
     OPERATOR_JOBS_SERVICE_NAME,
-    systemModuleOnlyService(OPERATOR_JOBS_SERVICE_NAME, kindOfPlugin, modelPassthrough.operatorJobsFor),
+    systemFunctionOnlyService(OPERATOR_JOBS_SERVICE_NAME, kindOfPlugin, modelPassthrough.operatorJobsFor),
   );
   serviceRegistry.provide(
     MODEL_PASSTHROUGH_SERVICE_NAME,
-    systemModuleOnlyService(MODEL_PASSTHROUGH_SERVICE_NAME, kindOfPlugin, modelPassthrough.passthroughFor),
+    systemFunctionOnlyService(MODEL_PASSTHROUGH_SERVICE_NAME, kindOfPlugin, modelPassthrough.passthroughFor),
   );
   // Spec 2042 §5.2 — one agent's envelope for a system module working on its
   // behalf (the canvas presentation helper): a lookup in the live agent

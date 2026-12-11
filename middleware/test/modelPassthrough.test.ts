@@ -11,7 +11,7 @@ import { afterEach, describe, it } from 'node:test';
 import { isModelCallNotCovered } from '@idaria/llm-provider';
 import { currentExecutionContext } from '@idaria/usage-telemetry';
 
-import { ModelPassthroughError, createModelPassthrough, systemModuleOnlyService, withoutCredential } from '../src/platform/modelPassthrough.js';
+import { ModelPassthroughError, createModelPassthrough, systemFunctionOnlyService, withoutCredential } from '../src/platform/modelPassthrough.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { createModelWorkRuns } from '../src/platform/modelWorkRuns.js';
 import { resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
@@ -132,7 +132,7 @@ describe('model passthrough for system modules', () => {
     const registry = new ServiceRegistry();
     registry.provide(
       'operatorJobs',
-      systemModuleOnlyService('operatorJobs', (id) => kinds[id] as never, services.operatorJobsFor),
+      systemFunctionOnlyService('operatorJobs', (id) => kinds[id] as never, services.operatorJobsFor),
     );
     const caller = (id: string) => ({ agentId: id, pluginId: id });
     assert.ok(registry.get('operatorJobs', caller('@idaria/dev-platform')));

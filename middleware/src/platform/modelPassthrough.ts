@@ -133,7 +133,7 @@ export function createModelPassthrough(deps: ModelPassthroughDeps): ModelPassthr
  * plugin that is not a system module (a capability or archetype plugin
  * reaches models through `ctx.llm` in its caller's context).
  */
-export function systemModuleOnlyService<T>(
+export function systemFunctionOnlyService<T>(
   name: string,
   kindOf: (pluginId: string) => PluginKind | undefined,
   make: (pluginId: string) => T,
