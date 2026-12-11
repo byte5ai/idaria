@@ -1,117 +1,75 @@
-# 0158 — Releases are cut automatically from Conventional Commits as tags; a release is published only once its macOS update feed exists
-
-## Status
-
-Accepted — superseded in part by [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)
-(npm publishing: the SDK packages are published from `auto-release.yml`) and by
-[ADR-0453](0453-releases-are-cut-by-hand-by-a-code-owner.md) (trigger: a code owner cuts a release by hand; a push to `main` releases nothing)
+# 0158 — Releases are tagged from Conventional Commits and published with their images; desktop installers are built on request
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from
-  `.github/workflows/auto-release.yml`, `release.yml`, `publish-images.yml` and
-  `CONTRIBUTING.md`; two-phase publish from #928 / OM-69)
+- **Deciders:** idaria maintainers; publication with the images and installers on request: Marcel Wege
+  (owner decision, 2026-12-03), platform engineering
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-This record is retroactive: it documents a release process that is implemented on main.
-
-idaria releases often from a protected `main` (144 releases between 2026-07-06 and #928, five on
-one day, per the comment in `auto-release.yml`). Each release has three channels that
-must agree: the GitHub Release with its notes, the container images on GHCR, and the desktop
-installers with their update feed. The organisation does not allow GitHub Actions to open
-pull requests, and `main` requires a PR even for admins. Who decides that a release happens
-and what its number is, where is the changelog, and when does a release become the one that
-clients are told to install?
-
-## Decision Drivers
-
-- No manual release step and no release PR.
-- Every release has a categorised changelog, by construction.
-- A client must never be pointed at a release whose artifacts do not exist yet.
-- No standing credential (PAT) just to commit version bumps.
+idaria releases often (144 releases in four months). A release has channels that
+must agree: the GitHub Release with its notes, the container images, and the desktop installers
+with their update feed. Servers install images; desktop installs follow GitHub's latest flag.
+GitHub Actions may not open pull requests here, and `main` requires a pull request even for admins.
+How is a release's number decided, where are its notes, and when is it offered to servers and to
+desktop apps?
 
 ## Considered Options
 
-- **A — Tag-only releases computed from Conventional Commits on every push to `main`; images
-  and installers built in the same run; draft first, published when the macOS feed is
-  attached.**
-- **B — A release PR per version (release-please style) that bumps versions and the changelog.**
-- **C — Manual tags by a maintainer.**
-- **D — Option A, but published and flagged latest immediately.**
+- **A — Tags computed from Conventional Commits, built in the same run, published once the images
+  exist; the latest flag follows desktop installers built on request.**
+- **B — A release pull request per version:** lost because Actions may not open one, a bot would
+  be a standing credential, and it is a manual step per version.
+- **C — Hand-written tags:** lost because they make the number and the notes optional.
+- **D — Publish and flag latest at once:** lost because every desktop install gets a 404 on its
+  update feed until installers exist (#928).
+- **E — Draft until the macOS feed is attached, installers with every release:** in force until
+  2026-12-03; lost because macOS builds set the pace of every server update and held two
+  macOS runners per release for installers few need.
+- **F — As A, but installers with every release after publication:** lost for the same runner cost.
+- **G — A release on every push to `main`:** in force until 2026-12-09; lost because release timing
+  followed merges ([ADR-0453](0453-releases-are-cut-by-hand-by-a-code-owner.md)).
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**: no hand-written number or notes, no standing credential, servers updated once
+the images exist, and no desktop install pointed at a release without its feed.
 
-- **Trigger and bump.** On each push to `main`, `auto-release.yml` reads the commit subjects
-  and bodies since the last `vX.Y.Z` tag. `fix:` → patch; `feat:` → minor; `feat!:` or
-  `BREAKING CHANGE` → minor while the major is 0; anything else → no release.
-- **The tag is the version of record.** `package.json` files are not bumped. Running builds
-  learn their version from the build stamp
-  ([ADR-0148](0148-build-stamp-is-the-version-of-record-and-health-reports-it.md)).
-- **Changelog in the same job.** `.github/scripts/generate-changelog.mjs` writes
-  Added/Changed/Fixed notes from commit subjects; there is no path that tags without notes.
-  GitHub Releases are the source of truth. `docs/CHANGELOG.md` is a mirror, refreshed by hand
-  with `generate-changelog.mjs backfill`, never committed by the workflow.
-- **PR discipline that feeds it.** Squash merge is the default; the PR title becomes the commit
-  subject, so the PR title's Conventional Commit type decides the release (`CONTRIBUTING.md`).
-- **Everything downstream runs in-run.** A release created with `GITHUB_TOKEN` fires no
-  `release` event, so `publish-images.yml` and `desktop-apps.yml` are called as jobs of the
-  same workflow.
-- **Image tags.** Every push to `main`: `:edge` and `:sha-<short>` (`release.yml`). Every
-  release: `:X.Y.Z`, `:vX.Y.Z`, `:X.Y`, `:vX.Y` and `:latest`. Three images: middleware,
-  web-ui, updater; `linux/amd64` and `linux/arm64`.
-- **Two-phase publish.** The release is created as a **draft**. `promote-release` publishes it
-  and flags it latest only when `desktop-apps` reports `mac_feed_published`. If the feed never
-  appears, the release stays a draft and the job fails red; the previous release keeps the
-  latest flag.
-- **npm publishing is gated off** (`if: false` in `release.yml`) until the npm scope is
-  decided; `@idaria/plugin-api` is not on npm.
+A code owner starts a release by hand (ADR-0453). The release workflow then reads the commit types
+since the last tag: `fix:` gives a patch, `feat:` a minor, a breaking change a minor while the major
+is 0, anything else nothing; the squash subject is the pull request title, so its type decides. The
+tag is the version of record. The same job writes the notes; GitHub Releases are the changelog's
+source of truth. The release is published, without the latest flag, once its images are pushed;
+servers take the highest published version from the release list. The latest flag belongs to the
+desktop installers, built on request for a published release. The SDK packages go to npm from the
+same workflow ([ADR-0049](0049-plugin-api-semver-snapshot-and-compat-core.md)).
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** Merging a `feat` or `fix` PR is the release; nothing else to do.
-- 🟢 **Good:** macOS clients are never told about a version whose `latest-mac.yml` is missing.
-  Before #928 each release opened a 30 to 60 minute window of 404s on the update feed.
-- 🔴 **Bad:** A wrong commit type releases too much or nothing; `chore`, `docs`, `test` and
-  `ci` never appear in release notes.
-- 🔴 **Bad, accepted:** The promotion gate is macOS-only. A red Windows leg still promotes, so
-  `latest.yml` can be missing on a release flagged latest (named in the workflow as a
-  deliberate trade and an obvious follow-up).
-- 🔴 **Bad:** A stuck draft lets the channels drift: `publish-images` does not wait for
-  promotion, so the container `:latest` moves while desktop clients stay behind, and the next
-  release's notes start after the stuck tag. Someone has to act on the red run.
-- 🔴 **Bad:** `docs/CHANGELOG.md` lags until a maintainer runs the backfill.
-- ⚪ **Neutral:** A prerelease version scheme would move electron-updater's version selection
-  onto the atom feed; the draft protects against that, clearing `make_latest` alone would not.
+- 🟢 **Good:** A release reaches servers about 15 minutes after it is started, with no macOS runner.
+- 🔴 **Bad (accepted residual):** A wrong commit type releases too much or nothing; `chore`, `docs`,
+  `test` and `ci` never appear in release notes.
+- 🔴 **Bad (accepted residual):** The latest gate is macOS-only: a red Windows leg still flags
+  latest, so the Windows feed can be missing on the release flagged latest.
+- 🔴 **Bad (accepted residual):** A release whose image leg failed stays a draft; its commits are in
+  no published notes until someone acts on the red run.
+- 🔴 **Bad (accepted residual):** Desktop apps update only when someone asks for a build; the
+  "Latest" badge names the last release with installers.
+- 🔴 **Bad (accepted residual):** A kernel older than the release-list rule reads the latest flag
+  and is offered only releases with installers until one update moves it.
+- 🔴 **Bad (accepted residual):** Desktop protection holds while the desktop version is plain
+  semver; a prerelease scheme would make electron-updater offer releases without installers.
+- 🔴 **Bad (accepted residual):** More than 30 releases between two update checks could hide a
+  higher version.
+- 🔴 **Bad (accepted residual):** The changelog file lags until someone folds the fragments in.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Tag-only, in-run, draft then promote
+The rules that implement this decision: [CIP-11](../areas/ci-process.md#cip-11),
+[CIP-12](../areas/ci-process.md#cip-12), [DEP-4](../areas/deployment.md#dep-4),
+[DEP-6](../areas/deployment.md#dep-6), [DEP-7](../areas/deployment.md#dep-7),
+[DEP-15](../areas/deployment.md#dep-15), [DSK-6](../areas/desktop.md#dsk-6).
 
-- 🟢 Zero manual steps; channels gated on real artifacts.
-- 🔴 Depends on commit-type discipline; promotion can stick.
+## Changes
 
-### B — Release PR
-
-- 🟢 Versions and changelog in git.
-- 🔴 Actions may not open PRs in this organisation; a bot identity would be a standing
-  credential, and a PR per release is the manual step this removes.
-
-### C — Manual tags
-
-- 🟢 Full human control.
-- 🔴 Does not scale to the merge rate; changelog becomes optional.
-
-### D — Publish immediately
-
-- 🟢 Simpler workflow.
-- 🔴 The 404 window on the update feed (OM-69).
-
-## More Information
-
-- Code: `.github/workflows/auto-release.yml`, `release.yml`, `publish-images.yml`,
-  `desktop-apps.yml`, `.github/scripts/generate-changelog.mjs`.
-- Docs: `CONTRIBUTING.md` ("Releases & changelog"), `docs/CHANGELOG.md`.
-- Related drafts: [ADR-0152](0152-desktop-installers-signing-and-auto-update.md),
-  [ADR-0148](0148-build-stamp-is-the-version-of-record-and-health-reports-it.md).
+- 2026-12-09, #2749: a code owner starts each release by hand (ADR-0453).

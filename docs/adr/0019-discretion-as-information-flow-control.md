@@ -1,92 +1,84 @@
-# 0019 — Discretion as information flow control
-
-## Status
-
-Accepted — amended by [ADR-0387](0387-a-team-assignment-lets-the-lead-ask-its-members-with-their-own-rights.md) (item 9: a condition on the people egress for what a lead remembers of its team); amended by [ADR-0431](0431-a-consultation-whose-member-can-write-carries-only-this-conversations-labels.md) (a writing team member starts without the context labels of other conversations; what it stores keeps them)
+# 0019 — Discretion is information flow control: labels at entry, a flow rule at every egress
 
 - **Date:** 2026-11-19
-- **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** —
+- **Deciders:** Owner (byte5); spec author iret77; the team exception by the owner on 2026-12-08
+- **Replaces:** context rules on memory recall only, off by default
 
-## Context and Problem Statement
+## Context
 
-The memory system already applies context rules to recall (context-memory ACL, migrations
-0050 and 0062), but it is off by default (`agents.context_memory = off`) and covers only
-memory. Capability results, outbound interface calls and agent-to-agent communication have
-no such rule. An agent that learned something in an HR 1:1 can repeat it in a team channel,
-pass it to a colleague agent, or write it into a CRM.
+Context rules covered only memory recall, off by default. Capability results, outbound
+calls and agent-to-agent communication had none: what an agent learned in an HR one-to-one could
+reach a team channel, a colleague agent or a CRM. Model output cannot be traced token by token, so
+the rule must be deterministic and not reveal that something was withheld. Later, a
+team lead that recalls other conversations locked its writing member out of every integration
+write (ADR 0431).
 
 How does an agent always know whom it may tell what, and how much?
 
-## Decision Drivers
-
-- Discretion is a core virtue of an ideal colleague (INV-9).
-- Model output cannot be traced token by token; the rule must hold anyway.
-- Deterministic checks, no model in the decision.
-- A blocked flow must not leak the fact that something was withheld where that matters.
-
 ## Considered Options
 
-- **A — Labels at entry, turn label set, flow rule at every egress, disclosure levels**
-- **B — Output filtering** (redact sensitive content after generation)
-- **C — Memory ACL only** (today's scope, switched on by default)
+- **A — Labels at entry, a turn label set, a flow rule at every egress, disclosure levels:**
+  deterministic and complete; a broad kernel change.
+- **B — Output filtering:** lost because paraphrases escape filters and redacting afterwards still
+  reveals that something existed.
+- **C — Memory rules only, on by default:** lost because capabilities, agent-to-agent and outbound
+  calls stay uncovered.
 
-## Decision Outcome
+For a team member that can write (ADR 0431):
 
-Chosen option: **A**.
+- **A1 — It starts without other conversations' context labels and gets the lead's wording.**
+- **A2 — It always gets the person's own message:** lost because the confirm turn arrives as a bare
+  "yes" and the lead's work (which partner, which opportunity) is lost.
+- **A3 — Keep it:** lost because writing through a lead that recalled never works.
+- **A4 — A wider declared readership:** lost because the integration's readers must lie within the
+  other conversation's; wider makes it worse.
 
-- **Labels** at every entry point: memory entries (context tier and key plus the labels of
-  their sources), capability results (source system, grant, principals, privacy field
-  classification from migrations 0065/0066), messages (conversation and members),
-  contributions of other agents (their labels), instructions and skills (operator
-  classification).
-- **Turn label set:** union of everything read in the turn; every output carries the whole
-  set (strictest wins). Labels persist transitively into memory, history, summaries and
-  protocols.
-- **Mask at entry, not at exit:** a label is lowered only by a named deterministic
-  transformation (privacy shield masking, deterministic aggregate). If an egress fails the
-  rule anyway, the output is refused whole or regenerated from permitted context, never
-  redacted afterwards.
-- **Flow rule at every egress:** answers and posts (audience floor), contributions to other
-  agents (receiver's grants and its readers), memory writes (context-memory ACL write
-  rules), outbound capability calls carrying data (the integration's declared
-  readership; undeclared integrations get no restricted or classified data).
-- **Disclosure levels** per grant and classification: `full`, `redacted`, `aggregate`
-  (deterministic only), `existence`, `none`. At `none` the answer is indistinguishable
-  from "no such information".
-- **Defaults:** context-memory ACL on for every agent in mode `members`; never `off` for an
-  agent with access to classified data; consultation grants default `none`. Every blocked
-  and allowed cross-context flow is audited with labels, never with content.
+## Decision
 
-### Consequences
+Chosen option: **A**, because it is deterministic and covers every egress with one mechanism; **A1**
+for writing team members, because a team must work through its lead.
 
-- 🟢 **Good:** Sharing between agents and systems becomes safe enough to enable at all.
-- 🟢 **Good:** One mechanism covers memory, capabilities, consultations, triggers and
-  outbound calls.
-- 🔴 **Bad:** Conservative by design: transitive labels make long conversations
-  progressively stricter.
-- 🔴 **Bad:** Operators must declare integration readership to send restricted data out.
-- ⚪ **Neutral:** Issue #2079; acceptance criteria 16 to 19, 24, 27, 38.
+Everything an agent reads carries labels. A turn carries the union of what it read, every output
+carries that whole set, and labels persist into everything stored. A label is lowered
+only by a named deterministic transformation (Privacy Shield masking, a deterministic aggregate); an
+output that fails the rule is refused whole or regenerated, never redacted afterwards. The flow rule
+runs at every egress: answers, other agents, memory writes, outbound calls (an integration without
+a declared readership gets no restricted or classified data). At disclosure level `none` the answer
+is indistinguishable from "no such information". Memory rules are on and consultation grants
+disclose nothing by default; every cross-context flow is audited with labels, never content.
 
-## Pros and Cons of the Options
+One stated exception, for this one egress and no precedent: in a team consultation
+([ADR-0384](0384-an-agent-may-lead-a-team-of-agents.md)) whose member declares a write tool in its
+manifest, the member starts without the context labels of other conversations; source and
+classification labels stay. The check on the lead's full set runs first, so nothing reaches the
+member that the room may not know. What the member stores keeps the dropped labels. Ordinary
+consultations ([ADR-0018](0018-consultation-instead-of-delegation.md)) are not decided here.
 
-### A — Labels and flow rule
+## Consequences
 
-- 🟢 Deterministic and complete across egress paths.
-- 🔴 Broad kernel change; needs careful defaults to stay usable.
+- 🟢 **Good:** Sharing between agents and systems is safe enough to enable; writing through a lead works.
+- 🔴 **Bad (accepted residual):** Transitive labels make long conversations progressively stricter.
+- 🔴 **Bad (accepted residual):** Operators must declare integration readership to send restricted
+  data out.
+- 🔴 **Bad (accepted residual):** Recalled knowledge in the lead's wording can be written into an
+  integration with wider readers than its conversation, which the flow rule used to refuse. Bounded
+  by the room check, the kept source and classification labels, and the human confirmation: word
+  for word for CRM writes, otherwise only as strong as the connector made it under
+  [ADR-0005](0005-two-phase-confirmation-for-writes.md), which the kernel does not enforce.
+- 🔴 **Bad (accepted residual):** The audit names the dropped labels, not what reached the integration.
+- 🔴 **Bad (accepted residual):** A member whose plugin declares no tool effects, or writes only at
+  runtime, is not narrowed: its writes through a lead that recalled stay refused until the manifest
+  declares `side_effects: write`.
 
-### B — Output filtering
+## Rules
 
-- 🟢 Easy to bolt on.
-- 🔴 Paraphrases escape filters; redacting afterwards still reveals that something existed.
+The rules that implement this decision: [AGT-73](../areas/agent-model-consultation.md#agt-73),
+[AGT-74](../areas/agent-model-consultation.md#agt-74),
+[AGT-75](../areas/agent-model-consultation.md#agt-75),
+[AGT-76](../areas/agent-model-consultation.md#agt-76),
+[AGT-77](../areas/agent-model-consultation.md#agt-77),
+[AGT-78](../areas/agent-model-consultation.md#agt-78),
+[AGT-79](../areas/agent-model-consultation.md#agt-79),
+[AGT-145](../areas/agent-model-access.md#agt-145), [PRV-34](../areas/privacy-runtime.md#prv-34).
 
-### C — Memory ACL only
-
-- 🟢 Already built.
-- 🔴 Leaves capabilities, agent-to-agent and outbound calls uncovered.
-
-## More Information
-
-- Spec INV-9; §5.11; `docs/teams-multi-agent-identities.md` §8.
-- Related: [ADR-0018](0018-consultation-instead-of-delegation.md),
-  [ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md).
+## Changes

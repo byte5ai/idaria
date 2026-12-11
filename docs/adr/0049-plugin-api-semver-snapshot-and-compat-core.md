@@ -1,117 +1,77 @@
-# 0049 — plugin-api is versioned by its type surface; a snapshot guards it and `compat.core` is enforced where a package comes in
-
-## Status
-
-Accepted — superseded in part by [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)
-(the package is published to npm; option C is taken up)
+# 0049 — The plugin SDK is versioned by its type surface and published to npm; `compat.core` is enforced where a package comes in
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main); snapshot gate from epic #470 (item C1, decision D1), `compat.core` enforcement and minimum startable versions from #1463
-- **Supersedes:** —
+- **Deciders:** idaria maintainers (recorded retroactively from the code); publication to npm:
+  Owner (byte5), 2026-12-07
+- **Replaces:** an informational `compat.core`; an unpublished SDK
 
-## Context and Problem Statement
+## Context
 
-`@idaria/plugin-api` is the type contract every plugin compiles against. Since the plugins
-moved into their own repositories, a breaking change in it no longer fails in the commit
-that makes it: every in-repo consumer is recompiled together, `tsc` stays green, and the
-break shows up at install time on someone else's instance. A plugin also imports the
-package from the host at runtime, so a plugin built against a newer contract can name an
-export the host lacks, and an ESM named import of a missing export fails the whole module
-at link time. The manifest field `compat.core` existed but was only read, never enforced.
-This record is written retroactively; the decision is implemented on main.
-
-How does the contract change in a way plugin authors can rely on, and how does a host
-refuse a package it cannot run?
-
-## Decision Drivers
-
-- A breaking change must be visible in the pull request that causes it.
-- An out-of-repo plugin has one signal about its pinned contract: the version number.
-- A package the host cannot run must be refused before it is stored, with a message an
-  operator can act on, not at the first activation.
-- Already installed plugins must keep booting after a core update wherever they can.
+`@idaria/plugin-api` is the type contract every plugin compiles against. With plugins in their own
+repositories, a breaking change surfaces at install time on someone else's instance, and a plugin
+naming an export the host lacks fails at link time. `compat.core` was read, never enforced. With
+the SDK on no registry, plugin repositories built against a sibling core checkout: a fresh clone
+did not build, CI built against unpinned `main`. How does the contract change reliably, how do
+plugins get it, and how does a host refuse a package it cannot run?
 
 ## Considered Options
 
-- **A — SemVer over the exported type surface, a committed declaration snapshot, and an
-  enforced `compat.core` range**
-- **B — Convention only** (review discipline; `compat.core` stays informational)
-- **C — Publish the package to npm and let each plugin's package manager resolve it**
+- **A — SemVer over the exported type surface, a declaration snapshot, an enforced `compat.core`.**
+- **B — Convention only:** lost; an operator finds the break at install time.
+- **C — Keep the SDK unpublished** (workspace, `file:` link, vendored declarations, a sibling
+  checkout): the first choice, ended because it needs a full core build, pins nothing and leaves
+  most repositories without CI.
+- **D — Publish the SDK to public npm under `@idaria`.** First rejected because the build-time
+  version is not the host's runtime one; still true, so the range check stays.
+- **E — GitHub Packages:** lost; installing needs a token everywhere.
+- **F — A checked-in declaration copy with a drift check:** lost; no JavaScript for tests, copied
+  by hand.
+- **G — Tarballs on core releases:** lost; no ranges, scope unclaimed. The fallback.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen options: **A** with **D**. A makes a break visible in its pull request and refuses an unrunnable
+package before it is stored; D needs no credentials, ships the JavaScript tests import, and pins
+versions.
 
-- **The package is `private: true` and is not published.** In-repo consumers resolve it
-  through the npm workspace; plugin repositories use a `file:` link, a vendored `.d.ts` or
-  a git tag (`middleware/packages/plugin-api/README.md`).
-- **SemVer is over the exported type surface.** Removing or renaming a symbol, adding a
-  parameter, narrowing a type or making an optional field required is a **major**; adding
-  a symbol, widening a type or making a required field optional is a **minor**. Every
-  change gets a `CHANGELOG.md` entry.
-- **The surface is machine-checked.** `api-snapshot/plugin-api.d.ts.snap` holds every
-  declaration the package emits, comments stripped and whitespace collapsed, files in
-  sorted path order. `test/apiSnapshot.test.ts` regenerates it from `src/` into a temporary
-  directory (never `dist/`) and fails on any difference. An intended change runs
-  `npm run api:update`, commits the snapshot with the source change and bumps the version.
-- **`compat.core` is a semver range over the host's plugin-api version** (default
-  `>=1.0 <2.0`), checked by `checkCoreCompat` in `middleware/src/plugins/coreCompat.ts`:
-  - `PackageUploadService.ingest` refuses every ZIP (upload, Hub install, `depends_on`
-    chain, builder install, vendored profile bundle) with `package.incompatible_core`
-    before it is stored;
-  - `InstallService.create` refuses a catalog entry with `install.incompatible_core`
-    (HTTP 409), which also covers a package uploaded before the ingest check existed.
-  - Not gated: profile apply and the boot of plugins that are already installed.
-  - Prereleases count (`includePrerelease`); a range that is not valid semver is refused
-    as `invalid_range`.
-- **Minimum startable versions.** `MINIMUM_STARTABLE_VERSIONS` lists published versions
-  whose range still admits the host but which the core cannot start (five plugin ids
-  today). `assertStartable` runs in the runtimes before a plugin's own `activate()`, so
-  this part also applies to an installed plugin after a core update.
+A removal, rename, new parameter or narrowed type is a major; an addition or widening a minor; a
+declaration snapshot fails CI on any unintended difference. `compat.core` is a range over the
+host's plugin-api version, checked by every install path; a hand-kept list of minimum startable
+versions also stops installed plugins the core cannot start. Four SDK packages are published, only
+by the release workflow, through npm trusted publishing with provenance, once the owner switches it
+on; a published version never changes content. A plugin pins the SDK version equal to its
+`compat.core` floor, still ships as a signed ZIP without `node_modules`
+([ADR-0001](0001-plugin-distribution-via-signed-zip.md)) and runs against the host's copy. The
+kernel never installs from npm.
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** A contract change is a reviewable diff, and the bump rule is written next
-  to the gate.
-- 🟢 **Good:** An incompatible package is refused once, at the door, by all install paths
-  with the same code.
-- 🔴 **Bad:** The contract stays in major 1 only as long as every change is additive;
-  the package is at 1.94.0, and plugins raise their `compat.core` floor by hand for each
-  feature they use.
-- 🔴 **Bad:** `MINIMUM_STARTABLE_VERSIONS` is a hand-kept list in the kernel that names
-  plugin ids; the Hub index has no yank field the core could read instead.
-- 🔴 **Bad:** An installed plugin whose range no longer admits the host still boots and
-  fails only at link time or first use; the range is enforced only where a package enters.
-- ⚪ **Neutral:** Comments are not part of the snapshot; a reworded JSDoc is no API change.
+- 🟢 **Good:** A contract change is a reviewable diff; an incompatible package is refused at the door.
+- 🟢 **Good:** `npm ci` sets up a plugin repository; byte5 holds the scope.
+- 🔴 **Bad (accepted residual):** The contract stays in major 1 only while every change is
+  additive; plugins raise their `compat.core` floor and SDK pin together, by hand, and only after
+  the core release with the feature is published.
+- 🔴 **Bad (accepted residual):** The minimum-startable list is hand-kept in the kernel and names
+  plugin ids; the Hub index has no yank field.
+- 🔴 **Bad (accepted residual):** An installed plugin whose range no longer admits the host still
+  boots and fails at link time or first use.
+- 🔴 **Bad (accepted residual):** A published version practically cannot be withdrawn, only
+  deprecated.
+- 🔴 **Bad (accepted residual):** Provenance proves where a version was built, not that it is
+  harmless; a malicious dev dependency or lockfile change could alter the output. Lockfile review
+  is the guard.
+- 🔴 **Bad (accepted residual):** "Nobody publishes by hand" rests on npm settings (two-factor,
+  token publishing off, few owners), not code.
+- 🔴 **Bad (accepted residual):** The three other packages need the same version discipline; the
+  content check enforces a bump, not the right kind.
+- 🔴 **Bad (accepted residual):** Building plugins depends on the public npm registry (running
+  them does not); the CI content check fails when it cannot reach it.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — SemVer over the type surface, snapshot, enforced range
+The rules that implement this decision: [CIP-13](../areas/ci-process.md#cip-13),
+[DEP-15](../areas/deployment.md#dep-15), [PLG-35](../areas/plugin-platform-services.md#plg-35),
+[PLG-36](../areas/plugin-platform-services.md#plg-36),
+[PLG-37](../areas/plugin-platform-services.md#plg-37).
 
-- 🟢 Breaks are visible at authoring time and refused at install time.
-- 🔴 Every contract change costs a snapshot update, a version bump and a changelog entry.
-
-### B — Convention only
-
-- 🟢 No tooling.
-- 🔴 A break is found by an operator at install time; the version number carries no
-  guarantee.
-
-### C — Publish to npm
-
-- 🟢 Standard resolution for plugin authors.
-- 🔴 The version a plugin resolves at build time is still not the host's version it links
-  against at runtime, so the range check is needed anyway;
-  [ADR-0001](0001-plugin-distribution-via-signed-zip.md) keeps distribution off npm.
-
-## More Information
-
-- Related: [ADR-0001](0001-plugin-distribution-via-signed-zip.md) (package delivery),
-  [ADR-0003](0003-capability-based-multi-provider-middleware.md) (capability interfaces
-  are a public contract), [ADR-0048](0048-one-ingest-pipeline-and-error-contract.md).
-- Paths: `middleware/packages/plugin-api/README.md`, `CHANGELOG.md`,
-  `scripts/api-snapshot.mjs`, `api-snapshot/plugin-api.d.ts.snap`;
-  `middleware/src/plugins/coreCompat.ts`.
-- Tests: `middleware/packages/plugin-api/test/apiSnapshot.test.ts`,
-  `middleware/test/coreCompat.test.ts`, `middleware/test/installUploadErrorContract.test.ts`.
-- Author-facing: `docs/creating-plugins.md` states the `compat.core` floor per feature.
+## Changes

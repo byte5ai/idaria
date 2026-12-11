@@ -1,117 +1,78 @@
-# 0113 — Sign-in providers behind one contract; every operator account is an administrator
-
-## Status
-
-Accepted — superseded in part by [ADR-0396](0396-local-password-policy-has-two-modes-strict-outside-development.md) (the password policy: two modes instead of the one 8..1024 rule)
+# 0113 — Sign-in providers share one contract, every operator is an administrator, passwords are strict outside development
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main).
-  Provider-aware auth is OB-49, the runtime provider toggle OB-50 ("D1=C Hybrid").
+- **Deciders:** idaria maintainers; the password policy by the owner, 2026-12-07 (issue #2463)
+- **Replaces:** one hard-coded Entra sign-in with an e-mail whitelist; one 8–1024 character password rule
 
-## Context and Problem Statement
+## Context
 
-This record is retroactive: it documents the account model that is implemented on main.
-
-The first admin UI signed operators in through one hard-coded Microsoft Entra path and an
-e-mail whitelist. An open-source install has no Entra tenant and needs a local password
-login; an enterprise install wants Entra only. Operators asked to switch providers on and
-off without a restart. Meanwhile every route under the session gate trusts `req.session`
-without asking what the user may do. Which login mechanisms exist, who decides which are
-active, and what does a signed-in account stand for?
-
-## Decision Drivers
-
-- A fresh install must reach a working login page with no identity provider configured.
-- Adding a login mechanism must not touch the login router.
-- An admin with a session must not be able to enable a mechanism the deployment's owner
-  ruled out.
-- No half-built permission model: a role nobody enforces is worse than none.
+Operators first signed in through one hard-coded Entra path. An open-source install has no tenant
+and needs a local password; an enterprise wants Entra only, switchable without a restart. A local
+password is the only factor of a full administrator, yet any 8 characters passed, even on the
+internet. Which sign-in mechanisms exist, who turns them on, what is an account, and which
+password rule applies where?
 
 ## Considered Options
 
-- **A — One `AuthProvider` contract, an env whitelist plus a runtime-active subset, one
-  role (`admin`).**
-- **B — Entra only**, with a break-glass token for installs without a tenant.
-- **C — Providers as plugins from the start.**
-- **D — Introduce roles (admin / member / viewer) with the provider split.**
+- **A — One provider contract, a deployment whitelist plus a runtime-active subset, one role.**
+- **B — Entra only** plus a break-glass token: no login without a tenant.
+- **C — Providers as plugins now:** a broken one would lock the operator out of its repair.
+- **D — Roles now:** every route would need an authorisation decision at once; unenforced roles
+  are no least privilege.
+- **E — Strict only under `NODE_ENV=production`,** or **F — strict by default everywhere:** the
+  compose file, also used for deployments, would silently run, or have to set, the weak rule.
+- **G — A setting whose default follows `NODE_ENV`, plus a warning while relaxed.**
+- **H — 12 characters:** below NIST SP 800-63B-4 for a single factor.
+- **I — A strength estimator:** hard to explain, version-dependent, large dictionaries.
+- **J — An online breach check:** an outbound call, impossible air-gapped; deferred.
+- **K — Force changing weak existing passwords:** without self-service change it locks out a
+  single-admin install; ignoring them hides them.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen: **A** and **G** (15 characters, marking at sign-in), because a fresh install must log in
+without an identity provider, a session must not enable what the deployment owner ruled out, and
+a deployed instance must refuse weak passwords without configuration.
 
-- **The contract.** Every mechanism implements `AuthProvider` (`auth/providers/AuthProvider.ts`,
-  `kind: 'password' | 'oidc'`). The login router dispatches by `provider.id` and never
-  branches on the mechanism. Shipped: `LocalPasswordProvider` (argon2id, 19 MiB, t=2,
-  `auth/passwordHasher.ts`; one password policy of 8..1024 characters for sign-in and every
-  setter) and `EntraProvider` (authorization code with PKCE `S256` and a `state` check).
-- **Who decides which are active.** `AUTH_PROVIDERS` (default `local,entra`) is the
-  whitelist: the deployment owner's static decision. A provider whose secrets are missing
-  is skipped with a warning. `platform_settings.auth.active_providers` is the runtime
-  subset an admin toggles (`routes/adminAuth.ts`); empty means "all whitelisted". Nothing
-  outside the whitelist can be enabled with a session. Toggles write
-  `auth.provider_enable` / `auth.provider_disable` to the audit trail.
-- **Identity.** A `users` row is `(provider, provider_user_id)`: for `local` the lower-cased
-  e-mail, for OIDC the IdP's stable id. The same person signing in through two providers is
-  two rows; there is no account linking. The session carries `provider` and `sub`.
-- **The Entra whitelist is an access layer of its own.** `ADMIN_ALLOWED_EMAILS` gates Entra
-  sessions at sign-in and on every evaluation (`auth.not_whitelisted`, 403). It lives in the
-  environment, not the vault, so a vault that cannot be decrypted is not a lock-out. Local
-  accounts are governed by their `users` row instead.
-- **One role.** `UserRole` is the literal `'admin'`; `SessionClaims.role` is hard-typed
-  `'admin'`; the column defaults to it. Every signed-in account can create users, mint API
-  keys, read the audit trail and use the danger zone. Guard rails are structural, not
-  role-based: an admin cannot disable or delete their own row (409
-  `admin_users.self_lockout`).
-- **Machines are not sessions.** An API key never populates `req.session`, because that
-  type means "a human administrator is signed in"
-  ([ADR-0101](0101-api-keys-as-second-authentication-method.md)).
+Every mechanism (local password, Entra) implements one contract. The environment names the
+allowed providers; an administrator toggles a subset, never more. An account is one provider
+identity. Entra sign-ins also pass an e-mail allow-list kept in the environment, not the vault,
+so an undecryptable vault is no lock-out. Every account is a full administrator; guard rails are
+structural (nobody disables their own account). An API key is never a session.
 
-### Consequences
+Passwords are relaxed (8–1024) or strict: at least 15, not common (bundled offline digest list) or
+repeated, still 15 long without the account's context words; no composition rules or expiry. A
+setting chooses; unset, only `NODE_ENV` exactly `development` is relaxed. Relaxed warns at boot
+and in the UI (authenticated endpoint, never `/health`). Every setter runs one check. A sign-in
+with a password the rule would refuse succeeds and marks the account, audited, until the password
+changes.
 
-- 🟢 **Good:** `docker compose up` yields a usable local login; Entra appears when its
-  secrets are present.
-- 🟢 **Good:** A new provider is one class and one registration.
-- 🔴 **Bad:** No least privilege among operators: every account is all-powerful, and the
-  audit trail is the only control between them
-  ([ADR-0100](0100-admin-audit-trail-one-actor-rule.md)).
-- 🔴 **Bad:** One person with a local and an Entra account has two identities, two audit
-  actors and two session versions.
-- 🔴 **Bad:** Code that assumes "session ⇒ admin" will have to be found again when roles
-  arrive; the type makes it explicit but does not make it rare.
-- ⚪ **Neutral:** Comments name "Entra as a plugin" as the intended next step; the registry
-  knows no provider implementation so that this stays a registration swap.
+## Consequences
 
-## Pros and Cons of the Options
+- 🟢 **Good:** `docker compose up` gives a local login; a new provider is one registration; no
+  password check leaves the instance.
+- 🔴 **Bad (accepted residual):** No least privilege among operators; the audit trail is the only
+  control between them.
+- 🔴 **Bad (accepted residual):** One person with a local and an Entra account has two identities,
+  audit actors and session versions.
+- 🔴 **Bad (accepted residual):** Code assuming "session means admin" must be found again for roles.
+- 🔴 **Bad (accepted residual):** The relaxed warning is advice; production can run relaxed.
+- 🔴 **Bad (accepted residual):** At 15 characters the breached list catches little; a keyboard
+  walk plus a year passes.
+- 🔴 **Bad (accepted residual):** The mark tells operators and user-table readers a password is
+  weak; only signed-in accounts get marked; nothing forces a change.
+- 🔴 **Bad (accepted residual):** The source list's licence is unstated; shipping digests of a
+  1,197-entry subset mitigates but grants nothing.
+- 🔴 **Bad (accepted residual):** Passwords are hashed as sent: one set in decomposed Unicode
+  fails when sent composed.
+- 🔴 **Bad (accepted residual):** While setup is open, the public provider list's two lengths
+  reveal the mode; no account exists yet.
 
-### A — Contract, whitelist + active subset, one role
+## Rules
 
-- 🟢 Works without any IdP; runtime toggles without handing the choice to a session.
-- 🔴 Two layers (env and `platform_settings`) to explain.
+The rules that implement this decision: [AUT-24](../areas/auth-identity.md#aut-24),
+[AUT-25](../areas/auth-identity.md#aut-25), [AUT-26](../areas/auth-identity.md#aut-26),
+[AUT-27](../areas/auth-identity.md#aut-27), [AUT-28](../areas/auth-identity.md#aut-28),
+[WUI-33](../areas/web-ui-admin.md#wui-33).
 
-### B — Entra only
-
-- 🟢 No password storage.
-- 🔴 No login for an install without a tenant.
-
-### C — Providers as plugins
-
-- 🟢 No provider code in the kernel.
-- 🔴 The plugin system itself is administered behind this login; a broken provider plugin
-  would lock the operator out of the tool that repairs it.
-
-### D — Roles now
-
-- 🟢 Least privilege among operators.
-- 🔴 Every existing route would need an authorisation decision at once; unenforced roles
-  would only look like one.
-
-## More Information
-
-- Code: `middleware/src/auth/providers/`, `auth/providerRegistry.ts`, `auth/whitelist.ts`,
-  `auth/userStore.ts`, `auth/passwordPolicy.ts`, `auth/platformSettings.ts`,
-  `middleware/src/routes/{auth,authLogin,adminAuth,adminUsers}.ts`,
-  `middleware/src/auth/migrations/0001_users.sql`.
-- Tests: `middleware/test/auth/{providerRegistry,localPasswordProvider,adminAuthProvidersRoute,adminUsersRoute,passwordPolicy}.test.ts`.
-- Docs: `docs/security-architecture.md` §10m ("One failure code"), §10q (read access).
-- Related: [ADR-0103](0103-first-admin-setup-token-and-atomic-creation.md),
-  [ADR-0106](0106-operator-sessions-stateless-jwt-with-server-side-revocation.md).
+## Changes

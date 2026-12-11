@@ -1,0 +1,96 @@
+# Privacy — rules (AI disclosure, privacy posture, the org clamp)
+
+<!-- Part 1 of the privacy spec; the parts are privacy.md and the files privacy-*.md beside it. "Tested by:" lists
+the tests that check a rule (`<file> › <test>`, several tests of one file separated by " · "); "none" is the
+backlog of #2768. Test files are under `middleware/` unless named otherwise. -->
+
+**Code:** `…/harness-channel-sdk/src/aiDisclosure.ts`, `…/harness-orchestrator/src/aiDisclosurePosture.ts`,
+`middleware/src/health/disclosureHealth.ts`, `…/plugin-api/src/privacyMode.ts`, `middleware/src/plugins/privacyPosture.ts`,
+`…/harness-orchestrator/src/{privacyBypassResolver,mcpPrivacyBypass}.ts`, `…/harness-orchestrator-extras/src/jobPrivacy.ts`
+**Decisions:** [ADR-0089](../adr/0089-ai-disclosure-in-the-outgoing-contract.md) AI disclosure, [ADR-0092](../adr/0092-privacy-postures-bypass-and-org-clamp.md) privacy posture
+
+## AI disclosure
+
+<a id="prv-1"></a>**PRV-1** — Whether and at which level a turn is marked as AI-generated is resolved behind the model
+(`resolveTurnDisclosure`), from the operator setup only: nothing the assistant identity, persona override or system
+prompt says can suppress or reword the marking (the agent's own name is woven into the line text). Two redundant
+carriers: the structured field `SemanticAnswer.aiDisclosure` on every answer (unfolded and NO_REPLY ones included,
+streaming and non-streaming alike), and a line folded into `SemanticAnswer.text`. At the default frequency the line is
+folded on the first turn of a scope; with no scope, no seen-store or a throwing store it is folded; the other frequencies
+are [PRV-34](privacy-runtime.md#prv-34). Default on: level `standard`, source `default`. `off` counts only when
+its source is `operator` (otherwise the shipped default applies), and then neither line nor field is sent. The operator
+note follows the line as its own paragraph and never replaces it; with the marking off there is no note. `/health`
+reports the resolved level per channel (levels, sources, booleans; a deviation does not change the status); boot warns
+only on a deviation from the default. Per-channel overrides apply only where a turn carries a `channelKind` (`teams`,
+`telegram`, `slack`, `api`); an override for `email` or `web` is accepted and shown as not effective; precedence
+override > global level > shipped default. The line's language follows [PRV-26](privacy-attachments.md#prv-26). Accepted: the core cannot force a
+third-party connector to render `text` unchanged.
+*Source: ADR 0089.*
+Tested by: `test/aiDisclosure644.test.ts` › appends the harness marking even when the assistant identity claims to be human · delivers the marking unchanged when a working mode is composed beneath a human assistant_identity · produces byte-identical marking on both paths for the same turn · folds the DE standard line with no configuration at all · defaults the level enum to standard · honours an operator off — neither marking nor note is delivered · off removes everything: no line, no structured field · folds the note AFTER the marking line, as its own paragraph · emits no note when the marking is off · appends the operator note after the marking on a real turn · documents the limitation: a web/email override is inert · applies a per-channel override over the global standard on a resolvable channel (telegram) · applies a per-channel override on an API turn
+Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · the streaming `done` event carries the same marker as the non-streaming path · folds when the scope is undeterminable: no scope, or no store · folds when the seen-store throws · folds on the first turn of a scope, suppresses it thereafter · AC3: opting in with a scope but no seen-store folds · the shipping default is standard + active + source:default · AC1: with no configuration at all, the answer carries the marking in text · AC2: an off that is not operator-sourced is refused · AC2: off is honoured only through explicit operator configuration
+Tested by: `test/aiDisclosurePosture.test.ts` › is quiet at the delivered state: no deviation, no boot warning · reports a per-channel override as a deviation and warns at boot · treats a global level change as a deviation on every channel · never exposes the assistant name or the operator note · does not report an unreadable posture as the delivered state · says so when an override cannot fire yet instead of implying it does · resolves a channel level with override > global > shipped precedence
+
+<a id="prv-2"></a>**PRV-2** — Machine-readable marks are static, with no timestamp, turn id or model id: `.docx` custom
+properties (`AIGenerated`, `Generator`, `ProvenanceStandard`), `.xlsx` core properties, a PNG `iTXt` chunk. The chat
+API sets `X-AI-Generated: true` when it flushes headers, before the turn runs, and stamps `provenance` on `done`. Public
+MCP results carry `_meta` provenance and the endpoint sets the provenance header on every response. Accepted: plain text
+in Teams, Slack, Telegram and WhatsApp carries no machine-readable mark; `.xlsx` is marked more coarsely; files say
+`AIGenerated`, envelopes `aiGenerated`.
+*Source: ADR 0089.*
+Tested by: `test/office.test.ts` › carries AI-Act provenance in the core properties · carries AI-Act provenance in core + custom OOXML properties · is deterministic — output is independent of the wall clock
+Tested by: `test/pngTextChunk.test.ts` › inserts an iTXt chunk carrying the provenance record · is deterministic: same input yields byte-identical output
+Tested by: `test/channelApi/chatRouter.test.ts` › streams an NDJSON turn end-to-end for a valid key, and audits the call · audits status "error" — never "ok" — when the orchestrator throws mid-turn
+Tested by: `test/publicMcp/publicMcpEndpoint.e2e.test.ts` › carries the provenance marker in the tools/call result _meta · sets the AI-Act provenance header on every response, including tools/list
+
+## Privacy posture and bypass
+
+<a id="prv-3"></a>**PRV-3** — Every non-channel plugin gets the kernel-synthetic setup fields `_privacy_mode`
+(`guarded` | `bypass` | `per_tool`, default `guarded`, not required) and `_privacy_bypass_scopes` (tool names, used only
+for `per_tool`). `resolveEffectivePrivacyMode` is the one pure resolver: unset or unknown → `guarded`; `bypass` → every
+tool; `per_tool` → only listed tool names; `IDARIA_PRIVACY_FORCE_GUARDED` exactly `"true"` → always `guarded`; an
+unknown mode is refused on write. An MCP server's `privacyBypass` flag is read live per dispatch through the same
+resolver. The owner decides: a kernel-registered tool follows the plugin that registered it; an ownerless native or
+domain tool (`memory`, `query_dataset`, `mcp.*`) is never bypassed; another agent's domain tool follows that agent; a
+sub-agent's setting covers only its own toolkit tools. A bypassed dispatch is recorded on the turn's receipt (reason
+`operator_setting`; a throwing record still applies the bypass) and the turn is stored `unprotected`.
+`agents.privacy_profile` (`strict` | `default`) is metadata no runtime path reads (a change is never a rebuild);
+enforcing it needs a new decision and an update of `docs/security-architecture.md` §6d. Accepted: without the clamp
+an instance with no privacy provider masks nothing and runs (`shield_active: false`); a bypassed tool's returned
+`Error:` text reaches the model.
+*Source: ADR 0092.*
+Tested by: `test/installServicePrivacyMode.test.ts` › injects _privacy_mode + _privacy_bypass_scopes for integration kind · _privacy_mode is enum/guarded-by-default, not required · skips injection for channel-kind plugins
+Tested by: `test/privacyV4Bypass.test.ts` › defaults to guarded when no mode is stored · honors stored bypass for every tool name · per_tool: bypass iff tool name is in the array whitelist · falls back to guarded on garbage stored modes · FORCE_GUARDED only triggers on the literal string "true" · accumulates entries and emits them on finalizeTurn · co-exists with internToolResultV4: receipt carries both counts and bypassed list
+Tested by: `test/runtimePrivacyPostureRoute.test.ts` › refuses an unknown privacy mode and keeps the stored one
+Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › control — without the clamp the bypassed server still stores its raw result
+Tested by: `test/privacyFollowups1507.test.ts` › bypasses the owner's sub-agent toolkit tools · keeps an ownerless kernel tool guarded whatever the sub-agent owner says · keeps another agent's domain tool on that agent's own setting · keeps a plugin-registered kernel tool on its plugin's setting
+Tested by: `test/privacyReceiptTruthfulness.test.ts` › the handle stamps the turn flag on the receipt · a guarded turn carries no flag
+Tested by: `test/privacyProfileInert.test.ts` › a privacy_profile-only change is a metadata update, not a rebuild · privacy_profile never appears in a rebuild reason
+
+<a id="prv-4"></a>**PRV-4** — The org clamp `IDARIA_PRIVACY_FORCE_GUARDED=true` makes every plugin, tool and MCP server
+`guarded`, and MCP-to-graph ingestion stores only the value-free digest. It fails closed: uninstalling the last
+`privacy.redact@1` provider is `409 install.privacy_guard_required`; a turn without a running provider is refused before
+the inbound screener or the model see it (`PrivacyShieldRequiredError`, bilingual answer); the builder preview chat is
+refused before anything is stored or sent (`builder.privacy_shield_required`, read per turn); memory jobs outside a turn
+skip the run when no guard runs or the lookup throws. A subscription-CLI turn that must be guarded (an installed guard,
+or the clamp) and has neither its own privacy handle nor a calling turn's is refused before the child is spawned
+(logged as clamp or as guard; a throwing guard check counts as active); with a handle it runs masked. Exception: an
+operator job's CLI sub-agent (Builder agent, preview chat) is refused only under the clamp; with only a guard installed
+it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Known deviation:
+see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and the admin UI works, so the guard can be repaired. The
+posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_guarded`, `shield_active`,
+`name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
+intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,
+`create_xlsx`, `create_docx`) behind a per-result check.
+*Source: ADR 0092; ADR 0195; ADR 0197; ADR 0271.*
+Tested by: `test/privacyV4Bypass.test.ts` › IDARIA_PRIVACY_FORCE_GUARDED overrides bypass back to guarded
+Tested by: `test/privacyFollowups1507.test.ts` › honours the org clamp on every path · refuses with 409 install.privacy_guard_required and keeps the plugin · allows it without the policy, for a second provider, and for other plugins
+Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set
+Tested by: none for the operator-job CLI sub-agent exception
+Tested by: `test/privacyResidualLeaksN15.test.ts` › refuses a turn without a running provider; the model never runs · refuses a streamed turn the same way · runs the turn as before without the policy · refuses every subscription-CLI turn under the policy, before any spawn · words the refusal in the turn language and tells the operator why · memory jobs refuse outside a turn without a guard under the policy
+Tested by: `test/cliPrivacyGuardRefusal.test.ts` › is refused before any spawn and logs the guard as the cause · fails closed when the guard check throws
+Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › refuses a guarded turn that gets no handle (fail closed) · refuses when building the handle throws
+Tested by: `test/privacyPreexistingLeaksN16.test.ts` › refuses before the draft is touched or a model resolved · refuses under IDARIA_PRIVACY_FORCE_GUARDED with no guard running
+Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports an active shield and its provider · reports the org clamp exactly when the dispatch hook applies it · reports the shield as off once the guard is uninstalled · reports the name detector state of the running shield
+Tested by: `test/publicMcp/publicMcpPrivacyGate.test.ts` › keeps the operator bypass off and serves no tool-error text
+Tested by: `test/privacyInternPolicy.test.ts` › never serves intern-exempt tools or tools with exempt operations · serves the file producers behind the per-result check · keeps a field-exempt tool off the public MCP endpoint
+Tested by: none for "under the clamp the instance still boots"

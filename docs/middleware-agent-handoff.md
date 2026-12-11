@@ -14280,10 +14280,10 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
 
 ## Routinen, Welle 5: Ausführung (W22) (2026-11-26)
 
-Entscheidungen: [ADR 0240](adr/0240-schedules-run-in-a-named-time-zone.md) (Zeitzone),
-[ADR 0241](adr/0241-field-level-interning-exemption-for-kernel-state-tools.md) (feldweise
-Intern-Ausnahme), [ADR 0242](adr/0242-unattended-turns-for-routines-and-triggers.md)
-(unbeaufsichtigte Turns), [ADR 0243](adr/0243-routine-cost-per-run-and-on-its-trigger.md)
+Entscheidungen: [ADR 0240](adr/REDIRECTS.md#0240) (Zeitzone),
+[ADR 0241](adr/REDIRECTS.md#0241) (feldweise
+Intern-Ausnahme), [ADR 0242](adr/REDIRECTS.md#0242)
+(unbeaufsichtigte Turns), [ADR 0243](adr/REDIRECTS.md#0243)
 (Kosten). Routinen-Migrationen 0008–0012.
 
 - **Laufsteuerung** (`src/plugins/routines/routineRunControl.ts`): ein Lauf pro Routine
@@ -14314,7 +14314,7 @@ Intern-Ausnahme), [ADR 0242](adr/0242-unattended-turns-for-routines-and-triggers
 
 ## Routinen, Welle 5: Oberfläche, Zustellung, Aufräumen (W23) (2026-11-26)
 
-Entscheidung: [ADR 0244](adr/0244-routine-deliveries-are-context-of-their-chat.md).
+Entscheidung: [ADR 0244](adr/REDIRECTS.md#0244).
 
 - **Zustellungen im Web-Chat**: `routineDeliveriesHint` (`routineDeliveryContext.ts`) hängt die
   letzten drei Zustellungen eines Chats als gekennzeichneten Datenblock an jeden Turn
@@ -14390,7 +14390,7 @@ Entscheidung: [ADR 0244](adr/0244-routine-deliveries-are-context-of-their-chat.m
 
 ## Conductor-Vorschau: Agent-Schritte als Turn ohne Tools (#2217, 2026-11-25)
 
-Entscheidung: [ADR 0043](adr/0043-draft-previews-run-agent-steps-as-tool-less-turns.md).
+Entscheidung: [ADR 0043](adr/REDIRECTS.md#0043).
 Ersetzt den Platzhalter aus #2007.
 
 - **`ChatTurnInput.toolsOff`** (channel-sdk 0.3.15): Turn ohne jedes Tool.

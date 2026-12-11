@@ -15,14 +15,15 @@ Ohne Doku-Update ist eine Änderung **nicht fertig**, selbst wenn der Build grü
 | Art der Änderung | Ziel-Dokument | Granularität |
 |---|---|---|
 | Neue Feature / Architektur-Entscheidung | `docs/middleware-agent-handoff.md` aktualisieren | Abschnitts-Level |
-| Architektur-Entscheidung (Regel, Vertrag, Default, bewusst akzeptiertes Restrisiko) | neues ADR in `docs/adr/` + Zeile im Index und in der Themenlandkarte von `docs/adr/README.md` — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
+| Architektur-Entscheidung (echte Alternativen, bleibender Trade-off) | neues oder geändertes ADR in `docs/adr/` + Zeile im Index von `docs/adr/README.md` + Link aus der Area-Spec — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
+| Regel, Vertrag, Default, Limit, Fehlerverhalten, akzeptiertes Restrisiko eines Bereichs | Regel in der Area-Spec `docs/areas/<bereich>.md` (nächste freie Id), im selben PR wie der Code | eine Regel pro Aussage |
 | Bugfix / Ops-Vorfall / Build-Problem | Fragment `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` anlegen (ADR 0380) — **nie** direkt in `docs/CHANGELOG.md` schreiben | `###`-Überschrift + ein Absatz |
 | Security-Entscheidung / Credential-Verschiebung | `docs/security-architecture.md` aktualisieren | Abschnitt |
 | Neue ENV-Variable / Secret | `middleware/.env.example` + `docs/middleware-agent-handoff.md` §10 | Zeile + Erklärung |
 | Neue Route / Tool / Sub-Agent | `docs/middleware-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
 | Neue SQL-Migration | Datei in `middleware/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
 | Neue Skill-Version | die `SKILL.md` des Skills + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
-| Offener Punkt / Backlog / TODO | `docs/middleware-agent-handoff.md` §13 Roadmap | Bullet |
+| Offener Punkt / Backlog / TODO | GitHub-Issue in `byte5ai/idaria` (nicht mehr die Roadmap im Handoff-Doc) | ein Issue pro Punkt |
 
 Wenn die Zuordnung unklar ist: lieber in einem Changelog-Fragment notieren als gar nicht — später konsolidieren.
 
@@ -84,43 +85,52 @@ UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein F
 2. `docs/README.md` — Index aller Docs
 3. `docs/middleware-agent-handoff.md` — Architektur + Tech-Stack + Commands. Die Datei ist rund 1 MB groß: ihre `## `-Überschriften als Inhaltsverzeichnis nutzen und die Abschnitte zum betroffenen Bereich lesen.
 4. Die neuesten Fragmente in `docs/changelog.d/` (`ls -r docs/changelog.d | head -20`), dann `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten). Einträge vom 2026-07-06 bis 2026-12-03 stehen eingefroren in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`.
-5. `docs/adr/README.md` — Themenlandkarte der ADRs; die ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
+5. `docs/areas/README.md` — die Bereiche mit ihren Area-Specs und ADRs; Spec und ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
 6. Spezifisches Doc für den aktuellen Task (Security, Graph, Frontend, …)
 
 Vor einer Code-Änderung sind Punkt 1, 2 und die für die Aufgabe relevanten Abschnitte aus Punkt 3 gelesen.
 
 ## ADR-Abgleich (verbindlich, bei jeder Anfrage)
 
-Seit dem 2026-11-25 (Owner-Entscheidung) deckt `docs/adr/` jeden Themenkomplex des Repos ab.
-Die Themenlandkarte in [`docs/adr/README.md`](docs/adr/README.md) ordnet jedem Bereich
-(Plugins, Builder, Orchestrator, Modelle, Privacy, Auth, Memory, Conductor, Kanäle, MCP,
-Web-UI, Desktop, Betrieb, CI) seine ADRs zu. Jede Aufgabe — Feature, Bugfix, Refactoring,
-Review, Plan, auch eine reine Analyse — wird gegen diese ADRs abgeglichen:
+Seit [ADR-0451](docs/adr/0451-adrs-record-decisions-area-specs-hold-the-rules.md) (Owner-Entscheidung
+vom 2026-12-09) hat jeder Bereich des Repos eine Area-Spec in `docs/areas/` mit den verbindlichen
+Regeln (`<PREFIX>-<n>`) und ein paar kurze ADRs in `docs/adr/` mit den Entscheidungen dahinter.
+Alles in `docs/` gilt: es gibt keine ADRs mit Status `Proposed` oder `Superseded` mehr. Die
+Übersicht der Bereiche steht in [`docs/areas/README.md`](docs/areas/README.md). Jede Aufgabe —
+Feature, Bugfix, Refactoring, Review, Plan, auch eine reine Analyse — wird dagegen abgeglichen:
 
-1. **Vor der Arbeit:** in der Themenlandkarte den betroffenen Bereich suchen und die dort
-   genannten ADRs lesen (mindestens Titel und „Decision Outcome“). Zusätzlich nach dem Konzept
-   *und* seinen Bezeichnern greppen: `rg -il '<begriff>' docs/adr/`.
-2. **Während der Arbeit:** die Änderung hält die ADRs ein. Verlangt die Aufgabe etwas, das ein
-   ADR ausschließt: stoppen und den Widerspruch benennen, nicht still dagegen bauen. Die
-   andere Richtung braucht ein **neues** ADR, das das alte ablöst (`Superseded by …`);
-   akzeptierte ADRs werden nie inhaltlich umgeschrieben.
-3. **Neue Entscheidung:** trifft die Änderung eine Architektur-Entscheidung, die kein ADR
-   festhält, gehört das ADR in **denselben** PR (Status `Proposed`, bei Merge `Accepted`).
-   Kriterien: echte Alternativen; bindet künftigen Code (Regel, Vertrag, Invariante,
-   Konvention); außen sichtbarer Vertrag oder Default (plugin-api, channel-sdk, HTTP-Status,
-   Payloads, Privacy-Regeln); bewusst akzeptiertes Restrisiko; Abweichung von einem
-   Präzedenzfall. Reine Bugfixes mit nur einer sinnvollen Lösung brauchen kein ADR.
-4. **Im Ergebnis ausweisen:** PR-Beschreibung (Abschnitt „ADR check“ im Template) und
-   Abschlussbericht nennen die geprüften ADRs und eines von: „konform“, „neues ADR NNNN“,
-   „ADR NNNN abgelöst durch MMMM“, „kein ADR nötig, weil …“. Fehlt die Angabe, ist die
-   Aufgabe nicht fertig.
-5. **Drift melden:** fällt beim Lesen auf, dass Code und ein ADR auseinanderlaufen, das als
-   Issue oder im Bericht festhalten — auch wenn es nicht zur Aufgabe gehört.
+1. **Vor der Arbeit:** in `docs/areas/README.md` den betroffenen Bereich suchen, seine Spec (alle
+   Teile) und die dort verlinkten ADRs lesen. Zusätzlich nach dem Konzept *und* seinen
+   Bezeichnern greppen: `rg -il '<begriff>' docs/areas/ docs/adr/`. Eine zitierte ADR-Nummer
+   ohne Datei steht in `docs/adr/REDIRECTS.md`.
+2. **Während der Arbeit:** die Änderung hält die Regeln der Spec und die ADRs ein. Ändert der Code
+   eine Regel, ändert derselbe PR die Regel in der Spec (neue Regel: nächste freie Id des
+   Bereichs; Ids werden nie umnummeriert oder wiederverwendet). Wird eine Sicherheits-, Privacy-
+   oder Auth-Regel gelockert, ändert derselbe PR auch das ADR, das diese Haltung festhält;
+   verschärfen oder präzisieren braucht das nicht. Verlangt die Aufgabe etwas, das ein ADR
+   ausschließt: stoppen und den Widerspruch benennen, nicht still dagegen bauen.
+3. **ADRs ändern:** eine geänderte Entscheidung wird im ADR selbst geändert (gleiche Nummer); der
+   alte Ansatz wandert unter „Considered Options“ mit dem Grund, warum er verlor, und „Changes“
+   bekommt eine Zeile (Datum, PR, Grund). Eine Entscheidung, die nicht mehr gilt, wird gelöscht
+   und bekommt eine Zeile in `docs/adr/REDIRECTS.md`.
+4. **Neue Entscheidung:** trifft die Änderung eine Architektur-Entscheidung, die kein ADR
+   festhält, gehört das ADR in **denselben** PR. Kriterien (ADR-0451): echte Alternativen mit
+   bleibendem Trade-off und mindestens eines von: bereichsübergreifend, außen sichtbarer Vertrag,
+   schwer umkehrbar, Sicherheits- oder Privacy-Haltung, bewusst akzeptiertes Restrisiko. Höchstens
+   700 Wörter, keine Dateipfade und internen Namen (die gehören in die Spec). Reine Bugfixes mit
+   nur einer sinnvollen Lösung brauchen kein ADR; ihre Regel steht in der Spec.
+5. **Im Ergebnis ausweisen:** PR-Beschreibung (Abschnitt „ADR check“ im Template) und
+   Abschlussbericht nennen die geprüften Spec-Regeln und ADRs und eines von: „konform“, „ändert
+   Regeln <Ids>“, „neues ADR NNNN“, „ändert ADR NNNN“, „entfernt ADR NNNN“. Fehlt die Angabe,
+   ist die Aufgabe nicht fertig.
+6. **Abweichungen melden:** fällt beim Lesen auf, dass Code und eine Regel oder ein ADR
+   auseinanderlaufen, das als Issue festhalten — auch wenn es nicht zur Aufgabe gehört.
 
-Neues ADR: `docs/adr/0000-template.md` kopieren, nächste freie Nummer, Englisch, Zeile im
-Index **und** in der Themenlandkarte. `middleware/test/adrIndexGuard.test.ts` prüft, dass
-jede ADR-Datei in beiden steht. Der `adr-check`-Sweep im pr-flow bleibt das Netz für alles,
-was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe nicht.
+Neues ADR: `docs/adr/0000-template.md` kopieren, nächste freie Nummer, Englisch, Zeile im Index
+von `docs/adr/README.md`, Link aus der **Decisions**-Zeile der Area-Spec.
+`middleware/test/adrIndexGuard.test.ts` prüft Index, Wortbudgets (ADR 700, Spec 4.000), Regel-Ids,
+die Links zwischen Specs und ADRs und `REDIRECTS.md`. Der `adr-check`-Sweep im pr-flow bleibt das
+Netz für alles, was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe nicht.
 
 **Agentenmodell (verbindlich):** Wer Agenten, Plugins, Kanäle, Modelle, Routing, Memory,
 Trigger oder Antwortdarstellung anfasst, liest vorher `docs/terminology.md` und die ADRs

@@ -406,7 +406,7 @@ bump: it holds the data volume, exactly as with the compose stack.
 ## Next release — canvas publishing is a grant (ADR 0413)
 
 A system module brings no model-facing tools
-([ADR-0413](adr/0413-a-system-module-brings-no-model-facing-tools.md)): only capability plugins
+([ADR-0413](adr/REDIRECTS.md#0413)): only capability plugins
 can be granted to an agent, so a system module's tools reached no agent that could be granted them
 (idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
 `canvas_publish_lumen`) move from the canvas helper into the capability plugin
@@ -414,7 +414,7 @@ can be granted to an agent, so a system module's tools reached no agent that cou
 
 - **Canvas operators.** Update `ui-orchestrator` to 0.7.0, install `@idaria/canvas-publish`,
   and grant it to every agent a canvas is bound to. The instance default agent holds the base
-  modules only ([ADR-0366](adr/0366-the-instance-default-agent-holds-only-the-base-modules.md))
+  modules only ([ADR-0366](adr/REDIRECTS.md#0366))
   and cannot fill canvas views; bind the canvas to a named agent. An agent offered no
   canvas-output tool answers a new canvas view as plain chat, and the canvas says which grant
   is missing; deterministic actions of other plugins and refreshes keep working. Grant rows
