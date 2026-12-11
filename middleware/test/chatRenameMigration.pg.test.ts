@@ -226,6 +226,14 @@ describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become c
       JSON.stringify(TEAMS_REF),
     ]);
 
+    // Occurrences of the hook: one waits to fire, one is done (a record, left as written).
+    await pool.query(
+      `INSERT INTO agent_trigger_occurrences (trigger_id, occurrence_key, due_at, payload, state)
+       SELECT id, 'waiting', now(), '{"conversationId":"19:hr@thread.v2","messageId":"m-1"}'::jsonb, 'pending' FROM agent_triggers WHERE purpose = 'watch'
+       UNION ALL
+       SELECT id, 'fired', now(), '{"conversationId":"19:hr@thread.v2"}'::jsonb, 'done' FROM agent_triggers WHERE purpose = 'watch'`,
+    );
+
     // Conductor series: a binding, a run under way, a stored graph.
     await pool.query(
       `INSERT INTO conductor_channel_bindings (user_id, channel_type, conversation_ref) VALUES
@@ -241,7 +249,16 @@ describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become c
         [
           workflowId,
           JSON.stringify({
-            steps: [{ id: 's1', prompt: 'Answer in {{ctx.conversationId}}', guard: { op: 'exists', path: 'ctx.conversationId' } }],
+            steps: [
+              { id: 's1', prompt: 'Answer in {{ctx.conversationId}}', guard: { op: 'exists', path: 'ctx.conversationId' } },
+              // A step's own result may be a third-party tool's: its keys stay.
+              { id: 's2', postcondition: { op: 'exists', path: 'stepResult.conversationId' } },
+            ],
+            triggers: [
+              { kind: 'workflow', sourceWorkflows: ['intake'], pass: { conversationId: 'conversationId', topic: 'topic', room: 'conversationId' } },
+              { kind: 'event', event: 'x.happened', filter: { op: 'eq', path: 'stepResult.conversationId', value: '19:hr@thread.v2' } },
+              { kind: 'manual' },
+            ],
           }),
         ],
       )
@@ -384,6 +401,16 @@ describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become c
     }
   });
 
+  it('an occurrence that waits to fire carries its chat under the key the actions read', async () => {
+    const rows = await pool.query<{ occurrence_key: string; payload: unknown }>(
+      `SELECT occurrence_key, payload FROM agent_trigger_occurrences ORDER BY occurrence_key`,
+    );
+    assert.deepEqual(rows.rows, [
+      { occurrence_key: 'fired', payload: { conversationId: '19:hr@thread.v2' } },
+      { occurrence_key: 'waiting', payload: { chatId: '19:hr@thread.v2', messageId: 'm-1' } },
+    ]);
+  });
+
   it('triggers carry the new context kind, target kind, event ids, filter paths and placeholders', async () => {
     const rows = (
       await pool.query<{
@@ -473,7 +500,16 @@ describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become c
       topic: 'budget',
     });
     assert.deepEqual((await one<{ graph: unknown }>(`SELECT graph FROM conductor_workflow_versions WHERE id = $1`, [versionId])).graph, {
-      steps: [{ id: 's1', prompt: 'Answer in {{ctx.chatId}}', guard: { op: 'exists', path: 'ctx.chatId' } }],
+      steps: [
+        { id: 's1', prompt: 'Answer in {{ctx.chatId}}', guard: { op: 'exists', path: 'ctx.chatId' } },
+        { id: 's2', postcondition: { op: 'exists', path: 'stepResult.conversationId' } },
+      ],
+      // The chat crosses to a follow-up run, and an event trigger still matches its chat.
+      triggers: [
+        { kind: 'workflow', sourceWorkflows: ['intake'], pass: { chatId: 'chatId', topic: 'topic', room: 'chatId' } },
+        { kind: 'event', event: 'x.happened', filter: { op: 'eq', path: 'stepResult.chatId', value: '19:hr@thread.v2' } },
+        { kind: 'manual' },
+      ],
     });
   });
 

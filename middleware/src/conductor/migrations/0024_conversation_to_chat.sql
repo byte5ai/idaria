@@ -59,4 +59,50 @@ UPDATE conductor_workflow_drafts
    SET graph = replace(graph::text, 'ctx.conversationId', 'ctx.chatId')::jsonb
  WHERE graph::text LIKE '%ctx.conversationId%';
 
+-- A stored graph names the chat in two more places, both inside `triggers[]`:
+--
+--   * `pass` of a workflow trigger (ADR 0435) maps a key of the follow-up's
+--     context to a path into the ending run's context, written without the
+--     `ctx.` prefix. The context key is `chatId` now (statement above), so a
+--     stored path `conversationId` would resolve to nothing and the chat would
+--     silently not cross; a stored target key `conversationId` would write a
+--     context key no step reads.
+--   * `filter` of an event trigger is evaluated with the event payload under
+--     `ctx` and under `stepResult`, and the payload key is `chatId` now.
+--
+-- Only `triggers[]` is touched for `stepResult.`: in a step's guard or
+-- postcondition `stepResult` is that step's own result, which may be a
+-- third-party tool's and keeps its keys.
+DO $$
+DECLARE
+  tbl text;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['conductor_workflow_versions', 'conductor_workflow_drafts'] LOOP
+    EXECUTE format($sql$
+      UPDATE %1$I AS w
+         SET graph = jsonb_set(w.graph, '{triggers}', (
+               SELECT jsonb_agg(
+                        CASE WHEN jsonb_typeof(t.trig) <> 'object' THEN t.trig ELSE
+                          t.trig
+                          || CASE WHEN jsonb_typeof(t.trig -> 'pass') = 'object' THEN jsonb_build_object('pass', (
+                               SELECT COALESCE(jsonb_object_agg(
+                                        CASE WHEN p.key = 'conversationId' AND NOT (t.trig -> 'pass') ? 'chatId' THEN 'chatId' ELSE p.key END,
+                                        CASE WHEN p.value = '"conversationId"'::jsonb THEN '"chatId"'::jsonb ELSE p.value END), '{}'::jsonb)
+                                 FROM jsonb_each(t.trig -> 'pass') AS p
+                                WHERE NOT (p.key = 'conversationId' AND (t.trig -> 'pass') ? 'chatId')))
+                             ELSE '{}'::jsonb END
+                          || CASE WHEN t.trig ? 'filter' THEN jsonb_build_object('filter',
+                               replace((t.trig -> 'filter')::text, 'stepResult.conversationId', 'stepResult.chatId')::jsonb)
+                             ELSE '{}'::jsonb END
+                        END ORDER BY t.ord)
+                 FROM jsonb_array_elements(w.graph -> 'triggers') WITH ORDINALITY AS t(trig, ord)))
+       WHERE jsonb_typeof(w.graph -> 'triggers') = 'array'
+         AND jsonb_array_length(w.graph -> 'triggers') > 0
+         AND ((w.graph -> 'triggers')::text LIKE '%%stepResult.conversationId%%'
+              OR (w.graph -> 'triggers')::text LIKE '%%"conversationId"%%')
+    $sql$, tbl);
+  END LOOP;
+END
+$$;
+
 -- rollback: reverse the rename and the key moves by hand, or restore the snapshot taken before the update.

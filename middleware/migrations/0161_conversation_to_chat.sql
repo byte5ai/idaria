@@ -373,6 +373,17 @@ BEGIN
        AND (chat_ref ->> 'kind' = 'channel' OR chat_ref = jsonb_build_object('conversationId', chat_ref -> 'conversationId'));
   END IF;
 
+  -- An occurrence that waits to fire carries the event payload it was queued
+  -- with; the actions of its trigger read `event.chatId` now (above), so a
+  -- payload queued before the update would fire without its chat.
+  IF to_regclass(here || 'agent_trigger_occurrences') IS NOT NULL THEN
+    UPDATE agent_trigger_occurrences
+       SET payload = (payload - 'conversationId') || jsonb_build_object('chatId', payload -> 'conversationId')
+     WHERE state IN ('pending', 'leased')
+       AND jsonb_typeof(payload) = 'object'
+       AND payload ? 'conversationId' AND NOT payload ? 'chatId';
+  END IF;
+
   -- A persisted invite keeps its payload: `invite` is the serialised
   -- `ObservedInvite`, whose key for the chat is `chatId` now. Hydration at
   -- boot drops a row whose payload does not name the chat of its key columns,
