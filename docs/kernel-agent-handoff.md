@@ -14573,8 +14573,8 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Plugin-UI-Vokabular bleibt im Kernel:** Generator `kernel/scripts/build-plugin-ui-css.mjs`,
   Quellen `kernel/assets/plugin-ui/src/{plugin-ui.source.css,theme.css,tailwind-bridge.css}`
   (eingefrorener Token-Stand), Artefakt `kernel/assets/plugin-ui/plugin-ui.css`,
-  Test `kernel/test/pluginUiVocabulary.test.ts`. Tailwind 4.3.5 ist devDependency der
-  Kernel, die Quellen landen nicht im Image (`.dockerignore`).
+  Test `kernel/test/pluginUiVocabulary.test.ts`. Tailwind 4.3.5 ist devDependency des
+  Kernels, die Quellen landen nicht im Image (`.dockerignore`).
 - **Verträge, die der Core nicht mehr lesen kann,** sind als Literal gepinnt:
   `MCP_INPUT_REPLY_PREFIX` (`kernel/test/mcpInputReplyContract.test.ts`) und die
   Shell-Locales `de`/`en` (`desktop/test/shellLocale.test.mts`). Ändert sich eine Seite,
