@@ -4,7 +4,6 @@ import path from 'node:path';
 
 import type { LlmProviderCatalog } from '@idaria/llm-provider';
 
-import { effectiveKind } from '../api/admin-v1.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { extractAuditConfig, extractOutboundAllowlist } from './pluginContext.js';
@@ -42,15 +41,9 @@ export function createPluginEgressSource(deps: {
     return resolved;
   };
 
-  const isModelPlugin = (pluginId: string): boolean => {
-    const entry = deps.catalog.get(pluginId);
-    if (!entry) return false;
-    if (effectiveKind(entry.plugin.kind) === 'model') return true;
-    // Until the release train moved them, the LLM provider plugins are of
-    // kind `extension` and say what they are with an `llm_provider:` block.
-    const manifest = entry.manifest as Record<string, unknown> | undefined;
-    return manifest?.['llm_provider'] !== undefined && manifest['llm_provider'] !== null;
-  };
+  // ADR 0458 — a model plugin is one of kind `model`, nothing else. An
+  // `llm_provider:` block in a manifest of another kind does not make it one.
+  const isModelPlugin = (pluginId: string): boolean => deps.catalog.get(pluginId)?.plugin.kind === 'model';
 
   // Asked on every outbound request of the process, the kernel's included:
   // the roots are rebuilt at most once per interval, so an install shows up

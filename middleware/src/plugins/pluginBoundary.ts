@@ -1,4 +1,4 @@
-import { effectiveKind, isInstallableKind, type PluginKind } from '../api/admin-v1.js';
+import { isInstallableKind, type PluginKind } from '../api/admin-v1.js';
 
 /**
  * Spec 2042 §5.10, ADR-0014 — the agent/plugin boundary, checked when a
@@ -85,7 +85,7 @@ export function checkPluginBoundary(input: BoundaryCheckInput): BoundaryViolatio
   for (const [i, s] of skills.entries()) {
     if (asRecord(s)?.['kind'] === 'prompt_partial') return personaViolation(input.pluginId, `skills[${String(i)}]`);
   }
-  if (input.hasAgentMd && effectiveKind(input.kind) !== 'agent-template') {
+  if (input.hasAgentMd && input.kind !== 'agent-template') {
     return personaViolation(input.pluginId, 'AGENT.md');
   }
   return undefined;

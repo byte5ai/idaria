@@ -6,7 +6,7 @@ import {
   type ServiceCaller,
 } from '@idaria/plugin-api';
 
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 
 /**
  * Spec 2042 §5.2 / INV-7 — `agentEnvelope@1`: the envelope of ONE agent, by
@@ -70,7 +70,7 @@ export function agentEnvelopeService<TAgent>(
   const resolver = createAgentEnvelopeResolver(source);
   return perCallerService((caller) => {
     const kind = kindOf(caller.pluginId);
-    if (kind === undefined || effectiveKind(kind) !== 'system-module') {
+    if (kind === undefined || kind !== 'system-module') {
       throw new AgentEnvelopeRefusedError(caller.pluginId);
     }
     return Object.freeze({

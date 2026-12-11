@@ -457,19 +457,18 @@ export type PluginKind =
   /** Presets of identity, personality and suggested capabilities that the
    *  operator turns into agents. Inactive metadata; never runs itself. */
   | 'agent-template'
-  /** Retired (spec 2042 §5.10): a persona-bearing plugin. Still LOADED for a
-   *  package that is already installed (legacy, `isLegacyKind`), so a live
-   *  instance keeps working until the agent is rebuilt; never uploaded,
-   *  installed or updated (`isInstallableKind`). The runtime goes in S3c. */
-  | 'agent'
-  /** Retired: became `system-module`, and `model` for the LLM plugins. An
-   *  installed one still loads, read as `system-module` everywhere
-   *  ({@link effectiveKind}); never uploaded, installed or updated. */
-  | 'extension';
+  /** Retired (spec 2042 §5.10): a persona-bearing plugin. Its manifest is
+   *  still READ for a package that is already installed (legacy,
+   *  `isLegacyKind`), so the store shows it as not started (`kind_retired`);
+   *  never uploaded, installed or updated (`isInstallableKind`), and the
+   *  kernel has no runtime for it. */
+  | 'agent';
 
 /** Every manifest `kind` this kernel accepts. Anything else is rejected at
  *  ingest: a kind the kernel does not know is not silently run as another.
- *  `provider` and `ui` were never kernel kinds and stay rejected. */
+ *  `provider` and `ui` were never kernel kinds and stay rejected. A kind that
+ *  was one and is gone (ADR 0458) is rejected too, but named in the refusal
+ *  (`plugins/retiredPluginKinds.ts`). */
 export const PLUGIN_KINDS = [
   'integration',
   'tool',
@@ -480,7 +479,6 @@ export const PLUGIN_KINDS = [
   'system-module',
   'agent-template',
   'agent',
-  'extension',
 ] as const;
 
 /** Kinds that deliver capabilities — the only ones an agent can be granted. */
@@ -490,30 +488,21 @@ export const CAPABILITY_PLUGIN_KINDS: ReadonlySet<PluginKind> = new Set<PluginKi
   'skill',
 ]);
 
-/** Retired kinds, kept loadable for packages already installed. */
-export const RETIRED_PLUGIN_KINDS: ReadonlySet<PluginKind> = new Set<PluginKind>(['agent', 'extension']);
-
-/**
- * The kind a plugin is treated as. `extension` reads as `system-module`; every
- * other kind is itself. Use this wherever behaviour depends on the kind, so
- * a package that still says `extension` behaves exactly like one that says
- * `system-module`.
- */
-export function effectiveKind(kind: PluginKind): Exclude<PluginKind, 'extension'> {
-  return kind === 'extension' ? 'system-module' : kind;
-}
+/** Retired kinds whose manifest the kernel still reads for a package already
+ *  installed. */
+export const RETIRED_PLUGIN_KINDS: ReadonlySet<PluginKind> = new Set<PluginKind>(['agent']);
 
 /** Whether a package of this kind may enter the instance at all: uploaded,
  *  installed or updated (spec 2042 §5.10, §6 criterion 15; the contract step).
- *  The retired kinds are refused. A plugin already installed under one keeps
- *  running as legacy (`isLegacyKind`) until it is rebuilt: an `agent` as a
- *  capability plus an agent, an `extension` as a `system-module` or `model`. */
+ *  The retired kind `agent` is refused. A plugin already installed under it
+ *  stays listed as legacy (`isLegacyKind`) until it is rebuilt as a
+ *  capability plus an agent. */
 export function isInstallableKind(kind: PluginKind): boolean {
   return !RETIRED_PLUGIN_KINDS.has(kind);
 }
 
-/** An installed plugin of a retired kind: it runs, but no new version of it
- *  under that kind is accepted. */
+/** An installed plugin of a retired kind: it is listed and starts no code,
+ *  and no new version of it under that kind is accepted. */
 export function isLegacyKind(kind: PluginKind): boolean {
   return RETIRED_PLUGIN_KINDS.has(kind);
 }

@@ -14,7 +14,7 @@ import {
   runWithKernelIdentity,
 } from '@idaria/orchestrator';
 
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 import {
   decideToolInvoke,
   operatorGrantableCapabilityOf,
@@ -139,7 +139,7 @@ function targetOf(toolName: string, tool: InvokedTool): ToolInvokeTarget {
 export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
   const { pluginId } = deps;
   const callerIsSystemModule =
-    deps.installedKind !== undefined && effectiveKind(deps.installedKind) === 'system-module';
+    deps.installedKind !== undefined && deps.installedKind === 'system-module';
   const callerDependsOn: ReadonlySet<string> = new Set(deps.dependsOn);
 
   // Same answer as `agentEnvelope@1`: an enabled agent the registry serves,

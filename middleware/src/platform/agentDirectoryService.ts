@@ -15,7 +15,7 @@ import {
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
 
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 
 /**
  * Spec 2042 §5.3 / criterion 40 — the agent directory: the agents a person may
@@ -121,7 +121,7 @@ export function agentDirectoryService(
   const service = createAgentDirectoryService(registry);
   return perCallerService((caller) => {
     const kind = kindOf(caller.pluginId);
-    if (kind === undefined || effectiveKind(kind) !== 'channel') {
+    if (kind === undefined || kind !== 'channel') {
       throw new AgentDirectoryRefusedError(caller.pluginId);
     }
     return service;

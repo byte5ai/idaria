@@ -4,7 +4,6 @@ import { isKernelCapabilityGrantId } from '@idaria/orchestrator';
 
 import {
   CAPABILITY_PLUGIN_KINDS,
-  effectiveKind,
   type Plugin,
   type PluginAgentTemplate,
 } from '../api/admin-v1.js';
@@ -158,7 +157,7 @@ function suggestedCapabilities(
     return {
       plugin_id: id,
       installed: deps.isInstalled(id),
-      grantable: plugin !== undefined && CAPABILITY_PLUGIN_KINDS.has(effectiveKind(plugin.kind)),
+      grantable: plugin !== undefined && CAPABILITY_PLUGIN_KINDS.has(plugin.kind),
     };
   });
 }

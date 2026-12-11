@@ -1,4 +1,4 @@
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 
 /**
  * Which runtime runs a plugin of a manifest kind.
@@ -27,9 +27,6 @@ const RUNTIME_OF_KIND: Readonly<Record<PluginKind, PluginRuntime>> = {
   // Data-only packages run in the tool runtime, which starts no code for
   // them (`isDataOnlyPlugin`).
   'agent-template': 'tool',
-  // Retired, but a system module: packages installed before the kind was
-  // retired run as one until their `system-module` version is installed.
-  extension: 'tool',
   // Retired, no runtime.
   agent: 'none',
 };
@@ -46,7 +43,7 @@ export function pluginRuntimeOf(kind: PluginKind | undefined): PluginRuntime {
  * the upload accepts it without an entry file.
  */
 export function isDataOnlyPlugin(kind: PluginKind, manifest: unknown): boolean {
-  const k = effectiveKind(kind);
+  const k = kind;
   if (k === 'agent-template') return true;
   if (k !== 'skill') return false;
   const lifecycle = (manifest as { lifecycle?: { entry?: unknown } } | undefined)?.lifecycle;

@@ -8,7 +8,7 @@
 
 import { PluginServiceRefusedError, type ServiceCaller } from '@idaria/plugin-api';
 
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 
 /** What the gate reads about a plugin from the catalogue. */
 export interface PluginKindFacts {
@@ -21,7 +21,7 @@ export interface PluginKindFacts {
 export function passesKindGate(facts: PluginKindFacts, pluginId: string, kind: PluginKind): boolean {
   if (facts.isBundled(pluginId)) return true;
   const own = facts.kindOf(pluginId);
-  return own !== undefined && effectiveKind(own) === kind;
+  return own !== undefined && own === kind;
 }
 
 /**

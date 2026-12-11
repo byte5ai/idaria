@@ -17,7 +17,6 @@ import { z } from 'zod';
 import { ANSWER_VERBOSITY_LEVELS, isArchetypeId, STANDARD_ARCHETYPE } from '@idaria/orchestrator';
 
 import type { PluginKind } from '../api/admin-v1.js';
-import { effectiveKind } from '../api/admin-v1.js';
 import { PersonaConfigSchema, QualityConfigSchema } from './builder/agentSpec.js';
 
 /** Kinds whose packages may carry templates besides what they deliver:
@@ -85,13 +84,13 @@ export type AgentTemplatesRead =
  * why the manifest is rejected; an absent block reads as no templates.
  */
 export function readAgentTemplates(raw: unknown, kind: PluginKind): AgentTemplatesRead {
-  const isTemplatePackage = effectiveKind(kind) === 'agent-template';
+  const isTemplatePackage = kind === 'agent-template';
   if (raw === undefined || raw === null) {
     return isTemplatePackage
       ? { error: "a plugin of kind 'agent-template' needs an `agent_templates:` list with at least one template" }
       : { templates: [] };
   }
-  if (!TEMPLATE_CARRYING_KINDS.has(effectiveKind(kind))) {
+  if (!TEMPLATE_CARRYING_KINDS.has(kind)) {
     return { error: `\`agent_templates:\` is not read for identity.kind '${kind}'; capability, archetype and agent-template plugins carry templates` };
   }
   if (!Array.isArray(raw)) return { error: '`agent_templates:` must be a list' };

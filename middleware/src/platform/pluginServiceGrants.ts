@@ -121,7 +121,7 @@ import type { ServiceGateOperation } from '@idaria/plugin-api';
 
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { holdsRawGraphServices } from './graphBoundaryImplementers.js';
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 
 /**
  * The half of the audit that lives in THIS repository — `middleware/packages/*`.
@@ -550,7 +550,7 @@ export function rawModelServiceAccess(input: {
 }): 'allow' | 'refuse' {
   if (!RAW_MODEL_SERVICE_NAMES.has(input.name)) return 'allow';
   if (input.kind === 'model') return 'allow';
-  if (input.bundled && input.kind !== undefined && effectiveKind(input.kind) === 'system-module') return 'allow';
+  if (input.bundled && input.kind !== undefined && input.kind === 'system-module') return 'allow';
   return 'refuse';
 }
 

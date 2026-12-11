@@ -1,7 +1,7 @@
 import { admitModelCall } from '@idaria/llm-provider';
 import { perCallerService, type ModelPassthroughService, type OperatorJob, type OperatorJobsService, type PerCallerFactory } from '@idaria/plugin-api';
 
-import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import type { PluginKind } from '../api/admin-v1.js';
 
 import type { ModelWorkHandle, ModelWorkRuns } from './modelWorkRuns.js';
 
@@ -140,7 +140,7 @@ export function systemModuleOnlyService<T>(
 ): PerCallerFactory<T> {
   return perCallerService((caller): T => {
     const kind = kindOf(caller.pluginId);
-    if (kind === undefined || effectiveKind(kind) !== 'system-module') {
+    if (kind === undefined || kind !== 'system-module') {
       throw new ModelPassthroughError(
         'model_passthrough.not_system_module',
         `'${name}' is only given to system modules; plugin '${caller.pluginId}' reaches models through ctx.llm`,
