@@ -54,7 +54,8 @@ Chosen option: **A**.
    (`middleware/src/api/admin-v1.ts`), and `effectiveKind` no longer exists. Every check
    compares the kind directly. The manifest loader rejects a manifest that declares it, as it
    rejects every kind it does not know; no catalog entry is created and the package is never
-   read as `system-module` or `model`.
+   read as `system-function` or `model` (the kind was called `system-module` when this record
+   was written; [ADR-0459](0459-the-plugin-kind-system-module-is-system-function.md) renamed it).
 2. **The refusal is named.** `middleware/src/plugins/retiredPluginKinds.ts` holds the one
    table of kinds that were kernel kinds and are gone, each with the kinds that replace it.
    It is read only to report:
@@ -91,7 +92,7 @@ Chosen option: **A**.
    a record with `retired_kind: "extension"`: an installed one as `installed` with readiness
    `errored`, `error_code: "kind_retired"` and the message, and as `update-available` when a
    Hub has a newer version; one that is not installed as `incompatible` and removable. `kind`
-   on that record is the first successor kind (`system-module`) and only says where the record
+   on that record is the first successor kind (`system-function`) and only says where the record
    is listed. No right is derived from it, and the kind `extension` is never answered as
    `kind`. A package whose manifest is invalid beyond its kind has no record.
 5. **Installing the current version repairs it without a restart.** An upload or Hub install
@@ -183,7 +184,7 @@ Chosen option: **A**.
   install),
   `retiredAgentPlugins.test.ts`, `archetypePlugins.test.ts`, `pluginEgressSource.test.ts`,
   `storeCatalogProjection.test.ts`.
-- Follow-up in the same wave: the kind `system-module` is renamed in a pull request of its
-  own with its own ADR; an installed package of the old name is then reported through the
-  same table.
+- Follow-up in the same wave: the kind `system-module` is renamed to `system-function`
+  ([ADR-0459](0459-the-plugin-kind-system-module-is-system-function.md)); an installed package
+  of the old name is reported through the same table.
 - Upgrade notes: [`docs/upgrading.md`](../upgrading.md), "the plugin kind `extension` is gone".

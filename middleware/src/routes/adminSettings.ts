@@ -318,7 +318,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
             revokedKeys.add(def.secret.vaultKey);
             if (legacyKey !== undefined) revokedKeys.add(legacyKey);
             // #2240 / ADR-0215 — a revoke also clears a copy left in a system
-            // module's old scope.
+            // function's old scope.
             for (const target of [scope, ...LEGACY_PROVIDER_CREDENTIAL_SCOPES]) {
               const list = secretDelete.get(target) ?? [];
               list.push(def.secret.vaultKey);

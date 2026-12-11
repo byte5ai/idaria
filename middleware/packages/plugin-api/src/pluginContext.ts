@@ -953,7 +953,7 @@ export interface ToolsAccessor {
    *  rejects with an error named `ToolInvokePermissionError`:
    *  - the plugin's own tool: always;
    *  - inside a turn of an agent that holds this plugin, and for a system
-   *    module in any turn: what that agent itself may call (its plugin
+   *    function in any turn: what that agent itself may call (its plugin
    *    grants and `kernel:<capability>` grants; the instance default holds
    *    the base modules only). The manifest widens nothing here. For any
    *    other plugin in that turn the call counts as one with no agent;

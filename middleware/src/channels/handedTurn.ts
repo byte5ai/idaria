@@ -3,7 +3,7 @@
 // the dispatcher accepted from the channel that holds it.
 //
 // A plugin that does not hold a turn's channel (the canvas helper is a system
-// module, not a channel) may pass a turn on to `chatAgent@1`, but may not name
+// function, not a channel) may pass a turn on to `chatAgent@1`, but may not name
 // its user. The `chatAgent@1` facade takes the user of such a turn from here:
 // the kernel's own record of the turn it handed out, never from the input.
 //

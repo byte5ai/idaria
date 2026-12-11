@@ -3,7 +3,7 @@
  * id, for a system function working on its behalf (the canvas presentation
  * helper). A lookup without a model; an agent that cannot serve has no
  * envelope, and no other agent is ever handed out in its place. Only system
- * modules get the service.
+ * functions get the service.
  */
 
 import { strict as assert } from 'node:assert';

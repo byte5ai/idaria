@@ -23,3 +23,6 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
 - **Docs:** `compat.core` examples say `">=2.0 <3.0"` and state the rule.
 - `KERNEL_SQL_RELATIONS` keeps `agent_persona_skills` and `agent_subagents` (migrations 0006
   and 0003 still create them).
+- The guard for the former kind name also finds the two words wrapped over a comment line
+  break; five such comments say "system function" now. ADR 0458 and its changelog entry name
+  `system-function` as the kind to update to.

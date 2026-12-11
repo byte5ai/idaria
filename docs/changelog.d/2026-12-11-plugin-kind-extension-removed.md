@@ -4,7 +4,7 @@
 `PluginKind` and `PLUGIN_KINDS`, and `effectiveKind`, which read it as `system-module`, is
 deleted. A package that still declares the kind is refused by name and never loads: an
 installed one is recorded `errored` with `kind_retired` and a message that names the kind to
-update to (`system-module` or `model`), an upload answers `422 package.retired_kind`, an install
+update to (`system-function` or `model`), an upload answers `422 package.retired_kind`, an install
 `422 install.retired_kind`. The store still lists such a package (`retired_kind` on the
 record, readiness `kind_retired`), and it blocks its id: a built-in plugin of the same id does
 not run in its place. Installing the current version starts the plugin without a restart and

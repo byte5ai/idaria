@@ -21,8 +21,12 @@ import { fileURLToPath } from 'node:url';
 
 const middlewareRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Every spelling: `system-module`, `systemModule`, `system_module`, "system module", "System-Modul". */
-const FORMER_NAME = /system[-_ ]?modul/i;
+/**
+ * Every spelling: `system-module`, `systemModule`, `system_module`, "system module",
+ * "System-Modul", and the two words wrapped over a line break in a comment
+ * ("… a system\n * module …").
+ */
+const FORMER_NAME = /system(?:[-_ ]?|[-_]?\s*\n[ \t]*(?:\*|\/\/|#|--)?[ \t]*)modul/gi;
 
 /** Files that name the former kind on purpose, relative to `middleware/`. */
 const ALLOWED: ReadonlySet<string> = new Set([
@@ -53,11 +57,11 @@ function leftovers(): string[] {
       const rel = path.relative(middlewareRoot, file).split(path.sep).join('/');
       // History: a package changelog keeps the names of its day.
       if (ALLOWED.has(rel) || path.basename(file) === 'CHANGELOG.md') continue;
-      readFileSync(file, 'utf8')
-        .split('\n')
-        .forEach((line, index) => {
-          if (FORMER_NAME.test(line)) found.push(`${rel}:${String(index + 1)}: ${line.trim().slice(0, 120)}`);
-        });
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(FORMER_NAME)) {
+        const line = text.slice(0, match.index).split('\n').length;
+        found.push(`${rel}:${String(line)}: ${match[0].replace(/\s+/g, ' ')}`);
+      }
     }
   }
   return found;
@@ -66,6 +70,13 @@ function leftovers(): string[] {
 describe('ADR 0459 — the former name of the kind system-function', () => {
   it('appears only in the retired-kind table and the tests of its refusal', () => {
     assert.deepEqual(leftovers(), [], 'say `system-function` / `systemFunction` / "system function"');
+  });
+
+  it('finds the two words wrapped over a comment line break', () => {
+    for (const wrapped of ['a system\n * module that', 'is a system\n// module, not', 'a system\n            // module\'s old', 'System-\n * Modul']) {
+      assert.equal([...wrapped.matchAll(FORMER_NAME)].length, 1, wrapped);
+    }
+    assert.equal([...'the system\n * function, a module'.matchAll(FORMER_NAME)].length, 0);
   });
 
   it('is still named where it is refused', () => {
