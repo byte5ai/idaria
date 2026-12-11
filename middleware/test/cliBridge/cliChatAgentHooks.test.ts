@@ -14,7 +14,7 @@ import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 /**
  * #1072 — `CliChatAgent.chat(input, hooks)` hands every lifecycle event and the
  * terminal usage to the caller while keeping `chat()`'s error semantics (a
- * terminal `is_error` result still throws). `createCliSubAgent` builds the
+ * terminal `is_error` result still throws). `createCliHelper` builds the
  * builder's live view on top of these hooks.
  */
 

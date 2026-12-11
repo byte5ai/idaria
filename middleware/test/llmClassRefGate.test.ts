@@ -8,7 +8,7 @@
  * wildcards keep gating EXACTLY as before (back-compat).
  *
  * The active provider is read from the orchestrator's `llm_provider` config via
- * the InstalledRegistry — the same source the kernel's dynamic sub-agent wiring
+ * the InstalledRegistry — the same source the kernel's dynamic helper wiring
  * uses (`hostProviderId()` in src/index.ts). These tests drive that path by
  * stubbing `registry.get('@idaria/orchestrator').config.llm_provider`.
  */
@@ -99,7 +99,7 @@ function makePlugin(id: string, models: string[]): Plugin {
     icon_url: null,
     categories: [],
     domain: 'test',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],

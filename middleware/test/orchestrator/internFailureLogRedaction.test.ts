@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
 
-import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
+import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
@@ -41,7 +41,7 @@ const failingMembers = {
   async runV4Tool() {
     return { resultText: '' };
   },
-  async subAgentResultV4() {
+  async helperResultV4() {
     return { resultText: '' };
   },
   async takeRenderedAnswerV4() {
@@ -164,8 +164,8 @@ describe('interning-failure warnings carry the error class and code, never its m
     assertClassOnly();
   });
 
-  it('sub-agent dispatch', async () => {
-    const agent = new LocalSubAgent({
+  it('helper dispatch', async () => {
+    const agent = new LocalHelper({
       name: 'test',
       provider: scripted([toolCall('odoo_read_partner'), done]),
       model: 'claude-haiku',
@@ -182,7 +182,7 @@ describe('interning-failure warnings carry the error class and code, never its m
           handle: async () => RAW_RESULT,
         },
       ],
-    } as ConstructorParameters<typeof LocalSubAgent>[0]);
+    } as ConstructorParameters<typeof LocalHelper>[0]);
     await turnContext.run(
       { turnId: 'turn-log', turnDate: '2026-10-02', privacyHandle: failingHandle() },
       async () => agent.ask('go'),

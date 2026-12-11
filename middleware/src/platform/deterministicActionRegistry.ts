@@ -5,7 +5,7 @@
  * authorises a tool to EMIT a canvas surface, `deterministic_action: true`
  * declares that a tool's result is FULLY determined by the plugin — there is
  * nothing for a model to decide. When a structured canvas action names such a
- * tool, the ui-orchestrator dispatches it DIRECTLY (no skeleton, no sub-agent
+ * tool, the ui-orchestrator dispatches it DIRECTLY (no skeleton, no helper
  * LLM turn) and synthesises its sentinel straight into surface events.
  *
  * This is the generic contract behind "an agent can ship its own deterministic

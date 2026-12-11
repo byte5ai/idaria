@@ -2,7 +2,7 @@
  * #2085 — data actions: a read tool the harness runs on the agent's behalf,
  * without a model (spec 2042 §5.13). Only the agent's OWN read tools qualify:
  * tools it was granted, that declare no write capability, and not the inner
- * tools of a sub-agent (those reach the model only through their domain tool;
+ * tools of a helper (those reach the model only through their domain tool;
  * a data action must not widen the agent's reach past what it was granted).
  *
  * The result stays in the harness: the side channel renders it to people, the

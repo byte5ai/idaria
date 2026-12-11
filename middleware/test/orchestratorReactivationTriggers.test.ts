@@ -3,7 +3,7 @@
  *
  * Every trigger below ends in a re-activation of `@idaria/orchestrator`, which
  * publishes a FRESH per-Agent registry whose orchestrators start without their
- * DB-defined sub-agent tools. The kernel answers that activation with
+ * DB-defined helper tools. The kernel answers that activation with
  * `createOrchestratorToolRebinder().rebind()` (fired from
  * `toolPluginRuntime.onActivated`). These tests drive the real trigger code
  * (settings PATCH router, `applyProviderAssignment`) into a fake plugin
@@ -42,7 +42,7 @@ import { InMemorySecretVault } from '../src/secrets/vault.js';
 const ORCH = '@idaria/orchestrator';
 const VERIFIER = '@idaria/verifier';
 const EXTRAS = '@idaria/orchestrator-extras';
-const HELPER = 'ask_research_helper'; // a DB-defined sub-agent of the fallback Agent
+const HELPER = 'ask_research_helper'; // a DB-defined helper of the fallback Agent
 
 class FakeOrchestrator {
   readonly tools = new Set<string>();
@@ -82,7 +82,7 @@ interface World {
 
 /**
  * Mirrors the kernel wiring in `index.ts`: the hydration registers each
- * Agent's sub-agent tools, idempotently (as `hydrateSubAgentTools` does).
+ * Agent's helper tools, idempotently (as `hydrateHelperTools` does).
  * `keyless` = the orchestrator published nothing at boot.
  */
 function makeWorld(opts: { keyless?: boolean } = {}): World {
@@ -99,7 +99,7 @@ function makeWorld(opts: { keyless?: boolean } = {}): World {
   });
   const hydrate = (reg: FakeRegistry): void => {
     hydrateAgentRegistry(reg, {
-      hydrateSubAgentTools: (_slug, built) => {
+      hydrateHelperTools: (_slug, built) => {
         if (built.orchestrator.tools.has(HELPER)) return 0;
         built.orchestrator.register(HELPER);
         return 1;
@@ -187,7 +187,7 @@ describe('orchestrator re-activation keeps agent tools (cluster C02)', () => {
     clearExternalModels();
   });
 
-  it('#1345: a provider key save on /admin/settings keeps the sub-agent tools on the NEW instances', async () => {
+  it('#1345: a provider key save on /admin/settings keeps the helper tools on the NEW instances', async () => {
     const world = makeWorld();
     const bootFallback = world.fallback();
     assertHasAgentTools(bootFallback, 'boot fallback');
@@ -206,7 +206,7 @@ describe('orchestrator re-activation keeps agent tools (cluster C02)', () => {
     );
   });
 
-  it('#1400: an orchestrator model change on the LLM access page keeps the sub-agent tools', async () => {
+  it('#1400: an orchestrator model change on the LLM access page keeps the helper tools', async () => {
     const world = makeWorld();
     const registry = new InMemoryInstalledRegistry();
     await registry.register({
@@ -236,7 +236,7 @@ describe('orchestrator re-activation keeps agent tools (cluster C02)', () => {
     assertHasAgentTools(world.fallback(), 'fallback after model change');
   });
 
-  it('#1358: a key-less first boot gets every sub-agent tool on the first key save, extras rebuilt before the orchestrator (#1394)', async () => {
+  it('#1358: a key-less first boot gets every helper tool on the first key save, extras rebuilt before the orchestrator (#1394)', async () => {
     const world = makeWorld({ keyless: true });
     assert.equal(world.fallback(), undefined, 'no registry at a key-less boot');
 

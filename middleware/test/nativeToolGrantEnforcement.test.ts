@@ -181,7 +181,7 @@ test('subscription-CLI dispatcher: the granted agent runs it', async () => {
   assert.equal(ran.value, true);
 });
 
-test('an orchestrator-scoped tool (deferred sub-agent twin) is only its owner\'s', async () => {
+test('an orchestrator-scoped tool (deferred helper twin) is only its owner\'s', async () => {
   const { registry, deps } = setup();
   let ran = 0;
   registry.register('ask_hr_start', {

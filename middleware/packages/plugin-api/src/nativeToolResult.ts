@@ -3,7 +3,7 @@
  * `ctx.tools.register` / `registerHandler`.
  *
  * A handler returns text, as it always could, or the same structured result a
- * sub-agent tool returns (`LocalSubAgentToolResult`):
+ * helper tool returns (`LocalHelperToolResult`):
  *
  *  - `output` — the text the calling agent's model receives.
  *  - `limitSignal` — the tool hit a structural limit (row cap, unsupported
@@ -14,12 +14,12 @@
  *    `tool_postcondition` claim for them and drives its correction loop.
  *  - `structured` — data for a caller that reads it (the capability's
  *    result as data, §5.10). Never sent to the model: the model sees
- *    `output`, exactly as on the sub-agent path.
+ *    `output`, exactly as on the helper path.
  */
-import type { LocalSubAgentToolResult } from './localSubAgentTool.js';
+import type { LocalHelperToolResult } from './localHelperTool.js';
 import { appendLimitSignalNote } from './limitSignal.js';
 
-export type NativeToolResult = LocalSubAgentToolResult;
+export type NativeToolResult = LocalHelperToolResult;
 
 /** What a native tool handler resolves to. */
 export type NativeToolOutput = string | NativeToolResult;

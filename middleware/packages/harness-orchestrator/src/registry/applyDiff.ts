@@ -36,7 +36,7 @@ function fallbackVisionFor(policy: ModelPolicy): boolean | undefined {
 import type {
   PersonaSkillRow,
   SkillRow,
-  SubAgentRow,
+  HelperRow,
   ToolGrantRow,
 } from './agentGraphStore.js';
 import {
@@ -287,7 +287,7 @@ export function buildForAgent(
   // A ref the resolver returns `undefined` for (a registry-known CROSS-provider
   // id, or a legacy bare CLI alias like `opus`) falls through to the raw trimmed
   // ref. Cross-provider picks are rejected at WRITE time (the model-routing /
-  // sub-agent validators are scoped to the active provider, issue #296 MAJOR),
+  // helper validators are scoped to the active provider, issue #296 MAJOR),
   // so a cross-provider ref never reaches here for a fresh write; the raw
   // fallthrough is what lets a CLI deployment's bare alias (`opus`) run. A
   // registry-UNKNOWN same-context ref is already returned raw by the resolver.
@@ -589,9 +589,9 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
 }
 
 /**
- * Agent Builder graph (P0): rebuild when an agent's sub-agents, tool grants,
- * or any skill referenced by those sub-agents changed. These define what the
- * orchestrator (and its LocalSubAgents) can do, so a change is runtime-
+ * Agent Builder graph (P0): rebuild when an agent's helpers, tool grants,
+ * or any skill referenced by those helpers changed. These define what the
+ * orchestrator (and its LocalHelpers) can do, so a change is runtime-
  * relevant. Schedules are intentionally excluded — they are consumed by the
  * cron worker, not baked into the orchestrator build.
  */
@@ -608,7 +608,7 @@ function graphChangeReasons(
 
 /**
  * Deterministic fingerprint of an agent's graph wiring within one snapshot:
- * its sub-agents, the tool grants targeting the agent or those sub-agents,
+ * its helpers, the tool grants targeting the agent or those helpers,
  * its Wave 8 direct-answer persona-skill links, and the bodies of any skills
  * referenced either way. Order-independent (everything is sorted) so it
  * captures semantic, not row-order, change.
@@ -617,29 +617,29 @@ function graphSignature(
   agentId: string,
   snap: ConfigSnapshot | undefined,
 ): string {
-  const subAgents: readonly SubAgentRow[] = (snap?.subAgents ?? []).filter(
+  const helpers: readonly HelperRow[] = (snap?.helpers ?? []).filter(
     (s) => s.parentAgentId === agentId,
   );
-  const subAgentIds = new Set(subAgents.map((s) => s.id));
+  const helperIds = new Set(helpers.map((s) => s.id));
   const personaLinks: readonly PersonaSkillRow[] = (
     snap?.personaSkillLinks ?? []
   ).filter((l) => l.agentId === agentId);
   const skillIds = new Set([
-    ...subAgents.map((s) => s.skillId).filter((id): id is string => !!id),
+    ...helpers.map((s) => s.skillId).filter((id): id is string => !!id),
     ...personaLinks.map((l) => l.skillId),
   ]);
 
   const grants: readonly ToolGrantRow[] = (snap?.toolGrants ?? []).filter(
     (g) =>
       (g.agentId !== null && g.agentId === agentId) ||
-      (g.subAgentId !== null && subAgentIds.has(g.subAgentId)),
+      (g.helperId !== null && helperIds.has(g.helperId)),
   );
 
   const skills: readonly SkillRow[] = (snap?.skills ?? []).filter((sk) =>
     skillIds.has(sk.id),
   );
 
-  const subPart = subAgents
+  const subPart = helpers
     .map(
       (s) =>
         `${s.id}|${s.name}|${s.skillId ?? ''}|${s.model ?? ''}|${
@@ -650,7 +650,7 @@ function graphSignature(
   const grantPart = grants
     .map(
       (g) =>
-        `${g.agentId ?? ''}|${g.subAgentId ?? ''}|${g.toolKind}|${g.toolRef}|${
+        `${g.agentId ?? ''}|${g.helperId ?? ''}|${g.toolKind}|${g.toolRef}|${
           g.mcpServerId ?? ''
         }|${JSON.stringify(g.config)}`,
     )

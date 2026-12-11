@@ -12,7 +12,7 @@ import { parseRefreshSource, type RefreshFilter, type RefreshSource } from './re
  * Observes one agent canvas turn (new canvas or in-place) and, when its
  * `done` is neither verifier-blocked nor an error, derives a plan candidate:
  * the rows published to ONE container came from exactly ONE learnable read
- * tool call (top-level or sub-agent), the column map is known (the publish's
+ * tool call (top-level or helper), the column map is known (the publish's
  * own `source` recipe, else the dataset's column paths), and the turn ran no
  * other data tool. Multi-tool turns, joins, aggregations, KPI publishes →
  * nothing is learned. Only the call's INPUT is kept, never a result; the

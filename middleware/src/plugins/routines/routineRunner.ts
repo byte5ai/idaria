@@ -1236,7 +1236,7 @@ export class RoutineRunner {
    * useful than a "today's run failed" placeholder.
    *
    * Last-write-wins on the map: if the same tool fires multiple times
-   * in a turn (rare for routines; possible if a sub-agent recalls the
+   * in a turn (rare for routines; possible if a helper recalls the
    * same tool), only the latest raw result is stashed. Matches the
    * design's `Map<toolName, unknown>` shape and template contract
    * (`sourceTool: string`).

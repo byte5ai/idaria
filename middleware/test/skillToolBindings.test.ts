@@ -3,9 +3,9 @@ import { strict as assert } from 'node:assert';
 
 import {
   parseRequiresTools,
-  registerDbSubAgentTools,
+  registerDbHelperTools,
   type HydrateDeps,
-} from '../src/agents/subAgentToolHydration.js';
+} from '../src/agents/helperToolHydration.js';
 
 import type {
   McpManager,
@@ -146,8 +146,8 @@ describe('skill capability bindings at hydration (#456)', () => {
   it('a bound contract materializes with skill attribution on calls', async () => {
     const recorded: Recorded[] = [];
     const h = host();
-    const n = registerDbSubAgentTools(
-      { subAgents: [], skills: [], toolGrants: [] },
+    const n = registerDbHelperTools(
+      { helpers: [], skills: [], toolGrants: [] },
       h,
       makeDeps(recorded, {
         personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
@@ -170,8 +170,8 @@ describe('skill capability bindings at hydration (#456)', () => {
   it('a bound tool keeps the turn\'s graph read boundary and viewer (#2204)', async () => {
     const recorded: Recorded[] = [];
     const h = host();
-    registerDbSubAgentTools(
-      { subAgents: [], skills: [], toolGrants: [] },
+    registerDbHelperTools(
+      { helpers: [], skills: [], toolGrants: [] },
       h,
       makeDeps(recorded, {
         personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
@@ -200,8 +200,8 @@ describe('skill capability bindings at hydration (#456)', () => {
   it('a bound tool is denied when its skill is not the active working mode (codex fold)', async () => {
     const recorded: Recorded[] = [];
     const h = host();
-    registerDbSubAgentTools(
-      { subAgents: [], skills: [], toolGrants: [] },
+    registerDbHelperTools(
+      { helpers: [], skills: [], toolGrants: [] },
       h,
       makeDeps(recorded, {
         personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
@@ -234,8 +234,8 @@ describe('skill capability bindings at hydration (#456)', () => {
   it('an unbound contract fails closed (no tool, log line)', () => {
     const logs: string[] = [];
     const h = host();
-    const n = registerDbSubAgentTools(
-      { subAgents: [], skills: [], toolGrants: [] },
+    const n = registerDbHelperTools(
+      { helpers: [], skills: [], toolGrants: [] },
       h,
       makeDeps([], {
         personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
@@ -249,8 +249,8 @@ describe('skill capability bindings at hydration (#456)', () => {
 
   it('a policy-blocked binding is skipped', () => {
     const h = host();
-    const n = registerDbSubAgentTools(
-      { subAgents: [], skills: [], toolGrants: [] },
+    const n = registerDbHelperTools(
+      { helpers: [], skills: [], toolGrants: [] },
       h,
       makeDeps([], {
         personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
@@ -267,8 +267,8 @@ describe('skill capability bindings at hydration (#456)', () => {
       personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
       skillToolBindings: [binding()],
     });
-    const n = registerDbSubAgentTools(
-      { subAgents: [], skills: [], toolGrants: [] },
+    const n = registerDbHelperTools(
+      { helpers: [], skills: [], toolGrants: [] },
       h,
       { ...deps, mcpServers: [server({ status: 'disabled' })] },
     );

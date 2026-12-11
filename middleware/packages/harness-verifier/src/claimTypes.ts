@@ -316,7 +316,7 @@ export interface VerifierInput {
    */
   agent?: string;
   /**
-   * Names of every tool / sub-agent actually invoked in THIS turn.
+   * Names of every tool / helper actually invoked in THIS turn.
    * Example: ["query_odoo_accounting", "memory"]. Used by the trace-cross-
    * check rule: if the orchestrator makes an Odoo-numeric claim without
    * having called any `query_odoo_*` tool in the same turn, the claim is

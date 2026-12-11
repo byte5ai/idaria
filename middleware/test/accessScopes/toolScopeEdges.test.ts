@@ -351,7 +351,7 @@ void describe('ADR 0424 §8 — one place a scoped handler is reached from', () 
       ['src/platform/pluginContext.ts', /const handler = entry\.handler;/],
       ['src/platform/pluginToolInvoker.ts', /entry\.handler\(input\)/],
       ['src/plugins/setupOptionsResolver.ts', /entry\.handler\(input\)/],
-      ['src/agents/subAgentToolHydration.ts', /const handler = reg\.handler;/],
+      ['src/agents/helperToolHydration.ts', /const handler = reg\.handler;/],
     ]);
     for (const [file, pattern] of allowed) {
       assert.match(await readFile(resolve(root, file), 'utf8'), pattern, file);

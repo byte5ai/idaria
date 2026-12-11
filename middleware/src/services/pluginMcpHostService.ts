@@ -14,7 +14,7 @@ import type {
   PluginMcpGrantRow,
 } from '@idaria/orchestrator';
 
-import { pluginMcpConfig } from '../agents/subAgentToolHydration.js';
+import { pluginMcpConfig } from '../agents/helperToolHydration.js';
 
 export interface PluginMcpHostManager {
   listTools(cfg: McpServerConfig): Promise<readonly McpToolDescriptor[]>;

@@ -1,7 +1,7 @@
 /**
  * W0-3 — ordering invariants for the other three surfaces that feed a tool
  * block: the standalone dispatch service (advertised to the loopback MCP
- * server / CLI bridge), sub-agent tool lists, and the persisted MCP
+ * server / CLI bridge), helper tool lists, and the persisted MCP
  * discovered-tools column.
  *
  * The load-bearing assertion is the negative one: sorting changes the
@@ -12,11 +12,11 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { LocalSubAgentTool } from '@idaria/plugin-api';
+import type { LocalHelperTool } from '@idaria/plugin-api';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import type { ToolGrantRow } from '../../packages/harness-orchestrator/src/registry/agentGraphStore.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { resolveSubAgentTools } from '../../packages/harness-orchestrator/src/registry/subAgentTools.js';
+import { resolveHelperTools } from '../../packages/harness-orchestrator/src/registry/helperTools.js';
 import {
   normalizeDiscoveredToolOrder,
   sortByToolName,
@@ -134,11 +134,11 @@ describe('W0-3 — ToolDispatchService.listDispatchableToolSpecs', () => {
   });
 });
 
-describe('W0-3 — resolveSubAgentTools', () => {
+describe('W0-3 — resolveHelperTools', () => {
   const grant = (toolRef: string, index: number): ToolGrantRow => ({
     id: `grant-${String(index)}`,
     agentId: null,
-    subAgentId: 'sub-1',
+    helperId: 'sub-1',
     toolKind: 'native',
     toolRef,
     mcpServerId: null,
@@ -148,18 +148,18 @@ describe('W0-3 — resolveSubAgentTools', () => {
     createdAt: new Date(2026, 0, 100 - index),
   });
 
-  const nativeTool = (toolRef: string): LocalSubAgentTool =>
+  const nativeTool = (toolRef: string): LocalHelperTool =>
     ({
       spec: { name: toolRef, description: toolRef, input_schema: schema },
       async handle() {
         return `${toolRef}-output`;
       },
-    }) as unknown as LocalSubAgentTool;
+    }) as unknown as LocalHelperTool;
 
   it('returns the granted tools name-sorted', () => {
     const grants = ['s_zulu', 's_alpha', 's_papa', 's_bravo'].map(grant);
 
-    const resolved = resolveSubAgentTools(grants, { nativeTool });
+    const resolved = resolveHelperTools(grants, { nativeTool });
 
     assert.deepEqual(
       resolved.map((tool) => tool.spec.name),
@@ -170,7 +170,7 @@ describe('W0-3 — resolveSubAgentTools', () => {
   it('drops unresolvable grants without disturbing the order', () => {
     const grants = ['s_zulu', 's_missing', 's_alpha'].map(grant);
 
-    const resolved = resolveSubAgentTools(grants, {
+    const resolved = resolveHelperTools(grants, {
       nativeTool: (ref) => (ref === 's_missing' ? undefined : nativeTool(ref)),
     });
 

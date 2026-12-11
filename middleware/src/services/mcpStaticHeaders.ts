@@ -17,7 +17,7 @@
 
 import type { McpConfigField } from '@idaria/orchestrator';
 
-import { deriveMcpConfigSchema } from '../agents/subAgentToolHydration.js';
+import { deriveMcpConfigSchema } from '../agents/helperToolHydration.js';
 
 /** One header as the operator submits it. */
 export interface McpHeaderInput {

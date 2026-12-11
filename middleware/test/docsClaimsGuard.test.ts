@@ -154,7 +154,7 @@ const RETIRED_CLAIMS = [
   // releases a rendered answer unchecked.
   'so `enforce` withholds it.',
   'delivers no rendered answer',
-  // A re-entry replays the recorded calls; only a sub-agent that interned
+  // A re-entry replays the recorded calls; only a helper that interned
   // data behind the shield runs again, its own calls replayed.
   'run no tool again',
   'runs no tool again',
@@ -581,7 +581,7 @@ describe('public security claims match the enforced behaviour', () => {
           '  signed: true',
           '  signed_by: "publisher.example"',
           'compat:',
-          '  core: ">=1.0 <2.0"',
+          '  core: ">=2.0 <3.0"',
           'lifecycle:',
           '  entry: "dist/plugin.js"',
           '',

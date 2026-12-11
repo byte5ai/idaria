@@ -49,7 +49,7 @@ identity:
   description: "Fixture."
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
 
 lifecycle:
   entry: "plugin.ts"

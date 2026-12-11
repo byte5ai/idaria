@@ -92,8 +92,8 @@ export async function activate(ctx: PluginContext): Promise<OfficePluginHandle> 
   });
   // Dataset rendering (M3): resolve a datasetId → real rows server-side within
   // the current turn. turnContext gives the turnId; the privacy store is keyed
-  // by it and shared across the sub-agent boundary, so a dataset an Odoo
-  // sub-agent interned this turn is resolvable here.
+  // by it and shared across the helper boundary, so a dataset an Odoo
+  // helper interned this turn is resolvable here.
   //
   // The privacy provider is resolved LAZILY (per tool call), not captured here:
   // plugin activation order is not guaranteed (this plugin declares no

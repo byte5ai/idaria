@@ -191,7 +191,7 @@ describe('#1582 — subscription-CLI turns carry the AI disclosure', () => {
     assert.equal(answer.aiDisclosure?.level, 'standard');
   });
 
-  it('leaves the answer alone when unwired (the sub-agent runtime)', async () => {
+  it('leaves the answer alone when unwired (the helper runtime)', async () => {
     const answer = await cliAgent({}).chat({ userMessage: 'Hauptstadt?' });
     assert.equal(answer.text, 'Paris.');
   });

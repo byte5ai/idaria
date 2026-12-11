@@ -28,7 +28,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  * belongs to, against a real `token_usage` table (own schema, so the seed does
  * not disturb usageDashboard.pg.test.ts):
  *  - rows carry cache-write tokens, not only cache reads;
- *  - every `sub-agent builder-<draftId>` folds into one row;
+ *  - every `helper builder-<draftId>` folds into one row;
  *  - "By source" ends in one "Other" row after the top ten;
  *  - a call at 23:30 UTC lands on the next day in Europe/Berlin.
  */
@@ -88,10 +88,10 @@ before(async () => {
   }
   initUsageRecorder(pool);
   // Three builder drafts, one with two rows.
-  row('sub-agent builder-aaaa', 1, '2026-03-02T10:00:00Z', { cacheCreationTokens: 500 });
-  row('sub-agent builder-preview-aaaa', 1, '2026-03-02T10:05:00Z', { cacheCreationTokens: 300 });
-  row('sub-agent builder-bbbb', 2, '2026-03-02T11:00:00Z');
-  row('sub-agent builder-cccc', 3, '2026-03-02T12:00:00Z');
+  row('helper builder-aaaa', 1, '2026-03-02T10:00:00Z', { cacheCreationTokens: 500 });
+  row('helper builder-preview-aaaa', 1, '2026-03-02T10:05:00Z', { cacheCreationTokens: 300 });
+  row('helper builder-bbbb', 2, '2026-03-02T11:00:00Z');
+  row('helper builder-cccc', 3, '2026-03-02T12:00:00Z');
   // Twelve ordinary sources, costs 0.12 … 0.01 — the last two are the tail.
   for (let i = 1; i <= 12; i += 1) {
     row(`source-${String(i).padStart(2, '0')}`, (13 - i) / 100, '2026-03-02T13:00:00Z');
@@ -119,7 +119,7 @@ describe('#1393 — breakdown rows explain their cost', () => {
     assert.equal(builder.calls, 4);
     assert.equal(builder.costUsd, 7);
     assert.equal(builder.cacheCreationTokens, 800);
-    assert.equal(bySource.filter((r) => r.key.startsWith('sub-agent builder-')).length, 0);
+    assert.equal(bySource.filter((r) => r.key.startsWith('helper builder-')).length, 0);
     assert.equal(bySource[0]?.key, BUILDER_SOURCE_KEY, 'ordered by cost');
   });
 
@@ -206,7 +206,7 @@ describe('#1393 — capByKey', () => {
 
   it('counts a folded builder row in the tail as one source', () => {
     const rows = Array.from({ length: 12 }, (_, i) => r(`k${i}`, 12 - i));
-    rows[11] = { ...r('sub-agent builder', 0.5), group: 'builder', members: 9 };
+    rows[11] = { ...r('helper builder', 0.5), group: 'builder', members: 9 };
     assert.equal(capByKey(rows)[10]?.members, 2);
   });
 

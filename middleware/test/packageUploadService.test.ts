@@ -38,7 +38,7 @@ identity:
   description: "Fixture plugin for ingest tests."
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
 
 lifecycle:
   entry: "dist/plugin.js"

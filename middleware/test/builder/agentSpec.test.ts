@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { RETIRED_PERMISSION_KEY } from '../../src/plugins/retiredPluginPermissions.js';
 
 import {
   parseAgentSpec,
@@ -56,7 +57,7 @@ describe('agentSpec', () => {
     it('enriches unrecognized_keys errors with the allowed-keys hint', () => {
       // The LLM repeatedly tried `spec.permissions.memory.reads = [...]`
       // (modelled after the boilerplate manifest.yaml), spec rejects it
-      // because PermissionsSchema only knows graph/subAgents/llm. The
+      // because PermissionsSchema only knows graph/llm. The
       // throw message must list what IS allowed so the next iteration
       // converges — otherwise we get the Builder-loop the github-tracker
       // session ran into.
@@ -70,7 +71,7 @@ describe('agentSpec', () => {
         const msg = (err as Error).message;
         assert.match(msg, /\/permissions:/);
         assert.match(msg, /allowed keys at this path: .*graph.*llm/);
-        assert.doesNotMatch(msg, /subAgents/);
+        assert.ok(!msg.includes(RETIRED_PERMISSION_KEY));
       }
     });
 
@@ -281,7 +282,7 @@ describe('agentSpec', () => {
       );
     });
 
-    it('accepts spec.permissions with its sub-blocks; a stored subAgents block is dropped (spec 2042 §5.4)', () => {
+    it('accepts spec.permissions with its sub-blocks; a stored block of the retired permission is dropped (spec 2042 §5.4)', () => {
       const spec = parseAgentSpec({
         ...validBase,
         permissions: {
@@ -290,7 +291,7 @@ describe('agentSpec', () => {
             reads: ['Turn', 'Person'],
             writes: [],
           },
-          subAgents: {
+          [RETIRED_PERMISSION_KEY]: {
             calls: ['@idaria/agent-seo-analyst', 'de.byte5.agent.compliance'],
             calls_per_invocation: 3,
           },
@@ -302,7 +303,7 @@ describe('agentSpec', () => {
         },
       });
       assert.deepEqual(spec.permissions?.graph?.entity_systems, ['audit-reports']);
-      assert.equal('subAgents' in (spec.permissions ?? {}), false, 'a capability plugin never consults an agent');
+      assert.equal(RETIRED_PERMISSION_KEY in (spec.permissions ?? {}), false, 'a capability plugin never consults an agent');
       assert.equal(spec.permissions?.llm?.max_tokens_per_call, 1024);
     });
 
@@ -321,11 +322,11 @@ describe('agentSpec', () => {
       }
     });
 
-    it('an old draft with permissions.subAgents still loads, without it', () => {
+    it('an old draft with the retired permission still loads, without it', () => {
       const spec = parseAgentSpec({
         ...validBase,
         permissions: {
-          subAgents: {
+          [RETIRED_PERMISSION_KEY]: {
             calls: ['@idaria/agent-x', 'de.byte5.agent.y'],
           },
         },

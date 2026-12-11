@@ -33,7 +33,7 @@ identity:
     - "{{CATEGORY}}"                     # productivity | crm | documents | …
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
   node: ">=20"
 
 # Multi-orchestrator runtime — may the plugin be activated for >1 Agent

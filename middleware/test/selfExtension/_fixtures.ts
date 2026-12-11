@@ -6,7 +6,7 @@ import { parseAgentSpec, type AgentSpec } from '../../src/plugins/builder/agentS
 
 /** A read-capable Dynamics agent — the worked example from the design doc.
  *  Holds graph reads+writes scoped to its own namespace, one egress host, one
- *  external read, one sub-agent, a wildcard LLM grant, strict privacy. */
+ *  external read, one helper, a wildcard LLM grant, strict privacy. */
 export const BASE_SPEC_INPUT = {
   id: 'de.byte5.agent.dynamics',
   name: 'Dynamics Sales Agent',
@@ -23,7 +23,6 @@ export const BASE_SPEC_INPUT = {
       reads: ['agent:dynamics:*'],
       writes: ['agent:dynamics:*'],
     },
-    subAgents: { calls: ['de.byte5.agent.helper'] },
     llm: { models_allowed: ['claude-haiku-4-5*'] },
   },
   network: { outbound: ['api.dynamics.com'] },

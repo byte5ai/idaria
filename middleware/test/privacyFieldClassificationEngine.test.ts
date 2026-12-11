@@ -457,7 +457,7 @@ const statusOf = async (store: InMemoryFieldClassificationStore, scope: string, 
   (await store.list()).find((c) => c.scope === scope && c.fieldPath === path);
 
 describe('field classification — recompute', () => {
-  it('every tool is a candidate source except sub-agent and v4 verbs; no link keys, no mixed shapes', () => {
+  it('every tool is a candidate source except helper and v4 verbs; no link keys, no mixed shapes', () => {
     assert.equal(isCandidateObservation(obs('department_id', 'hr.employee')), true);
     assert.equal(
       isCandidateObservation(obs('Abteilung name', DATASET, { toolName: 'query_dataset', valueShape: 'text' })),
@@ -469,7 +469,7 @@ describe('field classification — recompute', () => {
       false,
     );
     assert.equal(isCandidateObservation(obs('category', '-', { toolName: 'mcp_shop.list' })), true);
-    assert.equal(isCandidateObservation(obs('partner_id', 'sale.order', { toolName: 'sub-agent' })), false);
+    assert.equal(isCandidateObservation(obs('partner_id', 'sale.order', { toolName: 'helper' })), false);
     assert.equal(isCandidateObservation(obs('partner_id', '-', { toolName: 'v4_filter' })), false);
     assert.equal(isCandidateObservation(obs('__k_Name', '-')), false);
     assert.equal(isCandidateObservation(obs('rows.__k_Name', '-')), false);
@@ -525,7 +525,7 @@ describe('field classification — recompute', () => {
       obs('address_id', 'hr.employee'),
       obs('region_id', 'hr.employee'),
       obs('job_title', 'hr.employee', { valueShape: 'text' }),
-      obs('partner_id', 'sale.order', { toolName: 'sub-agent' }),
+      obs('partner_id', 'sale.order', { toolName: 'helper' }),
     ]);
     const result = await h.run();
     assert.equal(result.candidates, 5);

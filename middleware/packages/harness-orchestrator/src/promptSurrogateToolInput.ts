@@ -7,14 +7,14 @@
  * placeholder and found nothing. The restore therefore happens where a tool
  * input stops being model text and becomes an effect: right before a tool
  * HANDLER runs (`Orchestrator.dispatchToolDeadlined` for native and MCP tools,
- * `LocalSubAgent.dispatch` for a sub-agent's inner tools).
+ * `LocalHelper.dispatch` for a helper's inner tools).
  *
  * Kept narrow on purpose (security review):
  *   - only whole surrogates, never name parts or re-spelled dates/amounts,
  *     and no date/amount surrogate at all (`restoreToolInputValues`), so
  *     every value put in is one {@link remaskEchoedValues} masks again;
- *   - not for a domain tool that runs a sub-agent (its input is a question
- *     for a model; the sub-agent's own tool calls are restored in turn);
+ *   - not for a domain tool that runs a helper (its input is a question
+ *     for a model; the helper's own tool calls are restored in turn);
  *   - not for the intern-exempt self tools (stored processes, …): they keep
  *     the placeholder. `memory` has its own rule (#1841, ADR-0191,
  *     `memoryNoteSurrogates.ts`): restored with the full map on write,

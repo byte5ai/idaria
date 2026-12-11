@@ -141,7 +141,7 @@ export type XlsxDescriptor = z.infer<typeof XlsxDescriptorSchema>;
 /**
  * LLM-facing sheet: carries EITHER inline `rows` (M1 — model-authored) OR a
  * `datasetId` (M3 — a privacy-guard dataset the model saw referenced in a
- * sub-agent's data digest). Exactly one must be present. For the dataset case
+ * helper's data digest). Exactly one must be present. For the dataset case
  * the data never reaches the model: the tool resolves the id to real rows
  * server-side and renders them. Column `key` maps to the dataset field path.
  */

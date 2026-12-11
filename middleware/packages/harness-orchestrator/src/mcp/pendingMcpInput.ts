@@ -738,7 +738,7 @@ export function parseMcpInputSentinel(result: string): string | undefined {
  * correlation id, in THIS dispatch. The mint is a mutable box the orchestrator
  * installs on the turn context around a single dispatch (one box per call, so
  * concurrent tool calls in one batch each get their own via AsyncLocalStorage —
- * the same technique as `subAgentDatasetSink`). Only {@link parkInputRequired}
+ * the same technique as `helperDatasetSink`). Only {@link parkInputRequired}
  * writes it, and it writes a freshly-generated UUID that no server has ever
  * seen. A server cannot reach the box, and cannot guess its contents.
  *

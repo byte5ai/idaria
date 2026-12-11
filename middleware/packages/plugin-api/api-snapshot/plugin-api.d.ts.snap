@@ -202,7 +202,7 @@ readonly channelType: string;
 readonly channelKey: string;
 readonly position: CanvasPosition | null;
 }
-export interface SubAgentNode {
+export interface HelperNode {
 readonly id: string;
 readonly parentAgentId: string;
 readonly name: string;
@@ -227,7 +227,7 @@ export type ToolKind = 'native' | 'mcp';
 export interface ToolGrantNode {
 readonly id: string;
 readonly agentId: string | null;
-readonly subAgentId: string | null;
+readonly helperId: string | null;
 readonly toolKind: ToolKind;
 readonly toolRef: string;
 readonly mcpServerId: string | null;
@@ -258,7 +258,7 @@ readonly status: 'enabled' | 'disabled';
 readonly lastRunAt: string | null;
 readonly until?: string | null;
 }
-export type EdgeKind = 'channel_bind' | 'subagent' | 'skill' | 'tool_grant' | 'schedule';
+export type EdgeKind = 'channel_bind' | 'helper' | 'skill' | 'tool_grant' | 'schedule';
 export interface CanvasEdge {
 readonly id: string;
 readonly kind: EdgeKind;
@@ -268,7 +268,7 @@ readonly target: string;
 export interface AgentGraph {
 readonly agent: AgentNode;
 readonly channels: readonly ChannelNode[];
-readonly subAgents: readonly SubAgentNode[];
+readonly helpers: readonly HelperNode[];
 readonly skills: readonly SkillNode[];
 readonly tools: readonly ToolGrantNode[];
 readonly mcpServers: readonly McpServerNode[];
@@ -1468,7 +1468,7 @@ export * from './limitSignal.js';
 export * from './toolControlFlowText.js';
 export * from './toolErrorNotice.js';
 export * from './selfExtend.js';
-export * from './localSubAgentTool.js';
+export * from './localHelperTool.js';
 export * from './nativeToolResult.js';
 export * from './piiAnnotation.js';
 export * from './targetRef.js';
@@ -2432,10 +2432,10 @@ export declare function appendLimitSignalNote(output: string, signal: LimitSigna
 // ===== llmJson.d.ts =====
 export declare function parseLlmJson(raw: string): unknown;
 
-// ===== localSubAgentTool.d.ts =====
+// ===== localHelperTool.d.ts =====
 import type { LimitSignal } from './limitSignal.js';
 import type { ToolPIIField } from './piiAnnotation.js';
-export interface LocalSubAgentToolSpec {
+export interface LocalHelperToolSpec {
 name: string;
 description: string;
 input_schema: {
@@ -2444,7 +2444,7 @@ properties: Record<string, unknown>;
 required: string[];
 };
 }
-export interface LocalSubAgentToolResult {
+export interface LocalHelperToolResult {
 readonly output: string;
 readonly postcondition?: {
 readonly issues: readonly string[];
@@ -2457,9 +2457,9 @@ readonly kind: string;
 readonly data: unknown;
 readonly prose?: string;
 }
-export interface LocalSubAgentTool {
-spec: LocalSubAgentToolSpec;
-handle(input: unknown): Promise<string | LocalSubAgentToolResult>;
+export interface LocalHelperTool {
+spec: LocalHelperToolSpec;
+handle(input: unknown): Promise<string | LocalHelperToolResult>;
 piiFields?: readonly ToolPIIField[];
 }
 
@@ -2565,8 +2565,8 @@ export declare const OPERATOR_JOBS_SERVICE_NAME = "operatorJobs";
 export declare const MODEL_PASSTHROUGH_SERVICE_NAME = "modelPassthrough";
 
 // ===== nativeToolResult.d.ts =====
-import type { LocalSubAgentToolResult } from './localSubAgentTool.js';
-export type NativeToolResult = LocalSubAgentToolResult;
+import type { LocalHelperToolResult } from './localHelperTool.js';
+export type NativeToolResult = LocalHelperToolResult;
 export type NativeToolOutput = string | NativeToolResult;
 export interface NormalizedNativeToolResult {
 readonly text: string;
@@ -2962,7 +2962,6 @@ readonly notifications: NotificationsAccessor;
 readonly uiRoutes: UiRoutesAccessor;
 readonly jobs: JobsAccessor;
 readonly events?: EventsAccessor;
-readonly subAgent?: SubAgentAccessor;
 readonly knowledgeGraph?: KnowledgeGraphAccessor;
 readonly llm?: LlmAccessor;
 readonly mcp?: McpAccessor;
@@ -3311,23 +3310,6 @@ export interface ConfigAccessor {
 get<T = unknown>(key: string): T | undefined;
 require<T = unknown>(key: string): T;
 set?(key: string, value: unknown): Promise<void>;
-}
-export interface SubAgentAccessor {
-ask(targetAgentId: string, question: string): Promise<string>;
-has(targetAgentId: string): boolean;
-list(): readonly string[];
-}
-export declare class UnknownSubAgentError extends Error {
-constructor(callerAgentId: string, targetAgentId: string);
-}
-export declare class SubAgentPermissionDeniedError extends Error {
-constructor(callerAgentId: string, targetAgentId: string);
-}
-export declare class SubAgentRecursionError extends Error {
-constructor(agentId: string);
-}
-export declare class SubAgentBudgetExceededError extends Error {
-constructor(callerAgentId: string, budget: number);
 }
 export interface KnowledgeGraphAccessor {
 ingestEntities(entities: EntityIngest[]): Promise<EntityIngestResult>;
@@ -3685,7 +3667,7 @@ export interface PrivacyToolResultV4Result {
 readonly digestText: string;
 readonly datasetId: string;
 }
-export interface PrivacySubAgentResultV4Request {
+export interface PrivacyHelperResultV4Request {
 readonly turnId: string;
 readonly narration: string;
 readonly datasetIds: readonly string[];
@@ -3829,7 +3811,7 @@ recordStructuredPayload?(request: PrivacyStructuredPayloadRequest): Promise<void
 recordToolError?(request: PrivacyToolErrorRequest): Promise<void>;
 redactToolErrorText?(request: PrivacyToolErrorRedactRequest): Promise<PrivacyToolErrorRedactResult>;
 runV4Tool(request: PrivacyV4ToolRequest): Promise<PrivacyV4ToolResult>;
-subAgentResultV4(request: PrivacySubAgentResultV4Request): Promise<{
+helperResultV4(request: PrivacyHelperResultV4Request): Promise<{
 readonly resultText: string;
 }>;
 takeRenderedAnswerV4(turnId: string): Promise<PrivacyRenderedAnswer | undefined>;
@@ -4225,7 +4207,6 @@ export interface ExtensionRequiredSurface {
 readonly graphReads?: readonly string[];
 readonly graphWrites?: readonly string[];
 readonly graphEntitySystems?: readonly string[];
-readonly subAgentCalls?: readonly string[];
 readonly llmModels?: readonly string[];
 readonly networkOutbound?: readonly string[];
 readonly webScanner?: boolean;

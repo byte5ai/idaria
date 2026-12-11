@@ -152,7 +152,7 @@ function redactingPrivacyService(recorded: PrivacyToolErrorRequest[] = []): Priv
     async runV4Tool() {
       return { resultText: '' };
     },
-    async subAgentResultV4() {
+    async helperResultV4() {
       return { resultText: '' };
     },
     async takeRenderedAnswerV4() {
@@ -556,7 +556,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
 
   /**
    * #1097 — the replay path is the fourth intern site (after the chat path, the
-   * public-API path and the sub-agent path). A replayed MCP call that FAILS
+   * public-API path and the helper path). A replayed MCP call that FAILS
    * comes back through `McpManager.callTool` as an `Error: …` string, and
    * interning that turned the failure into a masked 1-row dataset: the model
    * never learned the replay failed and rendered the error as a result. The

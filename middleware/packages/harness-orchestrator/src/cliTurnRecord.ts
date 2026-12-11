@@ -57,7 +57,7 @@ interface PendingToolCall {
  *
  * The CLI owns its own loop, so the calls are seen only as the `tool_use` /
  * `tool_result` events it streams. Every call is top-level from the trace's
- * point of view (`agentContext: 'orchestrator'`); a sub-agent the CLI reached
+ * point of view (`agentContext: 'orchestrator'`); a helper the CLI reached
  * over the loopback bridge shows up as the `ask_<slug>` call it was.
  */
 export class CliToolTrace {

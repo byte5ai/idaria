@@ -38,7 +38,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'agent_recipient_grants',
   'agent_schedules',
   'agent_selections',
-  'agent_subagents',
+  'agent_helpers',
   'agent_team_members',
   'agent_teams_identities',
   'agent_teams_installs',

@@ -7,13 +7,13 @@ import { z } from 'zod';
 
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AskObserver } from '@idaria/orchestrator';
-import { SubAgentRefusalError, turnContext } from '@idaria/orchestrator';
+import { HelperModelRefusalError, turnContext } from '@idaria/orchestrator';
 
 import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import {
   PreviewChatService,
   type PreviewChatEvent,
-  type SubAgentBuildOptions,
+  type HelperBuildOptions,
 } from '../../src/plugins/builder/previewChatService.js';
 import type {
   PreviewHandle,
@@ -87,7 +87,7 @@ function makeHandle(opts: {
   };
 }
 
-interface SubAgentScript {
+interface HelperScript {
   /** Each entry mocks a tool-use round-trip seen by the observer. */
   toolCalls?: Array<{
     id: string;
@@ -99,24 +99,24 @@ interface SubAgentScript {
   }>;
   /** Final assistant text returned by ask(). */
   finalText: string;
-  /** Optional throw — simulates Anthropic / sub-agent failure. */
+  /** Optional throw — simulates Anthropic / helper failure. */
   throws?: Error;
 }
 
-interface FakeSubAgentRecord {
-  options: SubAgentBuildOptions;
+interface FakeHelperRecord {
+  options: HelperBuildOptions;
   questions: string[];
 }
 
-function fakeSubAgentBuilder(script: SubAgentScript): {
-  build: (opts: SubAgentBuildOptions) => {
+function fakeHelperBuilder(script: HelperScript): {
+  build: (opts: HelperBuildOptions) => {
     ask: (q: string, observer?: AskObserver) => Promise<string>;
   };
-  records: FakeSubAgentRecord[];
+  records: FakeHelperRecord[];
 } {
-  const records: FakeSubAgentRecord[] = [];
-  const build = (opts: SubAgentBuildOptions) => {
-    const record: FakeSubAgentRecord = { options: opts, questions: [] };
+  const records: FakeHelperRecord[] = [];
+  const build = (opts: HelperBuildOptions) => {
+    const record: FakeHelperRecord = { options: opts, questions: [] };
     records.push(record);
     return {
       ask: async (question: string, observer?: AskObserver): Promise<string> => {
@@ -187,7 +187,7 @@ describe('PreviewChatService', () => {
         draftId: draft.id,
         tools: [tool],
       });
-      const fake = fakeSubAgentBuilder({
+      const fake = fakeHelperBuilder({
         toolCalls: [
           {
             id: 'use_001',
@@ -203,7 +203,7 @@ describe('PreviewChatService', () => {
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'system-prompt-stub',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -246,13 +246,13 @@ describe('PreviewChatService', () => {
     it('persists user + assistant turns into preview_transcript', async () => {
       const draft = await store.create('alice@example.com', 'Echo Bot');
       const handle = makeHandle({ draftId: draft.id });
-      const fake = fakeSubAgentBuilder({ finalText: 'OK' });
+      const fake = fakeHelperBuilder({ finalText: 'OK' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -290,13 +290,13 @@ describe('PreviewChatService', () => {
         ],
       });
       const handle = makeHandle({ draftId: draft.id });
-      const fake = fakeSubAgentBuilder({ finalText: 'noted' });
+      const fake = fakeHelperBuilder({ finalText: 'noted' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -320,13 +320,13 @@ describe('PreviewChatService', () => {
     it('passes the bare user message through when previewTranscript is empty', async () => {
       const draft = await store.create('alice@example.com', 'Echo Bot');
       const handle = makeHandle({ draftId: draft.id });
-      const fake = fakeSubAgentBuilder({ finalText: 'ack' });
+      const fake = fakeHelperBuilder({ finalText: 'ack' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -341,19 +341,19 @@ describe('PreviewChatService', () => {
       assert.equal(fake.records[0]?.questions[0], 'erste Frage');
     });
 
-    it('passes Anthropic model + system prompt + bridged tools to the sub-agent', async () => {
+    it('passes Anthropic model + system prompt + bridged tools to the helper', async () => {
       const draft = await store.create('alice@example.com', 'Echo Bot');
       const tool = makeFakeTool({ id: 'echo' });
       const handle = makeHandle({ draftId: draft.id, tools: [tool] });
-      const fake = fakeSubAgentBuilder({ finalText: 'OK' });
+      const fake = fakeHelperBuilder({ finalText: 'OK' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'CUSTOM-PROMPT',
-        buildSubAgent: fake.build,
-        subAgentMaxTokens: 2048,
-        subAgentMaxIterations: 4,
+        buildHelper: fake.build,
+        helperMaxTokens: 2048,
+        helperMaxIterations: 4,
         logger: () => {},
       });
 
@@ -368,7 +368,7 @@ describe('PreviewChatService', () => {
 
       assert.equal(fake.records.length, 1);
       const built = fake.records[0];
-      if (!built) throw new Error('expected one built sub-agent');
+      if (!built) throw new Error('expected one built helper');
       assert.equal(built.options.model, 'claude-haiku-4-5-20251001');
       assert.equal(built.options.maxTokens, 2048);
       assert.equal(built.options.maxIterations, 4);
@@ -394,13 +394,13 @@ describe('PreviewChatService', () => {
         }),
       });
       const handle = makeHandle({ draftId: draft.id, tools: [tool] });
-      const fake = fakeSubAgentBuilder({ finalText: 'OK' });
+      const fake = fakeHelperBuilder({ finalText: 'OK' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -414,7 +414,7 @@ describe('PreviewChatService', () => {
       );
 
       const built = fake.records[0];
-      if (!built) throw new Error('expected one built sub-agent');
+      if (!built) throw new Error('expected one built helper');
       const spec = built.options.tools[0]?.spec;
       if (!spec) throw new Error('expected one bridged tool spec');
       assert.equal(spec.input_schema.type, 'object');
@@ -436,10 +436,10 @@ describe('PreviewChatService', () => {
       assert.deepEqual(spec.input_schema.required, ['url']);
     });
 
-    it('propagates sub-agent errors through the AsyncIterable', async () => {
+    it('propagates helper errors through the AsyncIterable', async () => {
       const draft = await store.create('alice@example.com', 'Echo Bot');
       const handle = makeHandle({ draftId: draft.id });
-      const fake = fakeSubAgentBuilder({
+      const fake = fakeHelperBuilder({
         finalText: '',
         throws: new Error('anthropic-rate-limit'),
       });
@@ -448,7 +448,7 @@ describe('PreviewChatService', () => {
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -475,11 +475,11 @@ describe('PreviewChatService', () => {
         draftAgents: fakePreviewDraftAgents(),
         draftStore: store,
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'test-model' }),
-        buildSubAgent: () => ({
+        buildHelper: () => ({
           async ask(question) {
             questions.push(question);
             contexts.push(turnContext.current());
-            if (questions.length === 1) throw new SubAgentRefusalError('internal-name');
+            if (questions.length === 1) throw new HelperModelRefusalError('internal-name');
             return 'Done';
           },
         }),
@@ -502,13 +502,13 @@ describe('PreviewChatService', () => {
     it('throws if the draft does not belong to the requesting user', async () => {
       const draft = await store.create('alice@example.com', 'Echo Bot');
       const handle = makeHandle({ draftId: draft.id });
-      const fake = fakeSubAgentBuilder({ finalText: 'unused' });
+      const fake = fakeHelperBuilder({ finalText: 'unused' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -536,13 +536,13 @@ describe('PreviewChatService', () => {
       });
 
       const handle = makeHandle({ draftId: draft.id });
-      const fake = fakeSubAgentBuilder({ finalText: 'new reply' });
+      const fake = fakeHelperBuilder({ finalText: 'new reply' });
       const svc = new PreviewChatService({
         draftAgents: fakePreviewDraftAgents(),
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -569,7 +569,7 @@ describe('PreviewChatService', () => {
         draftId: draft.id,
         tools: [makeFakeTool({ id: 'a' }), makeFakeTool({ id: 'b' })],
       });
-      const fake = fakeSubAgentBuilder({
+      const fake = fakeHelperBuilder({
         toolCalls: [
           { id: 'use_a', name: 'a', input: {}, output: 'A' },
           { id: 'use_b', name: 'b', input: {}, output: 'B' },
@@ -581,7 +581,7 @@ describe('PreviewChatService', () => {
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
         systemPromptFor: () => 'sp',
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -720,13 +720,13 @@ describe('PreviewChatService', () => {
         agentId: '@idaria/weather',
         tools: [makeFakeTool({ id: 'get_forecast' }), makeFakeTool({ id: 'get_alerts' })],
       });
-      const fake = fakeSubAgentBuilder({ finalText: 'OK' });
+      const fake = fakeHelperBuilder({ finalText: 'OK' });
       const draftAgents = fakePreviewDraftAgents();
       const svc = new PreviewChatService({
         draftAgents,
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore: store,
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
 
@@ -740,7 +740,7 @@ describe('PreviewChatService', () => {
       );
 
       const built = fake.records[0];
-      if (!built) throw new Error('expected one built sub-agent');
+      if (!built) throw new Error('expected one built helper');
       assert.deepEqual(
         built.options.tools.map((t) => t.spec.name),
         ['get_forecast', 'get_alerts'],
@@ -759,14 +759,14 @@ describe('PreviewChatService', () => {
     it('does not run without its draft agent, and stores nothing', async () => {
       const draft = await store.create('alice@example.com', 'Weather');
       const handle = makeHandle({ draftId: draft.id, agentId: '@idaria/weather', tools: [makeFakeTool({ id: 'get_forecast' })] });
-      const fake = fakeSubAgentBuilder({ finalText: 'OK' });
+      const fake = fakeHelperBuilder({ finalText: 'OK' });
       const svc = new PreviewChatService({
         draftAgents: {
           ensure: () => Promise.reject(new PreviewDraftAgentUnavailableError('no agent store')),
         },
         resolveProvider: () => Promise.reject(new Error('not reached: no draft agent, no model')),
         draftStore: store,
-        buildSubAgent: fake.build,
+        buildHelper: fake.build,
         logger: () => {},
       });
       const events = await collectEvents(

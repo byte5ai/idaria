@@ -2,7 +2,7 @@
  * #2085 — the agent's boundary check of a data plan (spec 2042 §5.13 1a,
  * criterion 35): presets first, deterministically; free-text boundaries by a
  * short model call on the plan's description (no data, no input values).
- * Runs as the agent's internal helper, on the model its policy uses for
+ * Runs as the agent's helper, on the model its policy uses for
  * classification. Anything but a clear PASS refuses; an error or a timeout
  * refuses too (fail-closed).
  */

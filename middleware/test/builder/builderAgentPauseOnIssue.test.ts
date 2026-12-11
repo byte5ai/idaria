@@ -66,7 +66,7 @@ describe('BuilderAgent — pause-on-issue guard', () => {
       },
     });
 
-    let subAgentBuilt = 0;
+    let helperBuilt = 0;
     const agent = new BuilderAgent({
       resolveProvider: async () => ({ provider: {}, modelId: 'claude-haiku-4-5-20251001' }),
       draftStore: store,
@@ -87,8 +87,8 @@ describe('BuilderAgent — pause-on-issue guard', () => {
       },
       referenceCatalog: {},
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: () => {
-        subAgentBuilt += 1;
+      buildHelper: () => {
+        helperBuilt += 1;
         return {
           async ask() {
             return 'should not be called';
@@ -109,9 +109,9 @@ describe('BuilderAgent — pause-on-issue guard', () => {
     );
 
     assert.equal(
-      subAgentBuilt,
+      helperBuilt,
       0,
-      'buildSubAgent must not be invoked for a paused draft',
+      'buildHelper must not be invoked for a paused draft',
     );
     const errorEvent = events.find((e) => e.type === 'error');
     assert.ok(errorEvent);
@@ -127,7 +127,7 @@ describe('BuilderAgent — pause-on-issue guard', () => {
   });
 
   it('runs normally when paused_on_issue is unset', async () => {
-    let subAgentBuilt = 0;
+    let helperBuilt = 0;
     const agent = new BuilderAgent({
       resolveProvider: async () => ({ provider: {}, modelId: 'claude-haiku-4-5-20251001' }),
       draftStore: store,
@@ -148,8 +148,8 @@ describe('BuilderAgent — pause-on-issue guard', () => {
       },
       referenceCatalog: {},
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: () => {
-        subAgentBuilt += 1;
+      buildHelper: () => {
+        helperBuilt += 1;
         return {
           async ask() {
             return 'assistant says ok';
@@ -168,7 +168,7 @@ describe('BuilderAgent — pause-on-issue guard', () => {
         modelChoice: 'claude-sonnet-4-6',
       }),
     );
-    assert.equal(subAgentBuilt, 1);
+    assert.equal(helperBuilt, 1);
     const pauseEvent = busEvents.find((e) => e.type === 'paused_on_issue');
     assert.equal(pauseEvent, undefined);
   });

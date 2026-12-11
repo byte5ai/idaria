@@ -45,7 +45,7 @@ export const DEFAULT_ORCHESTRATOR_MODEL = 'class:frontier';
 
 /**
  * The configured-model resolvers live in `@idaria/llm-provider` since #1079 so
- * the dynamic sub-agents, the verifier, the orchestrator-extras and plugin
+ * the dynamic helpers, the verifier, the orchestrator-extras and plugin
  * `ctx.llm` call the IDENTICAL function the orchestrator uses. Re-exported here
  * to keep every existing import path working.
  */

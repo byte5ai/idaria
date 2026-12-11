@@ -557,7 +557,7 @@ export class RegistryClient {
       : {};
     return {
       version,
-      compat_core: asString(raw['compat_core'], '>=1.0 <2.0'),
+      compat_core: asString(raw['compat_core'], '>=2.0 <3.0'),
       sha256,
       size_bytes: asNumber(raw['size_bytes'], 0),
       download_url,

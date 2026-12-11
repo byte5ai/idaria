@@ -2,8 +2,8 @@
  * #2377 (follow-up of #2374, ADR-0301) — the `CliChatAgent` side of connect
  * requests: a connect prompt a loopback call minted during a CLI turn is named
  * on that turn's `chat()` result (`mcpConnectRequired`), never on the caller's
- * map directly, and a withheld answer carries none. A CLI sub-agent
- * (`createCliSubAgent`) hands its turn's requests to the calling turn's map.
+ * map directly, and a withheld answer carries none. A CLI helper
+ * (`createCliHelper`) hands its turn's requests to the calling turn's map.
  */
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -19,7 +19,7 @@ import {
 } from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { recordMcpAuthPrompt } from '../_helpers/kernelBootHandlesSrc.js';
-import { CliChatAgent, createCliSubAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { CliChatAgent, createCliHelper } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 type ConnectRequest = { readonly serverId: string; readonly serverName: string };
 
@@ -102,9 +102,9 @@ describe('#2377 · CliChatAgent names its connect requests on chat()', () => {
   });
 });
 
-describe('#2377 · a CLI sub-agent forwards its connect requests to the calling turn', () => {
-  function subAgent(deps: Partial<CliChatAgentDeps> = {}) {
-    return createCliSubAgent({
+describe('#2377 · a CLI helper forwards its connect requests to the calling turn', () => {
+  function helper(deps: Partial<CliChatAgentDeps> = {}) {
+    return createCliHelper({
       name: 'linear',
       systemPrompt: 'You are linear.',
       model: 'sonnet',
@@ -113,26 +113,26 @@ describe('#2377 · a CLI sub-agent forwards its connect requests to the calling 
     });
   }
 
-  it('puts the sub-agent turn’s requests on the parent turn map', async () => {
+  it('puts the helper turn’s requests on the parent turn map', async () => {
     const parent = new Map<string, ConnectRequest>();
     await turnContext.run(
       { turnId: 'turn-parent', turnDate: '2026-11-27', mcpConnectRequests: parent },
-      () => subAgent().ask('Suche in Linear'),
+      () => helper().ask('Suche in Linear'),
     );
     assert.deepEqual([...parent.values()], [{ serverId: 'srv-linear', serverName: 'Linear' }]);
   });
 
-  it('forwards nothing for a withheld sub-agent answer', async () => {
+  it('forwards nothing for a withheld helper answer', async () => {
     const parent = new Map<string, ConnectRequest>();
     await turnContext.run(
       { turnId: 'turn-parent-w', turnDate: '2026-11-27', mcpConnectRequests: parent },
-      () => subAgent({ guardAnswer: async () => ({ answer: 'zurückgehalten', withheld: true }) }).ask('x'),
+      () => helper({ guardAnswer: async () => ({ answer: 'zurückgehalten', withheld: true }) }).ask('x'),
     );
     assert.equal(parent.size, 0);
   });
 
   it('does not throw when the caller has no request map', async () => {
-    const answer = await subAgent().ask('Suche in Linear');
+    const answer = await helper().ask('Suche in Linear');
     assert.equal(typeof answer, 'string');
   });
 });

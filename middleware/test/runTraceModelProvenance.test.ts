@@ -2,7 +2,7 @@
  * Issue #650 (epic #642) — the persisted `RunTrace` records WHICH MODEL
  * produced the answer.
  *
- * The trace held how long a turn ran, which sub-agents ran and which tools were
+ * The trace held how long a turn ran, which helpers ran and which tools were
  * called — but not the one fact a provenance question about a past turn starts
  * from. The model id already existed in the system (on the `done` event, in the
  * cost telemetry); it simply never reached the persisted record.

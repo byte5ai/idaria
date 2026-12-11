@@ -97,9 +97,9 @@ test('modelForClass returns the canonical model per provider', () => {
 });
 
 test('resolveRole maps role → default class → model', () => {
-  // orchestrator/subagent remain frontier, preserving the historical Opus class.
+  // orchestrator/helper remain frontier, preserving the historical Opus class.
   assert.equal(resolveRole('orchestrator', 'anthropic')?.modelId, 'claude-opus-5');
-  assert.equal(resolveRole('subagent', 'anthropic')?.modelId, 'claude-opus-5');
+  assert.equal(resolveRole('helper', 'anthropic')?.modelId, 'claude-opus-5');
   // classifier/verifier default to fast (== historical Haiku default)
   assert.equal(resolveRole('classifier', 'anthropic')?.modelId, 'claude-haiku-4-5-20251001');
   assert.equal(resolveRole('verifier', 'anthropic')?.modelId, 'claude-haiku-4-5-20251001');
@@ -111,11 +111,11 @@ test('resolveRole maps role → default class → model', () => {
 });
 
 test('ROLE_DEFAULT_CLASS preserves the historical Anthropic defaults', () => {
-  // The historical Anthropic defaults mapped orchestrator/subagent to Opus
+  // The historical Anthropic defaults mapped orchestrator/helper to Opus
   // (frontier) and classifier/verifier to Haiku (fast); preserve those classes
   // so role→class→model resolves against the current catalog unchanged.
   assert.equal(ROLE_DEFAULT_CLASS.orchestrator, 'frontier');
-  assert.equal(ROLE_DEFAULT_CLASS.subagent, 'frontier');
+  assert.equal(ROLE_DEFAULT_CLASS.helper, 'frontier');
   assert.equal(ROLE_DEFAULT_CLASS.classifier, 'fast');
   assert.equal(ROLE_DEFAULT_CLASS.verifier, 'fast');
 });

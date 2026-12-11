@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
  * demand; the hash already gives a stable content identity to build on.
  *
  * #1219 — the `description` column is model-facing too: it is the routing text
- * of the sub-agent's delegation tool in the parent's roster. So it is part of
+ * of the helper's delegation tool in the parent's roster. So it is part of
  * the identity, and a description-only edit yields a new hash — which is what
  * makes the deterministic verdict (keyed by this hash) get recomputed instead
  * of served from cache. It joins the payload only when it adds bytes the

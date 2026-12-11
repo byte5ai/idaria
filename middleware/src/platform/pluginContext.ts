@@ -62,7 +62,7 @@ import {
   GraphServiceRefusedError,
 } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
-import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
+import type { DiscretionPort } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
@@ -1968,7 +1968,7 @@ interface LlmPermissions {
  *  1. the plugin's OWN `llm_provider` config (per-plugin pinning, written by the
  *     provider-admin `/assignment` endpoint),
  *  2. the global default — the orchestrator's `llm_provider` config, exactly as
- *     the kernel's dynamic sub-agent wiring reads it (`hostProviderId()` in
+ *     the kernel's dynamic helper wiring reads it (`hostProviderId()` in
  *     src/index.ts),
  *  3. `'anthropic'` when neither is set, so the default path is unchanged.
  * This same provider drives BOTH the `class:*` whitelist resolution AND the

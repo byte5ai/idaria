@@ -24,7 +24,7 @@
  *     `fieldSampleForAdmin` leave the plugin.
  *
  * Scope (contract v2): every interned tool result — plugin tools, Odoo, MCP
- * tools, uploads read via `query_dataset`. Never a candidate: `sub-agent`
+ * tools, uploads read via `query_dataset`. Never a candidate: `helper`
  * narration, canvas producers (the caller's `excludedTools`), `v4_*` verbs,
  * `__k_` link keys, envelope metadata, fields cleared by anything other than
  * an operator rule (number, date, enum … shapes), mixed-shape fields, any (tool, scope, path)

@@ -13,7 +13,7 @@ import { VerifierService as KernelVerifierService } from '@idaria/orchestrator/d
 import { McpManager as KernelMcpManager } from '@idaria/orchestrator/dist/mcp/mcpClient.js';
 import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '@idaria/orchestrator/dist/routing/channelResolver.js';
 import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '@idaria/orchestrator/dist/buildOrchestrator.js';
-import { createCliSubAgent as kernelCreateCliSubAgent } from '@idaria/orchestrator/dist/cliSubAgent.js';
+import { createCliHelper as kernelCreateCliHelper } from '@idaria/orchestrator/dist/cliHelper.js';
 import { wrapChatAgentWithFastPath as kernelWrapChatAgentWithFastPath } from '@idaria/orchestrator/dist/fastPathAgent.js';
 import { withIdentityGuard as kernelWithIdentityGuard } from '@idaria/orchestrator/dist/identityGuard/guardedChatAgent.js';
 import { managementChatAgent as kernelManagementChatAgent } from '@idaria/orchestrator/dist/management/managementChatAgent.js';
@@ -66,8 +66,8 @@ export class ChannelResolver extends KernelChannelResolver {
 export const buildOrchestratorForAgent: typeof kernelBuildOrchestratorForAgent = (config, deps) =>
   kernelBuildOrchestratorForAgent(config, { markKernelBuilt, ...deps });
 
-export const createCliSubAgent: typeof kernelCreateCliSubAgent = (options) =>
-  kernelCreateCliSubAgent({ markKernelBuilt, ...options });
+export const createCliHelper: typeof kernelCreateCliHelper = (options) =>
+  kernelCreateCliHelper({ markKernelBuilt, ...options });
 
 export const wrapChatAgentWithFastPath: typeof kernelWrapChatAgentWithFastPath = (inner, deps) =>
   kernelWrapChatAgentWithFastPath(inner, { markKernelBuilt, ...deps });

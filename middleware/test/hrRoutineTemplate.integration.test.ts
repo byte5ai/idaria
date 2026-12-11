@@ -42,7 +42,7 @@ import type {
  *
  * End-to-end smoke for the templated-routine pipeline against the
  * reference HR template at `seed/routine-templates/hr-daily-summary.json`.
- * Stubs the orchestrator to simulate what a real HR sub-agent run would
+ * Stubs the orchestrator to simulate what a real HR helper run would
  * produce:
  *
  *   - tool dispatch fires `captureRawToolResult('query_odoo_hr', '<text + JSON block>')`
@@ -212,7 +212,7 @@ class StubSender implements ProactiveSender {
   }
 }
 
-const HR_SUB_AGENT_REALISTIC_RESPONSE = `Hier der Stand zu den HR-Daten für heute:
+const HR_HELPER_REALISTIC_RESPONSE = `Hier der Stand zu den HR-Daten für heute:
 
 \`\`\`json
 {
@@ -277,7 +277,7 @@ function makeHrOrchestrator(): OrchestratorLike {
   return {
     async runTurn(_input: ChatTurnInput): Promise<ChatTurnResult> {
       const capture = turnContext.current()?.captureRawToolResult;
-      capture?.('query_odoo_hr', HR_SUB_AGENT_REALISTIC_RESPONSE);
+      capture?.('query_odoo_hr', HR_HELPER_REALISTIC_RESPONSE);
       return {
         answer: LLM_SLOT_RESPONSE,
         toolCalls: 1,
@@ -455,12 +455,12 @@ describe('Phase C.8 — HR routine end-to-end with reference template', () => {
     );
   });
 
-  it('graceful degradation: malformed sub-agent JSON falls back to empty-data sections, not a crash', async () => {
+  it('graceful degradation: malformed helper JSON falls back to empty-data sections, not a crash', async () => {
     const template = await loadReferenceTemplate();
     const orchestrator: OrchestratorLike = {
       async runTurn(): Promise<ChatTurnResult> {
         const capture = turnContext.current()?.captureRawToolResult;
-        // No JSON block at all in the sub-agent answer.
+        // No JSON block at all in the helper answer.
         capture?.('query_odoo_hr', 'Heute keine Daten verfügbar, Odoo timeout.');
         return { answer: LLM_SLOT_RESPONSE, toolCalls: 1, iterations: 1 };
       },

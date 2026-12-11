@@ -9,8 +9,8 @@
  *
  * Edge semantics (what drawing a connection does):
  *   channel_bind  Channel  → Agent       create channel_bindings row
- *   subagent      Agent    → Sub-Agent   attach agent_subagents row
- *   skill         Sub-Agent→ Skill       set agent_subagents.skill_id
+ *   helper      Agent    → Helper   attach agent_helpers row
+ *   skill         Helper→ Skill       set agent_helpers.skill_id
  *   tool_grant    Agent|Sub→ Tool|MCP    insert agent_tool_grants row
  *   schedule      Schedule → Agent       insert agent_schedules row
  */
@@ -105,7 +105,7 @@ export interface ChannelNode {
   readonly position: CanvasPosition | null;
 }
 
-export interface SubAgentNode {
+export interface HelperNode {
   readonly id: string;
   readonly parentAgentId: string;
   readonly name: string;
@@ -131,13 +131,13 @@ export interface SkillNode {
 
 export type ToolKind = 'native' | 'mcp';
 
-/** A tool granted to an agent or sub-agent (one grant = one canvas edge). */
+/** A tool granted to an agent or helper (one grant = one canvas edge). */
 export interface ToolGrantNode {
   readonly id: string;
   /** Set when the grant belongs to the top-level agent. */
   readonly agentId: string | null;
-  /** Set when the grant belongs to a sub-agent. */
-  readonly subAgentId: string | null;
+  /** Set when the grant belongs to a helper. */
+  readonly helperId: string | null;
   readonly toolKind: ToolKind;
   /** Native tool name, or "<mcpServerName>:<toolName>" for MCP tools. */
   readonly toolRef: string;
@@ -182,7 +182,7 @@ export interface ScheduleNode {
 
 export type EdgeKind =
   | 'channel_bind'
-  | 'subagent'
+  | 'helper'
   | 'skill'
   | 'tool_grant'
   | 'schedule';
@@ -201,7 +201,7 @@ export interface CanvasEdge {
 export interface AgentGraph {
   readonly agent: AgentNode;
   readonly channels: readonly ChannelNode[];
-  readonly subAgents: readonly SubAgentNode[];
+  readonly helpers: readonly HelperNode[];
   readonly skills: readonly SkillNode[];
   readonly tools: readonly ToolGrantNode[];
   readonly mcpServers: readonly McpServerNode[];

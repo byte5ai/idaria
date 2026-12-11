@@ -777,7 +777,7 @@ export interface NativeToolSpec {
 // NOTE (idaria UI): a tool's `writeCapabilities` annotation is deliberately NOT
 // a field on `NativeToolSpec` — the whole spec is sent verbatim into the
 // Anthropic tools list (`buildToolsList`), and Anthropic's tool-spec contract
-// rejects unknown fields (same reason `piiFields` lives on the LocalSubAgentTool
+// rejects unknown fields (same reason `piiFields` lives on the LocalHelperTool
 // wrapper, not on its spec). The `WriteCapability` contract + the deterministic
 // `deriveMutabilityCapabilities` derivation live in `./writeCapabilities.ts`;
 // their attachment to a non-model-facing carrier (manifest annotation /

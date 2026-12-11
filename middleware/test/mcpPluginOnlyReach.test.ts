@@ -81,7 +81,7 @@ describe('reach check of a plugin_only server', () => {
     assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null);
     assert.match(mcpReachDenial(RESERVED, 'write_c', { kind: 'plugin', id: PLUGIN }) ?? '', /not on the tool list/);
     assert.match(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: '@other/plugin' }) ?? '', /not on the tool list/);
-    for (const kind of ['agent', 'skill', 'subagent', undefined]) {
+    for (const kind of ['agent', 'skill', 'helper', undefined]) {
       assert.match(mcpReachDenial(RESERVED, 'read_a', { kind, id: PLUGIN }) ?? '', /reserved for plugins/, String(kind));
     }
     assert.equal(mcpReachDenial(OPEN, 'write_c', { kind: 'agent', id: 'x' }), null);

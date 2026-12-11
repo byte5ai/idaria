@@ -10,7 +10,7 @@ import { normalizeDiscoveredToolOrder } from '../toolOrdering.js';
  * Agent Builder graph store (P0).
  *
  * Pure CRUD against the editable graph tables introduced by
- * `0003_agent_builder_graph.sql` (skills, mcp_servers, agent_subagents,
+ * `0003_agent_builder_graph.sql` (skills, mcp_servers, agent_helpers,
  * agent_tool_grants, agent_schedules). Kept separate from `ConfigStore` so the
  * latter stays under the 500-line cap; `ConfigStore.loadSnapshot` composes the
  * `list*` methods here into the registry snapshot.
@@ -30,7 +30,7 @@ export interface CanvasPos {
   readonly y: number;
 }
 
-export interface SubAgentRow {
+export interface HelperRow {
   readonly id: string;
   readonly parentAgentId: string;
   readonly name: string;
@@ -158,9 +158,9 @@ export interface SkillResourceRow {
 
 /**
  * Wave 8 — a skill attached to an Agent as a "direct-answer" persona
- * candidate: the top-level orchestrator (not a sub-agent) may adopt this
+ * candidate: the top-level orchestrator (not a helper) may adopt this
  * skill's body as its own system prompt for a turn, chosen by the per-turn
- * persona classifier. Distinct from `SubAgentRow.skillId`, which backs a
+ * persona classifier. Distinct from `HelperRow.skillId`, which backs a
  * delegated specialist reached via tool-call, not the primary chat identity.
  */
 export interface PersonaSkillRow {
@@ -292,7 +292,7 @@ export type McpOAuthClientAcquisition = 'dcr' | 'manual' | 'cimd';
 export interface ToolGrantRow {
   readonly id: string;
   readonly agentId: string | null;
-  readonly subAgentId: string | null;
+  readonly helperId: string | null;
   readonly toolKind: 'native' | 'mcp';
   readonly toolRef: string;
   readonly mcpServerId: string | null;
@@ -337,7 +337,7 @@ export interface ScheduleRow {
 
 // ── inputs ──────────────────────────────────────────────────────────────────
 
-export interface SubAgentInput {
+export interface HelperInput {
   readonly parentAgentId: string;
   readonly name: string;
   readonly skillId?: string | null;
@@ -349,7 +349,7 @@ export interface SubAgentInput {
   readonly position?: CanvasPos | null;
 }
 
-export interface SubAgentPatch {
+export interface HelperPatch {
   readonly name?: string;
   readonly skillId?: string | null;
   readonly model?: string | null;
@@ -428,7 +428,7 @@ export interface McpRegistryRow {
 
 export interface ToolGrantInput {
   readonly agentId?: string | null;
-  readonly subAgentId?: string | null;
+  readonly helperId?: string | null;
   readonly toolKind: 'native' | 'mcp';
   readonly toolRef: string;
   readonly mcpServerId?: string | null;
@@ -445,7 +445,7 @@ export interface ScheduleInput {
 
 // ── DB row shapes ─────────────────────────────────────────────────────────
 
-interface SubAgentDbRow {
+interface HelperDbRow {
   id: string;
   parent_agent_id: string;
   name: string;
@@ -640,7 +640,7 @@ interface McpCallLogDbRow {
   server_id: string | null;
   server_name: string;
   tool_name: string;
-  caller_kind: 'agent' | 'subagent' | 'skill' | 'plugin' | 'unattributed';
+  caller_kind: 'agent' | 'helper' | 'skill' | 'plugin' | 'unattributed';
   caller_agent: string | null;
   turn_id: string | null;
   ok: boolean;
@@ -653,7 +653,7 @@ interface McpCallLogDbRow {
 interface ToolGrantDbRow {
   id: string;
   agent_id: string | null;
-  subagent_id: string | null;
+  helper_id: string | null;
   tool_kind: 'native' | 'mcp';
   tool_ref: string;
   mcp_server_id: string | null;
@@ -684,7 +684,7 @@ interface ScheduleDbRow {
 
 // ── mappers ─────────────────────────────────────────────────────────────────
 
-function mapSubAgent(r: SubAgentDbRow): SubAgentRow {
+function mapHelper(r: HelperDbRow): HelperRow {
   return {
     id: r.id,
     parentAgentId: r.parent_agent_id,
@@ -906,7 +906,7 @@ function mapToolGrant(r: ToolGrantDbRow): ToolGrantRow {
   return {
     id: r.id,
     agentId: r.agent_id,
-    subAgentId: r.subagent_id,
+    helperId: r.helper_id,
     toolKind: r.tool_kind,
     toolRef: r.tool_ref,
     mcpServerId: r.mcp_server_id,
@@ -947,35 +947,35 @@ function isUniqueViolation(err: unknown, constraint?: string): boolean {
   return (err as { constraint?: string }).constraint === constraint;
 }
 
-/** #1939 — stands in for "no MCP server" (native grants) in the sub-agent
+/** #1939 — stands in for "no MCP server" (native grants) in the helper
  *  grant unique index, which needs a non-NULL value to compare. */
 const NO_MCP_SERVER = '00000000-0000-0000-0000-000000000000';
 
 export class AgentGraphStore {
   constructor(private readonly pool: Pool) {}
 
-  // ── sub-agents ───────────────────────────────────────────────────────────
-  async listAllSubAgents(): Promise<readonly SubAgentRow[]> {
-    const { rows } = await this.pool.query<SubAgentDbRow>(
-      `SELECT * FROM agent_subagents WHERE ${ofLiveAgent('parent_agent_id')} ORDER BY parent_agent_id, name`,
+  // ── helpers ───────────────────────────────────────────────────────────
+  async listAllHelpers(): Promise<readonly HelperRow[]> {
+    const { rows } = await this.pool.query<HelperDbRow>(
+      `SELECT * FROM agent_helpers WHERE ${ofLiveAgent('parent_agent_id')} ORDER BY parent_agent_id, name`,
     );
-    return rows.map(mapSubAgent);
+    return rows.map(mapHelper);
   }
 
-  async createSubAgent(
-    input: SubAgentInput,
+  async createHelper(
+    input: HelperInput,
     activeProvider?: string,
-  ): Promise<SubAgentRow> {
-    // Issue #296 follow-up — guard sub-agent model writes against unknown
+  ): Promise<HelperRow> {
+    // Issue #296 follow-up — guard helper model writes against unknown
     // ids the same way `setModelRouting` guards the orchestrator model.
     // Empty / null skips validation (= inherit parent agent / platform).
     // `activeProvider` additionally rejects a cross-provider pick.
     if (input.model != null && input.model.trim() !== '') {
-      validateModelRef('subAgent.model', input.model.trim(), activeProvider);
+      validateModelRef('helper.model', input.model.trim(), activeProvider);
     }
     try {
-      const { rows } = await this.pool.query<SubAgentDbRow>(
-        `INSERT INTO agent_subagents
+      const { rows } = await this.pool.query<HelperDbRow>(
+        `INSERT INTO agent_helpers
            (parent_agent_id, name, skill_id, model, max_tokens, max_iterations,
             system_prompt_override, status, position)
          VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,'enabled'),$9::jsonb)
@@ -985,7 +985,7 @@ export class AgentGraphStore {
           input.name,
           input.skillId ?? null,
           // Normalise the empty-string "(default)" dropdown choice to NULL so
-          // the column stays clean (`resolveSubAgentModel('')` would inherit
+          // the column stays clean (`resolveHelperModel('')` would inherit
           // anyway, but `''` is dirty data).
           input.model?.trim() || null,
           input.maxTokens ?? null,
@@ -995,9 +995,9 @@ export class AgentGraphStore {
           input.position ? JSON.stringify(input.position) : null,
         ],
       );
-      return mapSubAgent(rows[0]!);
+      return mapHelper(rows[0]!);
     } catch (err) {
-      if (isUniqueViolation(err, 'agent_subagents_parent_agent_id_name_key')) {
+      if (isUniqueViolation(err, 'agent_helpers_parent_agent_id_name_key')) {
         throw new ConfigValidationError(
           `A helper named "${input.name}" already exists for this agent`,
           'config.helper_name_exists',
@@ -1008,17 +1008,17 @@ export class AgentGraphStore {
     }
   }
 
-  async updateSubAgent(
+  async updateHelper(
     id: string,
-    patch: SubAgentPatch,
+    patch: HelperPatch,
     activeProvider?: string,
-  ): Promise<SubAgentRow> {
-    // Issue #296 follow-up — see `createSubAgent` rationale.
+  ): Promise<HelperRow> {
+    // Issue #296 follow-up — see `createHelper` rationale.
     // Non-empty string  → validate + pin the model.
     // `null` / empty    → CLEAR back to inherit-parent (skip validation).
     // Absent (undefined) → keep the existing value untouched.
     if (patch.model != null && patch.model.trim() !== '') {
-      validateModelRef('subAgent.model', patch.model.trim(), activeProvider);
+      validateModelRef('helper.model', patch.model.trim(), activeProvider);
     }
     // `model` cannot use COALESCE: COALESCE(NULL, model) keeps the old value,
     // so a `null` clear would be a silent no-op. Guard the write with an
@@ -1026,8 +1026,8 @@ export class AgentGraphStore {
     // `null`/'' clears to NULL.
     const modelProvided = patch.model !== undefined;
     const modelValue = patch.model?.trim() || null;
-    const { rows } = await this.pool.query<SubAgentDbRow>(
-      `UPDATE agent_subagents SET
+    const { rows } = await this.pool.query<HelperDbRow>(
+      `UPDATE agent_helpers SET
          name                   = COALESCE($2, name),
          skill_id               = COALESCE($3, skill_id),
          model                  = CASE WHEN $10 THEN $4 ELSE model END,
@@ -1053,28 +1053,28 @@ export class AgentGraphStore {
       ],
     );
     const row = rows[0];
-    if (!row) throw new ConfigValidationError(`sub-agent ${id} not found`);
-    return mapSubAgent(row);
+    if (!row) throw new ConfigValidationError(`helper ${id} not found`);
+    return mapHelper(row);
   }
 
-  /** Set or clear (null) a sub-agent's skill. Direct write so the canvas can
+  /** Set or clear (null) a helper's skill. Direct write so the canvas can
    *  detach a skill edge. */
-  async setSubAgentSkill(
+  async setHelperSkill(
     id: string,
     skillId: string | null,
-  ): Promise<SubAgentRow> {
-    const { rows } = await this.pool.query<SubAgentDbRow>(
-      `UPDATE agent_subagents SET skill_id = $2, updated_at = now()
+  ): Promise<HelperRow> {
+    const { rows } = await this.pool.query<HelperDbRow>(
+      `UPDATE agent_helpers SET skill_id = $2, updated_at = now()
        WHERE id = $1 RETURNING *`,
       [id, skillId],
     );
     const row = rows[0];
-    if (!row) throw new ConfigValidationError(`sub-agent ${id} not found`);
-    return mapSubAgent(row);
+    if (!row) throw new ConfigValidationError(`helper ${id} not found`);
+    return mapHelper(row);
   }
 
-  async deleteSubAgent(id: string): Promise<void> {
-    await this.pool.query('DELETE FROM agent_subagents WHERE id = $1', [id]);
+  async deleteHelper(id: string): Promise<void> {
+    await this.pool.query('DELETE FROM agent_helpers WHERE id = $1', [id]);
   }
 
   async listSchedulesForAgent(agentId: string): Promise<readonly ScheduleRow[]> {
@@ -2299,16 +2299,16 @@ export class AgentGraphStore {
   }
 
   /**
-   * Sub-agents that reference a given skill — the reverse of
-   * `SubAgentRow.skillId`, backed by `agent_subagents_skill_idx`. Powers the
+   * Helpers that reference a given skill — the reverse of
+   * `HelperRow.skillId`, backed by `agent_helpers_skill_idx`. Powers the
    * "used by N agents" affordance and safe fork/delete reference migration.
    */
-  async listSubAgentsBySkillId(skillId: string): Promise<readonly SubAgentRow[]> {
-    const { rows } = await this.pool.query<SubAgentDbRow>(
-      `SELECT * FROM agent_subagents WHERE skill_id = $1 AND ${ofLiveAgent('parent_agent_id')} ORDER BY name`,
+  async listHelpersBySkillId(skillId: string): Promise<readonly HelperRow[]> {
+    const { rows } = await this.pool.query<HelperDbRow>(
+      `SELECT * FROM agent_helpers WHERE skill_id = $1 AND ${ofLiveAgent('parent_agent_id')} ORDER BY name`,
       [skillId],
     );
-    return rows.map(mapSubAgent);
+    return rows.map(mapHelper);
   }
 
   /** Bundled resources attached to a skill (#391 bundles). */
@@ -2357,7 +2357,7 @@ export class AgentGraphStore {
    * Fork an imported (`source:'file'`) skill into an editable `source:'db'`
    * copy so it can be edited without mutating the import record (fork-on-edit,
    * #397). Preserves provenance (`forked_from` = origin id, `source_path`
-   * copied), disambiguates the slug, and migrates every sub-agent reference
+   * copied), disambiguates the slug, and migrates every helper reference
    * from the origin to the fork — all in one transaction so references never
    * dangle. Returns the existing skill unchanged if it is already a `db` skill.
    */
@@ -2420,8 +2420,8 @@ export class AgentGraphStore {
         ],
       );
       const fork = ins[0]!;
-      // Migrate sub-agent references from the import to the editable fork.
-      await client.query('UPDATE agent_subagents SET skill_id = $2, updated_at = now() WHERE skill_id = $1', [
+      // Migrate helper references from the import to the editable fork.
+      await client.query('UPDATE agent_helpers SET skill_id = $2, updated_at = now() WHERE skill_id = $1', [
         origin.id,
         fork.id,
       ]);
@@ -2465,7 +2465,7 @@ export class AgentGraphStore {
    * erroring or bumping its position. Trusts the caller to have validated
    * `agentId`/`skillId` exist (route-layer boundary check, mirrors the
    * frontmatter guard on `POST /skills`) — an invalid id surfaces as a raw FK
-   * violation here, same precedent as `createSubAgent`'s `skill_id`.
+   * violation here, same precedent as `createHelper`'s `skill_id`.
    */
   async addPersonaSkill(
     agentId: string,
@@ -2502,9 +2502,9 @@ export class AgentGraphStore {
 
   /**
    * Agents that carry a given skill as a persona candidate — the reverse of
-   * the link, mirrors `listSubAgentsBySkillId`. Powers the Skill Registry's
+   * the link, mirrors `listHelpersBySkillId`. Powers the Skill Registry's
    * "used by" count and the fork/delete guard (a skill that drives an
-   * orchestrator's own identity is not "unused" just because no sub-agent
+   * orchestrator's own identity is not "unused" just because no helper
    * references it).
    */
   async listAgentsByPersonaSkillId(skillId: string): Promise<readonly string[]> {
@@ -2576,7 +2576,7 @@ export class AgentGraphStore {
     // each rediscovery rewrite the JSONB with semantically identical content,
     // churning the row and any grant-epoch diff computed from it. It also
     // leaks the server's arbitrary ordering into the tool block that
-    // `subAgentToolHydration` later builds from this column.
+    // `helperToolHydration` later builds from this column.
     await this.pool.query(
       `UPDATE mcp_servers
          SET discovered_tools = $2::jsonb, last_discovered_at = now(), updated_at = now()
@@ -2613,17 +2613,17 @@ export class AgentGraphStore {
   /** Agent-scoped read of `agent_tool_grants` (W0c, #861): the grants of ONE
    *  agent, for the agent detail page. Same row shape as `listAllToolGrants`
    *  (grant epoch included via `grantEpoch`). `agent_tool_grants` is a XOR
-   *  table (0003: `agent_id` OR `subagent_id`), and the codebase attributes a
-   *  sub-agent-held grant to its parent agent everywhere the graph is read
+   *  table (0003: `agent_id` OR `helper_id`), and the codebase attributes a
+   *  helper-held grant to its parent agent everywhere the graph is read
    *  (`assembleGraph`, `indexGraph.grantsByAgent`, the graph-signature
    *  filter) — this read matches that rule: rows held directly by the agent
-   *  PLUS rows held by its sub-agents, distinguishable via `subAgentId`.
+   *  PLUS rows held by its helpers, distinguishable via `helperId`.
    *  SELECT-only by construction (no DDL, no writes). */
   async listToolGrantsForAgent(agentId: string): Promise<readonly ToolGrantRow[]> {
     const { rows } = await this.pool.query<ToolGrantDbRow>(
       `SELECT * FROM agent_tool_grants
        WHERE agent_id = $1
-          OR subagent_id IN (SELECT id FROM agent_subagents WHERE parent_agent_id = $1)
+          OR helper_id IN (SELECT id FROM agent_helpers WHERE parent_agent_id = $1)
        ORDER BY created_at`,
       [agentId],
     );
@@ -2656,7 +2656,7 @@ export class AgentGraphStore {
       for (const toolRef of input.grantRefs) {
         await client.query(
           `INSERT INTO agent_tool_grants
-             (agent_id, subagent_id, tool_kind, tool_ref, mcp_server_id, config)
+             (agent_id, helper_id, tool_kind, tool_ref, mcp_server_id, config)
            VALUES ($1,NULL,'mcp',$2,$3,'{}'::jsonb)
            ON CONFLICT (agent_id, mcp_server_id, tool_ref)
              WHERE agent_id IS NOT NULL AND tool_kind = 'mcp'
@@ -2681,9 +2681,9 @@ export class AgentGraphStore {
   }
 
   async createToolGrant(input: ToolGrantInput): Promise<ToolGrantRow> {
-    if (!input.agentId && !input.subAgentId) {
+    if (!input.agentId && !input.helperId) {
       throw new ConfigValidationError(
-        'tool grant must target an agent or a sub-agent',
+        'tool grant must target an agent or a helper',
       );
     }
     if (input.toolKind === 'mcp' && input.mcpServerId) {
@@ -2691,26 +2691,26 @@ export class AgentGraphStore {
     }
     const params = [
       input.agentId ?? null,
-      input.subAgentId ?? null,
+      input.helperId ?? null,
       input.toolKind,
       input.toolRef,
       input.mcpServerId ?? null,
       input.config ? JSON.stringify(input.config) : null,
     ];
-    // #1939 — a sub-agent grant (agent_id NULL, subagent_id set) is
+    // #1939 — a helper grant (agent_id NULL, helper_id set) is
     // idempotent through its own unique index (migration 0118); a top-level
     // MCP grant through 0014. A repeat returns the existing row either way.
-    const helperGrant = input.subAgentId !== undefined && input.subAgentId !== null && !input.agentId;
+    const helperGrant = input.helperId !== undefined && input.helperId !== null && !input.agentId;
     const conflict = helperGrant
-      ? `ON CONFLICT (subagent_id, tool_kind, tool_ref, COALESCE(mcp_server_id, '${NO_MCP_SERVER}'::uuid))
-           WHERE subagent_id IS NOT NULL AND agent_id IS NULL
+      ? `ON CONFLICT (helper_id, tool_kind, tool_ref, COALESCE(mcp_server_id, '${NO_MCP_SERVER}'::uuid))
+           WHERE helper_id IS NOT NULL AND agent_id IS NULL
            DO NOTHING`
       : `ON CONFLICT (agent_id, mcp_server_id, tool_ref)
            WHERE agent_id IS NOT NULL AND tool_kind = 'mcp'
            DO NOTHING`;
     const { rows } = await this.pool.query<ToolGrantDbRow>(
       `INSERT INTO agent_tool_grants
-         (agent_id, subagent_id, tool_kind, tool_ref, mcp_server_id, config)
+         (agent_id, helper_id, tool_kind, tool_ref, mcp_server_id, config)
        VALUES ($1,$2,$3,$4,$5,COALESCE($6::jsonb,'{}'::jsonb))
        ${conflict}
        RETURNING *`,
@@ -2723,10 +2723,10 @@ export class AgentGraphStore {
     const { rows: existing } = helperGrant
       ? await this.pool.query<ToolGrantDbRow>(
           `SELECT * FROM agent_tool_grants
-           WHERE subagent_id = $1 AND agent_id IS NULL AND tool_kind = $2 AND tool_ref = $3
+           WHERE helper_id = $1 AND agent_id IS NULL AND tool_kind = $2 AND tool_ref = $3
              AND mcp_server_id IS NOT DISTINCT FROM $4::uuid
            LIMIT 1`,
-          [input.subAgentId, input.toolKind, input.toolRef, input.mcpServerId ?? null],
+          [input.helperId, input.toolKind, input.toolRef, input.mcpServerId ?? null],
         )
       : await this.pool.query<ToolGrantDbRow>(
           `SELECT * FROM agent_tool_grants

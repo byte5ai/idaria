@@ -615,7 +615,7 @@ describe('CliChatAgent CLI process boundary (OM-81, OM-83)', () => {
 /**
  * Beta round 5. OM-85: a 2.1.246 CLI killed every turn with `unknown option
  * '--restricted'`. OM-94: that failure never reached the log file. OM-104: the
- * 120 s wall clock was shorter than two of idaria's own sub-agent calls and
+ * 120 s wall clock was shorter than two of idaria's own helper calls and
  * could not be raised.
  */
 describe('CliChatAgent CLI version gate, spawn log and turn budget (OM-85, OM-94, OM-104)', () => {
@@ -1034,7 +1034,7 @@ describe('CliChatAgent conversation memory (#1087)', () => {
     assert.match(rawPrompt(), /^System Hint: Current date and time: [^\n]*\(Europe\/Berlin, GMT\+0[12]:00\)/);
   });
 
-  it('a CLI sub-agent keeps the calling turn\'s zone, not its own input\'s (#2379)', async () => {
+  it('a CLI helper keeps the calling turn\'s zone, not its own input\'s (#2379)', async () => {
     const { agent, rawPrompt } = makeAgent();
     await turnContext.run(
       {
@@ -1153,12 +1153,12 @@ describe('CliChatAgent conversation memory (#1087)', () => {
       },
     });
 
-    // The shape a CLI sub-agent runs (`cliSubAgent.ts`): one question, no chat.
+    // The shape a CLI helper runs (`cliHelper.ts`): one question, no chat.
     await agent.chat({ userMessage: 'now' });
 
     assert.equal(tailCalls, 0);
     assert.equal(prompt(), 'User: now');
-    // The missing-history note belongs to chat turns; a sub-agent that repeats
+    // The missing-history note belongs to chat turns; a helper that repeats
     // it would leak the disclaimer into the string its tool call returns.
     assert.doesNotMatch(systemPromptOf(argv()), /no transcript of earlier turns/i);
   });

@@ -8,8 +8,8 @@
  *
  *   - `NativeToolSpec` + `NativeToolHandler` — for tools granted to a
  *     top-level agent (registered on its `NativeToolRegistry`).
- *   - `LocalSubAgentTool`               — for tools granted to a sub-agent
- *     (passed into its `LocalSubAgent` tool list).
+ *   - `LocalHelperTool`               — for tools granted to a helper
+ *     (passed into its `LocalHelper` tool list).
  *
  * Connection lifetime (issue #563) — one entry map, one set of rules:
  *
@@ -56,7 +56,7 @@ import {
 import { z } from 'zod';
 import { stdioLaunch, type McpStdioIsolation } from './stdioIsolation.js';
 import type {
-  LocalSubAgentTool,
+  LocalHelperTool,
   NativeTextToolHandler,
   NativeToolSpec,
 } from '@idaria/plugin-api';
@@ -230,14 +230,14 @@ export interface McpToolDescriptor {
  *
  * W2-3 (issue #542) adds `api_key`: a call arriving over the public MCP
  * endpoint from a third party holding an API key. It is none of the other five
- * — no orchestrator turn, no sub-agent, no plugin — and squeezing it into
+ * — no orchestrator turn, no helper, no plugin — and squeezing it into
  * `plugin` or `unattributed` would make the one question that row exists to
  * answer ("internal turn, or the internet?") unanswerable from the data.
  * Migration 0033 widens the matching `mcp_call_log.caller_kind` CHECK.
  */
 export type McpCallerKind =
   | 'agent'
-  | 'subagent'
+  | 'helper'
   | 'skill'
   | 'plugin'
   | 'unattributed'
@@ -763,7 +763,7 @@ export function mcpOutcomeUnknownError(
 
 /**
  * #1921 — who an MCP call audit row names. Order of evidence: an explicit
- * surface override (skill, plugin), a sub-agent's inner loop, an API-key
+ * surface override (skill, plugin), a helper's inner loop, an API-key
  * dispatch, the orchestrator turn, the dispatching Agent. A placeholder turn
  * id (the web chat's outer scope) is no turn.
  */
@@ -779,11 +779,11 @@ export function auditCaller(
   const turnId =
     ctx !== undefined && ctx.turnId !== '' && ctx.turnIdIsPlaceholder !== true ? ctx.turnId : null;
   const apiKey = dispatch?.principalKind === 'api_key' && dispatch.principal !== undefined;
-  const subAgent = ctx?.mcpSubAgentName ?? (ctx?.subAgentOwnerPluginId !== undefined ? null : undefined);
+  const helper = ctx?.mcpHelperName ?? (ctx?.helperOwnerPluginId !== undefined ? null : undefined);
   const kind: McpCallerKind =
     ctx?.mcpCallerKind ??
-    (subAgent !== undefined
-      ? 'subagent'
+    (helper !== undefined
+      ? 'helper'
       : apiKey
         ? 'api_key'
         : turnId !== null || dispatch?.agentSlug !== undefined
@@ -791,7 +791,7 @@ export function auditCaller(
           : 'unattributed');
   return {
     kind,
-    agent: ctx?.mcpCallerId ?? subAgent ?? ctx?.agentSlug ?? dispatch?.agentSlug ?? null,
+    agent: ctx?.mcpCallerId ?? helper ?? ctx?.agentSlug ?? dispatch?.agentSlug ?? null,
     turnId,
     principal: apiKey ? `apikey:${dispatch.principal}` : null,
   };
@@ -1095,7 +1095,7 @@ const MODERN_CLIENT_OPTIONS = {
  * (`IDARIA_TOOL_DISPATCH_TIMEOUT_MS`, see `DEFAULT_TOOL_DISPATCH_TIMEOUT_MS` in
  * `orchestrator.ts`) is the OUTER bound and must stay strictly LOOSER than
  * `maxTotalTimeout` here. It used to default to 120 s — i.e. INSIDE this 180 s
- * ceiling — so an MCP-backed sub-agent legitimately streaming progress for its
+ * ceiling — so an MCP-backed helper legitimately streaming progress for its
  * full allowance was killed by the outer bound first, and the model saw a
  * generic dispatch-deadline error instead of the MCP layer's own diagnosis.
  * `assertTimeoutHierarchy()` in `orchestrator.ts` refuses to boot on an
@@ -2421,12 +2421,12 @@ export function mcpNativeHandler(
   };
 }
 
-/** Adapt an MCP tool into a sub-agent tool (for `LocalSubAgent`). */
-export function mcpToolToLocalSubAgentTool(
+/** Adapt an MCP tool into a helper tool (for `LocalHelper`). */
+export function mcpToolToLocalHelperTool(
   manager: McpManager,
   cfg: McpServerConfig,
   tool: McpToolDescriptor,
-): LocalSubAgentTool {
+): LocalHelperTool {
   // Issue #547 (W1-3): seed the schema cache from the (possibly DB-rehydrated)
   // descriptor so the sidecar carries an outputSchema even when this process
   // never ran discovery for this server.

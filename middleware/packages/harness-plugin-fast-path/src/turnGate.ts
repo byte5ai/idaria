@@ -278,7 +278,7 @@ export async function turnGateByDecision(opts: {
   // "no offered source answers this in one read call", said with
   // confidence, is a model verdict too — whatever the data probability
   // (live: "Was steht in Confluence zu …" came back data=0.57 between the
-  // bars with source=none:1.00 — a sub-agent's question, not a query's)
+  // bars with source=none:1.00 — a helper's question, not a query's)
   const noSource = source !== undefined && source.choice === SOURCE_NONE && source.confidence >= NO_SOURCE_MIN;
   if (pData <= DATA_NO || noSource) {
     const route = pComplex === undefined || pComplex >= 0.5 ? 'complex' : 'simple';

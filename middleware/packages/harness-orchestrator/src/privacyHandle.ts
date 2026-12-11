@@ -4,7 +4,7 @@
  * The orchestrator creates one of these at the start of a turn (when a
  * `privacy.redact@1` provider is registered) and threads it through the
  * `turnContext` AsyncLocalStorage so every tool-dispatch site in the call
- * tree — main agent or sub-agent — can grab it without an explicit param.
+ * tree — main agent or helper — can grab it without an explicit param.
  *
  * The handle bakes the per-turn scoping pair `(sessionId, turnId)` plus the
  * service reference into a closure so call sites only have to pass payloads.
@@ -74,8 +74,8 @@ export interface PrivacyTurnHandle {
    * honors the `IDARIA_PRIVACY_FORCE_GUARDED` org override. Returns the
    * plugin's agent-id when bypass fires (caller attributes the receipt
    * entry with it), `undefined` otherwise. Both the orchestrator's
-   * `dispatchTool` and `LocalSubAgent.dispatchToolToTool` consult this
-   * so a sub-agent's inner tool calls honor the same per-plugin setting.
+   * `dispatchTool` and `LocalHelper.dispatchToolToTool` consult this
+   * so a helper's inner tool calls honor the same per-plugin setting.
    */
   checkBypass(toolName: string): { readonly pluginId: string } | undefined;
   /**
@@ -119,14 +119,14 @@ export interface PrivacyTurnHandle {
     readonly fileExportAvailable?: boolean;
   }): Promise<PrivacyV4ToolResult>;
   /**
-   * Bridge a sub-agent's result across the data-plane boundary. Given the
-   * `datasetId`s the sub-agent interned this dispatch, returns the
-   * `tool_result` text for the parent agent — the sub-agent's narration plus
+   * Bridge a helper's result across the data-plane boundary. Given the
+   * `datasetId`s the helper interned this dispatch, returns the
+   * `tool_result` text for the parent agent — the helper's narration plus
    * the digests of those REAL datasets — so the parent's `v4_render_answer`
-   * resolves ground truth, not the sub-agent's `[masked]`-baked prose. Used
-   * in place of `internToolResultV4` for a domain/sub-agent tool result.
+   * resolves ground truth, not the helper's `[masked]`-baked prose. Used
+   * in place of `internToolResultV4` for a domain/helper tool result.
    */
-  subAgentResultV4(input: {
+  helperResultV4(input: {
     readonly narration: string;
     readonly datasetIds: readonly string[];
   }): Promise<{ readonly resultText: string }>;
@@ -233,7 +233,7 @@ export interface PrivacyTurnHandle {
   finalize(turnInput?: string): Promise<PrivacyReceipt | undefined>;
   /**
    * The handle for code running INSIDE a tool call this handle guards: a
-   * domain tool's sub-agent model loop, a plugin tool that asks a sub-agent, a
+   * domain tool's helper model loop, a plugin tool that asks a helper, a
    * dispatcher the handler calls. `ToolDispatchService` installs it as the
    * ambient `turnContext.privacyHandle` while the handler runs. Absent ⇒ the
    * handle itself. A wrapper that keeps per-result bookkeeping (the public MCP
@@ -337,8 +337,8 @@ export function createPrivacyTurnHandle(deps: {
       });
     },
 
-    async subAgentResultV4(input) {
-      return deps.service.subAgentResultV4({
+    async helperResultV4(input) {
+      return deps.service.helperResultV4({
         turnId: deps.turnId,
         narration: input.narration,
         datasetIds: input.datasetIds,

@@ -451,7 +451,7 @@ export function registerBuiltinLlmProviders(
  * live registry holds no model at all for the provider (its catalog entry was
  * unregistered, e.g. an installed provider plugin that had replaced the
  * built-in got uninstalled) — so a class ref such as
- * `SUB_AGENT_MODEL=class:frontier` still becomes a real id instead of reaching
+ * `HELPER_MODEL=class:frontier` still becomes a real id instead of reaching
  * the vendor raw. Returns the `classDefault` model of that class, else the sole
  * one, else `undefined` (unknown provider, or no seed model of the class).
  */

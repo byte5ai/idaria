@@ -9,6 +9,7 @@ import yaml from 'yaml';
 
 import { generate, CodegenError } from '../../src/plugins/builder/codegen.js';
 import { loadManifestFromPath } from '../../src/plugins/manifestLoader.js';
+import { RETIRED_PERMISSION_KEY } from '../../src/plugins/retiredPluginPermissions.js';
 import { checkPluginBoundary } from '../../src/plugins/pluginBoundary.js';
 import type { PluginKind } from '../../src/api/admin-v1.js';
 import { parseAgentSpec, type AgentSpec } from '../../src/plugins/builder/agentSpec.js';
@@ -65,7 +66,7 @@ describe('codegen.generate', () => {
       major: 1,
       typeImport: {
         from: '@idaria/integration-confluence',
-        name: 'LocalSubAgentTool[]',
+        name: 'LocalHelperTool[]',
       },
     });
     registerServiceType('microsoft365.graph', {
@@ -1096,7 +1097,7 @@ describe('codegen.generate', () => {
     assert.match(text, /^jobs: \[\]/m);
   });
 
-  it('emits permissions.{llm,graph.entity_systems}, never subAgents (spec 2042 §5.4)', async () => {
+  it('emits permissions.{llm,graph.entity_systems}, never the retired permission (spec 2042 §5.4)', async () => {
     const { slots } = loadFixture();
     const spec = parseAgentSpec({
       id: 'de.byte5.agent.crosswire',
@@ -1113,7 +1114,7 @@ describe('codegen.generate', () => {
           reads: ['Turn', 'Person'],
           writes: [],
         },
-        subAgents: {
+        [RETIRED_PERMISSION_KEY]: {
           calls: ['@idaria/agent-seo-analyst'],
           calls_per_invocation: 3,
         },
@@ -1125,7 +1126,7 @@ describe('codegen.generate', () => {
       },
     });
     const text = (await generate({ spec, slots })).get('manifest.yaml')!.toString('utf-8');
-    assert.doesNotMatch(text, /subAgents:/);
+    assert.ok(!text.includes(`${RETIRED_PERMISSION_KEY}:`));
     assert.doesNotMatch(text, /agent-seo-analyst/);
     assert.match(text, /llm:/);
     assert.match(text, /models_allowed:/);
@@ -1185,14 +1186,14 @@ describe('codegen.generate', () => {
       /public_paths:\s*\n\s*- \/api\/plugins\/agent-hr-dash\/webhook\s*\n\s*- \/p\/agent-hr-dash\/teams/,
     );
     // 'teams-sso' needs plugin-api >= 1.51.0 on the host.
-    assert.match(text, /compat:\s*\n\s*core: ">=1\.51\.0 <2\.0"/);
+    assert.match(text, /compat:\s*\n\s*core: ">=2\.0 <3\.0"/);
   });
 
   it('#1596 — no public_paths key without a declaration', async () => {
     const { spec, slots } = loadFixture();
     const text = (await generate({ spec, slots })).get('manifest.yaml')!.toString('utf-8');
     assert.doesNotMatch(text, /public_paths:/);
-    assert.match(text, /core: ">=1\.0 <2\.0"/);
+    assert.match(text, /core: ">=2\.0 <3\.0"/);
   });
 
   it('omits Phase-B permission blocks when spec.permissions is undefined', async () => {
@@ -1200,14 +1201,14 @@ describe('codegen.generate', () => {
     // fixture has no permissions field
     const text = (await generate({ spec, slots })).get('manifest.yaml')!.toString('utf-8');
     // Template-defaults still there (memory/graph.{reads,writes}/network)
-    // but no permissions.subAgents / permissions.llm sub-keys appear.
+    // but neither the retired permission nor permissions.llm appears.
     // Note: the template has a TOP-LEVEL `llm:` block (orchestrator
     // model-prefs) that is unrelated to permissions.llm — slice the
     // permissions block out before checking.
     const permsMatch = text.match(/\npermissions:\n([\s\S]*?)(?=\n\S)/);
     assert.ok(permsMatch, 'permissions block must exist');
     const permsBody = permsMatch[1] ?? '';
-    assert.ok(!/^\s*subAgents:/m.test(permsBody), 'permissions.subAgents must not appear');
+    assert.ok(!new RegExp(`^\\s*${RETIRED_PERMISSION_KEY}:`, 'm').test(permsBody), 'the retired permission must not appear');
     assert.ok(!/^\s*llm:/m.test(permsBody), 'permissions.llm must not appear');
   });
 

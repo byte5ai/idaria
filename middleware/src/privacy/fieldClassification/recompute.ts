@@ -73,9 +73,9 @@ import {
 } from './odooRelationResolver.js';
 import type { FieldCandidate, FieldClassificationStore, StoredModelVerdict } from './store.js';
 
-/** Never candidates: a sub-agent's prose narration (its keys are whatever
+/** Never candidates: a helper's prose narration (its keys are whatever
  *  that model wrote). The guard does not observe them either. */
-export const EXCLUDED_CANDIDATE_TOOLS: ReadonlySet<string> = new Set(['sub-agent']);
+export const EXCLUDED_CANDIDATE_TOOLS: ReadonlySet<string> = new Set(['helper']);
 /** v4 verbs work on datasets the guard already observed at their source. */
 export const EXCLUDED_CANDIDATE_TOOL_PREFIX = 'v4_';
 export const MODEL_VERDICT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -133,7 +133,7 @@ function isUsableLabel(label: string | undefined): label is string {
 
 /**
  * Every interned tool's fields are candidates (decision Marcel, 2026-10-30)
- * except a sub-agent's narration, v4 verbs, link keys, paths that are values
+ * except a helper's narration, v4 verbs, link keys, paths that are values
  * (`isValueLikeFieldName`) and `mixed` shapes.
  * Tool names, scopes and field paths are raw tool-result data: anything that
  * cannot form exactly one scoped `non_personal_fields` entry is dropped here,

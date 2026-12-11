@@ -13,11 +13,11 @@
  *      never a tool the agent does not offer; the canvas whitelist learns it;
  *   6. orchestrator — the triage gets the Agent's own plugin read-tool
  *      definitions (no kernel tools, no write-capable tools);
- *   7. sub-agent tools — the operator allow-list, the orchestrator offers
+ *   7. helper tools — the operator allow-list, the orchestrator offers
  *      them with `via`, `agentId` and a direct invoke;
  *   8. an itemsPath that resolves to nothing uses the one record array.
  *
- * The canvas side (a generic or sub-agent tool fills a canvas table) is tested
+ * The canvas side (a generic or helper tool fills a canvas table) is tested
  * in the @idaria/ui-orchestrator plugin repo.
  */
 
@@ -529,11 +529,11 @@ describe('generic tool specs — orchestrator wiring', () => {
   });
 });
 
-// ── 7. sub-agent tools (`via` their domain tool) ───────────────────────────
+// ── 7. helper tools (`via` their domain tool) ───────────────────────────
 
 const AGENT_ID = '@idaria/agent-crm';
 const VIA = 'query_crm';
-/** the sub-agent's own read tool, as the orchestrator offers it */
+/** the helper's own read tool, as the orchestrator offers it */
 const viaDef = (invoked: string[]): FastPathToolDefinition => ({
   ...DYNAMICS_QUERY,
   via: VIA,
@@ -544,7 +544,7 @@ const viaDef = (invoked: string[]): FastPathToolDefinition => ({
   },
 });
 
-describe('sub-agent tools — the operator allow-list', () => {
+describe('helper tools — the operator allow-list', () => {
   it('parseAgentToolAllowList: names, plugin ids, * and empty', () => {
     const d = viaDef([]);
     assert.equal(parseAgentToolAllowList('')(d), false);
@@ -575,7 +575,7 @@ describe('sub-agent tools — the operator allow-list', () => {
   });
 });
 
-describe('sub-agent tools — orchestrator wiring', () => {
+describe('helper tools — orchestrator wiring', () => {
   it("an offered domain tool's own tools come with `via`, `agentId` and a direct invoke", async () => {
     const port: FastPathTriagePort = {
       channelEnabled: () => true,
@@ -591,7 +591,7 @@ describe('sub-agent tools — orchestrator wiring', () => {
         agent: { ask: (q: string) => (asked.push(q), Promise.resolve('model answer')) },
         domain: 'crm',
         agentId: AGENT_ID,
-        subAgentTools: () => [
+        helperTools: () => [
           {
             name: 'dynamics_query',
             description: DYNAMICS_QUERY.description ?? '',
@@ -605,12 +605,12 @@ describe('sub-agent tools — orchestrator wiring', () => {
     assert.ok(offered.has(VIA), 'the domain tool is offered');
     assert.equal(offered.has('dynamics_query'), false, 'the inner tool is NOT offered to the model');
     // #1876 — the fast lane plans only the agent's OWN read tools: the
-    // wrapper leaves a sub-agent's inner tool out; the raw orchestrator
+    // wrapper leaves a helper's inner tool out; the raw orchestrator
     // still describes it (with `via`) for its other readers.
     assert.equal(
       (built.bundle.agent.offeredToolDefinitions?.() ?? []).some((d) => d.name === 'dynamics_query'),
       false,
-      'no sub-agent tool in the fast lane',
+      'no helper tool in the fast lane',
     );
     const def = built.bundle.raw.offeredToolDefinitions().find((d) => d.name === 'dynamics_query');
     assert.equal(def?.via, VIA);
@@ -620,7 +620,7 @@ describe('sub-agent tools — orchestrator wiring', () => {
     const inTurn = { turnId: 't1', turnDate: '2026-12-07', mcpUserKey: 'user:a' };
     assert.equal(await turnContext.run(inTurn, () => def!.invoke!({ entity: 'accounts' })), '[]');
     assert.deepEqual(handled, [{ entity: 'accounts' }]);
-    assert.deepEqual(asked, [], 'no sub-agent model loop');
+    assert.deepEqual(asked, [], 'no helper model loop');
     // ADR-0408 — the direct invoke checks its domain tool like a model turn
     // would: once that tool is gone, the old definition no longer runs.
     assert.equal(built.bundle.raw.unregisterDomainTool(VIA), true);

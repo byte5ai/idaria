@@ -207,7 +207,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
     assert.equal(hint.includes('RE-1'), false);
   });
 
-  it('internal helpers are counted, never named; no line repeats', async () => {
+  it('helpers are counted, never named; no line repeats', async () => {
     const { agent, inputs } = scripted([
       { text: 'a', speaker: mira, agentsConsulted: [{ agentId: 'ask_controlling', label: 'Controlling', status: 'success' }] },
     ]);
@@ -215,7 +215,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
     await recalled.chat({ userMessage: '1', sessionScope: 's' });
     await recalled.chat({ userMessage: '2', sessionScope: 's' });
     const hint = inputs[1]?.extraSystemHint ?? '';
-    assert.match(hint, /1 internal helper run\(s\) worked on it/);
+    assert.match(hint, /1 helper run\(s\) worked on it/);
     assert.equal(/controlling/i.test(hint), false);
     assert.equal(hint.split('No fact check settled a claim').length, 2, 'said once');
   });

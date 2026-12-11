@@ -16,7 +16,7 @@ import { zodToJsonSchema } from '../../src/plugins/zodToJsonSchema.js';
  *
  * If this test passes, the bug is NOT in the dynamic-import + JS-vs-TS
  * boundary, and definitely not in the walker. Then the only remaining
- * Preview-Runtime hypothesis is something downstream (LocalSubAgent
+ * Preview-Runtime hypothesis is something downstream (LocalHelper
  * options pipeline, prompt-cache spec mutation, etc.).
  */
 describe('zodToJsonSchema — seo-analyst built dist/ loaded via dynamic import', () => {

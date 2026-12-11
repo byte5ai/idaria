@@ -23,7 +23,7 @@ function baseManifest(setup: Record<string, unknown>): Record<string, unknown> {
       kind: 'channel',
       domain: 'discord',
     },
-    compat: { core: '>=1.0 <2.0' },
+    compat: { core: '>=2.0 <3.0' },
     setup,
   };
 }

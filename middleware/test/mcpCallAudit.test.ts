@@ -46,7 +46,7 @@ describe('McpManager call audit observer (#462)', () => {
     assert.equal(entries[0]?.turnId, 'turn-1');
   });
 
-  it('attributes sub-agent dispatches via the owner marker', async () => {
+  it('attributes helper dispatches via the owner marker', async () => {
     const entries: McpCallLogEntry[] = [];
     const manager = new McpManager({ onToolCall: (e) => entries.push(e) });
     await turnContext.run(
@@ -54,11 +54,11 @@ describe('McpManager call audit observer (#462)', () => {
         turnId: 'turn-2',
         turnDate: '2026-07-06',
         agentSlug: 'main',
-        subAgentOwnerPluginId: '@idaria/agent-billing',
+        helperOwnerPluginId: '@idaria/agent-billing',
       },
       () => manager.callTool(UNREACHABLE, 'ping', {}),
     );
-    assert.equal(entries[0]?.callerKind, 'subagent');
+    assert.equal(entries[0]?.callerKind, 'helper');
   });
 
   it('honors explicit skill/plugin caller overrides (taxonomy for W4/W5)', async () => {

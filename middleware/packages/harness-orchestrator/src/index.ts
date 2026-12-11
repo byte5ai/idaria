@@ -6,7 +6,7 @@
  * find_free_slots/book_meeting/query_knowledge_graph), VerifierService
  * wrapper, NativeToolRegistry, RunTraceCollector, the SessionLogger +
  * ChatSessionStore + turnContext + chatParticipants cluster, and the
- * LocalSubAgent + DomainTool contract are plugin-owned. (S+12.5-1 moved
+ * LocalHelper + DomainTool contract are plugin-owned. (S+12.5-1 moved
  * `query_knowledge_graph` here from the deprecated kg shell — consumer-
  * owns-tool, since multi-provider kg made provider-owns-tool ambiguous.)
  *
@@ -336,7 +336,7 @@ export type {
 } from './registry/configStore.js';
 export { runMultiOrchestratorMigrations } from './registry/migrator.js';
 
-// Agent Builder — editable graph store, MCP client, sub-agent materialisation,
+// Agent Builder — editable graph store, MCP client, helper materialisation,
 // and the persisted-routing → runtime mapping.
 export { AgentGraphStore } from './registry/agentGraphStore.js';
 export type { McpOAuthFlowCompletion } from './registry/agentGraphStore.js';
@@ -364,9 +364,9 @@ export type {
   SkillToolBindingRow,
   SkillVerdictRow,
   SkillRow,
-  SubAgentInput,
-  SubAgentPatch,
-  SubAgentRow,
+  HelperInput,
+  HelperPatch,
+  HelperRow,
   ToolGrantInput,
   ToolGrantRow,
 } from './registry/agentGraphStore.js';
@@ -396,7 +396,7 @@ export {
   mcpToolListCacheKey,
   MCP_TOOLLIST_DEFAULT_TTL_MS,
   MCP_TOOLLIST_MAX_TTL_MS,
-  mcpToolToLocalSubAgentTool,
+  mcpToolToLocalHelperTool,
   mcpToolToNativeSpec,
   renderToolResult,
   // #2531 — the kernel splits a stdio command line before it substitutes
@@ -495,19 +495,18 @@ export type {
   PutPendingMcpInputResult,
 } from './mcp/pendingMcpInput.js';
 export {
-  buildSubAgentDomainTools,
+  buildHelperDomainTools,
   mcpToolNameFromRef,
-  subAgentToolName,
-} from './registry/subAgentTools.js';
+} from './registry/helperTools.js';
 export type {
-  SubAgentGraph,
-  SubAgentToolDeps,
-} from './registry/subAgentTools.js';
-// #2050 — DB sub-agents as the agent's internal helpers: shared write-time and
+  HelperGraph,
+  HelperToolDeps,
+} from './registry/helperTools.js';
+// #2050 — DB helpers as the agent's helpers: shared write-time and
 // runtime rules (names, model policy, capability subset).
 export {
   HelperRefusalError,
-  INTERNAL_HELPER_CONTRACT,
+  HELPER_CONTRACT,
   assertHelperModelAllowed,
   assertHelperNameFree,
   helperDefaultModelRef,
@@ -516,7 +515,7 @@ export {
   helperToolNameConflicts,
   helpersOutOfService,
   mcpGrantHeldBy,
-} from './registry/internalHelpers.js';
+} from './registry/helperRules.js';
 export type {
   GrantLike,
   HelperModelVerdict,
@@ -524,15 +523,15 @@ export type {
   HelperNameConflict,
   HelperRefusalCode,
   NamedHelper,
-} from './registry/internalHelpers.js';
-// #904 — the scoped `memory` tool a granted sub-agent gets, and the tool name
+} from './registry/helperRules.js';
+// #904 — the scoped `memory` tool a granted helper gets, and the tool name
 // both the orchestrator's dispatch and the grant adapter key on.
 export {
-  createScopedMemorySubAgentTool,
+  createScopedMemoryHelperTool,
   MEMORY_TOOL_NAME,
-  SUB_AGENT_MEMORY_UNBOUND_ERROR,
-} from './registry/subAgentMemoryTool.js';
-export type { SubAgentMemoryResolver } from './registry/subAgentMemoryTool.js';
+  HELPER_MEMORY_UNBOUND_ERROR,
+} from './registry/helperMemoryTool.js';
+export type { HelperMemoryResolver } from './registry/helperMemoryTool.js';
 export {
   DEFAULT_ORCHESTRATOR_MODEL,
   resolveAgentModelRouting,
@@ -650,16 +649,16 @@ export { isRetryableStreamError } from './streaming.js';
 // Verifier wrapper (couples verifier@1 pipeline + Orchestrator + toSemanticAnswer)
 export { VerifierService } from './verifierService.js';
 
-// Sub-agent runtime
-export { LocalSubAgent } from './localSubAgent.js';
-export { subAgentEffortFor, type SubAgentEffortFor } from './subAgentEffort.js';
-// #1219 — a declined sub-agent run, and the parent-facing notice for it.
-export { SubAgentRefusalError, subAgentRefusalNotice } from './subAgentRefusal.js';
+// Helper runtime
+export { LocalHelper } from './localHelper.js';
+export { helperEffortFor, type HelperEffortFor } from './helperEffort.js';
+// #1219 — a declined helper run, and the parent-facing notice for it.
+export { HelperModelRefusalError, helperModelRefusalNotice } from './helperModelRefusal.js';
 export type {
-  LocalSubAgentTool,
-  LocalSubAgentToolResult,
+  LocalHelperTool,
+  LocalHelperToolResult,
   AskOptions,
-} from './localSubAgent.js';
+} from './localHelper.js';
 export { ToolDispatchService } from './toolDispatchService.js';
 export type {
   DispatchableToolSpec,
@@ -828,8 +827,8 @@ export type {
 } from './cliTurnPrivacy.js';
 /** #1085 — the binary name the kernel's `resolveCliBin` is asked to resolve. */
 export { DEFAULT_CLI_BINARY } from './cliChatAgent.js';
-export { createCliSubAgent } from './cliSubAgent.js';
-export type { CliSubAgentOptions } from './cliSubAgent.js';
+export { createCliHelper } from './cliHelper.js';
+export type { CliHelperOptions } from './cliHelper.js';
 
 // Knowledge-graph native tool (moved from harness-knowledge-graph in S+12.5-1)
 export {
@@ -942,7 +941,7 @@ export {
   scrubMcpInputEnvelopes,
 } from './chatSessionStore.js';
 export type {
-  ChatSubAgentEvent,
+  ChatHelperEvent,
   ChatToolEvent,
   ChatMessage,
   ChatProactiveMarker,
@@ -1021,7 +1020,7 @@ export type {
   AgentTurnGrants,
   AgentTurnGraphRead,
   AgentTurnIdentity,
-  SubAgentMemoryHandler,
+  HelperMemoryHandler,
   TurnClock,
   TurnContextValue,
   GraphReadScope,
@@ -1220,7 +1219,7 @@ export {
   bookMeetingToolSpec,
 } from './tools/bookMeetingTool.js';
 
-// Sub-agent / domain-tool contract — consumed by uploaded agents and the
+// Helper / domain-tool contract — consumed by uploaded agents and the
 // orchestrator's domainTools registry.
 export {
   createDomainTool,
@@ -1228,7 +1227,7 @@ export {
 export type {
   DomainTool,
   DomainToolSpec,
-  SubAgentToolHandle,
+  HelperToolHandle,
   AskObserver,
   Askable,
 } from './tools/domainQueryTool.js';
@@ -1251,8 +1250,8 @@ export { toSemanticAnswer } from '@idaria/channel-sdk';
 // W2-2 (issue #543, rescoped) — the generic long-running task seam: any tool can
 // be marked `longRunning` and get the non-blocking `<tool>_start`/`_status`/
 // `_list` triple plus a streaming status card, instead of blocking a chat turn.
-// Deferred sub-agent dispatch is the in-package implementor
-// (`tasks/subAgentTaskTool.ts`); consumers supply their own `TaskStore`.
+// Deferred helper dispatch is the in-package implementor
+// (`tasks/helperTaskTool.ts`); consumers supply their own `TaskStore`.
 export {
   TASK_LIFECYCLE_STATUSES,
   TERMINAL_TASK_STATUSES,
@@ -1312,10 +1311,10 @@ export type {
   TaskResumeDriverOptions,
 } from './tasks/taskResumeDriver.js';
 export {
-  SUB_AGENT_TASK_KIND_PREFIX,
-  createLongRunningSubAgentTool,
-} from './tasks/subAgentTaskTool.js';
-export type { LongRunningSubAgentToolOptions } from './tasks/subAgentTaskTool.js';
+  HELPER_TASK_KIND_PREFIX,
+  createLongRunningHelperTool,
+} from './tasks/helperTaskTool.js';
+export type { LongRunningHelperToolOptions } from './tasks/helperTaskTool.js';
 export {
   createScopedChatAgent,
   NO_ORCHESTRATOR_MESSAGE,

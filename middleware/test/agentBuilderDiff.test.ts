@@ -2,7 +2,7 @@
  * Agent Builder P0 — diffSnapshots graph-awareness.
  *
  * Verifies that `diffSnapshots` treats the new editable-graph collections
- * (sub-agents, tool grants, referenced-skill bodies, model routing) as
+ * (helpers, tool grants, referenced-skill bodies, model routing) as
  * runtime-relevant — a change rebuilds the owning agent — while schedules,
  * consumed by the cron worker rather than the orchestrator build, produce no
  * orchestrator action.
@@ -15,7 +15,7 @@ import type {
   PersonaSkillRow,
   ScheduleRow,
   SkillRow,
-  SubAgentRow,
+  HelperRow,
   ToolGrantRow,
 } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
 import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
@@ -48,7 +48,7 @@ function snap(overrides: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
     agents: [agent()],
     agentPlugins: [],
     channelBindings: [],
-    subAgents: [],
+    helpers: [],
     toolGrants: [],
     schedules: [],
     skills: [],
@@ -57,7 +57,7 @@ function snap(overrides: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
   };
 }
 
-function subAgent(overrides: Partial<SubAgentRow> = {}): SubAgentRow {
+function helper(overrides: Partial<HelperRow> = {}): HelperRow {
   return {
     id: SUB_ID,
     parentAgentId: AGENT_ID,
@@ -97,7 +97,7 @@ function grant(overrides: Partial<ToolGrantRow> = {}): ToolGrantRow {
   return {
     id: '00000000-0000-0000-0000-0000000000c1',
     agentId: AGENT_ID,
-    subAgentId: null,
+    helperId: null,
     toolKind: 'native',
     toolRef: 'web_search',
     mcpServerId: null,
@@ -124,21 +124,21 @@ function onlyRebuild(plan: ReturnType<typeof diffSnapshots>) {
   return action as { kind: 'rebuild'; reason: string };
 }
 
-test('adding a sub-agent rebuilds the owning agent (reason: graph)', () => {
+test('adding a helper rebuilds the owning agent (reason: graph)', () => {
   const before = snap();
-  const after = snap({ subAgents: [subAgent()] });
+  const after = snap({ helpers: [helper()] });
   const reason = onlyRebuild(diffSnapshots(before, after)).reason;
   assert.match(reason, /graph/);
 });
 
 test('editing a referenced skill body rebuilds the agent', () => {
   const base = {
-    subAgents: [subAgent({ skillId: SKILL_ID })],
+    helpers: [helper({ skillId: SKILL_ID })],
     skills: [skill()],
   };
   const before = snap(base);
   const after = snap({
-    subAgents: [subAgent({ skillId: SKILL_ID })],
+    helpers: [helper({ skillId: SKILL_ID })],
     skills: [skill({ body: 'You research things, deeply.' })],
   });
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
@@ -147,15 +147,15 @@ test('editing a referenced skill body rebuilds the agent', () => {
 test('an unrelated skill edit does NOT rebuild the agent', () => {
   const before = snap({ skills: [skill()] });
   const after = snap({ skills: [skill({ body: 'changed' })] });
-  // No sub-agent references this skill → no graph change for the agent.
+  // No helper references this skill → no graph change for the agent.
   assert.equal(diffSnapshots(before, after).actions.length, 0);
 });
 
-test('granting a tool to a sub-agent rebuilds the agent', () => {
-  const before = snap({ subAgents: [subAgent()] });
+test('granting a tool to a helper rebuilds the agent', () => {
+  const before = snap({ helpers: [helper()] });
   const after = snap({
-    subAgents: [subAgent()],
-    toolGrants: [grant({ agentId: null, subAgentId: SUB_ID })],
+    helpers: [helper()],
+    toolGrants: [grant({ agentId: null, helperId: SUB_ID })],
   });
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
 });
@@ -228,7 +228,7 @@ test('adding a schedule produces NO orchestrator action', () => {
 
 test('idempotent: identical graph-populated snapshot yields zero actions', () => {
   const populated = snap({
-    subAgents: [subAgent({ skillId: SKILL_ID })],
+    helpers: [helper({ skillId: SKILL_ID })],
     skills: [skill()],
     toolGrants: [grant()],
   });
@@ -249,7 +249,7 @@ test('removing a persona-skill link rebuilds the owning agent', () => {
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
 });
 
-test('editing a persona-referenced skill body rebuilds the agent (no sub-agent involved)', () => {
+test('editing a persona-referenced skill body rebuilds the agent (no helper involved)', () => {
   const before = snap({
     skills: [skill()],
     personaSkillLinks: [personaLink()],

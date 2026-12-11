@@ -257,7 +257,7 @@ describe('Orchestrator streaming dispatch — a throwing tool (#1093)', () => {
       async runV4Tool() {
         return { resultText: '' };
       },
-      async subAgentResultV4() {
+      async helperResultV4() {
         return { resultText: '' };
       },
       async takeRenderedAnswerV4() {

@@ -2,7 +2,7 @@
  * What `enforce` releases as text. The verifier judges `done.answer`; the
  * text deltas the orchestrator streamed can say more than that answer. A
  * response it discards and re-runs — a pure-text answer that skipped an
- * obligatory sub-agent consult (#332 layer 3), a file it announced but did
+ * obligatory helper consult (#332 layer 3), a file it announced but did
  * not build — has already been streamed as deltas when it is discarded, and
  * its text is not in `done.answer`. So a released turn never replays the raw
  * deltas: it carries the text of `done.answer` (without the disclosure block

@@ -134,7 +134,7 @@ describe('claudeCliAdapter (Shape-2)', () => {
    * never asked the detector where the binary is, so it probed and spawned the
    * image binary while the admin UI reported the one in the runtime install
    * dir. It now shares `resolveClaudeCliBin()` with the other kernel-side
-   * spawn sites (CLI sub-agents, the builder, the preview chat).
+   * spawn sites (CLI helpers, the builder, the preview chat).
    */
   describe('binary resolution (#1085)', () => {
     let dir: string;

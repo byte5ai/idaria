@@ -15,7 +15,7 @@
  * builder's own parity test exists to prevent.
  *
  * ORDER IS THE CONTRACT: instructions → persona → boundaries → sycophancy.
- * It is the order the retired agent runtime used for its sub-agents
+ * It is the order the retired agent runtime used for its helpers
  * (`[header, persona, boundaries, sycophancy, skill]`): who you are, how you
  * sound, what you must not do, how not to flatter. Identity text takes the header slot
  * because it is the operator's own words about this agent.

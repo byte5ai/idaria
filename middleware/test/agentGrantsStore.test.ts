@@ -9,7 +9,7 @@
  * typed `ToolGrantRow.grantEpoch` field instead of making the UI dig through
  * untyped config.
  *
- * Pool is stubbed (same pattern as agentGraphStoreSubAgentModelValidation):
+ * Pool is stubbed (same pattern as agentGraphStoreHelperModelValidation):
  * the contract under test is which SQL is sent with which params, and how
  * rows map back — not Postgres itself.
  */
@@ -45,7 +45,7 @@ function toolGrantDbRow(overrides: Record<string, unknown> = {}): Record<string,
   return {
     id: '00000000-0000-0000-0000-0000000000aa',
     agent_id: AGENT_ID,
-    subagent_id: null,
+    helper_id: null,
     tool_kind: 'mcp',
     tool_ref: 'search',
     mcp_server_id: SERVER_ID,
@@ -57,7 +57,7 @@ function toolGrantDbRow(overrides: Record<string, unknown> = {}): Record<string,
 
 // ── listToolGrantsForAgent ──────────────────────────────────────────────────
 
-test('listToolGrantsForAgent reads the agent AND its sub-agents, ordered by created_at', async () => {
+test('listToolGrantsForAgent reads the agent AND its helpers, ordered by created_at', async () => {
   const { pool, calls } = fakePool([toolGrantDbRow()]);
   const store = new AgentGraphStore(pool);
   const rows = await store.listToolGrantsForAgent(AGENT_ID);
@@ -66,14 +66,14 @@ test('listToolGrantsForAgent reads the agent AND its sub-agents, ordered by crea
   const { sql, params } = calls[0]!;
   assert.match(sql, /FROM agent_tool_grants/);
   assert.match(sql, /WHERE agent_id = \$1/);
-  // agent_tool_grants is a XOR table (0003): a sub-agent-held grant has
+  // agent_tool_grants is a XOR table (0003): a helper-held grant has
   // agent_id NULL. The read must attribute those rows to the parent agent,
   // matching assembleGraph/indexGraph — an agent_id-only filter silently
-  // hides sub-agent grants from the detail page (W0c review).
+  // hides helper grants from the detail page (W0c review).
   assert.match(
     sql,
-    /subagent_id IN \(SELECT id FROM agent_subagents WHERE parent_agent_id = \$1\)/,
-    'sub-agent-held grants must be attributed to the parent agent',
+    /helper_id IN \(SELECT id FROM agent_helpers WHERE parent_agent_id = \$1\)/,
+    'helper-held grants must be attributed to the parent agent',
   );
   assert.match(sql, /ORDER BY created_at/);
   assert.deepEqual(params, [AGENT_ID]);
@@ -84,15 +84,15 @@ test('listToolGrantsForAgent reads the agent AND its sub-agents, ordered by crea
   assert.equal(rows[0]!.mcpServerId, SERVER_ID);
 });
 
-test('listToolGrantsForAgent maps a sub-agent-held row (agent_id NULL) faithfully', async () => {
-  const SUB_AGENT_ID = '00000000-0000-0000-0000-0000000000cc';
+test('listToolGrantsForAgent maps a helper-held row (agent_id NULL) faithfully', async () => {
+  const HELPER_ID = '00000000-0000-0000-0000-0000000000cc';
   const { pool } = fakePool([
-    toolGrantDbRow({ agent_id: null, subagent_id: SUB_AGENT_ID }),
+    toolGrantDbRow({ agent_id: null, helper_id: HELPER_ID }),
   ]);
   const store = new AgentGraphStore(pool);
   const [row] = await store.listToolGrantsForAgent(AGENT_ID);
   assert.equal(row!.agentId, null);
-  assert.equal(row!.subAgentId, SUB_AGENT_ID, 'sub_agent attribution must survive the mapper');
+  assert.equal(row!.helperId, HELPER_ID, 'helper attribution must survive the mapper');
 });
 
 test('listToolGrantsForAgent is SELECT-only — never writes', async () => {

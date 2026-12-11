@@ -7,8 +7,8 @@ import {
   MEMORY_TOOL_COMMANDS_HELP,
   MEMORY_TOOL_INPUT_SCHEMA,
   MEMORY_TOOL_NAME,
-} from './registry/subAgentMemoryTool.js';
-import type { SubAgentMemoryHandler } from './turnContext.js';
+} from './registry/helperMemoryTool.js';
+import type { HelperMemoryHandler } from './turnContext.js';
 
 /** The slice of the dispatch service the loopback MCP server calls. */
 export type LoopbackDispatch = Pick<ToolDispatchService, 'dispatch'>;
@@ -20,7 +20,7 @@ export type LoopbackDispatch = Pick<ToolDispatchService, 'dispatch'>;
  * tree, the context-memory tier block), which the CLI prompt must carry too.
  */
 export interface CliTurnMemory {
-  readonly handler: SubAgentMemoryHandler;
+  readonly handler: HelperMemoryHandler;
   readonly instructions: string;
 }
 
@@ -42,7 +42,7 @@ export const CLI_MEMORY_RULES = [
  * #1102 — the `memory` tool as the subscription CLI sees it over the loopback
  * MCP server. In-process the orchestrator advertises Anthropic's typed tool
  * (`memory_20250818`), which an MCP listing cannot express, so the commands are
- * spelled out like the sub-agent memory tool's (#904).
+ * spelled out like the helper memory tool's (#904).
  */
 export const CLI_MEMORY_TOOL_SPEC: DispatchableToolSpec = {
   name: MEMORY_TOOL_NAME,
@@ -87,7 +87,7 @@ export const CLI_MEMORY_UNBOUND_ERROR =
  */
 export function turnMemoryDispatch(
   base: LoopbackDispatch,
-  memory: SubAgentMemoryHandler | undefined,
+  memory: HelperMemoryHandler | undefined,
 ): LoopbackDispatch {
   return {
     dispatch: async (name, input, options): Promise<ToolDispatchResult> => {

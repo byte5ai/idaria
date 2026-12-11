@@ -21,7 +21,7 @@ import {
   type McpServerRow,
 } from '@idaria/orchestrator';
 
-import { mcpRowToConfig } from '../agents/subAgentToolHydration.js';
+import { mcpRowToConfig } from '../agents/helperToolHydration.js';
 
 export function createMcpInputReplayer(deps: {
   readonly listServers: () => Promise<readonly McpServerRow[]>;

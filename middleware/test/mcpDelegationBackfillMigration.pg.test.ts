@@ -398,6 +398,7 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
     assert.ok(sql, 'migration 0003 is missing');
     const createTable = /CREATE TABLE IF NOT EXISTS agent_tool_grants \(([^;]+)\);/.exec(sql)?.[1];
     assert.ok(createTable, '0003 no longer creates agent_tool_grants');
+    // The column as 0003 created it; migration 0153 renames it to helper_id.
     for (const column of ['agent_id', 'subagent_id', 'tool_kind', 'tool_ref', 'mcp_server_id']) {
       assert.match(createTable, new RegExp(`\\b${column}\\b`), `agent_tool_grants lost the ${column} column`);
     }

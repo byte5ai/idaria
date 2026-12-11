@@ -81,7 +81,7 @@ export interface UsageByKey {
   readonly cacheCreationTokens: number;
   /**
    * #1393 — set when this row folds several raw `source` values together:
-   * `'builder'` for every `sub-agent builder-<draftId>`, `'other'` for the tail
+   * `'builder'` for every `helper builder-<draftId>`, `'other'` for the tail
    * past {@link BY_SOURCE_LIMIT}. Absent on an ordinary row.
    */
   readonly group?: UsageKeyGroup | undefined;
@@ -108,11 +108,11 @@ export interface UsageBucket {
 export type UsageBucketSize = 'hour' | 'day';
 
 /**
- * #1393 — the builder names its sub-agent `builder-<draftId>`, so every draft
+ * #1393 — the builder names its helper `builder-<draftId>`, so every draft
  * became its own "By source" row. They fold into one row under this key.
  */
-export const BUILDER_SOURCE_PREFIX = 'sub-agent builder-';
-export const BUILDER_SOURCE_KEY = 'sub-agent builder';
+export const BUILDER_SOURCE_PREFIX = 'helper builder-';
+export const BUILDER_SOURCE_KEY = 'helper builder';
 /** Key of the row the "By source" tail folds into. */
 export const OTHER_SOURCE_KEY = 'other';
 /** #1393 — "By source" shows this many rows, then one "Other" row. */
@@ -257,7 +257,7 @@ async function fetchByKey(
   // Builder chat and preview have separate sources but count the same draft.
   const keyExpr = column === 'source' ? SOURCE_KEY_EXPR : 'model';
   const membersExpr = column === 'source'
-    ? `COUNT(DISTINCT regexp_replace(source, '^sub-agent builder-preview-', 'sub-agent builder-'))`
+    ? `COUNT(DISTINCT regexp_replace(source, '^helper builder-preview-', 'helper builder-'))`
     : '1';
   const { rows } = await pool.query(
     `SELECT

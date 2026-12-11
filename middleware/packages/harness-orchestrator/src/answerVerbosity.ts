@@ -4,7 +4,7 @@
  * ## Why this exists
  *
  * Orchestrator answers tend to narrate: the model receives every domain
- * agent's result raw (`localSubAgent` joins the text parts, the tool result
+ * agent's result raw (`localHelper` joins the text parts, the tool result
  * passes them through untouched) and re-tells them in full, so a one-number
  * question comes back as three paragraphs. Nothing in the prompt names a
  * target size, and `orchestrator_max_tokens` is floored at the default, so it

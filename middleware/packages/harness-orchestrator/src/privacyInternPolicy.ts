@@ -271,7 +271,7 @@ export function isPromptMaskedUploadCall(
 /**
  * What a model gets in place of a tool result the Privacy Shield could not
  * intern (`internToolResultV4` threw). Every seam that interns fails closed —
- * the orchestrator's dispatch, `LocalSubAgent`, `ToolDispatchService` and the
+ * the orchestrator's dispatch, `LocalHelper`, `ToolDispatchService` and the
  * MCP input-card replay: the raw result never reaches the model, on a
  * verifier re-entry's replay neither (`toolReplayLedger.ts`).
  *

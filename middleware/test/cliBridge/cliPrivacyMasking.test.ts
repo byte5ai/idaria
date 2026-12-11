@@ -258,7 +258,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     assert.equal(spawned.length, 0);
   });
 
-  it('a sub-agent asked inside a guarded turn masks through the caller handle and does not restore', async () => {
+  it('a helper asked inside a guarded turn masks through the caller handle and does not restore', async () => {
     const spawned: Spawned[] = [];
     const caller = {
       maskUserPrompt: async (text: string) => ({
@@ -278,7 +278,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     assert.equal(answer.text, `Antwort ${SURROGATE}`);
   });
 
-  it('a sub-agent under a caller handle with the v4 data plane gets the sub-agent directive (#2301)', async () => {
+  it('a helper under a caller handle with the v4 data plane gets the helper directive (#2301)', async () => {
     const spawned: Spawned[] = [];
     const caller = {
       maskUserPrompt: async (text: string) => ({
@@ -299,7 +299,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     assert.match(prompt, /DATENSCHUTZ \(Privacy Shield\)/);
   });
 
-  it('a sub-agent whose prompt the caller handle cannot mask is not spawned', async () => {
+  it('a helper whose prompt the caller handle cannot mask is not spawned', async () => {
     const spawned: Spawned[] = [];
     const caller = {
       maskUserPrompt: async () => ({ outcome: 'blocked' as const, reason: 'C0 failed' }),

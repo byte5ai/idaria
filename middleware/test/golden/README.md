@@ -78,7 +78,7 @@ claim).
   live model to populate `value`.
 - **v2 (#639), Gap 3 — still open:** a full-turn eval
   (`userMessage → live orchestrator answer → verdict`) pinned to
-  `ORCHESTRATOR_MODEL`/`SUB_AGENT_MODEL`. Deliberately deferred: it needs a
+  `ORCHESTRATOR_MODEL`/`HELPER_MODEL`. Deliberately deferred: it needs a
   headless turn runner that does not yet exist, and it is the larger lift called
   out as its own slice in #639. Until it lands, a model/prompt regression in the
   orchestrator itself (e.g. it stops calling a domain tool) is out of scope

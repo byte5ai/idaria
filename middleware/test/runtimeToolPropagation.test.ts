@@ -27,24 +27,24 @@ function fakeRegistry(slugs: string[]) {
   };
 }
 
-/** Registers one sub-agent tool named after the Agent. */
-const subAgentTools = (slug: string, built: Built): number => {
+/** Registers one helper tool named after the Agent. */
+const helperTools = (slug: string, built: Built): number => {
   built.tools.push(`ask_${slug}_helper`);
   return 1;
 };
 
-test('hydrateAgentRegistry: registers every Agent’s sub-agent tools and counts them', () => {
+test('hydrateAgentRegistry: registers every Agent’s helper tools and counts them', () => {
   const reg = fakeRegistry(['fallback', 'marketing']);
   const logs: string[] = [];
-  const n = hydrateAgentRegistry(reg, { hydrateSubAgentTools: subAgentTools, log: (m) => logs.push(m) });
+  const n = hydrateAgentRegistry(reg, { hydrateHelperTools: helperTools, log: (m) => logs.push(m) });
   assert.equal(n, 2);
   assert.deepEqual(reg.entries.map((e) => e.built.tools), [['ask_fallback_helper'], ['ask_marketing_helper']]);
-  assert.match(logs[0] ?? '', /2 sub-agent tool registrations across 2 agent\(s\)/);
+  assert.match(logs[0] ?? '', /2 helper tool registrations across 2 agent\(s\)/);
 });
 
 test('hydrateAgentRegistry: a rebuilt Agent is hydrated again', () => {
   const reg = fakeRegistry(['fallback']);
-  hydrateAgentRegistry(reg, { hydrateSubAgentTools: subAgentTools, log: () => undefined });
+  hydrateAgentRegistry(reg, { hydrateHelperTools: helperTools, log: () => undefined });
   assert.deepEqual(reg.rebuild('fallback').tools, ['ask_fallback_helper']);
 });
 
@@ -54,7 +54,7 @@ test('rebinder: a re-activation hydrates the LIVE registry, not the boot one', (
   const logs: string[] = [];
   const rebinder = createOrchestratorToolRebinder({ getRegistry: () => live, log: (m) => logs.push(m) });
   rebinder.setRegistryHydrator((reg) => {
-    hydrateAgentRegistry(reg, { hydrateSubAgentTools: subAgentTools, log: () => undefined });
+    hydrateAgentRegistry(reg, { hydrateHelperTools: helperTools, log: () => undefined });
   });
 
   live = fakeRegistry(['fallback']);

@@ -142,12 +142,12 @@ export function formatScopedEntry(source: FieldSource, path: string): string | u
 }
 
 /**
- * Pseudo-tools a `*` entry never covers: a sub-agent's free-form prose
- * narration interned as JSON. Its keys are whatever the sub-agent's model
+ * Pseudo-tools a `*` entry never covers: a helper's free-form prose
+ * narration interned as JSON. Its keys are whatever the helper's model
  * wrote, not a tool's schema the operator looked at. Name it explicitly to
  * clear a field there.
  */
-const WILDCARD_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(['sub-agent']);
+const WILDCARD_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(['helper']);
 
 /** Does `entry` cover `path` of rows from `source`? */
 export function entryCovers(entry: NonPersonalFieldEntry, source: FieldSource, path: string): boolean {

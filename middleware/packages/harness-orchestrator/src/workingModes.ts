@@ -4,13 +4,13 @@
  * An Agent can attach N skills as working modes (`agent_persona_skills`; the
  * table keeps its name). Per turn, a cheap classifier picks which (if any)
  * mode fits the user's message; the chosen skill shapes HOW the agent works on
- * the request — approach, structure, focus — without a sub-agent hop.
+ * the request — approach, structure, focus — without a helper hop.
  *
  * WHAT A MODE MAY NOT DO (INV-3). A mode never changes who answers. Its body
  * is composed BENEATH the agent's fixed identity, personality and boundaries
  * ({@link withWorkingMode}); it never replaces the identity part of the system
  * prompt, and the answer's speaker is untouched. The selection is the agent's
- * internal helper (INV-1): it runs on a model the agent's own policy allows,
+ * helper (INV-1): it runs on a model the agent's own policy allows,
  * inside the agent's turn, so its usage is booked on that turn.
  *
  * Progressive disclosure: the classifier only ever sees each candidate's

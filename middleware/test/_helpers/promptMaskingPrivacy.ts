@@ -116,7 +116,7 @@ export function promptMaskingPrivacy(options: PromptMaskingOptions = {}): Prompt
     redactToolErrorText: ({ text }: { text: string }) =>
       Promise.resolve({ outcome: 'redacted' as const, text, spans: [], degraded: false }),
     runV4Tool: () => Promise.resolve({ resultText: '' }),
-    subAgentResultV4: (request: { narration: string }) => Promise.resolve({ resultText: request.narration }),
+    helperResultV4: (request: { narration: string }) => Promise.resolve({ resultText: request.narration }),
     takeRenderedAnswerV4: () => Promise.resolve(undefined),
     v4ToolSpecs: () => [],
     finalizeTurn(turnId: string): Promise<PrivacyReceipt | undefined> {

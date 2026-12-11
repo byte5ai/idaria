@@ -40,7 +40,7 @@ export function sortByToolName<T extends { readonly name: string }>(
 
 /**
  * Same ordering for tool shapes that carry their name on a nested `spec`
- * (`LocalSubAgentTool` has no top-level `name`).
+ * (`LocalHelperTool` has no top-level `name`).
  */
 export function sortBySpecName<
   T extends { readonly spec: { readonly name: string } },

@@ -61,7 +61,7 @@ function grantRow(id: string, toolRef: string): Record<string, unknown> {
   return {
     id,
     agentId: AGENT_ID,
-    subAgentId: null,
+    helperId: null,
     toolKind: 'mcp',
     toolRef,
     mcpServerId: SERVER_ID,

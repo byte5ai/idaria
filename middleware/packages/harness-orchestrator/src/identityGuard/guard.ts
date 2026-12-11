@@ -71,7 +71,7 @@ export interface IdentityJudgeVerdict {
   readonly reason?: string;
 }
 
-/** The model layer. Runs as an internal helper of the speaking agent. */
+/** The model layer. Runs as a helper of the speaking agent. */
 export interface IdentityJudge {
   judge(request: IdentityJudgeRequest, signal: AbortSignal): Promise<IdentityJudgeVerdict>;
 }

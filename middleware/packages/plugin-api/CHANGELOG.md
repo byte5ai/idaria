@@ -10,6 +10,44 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.0.0 — 2026-12-11
+
+**Major (ADR 0049, ADR 0462).** The code follows the glossary: what one agent runs inside itself
+is a **helper**. The former word is gone from every exported name, with no alias. A plugin built
+against 1.x does not compile against 2.0.0 where it uses one of the names below, and its
+`compat.core` has to admit 2.x (`">=2.0 <3.0"`) before this kernel installs or updates it.
+
+Removed (a plugin asking an agent is not a helper, and nothing published the service it resolved):
+
+- `PluginContext.subAgent` and `SubAgentAccessor`.
+- `UnknownSubAgentError`, `SubAgentPermissionDeniedError`, `SubAgentRecursionError`,
+  `SubAgentBudgetExceededError`.
+- `ExtensionRequiredSurface.subAgentCalls`.
+- The manifest permission `permissions.subAgents` (`calls`, `calls_per_invocation`). A manifest
+  that still declares it is rejected by name: the loader skips the package and an upload answers
+  `422 package.retired_permission`. Remove the key; the plugin returns data to the agent that
+  calls it.
+
+Renamed:
+
+| 1.x | 2.0.0 |
+|---|---|
+| `LocalSubAgentTool`, `LocalSubAgentToolSpec`, `LocalSubAgentToolResult` (module `localSubAgentTool`) | `LocalHelperTool`, `LocalHelperToolSpec`, `LocalHelperToolResult` (module `localHelperTool`) |
+| `SubAgentNode` | `HelperNode` |
+| `AgentGraph.subAgents` | `AgentGraph.helpers` |
+| `ToolGrantNode.subAgentId` | `ToolGrantNode.helperId` |
+| `EdgeKind` value `'subagent'` | `'helper'` |
+| `PrivacySubAgentResultV4Request` | `PrivacyHelperResultV4Request` |
+| `PrivacyGuardService.subAgentResultV4(request)` | `PrivacyGuardService.helperResultV4(request)` |
+
+`NativeToolResult` keeps its name (it is now an alias of `LocalHelperToolResult`). Doc comments
+follow the word throughout.
+
+Shipped with it: `@idaria/llm-provider-api` 0.2.0 (`ModelRole` value `'subagent'` is `'helper'`)
+and `@idaria/channel-sdk` 0.5.0 (peer `@idaria/plugin-api` `^2.0.0`; the run-trace field
+`RunAgentInvocation.internalHelper` is `helper`). The archetype manifest value `sub_agent` in
+`archetype.omits` and `archetype.omission_reasons` is `helper`.
+
 ## 1.139.1 — 2026-12-10
 
 Doc comments only: the examples in `pluginContext.ts` no longer name byte5. No type change;

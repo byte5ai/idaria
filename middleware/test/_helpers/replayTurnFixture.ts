@@ -318,7 +318,7 @@ export function maskingPrivacy(): MaskingPrivacy {
     async runV4Tool() {
       return { resultText: '' };
     },
-    async subAgentResultV4(request: { narration: string }) {
+    async helperResultV4(request: { narration: string }) {
       return { resultText: `«bridged» ${request.narration}` };
     },
     async takeRenderedAnswerV4() {

@@ -3,12 +3,12 @@
  *
  * A dispatch seam guards what a handler RETURNS. Code running INSIDE the
  * handler reads its privacy handle from `turnContext`: a domain tool's
- * `LocalSubAgent` (its inner tool results, inner tool errors and the requests
- * to its own model provider), a plugin tool asking a sub-agent
- * (`ctx.subAgent.ask`), a nested dispatcher's ambient fallback. The chat path
+ * `LocalHelper` (its inner tool results, inner tool errors and the requests
+ * to its own model provider), a plugin tool asking a helper
+ * (`ctx.helper.ask`), a nested dispatcher's ambient fallback. The chat path
  * runs every handler inside its turn scope, so they find the turn's handle. A
  * standalone dispatcher — the public MCP endpoint — runs outside any turn, so
- * that read found nothing, and a sub-agent's provider received what the API
+ * that read found nothing, and a helper's provider received what the API
  * caller only ever saw masked.
  */
 

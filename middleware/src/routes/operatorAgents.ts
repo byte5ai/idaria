@@ -4395,8 +4395,8 @@ export function createOperatorAgentsRouter(
 
   // ── per-agent grant read model (W0c, #861) ──────────────────────────
   // One response for the agent detail page: the agent's `agent_tool_grants`
-  // rows — held directly OR by one of its sub-agents, matching the graph
-  // reads' attribution rule; `sub_agent_id` tells the rows apart — (grant
+  // rows — held directly OR by one of its helpers, matching the graph
+  // reads' attribution rule; `helper_id` tells the rows apart — (grant
   // epoch included — bumpMcpGrantEpoch stamps config.verdictEpoch, surfaced
   // as `grant_epoch`) plus the `plugin_mcp_grants` of every plugin assigned
   // to the agent. `tool_ref` is normalized via `mcpToolNameFromRef` (the
@@ -4452,7 +4452,7 @@ export function createOperatorAgentsRouter(
                   serverById.get(g.mcpServerId)?.name ?? '',
                 )
               : g.toolRef,
-          sub_agent_id: g.subAgentId,
+          helper_id: g.helperId,
           mcp_server_id: g.mcpServerId,
           server_name: g.mcpServerId
             ? (serverById.get(g.mcpServerId)?.name ?? null)

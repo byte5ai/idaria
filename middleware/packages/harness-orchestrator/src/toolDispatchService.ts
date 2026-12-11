@@ -1,7 +1,7 @@
 /**
  * Standalone tool dispatcher — the entry point that is NOT the Orchestrator turn
  * loop. Serves the loopback MCP server (subscription-CLI provider), the CLI
- * bridge, and CLI sub-agents; it is also the path any future public MCP endpoint
+ * bridge, and CLI helpers; it is also the path any future public MCP endpoint
  * (#542) would dispatch through.
  *
  * It replicates the native-handler and DomainTool branches of
@@ -25,7 +25,7 @@ import {
   isWriteCapableTool,
   nativeToolDispatchText,
 } from '@idaria/plugin-api';
-import { repeatRefusedNotice } from './subAgentUnknownOutcome.js';
+import { repeatRefusedNotice } from './helperUnknownOutcome.js';
 import { replayMissNotice, runHandlerAtMostOnce } from './toolReplayLedger.js';
 import { withUploadNamesMasked } from './uploadIngest.js';
 import { McpAuthPromptMint, notePendingMcpConnect, runWithMcpAuthPromptMint } from './mcp/mcpAuthPromptMint.js';
@@ -131,7 +131,7 @@ export interface DispatchableToolSpec {
  * public endpoint, where every call arrives with an API key or token that has to
  * be attributable and scope-checked.
  *
- * Optional by construction: the loopback and CLI-sub-agent paths pass nothing and
+ * Optional by construction: the loopback and CLI-helper paths pass nothing and
  * behave exactly as before. When #438/#439's `harness-api-key-auth` lands, the
  * public endpoint fills this in from the verified credential; nothing downstream
  * has to change shape again.
@@ -237,9 +237,9 @@ export class ToolDispatchService {
        * turn, every plugin and MCP tool call is an egress. The refusal text.
        */
       readonly scopeLabelEgress?: (name: string, input: unknown) => Promise<string | undefined>;
-      /** Static sub-agent tools (M1 tests / fixed sets). */
+      /** Static helper tools (M1 tests / fixed sets). */
       readonly domainTools?: readonly DomainTool[];
-      /** Live sub-agent tools — read on every dispatch/list so sub-agents that
+      /** Live helper tools — read on every dispatch/list so helpers that
        *  attach to the orchestrator AFTER construction (the normal post-activate
        *  flow via `registerDomainTool`) are reachable. Takes precedence over the
        *  static list when present. */
@@ -260,7 +260,7 @@ export class ToolDispatchService {
        * `Orchestrator.isToolGranted` of the Agent this dispatcher serves. A
        * tool it denies is neither advertised nor run. Absent ⇒ ungated (the
        * legacy single-Agent path, the public MCP endpoint whose key bindings
-       * name the exact tools, and the CLI sub-agent's own fixed tool set).
+       * name the exact tools, and the CLI helper's own fixed tool set).
        */
       readonly isToolGranted?: (
         name: string,
@@ -288,7 +288,7 @@ export class ToolDispatchService {
       /**
        * Run no tool handler without a privacy handle. With none resolvable at
        * dispatch time the call answers with a dispatcher-authored notice and
-       * no handler runs, so nothing beneath it (a sub-agent's model loop) can
+       * no handler runs, so nothing beneath it (a helper's model loop) can
        * reach a model unguarded. The public MCP endpoint sets this whenever
        * masking is required; the loopback and CLI dispatchers leave it off
        * (parity: no provider installed ⇒ nothing is masked).
@@ -521,7 +521,7 @@ export class ToolDispatchService {
       };
     }
     // The request's tool replay ledger, from the AMBIENT turn context only —
-    // a CLI sub-agent's loopback calls run in the snapshot of the parent's
+    // a CLI helper's loopback calls run in the snapshot of the parent's
     // dispatch scope, the public MCP endpoint runs outside any turn and sees
     // none (`toolReplayLedger.ts`). Nothing on this path is known read-only.
     const ledger = turnContext.current()?.toolReplayLedger;
@@ -543,7 +543,7 @@ export class ToolDispatchService {
     try {
       if (replay?.kind === 'rejection') throw replay.error;
       // The handler runs with this dispatch's handle as the ambient one, so a
-      // sub-agent model loop inside it is guarded too (`handlerPrivacyScope.ts`).
+      // helper model loop inside it is guarded too (`handlerPrivacyScope.ts`).
       raw =
         replay?.kind === 'result'
           ? (replay.value as NativeToolOutput)
@@ -869,18 +869,18 @@ export class ToolDispatchService {
 //
 // CLOSED: what runs INSIDE a handler. The handler runs with the dispatch's
 // handle as the ambient `turnContext.privacyHandle`
-// (`runHandlerInPrivacyScope`), so a domain tool's `LocalSubAgent` masks its
+// (`runHandlerInPrivacyScope`), so a domain tool's `LocalHelper` masks its
 // inner results and tool errors before its own model sees them, as on the chat
 // path; `requirePrivacyHandle` runs no handler when no handle resolves.
 //
 // KEPT IN SYNC: the request's tool replay ledger (`toolReplayLedger.ts`).
 // `invoke` asks the AMBIENT `turnContext.toolReplayLedger` before the handler
 // runs, exactly like `Orchestrator.dispatchToolDeadlined` and
-// `LocalSubAgent.dispatch`: a verifier re-entry replays the first run's
+// `LocalHelper.dispatch`: a verifier re-entry replays the first run's
 // outcome (a thrown handler as the same rejection, through `thrownResult`), a
 // call outside the first run is refused, and an identical repeat of a call
 // whose outcome is unknown is refused in every pass. Nothing on this path is
-// known read-only. A CLI sub-agent's loopback calls run in the snapshot of the
+// known read-only. A CLI helper's loopback calls run in the snapshot of the
 // parent's dispatch scope and see the ledger; the public MCP endpoint and the
 // top-level CLI chat agent run outside any orchestrator turn and see none, so
 // they dispatch exactly as before.
@@ -892,8 +892,8 @@ export class ToolDispatchService {
 //     read_attachment, find_free_slots, book_meeting
 //   - `v4_*` verb/render tool routing via `privacy.runV4Tool` (needs the turn's
 //     data-plane engine; here such a name resolves to "unknown tool")
-//   - sub-agent dataset bridging (`subAgentDatasetSink` / `subAgentResultV4`)
-//     and the Slice-2.5 sub-agent bypass flag
+//   - helper dataset bridging (`helperDatasetSink` / `helperResultV4`)
+//     and the Slice-2.5 helper bypass flag
 //   - MCP → Knowledge-Graph ingestion (needs `knowledgeGraph` + turn user id)
 //   - canvas sentinel tap (`canvasSentinelSink`)
 //   - the W0-2 per-tool dispatch deadline and its late-result firewall

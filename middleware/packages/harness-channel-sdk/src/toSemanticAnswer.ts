@@ -142,16 +142,16 @@ function humanizeAgentLabel(agentName: string): string {
  * non-streaming `toSemanticAnswer` conversion (Teams et al.) AND the
  * streaming `done` event construction (web-ui) build the identical
  * harness-sourced array — one derivation, not a client-reimplemented one, so
- * the tamper-evidence property (empty when no sub-agent really ran) holds on
+ * the tamper-evidence property (empty when no helper really ran) holds on
  * every channel.
  */
 export function deriveAgentsConsulted(
   runTrace: Pick<RunTracePayload, 'agentInvocations'> | undefined,
 ): AgentConsultation[] | undefined {
-  // #2050 — an internal helper's run is the agent's own work, never a
-  // consulted agent (spec 2042 §5.2 "DB sub-agents"). It stays in the trace.
+  // #2050 — a helper's run is the agent's own work, never a
+  // consulted agent (spec 2042 §5.2 "DB helpers"). It stays in the trace.
   const consulted = (runTrace?.agentInvocations ?? []).filter(
-    (inv) => inv.internalHelper !== true,
+    (inv) => inv.helper !== true,
   );
   return consulted.length > 0
     ? consulted.map((inv) => ({
@@ -304,7 +304,7 @@ export function toSemanticAnswer(
   const verifier = connectorVerifierBadge(r.verifier);
 
   // #332 Layer 1 — curate a tamper-evident consulted-agents footer from the
-  // deterministic run-trace. This is the ONLY sub-agent signal Teams/Telegram
+  // deterministic run-trace. This is the ONLY helper signal Teams/Telegram
   // get; the raw `runTrace` stays dropped (see header). Built by the harness,
   // outside the LLM's output stream — a fabricated "I asked X" with no real
   // invocation yields an empty array here.

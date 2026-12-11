@@ -7,13 +7,13 @@ import {
 
 /**
  * What the answer verifier reads from a turn's run trace: the tools and
- * sub-agents it called, whether it reached the knowledge graph, and the tool
+ * helpers it called, whether it reached the knowledge graph, and the tool
  * postcondition violations the bridge recorded. Pure; used by
  * `VerifierService.safeVerify` to build the pipeline input.
  */
 
 /**
- * Flatten a RunTrace into the list of tool / sub-agent names invoked in
+ * Flatten a RunTrace into the list of tool / helper names invoked in
  * this turn. Used by the pipeline's trace-cross-check rule to spot
  * accounting/HR numeric claims that arrived WITHOUT a fresh domain-tool
  * call — i.e. the orchestrator replayed numbers from the context block.
@@ -40,7 +40,7 @@ export function extractToolsCalled(
 
 /**
  * #131 — true when this turn invoked the knowledge-graph (or any of the
- * KG-backed sub-agent / orchestrator tools the verifier counts as
+ * KG-backed helper / orchestrator tools the verifier counts as
  * "fetched evidence"). The pipeline uses this as the gate for the
  * citation-missing check: no KG call ⇒ citations are irrelevant.
  */
@@ -73,7 +73,7 @@ export function extractKnowledgeGraphRefs(
 
 /**
  * Names of the calls in this turn that failed (`isError`), orchestrator and
- * sub-agent alike. A claim of a failed or missing access needs one of them.
+ * helper alike. A claim of a failed or missing access needs one of them.
  * Undefined when no trace is available.
  */
 export function extractFailedToolsCalled(

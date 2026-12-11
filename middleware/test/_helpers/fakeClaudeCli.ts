@@ -4,7 +4,7 @@ import path from 'node:path';
 
 /**
  * A fake `claude` binary on the PATH, for tests that exercise the REAL
- * subscription-CLI factories (`createCliSubAgent` → `CliChatAgent` → spawn)
+ * subscription-CLI factories (`createCliHelper` → `CliChatAgent` → spawn)
  * without a logged-in CLI. Precedent for doctoring PATH:
  * `test/cliInstallService.test.ts`.
  *

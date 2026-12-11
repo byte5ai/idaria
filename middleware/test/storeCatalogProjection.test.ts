@@ -25,7 +25,7 @@ const UPLOAD_SHA = 'c'.repeat(64);
 function hubVersion(id: string, version: string, sha256: string, permissions?: unknown) {
   return {
     version,
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     sha256,
     size_bytes: 1,
     download_url: `${HUB}/registry/${id}/${version}/plugin.zip`,
@@ -132,7 +132,7 @@ function plugin(id: string, over: Partial<Plugin> = {}): Plugin {
     icon_url: null,
     categories: [],
     domain: 'x.y',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],

@@ -84,7 +84,7 @@ export interface ReachEnvironment {
 /** What one agent holds. */
 export interface ReachGrants {
   readonly plugins: readonly { readonly pluginId: string; readonly enabled: boolean }[];
-  /** MCP tool grants of the agent and its internal helpers. */
+  /** MCP tool grants of the agent and its helpers. */
   readonly mcpToolGrants: readonly { readonly mcpServerId: string; readonly toolName: string }[];
   /** `plugin_mcp_grants` of the plugins assigned to the agent. */
   readonly pluginMcpGrants: readonly { readonly pluginId: string; readonly mcpServerId: string }[];

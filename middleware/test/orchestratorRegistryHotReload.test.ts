@@ -633,7 +633,7 @@ test('T020: diffSnapshots is pure — exposes the action set without touching li
 });
 
 /**
- * #1918 — the post-build hook (sub-agent/MCP tool hydration) reads
+ * #1918 — the post-build hook (helper/MCP tool hydration) reads
  * `currentSnapshot()` while the rebuild runs. It must see the snapshot the
  * agent is being built FROM, not the previous one: otherwise a just-enabled
  * MCP server's tools are missing and a re-scan's tool versions lag one

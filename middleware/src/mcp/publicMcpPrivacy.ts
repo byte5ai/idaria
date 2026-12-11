@@ -53,12 +53,12 @@
  * names only the tool (ADR-0212, #1937), dropping whatever text the
  * dispatcher produced.
  *
- * Model calls INSIDE a tool: a domain tool wraps a sub-agent with its own model
+ * Model calls INSIDE a tool: a domain tool wraps a helper with its own model
  * loop. `ToolDispatchService` runs the handler with `handle.forNestedCalls()` as
  * the ambient turn handle, so that loop runs under this gate too: inner tool
- * results are interned before the sub-agent's model sees them, an inner throw
+ * results are interned before the helper's model sees them, an inner throw
  * and an inner `Error:` text reach it only as the withheld notice, and the
- * operator bypass stays off. That masking guards the sub-agent's provider wire
+ * operator bypass stays off. That masking guards the helper's provider wire
  * only — it does not set `masked()`, which stays the signal that the call's
  * OWN result crossed the boundary — while a failure there fails the whole call.
  */
@@ -137,8 +137,8 @@ export function createFailClosedPrivacyGate(base: PrivacyTurnHandle): PublicMcpP
 
   /**
    * Masking that never throws. `ownResult` is false for code nested inside
-   * the call (a sub-agent's inner tool results): that masking guards the
-   * sub-agent's provider wire and says nothing about the text the call hands
+   * the call (a helper's inner tool results): that masking guards the
+   * helper's provider wire and says nothing about the text the call hands
    * back, so it must not satisfy `masked()`. A failure anywhere fails the call.
    */
   const intern = async (
@@ -148,7 +148,7 @@ export function createFailClosedPrivacyGate(base: PrivacyTurnHandle): PublicMcpP
     try {
       // #1561 — the call's own digest goes to the API caller, who has no
       // verb tools and no `v4_render_answer`: ask for the text written for
-      // that reader. A nested result still goes to the sub-agent's model,
+      // that reader. A nested result still goes to the helper's model,
       // which does have them.
       const result = await base.internToolResultV4(
         ownResult ? { ...input, audience: 'public-api' } : input,
@@ -188,7 +188,7 @@ export function createFailClosedPrivacyGate(base: PrivacyTurnHandle): PublicMcpP
      * text with its generic answer anyway (ADR-0212); answering `withheld` makes
      * that explicit and
      * spends no detector — or C1 sidecar call — on text that is never served.
-     * For a sub-agent's inner tool error: the sub-agent model gets the
+     * For a helper's inner tool error: the helper model gets the
      * withheld notice instead of a redacted hint, and no per-turn detector
      * state builds up for a request that is never finalized. Serving redacted
      * error hints here would be a separate decision.
@@ -215,7 +215,7 @@ export function createFailClosedPrivacyGate(base: PrivacyTurnHandle): PublicMcpP
   };
 
   /**
-   * For code nested inside the call — a domain tool's sub-agent loop, which
+   * For code nested inside the call — a domain tool's helper loop, which
    * `ToolDispatchService` runs under this handle (`forNestedCalls`). Same
    * guard, but its masking leaves `masked()` alone.
    */

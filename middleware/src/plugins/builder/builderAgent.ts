@@ -6,13 +6,13 @@ import { fileURLToPath } from 'node:url';
 import type { LlmProvider } from '@idaria/llm-provider';
 import { resolveClaudeCliBin } from '../../platform/cliBinary.js';
 import {
-  LocalSubAgent,
-  createCliSubAgent,
+  LocalHelper,
+  createCliHelper,
   turnClock,
   turnContext,
   type AskObserver,
   type AskOptions,
-  type LocalSubAgentTool,
+  type LocalHelperTool,
 } from '@idaria/orchestrator';
 
 import { ASSETS } from '../../platform/assets.js';
@@ -60,8 +60,8 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
  * its slots with the admin user.
  *
  * Pattern clone of `PreviewChatService.runTurn` (B.3-3): observer→AsyncIterable
- * bridge with queue + resolver, `buildSubAgent` override hook for tests,
- * `useId→toolId` map. Each turn constructs a fresh `LocalSubAgent` with the
+ * bridge with queue + resolver, `buildHelper` override hook for tests,
+ * `useId→toolId` map. Each turn constructs a fresh `LocalHelper` with the
  * draft's current model (hot-switch between Haiku/Sonnet/Opus).
  *
  * Differences from PreviewChatService:
@@ -109,7 +109,7 @@ export type BuilderEvent =
        * on fast turns (< 2s) — see builderAgentHeartbeat.test.ts.
        *
        * Theme E1: `phase` and `tokensStreamedThisIter` are populated once the
-       * LocalSubAgent observer fires its first onIterationPhase/onTokenChunk
+       * LocalHelper observer fires its first onIterationPhase/onTokenChunk
        * callback. They stay optional so existing E0 fixtures and any
        * pre-E1 ring-buffer replays remain valid.
        */
@@ -123,9 +123,9 @@ export type BuilderEvent =
   | {
       /**
        * Theme E1: live token-stream pulse. One per text/tool-input delta
-       * the model emits, throttled at the LocalSubAgent level via the
+       * the model emits, throttled at the LocalHelper level via the
        * approximated chunk count. `tokensPerSec` updates on the trailing
-       * 500ms window — see streamMessageWithObserver in localSubAgent.ts.
+       * 500ms window — see streamMessageWithObserver in localHelper.ts.
        */
       type: 'stream_token_chunk';
       iteration: number;
@@ -149,7 +149,7 @@ export type BuilderEvent =
     }
   | {
       /**
-       * OB-31: per-iteration stop diagnostics. Emitted by the LocalSubAgent
+       * OB-31: per-iteration stop diagnostics. Emitted by the LocalHelper
        * observer hook `onIterationEnd` after the model response is in, before
        * the loop dispatches tools or returns. `stopReason: 'end_turn' &&
        * toolUseCount === 0` after a build announcement is the smoking gun for
@@ -182,7 +182,7 @@ const DEFAULT_MAX_ITERATIONS = 20;
  * Default cap on *consecutive* slot-typecheck failures across all slots
  * within a single turn. A successful slot-typecheck resets the counter
  * to 0. When the cap is hit, `fill_slot` returns an Error: result that
- * stops the LocalSubAgent loop with a user-facing message.
+ * stops the LocalHelper loop with a user-facing message.
  *
  * Sized at 8: empirically, the runaway loop on draft 6fe00ba1 hit
  * buildN=11 before maxIterations stopped it — 8 catches that pattern
@@ -199,7 +199,7 @@ interface Askable {
   ): Promise<string>;
 }
 
-export interface BuilderSubAgentBuildOptions {
+export interface BuilderHelperBuildOptions {
   /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
   readonly markKernelBuilt?: KernelBuiltMarker;
   name: string;
@@ -217,7 +217,7 @@ export interface BuilderSubAgentBuildOptions {
   maxTokens: number;
   maxIterations: number;
   systemPrompt: string;
-  tools: LocalSubAgentTool[];
+  tools: LocalHelperTool[];
 }
 
 /**
@@ -285,17 +285,17 @@ export interface BuilderAgentDeps {
    */
   systemPromptSeed?: () => Promise<string>;
   /**
-   * Override sub-agent construction (test-only fake). Default:
-   * `new LocalSubAgent(opts)`.
+   * Override helper construction (test-only fake). Default:
+   * `new LocalHelper(opts)`.
    */
-  buildSubAgent?: (opts: BuilderSubAgentBuildOptions) => Askable;
+  buildHelper?: (opts: BuilderHelperBuildOptions) => Askable;
   /** Override tool list (test-only). Default: built-in `builderTools()`. */
   tools?: ReadonlyArray<BuilderTool<unknown, unknown>>;
-  subAgentMaxTokens?: number;
-  subAgentMaxIterations?: number;
+  helperMaxTokens?: number;
+  helperMaxIterations?: number;
   /**
    * Cap on consecutive slot-typecheck failures per turn. When hit,
-   * `fill_slot` surfaces an Error: result that stops the LocalSubAgent.
+   * `fill_slot` surfaces an Error: result that stops the LocalHelper.
    * Default `DEFAULT_MAX_CONSECUTIVE_BUILD_FAILURES`.
    */
   maxConsecutiveBuildFailures?: number;
@@ -377,7 +377,7 @@ export interface RunBuilderTurnOptions {
    * #2214 — aborts the turn (the draft lock's stop endpoint, or the route's
    * turn timeout). The turn ends at once with a `builder.turn_stopped` /
    * `builder.turn_timeout` error, its remaining tool calls are refused, its
-   * pending choice cards are cancelled and the sub-agent stops at its next
+   * pending choice cards are cancelled and the helper stops at its next
    * model-call boundary. No assistant entry is written for a stopped turn.
    */
   signal?: AbortSignal;
@@ -395,7 +395,7 @@ export class BuilderAgent {
   private readonly audit: AuditLogger;
   private readonly resolveReferenceCatalog: () => BuilderReferenceCatalog;
   private readonly systemPromptSeed: () => Promise<string>;
-  private readonly buildSubAgent: (opts: BuilderSubAgentBuildOptions) => Askable;
+  private readonly buildHelper: (opts: BuilderHelperBuildOptions) => Askable;
   private readonly tools: ReadonlyArray<BuilderTool<unknown, unknown>>;
   private readonly maxTokens: number;
   private readonly maxIterations: number;
@@ -437,12 +437,12 @@ export class BuilderAgent {
     this.audit = deps.audit ?? createAuditLogger(deps.draftStore);
     this.systemPromptSeed = deps.systemPromptSeed ?? defaultSystemPromptSeed;
     // ADR 0447 rule 2 — the marker stays in this closure, never on the instance.
-    const build = deps.buildSubAgent ?? defaultBuildSubAgent;
+    const build = deps.buildHelper ?? defaultBuildHelper;
     const markKernelBuilt = deps.markKernelBuilt;
-    this.buildSubAgent = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
+    this.buildHelper = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
     this.tools = deps.tools ?? builderTools();
-    this.maxTokens = deps.subAgentMaxTokens ?? DEFAULT_MAX_TOKENS;
-    this.maxIterations = deps.subAgentMaxIterations ?? DEFAULT_MAX_ITERATIONS;
+    this.maxTokens = deps.helperMaxTokens ?? DEFAULT_MAX_TOKENS;
+    this.maxIterations = deps.helperMaxIterations ?? DEFAULT_MAX_ITERATIONS;
     this.maxConsecutiveBuildFailures =
       deps.maxConsecutiveBuildFailures ?? DEFAULT_MAX_CONSECUTIVE_BUILD_FAILURES;
     this.templateRoot = deps.templateRoot;
@@ -460,9 +460,9 @@ export class BuilderAgent {
   runTurn(opts: RunBuilderTurnOptions): AsyncIterable<BuilderEvent> {
     const turnId = opts.turnId ?? randomUUID();
     // #1392 — open a turn scope so the cost ledger can attribute the rows the
-    // builder sub-agent writes (one per streamed iteration). The recorder only
+    // builder helper writes (one per streamed iteration). The recorder only
     // reads ids from a scope that carries `sessionScope`; without one every
-    // `sub-agent builder-<draftId>` row had NULL `turn_id`/`session_id`. Both
+    // `helper builder-<draftId>` row had NULL `turn_id`/`session_id`. Both
     // callers (the builder chat route and AutoFix) come through here.
     // `runGenerator`, not `enter`: this is a generator (see turnContext.enter).
     return turnContext.runGenerator(
@@ -580,7 +580,7 @@ export class BuilderAgent {
     };
 
     const inFlightTools = new InFlightToolCalls();
-    const subAgentTools = this.tools.map((tool) =>
+    const helperTools = this.tools.map((tool) =>
       bridgeBuilderTool(tool, toolCtx, opts.signal, inFlightTools),
     );
     const systemPrompt = await this.composedSystemPrompt(draft.spec, draft.slots ?? {});
@@ -608,7 +608,7 @@ export class BuilderAgent {
       return;
     }
 
-    const subAgent = this.buildSubAgent({
+    const helper = this.buildHelper({
       name: `builder-${opts.draftId}`,
       ...(resolved.provider ? { provider: resolved.provider } : {}),
       ...(resolved.cliModel ? { cliModel: resolved.cliModel } : {}),
@@ -616,7 +616,7 @@ export class BuilderAgent {
       maxTokens: this.maxTokens,
       maxIterations: this.maxIterations,
       systemPrompt,
-      tools: subAgentTools,
+      tools: helperTools,
     });
 
     const queue: BuilderEvent[] = [];
@@ -765,7 +765,7 @@ export class BuilderAgent {
     // insurance against orphaned timers in error paths.
     heartbeatTimer.unref?.();
 
-    // LocalSubAgent.ask is single-turn — no native message-array API yet.
+    // LocalHelper.ask is single-turn — no native message-array API yet.
     // Inject the prior transcript as an XML-tagged context block so the
     // model can read what was said before. Without this the BuilderAgent
     // would forget the answer to its own architecture-fork questions on
@@ -777,10 +777,10 @@ export class BuilderAgent {
 
     // OB-31 phase-detection: if the user's message reads like a Build-
     // command, declare a per-turn obligation that `fill_slot` must be
-    // invoked at least once. The LocalSubAgent enforces it by re-iterating
+    // invoked at least once. The LocalHelper enforces it by re-iterating
     // with tool_choice when the model would naturally exit without ever
     // having called fill_slot; on the subscription CLI path
-    // `createCliSubAgent` re-prompts once after the turn instead (#1072).
+    // `createCliHelper` re-prompts once after the turn instead (#1072).
     // Detection runs against the raw user
     // message — composeContextualMessage wraps it in XML for the model
     // but the heuristic ignores the surrounding history (the user's
@@ -802,7 +802,7 @@ export class BuilderAgent {
     };
     opts.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const askPromise = subAgent
+    const askPromise = helper
       .ask(contextualMessage, observer, askOptions)
       .then((text) => {
         assistantText = text;
@@ -830,7 +830,7 @@ export class BuilderAgent {
       }
 
       if (opts.signal && isStopped()) {
-        // Stopped before the sub-agent answered: wait (bounded) for tool
+        // Stopped before the helper answered: wait (bounded) for tool
         // calls already running, so none of them writes to the draft after
         // the lock is gone. New calls are refused by the bridge, and the
         // detached `askPromise` settles on its own (its handlers never
@@ -940,7 +940,7 @@ function bridgeBuilderTool(
   ctx: BuilderToolContext,
   signal?: AbortSignal,
   inFlight?: InFlightToolCalls,
-): LocalSubAgentTool {
+): LocalHelperTool {
   const schema = zodToJsonSchema(tool.input);
   const properties =
     schema.properties && typeof schema.properties === 'object'
@@ -1002,7 +1002,7 @@ async function runBridgedTool(
     if (typeof result === 'string') return result;
     // Builder tools (read_reference, lint_spec, …) return structured
     // `{ ok: false, error }` ErrResults instead of throwing. The
-    // LocalSubAgent labels a tool result as an error iff the string
+    // LocalHelper labels a tool result as an error iff the string
     // starts with `Error:` — without that prefix the LLM sees a happy
     // `is_error: false` tool_result, treats the failed call as
     // "interesting output", and retries with a fresh path. Observed
@@ -1031,17 +1031,17 @@ async function runBridgedTool(
 /**
  * OM-101 — the same branch the retired agent runtime made for uploaded
  * agents (#309 recursive Shape 3): on the subscription provider the
- * in-process `LocalSubAgent` cannot run a tool loop at all, because the
+ * in-process `LocalHelper` cannot run a tool loop at all, because the
  * `claude-cli` completion adapter rejects any request carrying tools. The
  * builder is a tool-loop agent by nature (`fill_slot`, `read_reference`, the
  * manifest linter), so there the CLI has to own the loop.
  */
-function defaultBuildSubAgent(opts: BuilderSubAgentBuildOptions): Askable {
+function defaultBuildHelper(opts: BuilderHelperBuildOptions): Askable {
   // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an operator
-  // job outside the Privacy Shield, like the `LocalSubAgent` below; only
+  // job outside the Privacy Shield, like the `LocalHelper` below; only
   // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
-    return createCliSubAgent({
+    return createCliHelper({
       ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
       name: opts.name,
       systemPrompt: opts.systemPrompt,
@@ -1060,10 +1060,10 @@ function defaultBuildSubAgent(opts: BuilderSubAgentBuildOptions): Askable {
     // the two paths or throws. Kept as a loud failure rather than a silent
     // fallback onto a provider nobody chose.
     throw new BuilderLlmAccessError(
-      'builder sub-agent: neither an LLM provider nor a subscription CLI model was resolved',
+      'builder helper: neither an LLM provider nor a subscription CLI model was resolved',
     );
   }
-  return new LocalSubAgent({
+  return new LocalHelper({
     name: opts.name,
     provider: opts.provider,
     model: opts.model,
@@ -1286,7 +1286,7 @@ export {
 
 /**
  * Build a single-string user message that carries the prior transcript
- * along with the current question. `LocalSubAgent.ask` is single-turn —
+ * along with the current question. `LocalHelper.ask` is single-turn —
  * the only way to keep the model aware of what was said before is to
  * inline the history into the message.
  *
@@ -1299,7 +1299,7 @@ export {
  * message reads like an imperative "fill the slots / build the plugin"
  * command. The match is conservative — favors false-negative over
  * false-positive, because a true positive locks the next turn into a
- * forced `fill_slot` API call (via LocalSubAgent's expectedTurnToolUse
+ * forced `fill_slot` API call (via LocalHelper's expectedTurnToolUse
  * escalation; one extra CLI spawn on the subscription path, #1072),
  * which is bad UX if the user was actually asking a
  * question. Patterns:

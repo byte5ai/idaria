@@ -210,7 +210,7 @@ export interface KnowledgeGraph {
   ): Promise<TurnSearchHit[]>;
   /**
    * Lookup of business entities by model + optional exact id and/or name
-   * substring. Used by the sub-agents' `query_graph` tool to resolve stable
+   * substring. Used by the helpers' `query_graph` tool to resolve stable
    * master data (journals, departments, partners, etc.) without
    * round-tripping to Odoo, and by the answer verifier to resolve the exact
    * record an entity handle names (`FindEntitiesOptions.id`). Covers
@@ -2231,12 +2231,12 @@ export type RunStatus = 'success' | 'error';
 
 export interface RunToolCall {
   /** Unique id within the turn — orchestrator tool_use id or nanoid from the
-   * sub-agent. Becomes part of the ToolCall node's external id. */
+   * helper. Becomes part of the ToolCall node's external id. */
   callId: string;
   toolName: string;
   durationMs: number;
   isError: boolean;
-  /** Orchestrator-level tool: 'orchestrator'. Sub-agent tool: the agent name. */
+  /** Orchestrator-level tool: 'orchestrator'. Helper tool: the agent name. */
   agentContext: string;
   /** External ids of entities produced by this call (odoo://…, confluence://…).
    * Wired by the entity-ref bus, same source as TurnIngest.entityRefs. */
@@ -2267,7 +2267,7 @@ export interface RunAgentInvocation {
   subIterations: number;
   status: RunStatus;
   toolCalls: RunToolCall[];
-  /** The sub-agent did not run in this pass: a verifier re-entry handed back
+  /** The helper did not run in this pass: a verifier re-entry handed back
    *  the first run's answer and inner calls (see `RunToolCall.replayed`). */
   replayed?: boolean;
 }
@@ -2313,14 +2313,14 @@ export interface RunTrace {
   iterations: number;
   /** Top-level tool calls the orchestrator issued directly (memory, graph, …). */
   orchestratorToolCalls: RunToolCall[];
-  /** One entry per sub-agent invocation in invocation-order. */
+  /** One entry per helper invocation in invocation-order. */
   agentInvocations: RunAgentInvocation[];
   error?: string;
   /**
    * #650 (epic #642) — which model actually produced the answer, e.g.
    * `claude-sonnet-4-5-20250929`.
    *
-   * The trace recorded how long a turn ran, which sub-agents ran and which
+   * The trace recorded how long a turn ran, which helpers ran and which
    * tools were called, but not the one fact a provenance question about a past
    * turn starts from. The id already existed in the system (on the `done` event
    * and in the cost telemetry); it just never reached the persisted record.

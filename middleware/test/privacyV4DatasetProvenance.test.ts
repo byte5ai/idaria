@@ -98,9 +98,9 @@ describe('PrivacyGuardService.datasetProvenance', () => {
     ]);
   });
 
-  it('resolves a sub-agent inner tool: the dataset the parent publishes by reference', async () => {
+  it('resolves a helper inner tool: the dataset the parent publishes by reference', async () => {
     const svc = createPrivacyGuardService();
-    // the sub-agent's inner odoo_query is interned with its own input …
+    // the helper's inner odoo_query is interned with its own input …
     const inner = await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't3',
@@ -109,7 +109,7 @@ describe('PrivacyGuardService.datasetProvenance', () => {
       toolInput: QUERY,
     });
     // … and handed up to the parent by reference (no re-intern)
-    const up = await svc.subAgentResultV4?.({ turnId: 't3', narration: 'done', datasetIds: [inner.datasetId] });
+    const up = await svc.helperResultV4?.({ turnId: 't3', narration: 'done', datasetIds: [inner.datasetId] });
     assert.ok(up?.resultText.includes(inner.datasetId));
     const p = svc.datasetProvenance?.('t3', inner.datasetId);
     assert.equal(p?.tool, 'odoo_query');

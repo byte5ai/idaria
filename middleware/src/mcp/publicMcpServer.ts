@@ -170,7 +170,7 @@ export interface PublicMcpDispatcher {
    * dispatcher that never receives the gate's handle can never set it. A host
    * that omits this while a provider is installed has every call refused
    * before any tool runs — loudly, which is the correct direction for a privacy
-   * control, and early enough that no sub-agent model call happens unguarded.
+   * control, and early enough that no helper model call happens unguarded.
    */
   withPrivacy?<T>(handle: PrivacyTurnHandle, fn: () => Promise<T>): Promise<T>;
 }
@@ -1127,7 +1127,7 @@ export class PublicMcpServer {
     const gate = base ? createFailClosedPrivacyGate(base) : undefined;
     if (gate && !dispatcher.withPrivacy) {
       // The per-call gate reaches a dispatcher only through `withPrivacy`.
-      // Without it the handler — and any sub-agent model loop beneath it —
+      // Without it the handler — and any helper model loop beneath it —
       // would run unguarded, and `assertMaskingCrossed` could refuse the result
       // only after a model provider had seen the data. Refuse before any tool runs.
       this.record(principal, binding.agentId, name, false, 'privacy masking skipped', startedAt, isWrite);
@@ -1200,7 +1200,7 @@ export class PublicMcpServer {
     this.inFlight += 1;
     // The slot is released when the WORK settles, not when this request's race
     // does. `withTimeout` is a `Promise.race`, and losing a race does not cancel
-    // the loser: the Odoo/M365/MCP/sub-agent call keeps running with no
+    // the loser: the Odoo/M365/MCP/helper call keeps running with no
     // AbortSignal to stop it. Releasing in a `finally` on the race therefore
     // reopened the slot while the call was still alive, so a caller hammering a
     // tool that hangs on an upstream connection accumulates unbounded sockets,
@@ -1221,7 +1221,7 @@ export class PublicMcpServer {
     try {
       // Spec 2042 §5.10 (call-site gap 5) — a public MCP call is a turn of
       // the ONE agent the key is bound to: its model calls (a tool that asks
-      // a model, a sub-agent) run in that agent's turn context, charged to
+      // a model, a helper) run in that agent's turn context, charged to
       // it, and are not refused as calls outside any context.
       // ADR 0424 §9 — an API-key call is an unattended run whose originator is
       // the key: stated here, by the entry point, from the verified principal.

@@ -29,7 +29,7 @@ import {
   type ScheduleRow,
   type SkillRow,
   type SkillToolBindingRow,
-  type SubAgentRow,
+  type HelperRow,
   type McpServerRow,
   type ToolGrantRow,
 } from './agentGraphStore.js';
@@ -486,7 +486,7 @@ export function validateModelRoutingShape(
 /**
  * Throw `ConfigValidationError` when `ref` is non-empty and does not resolve
  * to any model registered with `@idaria/llm-provider`. Used by every persisted
- * model-id surface (orchestrator routing, sub-agent overrides) so the operator
+ * model-id surface (orchestrator routing, helper overrides) so the operator
  * cannot pin runtime to an id the live provider set does not serve — an
  * unknown id would 404 at every turn. Empty / whitespace `ref` is rejected —
  * callers should skip the validator when clearing the field instead.
@@ -1377,7 +1377,7 @@ export class ConfigStore {
       bindings,
       identities,
       defaultEntries,
-      subAgents,
+      helpers,
       toolGrants,
       schedules,
       skills,
@@ -1393,7 +1393,7 @@ export class ConfigStore {
       this.listChannelBindings(),
       this.listChannelIdentities(),
       this.routing.listDefaultEntries(),
-      graph.listAllSubAgents(),
+      graph.listAllHelpers(),
       graph.listAllToolGrants(),
       graph.listAllSchedules(),
       graph.listSkills(),
@@ -1417,7 +1417,7 @@ export class ConfigStore {
       channelBindings: bindings,
       channelIdentities: identities,
       defaultEntries,
-      subAgents,
+      helpers,
       toolGrants,
       schedules,
       skills,
@@ -1493,7 +1493,7 @@ export interface ConfigSnapshot {
   readonly consultationPairs?: readonly ConsultationPairRow[];
   // Agent Builder graph (P0). Optional so pre-existing snapshot literals
   // (tests, fixtures) stay valid; `loadSnapshot` always populates them.
-  readonly subAgents?: readonly SubAgentRow[];
+  readonly helpers?: readonly HelperRow[];
   readonly toolGrants?: readonly ToolGrantRow[];
   readonly schedules?: readonly ScheduleRow[];
   readonly skills?: readonly SkillRow[];

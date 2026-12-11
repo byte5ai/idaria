@@ -17,7 +17,7 @@
  *
  * A {@link ToolReplayLedger} is created per request and travels through
  * `turnContext.toolReplayLedger` to every seam that runs a tool handler
- * (`Orchestrator.dispatchToolDeadlined`, `LocalSubAgent.dispatch`,
+ * (`Orchestrator.dispatchToolDeadlined`, `LocalHelper.dispatch`,
  * `ToolDispatchService.invoke`). Each seam asks {@link ToolReplayLedger.decide}
  * before the handler runs and reports what the handler did with
  * {@link ToolReplayLedger.record}.
@@ -75,7 +75,7 @@
  *    for tools it knows to be read-only (the orchestrator's own kernel
  *    reads). The plugin contract has no read-only declaration, and a missing
  *    `writeCapabilities` is not one, so every plugin, MCP, domain and
- *    sub-agent tool counts as a write on a miss.
+ *    helper tool counts as a write on a miss.
  *  - **No undo.** The first run's effects stand; the ledger only keeps them
  *    from happening again in the same request.
  */
@@ -95,12 +95,12 @@ export {
   replayMissNotice,
 } from './reentryAbandonment.js';
 
-/** Where a handler runs: the orchestrator's dispatch, one sub-agent's inner
- *  loop, or the standalone dispatcher (loopback MCP / CLI sub-agents). */
-export type ToolReplaySeam = 'orchestrator' | 'dispatch' | `subagent:${string}`;
+/** Where a handler runs: the orchestrator's dispatch, one helper's inner
+ *  loop, or the standalone dispatcher (loopback MCP / CLI helpers). */
+export type ToolReplaySeam = 'orchestrator' | 'dispatch' | `helper:${string}`;
 
 /**
- * One sub-agent observer event a domain-tool dispatch emitted in the first run.
+ * One helper observer event a domain-tool dispatch emitted in the first run.
  * Replayed with the domain tool's result so the re-entry's run trace — and the
  * verifier evidence read from it (inner calls, postconditions) — matches the
  * first run's. Token, phase and usage callbacks are not recorded: they are
@@ -120,8 +120,8 @@ export type ReplayedSubEvent =
 
 /** What one handler call of the first run came to. */
 export type ToolReplayRecord =
-  /** The raw value the turn used (a string, or a sub-agent tool's structured
-   *  result), with the sub-agent events its dispatch emitted. */
+  /** The raw value the turn used (a string, or a helper tool's structured
+   *  result), with the helper events its dispatch emitted. */
   | {
       readonly kind: 'result';
       readonly value: unknown;
@@ -133,7 +133,7 @@ export type ToolReplayRecord =
   /** The handler threw; a replay rejects with the same value. */
   | { readonly kind: 'rejection'; readonly error: unknown }
   /** Runs again on a re-entry; the calls beneath it replay at their own seam
-   *  (a sub-agent whose results only exist in the first run's privacy scope). */
+   *  (a helper whose results only exist in the first run's privacy scope). */
   | { readonly kind: 'rerun' }
   /** Cannot be handed to a re-entry; one that needs it is abandoned. */
   | { readonly kind: 'unreplayable' };
@@ -399,7 +399,7 @@ export class ToolReplayLedger {
 
 /**
  * Runs one seam's tool handler (`Orchestrator.dispatchToolDeadlined`,
- * `LocalSubAgent.dispatch`, `ToolDispatchService.invoke`, the MCP input-card
+ * `LocalHelper.dispatch`, `ToolDispatchService.invoke`, the MCP input-card
  * replay). Inside a request a verifier bound a ledger to (`retainsResults`),
  * every call beneath the handler is sent at most once
  * (`runSendingEachCallOnce`, `toolIdempotency.ts`): the MCP client does not
@@ -447,7 +447,7 @@ function entryKey(seam: ToolReplaySeam, toolName: string, fingerprint: string): 
 }
 
 /**
- * Wraps a dispatch's observer so the sub-agent events it emits are recorded
+ * Wraps a dispatch's observer so the helper events it emits are recorded
  * for replay; every event still reaches the wrapped observer.
  */
 export class SubEventRecorder {
@@ -494,7 +494,7 @@ export class SubEventRecorder {
   }
 }
 
-/** Re-emits recorded sub-agent events to a re-entry's observer, inner tool
+/** Re-emits recorded helper events to a re-entry's observer, inner tool
  *  results flagged `replayed`. A throwing observer is logged and skipped. */
 export function replaySubEvents(
   observer: AskObserver | undefined,
@@ -518,7 +518,7 @@ export function replaySubEvents(
         });
       }
     } catch (err) {
-      console.warn('[tool-replay] observer threw on a replayed sub-agent event:', err);
+      console.warn('[tool-replay] observer threw on a replayed helper event:', err);
     }
   }
 }

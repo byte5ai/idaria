@@ -6,7 +6,7 @@
  * when the operator boots without it). OB-61 re-sourced them from the vault
  * after a key was entered, but its early return (`if (!key) return`) meant a
  * REMOVED key was never revoked: host-LLM consumers (plan-runner's gate,
- * LocalSubAgent inner calls, Teams, the builder) kept billing the deleted key
+ * LocalHelper inner calls, Teams, the builder) kept billing the deleted key
  * until a restart.
  *
  * The target key is: the vault key if one is stored, else the env key, else
@@ -60,7 +60,7 @@ export function createSharedAnthropicClientRefresher(
       applied = target;
       if (vaultKey.length > 0) {
         log(
-          '[middleware] shared llm/anthropicClient sourced from the orchestrator vault key — host-LLM plugins (plan-runner gate, LocalSubAgent inner calls, Teams) now armed',
+          '[middleware] shared llm/anthropicClient sourced from the orchestrator vault key — host-LLM plugins (plan-runner gate, LocalHelper inner calls, Teams) now armed',
         );
       } else if (target.length > 0) {
         log(

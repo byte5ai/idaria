@@ -169,32 +169,32 @@ test('rejects non-string triage / simple', () => {
   );
 });
 
-// ── validateModelRef (sub-agent guard) ──────────────────────────────────
+// ── validateModelRef (helper guard) ──────────────────────────────────
 
 test('validateModelRef accepts a registered id (raw + alias + provider-qualified)', () => {
-  validateModelRef('subAgent.model', 'claude-opus-4-8');
-  validateModelRef('subAgent.model', 'opus');
-  validateModelRef('subAgent.model', 'anthropic:claude-opus-4-8');
+  validateModelRef('helper.model', 'claude-opus-4-8');
+  validateModelRef('helper.model', 'opus');
+  validateModelRef('helper.model', 'anthropic:claude-opus-4-8');
 });
 
 test('validateModelRef rejects an unknown id and tags the field', () => {
   assert.throws(
-    () => validateModelRef('subAgent.model', 'no-such-model'),
+    () => validateModelRef('helper.model', 'no-such-model'),
     (err) =>
       err instanceof ConfigValidationError &&
-      /subAgent\.model 'no-such-model'/.test(err.message),
+      /helper\.model 'no-such-model'/.test(err.message),
   );
 });
 
 test('validateModelRef rejects empty / whitespace (callers should skip instead)', () => {
   assert.throws(
-    () => validateModelRef('subAgent.model', ''),
+    () => validateModelRef('helper.model', ''),
     (err) =>
       err instanceof ConfigValidationError &&
       /must be a non-empty model ref/.test(err.message),
   );
   assert.throws(
-    () => validateModelRef('subAgent.model', '   '),
+    () => validateModelRef('helper.model', '   '),
     (err) =>
       err instanceof ConfigValidationError &&
       /must be a non-empty model ref/.test(err.message),
@@ -209,15 +209,15 @@ test('validateModelRef rejects empty / whitespace (callers should skip instead)'
 // write time so the operator gets an error instead of a phantom pick.
 
 test('validateModelRef with activeProvider accepts a same-provider ref', () => {
-  validateModelRef('subAgent.model', 'claude-opus-4-8', 'anthropic');
-  validateModelRef('subAgent.model', 'opus', 'anthropic');
-  validateModelRef('subAgent.model', 'anthropic:claude-opus-4-8', 'anthropic');
-  validateModelRef('subAgent.model', 'gpt-5.5', 'openai');
+  validateModelRef('helper.model', 'claude-opus-4-8', 'anthropic');
+  validateModelRef('helper.model', 'opus', 'anthropic');
+  validateModelRef('helper.model', 'anthropic:claude-opus-4-8', 'anthropic');
+  validateModelRef('helper.model', 'gpt-5.5', 'openai');
 });
 
 test('validateModelRef with activeProvider rejects a cross-provider ref', () => {
   assert.throws(
-    () => validateModelRef('subAgent.model', 'openai:gpt-5.5', 'anthropic'),
+    () => validateModelRef('helper.model', 'openai:gpt-5.5', 'anthropic'),
     (err) =>
       err instanceof ConfigValidationError &&
       /resolves to provider 'openai'/.test(err.message) &&
@@ -228,7 +228,7 @@ test('validateModelRef with activeProvider rejects a cross-provider ref', () => 
 test('validateModelRef without activeProvider stays provider-agnostic (legacy)', () => {
   // No active provider → the cross-provider guard is off; a registered ref
   // passes regardless of provider (pre-#296 behaviour).
-  validateModelRef('subAgent.model', 'openai:gpt-5.5');
+  validateModelRef('helper.model', 'openai:gpt-5.5');
 });
 
 test('validateModelRoutingShape with activeProvider rejects a cross-provider main', () => {

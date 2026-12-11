@@ -35,7 +35,7 @@ function plugin(id: string, over: Partial<Plugin> = {}): Plugin {
     icon_url: null,
     categories: [],
     domain: 'x.y',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],
@@ -101,7 +101,7 @@ function hubIndex(id: string, versions: string[]): string {
         latest_version: versions[versions.length - 1],
         versions: versions.map((v) => ({
           version: v,
-          compat_core: '>=1.0 <2.0',
+          compat_core: '>=2.0 <3.0',
           sha256: SHA,
           size_bytes: 1,
           download_url: `${HUB}/registry/${v}/plugin.zip`,

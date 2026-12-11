@@ -48,7 +48,7 @@ identity:
   description: "Fixture plugin for the error contract."
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
 
 lifecycle:
   entry: "dist/plugin.js"
@@ -182,7 +182,7 @@ describe('ZIP upload route — non-zip, multipart and path-escape answers', () =
           packagesDir: path.join(root, 'packages'),
           limits: { maxBytes: 1024 * 1024, maxExtractedBytes: 4 * 1024 * 1024, maxEntries: 50 },
           hostDependencies: {},
-          hostPluginApiVersion: '1.5.0',
+          hostPluginApiVersion: '2.5.0',
           log: (m) => logs.push(m),
         }),
         store,
@@ -321,7 +321,7 @@ function indexJson(): string {
         versions: [
           {
             version: '0.1.0',
-            compat_core: '>=1.0 <2.0',
+            compat_core: '>=2.0 <3.0',
             sha256: ZIP_SHA,
             size_bytes: ZIP.byteLength,
             download_url: `${HUB}/registry/office/0.1.0/plugin.zip`,

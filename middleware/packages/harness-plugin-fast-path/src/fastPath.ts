@@ -11,7 +11,7 @@ import { extractFirstJsonObject } from './jsonExtract.js';
  * Deterministic canvas fast path — the building blocks.
  *
  * A simple canvas ask ("Geburtstage im Januar") does not need the agent loop
- * (main model → sub-agent → main model, ~15 s+ before any verifier): the
+ * (main model → helper → main model, ~15 s+ before any verifier): the
  * skeleton composer already reads the request, so for an allow-listed read
  * tool it also plans the ONE query that fills each container (a `fetch`
  * refresh recipe, see refreshRecipes.ts) and a prose template. The plugin

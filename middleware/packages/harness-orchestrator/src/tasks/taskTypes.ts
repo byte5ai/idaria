@@ -15,7 +15,7 @@
  * This module lifts the shape out into a seam so ANY tool can opt in, without a
  * second bespoke job store.
  *
- * Deliberately NOT the MCP Tasks extension. Internal sub-agent dispatches never
+ * Deliberately NOT the MCP Tasks extension. Helper dispatches never
  * cross an MCP boundary, so MCP Tasks solves nothing for the motivating case,
  * and the redesigned extension (SEP-2663) is not shipped even in SDK v2 —
  * `tasks/update` does not exist. The status vocabulary below is nonetheless
@@ -125,7 +125,7 @@ export const TASK_LEASE_UUID_RE =
  */
 export interface TaskDescriptor {
   readonly id: string;
-  /** Implementor-defined subtype (e.g. `'fix_issue'`, `'subagent.hr'`). */
+  /** Implementor-defined subtype (e.g. `'fix_issue'`, `'helper.hr'`). */
   readonly kind: string;
   readonly status: TaskLifecycleStatus;
   /** Implementor-specific progress label (e.g. `'queued'`, `'plan'`). */
@@ -222,7 +222,7 @@ export interface TaskCardPayload {
   readonly kind: string;
   readonly status: TaskLifecycleStatus;
   readonly phase: string;
-  /** Short, non-sensitive human label (e.g. the sub-agent's display name). */
+  /** Short, non-sensitive human label (e.g. the helper's display name). */
   readonly label: string;
   /** Where the card polls / subscribes for updates; `null` ⇒ poll via tool. */
   readonly eventsUrl: string | null;

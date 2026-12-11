@@ -134,15 +134,15 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     );
   });
 
-  it('every CLI sub-agent spawn site hands the resolved binary in', async () => {
-    // `createCliSubAgent` builds its OWN CliChatAgent deps — it inherits
+  it('every CLI helper spawn site hands the resolved binary in', async () => {
+    // `createCliHelper` builds its OWN CliChatAgent deps — it inherits
     // nothing from the chat agent — so each call site has to pass the rule.
     // Miss one and the main turn runs the operator's installed CLI while that
-    // sub-agent keeps spawning whatever PATH resolves: the original bug,
+    // helper keeps spawning whatever PATH resolves: the original bug,
     // surviving in a corner nobody looks at.
     //
     // Scanned across the kernel AND every workspace package, not just the
-    // orchestrator: a channel or agent plugin that grows a sub-agent is the
+    // orchestrator: a channel or agent plugin that grows a helper is the
     // likeliest place for the next forgotten call site. The call text is cut
     // at its real closing paren rather than a fixed window, so a neighbouring
     // branch that does pass the option cannot vouch for one that does not —
@@ -151,11 +151,11 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     // KNOWN BLIND SPOT: the check is textual, so it proves the option was not
     // FORGOTTEN — not that it is live. A site written as the conditional
     // spread `...(maybeResolver ? { resolveCliBinary: maybeResolver } : {})`
-    // — the legitimate shape at `subAgentTools.ts:117` — passes this guard
+    // — the legitimate shape at `helperTools.ts:117` — passes this guard
     // even when `maybeResolver` is never populated, and spawns from PATH.
     // Green here is not proof the binary is resolved; the kernel-provide pin
-    // above, the forward pin below and the DB sub-agent spawn test in
-    // `agentBuilderSubAgentTools.test.ts` carry that half.
+    // above, the forward pin below and the DB helper spawn test in
+    // `agentBuilderHelperTools.test.ts` carry that half.
     const missing: string[] = [];
     for (const root of [
       path.join(MIDDLEWARE_ROOT, 'src'),
@@ -163,29 +163,29 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     ]) {
       for (const file of await walkTypescript(root)) {
         const source = readFileSync(file, 'utf8');
-        let from = source.indexOf('createCliSubAgent(');
+        let from = source.indexOf('createCliHelper(');
         while (from !== -1) {
           const lineStart = source.lastIndexOf('\n', from) + 1;
           const lineText = source.slice(lineStart, source.indexOf('\n', from));
           // The declaration and the barrel re-export are not spawns. Matched
           // narrowly on the `{ ... } from` forms: `export const x =
-          // createCliSubAgent(...)` IS a spawn and must stay in scope.
+          // createCliHelper(...)` IS a spawn and must stay in scope.
           const isCall =
             !/^\s*(import|export)\s*\{/.test(lineText) &&
-            !lineText.includes('function createCliSubAgent');
+            !lineText.includes('function createCliHelper');
           const call = callText(source, source.indexOf('(', from));
           if (isCall && !call.includes('resolveCliBinary')) {
             const line = source.slice(0, from).split('\n').length;
             missing.push(`${path.relative(MIDDLEWARE_ROOT, file)}:${line}`);
           }
-          from = source.indexOf('createCliSubAgent(', from + 1);
+          from = source.indexOf('createCliHelper(', from + 1);
         }
       }
     }
     assert.deepEqual(
       missing,
       [],
-      'these createCliSubAgent call sites spawn without resolving the binary ' +
+      'these createCliHelper call sites spawn without resolving the binary ' +
         '(#1085) — pass resolveCliBinary, e.g. resolveClaudeCliBin from ' +
         'src/platform/cliBinary.ts',
     );

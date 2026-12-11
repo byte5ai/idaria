@@ -889,7 +889,7 @@ export function adaptManifestV1(
     icon_url: null,
     categories: extractStringArray(identity['categories']),
     domain,
-    compat_core: asString(compat?.['core']) ?? '>=1.0 <2.0',
+    compat_core: asString(compat?.['core']) ?? '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: setupFields,

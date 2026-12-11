@@ -42,7 +42,7 @@ import type {
   PrivacyReplayedAnswerRequest,
   PrivacyStoredTextScope,
   PrivacyStoredTextScopeRequest,
-  PrivacySubAgentResultV4Request,
+  PrivacyHelperResultV4Request,
   PrivacyToolErrorRedactRequest,
   PrivacyToolErrorRedactResult,
   PrivacyToolErrorRequest,
@@ -159,11 +159,11 @@ const CANVAS_PRODUCER_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** #1556 follow-up — tools whose results are never field-classification
- *  candidates: sub-agent narration and the canvas producers (their rows come
+ *  candidates: helper narration and the canvas producers (their rows come
  *  from an already-observed source). `v4_*` verbs are excluded by the
  *  recorder itself; intern-exempt tools never reach intern. */
 const OBSERVATION_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
-  'sub-agent',
+  'helper',
   ...CANVAS_PRODUCER_TOOLS,
 ]);
 
@@ -377,7 +377,7 @@ function copyToolInput(input: unknown): unknown {
 /**
  * Walk a dataset's `derivedFrom` chain back to the tool result it came from.
  * The verbs come out in application order (origin first). No provenance when
- * the origin carries no tool input (interned without it, a sub-agent
+ * the origin carries no tool input (interned without it, a helper
  * narration, a canvas producer) or the chain is broken/too deep.
  */
 function datasetProvenanceOf(
@@ -1027,7 +1027,7 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
 
   /** Intern a raw tool result, update the turn receipt, return the digest
    *  text + datasetId. Shared by `internToolResultV4` and the
-   *  `subAgentResultV4` fallback so the receipt accounting lives in one
+   *  `helperResultV4` fallback so the receipt accounting lives in one
    *  place. */
   function internAndCount(
     turnId: string,
@@ -1275,8 +1275,8 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
       }
     },
 
-    async subAgentResultV4(
-      request: PrivacySubAgentResultV4Request,
+    async helperResultV4(
+      request: PrivacyHelperResultV4Request,
     ): Promise<{ readonly resultText: string }> {
       const store = stores.get(request.turnId);
       const digests: string[] = [];
@@ -1286,24 +1286,24 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
           if (ds !== undefined) digests.push(JSON.stringify(buildDigest(ds)));
         }
       }
-      // No dataset resolved — the sub-agent interned nothing addressable
+      // No dataset resolved — the helper interned nothing addressable
       // (pure graph lookup, an error, or stale ids). Fall back to interning
       // the narration so the parent agent still gets a usable digest.
       if (digests.length === 0) {
         return {
           resultText: internAndCount(
             request.turnId,
-            'sub-agent',
+            'helper',
             request.narration,
           ).digestText,
         };
       }
       console.log(
-        `[privacy-guard v4] sub-agent bridge turn=${request.turnId} ` +
+        `[privacy-guard v4] helper bridge turn=${request.turnId} ` +
           `datasets=${String(digests.length)}`,
       );
       const header = [
-        '[privacy-shield-v4] A sub-agent fetched data behind the data-plane',
+        '[privacy-shield-v4] A helper fetched data behind the data-plane',
         'boundary. Its working notes are below, then the datasets it produced',
         '— each holds the REAL rows server-side, addressable by its datasetId.',
         'To answer the user, pick the relevant datasetId (compose the verb',
@@ -1311,7 +1311,7 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
         'sensitive-masked columns — the server fills in their real values.',
         RENDER_CONTRACT,
         FILE_EXPORT_EXCEPTION,
-        'The sub-agent only ever saw "[masked]" placeholders for the values in',
+        'The helper only ever saw "[masked]" placeholders for the values in',
         'these datasets. A caveat in its notes that it "cannot show" or',
         '"filtered" those VALUES because they were masked does not apply — the',
         'user receives the real values; do not repeat it. Every other',
@@ -1324,7 +1324,7 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
       ].join('\n');
       return {
         resultText:
-          `${header}\n\n--- sub-agent notes ---\n${request.narration}\n\n` +
+          `${header}\n\n--- helper notes ---\n${request.narration}\n\n` +
           `--- datasets (${String(digests.length)}) ---\n${digests.join('\n')}`,
       };
     },

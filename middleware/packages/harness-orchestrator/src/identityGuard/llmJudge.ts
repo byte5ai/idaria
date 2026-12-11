@@ -1,7 +1,7 @@
 /**
  * Identity guard, model layer (#2046, spec 2042 §5.5): a short classifier
  * call that decides whether an agent's (masked) text speaks as someone else
- * or puts words in a colleague's mouth. Runs as the agent's internal helper,
+ * or puts words in a colleague's mouth. Runs as the agent's helper,
  * on a model its policy allows (the cheap classifier model when it has one).
  * Anything but a clear PASS is a block; an error or timeout is handled by the
  * guard as `unavailable` (fail-closed).

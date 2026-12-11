@@ -242,7 +242,7 @@ describe('a citation must name a source the turn actually returned', () => {
     assert.deepEqual(knowledgeGraphRefsIn('Error: graph down'), []);
   });
 
-  it('the run trace carries what orchestrator AND sub-agent graph calls returned', () => {
+  it('the run trace carries what orchestrator AND helper graph calls returned', () => {
     const collector = new RunTraceCollector({ scope: 's', startedAt: '2026-10-07T09:00:00.000Z' });
     collector.recordOrchestratorToolCall(
       { callId: 'a', toolName: 'query_knowledge_graph', durationMs: 1, isError: false },

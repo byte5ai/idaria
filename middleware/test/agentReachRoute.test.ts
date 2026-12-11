@@ -178,7 +178,7 @@ async function harness(): Promise<Harness> {
         ? Promise.reject(new Error('invalid input syntax for type uuid: ""'))
         : Promise.resolve(
         agentId === store.agents.find((a) => a.slug === 'sales')?.id
-          ? [{ id: 'g1', agentId, subAgentId: null, toolKind: 'mcp', toolRef: 'jira:search', mcpServerId: JIRA_SERVER, config: {}, createdAt: new Date(0) }]
+          ? [{ id: 'g1', agentId, helperId: null, toolKind: 'mcp', toolRef: 'jira:search', mcpServerId: JIRA_SERVER, config: {}, createdAt: new Date(0) }]
           : [],
       ),
     listPluginMcpGrantsForPlugins: () => Promise.resolve([]),

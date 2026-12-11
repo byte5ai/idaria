@@ -8,7 +8,7 @@ import { activate } from '@idaria/plugin-plan-runner';
 
 // #1502 — the plan card marked steps `done` that never ran: every top-level
 // tool call (memory, v4_render_answer included) advanced the cursor, a
-// sub-agent whose calls all failed counted as success, and the turn's end
+// helper whose calls all failed counted as success, and the turn's end
 // closed the open step as `done`. These tests drive the real plugin through
 // its turn hooks against the in-memory graph.
 
@@ -119,7 +119,7 @@ describe('#1502 — plan steps are done only when a call did them', () => {
     assert.deepEqual(statuses, ['done', 'skipped', 'skipped']);
   });
 
-  it('a sub-agent whose inner calls all failed fails its step, even with a prose result', async () => {
+  it('a helper whose inner calls all failed fails its step, even with a prose result', async () => {
     const statuses = await runTurn(
       // gate, materializer, replanner (no recovery path)
       ['PLAN', THREE_STEPS, '[]'],

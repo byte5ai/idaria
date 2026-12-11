@@ -103,7 +103,7 @@ function redactingPrivacyHandle(options?: {
     async runV4Tool() {
       throw new Error('not used on this path');
     },
-    async subAgentResultV4() {
+    async helperResultV4() {
       throw new Error('not used on this path');
     },
     async takeRenderedAnswerV4() {
@@ -185,7 +185,7 @@ describe('ToolDispatchService — privacy data-plane boundary (#542 prerequisite
       name: 'ask_hr',
       spec: {
         name: 'ask_hr',
-        description: 'sub-agent',
+        description: 'helper',
         input_schema: { type: 'object', properties: {}, required: [] },
       },
       domain: 'domain.hr',
@@ -340,7 +340,7 @@ function throwingDomainTool(name: string, message: string): DomainTool {
     name,
     spec: {
       name,
-      description: 'sub-agent that always fails',
+      description: 'helper that always fails',
       input_schema: { type: 'object', properties: {}, required: [] },
     },
     domain: 'domain.hr',

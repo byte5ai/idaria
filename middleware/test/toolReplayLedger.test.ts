@@ -4,7 +4,7 @@
  * receipt across every pass.
  *
  * The first run RECORDS; a verifier re-entry REPLAYS. Entries are keyed by
- * seam (orchestrator, a sub-agent, the standalone dispatcher), tool name and
+ * seam (orchestrator, a helper, the standalone dispatcher), tool name and
  * canonical input, and read through per-key cursors that `beginReentry`
  * resets, so a resample followed by a correction retry replays the first run
  * twice. A call the first run did not make runs on a re-entry only when it is
@@ -109,7 +109,7 @@ describe('ToolReplayLedger — record, then replay', () => {
     const ledger = new ToolReplayLedger();
     ledger.record('orchestrator', 'create_invoice', { a: 1, b: { c: 2, d: 3 } }, { kind: 'result', value: 'x' });
     ledger.beginReentry();
-    assert.equal(ledger.decide('subagent:crm', 'create_invoice', { a: 1, b: { c: 2, d: 3 } }, WRITE).action, 'refuse-miss');
+    assert.equal(ledger.decide('helper:crm', 'create_invoice', { a: 1, b: { c: 2, d: 3 } }, WRITE).action, 'refuse-miss');
     ledger.beginReentry();
     assert.equal(ledger.decide('orchestrator', 'create_invoice', { b: { d: 3, c: 2 }, a: 1 }, WRITE).action, 'replay');
   });
@@ -141,7 +141,7 @@ describe('ToolReplayLedger — a call whose outcome is unknown is not repeated',
   it('a call a wrapper reported as unknown counts the same', () => {
     const ledger = new ToolReplayLedger({ retainResults: false });
     ledger.noteUnknownOutcome('create_invoice', INPUT);
-    assert.deepEqual(ledger.decide('subagent:crm', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
+    assert.deepEqual(ledger.decide('helper:crm', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
   });
 
   it('on a re-entry the replayed rejection comes first, the repeat after it is refused, not a miss', () => {

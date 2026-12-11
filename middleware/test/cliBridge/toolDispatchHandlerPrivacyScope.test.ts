@@ -14,8 +14,8 @@ import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
  * `ToolDispatchService` — what a tool handler runs UNDER.
  *
  * The dispatcher used to apply its privacy handle only to the result a handler
- * returned. Code running inside the handler — a domain tool's `LocalSubAgent`
- * model loop, a plugin tool asking a sub-agent — reads the handle from
+ * returned. Code running inside the handler — a domain tool's `LocalHelper`
+ * model loop, a plugin tool asking a helper — reads the handle from
  * `turnContext`, which the standalone dispatcher never touched: on the public
  * MCP endpoint that code ran with no handle at all. These tests pin that the
  * handler now runs with the dispatch's handle as the ambient one, and that a

@@ -1,7 +1,7 @@
 /**
- * Provider seam for the orchestrator + local sub-agent.
+ * Provider seam for the orchestrator + local helper.
  *
- * The orchestrator and `LocalSubAgent` run an intricate, loosely-typed
+ * The orchestrator and `LocalHelper` run an intricate, loosely-typed
  * (`ContentBlock = any`) tool loop that BUILDS Anthropic-shaped request params
  * and READS Anthropic-shaped responses (`response.content` blocks,
  * `stop_reason`, snake_case `usage`). Rewriting that loop to speak the neutral
@@ -193,7 +193,7 @@ function toToolChoice(
  *
  * `max_tokens` arrives pre-resolved from the caller — the orchestrator plugin's
  * `orchestrator_max_tokens` (floored at the frontier class's ceiling) or the
- * host's `SUB_AGENT_MAX_TOKENS` — both sized for an always-thinking frontier
+ * host's `HELPER_MAX_TOKENS` — both sized for an always-thinking frontier
  * model, where thinking tokens count toward the budget. Sent unchanged to a
  * model with a smaller output cap — a Haiku-class model (8_192), a Mistral
  * (8_192), an operator's OpenAI-compatible or Ollama build — the vendor rejects
@@ -204,7 +204,7 @@ function toToolChoice(
  *
  * Here because it is the chokepoint of the two paths that carry a turn's real
  * budget: `Orchestrator`'s own `complete`/`stream` calls and every local
- * sub-agent (via `streamMessageWithObserver` → `streamMessageEvents`). It is NOT
+ * helper (via `streamMessageWithObserver` → `streamMessageEvents`). It is NOT
  * every sender in this package — `workingModes`, `modelRouter` and
  * `securityScreener` hand-build an `LlmRequest` and call `provider.complete`
  * directly, bypassing this function. They need no clamp: each sets its own
@@ -258,7 +258,7 @@ function cacheHintsFor(tools: boolean, longTtl: boolean): { cacheHints?: CacheHi
 }
 
 /**
- * Translate the Anthropic-shaped params the orchestrator/sub-agent built into
+ * Translate the Anthropic-shaped params the orchestrator/helper built into
  * a neutral `LlmRequest`. `betas` carries provider preview opt-ins (the
  * orchestrator's `context-management` beta) that previously rode as the
  * `anthropic-beta` request header.
@@ -294,7 +294,7 @@ export function toLlmRequest(
 // Inbound: neutral LlmResponse → the Anthropic-shaped message the loop reads
 // ---------------------------------------------------------------------------
 
-/** The Anthropic `stop_reason` vocabulary the orchestrator/sub-agent loop reads
+/** The Anthropic `stop_reason` vocabulary the orchestrator/helper loop reads
  *  back. The Anthropic adapter's `providerFinishReason` is already one of these,
  *  so it round-trips unchanged (preserving `end_turn` vs `stop_sequence`). A raw
  *  value NOT in this set — e.g. OpenAI's `tool_calls`/`length`/`stop` — is a
@@ -387,7 +387,7 @@ function fromContentPart(part: ContentPart): AnthropicBlock {
 }
 
 /**
- * The Anthropic-shaped message the orchestrator/sub-agent loop reads back:
+ * The Anthropic-shaped message the orchestrator/helper loop reads back:
  * `content` blocks (text + tool_use), `stop_reason`, and snake_case `usage`.
  * Loosely typed on purpose — it feeds the loop's existing `Message = any` reads.
  */

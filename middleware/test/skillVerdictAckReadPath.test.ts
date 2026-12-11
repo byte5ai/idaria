@@ -52,7 +52,7 @@ function makeGraph(opts: {
       opts.ackQueries.push({ contentHash, verifierVersion });
       return Promise.resolve(opts.ack);
     },
-    listSubAgentsBySkillId: () => Promise.resolve([]),
+    listHelpersBySkillId: () => Promise.resolve([]),
     listAgentsByPersonaSkillId: () => Promise.resolve([]),
   };
 }

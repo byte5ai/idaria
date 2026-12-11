@@ -187,7 +187,7 @@ describe('public MCP endpoint — the masking boundary must be CROSSED (W4)', ()
     // The `withPrivacy` escape hatch is optional in the TYPE. A host that omits
     // it while masking is required cannot mask, so every call must be refused
     // rather than silently served raw — and refused BEFORE the tool runs, or a
-    // sub-agent beneath it would already have sent the data to its model.
+    // helper beneath it would already have sent the data to its model.
     let dispatched = 0;
     const noWithPrivacy = {
       listDispatchableToolSpecs: () => [

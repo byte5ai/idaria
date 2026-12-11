@@ -3,7 +3,7 @@
  *
  * The render-vs-file-export contract reaches the model from three surfaces in
  * the same turn: the `v4_render_answer` tool description (`toolDefs.ts`), the
- * digest that carries a dataset (`digest.ts`), and the sub-agent dataset
+ * digest that carries a dataset (`digest.ts`), and the helper dataset
  * hand-off header (`service.ts`). Hand-maintained, they drifted — one said
  * "ALWAYS end a data question with this call" while the others carried the
  * file/download exception, and only two of the three named the export tool

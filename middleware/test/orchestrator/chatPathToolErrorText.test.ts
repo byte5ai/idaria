@@ -126,7 +126,7 @@ function maskingPrivacyService(recorded: PrivacyToolErrorRequest[]): PrivacyGuar
     async runV4Tool() {
       return { resultText: '' };
     },
-    async subAgentResultV4() {
+    async helperResultV4() {
       return { resultText: '' };
     },
     async takeRenderedAnswerV4() {

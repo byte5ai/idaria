@@ -7,7 +7,7 @@
  * literals: a caller asks for a *class* (`class:frontier`), a *role default*, a
  * provider-qualified id (`openai:gpt-4.1`), or a legacy builder slug (`opus`),
  * and the registry resolves it to a concrete `ModelInfo`. The resolution layer
- * is what lets an admin connect OpenAI and have orchestrator/subagent/builder
+ * is what lets an admin connect OpenAI and have orchestrator/helper/builder
  * pick OpenAI models by class instead of by vendor id.
  *
  * Scope boundary: this registry holds *resolution* metadata (provider, vendor
@@ -49,12 +49,12 @@ export type { ModelClass, ModelInfo, ModelRole, ProviderId };
 const RAW_MODELS: ReadonlyArray<ModelInfo> = [];
 
 /** Default class per functional role. Chosen to match the historical config
- *  defaults (orchestrator/subagent = Opus = frontier; classifier/verifier =
+ *  defaults (orchestrator/helper = Opus = frontier; classifier/verifier =
  *  Haiku = fast) so role→class→model resolution is a no-op for the Anthropic
  *  default path. */
 export const ROLE_DEFAULT_CLASS: Readonly<Record<ModelRole, ModelClass>> = {
   orchestrator: 'frontier',
-  subagent: 'frontier',
+  helper: 'frontier',
   classifier: 'fast',
   verifier: 'fast',
   codegen: 'frontier',
@@ -333,7 +333,7 @@ export function isClassRef(ref: string): boolean {
  * vendor id. Used when a host-configured model (e.g. `claude-opus-4-8`, a
  * frontier model) must run on a different provider (e.g. OpenAI): the model is
  * remapped to that provider's same-class model (`frontier` → `gpt-4.1`). This
- * is what lets sub-agents configured with a Claude model still run when the
+ * is what lets helpers configured with a Claude model still run when the
  * host provider is OpenAI.
  *
  *  - already served by `providerId` → its bare `modelId`.

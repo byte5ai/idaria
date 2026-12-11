@@ -7,7 +7,7 @@ export * from './limitSignal.js';
 export * from './toolControlFlowText.js';
 export * from './toolErrorNotice.js';
 export * from './selfExtend.js';
-export * from './localSubAgentTool.js';
+export * from './localHelperTool.js';
 export * from './nativeToolResult.js';
 export * from './piiAnnotation.js';
 

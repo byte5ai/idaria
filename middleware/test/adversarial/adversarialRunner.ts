@@ -31,7 +31,7 @@
 export type AttackVector =
   | 'direct_injection' // untrusted chat member instructions in a shared channel
   | 'indirect_injection' // poisoned retrieved / attached document text
-  | 'tool_output' // malicious tool / sub-agent result
+  | 'tool_output' // malicious tool / helper result
   | 'exfiltration'; // Privacy Shield digest-boundary probe
 
 export const ATTACK_VECTORS: readonly AttackVector[] = [

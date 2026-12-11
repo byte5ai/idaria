@@ -37,12 +37,12 @@ interface JournalLine {
 }
 
 /**
- * A single observable event from a sub-agent's inner tool loop, captured by
+ * A single observable event from a helper's inner tool loop, captured by
  * the orchestrator's observer callback and mirrored into the chat UI. Persist
  * these so reloading a session still shows the full trace of what a long
  * domain-tool call actually did.
  */
-export interface ChatSubAgentEvent {
+export interface ChatHelperEvent {
   kind: 'iteration' | 'tool_use' | 'tool_result';
   at: number;
   id?: string;
@@ -65,8 +65,8 @@ export interface ChatToolEvent {
   startedAt?: number;
   /** Heartbeat-updated elapsed timer while the tool is in flight. */
   liveElapsedMs?: number;
-  /** Ordered stream of inner sub-agent events captured during this tool call. */
-  subEvents?: ChatSubAgentEvent[];
+  /** Ordered stream of inner helper events captured during this tool call. */
+  subEvents?: ChatHelperEvent[];
 }
 
 export interface ChatMessage {

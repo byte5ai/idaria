@@ -35,7 +35,7 @@ function indexFixture(overrides: Partial<RegistryIndexV1> = {}): RegistryIndexV1
         versions: [
           {
             version: '0.1.0',
-            compat_core: '>=1.0 <2.0',
+            compat_core: '>=2.0 <3.0',
             sha256: ZIP_SHA,
             size_bytes: ZIP.byteLength,
             download_url: 'https://hub.test/registry/@idaria/plugin-office/0.1.0/plugin.zip',

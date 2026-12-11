@@ -21,7 +21,7 @@ import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/regis
  *
  * The per-agent tool surface is assembled by withholding un-granted tools at
  * hydrate time. That is one filter reached by several paths (boot hydrate,
- * post-boot install reconcile, rebuild, sub-agent hydration), and any path
+ * post-boot install reconcile, rebuild, helper hydration), and any path
  * that forgets it turns a registration bug into a PERMISSION bug: the tool is
  * simply present and the model will use it. In production an agent with no
  * grants at all answered with the Odoo HR integration.

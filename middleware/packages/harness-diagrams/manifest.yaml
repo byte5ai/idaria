@@ -19,7 +19,7 @@ identity:
     - "infrastructure"
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
   node: ">=20"
 
 # Diagrams opt-in uses the MemoryStore service to auto-lookup

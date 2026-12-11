@@ -11,16 +11,16 @@ import {
  *
  *   0. a tool of an MCP server the operator flagged `privacyBypass`
  *   1. a kernel tool registered with its plugin's `(agentId, readConfig)`
- *   2. a domain tool (sub-agent delegation wrapper) with its agent id
- *   3. a sub-agent's INNER tool — the toolkit tools the agent's sub-agent
+ *   2. a domain tool (helper delegation wrapper) with its agent id
+ *   3. a helper's INNER tool — the toolkit tools the agent's helper
  *      runs, which an integration plugin may contribute — decided by the
- *      sub-agent's OWNING agent, so one setting on an agent covers its
- *      sub-agent (`turnContext.subAgentOwnerPluginId`)
+ *      helper's OWNING agent, so one setting on an agent covers its
+ *      helper (`turnContext.helperOwnerPluginId`)
  *
  * A tool that already has an owner is decided by that owner alone and never
  * falls through to path 3: an ownerless kernel registration (memory,
  * `query_dataset`, …) always stays guarded, and another agent's domain tool
- * follows that agent's setting. Before this rule, a sub-agent owner set to
+ * follows that agent's setting. Before this rule, a helper owner set to
  * `bypass`, or with a `per_tool` list naming such a tool, unmasked results
  * whose owner never opted out (#1507 security review).
  *
@@ -44,7 +44,7 @@ export interface PrivacyBypassResolverDeps {
   readonly pluginConfigGet:
     | ((agentId: string, configKey: string) => unknown | undefined)
     | undefined;
-  readonly subAgentOwner: () => string | undefined;
+  readonly helperOwner: () => string | undefined;
   readonly env: NodeJS.ProcessEnv;
 }
 
@@ -92,8 +92,8 @@ export function createPrivacyBypassResolver(
       const agentId = deps.domainToolAgentId(toolName);
       return agentId !== undefined ? byAgentId(agentId, toolName) : undefined;
     }
-    // Path 3 — a sub-agent's toolkit tool.
-    const owner = deps.subAgentOwner();
+    // Path 3 — a helper's toolkit tool.
+    const owner = deps.helperOwner();
     return owner !== undefined ? byAgentId(owner, toolName) : undefined;
   };
 }

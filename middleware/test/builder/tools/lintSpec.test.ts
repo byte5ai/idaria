@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { lintSpecTool } from '../../../src/plugins/builder/tools/lintSpec.js';
+import { RETIRED_CTX_ACCESSOR, RETIRED_PERMISSION_KEY } from '../../../src/plugins/retiredPluginPermissions.js';
 import { patchSpecTool } from '../../../src/plugins/builder/tools/patchSpec.js';
 import { fillSlotTool } from '../../../src/plugins/builder/tools/fillSlot.js';
 import {
@@ -240,13 +241,13 @@ describe('lintSpecTool', () => {
     assert.ok(result.issues.some((i) => i.code === 'inline_system_prompt'));
   });
 
-  it('ctx.subAgent is an error: a capability plugin never consults an agent (spec 2042 §5.4)', async () => {
+  it('the retired agent accessor is an error: a capability plugin never consults an agent (spec 2042 §5.4)', async () => {
     await patchSpecTool.run({ patches: validBaseline }, harness.context());
     await fillSlotTool.run(
       {
         slotKey: 'activate-body',
         source:
-          "const answer = await ctx.subAgent.ask('@idaria/agent-seo-analyst', 'q');",
+          `const answer = await ctx.${RETIRED_CTX_ACCESSOR}.ask('@idaria/agent-seo-analyst', 'q');`,
       },
       harness.context(),
     );
@@ -254,15 +255,15 @@ describe('lintSpecTool', () => {
     const errors = result.issues.filter((i) => i.code === 'retired_accessor');
     assert.equal(errors.length, 1);
     assert.equal(errors[0]!.severity, 'error');
-    assert.match(errors[0]!.message, /ctx\.subAgent/);
+    assert.ok(errors[0]!.message.includes(`ctx.${RETIRED_CTX_ACCESSOR}`));
     assert.equal(result.ok, false);
   });
 
-  it('a permissions.subAgents patch is refused', async () => {
+  it('a patch that sets the retired permission is refused', async () => {
     await patchSpecTool.run({ patches: validBaseline }, harness.context());
     const refused = await patchSpecTool.run(
       {
-        patches: [{ op: 'add', path: '/permissions', value: { subAgents: { calls: ['@idaria/agent-seo-analyst'] } } }],
+        patches: [{ op: 'add', path: '/permissions', value: { [RETIRED_PERMISSION_KEY]: { calls: ['@idaria/agent-seo-analyst'] } } }],
       },
       harness.context(),
     );
@@ -323,13 +324,13 @@ describe('lintSpecTool', () => {
     );
   });
 
-  it('does not match a bare boolean guard like `if (ctx.subAgent)` without a member access', async () => {
+  it('does not match a bare boolean guard like `if (ctx.llm)` without a member access', async () => {
     await patchSpecTool.run({ patches: validBaseline }, harness.context());
     await fillSlotTool.run(
       {
         slotKey: 'activate-body',
         source:
-          'const hasDelegation = Boolean(ctx.subAgent); // capability probe only',
+          'const hasLlm = Boolean(ctx.llm); // capability probe only',
       },
       harness.context(),
     );

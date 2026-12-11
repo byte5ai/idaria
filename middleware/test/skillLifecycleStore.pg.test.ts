@@ -14,7 +14,7 @@ import { importSkillMarkdown } from '../src/services/skillImport.js';
  * PG-gated coverage for the Wave 0 skill-lifecycle store surface:
  * content-hash derivation on write, hash stability on a name-only patch,
  * source/source_path pass-through + immutability on re-upsert, getSkill, and
- * the listSubAgentsBySkillId reverse lookup. Skips when no test Postgres is
+ * the listHelpersBySkillId reverse lookup. Skips when no test Postgres is
  * reachable, mirroring the other pg tests.
  */
 const SLUG_PREFIX = 'wave0-skill-test-';
@@ -31,7 +31,7 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
   let store: AgentGraphStore;
 
   async function cleanup(): Promise<void> {
-    // Delete agents first (cascades sub-agents), then skills.
+    // Delete agents first (cascades helpers), then skills.
     await pool.query('DELETE FROM agents WHERE slug LIKE $1', [`${SLUG_PREFIX}%`]);
     await pool.query('DELETE FROM skills WHERE slug LIKE $1', [`${SLUG_PREFIX}%`]);
   }
@@ -126,9 +126,9 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
     assert.equal(missing, undefined);
   });
 
-  it('listSubAgentsBySkillId returns [] for a skill no sub-agent references', async () => {
+  it('listHelpersBySkillId returns [] for a skill no helper references', async () => {
     const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}f`, name: 'F', body: 'q' });
-    const usedBy = await store.listSubAgentsBySkillId(s.id);
+    const usedBy = await store.listHelpersBySkillId(s.id);
     assert.deepEqual(usedBy, []);
   });
 
@@ -162,12 +162,12 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
       'INSERT INTO agents (slug, name) VALUES ($1,$2) RETURNING id',
       [`${SLUG_PREFIX}agent`, 'A'],
     );
-    const sub = await store.createSubAgent({
+    const sub = await store.createHelper({
       parentAgentId: rows[0]!.id,
       name: 'sub',
       skillId: originId,
     });
-    assert.equal((await store.listSubAgentsBySkillId(originId)).length, 1);
+    assert.equal((await store.listHelpersBySkillId(originId)).length, 1);
 
     await store.replaceSkillResources(originId, [{ name: 'ref.md', content: 'R' }]);
 
@@ -179,8 +179,8 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
     assert.equal(forkResources[0]?.name, 'ref.md');
     assert.notEqual(fork.slug, imp.skill.slug);
     assert.equal(fork.sourcePath, 'f/SKILL.md', 'provenance preserved');
-    assert.equal((await store.listSubAgentsBySkillId(originId)).length, 0, 'origin ref migrated away');
-    const onFork = await store.listSubAgentsBySkillId(fork.id);
+    assert.equal((await store.listHelpersBySkillId(originId)).length, 0, 'origin ref migrated away');
+    const onFork = await store.listHelpersBySkillId(fork.id);
     assert.equal(onFork.length, 1);
     assert.equal(onFork[0]?.id, sub.id);
     assert.notEqual(await store.getSkill(originId), undefined, 'origin kept as provenance record');

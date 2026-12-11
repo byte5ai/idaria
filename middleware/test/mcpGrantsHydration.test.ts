@@ -10,8 +10,8 @@ import {
 import type { ToolGrantRow } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
 import {
   mcpToolNameFromRef,
-  resolveSubAgentTools,
-} from '../packages/harness-orchestrator/src/registry/subAgentTools.js';
+  resolveHelperTools,
+} from '../packages/harness-orchestrator/src/registry/helperTools.js';
 import { persistDiscoveredTools } from '../src/services/mcpDiscoveryPersist.js';
 import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 
@@ -59,7 +59,7 @@ function grant(id: string, toolRef: string, toolKind: 'mcp' | 'native' = 'mcp'):
   return {
     id,
     agentId: null,
-    subAgentId: 'sub-1',
+    helperId: 'sub-1',
     toolKind,
     toolRef,
     mcpServerId: toolKind === 'mcp' ? SERVER_ID : null,
@@ -68,7 +68,7 @@ function grant(id: string, toolRef: string, toolKind: 'mcp' | 'native' = 'mcp'):
   } as unknown as ToolGrantRow;
 }
 
-describe('resolveSubAgentTools (#1910, #1939, #1917)', () => {
+describe('resolveHelperTools (#1910, #1939, #1917)', () => {
   const deps = {
     provider: {} as never,
     defaultModel: 'm',
@@ -79,7 +79,7 @@ describe('resolveSubAgentTools (#1910, #1939, #1917)', () => {
   };
 
   it('one tool per granted tool, whatever the number of rows', () => {
-    const tools = resolveSubAgentTools([grant('g1', 'sum'), grant('g2', 'sum'), grant('g3', 'billing:sum')], deps);
+    const tools = resolveHelperTools([grant('g1', 'sum'), grant('g2', 'sum'), grant('g3', 'billing:sum')], deps);
     assert.deepEqual(
       tools.map((t) => t.spec.name),
       ['mcp__billing__sum'],
@@ -87,7 +87,7 @@ describe('resolveSubAgentTools (#1910, #1939, #1917)', () => {
   });
 
   it('carries the discovered description and input schema', () => {
-    const [tool] = resolveSubAgentTools([grant('g1', 'sum')], {
+    const [tool] = resolveHelperTools([grant('g1', 'sum')], {
       ...deps,
       mcpDescriptor: (_s, name) => ({
         name,
@@ -100,7 +100,7 @@ describe('resolveSubAgentTools (#1910, #1939, #1917)', () => {
   });
 
   it('skips a tool the server no longer offers', () => {
-    const tools = resolveSubAgentTools([grant('g1', 'gone')], { ...deps, mcpDescriptor: () => undefined });
+    const tools = resolveHelperTools([grant('g1', 'gone')], { ...deps, mcpDescriptor: () => undefined });
     assert.deepEqual(tools, []);
   });
 });
