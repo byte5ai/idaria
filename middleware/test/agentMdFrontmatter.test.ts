@@ -8,8 +8,8 @@ import { parseAgentMd } from '../src/plugins/agentMdFrontmatter.js';
  *
  * Coverage:
  *   - No frontmatter → null + verbatim body
- *   - Valid quality + persona → both extracted, body intact
- *   - Only quality, only persona → independent extraction
+ *   - Valid quality + personality → both extracted, body intact
+ *   - Only quality, only personality → independent extraction
  *   - Malformed YAML / closing missing → null frontmatter, body unchanged
  *   - Schema-drift in one block doesn't suppress the other
  *   - Empty frontmatter (`---\n---`) → empty object, body OK
@@ -27,7 +27,7 @@ quality:
   boundaries:
     presets:
       - factual-only
-persona:
+personality:
   template: software-engineer
   axes:
     directness: 80
@@ -49,18 +49,18 @@ describe('parseAgentMd', () => {
     assert.equal(out.body, text);
   });
 
-  it('extracts quality + persona + raw from a complete frontmatter', () => {
+  it('extracts quality + personality + raw from a complete frontmatter', () => {
     const out = parseAgentMd(SAMPLE_AGENT_MD);
     assert.ok(out.frontmatter, 'frontmatter must parse');
     assert.equal(out.frontmatter!.quality?.sycophancy, 'medium');
     assert.deepEqual(out.frontmatter!.quality?.boundaries?.presets, [
       'factual-only',
     ]);
-    assert.equal(out.frontmatter!.persona?.template, 'software-engineer');
-    assert.equal(out.frontmatter!.persona?.axes?.directness, 80);
-    assert.equal(out.frontmatter!.persona?.axes?.sarcasm, 90);
+    assert.equal(out.frontmatter!.personality?.template, 'software-engineer');
+    assert.equal(out.frontmatter!.personality?.axes?.directness, 80);
+    assert.equal(out.frontmatter!.personality?.axes?.sarcasm, 90);
     assert.equal(
-      out.frontmatter!.persona?.custom_notes,
+      out.frontmatter!.personality?.custom_notes,
       'Antworte auf Deutsch.',
     );
     assert.match(out.body, /^# Role/);
@@ -71,7 +71,7 @@ describe('parseAgentMd', () => {
     assert.equal(id, 'de.byte5.agent.test');
   });
 
-  it('only quality block extracted when persona is absent', () => {
+  it('only quality block extracted when personality is absent', () => {
     const text = `---
 quality:
   sycophancy: high
@@ -81,12 +81,12 @@ body
 `;
     const out = parseAgentMd(text);
     assert.equal(out.frontmatter?.quality?.sycophancy, 'high');
-    assert.equal(out.frontmatter?.persona, undefined);
+    assert.equal(out.frontmatter?.personality, undefined);
   });
 
-  it('only persona block extracted when quality is absent', () => {
+  it('only personality block extracted when quality is absent', () => {
     const text = `---
-persona:
+personality:
   axes:
     directness: 80
 ---
@@ -94,15 +94,15 @@ persona:
 body
 `;
     const out = parseAgentMd(text);
-    assert.equal(out.frontmatter?.persona?.axes?.directness, 80);
+    assert.equal(out.frontmatter?.personality?.axes?.directness, 80);
     assert.equal(out.frontmatter?.quality, undefined);
   });
 
-  it('schema-drift in persona does not suppress a valid quality block', () => {
+  it('schema-drift in personality does not suppress a valid quality block', () => {
     const text = `---
 quality:
   sycophancy: medium
-persona:
+personality:
   axes:
     directness: "not a number"
 ---
@@ -112,8 +112,8 @@ body
     const logs: string[] = [];
     const out = parseAgentMd(text, (m) => logs.push(m));
     assert.equal(out.frontmatter?.quality?.sycophancy, 'medium');
-    assert.equal(out.frontmatter?.persona, undefined);
-    assert.ok(logs.some((l) => /persona block invalid/i.test(l)));
+    assert.equal(out.frontmatter?.personality, undefined);
+    assert.ok(logs.some((l) => /personality block invalid/i.test(l)));
   });
 
   it('returns null frontmatter when YAML is malformed', () => {
@@ -151,14 +151,14 @@ body content
     const out = parseAgentMd(text);
     assert.ok(out.frontmatter, 'empty frontmatter still parses');
     assert.equal(out.frontmatter!.quality, undefined);
-    assert.equal(out.frontmatter!.persona, undefined);
+    assert.equal(out.frontmatter!.personality, undefined);
     assert.deepEqual(out.frontmatter!.raw, {});
     assert.match(out.body, /^body content/);
   });
 
   it('accepts Buffer input', () => {
     const out = parseAgentMd(Buffer.from(SAMPLE_AGENT_MD, 'utf8'));
-    assert.equal(out.frontmatter?.persona?.template, 'software-engineer');
+    assert.equal(out.frontmatter?.personality?.template, 'software-engineer');
   });
 
   it('rejects array-root frontmatter as invalid', () => {

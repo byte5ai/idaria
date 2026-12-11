@@ -33,7 +33,7 @@ export interface ConsultRegistry {
   instanceDefaultSlug?(): string | undefined;
 }
 
-/** As routing stamps it, avatar included: the web chat shows B as its own persona. */
+/** As routing stamps it, avatar included: the web chat shows B as its own identity. */
 export function speakerOf({ agent }: ConsultRegistryEntry): AgentSpeaker {
   return speakerFor({ ...agent, identityName: agent.identityName ?? null, avatarEtag: agent.avatarEtag ?? null });
 }

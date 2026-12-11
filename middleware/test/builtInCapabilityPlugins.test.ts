@@ -1,8 +1,8 @@
 /**
  * Spec 2042 §5.10, ADR-0014 (#2049) — the two built-in packages that used to
- * be agent plugins are capability plugins: no persona, no `AGENT.md`, no
+ * be agent plugins are capability plugins: no identity, no `AGENT.md`, no
  * `prompt_partial` skill, tools through the tool runtime, and their former
- * persona as inactive agent templates (one per language).
+ * identity as inactive agent templates (one per language).
  */
 
 import { strict as assert } from 'node:assert';
@@ -14,7 +14,7 @@ import { describe, it } from 'node:test';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
 import { pluginRuntimeOf } from '../src/plugins/pluginRuntimeOf.js';
 import { checkPluginBoundary } from '../src/plugins/pluginBoundary.js';
-import { PersonaConfigSchema, QualityConfigSchema } from '../src/plugins/builder/agentSpec.js';
+import { PersonalityConfigSchema, QualityConfigSchema } from '../src/plugins/builder/agentSpec.js';
 
 const BUILT_INS = [
   { dir: 'agent-seo-analyst', id: '@idaria/agent-seo-analyst', kind: 'tool', templates: ['seo-analyst', 'seo-analyst-de'] },
@@ -35,7 +35,7 @@ const TEMPLATE_KEYS = new Set([
   'long_description',
   'instructions',
   'language',
-  'persona',
+  'personality',
   'quality',
   'capabilities',
 ]);
@@ -53,7 +53,7 @@ for (const builtIn of BUILT_INS) {
       assert.equal(pluginRuntimeOf(entry.plugin.kind), 'tool');
     });
 
-    it('passes the plugin boundary at ingest: no persona, no AGENT.md, no prompt_partial skill', async () => {
+    it('passes the plugin boundary at ingest: no identity, no AGENT.md, no prompt_partial skill', async () => {
       const entry = await loadManifestFromPath(manifestPath);
       assert.ok(entry);
       const hasAgentMd = existsSync(join(packageRoot, 'AGENT.md')) || existsSync(join(packageRoot, 'agent.md'));
@@ -68,7 +68,7 @@ for (const builtIn of BUILT_INS) {
       assert.equal((entry.manifest as Record<string, unknown>)['skills'], undefined);
     });
 
-    it('ships its former persona as one agent template per language, suggesting itself', async () => {
+    it('ships its former identity as one agent template per language, suggesting itself', async () => {
       const entry = await loadManifestFromPath(manifestPath);
       assert.ok(entry);
       const templates = (entry.manifest as { agent_templates?: unknown }).agent_templates;
@@ -87,7 +87,7 @@ for (const builtIn of BUILT_INS) {
         assert.equal(typeof t['name'], 'string');
         assert.ok(typeof t['short_description'] === 'string' && t['short_description'].length <= 80);
         assert.ok(typeof t['instructions'] === 'string' && t['instructions'].length > 0);
-        if (t['persona'] !== undefined) PersonaConfigSchema.parse(t['persona']);
+        if (t['personality'] !== undefined) PersonalityConfigSchema.parse(t['personality']);
         if (t['quality'] !== undefined) QualityConfigSchema.parse(t['quality']);
         assert.deepEqual(t['capabilities'], [builtIn.id]);
       }

@@ -61,7 +61,7 @@ class FakeConfigStore {
       slug: 'sales',
       name: 'Sales Agent',
       description: 'Sells',
-      // Persona axes are deltas against the model family's own baseline, so
+      // Personality axes are deltas against the model family's own baseline, so
       // the agent's routing decides which traits get written at all.
       modelRouting: { main: 'anthropic:claude-opus-5' },
     },
@@ -104,7 +104,7 @@ class FakeIdentityStore implements OperatorAgentIdentityStore {
       accentColor: norm(input.accentColor),
       verbosity: input.verbosity ?? null,
       language: input.language ?? null,
-      persona: input.persona,
+      personality: input.personality,
       quality: input.quality,
       composed: input.composed,
       revision: existing?.revision ?? 1,
@@ -121,8 +121,8 @@ class FakeIdentityStore implements OperatorAgentIdentityStore {
       existing.accentColor === next.accentColor &&
       (existing.verbosity ?? null) === (next.verbosity ?? null) &&
       (existing.language ?? null) === (next.language ?? null) &&
-      JSON.stringify(existing.persona ?? null) ===
-        JSON.stringify(next.persona ?? null) &&
+      JSON.stringify(existing.personality ?? null) ===
+        JSON.stringify(next.personality ?? null) &&
       JSON.stringify(existing.quality ?? null) ===
         JSON.stringify(next.quality ?? null);
     if (unchanged) return Promise.resolve(existing);
@@ -151,7 +151,7 @@ class FakeIdentityStore implements OperatorAgentIdentityStore {
       longDescription: existing?.longDescription ?? null,
       instructions: existing?.instructions ?? null,
       accentColor: existing?.accentColor ?? null,
-      persona: existing?.persona ?? null,
+      personality: existing?.personality ?? null,
       quality: existing?.quality ?? null,
       composed: existing?.composed ?? { text: null, family: null },
       revision: (existing?.revision ?? 0) + 1,
@@ -366,7 +366,7 @@ describe('operator agent identity routes (#914)', () => {
     composed_prompt: string | null;
     composed_family: string | null;
     identity_prompt: string | null;
-    persona_baseline: { family: string; axes: Record<string, number> } | null;
+    personality_baseline: { family: string; axes: Record<string, number> } | null;
     republish?: string;
     outline_derived?: boolean;
     dropped_boundary_presets?: string[];
@@ -394,15 +394,15 @@ describe('operator agent identity routes (#914)', () => {
     assert.equal(body.identity_prompt, 'Du bist Omi.\n\nSprache: Antworte immer auf Deutsch.');
   });
 
-  it('#1893 — GET reports the persona baseline of the model the agent runs on', async () => {
+  it('#1893 — GET reports the personality baseline of the model the agent runs on', async () => {
     const opus = (await (await fetch(`${baseUrl}/sales/identity`)).json()) as IdentityBody;
-    assert.equal(opus.persona_baseline?.family, 'opus');
-    assert.equal(opus.persona_baseline?.axes['sarcasm'], 15);
-    assert.equal(opus.persona_baseline?.axes['autonomy'], 60);
+    assert.equal(opus.personality_baseline?.family, 'opus');
+    assert.equal(opus.personality_baseline?.axes['sarcasm'], 15);
+    assert.equal(opus.personality_baseline?.axes['autonomy'], 60);
     // No model named and none resolvable: the neutral `unknown` profile, not Sonnet.
     const plain = (await (await fetch(`${baseUrl}/plain/identity`)).json()) as IdentityBody;
-    assert.equal(plain.persona_baseline?.family, 'unknown');
-    assert.equal(plain.persona_baseline?.axes['sarcasm'], 0);
+    assert.equal(plain.personality_baseline?.family, 'unknown');
+    assert.equal(plain.personality_baseline?.axes['sarcasm'], 0);
   });
 
   it('#1890 — an agent that is not built reports no identity head', async () => {
@@ -718,13 +718,13 @@ describe('operator agent identity routes (#914)', () => {
 
   // ── the character block (#914 follow-up) ─────────────────────────────
 
-  it('stores the persona and compiles it into the prompt', async () => {
+  it('stores the personality and compiles it into the prompt', async () => {
     const res = await fetch(`${baseUrl}/sales/identity`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         instructions: 'You are the sales agent.',
-        persona: {
+        personality: {
           template: 'customer-service',
           axes: { directness: 95, sarcasm: 95 },
           custom_notes: 'Antworte auf Deutsch.',
@@ -739,7 +739,7 @@ describe('operator agent identity routes (#914)', () => {
     const body = (await res.json()) as IdentityBody;
 
     const stored = identityStore.rows.get('agent-1');
-    assert.equal(stored?.persona?.template, 'customer-service');
+    assert.equal(stored?.personality?.template, 'customer-service');
     assert.equal(stored?.quality?.sycophancy, 'high');
 
     // The compiled prompt is what the agent actually speaks with, so the
@@ -747,7 +747,7 @@ describe('operator agent identity routes (#914)', () => {
     // against, because the axes mean different things per family.
     const prompt = body.composed_prompt ?? '';
     assert.ok(prompt.includes('You are the sales agent.'));
-    assert.ok(prompt.includes('<persona>'));
+    assert.ok(prompt.includes('<personality>'));
     assert.ok(prompt.includes('## Boundaries'));
     assert.ok(prompt.includes('Never quote prices.'));
     assert.equal(body.composed_family, 'opus');
@@ -759,7 +759,7 @@ describe('operator agent identity routes (#914)', () => {
     await fetch(`${baseUrl}/sales/identity`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ persona: { axes: { directness: 95 } } }),
+      body: JSON.stringify({ personality: { axes: { directness: 95 } } }),
     });
     // Without this the edit would be stored, reported as saved, and never
     // spoken: the registry keeps serving the Orchestrator it already built.
@@ -891,7 +891,7 @@ describe('operator agent identity routes (#914)', () => {
     const res = await fetch(`${baseUrl}/sales/identity`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ persona: { axes: { directness: 140 } } }),
+      body: JSON.stringify({ personality: { axes: { directness: 140 } } }),
     });
     assert.equal(res.status, 400);
     assert.equal(identityStore.rows.size, 0, 'nothing reached the store');
@@ -901,7 +901,7 @@ describe('operator agent identity routes (#914)', () => {
     const res = await fetch(`${baseUrl}/sales/identity`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ persona: { axes: { charisma: 70 } } }),
+      body: JSON.stringify({ personality: { axes: { charisma: 70 } } }),
     });
     // The spec schema is strict; a typo must not be stored as a setting that
     // silently does nothing.
@@ -922,14 +922,14 @@ describe('operator agent identity routes (#914)', () => {
     assert.deepEqual(body.dropped_boundary_presets, ['from-the-future']);
   });
 
-  it('a persona edit on an INSTALLED agent republishes the package', async () => {
+  it('a personality edit on an INSTALLED agent republishes the package', async () => {
     teamsStore.row = installedTeamsRow();
     const res = await fetch(`${baseUrl}/sales/identity`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ persona: { axes: { warmth: 90 } } }),
+      body: JSON.stringify({ personality: { axes: { warmth: 90 } } }),
     });
-    // The persona changes no text column at all — a republish gate that only
+    // The personality changes no text column at all — a republish gate that only
     // watched the nameplate would call this "unchanged".
     assert.equal(((await res.json()) as IdentityBody).republish, 'queued');
   });

@@ -44,7 +44,7 @@ import {
   readThroughTeam,
   type ConsultRegistryEntry,
 } from '../../src/consultation/consultationBroker.js';
-import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import {
   AnswerRecordGate,
 } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
@@ -100,7 +100,7 @@ function organisation() {
   let lookupFails = false;
   const broker = createConsultationBroker({
     consultationRuns: runAsConsultation,
-    getDelivery: webPersonaDelivery,
+    getDelivery: webIdentityDelivery,
     store: {
       getSwitches: async () => undefined,
       getGrant: async () => undefined,

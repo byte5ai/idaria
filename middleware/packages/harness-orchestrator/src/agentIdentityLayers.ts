@@ -34,7 +34,7 @@ import {
  * would corrupt text that merely mentions the name. Stating the name last is
  * both safe and unambiguous — the closing instruction is the one that binds.
  *
- * ONLY THE NAME. No description, no persona, no tone: those belong to the
+ * ONLY THE NAME. No description, no personality, no tone: those belong to the
  * operator's identity form, and inventing them here would put words in an
  * agent's mouth that nobody authored. An Agent that has a name and nothing
  * else keeps every behaviour it had, and answers to its name.
@@ -113,7 +113,7 @@ export function withAgentSelfDescription(
  *
  *  1. BASE — the platform-wide `assistantIdentity`, REPLACED outright only by
  *     the Agent's own authored behaviour text. `identityInstructions` is
- *     `COALESCE(composed_prompt, instructions)`: the Charakter (persona axes)
+ *     `COALESCE(composed_prompt, instructions)`: the Charakter (personality axes)
  *     and Grenzen (boundary presets + sycophancy guard) tabs are compiled into
  *     it upstream by `composeAgentIdentityPrompt`, after the authored text.
  *     #1878 — when the operator wrote no behaviour text

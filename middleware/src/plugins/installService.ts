@@ -358,7 +358,7 @@ export class InstallService {
       );
     }
 
-    // Spec 2042 §5.10, criterion 15 — nor does a persona or speaker of its
+    // Spec 2042 §5.10, criterion 15 — nor does an identity or speaker of its
     // own come in at install. Ingest refuses such a package, but one uploaded
     // before the boundary existed may still sit in the store. Packages that
     // ship in the image are kernel code and not checked here.
@@ -370,7 +370,7 @@ export class InstallService {
         hasAgentMd: hasAgentMdFile(entry.source_path),
       });
       if (boundary) {
-        throw new InstallError('install.persona_declared', boundary.message, 422, { ...boundary.params });
+        throw new InstallError('install.identity_declared', boundary.message, 422, { ...boundary.params });
       }
     }
 
@@ -1366,7 +1366,7 @@ export class InstallService {
 // Errors
 // ---------------------------------------------------------------------------
 
-/** Whether the package of `manifestPath` holds the persona file of the
+/** Whether the package of `manifestPath` holds the identity file of the
  *  retired agent plugins. A catalog entry without a source path has none. */
 function hasAgentMdFile(manifestPath: string | undefined): boolean {
   if (manifestPath === undefined || manifestPath.length === 0) return false;

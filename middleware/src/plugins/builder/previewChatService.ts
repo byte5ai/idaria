@@ -36,7 +36,7 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
  * preview of the draft plugin.
  *
  * Spec 2042 §5.10 — a preview turn is a turn of a NEUTRAL DRAFT AGENT: it has
- * no persona, no role text and no grants of its own; it holds exactly the
+ * no identity, no role text and no grants of its own; it holds exactly the
  * tools the draft plugin registered via `ctx.tools.register` (captured on the
  * preview handle, never in the kernel's tool registry) and speaks as itself,
  * marked "preview". Its output goes only to the operator's admin UI (the
@@ -484,7 +484,7 @@ function defaultBuildSubAgent(opts: SubAgentBuildOptions): Askable {
 /**
  * System prompt of the neutral draft agent (spec 2042 §5.10). Built only from
  * the plugin's identity, kind and playbook — "when to use this capability",
- * which a calling agent also reads. It never carries a persona, role text,
+ * which a calling agent also reads. It never carries an identity, role text,
  * quality settings or skill files: a plugin has none, and fields an old draft
  * still stores (`persona`, `quality`, `skill`) are ignored.
  */
@@ -500,7 +500,7 @@ export function previewDraftAgentPrompt(
   const parts: string[] = [
     '# Preview',
     'You are a neutral draft agent in the Plugin Builder preview. You have no ' +
-      'persona and no role of your own. You test the capabilities of the draft ' +
+      'identity and no role of your own. You test the capabilities of the draft ' +
       `plugin "${name}" (${id} v${version}, kind ${kind}) for the operator who ` +
       'is building it.',
     toolNames.length > 0

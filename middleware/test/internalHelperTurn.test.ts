@@ -243,7 +243,7 @@ test('a helper runs on a cheaper model within the agent budget and is never name
   assert.equal(agentReqs.length, 2, 'two agent calls');
   assert.equal(helperReqs[0]!.maxTokens, 1024, 'the helper output budget is capped by the agent');
 
-  // ── never named: the helper is an internal helper, not a persona ─────────
+  // ── never named: the helper is an internal helper, not an identity ─────────
   const helperSystem = systemText(helperReqs[0]!);
   assert.ok(helperSystem.includes(INTERNAL_HELPER_CONTRACT));
   assert.doesNotMatch(helperSystem, /Strategist/);

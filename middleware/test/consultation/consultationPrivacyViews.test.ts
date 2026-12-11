@@ -41,7 +41,7 @@ import {
   textResponse,
 } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
-import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 import { runAsRoutedSender } from '../_helpers/kernelBootHandles.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
@@ -171,7 +171,7 @@ async function consultation(
   ]);
   const broker = createConsultationBroker({
     consultationRuns: runAsConsultation,
-    getDelivery: webPersonaDelivery,
+    getDelivery: webIdentityDelivery,
     store: {
       getSwitches: async () => ({ consultable: true, mayConsult: true }),
       getGrant: async () => grant(),

@@ -2,25 +2,25 @@ import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
 import {
-  PersonaConfigSchema,
+  PersonalityConfigSchema,
   QualityConfigSchema,
-  type PersonaConfig,
+  type PersonalityConfig,
   type QualityConfig,
 } from './builder/agentSpec.js';
 
 /**
  * Phase 3 / OB-67 Slice 7 — pure reader for `agent.md` frontmatter.
  *
- * Phase 1 (Quality-Guard) and Phase 3 (Persona) both write structured
+ * Phase 1 (Quality-Guard) and Phase 3 (Personality) both write structured
  * config blocks into the AGENT.md frontmatter. Until this reader landed
  * those blocks were doc-only — `responseGuard@1` consumed quality
  * settings from plugin-default config (NOT per-profile frontmatter), and
- * persona had no runtime path at all.
+ * personality had no runtime path at all.
  *
  * This reader closes the loop:
  *   1. Strip the leading `---\n…\n---\n` block (lossless, never rewrites
  *      the body).
- *   2. Parse the YAML, validate `quality:` and `persona:` against the
+ *   2. Parse the YAML, validate `quality:` and `personality:` against the
  *      canonical Zod schemas in `agentSpec.ts`.
  *   3. Return both blocks as typed objects, or `null` for blocks that
  *      are missing / fail validation. Validation failures are logged
@@ -34,15 +34,15 @@ import {
 const FRONTMATTER_SCHEMA = z
   .object({
     quality: QualityConfigSchema.optional(),
-    persona: PersonaConfigSchema.optional(),
+    personality: PersonalityConfigSchema.optional(),
   })
   .passthrough(); // unknown frontmatter keys (identity, schema_version, …) survive
 
 export interface AgentMdFrontmatter {
   /** Parsed quality block, or `undefined` when absent / invalid. */
   quality?: QualityConfig;
-  /** Parsed persona block, or `undefined` when absent / invalid. */
-  persona?: PersonaConfig;
+  /** Parsed personality block, or `undefined` when absent / invalid. */
+  personality?: PersonalityConfig;
   /** Raw frontmatter object — useful for callers that need other keys
    *  (identity.id, schema_version, …). Empty object when there was no
    *  frontmatter at all. */
@@ -120,10 +120,10 @@ export function parseAgentMd(
 
   const raw = parsed as Record<string, unknown>;
 
-  // Validate quality + persona independently so a malformed quality
-  // block doesn't suppress a valid persona block (and vice versa).
+  // Validate quality + personality independently so a malformed quality
+  // block doesn't suppress a valid personality block (and vice versa).
   let quality: QualityConfig | undefined;
-  let persona: PersonaConfig | undefined;
+  let personality: PersonalityConfig | undefined;
 
   if (raw['quality'] !== undefined) {
     const q = QualityConfigSchema.safeParse(raw['quality']);
@@ -135,13 +135,13 @@ export function parseAgentMd(
       );
     }
   }
-  if (raw['persona'] !== undefined) {
-    const p = PersonaConfigSchema.safeParse(raw['persona']);
+  if (raw['personality'] !== undefined) {
+    const p = PersonalityConfigSchema.safeParse(raw['personality']);
     if (p.success) {
-      persona = p.data;
+      personality = p.data;
     } else {
       log?.(
-        `[agentMdFrontmatter] persona block invalid: ${p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
+        `[agentMdFrontmatter] personality block invalid: ${p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
       );
     }
   }
@@ -156,6 +156,6 @@ export function parseAgentMd(
 
   const out: AgentMdFrontmatter = { raw };
   if (quality !== undefined) out.quality = quality;
-  if (persona !== undefined) out.persona = persona;
+  if (personality !== undefined) out.personality = personality;
   return { frontmatter: out, body };
 }

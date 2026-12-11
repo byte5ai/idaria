@@ -5,13 +5,13 @@ import {
   BASE_PROFILES,
   getBaseProfile,
   type BaseProfile,
-  type PersonaFamilyId,
-} from '../src/plugins/basePersonas.ts';
+  type PersonalityFamilyId,
+} from '../src/plugins/basePersonalities.ts';
 
-describe('basePersonas registry (issue #58)', () => {
+describe('basePersonalities registry (issue #58)', () => {
   it('ships 13 family profiles (12 explicit + unknown fallback)', () => {
     assert.equal(Object.keys(BASE_PROFILES).length, 13);
-    const expected: PersonaFamilyId[] = [
+    const expected: PersonalityFamilyId[] = [
       'anthropic-claude',
       'openai-gpt',
       'google-gemini',
@@ -45,7 +45,7 @@ describe('basePersonas registry (issue #58)', () => {
   });
 
   it('open-weights families ship as Tier B (estimated)', () => {
-    const tierB: PersonaFamilyId[] = [
+    const tierB: PersonalityFamilyId[] = [
       'meta-llama',
       'mistral',
       'alibaba-qwen',
@@ -76,7 +76,7 @@ describe('basePersonas registry (issue #58)', () => {
       'drama',
       'philosophy',
     ] as const;
-    for (const id of Object.keys(BASE_PROFILES) as PersonaFamilyId[]) {
+    for (const id of Object.keys(BASE_PROFILES) as PersonalityFamilyId[]) {
       const p: BaseProfile = BASE_PROFILES[id];
       for (const axis of axes) {
         const v = p.dimensions[axis];
@@ -87,7 +87,7 @@ describe('basePersonas registry (issue #58)', () => {
   });
 
   it('CN-policy families carry regulatoryConstraints', () => {
-    const cn: PersonaFamilyId[] = ['alibaba-qwen', 'deepseek', 'moonshot-kimi', 'zhipu-glm', '01ai-yi'];
+    const cn: PersonalityFamilyId[] = ['alibaba-qwen', 'deepseek', 'moonshot-kimi', 'zhipu-glm', '01ai-yi'];
     for (const id of cn) {
       const p = BASE_PROFILES[id];
       assert.ok(
@@ -98,7 +98,7 @@ describe('basePersonas registry (issue #58)', () => {
   });
 
   it('every profile has a non-empty updatedAt (ISO date)', () => {
-    for (const id of Object.keys(BASE_PROFILES) as PersonaFamilyId[]) {
+    for (const id of Object.keys(BASE_PROFILES) as PersonalityFamilyId[]) {
       assert.match(BASE_PROFILES[id].updatedAt, /^\d{4}-\d{2}-\d{2}$/, `${id}.updatedAt`);
     }
   });

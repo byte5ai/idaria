@@ -6,7 +6,7 @@
  * refused any mode that would change who speaks or what it is:
  *
  *   1. IDENTITY REPLACEMENT. A mode written as an identity of its own (a new
- *      name, a persona, speaking as someone else) is refused. The same check
+ *      name, a personality, speaking as someone else) is refused. The same check
  *      runs again when the agent is built (`workingModesKeepingIdentity`), so
  *      a skill edited after it was attached cannot bring it back.
  *   2. THE ROLE CONTRACT. For a facilitator the mode's text is checked against

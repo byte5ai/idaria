@@ -8,7 +8,7 @@ Referenz-Implementierungen sind `middleware/packages/agent-reference-maximum/`
 (kind `tool`, kompakt) — im Zweifel dort nachschauen.
 
 Ein Capability-Plugin liefert **Tools**, die der Operator einzelnen Agenten
-gewährt (Spec 2042 §5.10, ADR-0014). Es hat **keine Persona, keinen
+gewährt (Spec 2042 §5.10, ADR-0014). Es hat **keine Identität, keinen
 System-Prompt, keine eigene Model-Loop** und spricht nie mit Menschen. Rolle,
 Charakter und Tonfall gehören einem Agenten (Agent Builder, `/admin/builder`);
 ein Plugin kann solche Vorlagen höchstens als inaktive `agent_templates:` im

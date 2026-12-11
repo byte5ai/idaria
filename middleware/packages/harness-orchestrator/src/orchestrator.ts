@@ -10,7 +10,7 @@ import {
 } from './mcp/mcpClient.js';
 import { resolveDisclosureLevelForChannel } from './aiDisclosurePosture.js';
 import { identityPreamble } from './agentIdentityLayers.js';
-import { inferPersonaFamily } from './personaFamily.js';
+import { inferPersonalityFamily } from './personalityFamily.js';
 import { isKernelToolGranted } from './kernelCapabilities.js';
 import {
   buildAnswerVerbosityTurnBlock,
@@ -410,7 +410,7 @@ interface TurnFallback {
   readonly provider: LlmProvider;
   readonly model: string;
   readonly effort?: EffortLevel;
-  /** The persona prompt compiled for the fallback's family, when it differs. */
+  /** The personality prompt compiled for the fallback's family, when it differs. */
   readonly identity?: string;
 }
 interface TurnExecution {
@@ -816,7 +816,7 @@ export interface OrchestratorOptions {
    * provider the policy names; `primaryRef` (when it names a provider other
    * than `provider`'s) moves the whole turn there; `fallbackRef` is the one
    * hop taken when the primary fails before producing output (or is in
-   * cooldown). `identityByFamily` supplies the persona prompt compiled for
+   * cooldown). `identityByFamily` supplies the personality prompt compiled for
    * the fallback's model family, so a cross-family hop never speaks a prompt
    * composed for the other family. `fallbackVisionSupported: false` withholds
    * the hop on a turn that carries images.
@@ -1235,10 +1235,10 @@ export interface OrchestratorOptions {
   graphPool?: Pool;
   graphTenantId?: string;
   /**
-   * Operator-configurable assistant persona — the opening line(s) of the
+   * Operator-configurable assistant identity — the opening line(s) of the
    * system prompt. Supplied via the `assistant_identity` setup field. When
    * empty/undefined the orchestrator falls back to
-   * `DEFAULT_ASSISTANT_IDENTITY`, a generic integration-agnostic persona.
+   * `DEFAULT_ASSISTANT_IDENTITY`, a generic integration-agnostic identity.
    * This keeps the harness free of a hardcoded company / Odoo identity —
    * the concrete agent roster is still rendered live from `domainTools`.
    */
@@ -2622,7 +2622,7 @@ function withUnscreenedMarker(input: ChatTurnInput): ChatTurnInput {
 }
 
 /**
- * Generic, integration-agnostic fallback persona. Used when the operator
+ * Generic, integration-agnostic fallback identity. Used when the operator
  * has not set the `assistant_identity` setup field. Deliberately mentions
  * no specific integration (Odoo, Confluence, …) — the concrete agent
  * roster is rendered live from `domainTools` further down in the prompt.
@@ -3537,7 +3537,7 @@ export class Orchestrator {
   private readonly autoPromoteDurableKinds: MemorableKind[] | undefined;
   private readonly graphPool: Pool | undefined;
   private readonly graphTenantId: string | undefined;
-  /** Operator persona — first line(s) of the system prompt. See
+  /** Operator identity — first line(s) of the system prompt. See
    *  `OrchestratorOptions.assistantIdentity` / `DEFAULT_ASSISTANT_IDENTITY`. */
   private readonly assistantIdentity: string;
   /** #967 — this Agent's own authored name. See
@@ -5591,9 +5591,9 @@ export class Orchestrator {
    * to a `ChannelKind` uses the global level — the safe direction (marking
    * stays active). Returns `undefined` only for an operator `'off'` (AC2).
    *
-   * Deliberately reads NOTHING from `assistantIdentity` / the persona override /
+   * Deliberately reads NOTHING from `assistantIdentity` / the identity override /
    * the system prompt: the marking lives behind the model precisely so a
-   * branded or human-sounding persona cannot suppress it (AC2 regression).
+   * branded or human-sounding identity cannot suppress it (AC2 regression).
    */
   private resolveTurnDisclosure(
     input: ChatTurnInput,
@@ -5655,7 +5655,7 @@ export class Orchestrator {
     //
     // Reading the Agent's OWN name here does not reopen the AC2 hole the
     // doc-comment above guards: `identityName` is a single operator-authored
-    // name from `agent_identities`, not the prompt, so a branded persona still
+    // name from `agent_identities`, not the prompt, so a branded identity still
     // cannot reach in and suppress or reword the marking.
     const assistantName = this.identityName ?? setup?.assistantName;
     return resolveAiDisclosure({
@@ -7214,10 +7214,10 @@ export class Orchestrator {
     this.turnAttribution.set(turnId, { model, provider: providerId, fallbackUsed });
   }
 
-  /** #1033 W3 / #1893 — the persona family a model id belongs to: the one
+  /** #1033 W3 / #1893 — the personality family a model id belongs to: the one
    *  mapper the middleware compiles the per-family prompts with. */
   private static familyOf(model: string): string {
-    return inferPersonaFamily(model);
+    return inferPersonalityFamily(model);
   }
 
   /**

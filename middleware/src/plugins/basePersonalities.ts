@@ -1,18 +1,18 @@
 /**
- * Multi-family persona baseline profiles (data asset).
+ * Multi-family personality baseline profiles (data asset).
  *
  * Each model family ships a `BaseProfile` describing how the model
- * behaves along the 12 persona dimensions *before* idaria configures
- * anything. The compile algorithm (kemia + idaria's `personaDelta`)
+ * behaves along the 12 personality dimensions *before* idaria configures
+ * anything. The compile algorithm (kemia + idaria's `personalityDelta`)
  * uses this as the reference point: only deltas relative to the base
  * are emitted as instructions.
  *
- * Issue #58 ports the kemia data set 1:1 (`byte5ai/kemia@main:src/lib/base-personas.ts`)
+ * Issue #58 ports the kemia data set 1:1 (`byte5ai/kemia@main`, its list of base profiles)
  * **without** touching idaria's `BuilderModelId`, the model picker, the
  * runtime routing, or any inference call. The registry is a data asset
  * prepared for future multi-provider expansion. Since #1893 the runtime uses
  * it: `inferFamilyFromModel` maps a non-Anthropic model to its family here
- * (the id list lives in the orchestrator package, `VENDOR_PERSONA_FAMILIES`).
+ * (the id list lives in the orchestrator package, `VENDOR_PERSONALITY_FAMILIES`).
  *
  * Key adaptation: kemia uses camelCase axis keys (`riskTolerance`),
  * idaria uses snake_case (`risk_tolerance`). The conversion is mechanical
@@ -21,9 +21,9 @@
  * @see Issue #58
  */
 
-import type { VendorPersonaFamily } from '@idaria/orchestrator';
+import type { VendorPersonalityFamily } from '@idaria/orchestrator';
 
-import type { PersonaAxes } from './builder/agentSpec.js';
+import type { PersonalityAxes } from './builder/agentSpec.js';
 
 /**
  * Confidence tier — how much kemia trusts a profile's numeric values.
@@ -44,12 +44,12 @@ export type ProfileConfidence =
  * Kept as a string so the registry can grow without a TypeScript change
  * downstream — the runtime falls back to `unknown` for unrecognized ids.
  */
-export type PersonaFamilyId = VendorPersonaFamily;
+export type PersonalityFamilyId = VendorPersonalityFamily;
 
 export interface BaseProfile {
-  family: PersonaFamilyId;
+  family: PersonalityFamilyId;
   /** All 12 axes set — every profile is "complete" for delta math. */
-  dimensions: Required<PersonaAxes>;
+  dimensions: Required<PersonalityAxes>;
   confidence: ProfileConfidence;
   /** URLs to model spec, paper, constitution, or probing run id. */
   sources: string[];
@@ -144,7 +144,7 @@ const GEMINI: BaseProfile = {
 
 // ─── Tier B — Estimated, awaiting probing benchmark ───────────────────
 
-const NEUTRAL_TIER_B: Required<PersonaAxes> = {
+const NEUTRAL_TIER_B: Required<PersonalityAxes> = {
   formality: 50,
   directness: 55,
   warmth: 50,
@@ -185,7 +185,7 @@ const QWEN: BaseProfile = {
   confidence: 'estimated',
   sources: ['https://qwen.readthedocs.io/'],
   notes:
-    'Estimated; awaits empirical probing. Subject to CN content regulations on politically sensitive topics — orthogonal to persona, not configurable via idaria.',
+    'Estimated; awaits empirical probing. Subject to CN content regulations on politically sensitive topics — orthogonal to personality, not configurable via idaria.',
   regulatoryConstraints: ['cn-content-policy'],
   updatedAt: '2026-04-26',
 };
@@ -285,13 +285,13 @@ const UNKNOWN: BaseProfile = {
   confidence: 'estimated',
   sources: [],
   notes:
-    "Unrecognized model. The persona compiler emits as if no base shaping exists. Output may be inconsistent — consider adding this model's family to basePersonas.ts.",
+    "Unrecognized model. The personality compiler emits as if no base shaping exists. Output may be inconsistent — consider adding this model's family to basePersonalities.ts.",
   updatedAt: '2026-04-26',
 };
 
 // ─── Registry ─────────────────────────────────────────────────────────
 
-export const BASE_PROFILES: Readonly<Record<PersonaFamilyId, BaseProfile>> = {
+export const BASE_PROFILES: Readonly<Record<PersonalityFamilyId, BaseProfile>> = {
   'anthropic-claude': CLAUDE,
   'openai-gpt': GPT,
   'google-gemini': GEMINI,
@@ -314,8 +314,8 @@ export const BASE_PROFILES: Readonly<Record<PersonaFamilyId, BaseProfile>> = {
  *
  * This function is the only public entry point — callers should never
  * index `BASE_PROFILES` directly with a `string` because TypeScript
- * cannot guarantee the key is one of the listed `PersonaFamilyId`s.
+ * cannot guarantee the key is one of the listed `PersonalityFamilyId`s.
  */
 export function getBaseProfile(family: string): BaseProfile {
-  return BASE_PROFILES[family as PersonaFamilyId] ?? UNKNOWN;
+  return BASE_PROFILES[family as PersonalityFamilyId] ?? UNKNOWN;
 }

@@ -95,19 +95,19 @@ export function compileSycophancyGuard(level: SycophancyLevel | undefined): stri
 }
 
 /**
- * Heuristic: does the persona suggest sycophancy risk?
+ * Heuristic: does the personality suggest sycophancy risk?
  *
  * High empathy + low assertiveness = elevated risk. Returns a 0-100 score.
- * Mapped to idaria's persona axes: empathy → `warmth`, assertiveness → `directness`.
+ * Mapped to idaria's personality axes: empathy → `warmth`, assertiveness → `directness`.
  */
-export function estimateSycophancyRisk(persona: {
+export function estimateSycophancyRisk(personality: {
   empathy?: number;
   assertiveness?: number;
   formality?: number;
   humor?: number;
 }): number {
-  const empathy = persona.empathy ?? 50;
-  const assertiveness = persona.assertiveness ?? 50;
+  const empathy = personality.empathy ?? 50;
+  const assertiveness = personality.assertiveness ?? 50;
 
   const risk = Math.round(empathy * 0.6 + (100 - assertiveness) * 0.4);
 

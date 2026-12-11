@@ -711,7 +711,7 @@ export class OrchestratorRegistry {
   /**
    * #1893 — the concrete model `agent` would run on if built now, with the
    * build's own resolution (policy primary, `model_routing.main`, platform
-   * default; active provider). The persona compile measures the character
+   * default; active provider). The personality compile measures the character
    * against this model's family. `undefined` when nothing resolves.
    */
   runModelFor(agent: Pick<AgentRow, 'modelRouting' | 'modelPolicy'>): string | undefined {

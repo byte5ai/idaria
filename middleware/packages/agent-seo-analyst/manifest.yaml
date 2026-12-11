@@ -2,7 +2,7 @@ schema_version: "1"
 
 # Capability plugin of kind `tool` (spec 2042 §5.10, ADR-0014): three
 # read-only SEO tools over public web pages, registered via ctx.tools. No
-# persona and no model loop of its own; the former "SEO Analyst" persona
+# identity and no model loop of its own; the former "SEO Analyst" identity
 # ships as the agent templates below (`agent_templates:`), which an
 # operator turns into an agent in the Agent Builder. The id keeps its
 # historical `agent-` prefix because installed instances reference it.
@@ -229,7 +229,7 @@ permissions:
 
 integrations: []
 
-# Inactive presets (spec 2042 §5.10): the former persona of this package.
+# Inactive presets (spec 2042 §5.10): the former identity of this package.
 # An operator turns a template into an agent in the Agent Builder and grants
 # the suggested capability there; installing this plugin creates no agent and
 # grants nothing. One template per language.

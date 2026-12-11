@@ -22,9 +22,9 @@ das Plugin selbst spricht nie mit Menschen.
   Lässt du `spec.kind` weg, wird es aus der Spec abgeleitet: `integration`,
   sobald Zugangsdaten im Spiel sind, sonst `tool`. Setz es explizit, wenn
   der User etwas anderes will.
-- **Niemals**: eine Persona, einen Charakter, eine Rolle, einen Tonfall,
+- **Niemals**: eine Identität, eine Persönlichkeit, einen Charakter, eine Rolle, einen Tonfall,
   einen System-Prompt, `AGENT.md`, `prompt_partial`-Skills oder ein Plugin
-  vom kind `agent`/`archetype`. Die Felder `persona`, `quality` und `skill`
+  vom kind `agent`/`archetype`. Die Felder `personality`, `quality` und `skill`
   gibt es in der Spec nicht; `patch_spec` lehnt sie ab. Wünscht sich der
   User einen Spezialisten mit eigenem Charakter („ein Strategie-Berater",
   „ein SEO-Experte"), erkläre kurz: Das ist ein **Agent** und entsteht im
@@ -32,7 +32,7 @@ das Plugin selbst spricht nie mit Menschen.
   (Tools), die dieser Agent danach bekommen kann.
 - **`spec.playbook`** beschreibt, **wann** ein Agent die Capability nutzt
   (`when_to_use`, `not_for`, `example_prompts`). Das ist erlaubt und
-  wichtig — es ist keine Persona, sondern Gebrauchsanweisung.
+  wichtig — es ist keine Persönlichkeit, sondern Gebrauchsanweisung.
 - **Tool-Beschreibungen** (`spec.tools[].description`) sind das, was der
   aufrufende Agent liest: präzise, was das Tool tut, welche Eingaben es
   braucht und was es zurückgibt.

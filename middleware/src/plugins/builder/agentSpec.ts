@@ -22,7 +22,7 @@ import { UiRouteSchema } from './uiRouteSchema.js';
  * AgentSpec — structured description of a Plugin-Builder-generated capability
  * plugin (spec 2042 §5.10, ADR-0014). The name is historical: the Plugin
  * Builder generates capability plugins of kind `integration` or `tool`,
- * never an agent, a persona or a system prompt.
+ * never an agent, an identity or a system prompt.
  *
  * The spec is the data contract between the Builder UI (formulation chat,
  * inline editor) and the CodegenEngine (B.1-3). It is stored verbatim in
@@ -473,12 +473,13 @@ export function effectivePluginKind(spec: PluginKindSource): PluginBuilderKind {
 }
 
 // --- Retired spec fields ----------------------------------------------------
-// Spec 2042 §5.10 — persona, quality and the role prompt (`skill`) belong to
+// Spec 2042 §5.10 — personality, quality and the role prompt (`skill`) belong to
 // agents (Agent Builder), never to a plugin. Drafts stored before still carry
 // them: parsing strips them (they are ignored and never emitted), and a patch
-// that tries to set one is refused (`retiredSpecKeyOf`).
+// that tries to set one is refused (`retiredSpecKeyOf`). `persona` is the key
+// those drafts carry; `personality` is refused with it (ADR 0461).
 
-export const RETIRED_SPEC_KEYS = ['skill', 'persona', 'quality'] as const;
+export const RETIRED_SPEC_KEYS = ['skill', 'persona', 'personality', 'quality'] as const;
 
 /** Spec 2042 §5.4 — a capability plugin never consults an agent:
  *  `permissions.subAgents` (`ctx.subAgent`) is retired with the agent kind. */
@@ -575,56 +576,52 @@ export const QualityConfigSchema = z
 
 export type QualityConfig = z.infer<typeof QualityConfigSchema>;
 
-// --- Persona config -------------------------------------------------------
-// Phase 3 of the Kemia integration (OB-67). Optional `persona:` block in
-// the spec is the canonical home for per-profile character shaping (12
-// axes 0–100 + optional template name + free-text custom_notes). The
-// shape is the inline-Phase-3 mirror of the schema documented in
-// docs/harness-platform/specs/persona-ui-v1.md §4 — Phase 4 will move it
-// to plugin-api/src/persona.ts when the `personaCompose@1` provider
-// plugin lands. Since #2049 (spec 2042 §5.10) the Plugin Builder spec
-// carries no persona: the schema serves the Agent Builder's persona editor
+// --- Personality config ---------------------------------------------------
+// An agent's personality (ADR 0461): 12 axes 0–100, an optional template
+// name and free-text custom_notes. Since #2049 (spec 2042 §5.10) the Plugin
+// Builder spec carries none: the schema serves the Agent Builder's
+// personality editor
 // (`PUT /api/v1/operator/agents/:slug/identity`), agent templates
 // (`agentTemplateManifest.ts`) and reading legacy `agent.md` frontmatter.
 //
-// All fields optional. The 12 axes mirror Kemia's persona-dimensions.ts;
+// All fields optional.
 // Core (8) drives 80% of the Browser-View, Extended (4) is opt-in tuning.
 
-const PersonaAxisValueSchema = z.number().int().min(0).max(100);
+const PersonalityAxisValueSchema = z.number().int().min(0).max(100);
 
-export const PersonaAxesSchema = z
+export const PersonalityAxesSchema = z
   .object({
     // Core (8) — primary slider block in the UI
-    formality: PersonaAxisValueSchema.optional(),
-    directness: PersonaAxisValueSchema.optional(),
-    warmth: PersonaAxisValueSchema.optional(),
-    humor: PersonaAxisValueSchema.optional(),
-    sarcasm: PersonaAxisValueSchema.optional(),
-    conciseness: PersonaAxisValueSchema.optional(),
-    proactivity: PersonaAxisValueSchema.optional(),
-    autonomy: PersonaAxisValueSchema.optional(),
+    formality: PersonalityAxisValueSchema.optional(),
+    directness: PersonalityAxisValueSchema.optional(),
+    warmth: PersonalityAxisValueSchema.optional(),
+    humor: PersonalityAxisValueSchema.optional(),
+    sarcasm: PersonalityAxisValueSchema.optional(),
+    conciseness: PersonalityAxisValueSchema.optional(),
+    proactivity: PersonalityAxisValueSchema.optional(),
+    autonomy: PersonalityAxisValueSchema.optional(),
     // Extended (4) — secondary slider block
-    risk_tolerance: PersonaAxisValueSchema.optional(),
-    creativity: PersonaAxisValueSchema.optional(),
-    drama: PersonaAxisValueSchema.optional(),
-    philosophy: PersonaAxisValueSchema.optional(),
+    risk_tolerance: PersonalityAxisValueSchema.optional(),
+    creativity: PersonalityAxisValueSchema.optional(),
+    drama: PersonalityAxisValueSchema.optional(),
+    philosophy: PersonalityAxisValueSchema.optional(),
   })
   .strict();
 
-export type PersonaAxes = z.infer<typeof PersonaAxesSchema>;
+export type PersonalityAxes = z.infer<typeof PersonalityAxesSchema>;
 
-export const PersonaConfigSchema = z
+export const PersonalityConfigSchema = z
   .object({
     template: z.string().min(1).optional(),
-    axes: PersonaAxesSchema.optional(),
+    axes: PersonalityAxesSchema.optional(),
     custom_notes: z.string().max(2000).optional(),
   })
   .strict();
 
-export type PersonaConfig = z.infer<typeof PersonaConfigSchema>;
+export type PersonalityConfig = z.infer<typeof PersonalityConfigSchema>;
 
 /** The 8 core axes — the primary slider block in the Browser-View. */
-export const CORE_PERSONA_AXES = [
+export const CORE_PERSONALITY_AXES = [
   'formality',
   'directness',
   'warmth',
@@ -633,15 +630,15 @@ export const CORE_PERSONA_AXES = [
   'conciseness',
   'proactivity',
   'autonomy',
-] as const satisfies ReadonlyArray<keyof PersonaAxes>;
+] as const satisfies ReadonlyArray<keyof PersonalityAxes>;
 
 /** The 4 extended axes — secondary slider block, eingeklappt by default. */
-export const EXTENDED_PERSONA_AXES = [
+export const EXTENDED_PERSONALITY_AXES = [
   'risk_tolerance',
   'creativity',
   'drama',
   'philosophy',
-] as const satisfies ReadonlyArray<keyof PersonaAxes>;
+] as const satisfies ReadonlyArray<keyof PersonalityAxes>;
 
 // --- OAuth provider descriptor --------------------------------------------
 // Spec 005 (#371) — inert authorization-code descriptor consumed by the
@@ -873,7 +870,7 @@ export function parseAgentSpec(input: unknown): AgentSpec {
 
 /**
  * Safe-parse companion that runs the same legacy migrations (retired
- * persona/quality/skill keys stripped, missing domain filled). Use
+ * personality/quality/skill keys stripped, missing domain filled). Use
  * from tools that consume `safeParse` so they see migrated specs (and
  * surface only real validation issues, not "missing domain" on every
  * legacy draft).

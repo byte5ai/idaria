@@ -56,13 +56,13 @@ function agentRow(slug: string): AgentRow {
   };
 }
 
-const persona = [
+const personality = [
   {
     skillId: '00000000-0000-0000-0000-0000000000a1',
     slug: 'sales-bot',
     name: 'Sales',
     description: 'Handles pricing and quotes',
-    body: 'You are the Sales persona.',
+    body: 'You are the Sales personality.',
   },
 ];
 
@@ -75,12 +75,12 @@ test('buildForAgent forwards workingModes into the per-Agent orchestrator', () =
     agentRow('accounting'),
     deps(),
     { model: 'm', maxTokens: 100, maxToolIterations: 4 },
-    persona,
+    personality,
   );
 
   assert.deepEqual(
     workingModesOf(built),
-    persona,
+    personality,
     'per-Agent orchestrator must carry the working-mode candidates so it emits turn_working_mode',
   );
 });

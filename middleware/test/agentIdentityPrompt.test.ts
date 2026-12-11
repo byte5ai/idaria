@@ -6,7 +6,7 @@
  * the ASSEMBLY: which sections appear, in what order, and when the whole
  * thing is nothing at all.
  *
- * The order is a contract, not a preference. `[instructions, persona,
+ * The order is a contract, not a preference. `[instructions, personality,
  * boundaries, sycophancy]` is the section order the retired agent runtime
  * used for its sub-agents — who you are, how you sound, what you must not do, how not to
  * flatter. A prompt that put limits before character would read as an agent
@@ -17,15 +17,15 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import {
-  agentPersonaFamilies,
+  agentPersonalityFamilies,
   composeAgentIdentityPrompt,
   inferFamilyFromModel,
 } from '../src/services/agentIdentityPrompt.js';
-import { personaBaseline } from '../src/plugins/personaDelta.js';
+import { personalityBaseline } from '../src/plugins/personalityDelta.js';
 
 const EMPTY = {
   instructions: null,
-  persona: null,
+  personality: null,
   quality: null,
   family: 'sonnet' as const,
 };
@@ -39,10 +39,10 @@ describe('agent identity → system prompt (#914)', () => {
     assert.deepEqual(out.droppedBoundaryPresets, []);
   });
 
-  it('compiles to nothing when the persona is all-neutral and empty', () => {
+  it('compiles to nothing when the personality is all-neutral and empty', () => {
     const out = composeAgentIdentityPrompt({
       ...EMPTY,
-      persona: { axes: { directness: 50, warmth: 50 } },
+      personality: { axes: { directness: 50, warmth: 50 } },
       quality: { boundaries: { presets: [], custom: [] } },
     });
     assert.equal(
@@ -63,7 +63,7 @@ describe('agent identity → system prompt (#914)', () => {
   it('assembles the sections in the documented order', () => {
     const out = composeAgentIdentityPrompt({
       instructions: 'You are the sales agent.',
-      persona: {
+      personality: {
         // Far enough from the Sonnet baseline to be emitted at all.
         axes: { directness: 95, sarcasm: 95 },
         custom_notes: 'Antworte auf Deutsch.',
@@ -77,18 +77,18 @@ describe('agent identity → system prompt (#914)', () => {
     const text = out.text ?? '';
 
     const instructionsAt = text.indexOf('You are the sales agent.');
-    const personaAt = text.indexOf('<persona>');
+    const personalityAt = text.indexOf('<personality>');
     const boundariesAt = text.indexOf('## Boundaries');
     const sycophancyAt = text.toLowerCase().lastIndexOf('sycophancy');
 
     assert.ok(instructionsAt >= 0, 'instructions present');
-    assert.ok(personaAt > instructionsAt, 'persona follows the instructions');
-    assert.ok(boundariesAt > personaAt, 'boundaries follow the persona');
+    assert.ok(personalityAt > instructionsAt, 'personality follows the instructions');
+    assert.ok(boundariesAt > personalityAt, 'boundaries follow the personality');
     assert.ok(
       sycophancyAt > boundariesAt,
       'the anti-flattery guard closes the prompt',
     );
-    // The operator's own note rides inside the persona section, not as a
+    // The operator's own note rides inside the personality section, not as a
     // fifth block — that is where its compiler puts it.
     assert.ok(text.includes('Antworte auf Deutsch.'));
     assert.ok(text.includes('Never quote prices.'));
@@ -115,7 +115,7 @@ describe('agent identity → system prompt (#914)', () => {
     // the licence rule's carve-out so the two no longer contradict.
     const out = composeAgentIdentityPrompt({
       instructions: 'You are the support agent.',
-      persona: null,
+      personality: null,
       quality: {
         sycophancy: 'high',
         boundaries: { presets: ['no-legal-advice'], custom: [] },
@@ -138,15 +138,15 @@ describe('agent identity → system prompt (#914)', () => {
   });
 
   it('emits different traits for different model families', () => {
-    const persona = { axes: { conciseness: 85 } };
+    const personality = { axes: { conciseness: 85 } };
     const sonnet = composeAgentIdentityPrompt({
       ...EMPTY,
-      persona,
+      personality,
       family: 'sonnet',
     });
     const haiku = composeAgentIdentityPrompt({
       ...EMPTY,
-      persona,
+      personality,
       family: 'haiku',
     });
     // Haiku is already terse; the same slider therefore has less to say
@@ -178,17 +178,17 @@ describe('agent identity → system prompt (#914)', () => {
 
   it('measures an auto agent against the model the registry resolves (#1893)', () => {
     const auto = { modelPolicy: { primary: 'auto' as const, fallback: 'none' as const } };
-    assert.deepEqual(agentPersonaFamilies(auto, 'claude-fable-5-1'), ['fable']);
-    assert.deepEqual(agentPersonaFamilies(auto, 'gpt-5'), ['openai-gpt']);
+    assert.deepEqual(agentPersonalityFamilies(auto, 'claude-fable-5-1'), ['fable']);
+    assert.deepEqual(agentPersonalityFamilies(auto, 'gpt-5'), ['openai-gpt']);
     // A class id in model_routing.main is not a model; unresolved → unknown.
     assert.deepEqual(
-      agentPersonaFamilies({ modelRouting: { main: 'class:balanced' } }),
+      agentPersonalityFamilies({ modelRouting: { main: 'class:balanced' } }),
       ['unknown'],
     );
-    assert.deepEqual(agentPersonaFamilies({}), ['unknown']);
+    assert.deepEqual(agentPersonalityFamilies({}), ['unknown']);
     // An explicit primary outranks the resolved auto model.
     assert.deepEqual(
-      agentPersonaFamilies(
+      agentPersonalityFamilies(
         { modelPolicy: { primary: { provider: 'anthropic', model: 'claude-haiku-4-5' }, fallback: 'none' } },
         'claude-opus-5',
       ),
@@ -200,7 +200,7 @@ describe('agent identity → system prompt (#914)', () => {
     for (const family of ['sonnet', 'opus', 'haiku', 'fable', 'openai-gpt', 'unknown'] as const) {
       const composed = composeAgentIdentityPrompt({
         ...EMPTY,
-        persona: { axes: { ...personaBaseline(family) } },
+        personality: { axes: { ...personalityBaseline(family) } },
         family,
       });
       assert.equal(composed.text, null, `${family}: the baseline itself is neutral`);
@@ -208,7 +208,7 @@ describe('agent identity → system prompt (#914)', () => {
   });
 
   it('Fable has its own baseline, derived from Opus (#1893)', () => {
-    assert.deepEqual(personaBaseline('fable'), personaBaseline('opus'));
-    assert.notDeepEqual(personaBaseline('fable'), personaBaseline('sonnet'));
+    assert.deepEqual(personalityBaseline('fable'), personalityBaseline('opus'));
+    assert.notDeepEqual(personalityBaseline('fable'), personalityBaseline('sonnet'));
   });
 });

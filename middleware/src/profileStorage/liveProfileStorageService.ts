@@ -272,7 +272,7 @@ export class LiveProfileStorageService {
    * if no row has been written yet — that's the canonical "fresh
    * profile" state.
    *
-   * Profile-Version: until Phase 2.5 (Persona-UI) extends the profile
+   * Profile-Version: until Phase 2.5 (personality editor) extends the profile
    * schema with a semver field, this defaults to '1.0.0' so the bundle
    * manifest passes Zod validation.
    */

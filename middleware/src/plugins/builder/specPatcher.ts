@@ -64,7 +64,7 @@ export function applyJsonPatchesRaw(
   for (let i = 0; i < patches.length; i += 1) {
     const patch = patches[i];
     if (!patch) continue;
-    // Spec 2042 §5.10 — a plugin has no persona, quality settings or role
+    // Spec 2042 §5.10 — a plugin has no personality, quality settings or role
     // prompt. Old drafts may still carry them (ignored on parse); setting
     // one is refused so the caller learns it, removing one is fine.
     const retired =
@@ -78,7 +78,7 @@ export function applyJsonPatchesRaw(
     if (retired !== undefined) {
       throw new IllegalSpecState(
         `Patch #${String(i)} (${patch.op} ${patch.path}) refused: '${retired}' is not part of a plugin spec. ` +
-          'The Plugin Builder generates capability plugins; persona, quality and role ' +
+          'The Plugin Builder generates capability plugins; personality, quality and role ' +
           "instructions belong to an agent and are set in the Agent Builder.",
       );
     }

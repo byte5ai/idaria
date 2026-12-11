@@ -9804,7 +9804,7 @@ async function main(): Promise<void> {
     },
   };
   // ADR-0379 — a consulted colleague speaks through its own bot, or (web chat)
-  // as its own persona; nowhere else is it consulted.
+  // as its own identity; nowhere else is it consulted.
   contributionDeliveryRef.current = createContributionDelivery({
     providers: conversationSendRegistry,
     identityFor: ownIdentitySend.identityFor,

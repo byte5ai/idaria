@@ -8,7 +8,7 @@
  * return undefined from `services.get` and the hook is skipped — opt-in
  * by install.
  *
- * The shape is deliberately neutral so a later persona/style plugin
+ * The shape is deliberately neutral so a later style plugin
  * (Phase 4) can publish the same capability without breaking the seam:
  * any module that can convert a `ResponseGuardRequest` into a rules block
  * is a valid provider.

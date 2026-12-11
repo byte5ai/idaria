@@ -758,7 +758,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
 
   // ── Phase 2.1.5 — live agent.md + knowledge endpoints ──────────────────
   // Unblocks Phase 2.2 (Snapshots) and Phase 2.4 (Export/Import). UI for
-  // editing agent.md lands in Phase 2.5 / 3 (Persona-UI); these routes are
+  // editing agent.md lands in Phase 2.5 / 3 (personality editor); these routes are
   // intentionally thin so tests, rollback, and import flows can write the
   // live state today.
 
@@ -1091,9 +1091,9 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   // GET /:id/snapshots/:sid/download — default serves the inner plugin
   // ZIP (the format the operator can drop straight into
   // /install/packages/upload). Phase 3 (OB-67) Slice 10 packs AGENT.md
-  // with persona + quality frontmatter into that ZIP, so the install
-  // path now carries the operator's slider settings — the persona-
-  // wirkt-im-Output use-case no longer requires the Profile-Bundle.
+  // with personality + quality frontmatter into that ZIP, so the install
+  // path now carries the operator's slider settings — the
+  // "personality shows in the output" use-case no longer requires the Profile-Bundle.
   //
   // ?format=bundle returns the full Profile-Bundle (manifest +
   // agent.md + plugins.lock + knowledge + plugins/) for the cross-

@@ -402,7 +402,7 @@ export class PackageUploadService {
       }
 
       // --- 5c. Agent/plugin boundary (spec 2042 §5.10) ---------------------
-      // No persona, speaker or retired kind (`agent`), not even as an update
+      // No identity, speaker or retired kind (`agent`), not even as an update
       // of a package installed under one: that one stays listed as legacy
       // until it is rebuilt.
       const boundary = checkPluginBoundary({

@@ -3,7 +3,7 @@
  * outgoing contract. Issue #643 (epic #642).
  *
  * The disclosure is HARNESS-owned, computed OUTSIDE the LLM's output stream: a
- * model can ignore a system-prompt instruction and the persona config overrides
+ * model can ignore a system-prompt instruction and the personality config overrides
  * it anyway (epic #642), so the marking lives here, behind the model, in the
  * outgoing contract. Two carriers, deliberately:
  *

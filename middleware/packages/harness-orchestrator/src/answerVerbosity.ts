@@ -28,7 +28,7 @@
  * message ("kurz", "alle Details") wins for that one turn as well — the block
  * says so — because the operator's default must never fight the person asking.
  *
- * The persona axis `conciseness` (agent identity) is a TONE hint relative to
+ * The personality axis `conciseness` (agent identity) is a TONE hint relative to
  * the model family's baseline (trim filler / elaborate). It stays separate:
  * this scale fixes the SIZE and shape of the answer.
  */

@@ -69,6 +69,26 @@ function readList<T extends string>(
   return { value: [...new Set(raw as T[])] };
 }
 
+/**
+ * ADR 0460 — omission values that were renamed. A manifest that still names
+ * the old value is rejected with the new one in the message (a hard cut: the
+ * kernel reads no alias and rewrites nothing on load).
+ */
+const RENAMED_OMISSIONS: Readonly<Record<string, ArchetypeOmission>> = {
+  persona_skill: 'working_mode',
+};
+
+/** The rejection of a renamed omission named under `field`, if there is one. */
+function renamedOmissionError(names: readonly unknown[], field: string): string | undefined {
+  for (const name of names) {
+    const current = typeof name === 'string' && Object.hasOwn(RENAMED_OMISSIONS, name) ? RENAMED_OMISSIONS[name] : undefined;
+    if (current !== undefined) {
+      return `archetype.${field} names '${String(name)}', which is called '${current}' since ADR 0460: rename it in the manifest`;
+    }
+  }
+  return undefined;
+}
+
 const MAX_SETTINGS = 20;
 const MAX_OPTIONS = 20;
 const MAX_LIST_ITEMS = 20;
@@ -146,6 +166,8 @@ export function readArchetypeManifest(
   }
   if (id === STANDARD_ARCHETYPE) return { error: "archetype.id 'standard' is the built-in archetype and cannot be delivered by a plugin" };
 
+  const renamedOmit = Array.isArray(raw['omits']) ? renamedOmissionError(raw['omits'], 'omits') : undefined;
+  if (renamedOmit !== undefined) return { error: renamedOmit };
   const omits = readList<ArchetypeOmission>(raw['omits'], ARCHETYPE_OMISSIONS, 'omits', true);
   if ('error' in omits) return omits;
   const adds = readList<ArchetypeAddition>(raw['adds'], ARCHETYPE_ADDITIONS, 'adds', false);
@@ -172,6 +194,8 @@ export function readArchetypeManifest(
   if (rawReasons !== undefined && rawReasons !== null) {
     if (!isObject(rawReasons)) return { error: 'archetype.omission_reasons must be a map of omission to text' };
     omissionReasons = {};
+    const renamedReason = renamedOmissionError(Object.keys(rawReasons), 'omission_reasons');
+    if (renamedReason !== undefined) return { error: renamedReason };
     for (const [omission, reason] of Object.entries(rawReasons)) {
       if (!omits.value.includes(omission as ArchetypeOmission)) {
         return { error: `archetype.omission_reasons names '${omission}', which is not in archetype.omits` };

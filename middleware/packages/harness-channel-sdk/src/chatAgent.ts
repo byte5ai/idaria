@@ -629,7 +629,7 @@ export interface ChatTurnInput {
    * and answers in prose only: no domain tool, no `memory`, no sub-agent, no
    * MCP server, no forced consult. A tool call the model emits anyway is
    * refused before dispatch and fails the turn. Everything else is the real
-   * turn — the agent's prompt, model, persona, privacy shield and verifier.
+   * turn — the agent's prompt, model, personality, privacy shield and verifier.
    *
    * Set by the Conductor's draft preview (ADR 0043), so an agent step's
    * output drives the preview's conditions the way it drives a live run
@@ -821,7 +821,7 @@ export interface ChatTurnInput {
 export interface ChatTurnResult {
   /**
    * #2047 / ADR-0379 — colleagues' contributions that travel with this answer
-   * (web personas, failures), in order, taken by the harness from their own
+   * (web identities, failures), in order, taken by the harness from their own
    * output. `toSemanticAnswer` forwards it to `SemanticAnswer.contributions`;
    * see there for how a channel shows them.
    */

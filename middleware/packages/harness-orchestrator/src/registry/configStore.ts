@@ -731,7 +731,7 @@ function mapBinding(row: ChannelBindingDbRow): ChannelBindingRow {
  * the LEFT JOIN keeps an agent without an identity intact.
  *
  * COALESCE, not a raw column: `composed_prompt` is the identity's authored
- * text WITH its persona, boundaries and sycophancy sections compiled in
+ * text WITH its personality, boundaries and sycophancy sections compiled in
  * (migration 0053), and it is what the agent should actually speak with. It
  * is NULL for a row written before those existed, or for one whose settings
  * compile to nothing — and then the raw `instructions` is exactly right. The

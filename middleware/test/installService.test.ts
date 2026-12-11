@@ -1001,16 +1001,16 @@ describe('InstallService.create — the plugin boundary (spec 2042 criterion 15)
   });
 
   // A package uploaded before the boundary existed still sits in the store;
-  // installing it anew must not bring its persona in.
+  // installing it anew must not bring its identity in.
   for (const [label, manifest] of [
-    ['a persona', { persona: { tone: 'warm' } }],
+    ['a persona block', { persona: { tone: 'warm' } }],
     ['a speaker', { speaker: { name: 'Mira' } }],
     ['a prompt_partial skill', { skills: [{ id: 's', kind: 'prompt_partial', path: 'skills/x.md' }] }],
   ] as const) {
     it(`criterion 15: refuses a stored capability plugin that declares ${label} at install`, () => {
       assert.throws(create(catalogOf({ kind: 'integration', manifest })), (err: unknown) => {
         assert.ok(err instanceof InstallError);
-        assert.equal(err.code, 'install.persona_declared');
+        assert.equal(err.code, 'install.identity_declared');
         assert.equal(err.status, 422);
         return true;
       });
@@ -1023,7 +1023,7 @@ describe('InstallService.create — the plugin boundary (spec 2042 criterion 15)
     writeFileSync(path.join(dir, 'AGENT.md'), '---\nname: Mira\n---\n');
     assert.throws(create(catalogOf({ kind: 'tool', manifest: {}, dir })), (err: unknown) => {
       assert.ok(err instanceof InstallError);
-      assert.equal(err.code, 'install.persona_declared');
+      assert.equal(err.code, 'install.identity_declared');
       return true;
     });
   });
@@ -1034,7 +1034,7 @@ describe('InstallService.create — the plugin boundary (spec 2042 criterion 15)
       create(
         catalogOf({
           kind: 'agent-template',
-          manifest: { agent_templates: [{ id: 'hr', name: 'Hanna', persona: { axes: { warmth: 80 } } }] },
+          manifest: { agent_templates: [{ id: 'hr', name: 'Hanna', personality: { axes: { warmth: 80 } } }] },
         }),
       ),
     );

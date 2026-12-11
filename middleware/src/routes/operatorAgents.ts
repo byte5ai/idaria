@@ -44,7 +44,7 @@ import {
   parseModelRef,
   validateModelPolicy,
   ANSWER_VERBOSITY_LEVELS,
-  UNKNOWN_PERSONA_FAMILY,
+  UNKNOWN_PERSONALITY_FAMILY,
   type AgentToAgentMode,
   type ModelPolicyValidationContext,
   type ChatSessionStore,
@@ -163,17 +163,17 @@ import {
   type AgentIdentitySaveInput,
 } from '../platform/agentIdentityStore.js';
 import {
-  PersonaConfigSchema,
+  PersonalityConfigSchema,
   QualityConfigSchema,
-  type PersonaConfig,
+  type PersonalityConfig,
   type QualityConfig,
 } from '../plugins/builder/agentSpec.js';
 import {
-  agentPersonaFamilies,
+  agentPersonalityFamilies,
   composeForFamilies,
-  type AgentPersonaFamilySource,
+  type AgentPersonalityFamilySource,
 } from '../services/agentIdentityPrompt.js';
-import { personaBaseline } from '../plugins/personaDelta.js';
+import { personalityBaseline } from '../plugins/personalityDelta.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { answerInternalError, describeInternalError, failedText } from './internalErrorAnswer.js';
 
@@ -1709,12 +1709,12 @@ const AgentIdentitySchema = z.object({
     .trim()
     .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/, 'a BCP 47 language tag such as "de" or "en-GB"')
     .nullish(),
-  // The persona and quality blocks are validated by the SPEC's own schemas,
+  // The personality and quality blocks are validated by the SPEC's own schemas,
   // not by a second definition here. They are the same documents the Agent
   // Builder writes and `agent.md` frontmatter mirrors; a private copy would
   // drift the moment an axis or a preset is added, and the compilers this
   // route calls are written against those schemas.
-  persona: PersonaConfigSchema.nullish(),
+  personality: PersonalityConfigSchema.nullish(),
   quality: QualityConfigSchema.nullish(),
   // #1889 / ADR-0216 — the `identity.revision` the client's form was read
   // at. A stale one is a 409; absent skips the check (older API clients).
@@ -1750,9 +1750,9 @@ interface AgentIdentityProjectionAgent {
 export interface AgentIdentityRuntimeView {
   /** #1890 — the identity head of the system prompt, from the built agent. */
   readonly identityPrompt: string | null;
-  /** #1893 — the persona family of the model the agent runs on, and that
+  /** #1893 — the personality family of the model the agent runs on, and that
    *  family's natural level per axis (what an unset slider means). */
-  readonly personaBaseline: {
+  readonly personalityBaseline: {
     readonly family: string;
     readonly axes: Readonly<Record<string, number>>;
   };
@@ -1761,12 +1761,12 @@ export interface AgentIdentityRuntimeView {
 /** The runtime's view of `agent` for {@link projectAgentIdentity}. */
 function identityRuntimeView(
   registry: OrchestratorRegistry,
-  agent: AgentPersonaFamilySource & { readonly slug: string },
+  agent: AgentPersonalityFamilySource & { readonly slug: string },
 ): AgentIdentityRuntimeView {
-  const family = agentPersonaFamilies(agent, registry.runModelFor(agent))[0] ?? UNKNOWN_PERSONA_FAMILY;
+  const family = agentPersonalityFamilies(agent, registry.runModelFor(agent))[0] ?? UNKNOWN_PERSONALITY_FAMILY;
   return {
     identityPrompt: registry.get(agent.slug)?.built?.identityPrompt ?? null,
-    personaBaseline: { family, axes: personaBaseline(family) },
+    personalityBaseline: { family, axes: personalityBaseline(family) },
   };
 }
 
@@ -1817,7 +1817,7 @@ export function projectAgentIdentity(
       accent_color: identity?.accentColor ?? null,
       verbosity: identity?.verbosity ?? null,
       language: identity?.language ?? null,
-      persona: identity?.persona ?? null,
+      personality: identity?.personality ?? null,
       quality: identity?.quality ?? null,
       // ADR-0216 — 0 = no identity row yet. The stored revision starts at
       // 1, so a form read before the first save can be told apart from one
@@ -1847,7 +1847,7 @@ export function projectAgentIdentity(
     // #1893 / ADR-0217 — sliders are target levels measured against this
     // baseline; the editor draws it as the "model default" and an unset axis
     // sits on it.
-    persona_baseline: runtime?.personaBaseline ?? null,
+    personality_baseline: runtime?.personalityBaseline ?? null,
     resolved: {
       display_name: resolved.displayName,
       short_description: resolved.shortDescription,
@@ -3727,7 +3727,7 @@ export function createOperatorAgentsRouter(
           { policy: previous }, { policy: parseModelPolicy(updated.modelPolicy ?? policy) });
       }
       // The families the agent may speak with may have changed: recompile the
-      // persona for each of them so a fallback never runs on the wrong prompt.
+      // personality for each of them so a fallback never runs on the wrong prompt.
       // Deliberately does not bump the identity revision (nothing authored
       // changed); absent identity store / row = nothing to recompose.
       const identityDeps = options.getAgentIdentity?.();
@@ -3737,11 +3737,11 @@ export function createOperatorAgentsRouter(
           const compiled = composeForFamilies(
             {
               instructions: identity.instructions,
-              persona: identity.persona,
+              personality: identity.personality,
               quality: identity.quality,
               archetype: archetypeOf(updated),
             },
-            agentPersonaFamilies(updated, live.registry.runModelFor(updated)),
+            agentPersonalityFamilies(updated, live.registry.runModelFor(updated)),
           );
           await identityDeps.store.recompose(agent.id, {
             text: compiled.primary.text,
@@ -3935,7 +3935,7 @@ export function createOperatorAgentsRouter(
 
   // ── export as agent template (#2049, spec 2042 §5.2) ────────────────
   // The agent as ONE `agent_templates:` entry in the format the manifest
-  // reader takes (`agents/agentTemplateExport.ts`): identity, persona,
+  // reader takes (`agents/agentTemplateExport.ts`): identity, personality,
   // quality and the granted capability plugin ids. Never secrets (plugin
   // configuration), memory, bindings or availability. `?format=yaml` is the
   // download, JSON the default.
@@ -4022,12 +4022,12 @@ export function createOperatorAgentsRouter(
         return;
       }
       const before = await deps.store.getByAgentId(agent.id);
-      const persona = (body.persona ?? null) as PersonaConfig | null;
+      const personality = (body.personality ?? null) as PersonalityConfig | null;
       const quality = (body.quality ?? null) as QualityConfig | null;
       // Compile HERE, on the write path: the orchestrator package cannot
       // import the middleware's compilers, so the prompt an agent speaks
       // with is stored alongside the settings it was built from. The family
-      // comes from the agent's own model routing — persona axes are deltas
+      // comes from the agent's own model routing — personality axes are deltas
       // against it, so composing against the wrong one would emit the wrong
       // traits.
       // #1033 — one compile per family the policy names (primary first).
@@ -4037,18 +4037,18 @@ export function createOperatorAgentsRouter(
       const language =
         body.language === undefined ? (before?.language ?? null) : (body.language ?? null);
       // #2060 — a facilitator's identity is checked against the neutrality
-      // contract before anything is stored (persona bounds, instructions).
+      // contract before anything is stored (personality bounds, instructions).
       if (isArchetype(agent, FACILITATOR_ARCHETYPE)) {
-        assertFacilitatorIdentity({ instructions: body.instructions, persona, quality });
+        assertFacilitatorIdentity({ instructions: body.instructions, personality, quality });
       }
       const compiled = composeForFamilies(
         {
           instructions: body.instructions ?? null,
-          persona,
+          personality,
           quality,
           archetype: archetypeOf(agent),
         },
-        agentPersonaFamilies(agent, live.registry.runModelFor(agent)),
+        agentPersonalityFamilies(agent, live.registry.runModelFor(agent)),
       );
       const family = compiled.family;
       const composed = compiled.primary;
@@ -4060,7 +4060,7 @@ export function createOperatorAgentsRouter(
         accentColor: body.accent_color ?? null,
         verbosity: body.verbosity ?? null,
         language,
-        persona,
+        personality,
         quality,
         composed: { text: composed.text, family, byFamily: compiled.byFamily },
         ...(body.expected_revision !== undefined

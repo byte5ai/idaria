@@ -871,7 +871,7 @@ export async function activate(
       'orchestrator_model (ORCHESTRATOR_MODEL)',
     );
   }
-  // Operator persona. Empty → Orchestrator falls back to its generic,
+  // Operator identity. Empty → Orchestrator falls back to its generic,
   // integration-agnostic `DEFAULT_ASSISTANT_IDENTITY`. Lets a deployment
   // brand the bot without a hardcoded company / Odoo identity in the harness.
   const assistantIdentity = (

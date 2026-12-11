@@ -9,7 +9,7 @@ Lauffähiges, credential-loses **Capability-Plugin** (Kind `integration`, spec
 2042 §5.10, ADR-0014), das die Patterns der Plugin-API an einer Stelle zeigt —
 in derselben Form wie die Boilerplates des Plugin Builders: `toolkit.ts`
 (Zod-Tools) + `registerTools.ts` (`ctx.tools.register`) + `plugin.ts`
-(`activate(ctx) → { close() }`). Keine Persona, keine `AGENT.md`, keine
+(`activate(ctx) → { close() }`). Keine Identität, keine `AGENT.md`, keine
 `prompt_partial`-Skills; die frühere Rolle steht als Agent-Vorlage im Manifest
 (`agent_templates:`, `knowledge-companion` auf Englisch und
 `knowledge-companion-de` auf Deutsch).

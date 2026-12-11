@@ -134,7 +134,7 @@ function buildSuggestions(
       push({
         id: 'agent-md-modified',
         severity: 'critical',
-        message: 'Persona/Quality drifted — Snapshot aktualisieren',
+        message: 'Personality/Quality drifted — Snapshot aktualisieren',
       });
     } else if (d.path.includes('plugins/')) {
       push({

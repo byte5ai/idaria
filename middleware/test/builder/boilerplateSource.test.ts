@@ -133,11 +133,11 @@ describe('boilerplateSource', () => {
   });
 
   // Spec 2042 §5.10 — both boilerplates are capability plugins: manifest
-  // kind integration/tool, no persona, no prompt_partial skill, no AGENT.md,
+  // kind integration/tool, no identity, no prompt_partial skill, no AGENT.md,
   // tools registered through ctx.tools.register.
   for (const [id, kind] of [['integration', 'integration'], ['tool', 'tool']] as const) {
     describe(`boilerplate ${id} is a capability plugin`, () => {
-      it(`declares kind ${kind} and no persona/skills`, async () => {
+      it(`declares kind ${kind} and no identity/skills`, async () => {
         const bundle = await loadBoilerplate(id);
         const manifest = bundle.files.get('manifest.yaml')!.toString('utf-8');
         assert.match(manifest, new RegExp(`^  kind: "${kind}"`, 'm'));

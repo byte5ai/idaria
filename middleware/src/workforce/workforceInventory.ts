@@ -25,7 +25,7 @@ export interface InventoryIdentity {
   readonly accent_color: string | null;
   readonly verbosity: string | null;
   readonly language: string | null;
-  readonly persona: Record<string, unknown> | null;
+  readonly personality: Record<string, unknown> | null;
   readonly quality: Record<string, unknown> | null;
 }
 
@@ -84,13 +84,13 @@ export interface InventoryCapability {
   readonly templates: readonly InventoryTemplate[];
 }
 
-/** An agent template of a capability plugin: a starting point for role and persona. */
+/** An agent template of a capability plugin: a starting point for role and personality. */
 export interface InventoryTemplate {
   readonly id: string;
   readonly name: string;
   readonly role: string | null;
   readonly instructions: string | null;
-  readonly persona: Readonly<Record<string, unknown>> | null;
+  readonly personality: Readonly<Record<string, unknown>> | null;
 }
 
 export type InventoryCapabilityState = PluginReadiness['state'];
@@ -170,7 +170,7 @@ function identityOf(record: AgentIdentityRecord | undefined): InventoryIdentity 
     accent_color: record.accentColor,
     verbosity: record.verbosity ?? null,
     language: record.language ?? null,
-    persona: (record.persona ?? null) as Record<string, unknown> | null,
+    personality: (record.personality ?? null) as Record<string, unknown> | null,
     quality: (record.quality ?? null) as Record<string, unknown> | null,
   };
 }
@@ -198,7 +198,7 @@ function capabilityOf(
         name: template.name,
         role: template.short_description ?? null,
         instructions: template.instructions ?? null,
-        persona: template.persona ?? null,
+        personality: template.personality ?? null,
       })),
   };
 }

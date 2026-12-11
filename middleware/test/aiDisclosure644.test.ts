@@ -209,10 +209,10 @@ describe('#644 orchestrator — AC1 default marking on every channel', () => {
   });
 });
 
-describe('#644 orchestrator — AC2 marking is independent of persona / identity', () => {
+describe('#644 orchestrator — AC2 marking is independent of personality / identity', () => {
   it('appends the harness marking even when the assistant identity claims to be human', async () => {
     // The model answers in a human-sounding first person AND the operator set a
-    // human persona identity — yet the harness marking still rides, because the
+    // human personality identity — yet the harness marking still rides, because the
     // disclosure lives behind the model and never reads the system prompt.
     const o = makeOrchestrator({
       answer: 'Ich bin Anna, eine echte Mitarbeiterin.',
@@ -274,7 +274,7 @@ function workingModeRoutingProvider(opts: {
 describe('#644 orchestrator — AC2 regression: human identity AND an active working mode', () => {
   it('delivers the marking unchanged when a working mode is composed beneath a human assistant_identity', async () => {
     // The issue names this the regression test that carries the core claim:
-    // `assistant_identity` set to a human persona AND a skill active on the turn
+    // `assistant_identity` set to a human personality AND a skill active on the turn
     // (since #2051 a working mode beneath the identity) — the two things that
     // between them fully shape the system prompt the old prompt-based marking
     // lived in.
@@ -300,7 +300,7 @@ describe('#644 orchestrator — AC2 regression: human identity AND an active wor
           skillId: 'sk-anna',
           slug: 'anna',
           name: 'Anna',
-          description: 'Vertriebspersona',
+          description: 'Vertriebsmodus',
           body: WORKING_MODE_BODY,
         },
       ],

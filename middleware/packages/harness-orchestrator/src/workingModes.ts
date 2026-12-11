@@ -146,7 +146,7 @@ export interface SelectedWorkingMode {
  * (`withAgentIdentity`). It stays first and byte-for-byte unchanged; the mode
  * follows as its own labelled section, with a precedence line that keeps the
  * agent's name, personality and boundaries binding even when the skill body
- * was written as a persona ("You are …"). Appended, never substituted: a mode
+ * was written as an identity of its own ("You are …"). Appended, never substituted: a mode
  * changes how the agent works, never who it is.
  *
  * No mode (or a mode with an empty body) returns `identity` unchanged, so a

@@ -7,7 +7,7 @@ import { unionLabels, type ConsultOutcome, type ConsultTarget, type RoutedSender
 import type { ChannelManifestBlock } from '../../src/api/admin-v1.js';
 import { createConsultationBroker, type ConsultationBrokerStore } from '../../src/consultation/consultationBroker.js';
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
-import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.js';
 
@@ -73,7 +73,7 @@ function setup() {
   ]);
   const broker = createConsultationBroker({
     consultationRuns: runAsConsultation,
-    getDelivery: webPersonaDelivery,
+    getDelivery: webIdentityDelivery,
     store,
     getRegistry: () => registry as never,
     isAvailableTo: (_agentId, sender: RoutedSender) => sender.principal === AVAILABLE_TO,

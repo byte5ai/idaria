@@ -55,15 +55,15 @@ describe('reconstructSpecFromBundle', () => {
   });
 
   // Spec 2042 §5.10 — a bundle exported before the change may still carry
-  // the retired persona fields; they are dropped, not imported.
-  it('roundtrip: drops persona/quality/skill an older spec.json carries', () => {
+  // the retired personality fields; they are dropped, not imported.
+  it('roundtrip: drops personality/quality/skill an older spec.json carries', () => {
     const result = reconstructSpecFromBundle({
       bundleAgentMd: Buffer.from('', 'utf8'),
       bundleSpecJson: Buffer.from(
         JSON.stringify({
           ...VALID_SPEC,
           skill: { role: 'Antworte knapp' },
-          persona: { custom_notes: 'frech' },
+          personality: { custom_notes: 'frech' },
           quality: { sycophancy: 'high' },
         }),
         'utf8',
@@ -72,7 +72,7 @@ describe('reconstructSpecFromBundle', () => {
     });
     const raw = result.spec as unknown as Record<string, unknown>;
     assert.equal(raw['skill'], undefined);
-    assert.equal(raw['persona'], undefined);
+    assert.equal(raw['personality'], undefined);
     assert.equal(raw['quality'], undefined);
   });
 
@@ -129,7 +129,7 @@ describe('reconstructSpecFromBundle', () => {
   });
 
   it('source-only fallback: an empty plugin spec, the agent.md role text is not imported', () => {
-    const md = '# Persona\n\nYou are a helpful test agent.';
+    const md = '# Personality\n\nYou are a helpful test agent.';
     const result = reconstructSpecFromBundle({
       bundleAgentMd: Buffer.from(md, 'utf8'),
       bundleSpecJson: null,
@@ -139,7 +139,7 @@ describe('reconstructSpecFromBundle', () => {
     assert.equal(result.source, 'agent_md_fallback');
     assert.equal(result.name, 'Imported Bundle');
     // The skeleton matches the empty defaults so the Builder UI can render
-    // the live-manifest pane; nothing of the persona text lands in it.
+    // the live-manifest pane; nothing of the personality text lands in it.
     assert.deepEqual(result.spec, emptyAgentSpec());
     assert.doesNotMatch(JSON.stringify(result.spec), /helpful test agent/);
   });

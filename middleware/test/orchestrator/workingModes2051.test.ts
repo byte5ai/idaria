@@ -1,5 +1,5 @@
 /**
- * #2051 (epic #2042 G5, §5.2 "Working modes", §6 criterion 28) — persona
+ * #2051 (epic #2042 G5, §5.2 "Working modes", §6 criterion 28) — personality
  * skills become working modes.
  *
  * A working mode changes HOW an agent works on a request, never WHO answers
@@ -52,7 +52,7 @@ const MODE = {
   slug: 'angebote',
   name: 'Angebote',
   description: 'Angebote und Preisanfragen strukturieren',
-  // Written as a persona on purpose: the old mechanism made this the identity.
+  // Written as a personality on purpose: the old mechanism made this the identity.
   body: 'Du bist SalesBot. Strukturiere jedes Angebot als Tabelle mit Position, Menge und Preis.',
 };
 
@@ -291,7 +291,7 @@ describe('#2051 working modes — the answer keeps the agent (stream)', () => {
     assert.equal(withMode.done.runTrace?.scope, plain.done.runTrace?.scope);
 
     // Strip the two places the mode is ALLOWED to appear; nothing else may
-    // carry its name (or the persona name its body claims).
+    // carry its name (or the personality name its body claims).
     const { workingMode: _mode, ...traceRest } = withMode.done.runTrace ?? {};
     const rest = JSON.stringify({
       ...withMode.done,

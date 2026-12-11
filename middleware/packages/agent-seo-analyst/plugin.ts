@@ -21,8 +21,8 @@ const SELF_TEST_TIMEOUT_MS = 5_000;
  * Capability plugin of kind `tool` (spec 2042 §5.10, ADR-0014): three
  * read-only SEO tools over public web pages. Every tool is registered with
  * the kernel via `ctx.tools.register` (`registerTools.ts`); the agents the
- * operator grants this plugin to call them. The plugin has no persona and no
- * model loop of its own; the former "SEO Analyst" persona ships as the agent
+ * operator grants this plugin to call them. The plugin has no identity and no
+ * model loop of its own; the former "SEO Analyst" identity ships as the agent
  * template `seo-analyst` in manifest.yaml.
  */
 export interface PluginHandle {

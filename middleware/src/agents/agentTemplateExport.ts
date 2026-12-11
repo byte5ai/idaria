@@ -14,7 +14,7 @@ import {
  * manifest of a capability plugin or an `agent-template` package.
  *
  * What goes in: the agent's archetype, its name, its authored identity
- * (descriptions, instructions, language, verbosity, persona, quality) and the
+ * (descriptions, instructions, language, verbosity, personality, quality) and the
  * ids of the capability plugins it is granted, and its `upload_ingest` when it
  * is `off` (ADR-0433: the setting is part of an exported template; `on` is the
  * default and is left out). What never goes in: the avatar,
@@ -77,7 +77,7 @@ export function agentTemplateFromAgent(input: AgentTemplateExportInput): AgentTe
     instructions: present(i?.instructions),
     language: present(i?.language),
     verbosity: i?.verbosity ?? undefined,
-    persona: i?.persona ?? undefined,
+    personality: i?.personality ?? undefined,
     quality: i?.quality ?? undefined,
   };
   const entry = {

@@ -78,7 +78,7 @@ function resolveConfiguredRunModel(
  * the active provider, else `model_routing.main`, else the platform default
  * `platformModel`, else {@link DEFAULT_ORCHESTRATOR_MODEL} — each resolved to
  * the active provider, never a class ref. `undefined` when nothing resolves
- * ({@link buildForAgent} then refuses to build). Exported so the persona
+ * ({@link buildForAgent} then refuses to build). Exported so the personality
  * compile (#1893) measures the character against the model the agent really
  * runs on, with the very resolution the build uses.
  */

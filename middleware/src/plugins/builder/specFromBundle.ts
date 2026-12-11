@@ -18,7 +18,7 @@ import { emptyAgentSpec, type AgentSpecSkeleton } from './types.js';
  *      (no spec.json). We seed an empty spec with the bundle's name as
  *      identity placeholder. The agent.md body is not carried over: it is
  *      an agent's role text, and a Plugin Builder draft is a capability
- *      plugin without a persona (spec 2042 §5.10). The operator completes
+ *      plugin without an identity (spec 2042 §5.10). The operator completes
  *      the plugin in the Builder; the result's `source` says so.
  */
 export interface ReconstructSpecInput {

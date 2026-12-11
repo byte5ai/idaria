@@ -1,22 +1,22 @@
 /**
  * Agent identity → system prompt (#914 follow-up).
  *
- * The identity's authored text, its persona axes, its boundaries and its
+ * The identity's authored text, its personality axes, its boundaries and its
  * sycophancy level are four different things an operator sets in four
  * different controls. The agent speaks with ONE prompt. This module is the
  * single place that turns the first into the second.
  *
  * IT COMPILES NOTHING ITSELF. Every section comes from the compiler that
- * already owns it — `composePersonaSection` (the delta math against the model
+ * already owns it — `composePersonalitySection` (the delta math against the model
  * family), `compileBoundariesSection` (the kemia preset library),
  * `compileSycophancyGuard` (the anti-flattery guard). Re-implementing any of
  * them here would fork the behaviour between a deployed agent and the
  * Builder's preview of the same settings, which is exactly the drift the
  * builder's own parity test exists to prevent.
  *
- * ORDER IS THE CONTRACT: instructions → persona → boundaries → sycophancy.
+ * ORDER IS THE CONTRACT: instructions → personality → boundaries → sycophancy.
  * It is the order the retired agent runtime used for its sub-agents
- * (`[header, persona, boundaries, sycophancy, skill]`): who you are, how you
+ * (`[header, personality, boundaries, sycophancy, skill]`): who you are, how you
  * sound, what you must not do, how not to flatter. Identity text takes the header slot
  * because it is the operator's own words about this agent.
  *
@@ -26,13 +26,13 @@
  *
  * ONLY THE INSTRUCTIONS REPLACE (#1878). The runtime replaces the platform
  * identity with this text only when `instructions` is authored; otherwise the
- * text holds only persona/boundaries/sycophancy and is appended after the
+ * text holds only personality/boundaries/sycophancy and is appended after the
  * platform identity (`assembleAgentIdentity` in the orchestrator package).
  */
 
 import {
   FACILITATOR_ARCHETYPE,
-  UNKNOWN_PERSONA_FAMILY,
+  UNKNOWN_PERSONALITY_FAMILY,
   archetypeOf,
   isModelRef,
   applyArchetypeContract,
@@ -42,28 +42,28 @@ import type { ModelPolicy } from '@idaria/plugin-api';
 
 import { compileBoundariesSection } from '../plugins/builder/boundaryPresets.js';
 import type {
-  PersonaConfig,
+  PersonalityConfig,
   QualityConfig,
 } from '../plugins/builder/agentSpec.js';
 import type {
   AgentIdentityComposedPrompt,
   AgentIdentityRecord,
 } from '../platform/agentIdentityStore.js';
-import { composePersonaSection } from '../plugins/personaCompose.js';
+import { composePersonalitySection } from '../plugins/personalityCompose.js';
 import {
   inferFamilyFromModel,
-  type PersonaModelFamily,
-} from '../plugins/personaDelta.js';
+  type PersonalityModelFamily,
+} from '../plugins/personalityDelta.js';
 import { compileSycophancyGuard } from '../plugins/sycophancyGuard.js';
 import { FACILITATOR_DEFAULT_SYCOPHANCY } from './facilitatorContract.js';
 
 export interface ComposeAgentIdentityPromptInput {
   /** The operator's own text about this agent. */
   readonly instructions: string | null;
-  readonly persona: PersonaConfig | null;
+  readonly personality: PersonalityConfig | null;
   readonly quality: QualityConfig | null;
-  /** Which model family the persona deltas are computed against. */
-  readonly family: PersonaModelFamily;
+  /** Which model family the personality deltas are computed against. */
+  readonly family: PersonalityModelFamily;
   /**
    * #2060 — the agent's kind. For a `facilitator` the neutrality contract is
    * appended as the LAST section, whatever the operator authored, and the
@@ -89,11 +89,11 @@ export function composeAgentIdentityPrompt(
   const instructions = input.instructions?.trim() ?? '';
   if (instructions.length > 0) sections.push(instructions);
 
-  const persona = composePersonaSection({
-    persona: input.persona ?? undefined,
+  const personality = composePersonalitySection({
+    personality: input.personality ?? undefined,
     family: input.family,
   });
-  if (persona.length > 0) sections.push(persona);
+  if (personality.length > 0) sections.push(personality);
 
   const boundaries = compileBoundariesSection(
     input.quality?.boundaries?.presets ?? [],
@@ -120,18 +120,18 @@ export function composeAgentIdentityPrompt(
 }
 
 /**
- * Which persona family an agent's configured model belongs to.
+ * Which personality family an agent's configured model belongs to.
  *
  * Deliberately a re-export of the delta module's own mapper rather than a second
  * `includes('haiku')` chain: the family decides which axes are emitted at
  * all, and two mappers disagreeing would mean the preview and the running
  * agent describe different characters.
  */
-export { inferFamilyFromModel } from '../plugins/personaDelta.js';
+export { inferFamilyFromModel } from '../plugins/personalityDelta.js';
 
 /** The agent facts the family choice reads — an orchestrator `AgentRow`
  *  satisfies it structurally. */
-export interface AgentPersonaFamilySource {
+export interface AgentPersonalityFamilySource {
   readonly modelRouting?: Record<string, unknown> | null;
   readonly modelPolicy?: ModelPolicy;
   /** #2060 — carried so the recompose path compiles the kind's contract. */
@@ -139,7 +139,7 @@ export interface AgentPersonaFamilySource {
 }
 
 /**
- * Which persona family this agent's persona deltas are computed against
+ * Which personality family this agent's personality deltas are computed against
  * (#1893 / ADR-0217): the family of the model the agent actually runs on.
  *
  * An explicit primary in the model policy names it (#1033). Otherwise the
@@ -149,29 +149,29 @@ export interface AgentPersonaFamilySource {
  * `model_routing.main` still names it; a class ref, "Auto" or nothing at all
  * reads as `unknown`, never as a guessed Sonnet.
  */
-function agentPersonaFamily(
-  agent: AgentPersonaFamilySource,
+function agentPersonalityFamily(
+  agent: AgentPersonalityFamilySource,
   autoModel: string | undefined,
-): PersonaModelFamily {
+): PersonalityModelFamily {
   const primary = agent.modelPolicy?.primary;
   if (primary !== undefined && isModelRef(primary)) return inferFamilyFromModel(primary.model);
   if (autoModel !== undefined && autoModel.trim().length > 0) return inferFamilyFromModel(autoModel);
   const main = agent.modelRouting?.['main'];
-  return typeof main === 'string' ? inferFamilyFromModel(main) : UNKNOWN_PERSONA_FAMILY;
+  return typeof main === 'string' ? inferFamilyFromModel(main) : UNKNOWN_PERSONALITY_FAMILY;
 }
 
 /**
  * #1033 — EVERY family the agent may speak with: the primary's (see above)
- * plus the fallback's when the policy names one. The persona is compiled for
+ * plus the fallback's when the policy names one. The personality is compiled for
  * each, so a cross-family fallback never runs on a prompt whose deltas were
  * computed against the other family. The primary's family comes first.
  * `autoModel`: the model the registry resolves for an `auto` primary.
  */
-export function agentPersonaFamilies(
-  agent: AgentPersonaFamilySource,
+export function agentPersonalityFamilies(
+  agent: AgentPersonalityFamilySource,
   autoModel?: string,
-): readonly PersonaModelFamily[] {
-  const primary = agentPersonaFamily(agent, autoModel);
+): readonly PersonalityModelFamily[] {
+  const primary = agentPersonalityFamily(agent, autoModel);
   const fallback = agent.modelPolicy?.fallback;
   if (fallback !== undefined && isModelRef(fallback)) {
     const fam = inferFamilyFromModel(fallback.model);
@@ -187,12 +187,12 @@ export function agentPersonaFamilies(
 export function composeForFamilies(
   input: {
     instructions: string | null;
-    persona: PersonaConfig | null;
+    personality: PersonalityConfig | null;
     quality: QualityConfig | null;
     archetype?: ArchetypeId;
   },
-  families: readonly PersonaModelFamily[],
-): { primary: ComposedAgentIdentityPrompt; family: PersonaModelFamily; byFamily: Record<string, string> } {
+  families: readonly PersonalityModelFamily[],
+): { primary: ComposedAgentIdentityPrompt; family: PersonalityModelFamily; byFamily: Record<string, string> } {
   const byFamily: Record<string, string> = {};
   let primary: ComposedAgentIdentityPrompt | undefined;
   for (const family of families) {
@@ -200,7 +200,7 @@ export function composeForFamilies(
     if (!primary) primary = composed;
     if (composed.text !== null) byFamily[family] = composed.text;
   }
-  const first = families[0] ?? UNKNOWN_PERSONA_FAMILY;
+  const first = families[0] ?? UNKNOWN_PERSONALITY_FAMILY;
   return { primary: primary ?? composeAgentIdentityPrompt({ ...input, family: first }), family: first, byFamily };
 }
 
@@ -224,17 +224,17 @@ export interface RecomposeStaleIdentitiesDeps {
   readonly agentStore:
     | {
         listAgents(): Promise<
-          readonly (AgentPersonaFamilySource & { readonly id: string })[]
+          readonly (AgentPersonalityFamilySource & { readonly id: string })[]
         >;
       }
     | undefined;
   /** Rebuilt once when at least one stored prompt changed. `runModelFor`
-   *  (#1893) resolves an `auto` agent's model so its persona is measured
+   *  (#1893) resolves an `auto` agent's model so its personality is measured
    *  against the family it really runs on. */
   readonly registry:
     | {
         reload(): Promise<unknown>;
-        runModelFor?(agent: AgentPersonaFamilySource): string | undefined;
+        runModelFor?(agent: AgentPersonalityFamilySource): string | undefined;
       }
     | undefined;
   readonly log: (message: string) => void;
@@ -289,7 +289,7 @@ export async function recomposeStaleIdentities(
     return { refreshed: 0, failed: 0 };
   }
   let identities: readonly AgentIdentityRecord[];
-  let agents: readonly (AgentPersonaFamilySource & { readonly id: string })[];
+  let agents: readonly (AgentPersonalityFamilySource & { readonly id: string })[];
   try {
     [identities, agents] = await Promise.all([
       deps.identityStore.listAll(),
@@ -309,11 +309,11 @@ export async function recomposeStaleIdentities(
       const compiled = composeForFamilies(
         {
           instructions: identity.instructions,
-          persona: identity.persona,
+          personality: identity.personality,
           quality: identity.quality,
           archetype: archetypeOf(agent),
         },
-        agentPersonaFamilies(agent, deps.registry?.runModelFor?.(agent)),
+        agentPersonalityFamilies(agent, deps.registry?.runModelFor?.(agent)),
       );
       if (
         (identity.composed.text ?? null) === (compiled.primary.text ?? null) &&

@@ -22,7 +22,7 @@ description: |
   registers every tool with the kernel's tool runtime
   (`ctx.tools.register`, see registerTools.ts). Examples: text statistics,
   unit conversion, format validation, scoring over data the agent passes in.
-  No persona, no system prompt, no model loop. Switch to `integration` the
+  No identity, no system prompt, no model loop. Switch to `integration` the
   moment a tool needs an authenticated external API.
 
 slots:

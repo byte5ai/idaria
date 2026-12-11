@@ -14,7 +14,7 @@ Dokument nennt nur die Unterschiede.
 ## Was ein Capability-Plugin ist — und was nicht
 
 Ein Capability-Plugin liefert **Tools**, die der Operator einzelnen Agenten
-gewährt (Spec 2042 §5.10, ADR-0014). Es hat **keine Persona, keinen
+gewährt (Spec 2042 §5.10, ADR-0014). Es hat **keine Identität, keinen
 System-Prompt, keine eigene Model-Loop** und spricht nie mit Menschen. Rolle,
 Charakter und Tonfall gehören einem Agenten (Agent Builder, `/admin/builder`).
 Kein `AGENT.md`, keine `prompt_partial`-Skills, keine Manifest-Keys

@@ -1087,7 +1087,7 @@ export function buildSpecHeader(
 ): string {
   const out: string[] = ['# Aktueller Draft-Stand'];
   out.push('```json');
-  // A draft stored before spec 2042 may still carry persona/quality/skill;
+  // A draft stored before spec 2042 may still carry personality/quality/skill;
   // they are ignored, so the model never sees them.
   out.push(JSON.stringify(stripRetiredSpecKeys(spec), null, 2));
   out.push('```');

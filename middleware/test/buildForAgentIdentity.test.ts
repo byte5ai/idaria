@@ -208,7 +208,7 @@ test('an authored name is layered onto an authored identity too', () => {
   );
 });
 
-test('the name is the ONLY thing added — no invented persona', () => {
+test('the name is the ONLY thing added — no invented personality', () => {
   const identity = String(
     identityOf(buildForAgent(agentRow({ identityName: 'Messias' }), deps(), RUNTIME)),
   );

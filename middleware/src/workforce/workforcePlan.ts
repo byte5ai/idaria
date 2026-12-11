@@ -7,14 +7,14 @@
 // one.
 //
 // The agent fields are those of an agent template (`agentTemplateManifest.ts`)
-// plus the area; persona and limits are the same schemas the identity route
+// plus the area; personality and limits are the same schemas the identity route
 // validates with, so a compiled step always passes its route unchanged.
 
 import { z } from 'zod';
 
 import { AGENT_SLUG_RE, DISCLOSURE_LEVELS } from '@idaria/orchestrator';
 
-import { PersonaConfigSchema } from '../plugins/builder/agentSpec.js';
+import { PersonalityConfigSchema } from '../plugins/builder/agentSpec.js';
 
 export const WORKFORCE_PLAN_VERSION = 1;
 
@@ -35,14 +35,14 @@ const slug = z
   .regex(AGENT_SLUG_RE, 'lowercase letters, digits and hyphens; no hyphen at the start or end');
 
 /** The identity fields a plan can state, in the identity route's names. */
-export const WORKFORCE_IDENTITY_FIELDS = ['short_description', 'long_description', 'instructions', 'language', 'persona'] as const;
+export const WORKFORCE_IDENTITY_FIELDS = ['short_description', 'long_description', 'instructions', 'language', 'personality'] as const;
 export type WorkforceIdentityField = (typeof WORKFORCE_IDENTITY_FIELDS)[number];
 /**
  * What an operator can confirm on an agent that exists: an identity field, or
- * replacing the free note of its persona (`replace_persona_notes`), which is
+ * replacing the free note of its personality (`replace_personality_notes`), which is
  * its own decision next to the sliders.
  */
-export const WORKFORCE_CONFIRMABLE_CHANGES = [...WORKFORCE_IDENTITY_FIELDS, 'persona_notes'] as const;
+export const WORKFORCE_CONFIRMABLE_CHANGES = [...WORKFORCE_IDENTITY_FIELDS, 'personality_notes'] as const;
 export type WorkforceConfirmableChange = (typeof WORKFORCE_CONFIRMABLE_CHANGES)[number];
 
 /** `<name>#<digest>`, see `workforcePlanTokens.ts`. */
@@ -63,12 +63,12 @@ export const WorkforcePlanAgentSchema = z
     language: z.string().trim().regex(LANGUAGE_TAG_PATTERN, 'a BCP 47 language tag such as "de" or "en-GB"').optional(),
     /** ADR-0377 — grouping only. */
     area: text(60).optional(),
-    persona: PersonaConfigSchema.optional(),
+    personality: PersonalityConfigSchema.optional(),
     /** Ids of capability plugins and kernel capabilities (`kernel:<id>`) to grant. */
     capabilities: z.array(text(214)).max(MAX_PLAN_CAPABILITIES).default([]),
     /**
      * The agent template of a capability plugin this entry started from
-     * (`agent_templates` of its manifest). Says where role and persona come
+     * (`agent_templates` of its manifest). Says where role and personality come
      * from; the plan's own fields are what gets written.
      */
     template: z.object({ capability: text(214), id: text(120) }).strict().optional(),
@@ -83,11 +83,11 @@ export const WorkforcePlanAgentSchema = z
     confirmed_changes: z.array(text(MAX_CONFIRMATION_TOKEN_CHARS)).max(MAX_CONFIRMED_CHANGES).default([]),
     /**
      * For an agent that exists: the request asks to replace or drop the free
-     * note of its persona. Without it a plan's note is added to the stored
+     * note of its personality. Without it a plan's note is added to the stored
      * one. Replacing is proposed on its own and confirmed on its own
-     * (`persona_notes`).
+     * (`personality_notes`).
      */
-    replace_persona_notes: z.boolean().default(false),
+    replace_personality_notes: z.boolean().default(false),
     /**
      * Only the operator turns this on, in the preview. A plan a model wrote
      * always carries `false` (`sanitizeModelPlan`).

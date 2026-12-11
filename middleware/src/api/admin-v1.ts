@@ -457,7 +457,7 @@ export type PluginKind =
   /** Presets of identity, personality and suggested capabilities that the
    *  operator turns into agents. Inactive metadata; never runs itself. */
   | 'agent-template'
-  /** Retired (spec 2042 §5.10): a persona-bearing plugin. Its manifest is
+  /** Retired (spec 2042 §5.10): an identity-bearing plugin. Its manifest is
    *  still READ for a package that is already installed (legacy,
    *  `isLegacyKind`), so the store shows it as not started (`kind_retired`);
    *  never uploaded, installed or updated (`isInstallableKind`), and the
@@ -544,8 +544,8 @@ export const TOOL_SIDE_EFFECTS: readonly ToolSideEffect[] = ['read', 'write', 'n
  * One agent template of a plugin (`agent_templates:` block, spec 2042
  * §5.10): a preset of identity, personality and suggested capabilities for
  * an agent of an existing archetype. Inactive metadata: it runs nothing and
- * grants nothing. `persona` and `quality` are the Agent Builder's documents
- * (`PersonaConfigSchema`, `QualityConfigSchema`), validated when the
+ * grants nothing. `personality` and `quality` are the Agent Builder's documents
+ * (`PersonalityConfigSchema`, `QualityConfigSchema`), validated when the
  * manifest is read.
  */
 export interface PluginAgentTemplate {
@@ -558,7 +558,7 @@ export interface PluginAgentTemplate {
   readonly language?: string;
   /** One of the identity's answer-size levels (`ANSWER_VERBOSITY_LEVELS`). */
   readonly verbosity?: string;
-  readonly persona?: Readonly<Record<string, unknown>>;
+  readonly personality?: Readonly<Record<string, unknown>>;
   readonly quality?: Readonly<Record<string, unknown>>;
   /** Plugin ids the template suggests granting; never granted by it. */
   readonly capabilities: readonly string[];

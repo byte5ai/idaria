@@ -6,7 +6,7 @@ mit Zugangsdaten anbinden. Claude-Guide: [CLAUDE.md](./CLAUDE.md) (der
 `../tool/`.
 
 Ein Capability-Plugin liefert Tools, die der Operator einzelnen Agenten
-gewährt. Es hat keine Persona und keinen System-Prompt.
+gewährt. Es hat keine Identität und keinen System-Prompt.
 
 Referenz-Implementierungen: `middleware/packages/agent-reference-maximum/`
 (alle Patterns) und `middleware/packages/agent-seo-analyst/` (kompakt).

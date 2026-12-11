@@ -8,7 +8,7 @@
  *    conversation as B's own message.
  *
  * Connected means one of two things:
- *  - the web chat of a signed-in account: every agent has its own persona
+ *  - the web chat of a signed-in account: every agent has its own identity
  *    there, the UI shows the contribution as B's own message;
  *  - a group conversation of a channel that posts as a named identity, with
  *    B's OWN bot in it. The channel's shared (default) bot is nobody's own
@@ -41,7 +41,7 @@ export type NotConnectedCause =
   /** B has a bot, but it is not a member of this conversation. */
   | 'not_in_conversation';
 
-/** B's place in the conversation: the web persona, or its own bot. */
+/** B's place in the conversation: the web identity, or its own bot. */
 export type ColleagueIdentity =
   | { readonly kind: 'web' }
   | {

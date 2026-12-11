@@ -14,7 +14,7 @@ import type { AgentSpecSkeleton } from './types.js';
  * `knowledge/spec.json`; this document is the human-readable summary.
  *
  * Spec 2042 §5.10 — a Plugin Builder draft is a capability plugin: the
- * document carries the plugin's identity, kind and playbook, never a persona,
+ * document carries the plugin's identity, kind and playbook, never a personality,
  * quality settings or role instructions (those belong to an agent).
  *
  * Determinism — two calls with identical input produce byte-identical

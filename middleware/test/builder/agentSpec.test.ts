@@ -550,7 +550,7 @@ describe('agentSpec', () => {
 });
 
 // Spec 2042 §5.10 — the Plugin Builder generates capability plugins only.
-describe('agentSpec — capability plugin kind and retired persona fields', () => {
+describe('agentSpec — capability plugin kind and retired personality fields', () => {
   it('reads a draft stored before the change: old template ids, persona/quality/skill ignored', () => {
     const spec = parseAgentSpec({
       ...validBase,
