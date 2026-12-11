@@ -13,7 +13,7 @@
     "package": "node ../../scripts/build-plugin-zip.mjs"
   },
   "dependencies": {
-    "docx": "^9.15.3",
+    "docx": "^9.16.2",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2"
   },

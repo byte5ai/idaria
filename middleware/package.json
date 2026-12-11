@@ -122,7 +122,7 @@
     "tar": "^8.0.5",
     "unzipper": "^0.12.5",
     "@azure/identity": {
-      "@azure/msal-node": "7.1.2"
+      "@azure/msal-node": "7.2.4"
     }
   }
 }
