@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import type { BuildPipeline, PipelineRunResult } from '../../src/plugins/builder/buildPipeline.js';
 import type { PackageUploadService } from '../../src/plugins/packageUploadService.js';
-import { OperatorGate } from '../../src/plugins/selfExtension/operatorGate.js';
+import { AdminGate } from '../../src/plugins/selfExtension/adminGate.js';
 import { ExtensionStore } from '../../src/plugins/selfExtension/extensionStore.js';
 import { materializeApprovedProposal } from '../../src/plugins/selfExtension/service.js';
 import {
@@ -55,9 +55,9 @@ function fakeUploadService(): PackageUploadService {
   } as unknown as PackageUploadService;
 }
 
-function approvedGate(): { gate: OperatorGate; proposalId: string } {
+function approvedGate(): { gate: AdminGate; proposalId: string } {
   let n = 0;
-  const gate = new OperatorGate({ now: () => 1, genId: () => `p${++n}` });
+  const gate = new AdminGate({ now: () => 1, genId: () => `p${++n}` });
   const proposal = parseExtensionProposal({
     pluginId: PLUGIN_ID,
     rationale: 'add aggregation tool',
@@ -136,7 +136,7 @@ describe('materializeApprovedProposal', () => {
   });
 
   it('materialises a template proposal: persists the extension + reactivates', async () => {
-    const gate = new OperatorGate({ now: () => 1, genId: () => 'pt1' });
+    const gate = new AdminGate({ now: () => 1, genId: () => 'pt1' });
     const plugin = {
       id: PLUGIN_ID,
       depends_on: [],
@@ -174,7 +174,7 @@ describe('materializeApprovedProposal', () => {
   });
 
   it('refuses to materialise a proposal that is not approved', async () => {
-    const gate = new OperatorGate({ now: () => 1, genId: () => 'p1' });
+    const gate = new AdminGate({ now: () => 1, genId: () => 'p1' });
     const proposal = parseExtensionProposal({
       pluginId: PLUGIN_ID,
       rationale: 'x',

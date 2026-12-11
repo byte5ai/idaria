@@ -173,7 +173,7 @@ describe('POST /local-model/fetch', () => {
 
     const res = await post('/local-model/fetch');
 
-    // A 202 that resolves instantly would leave the operator wondering
+    // A 202 that resolves instantly would leave the administrator wondering
     // whether anything happened at all.
     assert.equal(res.status, 200);
     assert.equal(res.body['started'], false);

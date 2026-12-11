@@ -52,7 +52,7 @@ describe('PrivacyShieldService.redactToolErrorText', () => {
     assert.equal(JSON.stringify(r.spans).includes('@'), false, 'span records carry no value');
   });
 
-  it('applies the operator deny-list even while prompt masking is off', async () => {
+  it('applies the administrator deny-list even while prompt masking is off', async () => {
     const svc = createPrivacyShieldService({
       readConfig: (key) =>
         key === 'custom_terms' ? 'Projekt Nordwind' : key === 'mask_user_prompt' ? 'off' : undefined,

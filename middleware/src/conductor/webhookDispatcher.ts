@@ -132,7 +132,7 @@ export class ConductorWebhookDispatcher {
 
   /** Terminal failure that spent no attempt budget: the subscription itself is
    *  broken, so no number of retries could win. Reported as `abandoned`, NOT as
-   *  `exhausted after 1 attempts` — the budget is untouched, and an operator
+   *  `exhausted after 1 attempts` — the budget is untouched, and an administrator
    *  grepping for the exhaustion line must not also land on these. */
   private async abandon(delivery: ConductorWebhookDelivery, subscription: ConductorWebhookSubscription, error: string): Promise<void> {
     const reason = condense(error);
@@ -175,7 +175,7 @@ function receiverOf(subscription: ConductorWebhookSubscription): string {
   return `subscription ${subscription.id} (${origin})`;
 }
 
-/** One line, bounded length — `last_error` is rendered in the operator UI and
+/** One line, bounded length — `last_error` is rendered in the admin UI and
  *  repeated into a log line, neither of which wants a 64 KiB HTML error page. */
 function condense(error: string): string {
   const oneLine = error.replace(/\s+/g, ' ').trim();

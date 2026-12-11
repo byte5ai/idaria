@@ -14,7 +14,7 @@ import { compareVersions, isNewerVersion, parseVersion } from './semver.js';
  * an air-gapped or proxied network where api.github.com is simply unreachable;
  * that must degrade to "we don't know" on the admin page, never to a failing
  * status endpoint. Equally, the unauthenticated GitHub REST budget is 60
- * requests/hour PER IP — shared by every operator behind the same NAT — so the
+ * requests/hour PER IP — shared by every administrator behind the same NAT — so the
  * result is cached for `ttlMs` and a failed refresh keeps serving the last
  * known-good answer, flagged `stale`.
  *

@@ -764,7 +764,7 @@ export class LocalHelper {
       if (fieldExempt !== undefined) {
         return { output: remaskEchoedValues(privacy, fieldExempt), ...carried };
       }
-      // Slice 2.5 — same operator-owned bypass check the agent runtime's
+      // Slice 2.5 — same administrator-owned bypass check the agent runtime's
       // outer dispatch consults. If the tool's plugin opted into `bypass`,
       // the helper's LLM sees real values (not `[masked]`), record a
       // receipt entry, AND flip the parent scope's bypass flag so the
@@ -816,7 +816,7 @@ export class LocalHelper {
       // `v4_render_answer` materializes as if the error were data. Same guard,
       // same position as the one on `AgentRuntime.dispatchTool` and
       // `ToolDispatchService.afterDispatch`: after the intern exemption and the
-      // operator bypass, before interning. Not interned is not unchecked: the
+      // administrator bypass, before interning. Not interned is not unchecked: the
       // `Error:` text is redacted through the shield (or withheld whole) and
       // receipted — `bridgeTool` hands plugin output straight here. The
       // `is_error` flag on the tool_result block is derived from the prefix
@@ -873,7 +873,7 @@ export class LocalHelper {
 // Wrap-up notes for the text-only iteration (#1212). The withdrawn tools
 // (`tool_choice: none`) enforce the constraint; the note only explains it.
 const REPEAT_FAILURE_NOTE =
-  'Du hast denselben Tool-Call mit identischem Input mehrfach hintereinander aufgerufen und jedes Mal denselben Fehler bekommen; ein weiterer identischer Aufruf scheitert genauso, deshalb stehen dir keine Tools mehr zur Verfügung. Gib jetzt eine abschließende Antwort: was du versucht hast, welcher Fehler aufgetreten ist und was als Nächstes nötig wäre — eine andere Strategie oder ein operatorseitiger Fix.';
+  'Du hast denselben Tool-Call mit identischem Input mehrfach hintereinander aufgerufen und jedes Mal denselben Fehler bekommen; ein weiterer identischer Aufruf scheitert genauso, deshalb stehen dir keine Tools mehr zur Verfügung. Gib jetzt eine abschließende Antwort: was du versucht hast, welcher Fehler aufgetreten ist und was als Nächstes nötig wäre — eine andere Strategie oder ein adminseitiger Fix.';
 const LAST_ITERATION_NOTE =
   'Das ist die letzte Iteration dieses Auftrags; Tools stehen nicht mehr zur Verfügung. Fasse die Zwischenergebnisse zu einer abschließenden Antwort zusammen, auch wenn die Datenlage unvollständig ist, und benenne fehlende Informationen explizit.';
 

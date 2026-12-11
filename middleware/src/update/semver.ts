@@ -9,7 +9,7 @@
  * ~40 lines of logic.
  *
  * Everything here treats a non-parsing input as "unknown", never as "older" —
- * an operator running `:edge` must not be told a release is an upgrade when
+ * an administrator running `:edge` must not be told a release is an upgrade when
  * the comparison is meaningless.
  */
 
@@ -80,7 +80,7 @@ export function compareVersions(a: ParsedVersion, b: ParsedVersion): number {
  * True only when BOTH tags parse and `latest` is strictly newer than
  * `current`. An unknown/floating current tag yields false: we cannot prove an
  * upgrade, and a false "update available" badge on an `:edge` deployment would
- * push operators to downgrade onto the last release.
+ * push administrators to downgrade onto the last release.
  */
 export function isNewerVersion(
   current: string | undefined | null,

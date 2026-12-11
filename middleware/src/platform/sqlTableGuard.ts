@@ -2,7 +2,7 @@
  * ADR-0255 — a SQL grant on the borrowed `graphPool` covers the plugin's own
  * tables, not the kernel's.
  *
- * `permissions.sql` plus an operator grant gives a plugin the shared pool
+ * `permissions.sql` plus an administrator grant gives a plugin the shared pool
  * (C7). Before this guard the pool passed every statement through, so a
  * granted plugin could `SELECT` the kernel's graph, memory, user and audit
  * tables past the turn's graph read boundary (ADR-0040, ADR-0044).

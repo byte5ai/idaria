@@ -18,7 +18,7 @@
  * declares `deterministic_action: true` here AND remains canvas-output
  * authorised for its sentinel to resolve. Registration is automatic per
  * manifest; the agent runtime's `deterministic_action_tools` config field stays
- * as an operator override on top.
+ * as an administrator override on top.
  */
 
 export interface DeterministicActionLookup {

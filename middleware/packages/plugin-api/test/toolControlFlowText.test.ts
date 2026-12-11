@@ -40,7 +40,7 @@ const SIGN_IN_BLOCKED =
   '🔒 The MCP server "HR Payroll" is set to sign in as the user, but this ' +
   'chat has no mapped user identity, so there is no one to act as. ' +
   'Nothing was sent to the server. Either sign in through a channel that maps ' +
-  'your identity, or have an operator switch this server to a shared service ' +
+  'your identity, or have an administrator switch this server to a shared service ' +
   'identity in the MCP Control Center.';
 
 describe('#1097 — isControlFlowToolResult', () => {

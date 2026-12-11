@@ -5,7 +5,7 @@
  * stored the user-specific string literals of its tool input (partner names,
  * emails, free-text search terms) are replaced by typed placeholders
  * (`{{text_1}}`, `{{email_1}}`, `{{id_1}}`); the structural values that make
- * the query what it is — model and field names, operators, enum-like values
+ * the query what it is — model and field names, administrators, enum-like values
  * such as `out_invoice`/`posted`, dates, booleans, limits — are kept. The
  * concrete literals live only in memory for the turn that produced them.
  */
@@ -189,7 +189,7 @@ export function stripLiterals(input: unknown): StrippedInput {
  * The STRUCTURAL shape of a stripped template — what "the same plan" means
  * for activation: every placeholder collapses to its kind, every date (or
  * `{today}` token) to `<date>`, numbers compared in a domain condition to
- * `<num>`; models, fields, operators, enum values and limits stay. So
+ * `<num>`; models, fields, administrators, enum values and limits stay. So
  * "Rechnungen im Januar" and "… im Februar" are one plan.
  */
 export function templateShape(template: unknown): unknown {

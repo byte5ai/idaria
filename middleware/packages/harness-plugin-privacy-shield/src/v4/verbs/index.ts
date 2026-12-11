@@ -76,7 +76,7 @@ export interface VerbEngine {
 
 // --- pure helpers ----------------------------------------------------------
 
-/** #1556 — a field an operator rule cleared as a `label`. */
+/** #1556 — a field an administrator rule cleared as a `label`. */
 function isClearedLabel(fc: FieldClassification): boolean {
   return fc.type === 'label' && fc.classification === 'safe-cleartext';
 }

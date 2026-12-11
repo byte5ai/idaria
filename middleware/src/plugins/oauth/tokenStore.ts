@@ -5,7 +5,7 @@
  * plugin's own vault namespace, keyed by the `type:oauth` field; the
  * `ctx.oauthTokens` accessor reads them back and lazily refreshes. Tokens are
  * stored under an `oauth.<fieldKey>` key so they never collide with the
- * operator-facing setup-field secrets (e.g. `client_secret`) the credentials
+ * administrator-facing setup-field secrets (e.g. `client_secret`) the credentials
  * editor enumerates by bare field key — and so the editor never renders a raw
  * access/refresh token.
  */

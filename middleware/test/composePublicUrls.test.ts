@@ -6,7 +6,7 @@
  *
  * The stack now loads `middleware/compose.defaults.env` ahead of
  * `middleware/.env`. This suite checks the compose file itself: the defaults
- * file is loaded first (so an operator's `middleware/.env` wins), none of its
+ * file is loaded first (so an administrator's `middleware/.env` wins), none of its
  * keys is pinned under `environment:` (which would beat both files), and every
  * URL in it points at a port the stack actually publishes for that service.
  *
@@ -24,7 +24,7 @@ import { parse } from 'yaml';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const DEFAULTS_FILE = 'middleware/compose.defaults.env';
-const OPERATOR_FILE = 'middleware/.env';
+const ADMIN_FILE = 'middleware/.env';
 
 interface ComposeService {
   env_file?: ReadonlyArray<string | { path: string; required?: boolean }>;
@@ -70,9 +70,9 @@ describe('#1317 — compose stack sets the public URLs', () => {
   it('loads the defaults file before middleware/.env', () => {
     const paths = (middleware.env_file ?? []).map((e) => (typeof e === 'string' ? e : e.path));
     const defaultsAt = paths.indexOf(DEFAULTS_FILE);
-    const operatorAt = paths.indexOf(OPERATOR_FILE);
+    const adminAt = paths.indexOf(ADMIN_FILE);
     assert.ok(defaultsAt >= 0, `${DEFAULTS_FILE} is not in env_file`);
-    assert.ok(operatorAt > defaultsAt, `${OPERATOR_FILE} must come after ${DEFAULTS_FILE}`);
+    assert.ok(adminAt > defaultsAt, `${ADMIN_FILE} must come after ${DEFAULTS_FILE}`);
   });
 
   it('pins none of the defaults under environment:', () => {

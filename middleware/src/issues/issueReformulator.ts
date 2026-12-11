@@ -1,11 +1,11 @@
 /**
- * Reformulates an operator's free-form note into a clean, English GitHub
- * issue (title + body) using the operator's primary connected LLM.
+ * Reformulates an administrator's free-form note into a clean, English GitHub
+ * issue (title + body) using the administrator's primary connected LLM.
  *
  * There is no provider-level JSON mode in the LLM seam, so we prompt for a
  * single JSON object and parse it defensively (fenced or surrounded by
  * stray text are both tolerated). A parse failure surfaces as a typed
- * error so the route can fall back to the operator's raw text.
+ * error so the route can fall back to the administrator's raw text.
  */
 
 import { collectText, textMessage, type LlmProvider } from '@idaria/llm-provider';

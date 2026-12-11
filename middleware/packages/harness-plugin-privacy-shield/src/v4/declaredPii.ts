@@ -4,7 +4,7 @@
  *
  * The classifier decides per column whether a field may cross the wire in
  * clear. A field the tool itself declares as PII is masked whatever the
- * classifier (or an operator's non-personal entry) says: the declaration only
+ * classifier (or an administrator's non-personal entry) says: the declaration only
  * ever adds masking, it never clears a field.
  *
  * A declaration names a JSON path in the RAW result; the boundary classifies

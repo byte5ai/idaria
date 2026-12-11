@@ -27,7 +27,7 @@ import { createBuilderRouter } from '../../src/routes/builder.js';
 import type { BuildPipeline } from '../../src/plugins/builder/buildPipeline.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
-import { showToOperator } from '../../src/plugins/builder/previewDraftFailure.js';
+import { showToAdmin } from '../../src/plugins/builder/previewDraftFailure.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
 // ---------------------------------------------------------------------------
@@ -691,8 +691,8 @@ describe('builder preview routes', () => {
       return { status: res.status, body: await res.json() };
     }
 
-    it("shows what the operator's own draft threw while starting (#2735)", async () => {
-      harness = await startHarness({ tmpDir: tmp, activateError: showToOperator(new Error('greet is not a function')) });
+    it("shows what the administrator's own draft threw while starting (#2735)", async () => {
+      harness = await startHarness({ tmpDir: tmp, activateError: showToAdmin(new Error('greet is not a function')) });
       assert.deepEqual(await refresh(), {
         status: 500,
         body: { code: 'builder.preview_refresh_failed', message: 'greet is not a function' },

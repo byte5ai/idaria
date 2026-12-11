@@ -33,8 +33,8 @@ setup:
         en: "API key"
         de: "API-Key"
       help:
-        en: "Bearer token for the embedding endpoint. Stored in the vault, never in installed.json. Without a key the plugin activates but publishes no client (consumers degrade to no-embedding paths). The secret type also ensures the built-in catalog does NOT install this plugin automatically — the operator deliberately decides which embedding provider is active."
-        de: "Bearer-Token für den Embedding-Endpoint. Liegt im Vault, nie in installed.json. Ohne Key aktiviert sich das Plugin, published aber keinen Client (Konsumenten degraden auf no-embedding-Pfade). Der secret-Typ sorgt zusätzlich dafür, dass der Built-in-Katalog dieses Plugin NICHT automatisch installiert — der Operator entscheidet bewusst, welcher Embedding-Provider aktiv ist."
+        en: "Bearer token for the embedding endpoint. Stored in the vault, never in installed.json. Without a key the plugin activates but publishes no client (consumers degrade to no-embedding paths). The secret type also ensures the built-in catalog does NOT install this plugin automatically — the administrator deliberately decides which embedding provider is active."
+        de: "Bearer-Token für den Embedding-Endpoint. Liegt im Vault, nie in installed.json. Ohne Key aktiviert sich das Plugin, published aber keinen Client (Konsumenten degraden auf no-embedding-Pfade). Der secret-Typ sorgt zusätzlich dafür, dass der Built-in-Katalog dieses Plugin NICHT automatisch installiert — der Administrator entscheidet bewusst, welcher Embedding-Provider aktiv ist."
       required: false
     - key: "base_url"
       type: "string"
@@ -61,8 +61,8 @@ setup:
         en: "Embedding model"
         de: "Embedding-Modell"
       help:
-        en: "Model name known to the endpoint. Default: text-embedding-3-small. CAUTION: the Knowledge Graph creates its vector columns (graph_nodes.embedding, processes.embedding) as vector(768) — matching nomic-embed-text. Models with a different vector length (text-embedding-3-small = 1536, -3-large = 3072, ada-002 = 1536) are blocked by the dimensions gate until an operator migrates the columns (pattern: 0005_turn_embeddings_768.sql — drop the index, drop the column, recreate it in the new size, rebuild the index). Without that migration only 768-dimensional models are usable here."
-        de: "Modellname, den der Endpoint kennt. Default: text-embedding-3-small. ACHTUNG: Der Knowledge-Graph legt seine Vektor-Spalten (graph_nodes.embedding, processes.embedding) als vector(768) an — passend zu nomic-embed-text. Modelle mit anderer Vektorlänge (text-embedding-3-small = 1536, -3-large = 3072, ada-002 = 1536) werden vom Dimensions-Gate blockiert, bis ein Operator die Spalten migriert (Muster: 0005_turn_embeddings_768.sql — Index droppen, Spalte droppen, in neuer Größe neu anlegen, Index neu bauen). Ohne diese Migration sind hier nur 768-dimensionale Modelle nutzbar."
+        en: "Model name known to the endpoint. Default: text-embedding-3-small. CAUTION: the Knowledge Graph creates its vector columns (graph_nodes.embedding, processes.embedding) as vector(768) — matching nomic-embed-text. Models with a different vector length (text-embedding-3-small = 1536, -3-large = 3072, ada-002 = 1536) are blocked by the dimensions gate until an administrator migrates the columns (pattern: 0005_turn_embeddings_768.sql — drop the index, drop the column, recreate it in the new size, rebuild the index). Without that migration only 768-dimensional models are usable here."
+        de: "Modellname, den der Endpoint kennt. Default: text-embedding-3-small. ACHTUNG: Der Knowledge-Graph legt seine Vektor-Spalten (graph_nodes.embedding, processes.embedding) als vector(768) an — passend zu nomic-embed-text. Modelle mit anderer Vektorlänge (text-embedding-3-small = 1536, -3-large = 3072, ada-002 = 1536) werden vom Dimensions-Gate blockiert, bis ein Administrator die Spalten migriert (Muster: 0005_turn_embeddings_768.sql — Index droppen, Spalte droppen, in neuer Größe neu anlegen, Index neu bauen). Ohne diese Migration sind hier nur 768-dimensionale Modelle nutzbar."
       required: false
       default: "text-embedding-3-small"
     - key: "dimensions"
@@ -117,7 +117,7 @@ permissions:
     writes: []
   network:
     # #1984 / ADR-0200 — the real hosts: the default endpoint plus whatever
-    # the operator listed in `allowed_hosts`. The adapter refuses a Base URL
+    # the administrator listed in `allowed_hosts`. The adapter refuses a Base URL
     # on any other host.
     outbound:
       - "api.openai.com"

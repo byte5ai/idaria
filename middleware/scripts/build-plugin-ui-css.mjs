@@ -16,10 +16,10 @@
  * middleware CI job (`npm run plugin-ui:css:check`) so an edit to the source,
  * the theme tokens, or the bridge that was not regenerated fails loudly.
  * The three source files are the frozen plugin UI vocabulary (ADR 0066); the
- * operator UI (`byte5ai/idaria-admin`) has its own design tokens.
+ * admin UI (`byte5ai/idaria-admin`) has its own design tokens.
  *
  * FONTS (implementation.md §2.3). `next/font` injects its faces into the
- * operator UI's document only, and an iframe is a separate document — so `--font-geist`,
+ * admin UI's document only, and an iframe is a separate document — so `--font-geist`,
  * `--font-geist-mono` and `--font-source-serif` are UNDEFINED inside a plugin
  * UI. That is not cosmetic: `theme.css` builds `--font-sans` as
  * `var(--font-geist), system-ui, …`, and an undefined var makes the whole
@@ -54,7 +54,7 @@ const FONT_URL_PREFIX = '/bot-api/_harness/plugin-ui/fonts';
 /**
  * next/font family → the CSS variable `theme.css` reads, the `@font-face`
  * family name to declare, and the fallback stack used when no file ships.
- * Mirrors the faces the operator UI loads (`app/layout.tsx` in
+ * Mirrors the faces the admin UI loads (`app/layout.tsx` in
  * byte5ai/idaria-admin).
  */
 const FONT_FACES = [

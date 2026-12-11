@@ -45,7 +45,7 @@ describe('#580 normalizer — quote unwrapping (AC1)', () => {
     const nc = normalizeCommand('rm -rf / 2>/dev/null');
     assert.equal(nc.commands[0]?.name, 'rm');
     assert.equal(nc.commands[0]?.args.includes('2'), false, 'fd digit leaked as an arg');
-    // A plain numeric ARGUMENT (no redirect operator) is still a real token.
+    // A plain numeric ARGUMENT (no redirect administrator) is still a real token.
     const kept = normalizeCommand('kill -9 1234');
     assert.deepEqual([...(kept.commands[0]?.args ?? [])], ['-9', '1234']);
   });

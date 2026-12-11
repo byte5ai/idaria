@@ -411,7 +411,7 @@ export class ConductorWebhookSubscriptionStore {
    * set-based, so it cannot call a TypeScript projection, and a second definition in
    * TS would be a contract that only the unused copy was tested against (#1707
    * review finding). The shape is pinned by the pg test instead. Two reasons it is a
-   * redaction and not a delete: the delivery history an operator reads (status, attempts, timings,
+   * redaction and not a delete: the delivery history an administrator reads (status, attempts, timings,
    * which run) is exactly the part that is not sensitive, and `run_id` — generated
    * from `payload->>'runId'` — must keep its entry in the partial unique index over
    * `(subscription_id, run_id)`, or the reconciliation pass could create a second

@@ -26,12 +26,12 @@ export const DISCLOSURE = {
   text: 'Diese Antwort wurde von einem KI-System erzeugt.',
   level: 'standard' as const,
   locale: 'de',
-  source: 'operator' as const,
-  operatorNote: 'Bei Fragen: Support-Team.',
+  source: 'admin' as const,
+  adminNote: 'Bei Fragen: Support-Team.',
 };
 
 /** The block the agent runtime folds into a first turn's `done.answer`. */
-export const DISCLOSURE_BLOCK = `${DISCLOSURE.text}\n\n${DISCLOSURE.operatorNote}`;
+export const DISCLOSURE_BLOCK = `${DISCLOSURE.text}\n\n${DISCLOSURE.adminNote}`;
 
 export function done(extra: Partial<DoneEvent> = {}, answer = ANSWER): DoneEvent {
   return { type: 'done', answer, toolCalls: 1, iterations: 1, ...extra };

@@ -313,7 +313,7 @@ describe('CliChatAgent under a privacy shield (ADR-0195)', () => {
     assert.equal(spawned.length, 0);
   });
 
-  it('an operator tool outside any turn keeps the org policy as its only gate (ADR-0196)', async () => {
+  it('an administrator tool outside any turn keeps the org policy as its only gate (ADR-0196)', async () => {
     const spawned: Spawned[] = [];
     const agent = agentWith({}, spawned, ['ok'], 'ok');
     const answer = await agent.chat({ userMessage: 'Entwurf prüfen' });

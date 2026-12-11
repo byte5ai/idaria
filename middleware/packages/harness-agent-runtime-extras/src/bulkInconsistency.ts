@@ -1,7 +1,7 @@
 /**
  * @idaria/orchestrator-extras — Bulk Inconsistency Detect (KG-ACL Slice 9.5).
  *
- * Operator-triggered pass over MemorableKnowledge rows that
+ * Administrator-triggered pass over MemorableKnowledge rows that
  *   (a) have an embedding (cosine candidate-search can find neighbours)
  *   (b) carry no `last_inconsistency_check_at` marker yet
  *
@@ -12,7 +12,7 @@
  * MKs whose previous detectFor threw.
  *
  * Cost guard: limit hard-capped at 200. The route layer adds a
- * UI-confirm when the operator requests > 25 (top-k=5 means a single
+ * UI-confirm when the administrator requests > 25 (top-k=5 means a single
  * MK can cost up to 5 Haiku judgement calls).
  */
 
@@ -94,7 +94,7 @@ export function createBulkInconsistencyService(
         // detectFor returns `candidatesScanned: 0` for the early-return
         // branches (no embedding, embed-call failure, owner-less MK).
         // Those leave the marker untouched on purpose so the next
-        // bulk sweep retries — count them as failures so the operator
+        // bulk sweep retries — count them as failures so the admin
         // sees a non-zero `failed` when the embedding-backfill
         // hasn't caught up yet.
         if (stats.candidatesScanned === 0 && stats.inconsistenciesCreated === 0) {

@@ -61,7 +61,7 @@ const runCallWithUploadIngest = installUploadIngest('publicMcp').runCall;
  * to revoke. A key's SCOPES decide what it can reach: `chat:write` gets the
  * chat ingress, `mcp:list`/`mcp:invoke`/`mcp:write:<tool>` get this endpoint,
  * and a key holding only the former reaches nothing here. A second key store
- * would have meant a second revoke an operator can forget.
+ * would have meant a second revoke an administrator can forget.
  */
 export const API_KEY_VAULT_NAMESPACE = '@idaria/channel-api';
 
@@ -70,7 +70,7 @@ export const API_KEY_VAULT_NAMESPACE = '@idaria/channel-api';
  *
  * Read/list ONLY — no `set`, no `delete`. `createApiKeyStore` requires a
  * write-capable accessor and throws without one, which is the point: minting
- * and revoking keys stays with `@idaria/channel-api`'s operator-session-gated
+ * and revoking keys stays with `@idaria/channel-api`'s admin-session-gated
  * `/admin/keys` routes. This module builds a store for VERIFICATION, and giving
  * an internet-facing route the ability to write its own credentials is not a
  * capability it has any use for.
@@ -295,7 +295,7 @@ function makeDispatcherResolver(
  * Builds the per-dispatch privacy handle from the installed `privacyRedact`
  * provider, or `undefined` when none is installed.
  *
- * `resolveBypass` is deliberately NOT passed. The operator's per-plugin
+ * `resolveBypass` is deliberately NOT passed. The administrator's per-plugin
  * `_privacy_mode: bypass` is a decision about their own agent's chat behaviour;
  * extending it to an anonymous HTTP caller is not something anyone consented to.
  * Omitting it here means the handle's own `checkBypass` returns `undefined`, and

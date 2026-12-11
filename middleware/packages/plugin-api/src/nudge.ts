@@ -302,7 +302,7 @@ export interface NudgeEvaluationInput {
  * A pluggable nudge source. Stateless in itself — all persistence flows
  * through the `NudgeStateStore` capability. Implementations live in
  * extras packages (`harness-agent-runtime-extras` for the built-in
- * `palaia.process-promote`); operators can publish more via plugins.
+ * `palaia.process-promote`); administrators can publish more via plugins.
  */
 export interface NudgeProvider {
   /** Stable ID, e.g. `'palaia.process-promote'`. Used as `nudge_id` in the state table. */

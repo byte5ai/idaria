@@ -82,7 +82,7 @@ export interface ModelInfo {
   readonly classDefault?: boolean;
   /**
    * Effort levels this model honours (#1033), in the contract's normalized
-   * vocabulary. Absent = the model has no effort knob; an operator UI offers
+   * vocabulary. Absent = the model has no effort knob; an admin UI offers
    * effort only where this is declared, and a policy naming an undeclared
    * level is rejected at write time rather than silently dropped at run time.
    */

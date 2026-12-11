@@ -285,7 +285,7 @@ describe('McpManager connection pooling (#563)', { concurrency: 1 }, () => {
  * but nothing dropped the pooled connection, so a deleted / reconfigured /
  * disconnected server kept being served by a client holding the OLD command,
  * env, headers and bearer token. These tests assert at the ROUTE boundary —
- * the boundary the operator actually crosses — that each of the three mutating
+ * the boundary the administrator actually crosses — that each of the three mutating
  * handlers announces the change exactly once, for its own server id.
  */
 
@@ -316,7 +316,7 @@ function serverRow(): Record<string, unknown> {
     // W0-1 (#550): the token routes fail closed with 403 unless an acting
     // identity resolves. `service` is what migration 0031 sets on pre-existing
     // servers that already hold a token — exactly what this fixture is: a
-    // connected server whose token the operator is about to revoke. Leaving it
+    // connected server whose token the administrator is about to revoke. Leaving it
     // unset would make these tests assert on the sign-in mode guard instead of on
     // the pool invalidation they exist to pin.
     signInMode: 'service',
@@ -350,7 +350,7 @@ describe('MCP server mutations invalidate the pooled connection (#563)', { concu
     const app: Express = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator',
+      '/api/v1/admin',
       createAgentBuilderRouter({
         getConfigStore: () => ({}) as never,
         getGraphStore: () => makeStubGraph() as never,
@@ -376,7 +376,7 @@ describe('MCP server mutations invalidate the pooled connection (#563)', { concu
   });
 
   it('DELETE /mcp-servers/:id announces the deleted server once', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/operator/mcp-servers/${SERVER_ID}`, {
+    const res = await fetch(`${baseUrl}/api/v1/admin/mcp-servers/${SERVER_ID}`, {
       method: 'DELETE',
     });
     assert.equal(res.status, 204);
@@ -384,7 +384,7 @@ describe('MCP server mutations invalidate the pooled connection (#563)', { concu
   });
 
   it('PUT /mcp-servers/:id/config announces the reconfigured server once', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/operator/mcp-servers/${SERVER_ID}/config`, {
+    const res = await fetch(`${baseUrl}/api/v1/admin/mcp-servers/${SERVER_ID}/config`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ config: { API_BASE: 'https://example.invalid' } }),
@@ -394,7 +394,7 @@ describe('MCP server mutations invalidate the pooled connection (#563)', { concu
   });
 
   it('DELETE /mcp-servers/:id/token announces the disconnected server once', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/operator/mcp-servers/${SERVER_ID}/token`, {
+    const res = await fetch(`${baseUrl}/api/v1/admin/mcp-servers/${SERVER_ID}/token`, {
       method: 'DELETE',
     });
     // #1925 — the answer says what happened at the provider. This harness

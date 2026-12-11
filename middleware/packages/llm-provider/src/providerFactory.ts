@@ -35,7 +35,7 @@ import {
 
 /**
  * Default API base URLs for well-known OpenAI-compatible providers, so an
- * operator who selects e.g. `mistral` never has to type the endpoint. The
+ * administrator who selects e.g. `mistral` never has to type the endpoint. The
  * registry deliberately holds no baseURL (resolution metadata only), so this
  * is the single source for "where does provider X's API live". `openai` is
  * intentionally absent — the SDK defaults it to api.openai.com.
@@ -112,7 +112,7 @@ export async function resolveLlmProvider(
 
   // baseURL precedence: explicit opts.baseURL (self-hosted gateway / Azure) >
   // catalog descriptor > a well-known default (knownProviderBaseUrl, e.g. mistral)
-  // so the operator never types it.
+  // so the administrator never types it.
   const wireFormat =
     descriptor?.wireFormat ??
     (opts.providerId === 'anthropic' ? 'anthropic' : 'openai-compatible');

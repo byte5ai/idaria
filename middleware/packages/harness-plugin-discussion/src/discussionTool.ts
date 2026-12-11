@@ -92,7 +92,7 @@ export const DISCUSSION_PROMPT_DOC = [
   'Everyone posts under their own bot identity; there is no need to label who is speaking.',
   'Name every partner in ONE call — with_agents is an array, a three-way round is not three calls.',
   'It runs while it is still going somewhere and ends when another round would add nothing;',
-  'a turn ceiling stops it becoming endless, and an operator can terminate it.',
+  'a turn ceiling stops it becoming endless, and an administrator can terminate it.',
   'Start one only when the person actually asked agents to talk to each other — otherwise just answer.',
   'If you are unsure of the partner\'s slug, call discussion_partners first instead of guessing.',
   'If discussion_start returns a string beginning with "Error:", the discussion did NOT start:',

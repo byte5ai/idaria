@@ -12,8 +12,8 @@ import {
 import { createApiKeyStore } from '../../packages/harness-api-key-auth/src/apiKeyStore.js';
 import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog.js';
 import type {
-  OperatorAdminAuditEntry,
-  OperatorAuthAccessor,
+  AdminAuditEntry,
+  AdminSessionAccessor,
 } from '../../packages/plugin-api/src/index.js';
 import {
   createInProcessClient,
@@ -93,7 +93,7 @@ describe('#1328 — key store: expiry, owner, delete', () => {
     assert.equal((await store.list())[0]?.createdBy, undefined);
   });
 
-  it('records the creating operator', async () => {
+  it('records the creating admin', async () => {
     const store = createApiKeyStore(createFakeSecrets());
     const { record } = await store.create({ createdBy: { userId: 'u-1', email: 'op@example.com' } });
     assert.deepEqual(record.createdBy, { userId: 'u-1', email: 'op@example.com' });
@@ -152,7 +152,7 @@ describe('#1329 — usage log: per-key reads and last used', () => {
 });
 
 /** Valid-session stub that also records the audit rows the router asks for. */
-function auditingOperatorAuth(rows: OperatorAdminAuditEntry[]): OperatorAuthAccessor {
+function auditingAdminSession(rows: AdminAuditEntry[]): AdminSessionAccessor {
   return {
     async hasValidSession() {
       return true;
@@ -169,7 +169,7 @@ function auditingOperatorAuth(rows: OperatorAdminAuditEntry[]): OperatorAuthAcce
 
 describe('#1327–#1329 — admin keys router', () => {
   let client: InProcessClient;
-  let rows: OperatorAdminAuditEntry[];
+  let rows: AdminAuditEntry[];
   let usage: ReturnType<typeof createAuditLog>;
   const json = { 'content-type': 'application/json' };
 
@@ -180,7 +180,7 @@ describe('#1327–#1329 — admin keys router', () => {
     app.use(express.json());
     app.use(
       '/admin/keys',
-      createAdminKeysRouter(createApiKeyStore(createFakeSecrets()), auditingOperatorAuth(rows), {
+      createAdminKeysRouter(createApiKeyStore(createFakeSecrets()), auditingAdminSession(rows), {
         usageLog: usage,
         log: () => undefined,
       }),

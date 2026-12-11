@@ -10,7 +10,7 @@ type RuntimeSmokeEvent = Extract<SpecBusEvent, { type: 'runtime_smoke_status' }>
 /**
  * Issue #227 — last runtime-smoke outcome for a draft, retained in-memory so
  * the Builder agent's `runtime_smoke_status` tool can pull it (ctx.memory /
- * ctx.http availability, per-tool + route smoke) without an operator-driven
+ * ctx.http availability, per-tool + route smoke) without an administrator-driven
  * preview round-trip. Mirrors the emitted bus event minus its `type` tag,
  * plus a record timestamp.
  */
@@ -32,7 +32,7 @@ export interface SmokeStatusSnapshot extends Omit<RuntimeSmokeEvent, 'type'> {
  *
  * #1778 — the smoke activates its OWN instance of the build with stub
  * setup values and `ctx.smokeMode === true` (`runRuntimeSmoke`), never the
- * warm preview handle: that one holds the operator's test credentials, and
+ * warm preview handle: that one holds the administrator's test credentials, and
  * a smoke on it ran every tool — writes included — against real systems
  * after every build. Tools declared `side_effects: 'write'` are not called.
  */
@@ -45,7 +45,7 @@ export interface RuntimeSmokeRunnerDeps {
   /** Per-tool timeout, default 10s (mirrors invokeToolsOnHandle default). */
   toolTimeoutMs?: number;
   logger?: (...args: unknown[]) => void;
-  /** Spec 2042 §5.10 — runs `work` as one operator job started by
+  /** Spec 2042 §5.10 — runs `work` as one administrator job started by
    *  `startedBy` (the kernel's `modelWork.run`), so its model calls have a
    *  context, a budget and a deadline. Absent (tests): `work` runs as is. */
   runAsJob?: <T>(startedBy: string, work: () => Promise<T>) => Promise<T>;
@@ -107,11 +107,11 @@ export class RuntimeSmokeRunner {
       buildN: rev,
     });
 
-    // The smoke runs the draft's tools, which may ask a model: one operator
-    // job per smoke run, attributed to the draft's operator.
+    // The smoke runs the draft's tools, which may ask a model: one admin
+    // job per smoke run, attributed to the draft's administrator.
     void this.runAsJob(userEmail, () => this.runDetached(opts)).catch(
       (err: unknown) => {
-        this.log('runtime smoke: operator job not started', draftId, err);
+        this.log('runtime smoke: administrator job not started', draftId, err);
       },
     );
   }

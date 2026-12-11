@@ -49,7 +49,7 @@ describe('#1546 — dataset import without a dataset secret', () => {
   });
 
   it('derives the dataset keys from the dev master key the middleware loaded', () => {
-    if ((process.env[VAULT_KEY_ENV] ?? '') !== '') return; // an operator key wins anyway
+    if ((process.env[VAULT_KEY_ENV] ?? '') !== '') return; // an administrator key wins anyway
     assert.equal(resolveDatasetCellKey(), undefined, 'no key before the hand-over');
     setDatasetVaultKeyFallback(randomBytes(32));
     assert.ok(resolveDatasetLinkKeySecret(), 'link keys available');

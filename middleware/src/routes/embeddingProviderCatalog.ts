@@ -8,14 +8,14 @@
  * `@idaria/embeddings` / `@idaria/embedding-adapter-openai` here just to reach
  * their dimension resolvers would invert that — the kernel would take a hard
  * build dependency on the two mutually-exclusive adapters, either of which the
- * operator may uninstall. (The knowledge-graph package IS imported by the
+ * administrator may uninstall. (The knowledge-graph package IS imported by the
  * router next door, but for a different reason: it owns the governed vector
  * columns, so its catalog probes are the single source of truth for which
  * columns a switch touches.)
  *
  * The numbers below are therefore a PREVIEW mirror of each adapter's own
  * resolver (`resolveOllamaDimensions`, `defaultDimensionsForModel`), used only
- * to tell the operator, before they commit, whether a switch is going to change
+ * to tell the administrator, before they commit, whether a switch is going to change
  * the vector-column width. The authoritative width is whatever the adapter
  * publishes as provider metadata at activation, and the authoritative verdict
  * is the gate outcome the switch returns afterwards — a stale entry here costs
@@ -32,7 +32,7 @@ export const LOCAL_PROVIDER_ID = '@idaria/embedding-adapter-local';
 export const AUTO_MIGRATE_CONFIG_KEY = 'auto_migrate_vector_columns';
 /**
  * KG setup field that decides which tenant the plugin's stores, gate and
- * backfill operate on. Operator-settable in the KG setup form, which is why
+ * backfill operate on. Administrator-settable in the KG setup form, which is why
  * anything pricing that corpus has to read it rather than assuming the env
  * var — see `resolveGraphTenantId` in `adminEmbeddingProvider.ts`.
  */
@@ -59,9 +59,9 @@ export const DEDUP_THRESHOLD_CONFIG_KEY = 'process_dedup_threshold';
  *
  * Mirrored here rather than imported for the same reason
  * {@link KNOWN_MODEL_DIMENSIONS} is: the kernel names the adapters by id and
- * never takes a build dependency on packages the operator may uninstall. A
+ * never takes a build dependency on packages the administrator may uninstall. A
  * stale entry costs a slightly wrong suggestion, never a wrong migration —
- * and the operator's own value always wins over it.
+ * and the administrator's own value always wins over it.
  */
 export const RECOMMENDED_DEDUP_THRESHOLDS: Readonly<Record<string, number>> = {
   [LOCAL_PROVIDER_ID]: 0.45,
@@ -145,7 +145,7 @@ export interface ProviderConfigDescription {
   /** Model name as configured, or null for an adapter we know nothing about. */
   readonly modelId: string | null;
   /** Vector width the switch would land on, or null when it cannot be told
-   *  ahead of activation (unknown model with no operator-supplied width, or a
+   *  ahead of activation (unknown model with no administrator-supplied width, or a
    *  width that contradicts the known model — the adapter refuses that too). */
   readonly dimensions: number | null;
 }
@@ -176,7 +176,7 @@ function readPositiveInt(value: unknown): number | undefined {
  * Model + width a provider would come up with, given its stored config.
  *
  * Mirrors both adapters' rule exactly: the known model wins, an unknown model
- * needs the operator's number, and a contradiction resolves to `null` rather
+ * needs the administrator's number, and a contradiction resolves to `null` rather
  * than to a preference — the adapters refuse to publish a contradictory width,
  * so predicting one here would be predicting a state that cannot happen.
  */

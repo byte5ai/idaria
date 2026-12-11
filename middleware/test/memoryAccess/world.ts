@@ -166,12 +166,12 @@ export const MK_VISIBILITIES: readonly MkVisibility[] = [
 /**
  * Who wrote a memory.
  *  - `chat`: promoted out of a chat (`created_by` `auto:…`, not authored).
- *  - `operator`: written by a person (`manually_authored`, `created_by` `web:<id>`).
+ *  - `admin`: written by a person (`manually_authored`, `created_by` `web:<id>`).
  *  - `auto-durable`: T3 durable auto-promotion, which also sets
  *    `manually_authored` but came out of a chat (`created_by` `auto:…`).
  */
-export type Authorship = 'chat' | 'operator' | 'auto-durable';
-export const AUTHORSHIPS: readonly Authorship[] = ['chat', 'operator', 'auto-durable'];
+export type Authorship = 'chat' | 'admin' | 'auto-durable';
+export const AUTHORSHIPS: readonly Authorship[] = ['chat', 'admin', 'auto-durable'];
 
 /** Privacy Shield provenance (#1507, #1536). */
 export type Provenance = 'protected' | 'stamped-unprotected' | 'derived-from-unprotected-turn';

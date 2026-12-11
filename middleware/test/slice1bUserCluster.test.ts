@@ -431,7 +431,7 @@ describe('#568 · cluster auth subject bridges channel turns to per_user MCP tok
     assert.deepEqual(
       teams.clusterAuthSubject,
       { provider: 'entra', providerUserId: 'aad-oid-1234' },
-      'the Teams turn cannot see the subject its own operator authorized under — #568 is back',
+      'the Teams turn cannot see the subject its own administrator authorized under — #568 is back',
     );
   });
 
@@ -474,7 +474,7 @@ describe('#568 · cluster auth subject bridges channel turns to per_user MCP tok
     const kg = new InMemoryKnowledgeGraph();
     await kg.resolveOrCreateChannelIdentity(WEB_LOGIN);
     // Channel adapters never carry an authSubject; re-resolving must merge,
-    // not replace, or a single Teams message would blind the operator's own
+    // not replace, or a single Teams message would blind the administrator's own
     // per_user servers.
     const again = await kg.resolveOrCreateChannelIdentity({
       channelKind: 'web',

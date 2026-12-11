@@ -43,7 +43,7 @@ async function findServiceContainer(docker, project, service) {
 
 /**
  * Resolve the compose project name from the updater's own container labels,
- * so the operator does not have to repeat what compose already knows.
+ * so the administrator does not have to repeat what compose already knows.
  *
  * @param {any} docker
  * @param {string} hostname
@@ -68,7 +68,7 @@ export function createDockerEngine({ docker, config, project }) {
     kind: 'docker',
 
     // The compose stack owns its own `.env`, and the updater writes it — which
-    // is what stops the operator's next `docker compose up -d` from silently
+    // is what stops the administrator's next `docker compose up -d` from silently
     // reverting the version they just chose.
     canPersistPin: true,
 

@@ -4,7 +4,7 @@
  * only. An agent may have several leads; the relation is acyclic.
  *
  * A team is a named, directed relation lead → member. It is read by the
- * operator routes (org chart), by the co-invitation, and by the consultation
+ * administrator routes (org chart), by the co-invitation, and by the consultation
  * broker for one question: does the asking agent lead the asked one directly
  * (ADR-0387)? Nothing else that decides about a turn reads it;
  * `test/agentTeams.test.ts` holds that.
@@ -88,7 +88,7 @@ export interface AgentRoomPresence {
 }
 
 export type TeamInviteInput = Omit<TeamInviteRecord, 'createdAt' | 'updatedAt' | 'removalPending'>;
-/** A presence row with what its last invitation came to (operator list). */
+/** A presence row with what its last invitation came to (administrator list). */
 export type AgentRoomPresenceWithAccess = AgentRoomPresence & RoomAccessRoomView;
 
 /** Bound of the stored list of people not covered in one room. */

@@ -9,11 +9,11 @@
  * ordinary audience-floor capability (`privacy:field:<class>`): allowances
  * intersect across the room, a prohibition by anyone binds it. The member
  * baseline grants `privacy:field:personal` to every resolved person, so an
- * operator withdraws it with a denial for a person or group (or runs the strict
+ * administrator withdraws it with a denial for a person or group (or runs the strict
  * reading `AUDIENCE_BASELINE_GRANTS=none`, where only explicit grants count).
  *
  * Where a room lacks the right:
- *  - no operator bypass applies: the model gets the masked digest (entry);
+ *  - no administrator bypass applies: the model gets the masked digest (entry);
  *  - prompt surrogates are not restored in the answer;
  *  - values a `v4_render_answer` materialized from masked columns are
  *    replaced by the mask placeholder;
@@ -22,7 +22,7 @@
  *
  * Every unclear case fails closed: a closed floor or a floor that throws
  * grants no class. Only a turn without an audience provider (the floor
- * switched off by the operator, `AUDIENCE_FLOOR_ENABLED=false`) is not
+ * switched off by the administrator, `AUDIENCE_FLOOR_ENABLED=false`) is not
  * enforced, the same "not enforced ≠ closed" rule the other floor guards
  * follow.
  */

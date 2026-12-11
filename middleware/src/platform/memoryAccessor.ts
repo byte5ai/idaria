@@ -239,8 +239,8 @@ export function createMemoryAccessor(opts: {
  * Builds a read-capable MemoryAccessor pinned to one FIXED absolute subtree of
  * the store — no per-turn resolution, no legacy fallback.
  *
- * Added for the operator-facing `/memories/contexts` listing (epic #860, wave
- * W2a): an authenticated operator has to browse the chat-context trees, and
+ * Added for the administrator-facing `/memories/contexts` listing (epic #860, wave
+ * W2a): an authenticated administrator has to browse the chat-context trees, and
  * the only thing between that listing and the rest of `/memories` is this
  * accessor's structural scoping. It is the same choke point plugins get —
  * `..`, absolute paths and NUL bytes are rejected before any store call, and

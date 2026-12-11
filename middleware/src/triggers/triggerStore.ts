@@ -689,7 +689,7 @@ export class TriggerStore {
   /**
    * #1776 — book a run that did not come through a firing (a routine's
    * "run now") on its trigger: spend, monthly spend, and an audit row with
-   * its cost, so the operator's trigger view shows what the routine costs.
+   * its cost, so the administrator's trigger view shows what the routine costs.
    * No run is counted and the breaker is untouched: it was not a firing.
    */
   async bookManualSpend(triggerId: string, costUsd: number, month: string, detail: Record<string, unknown>): Promise<void> {
@@ -820,7 +820,7 @@ export class TriggerStore {
     });
   }
 
-  /** Pause a trigger (owner, operator, breaker or budget). */
+  /** Pause a trigger (owner, administrator, breaker or budget). */
   async pause(id: string, reason: TriggerPauseReason, detail: Record<string, unknown> = {}): Promise<Trigger | undefined> {
     return this.inTransaction(async (client) => {
       const { rows } = await client.query<TriggerRowDb>('SELECT * FROM agent_triggers WHERE id = $1 FOR UPDATE', [id]);

@@ -71,7 +71,7 @@ async function startApp(store: CredentialAskStore, overrides: Partial<Credential
       store,
       agentById: (id) =>
         id === AGENT_ID ? { name: 'Clara' } : id === OTHER_AGENT_ID ? { name: 'Ben' } : id === DETACHED_AGENT_ID ? { name: 'Dora' } : undefined,
-      // The operator attached nothing to DETACHED_AGENT_ID.
+      // The administrator attached nothing to DETACHED_AGENT_ID.
       agentHoldsCredential: async (agentId) => agentId !== DETACHED_AGENT_ID,
       ...overrides,
     }),
@@ -327,7 +327,7 @@ describe('#578 / #778 S1 credential ask routes — identity comes from the sessi
     const ghost = await post('/', 'carol@example.com', { credentialId, purpose: 'x', mode: 'standing', agentId: GHOST_AGENT_ID });
     assert.equal(ghost.status, 400);
     assert.equal(ghost.body.code, 'credential_ask.unknown_agent');
-    // An agent the operator did not attach the credential to could not use it anyway.
+    // An agent the administrator did not attach the credential to could not use it anyway.
     const detached = await post('/', 'carol@example.com', { credentialId, purpose: 'x', mode: 'standing', agentId: DETACHED_AGENT_ID });
     assert.equal(detached.status, 400);
     assert.equal(detached.body.code, 'credential_ask.agent_not_granted');

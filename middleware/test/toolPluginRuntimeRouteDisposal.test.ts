@@ -136,7 +136,7 @@ describe('ToolPluginRuntime.deactivate — route disposal', () => {
 
   it('disposes routes BEFORE awaiting the plugin-controlled close()', async () => {
     // close() gets a 5s budget. Disposing after it would leave the router
-    // answering for that whole window on a deactivation the operator has
+    // answering for that whole window on a deactivation the administrator has
     // already triggered — and for the full 5s when close() hangs.
     const registry = newTestRouteRegistry();
     const catalog = new UiRouteCatalog();

@@ -51,7 +51,7 @@ describe('bot presence', () => {
     assert.equal(logs.length, 1);
   });
 
-  // #1018 — the reverse lookup the operator's peer-chat picker is built on:
+  // #1018 — the reverse lookup the administrator's peer-chat picker is built on:
   // only chats the agent's own bot holds a reference in are worth offering.
   describe('chatsOf', () => {
     function convPool(rows: Record<string, unknown>[], throws?: Error) {

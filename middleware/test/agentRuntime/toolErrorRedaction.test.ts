@@ -364,7 +364,7 @@ describe('withholdThrownToolError', () => {
     const recorded: RecordedEntry[] = [];
     const redactCalls: string[] = [];
     const refusal = new ToolRefusalError(
-      `host blocked for ${EMAIL}'s request — ask the operator to add it to the allow-list`,
+      `host blocked for ${EMAIL}'s request — ask the administrator to add it to the allow-list`,
     );
     const out = await withholdThrownToolError({
       toolName: 'analyze_page',
@@ -377,7 +377,7 @@ describe('withholdThrownToolError', () => {
     assert.equal(out.withheld, false);
     assert.equal(
       out.text,
-      "Error: tool `analyze_page` refused the call: host blocked for [masked:email]'s request — ask the operator to add it to the allow-list",
+      "Error: tool `analyze_page` refused the call: host blocked for [masked:email]'s request — ask the administrator to add it to the allow-list",
     );
     assert.equal(out.text.includes('outcome is unknown'), false);
     assert.equal(redactCalls.length, 1, 'the shield redacts the refusal text');
@@ -391,7 +391,7 @@ describe('withholdThrownToolError', () => {
     const seo =
       " tool `analyze_page` refused the call: plugin '@idaria/agent-seo-analyst' is not permitted " +
       "to reach '10.0.0.5' — is a private, loopback, link-local or otherwise non-public address " +
-      '(audit mode: public-web). The requested URL was NOT analysed — ask the operator to widen ' +
+      '(audit mode: public-web). The requested URL was NOT analysed — ask the administrator to widen ' +
       'the audit mode or add the host to the allow-list.';
     assert.equal(looksExceptionShaped(seo), false);
   });

@@ -18,7 +18,7 @@ export interface ProviderHealthEntry {
   readonly providerId: string;
   /** Epoch ms until which the provider is skipped in favour of its fallback. */
   readonly cooldownUntil: number;
-  /** What tripped it — for the operator read-out. */
+  /** What tripped it — for the administrator read-out. */
   readonly reason: string;
   readonly failedAt: number;
 }
@@ -28,7 +28,7 @@ export interface ProviderHealth {
   inCooldown(providerId: string): boolean;
   /** Start (or extend) the cooldown after a fallback-worthy failure. */
   markFailed(providerId: string, reason: string): void;
-  /** Clear the entry — a successful probe, or an operator override. */
+  /** Clear the entry — a successful probe, or an administrator override. */
   markHealthy(providerId: string): void;
   /** Every provider currently in cooldown, for `/admin/providers`. */
   snapshot(): readonly ProviderHealthEntry[];

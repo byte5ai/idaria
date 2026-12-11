@@ -16,7 +16,7 @@ import { fieldCapability, PERSONAL_FIELD_CLASS } from './discretion/fieldRights.
  * #2048 (spec 2042 G15, §5.4 step 5) — the audience floor is on by default, so
  * it needs a default answer to "what may a person in this room do?".
  *
- * Before this, the floor only ran when an operator had seeded a grant table,
+ * Before this, the floor only ran when an administrator had seeded a grant table,
  * and an empty table meant "nobody may do anything" — which is why it shipped
  * off. Default-on therefore needs a baseline that keeps an ordinary room
  * working while still bounding it:
@@ -36,7 +36,7 @@ import { fieldCapability, PERSONAL_FIELD_CLASS } from './discretion/fieldRights.
  * by construction, because the floor is only consulted for tools the agent
  * already holds.
  *
- * Operators who want the strict #575 reading (only explicit grants count) set
+ * Administrators who want the strict #575 reading (only explicit grants count) set
  * `AUDIENCE_BASELINE_GRANTS=none`.
  */
 export const MEMBER_BASELINE_CAPABILITIES: readonly Capability[] = Object.freeze([

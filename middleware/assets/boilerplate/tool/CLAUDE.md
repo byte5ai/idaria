@@ -13,7 +13,7 @@ Dokument nennt nur die Unterschiede.
 
 ## Was ein Capability-Plugin ist — und was nicht
 
-Ein Capability-Plugin liefert **Tools**, die der Operator einzelnen Agenten
+Ein Capability-Plugin liefert **Tools**, die der Administrator einzelnen Agenten
 gewährt (Spec 2042 §5.10, ADR-0014). Es hat **keine Identität, keinen
 System-Prompt, keine eigene Model-Loop** und spricht nie mit Menschen. Rolle,
 Charakter und Tonfall gehören einem Agenten (Agent Builder, `/admin/builder`).
@@ -42,7 +42,7 @@ toolkit.ts         # Tools: { id, description, input: Zod, piiFields?, run }
 registerTools.ts   # fester Code: jedes Tool → ctx.tools.register
 plugin.ts          # activate(ctx) → registerToolkit → { close }
 index.ts
-assets/admin-ui/   # optionale Operator-Admin-UI
+assets/admin-ui/   # optionale Admin-UI
 scripts/build-zip.mjs
 ```
 
@@ -74,7 +74,7 @@ ein strukturiertes Ergebnis (`message`, `detail`) gehört ein stabiler `code`
 und ein fester, selbst geschriebener Satz, nie `err.message` oder ein
 Antwort-Body einer Fremd-API; das Original geht ins Log (`ctx.log`). Für
 Kanal-Plugins ist das Vertrag (ADR 0406). Den Fehler aus `activate()` zeigt der
-Kernel dem Operator als Diagnose an: Auch dieser Text enthält nie Secrets, Tokens
+Kernel dem Administrator als Diagnose an: Auch dieser Text enthält nie Secrets, Tokens
 oder gespeicherte Werte.
 
 ## Remote-MCP-Dienste
@@ -91,13 +91,13 @@ mcp_dependencies:
 ```
 
 `mcp_dependencies` nennt die Katalog-Dienste und die exakten Tool-Namen, die
-das Plugin ruft. Es gewährt selbst nichts: der Operator vergibt eine Tool-Liste
+das Plugin ruft. Es gewährt selbst nichts: der Administrator vergibt eine Tool-Liste
 auf der Zustimmungsfläche des Plugins (`PUT /api/v1/admin/runtime/installed/:id/grants`,
 `mcp_tools`), nie mehr als deklariert. Auf einem Server, der Plugins vorbehalten
 ist (`plugin_only`), ist die Deklaration Pflicht; jedes nicht gelistete Tool wird
 abgelehnt (fail closed). Ein Update, das ein Tool streicht, entzieht dessen Grant.
 
-Welchen verbundenen Server das Plugin nutzt, wählt der Operator über ein
+Welchen verbundenen Server das Plugin nutzt, wählt der Administrator über ein
 Setup-Feld vom Typ `mcp_server` (auch das gewährt nichts):
 
 ```yaml
@@ -126,12 +126,12 @@ Grenzen wie für `integration` (dort ausführlicher):
 - **`directoryPeople@1` (ADR-0416):** `optional_requires: [directoryPeople@^1]`
   plus `permissions.directory: { resolve: [email] }`; bestätigt Adressen, listet
   nichts, Antwort nur Ids. Absender des Turns über `currentTurnPerson()`.
-- **`graphPool` (ADR-0255):** nur mit `permissions.sql` und Operator-Grant,
+- **`graphPool` (ADR-0255):** nur mit `permissions.sql` und Administrator-Grant,
   und nur für die eigenen Tabellen; Kernel-Tabellen wirft `SqlTableRefusedError`.
 - **Kernel-Capabilities ohne Agent (ADR-0407):** `permissions.kernel_capabilities`
-  (heute nur `kernel:sandbox`) wirkt erst nach dem Operator-Grant und nur zur
+  (heute nur `kernel:sandbox`) wirkt erst nach dem Administrator-Grant und nur zur
   Laufzeit. In `onMigrate` gilt kein Grant: der Hook läuft beim Update, bevor
-  der Operator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
+  der Administrator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
   abgelehnt.
 - **Zugriffsbereiche (ADR-0424):** Daten nur für einen Teil der Organisation
   bekommen einen Scope in `permissions.access_scopes` (`id`, `label`,

@@ -16,7 +16,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 /**
  * #1831 / #1829 (ADR-0185) — rule entries follow the `_rules/` files, matched
  * on the exact path, and owner-less memorable knowledge can be listed and
- * deleted by an operator. Real Postgres (`npm run test:pg`).
+ * deleted by an administrator. Real Postgres (`npm run test:pg`).
  */
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -26,7 +26,7 @@ const { url: PG_URL, reachable: pgUp } = await probePgTest({
 });
 
 const TENANT = 'w02-rules-1831';
-const OPERATOR = '11111111-2222-4333-8444-555555555555';
+const ADMIN = '11111111-2222-4333-8444-555555555555';
 
 if (pgUp) {
   const pool = new Pool({ connectionString: PG_URL });
@@ -134,26 +134,26 @@ if (pgUp) {
         kind: 'insight',
         summary: 'owned note',
         createdBy: 'user',
-        aclOwners: [OPERATOR],
+        aclOwners: [ADMIN],
       });
       const listed = (await kg.listOwnerlessMemorableKnowledge()).map((n) => n.id);
       assert.ok(listed.includes(ownerless.memorableKnowledgeNodeId));
       assert.ok(!listed.includes(owned.memorableKnowledgeNodeId));
 
       await assert.rejects(
-        () => kg.deleteOwnerlessMemory(owned.memorableKnowledgeNodeId, { actorIdariaUserId: OPERATOR }),
+        () => kg.deleteOwnerlessMemory(owned.memorableKnowledgeNodeId, { actorIdariaUserId: ADMIN }),
         { code: 'has_owners' },
       );
       await kg.deleteOwnerlessMemory(ownerless.memorableKnowledgeNodeId, {
-        actorIdariaUserId: OPERATOR,
+        actorIdariaUserId: ADMIN,
         reason: 'cleanup',
       });
       assert.equal(await kg.getMemorableKnowledge(ownerless.memorableKnowledgeNodeId), null);
       const trail = await kg.listMemoryAclAudit(ownerless.memorableKnowledgeNodeId);
       assert.equal(trail[0]?.action, 'delete');
-      assert.equal(trail[0]?.actorIdariaUserId, OPERATOR);
+      assert.equal(trail[0]?.actorIdariaUserId, ADMIN);
       await assert.rejects(
-        () => kg.deleteOwnerlessMemory(ownerless.memorableKnowledgeNodeId, { actorIdariaUserId: OPERATOR }),
+        () => kg.deleteOwnerlessMemory(ownerless.memorableKnowledgeNodeId, { actorIdariaUserId: ADMIN }),
         { code: 'memory_not_found' },
       );
     });

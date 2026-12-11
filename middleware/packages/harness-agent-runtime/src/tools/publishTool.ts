@@ -13,13 +13,13 @@ import { resolveSandboxScopeKey, sandboxScopeRefusalText } from './sandboxScopeK
  * calling turn's scope sandbox into a running, immutably-versioned web app.
  *
  * Same "belt AND braces" posture as `executeTool.ts` (#576 P2): this tool
- * lives entirely behind the `sandbox_publish_enabled` operator flag (see
+ * lives entirely behind the `sandbox_publish_enabled` administrator flag (see
  * `plugin.ts`), and its handler additionally runs `defaultCommandPolicy()`
  * — the org floor — against a SYNTHETIC command string (`publish <appId>`)
  * before ever touching a sandbox or the version store. No default policy
  * rule matches that string today (the floor's patterns target shell
  * metacharacters, not tool-level pseudo-commands), so this is inert until
- * an operator deliberately adds a rule for it — exactly the "require_approval
+ * an administrator deliberately adds a rule for it — exactly the "require_approval
  * semantics IF the command policy concerns deploy commands" the #581 phase
  * plan asks for, wired through the SAME `decideCommand`/metrics machinery
  * `execute` uses rather than a bespoke publish-only policy surface.

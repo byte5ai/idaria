@@ -123,11 +123,11 @@ export function resolveAgentRunModel(
  * `grantedPluginIds` the dispatch gate checks, and once as the domain tools
  * the kernel hydrates through `onAgentBuilt`, which only an `add`/`rebuild`
  * fires. An `update` refreshed the registry's metadata and left both stale,
- * so the operator's grant took effect on the NEXT PROCESS START and not
+ * so the administrator's grant took effect on the NEXT PROCESS START and not
  * before. The original design read `update` as the cheap path that let
  * in-flight sessions finish on the old plugin set (US6); with an enforcing
  * dispatch gate that same sentence describes a revocation that does not
- * revoke. Capability changes are rare and operator-driven — correctness
+ * revoke. Capability changes are rare and administrator-driven — correctness
  * beats the saved rebuild.
  *
  * The function does NOT touch the registry itself; it returns a typed plan
@@ -225,7 +225,7 @@ export function diffSnapshots(
 
     // #978 — `privacy_profile` is reserved and not enforced, so it is no
     // rebuild reason (see `runtimeChangeReasons`). It still has to refresh the
-    // registry's cached row: `/operator/agents/resolve-channel` reports the
+    // registry's cached row: `/admin/agents/resolve-channel` reports the
     // value from there, and emitting no action would leave it stale.
     if (
       !equalBindings(oldBindings, newBindings) ||
@@ -291,7 +291,7 @@ export function buildForAgent(
   // so a cross-provider ref never reaches here for a fresh write; the raw
   // fallthrough is what lets a CLI deployment's bare alias (`opus`) run. A
   // registry-UNKNOWN same-context ref is already returned raw by the resolver.
-  // The platform default (`runtime.model`, operator-set env) and the hard
+  // The platform default (`runtime.model`, administrator-set env) and the hard
   // fallback are CLASS refs since the catalog went live-discovered — they go
   // through `resolveConfiguredModel`, which never lets a class ref reach the
   // wire (it falls back to the nearest served class instead).
@@ -305,7 +305,7 @@ export function buildForAgent(
     resolveOverlayModel(ref, activeProvider);
 
   // Per-instance model resolution (issue #296 AC#2), three tiers:
-  //   1. the Agent's `model_routing.main` (operator's per-Agent choice)
+  //   1. the Agent's `model_routing.main` (administrator's per-Agent choice)
   //   2. the global seeded platform default `runtime.model`
   //      (= `model` install config = `AGENT_RUNTIME_MODEL` env)
   //   3. `DEFAULT_AGENT_RUNTIME_MODEL` — guards against an empty / whitespace
@@ -330,20 +330,20 @@ export function buildForAgent(
   // ref, so it used to be the very value that reached the wire when nothing
   // resolved. An Agent with no servable model fails to build instead; the
   // caller isolates the throw per Agent (T022) and the error names the ref,
-  // the provider and the Agent so the operator can fix the setting.
+  // the provider and the Agent so the administrator can fix the setting.
   // `policy.model` goes through `concrete` too. A pinned primary is a concrete
   // id by construction (write-time validation), so this changes nothing today
   // — it is what keeps the guard TOTAL rather than true-by-luck for one tier.
   const model = resolveAgentRunModel(agent, activeProvider, runtime.model);
   if (model === undefined) {
-    // Name the SETTING the operator edits, not a sentence: the error text
+    // Name the SETTING the administrator edits, not a sentence: the error text
     // reads `… — set <configKey> to a concrete model id of '<provider>'`.
     const configKey =
       routing.model?.trim()
         ? `model_routing.main of agent '${agent.slug}'`
         : 'AGENT_RUNTIME_MODEL';
     throw new UnresolvedModelRefError(
-      // The ref the operator would recognise as theirs.
+      // The ref the administrator would recognise as theirs.
       routing.model?.trim() || runtime.model?.trim() || DEFAULT_AGENT_RUNTIME_MODEL,
       activeProvider ?? 'unknown',
       configKey,
@@ -437,7 +437,7 @@ export function buildForAgent(
         ? { identityName: agent.identityName.trim() }
         : {}),
       // #967 follow-up — the agent's authored Steckbrief. Layered on like the
-      // name (never replacing the behaviour text), so an operator who filled in
+      // name (never replacing the behaviour text), so an administrator who filled in
       // what the agent IS gets a bot that can actually say it.
       ...(agent.identityShortDescription?.trim()
         ? { identityShortDescription: agent.identityShortDescription.trim() }
@@ -449,7 +449,7 @@ export function buildForAgent(
       // installation default inside `buildAgentRuntime`, so exactly
       // one verbosity block ever reaches the prompt.
       ...(agent.answerVerbosity ? { answerVerbosity: agent.answerVerbosity } : {}),
-      // #1876 — the operator switched this agent's fast lane off.
+      // #1876 — the administrator switched this agent's fast lane off.
       ...(agent.fastLane === false ? { fastLane: false } : {}),
       // #2043 — the agent's own language (a moderator's refusal text).
       ...(agent.identityLanguage ? { identityLanguage: agent.identityLanguage } : {}),
@@ -538,13 +538,13 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
   }
   // #967 — the authored name is part of the system prompt too (it is what the
   // bot calls itself), so a rename has to reach the running Agent. Without
-  // this reason the operator would rename the bot in Teams and in the UI and
+  // this reason the administrator would rename the bot in Teams and in the UI and
   // keep hearing the old name in chat until some unrelated edit rebuilt it.
   if ((oldAgent.identityName ?? '') !== (newAgent.identityName ?? '')) {
     reasons.push('identity_display_name');
   }
   // #967 follow-up — the Steckbrief is part of the system prompt too, so the
-  // same rule applies as for the name: an edit the operator saved and the UI
+  // same rule applies as for the name: an edit the administrator saved and the UI
   // confirmed must reach the running Agent, or the agent page and the bot go on
   // disagreeing until some unrelated change happens to rebuild it.
   if (
@@ -576,7 +576,7 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
   // W5 memory-ACL — the mode decides which memory stack every turn of this
   // Agent gets, so it is as runtime-relevant as the model. The rebuild is the
   // second half of the fix above: forwarding the value only helps agents built
-  // AFTER the flip, and an operator who switches a live agent to `enforce`
+  // AFTER the flip, and an administrator who switches a live agent to `enforce`
   // would otherwise keep the un-partitioned stack until something unrelated
   // happened to rebuild it — i.e. a memory-isolation switch that reports
   // success and does not isolate.

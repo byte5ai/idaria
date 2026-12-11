@@ -58,7 +58,7 @@ export const PROTECTED_SEED_ENTRIES: readonly string[] = [
   'chat-sessions',
   // Per-user UI preferences (Lume palette/appearance, issue #287). Not seed
   // data, but a durable cross-device user setting — a Danger-Zone scratch
-  // purge should not silently reset every operator's palette. Not part of the
+  // purge should not silently reset every administrator's palette. Not part of the
   // bundled seed either, so a re-seed purge keeps it too (#1335).
   'ui-prefs',
 ];
@@ -140,11 +140,11 @@ function invalidSelector(): Error {
 }
 
 /**
- * The `ctxKey` candidates an operator-typed context selector may name, as path
+ * The `ctxKey` candidates an administrator-typed context selector may name, as path
  * segments under `/memories/contexts/<agent>/<axis>/`.
  *
  * A context key is `${channelType}~${safeKey(nativeId)}` (see
- * {@link memoryContextKey}). The operator may legitimately type either
+ * {@link memoryContextKey}). The administrator may legitimately type either
  * spelling, and the two are NOT interchangeable through one derivation:
  *
  *  - the RAW native id (`teams~19:abc@thread.tacv2`) has to be derived, and
@@ -156,7 +156,7 @@ function invalidSelector(): Error {
  * So both readings are resolved and the union of the trees they actually name
  * is purged. The candidate set is at most two, both are keys of the requesting
  * axis, and the preview counts exactly the trees the delete will remove — the
- * operator sees the real number before confirming.
+ * administrator sees the real number before confirming.
  *
  * A selector with no `~` cannot name a context at all: the channel type is
  * missing, so nothing could ever match. It is REJECTED rather than passed
@@ -285,7 +285,7 @@ export async function resolvePurgeTargets(
  * mutates. Returns the number of TARGETS removed, not a recursive file count:
  * one per agent subtree / seed prefix, and — for a context axis — one per AGENT
  * that holds the named context. A team present in three agents therefore
- * previews as 3, which is the honest number of trees the operator is about to
+ * previews as 3, which is the honest number of trees the administrator is about to
  * lose. Preview and execute share `resolvePurgeTargets`, so the number the UI
  * shows is by construction the number the delete acts on.
  */

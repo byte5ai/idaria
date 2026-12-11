@@ -88,7 +88,7 @@ export class AccessTracker {
    *
    * Idempotent: a noop when the map is empty. On error, the in-memory
    * entries are NOT restored — we accept losing one tick's deltas rather
-   * than risking double-counts on a retry-storm. Operator-monitor the
+   * than risking double-counts on a retry-storm. Administrator-monitor the
    * `[graph-access] flush failed` line if you care; matters far less than
    * preserving correctness elsewhere.
    */

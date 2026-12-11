@@ -72,7 +72,7 @@ follow [AGT-49](agent-model.md#agt-49). Accepted: omitting clients keep last-wri
 conflict for a field save.
 *Source: ADR 0216.*
 Tested by: `test/agentIdentityStore.pg.test.ts` › refuses a save over a revision that moved on, and takes one at the current revision · two concurrent first saves that both saw no identity: exactly one is stored · creates the row on first save and starts the revision at 1 · clearing an avatar bumps the revision once, and never when there was none
-Tested by: `test/operatorAgentsIdentityRoutes.test.ts` › rejects a malformed expected_revision · refuses a write based on a stale revision with 409 and keeps the other write · GET reports the agent as unauthored and resolves the registry values · refuses a second first save: expected_revision 0 means "no identity yet" · refuses a revision above 0 for an agent without an identity row · accepts a write without expected_revision (older API clients) · accepts a write at the current revision
+Tested by: `test/adminAgentsIdentityRoutes.test.ts` › rejects a malformed expected_revision · refuses a write based on a stale revision with 409 and keeps the other write · GET reports the agent as unauthored and resolves the registry values · refuses a second first save: expected_revision 0 means "no identity yet" · refuses a revision above 0 for an agent without an identity row · accepts a write without expected_revision (older API clients) · accepts a write at the current revision
 Tested by: none for the Teams fallback of 1
 
 <a id="aut-45"></a>**AUT-45** — The link contract is `CoreApi.channelIdentityLinks` (channel SDK, optional,
@@ -88,7 +88,7 @@ stay per channel. A turn origin whose channel type the calling plugin does not h
 `channelResolver@1`) or refused (`CoreApi.handleTurnStream`). Accepted: offers do not survive a restart; the first
 plugin to claim a channel type owns it ([AUT-29](auth-identity.md#aut-29)).
 *Source: ADR 0280; ADR 0302.*
-Tested by: `test/channelIdentityLinks.test.ts` › a plugin links accounts of its own channel type only · refuses an offer without a session, for an unknown or disabled account, or a non-channel type · lists only active accounts, and only to an operator session · unlink needs a session and a link, and gives the sender its own identity again · an offer is single-use, bound to its channel type, and expires · offer → redeem links the sender to the account, audited under the offering operator · refuses a missing channel user id instead of throwing · links nothing it cannot record
+Tested by: `test/channelIdentityLinks.test.ts` › a plugin links accounts of its own channel type only · refuses an offer without a session, for an unknown or disabled account, or a non-channel type · lists only active accounts, and only to an administrator session · unlink needs a session and a link, and gives the sender its own identity again · an offer is single-use, bound to its channel type, and expires · offer → redeem links the sender to the account, audited under the offering admin · refuses a missing channel user id instead of throwing · links nothing it cannot record
 Tested by: `test/channelIdentityLinksDirectory.test.ts` › offers, redeems into the person cluster, audits and reports the link · a deprovisioned person can be neither offered nor reported
 Tested by: `test/turnOriginGuard.test.ts` › drops the origin another plugin states, and the user that came with it, and logs it · refuses a turn that states a foreign origin: its sender is not taken without it
 
@@ -132,7 +132,7 @@ Other answers: `404 credential.not_found` / `credential.grant_not_found`, `409 c
 `credential.grant_already_revoked`, `500 credential.list_failed` / `credential.revoke_failed`. Accepted: a grant's
 purpose is visible to all administrators; an owner who left blocks revocation of their personal credential.
 *Source: ADR 0360.*
-Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any operator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session
+Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any administrator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session
 
 ## Request identity
 

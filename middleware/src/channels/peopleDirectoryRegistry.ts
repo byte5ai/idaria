@@ -5,7 +5,7 @@
 //
 // Partiality is preserved on purpose: Conductor human steps route a reminder
 // to whoever `principal.ref` names, so "we could not read the directory" must
-// never collapse into "nobody by that name" — the operator would type an
+// never collapse into "nobody by that name" — the administrator would type an
 // address the system actually knew.
 
 import { canonicalizePrincipalRef } from '@idaria/channel-sdk';
@@ -22,7 +22,7 @@ export interface PeopleSearchResult {
   readonly people: readonly PeopleSearchHit[];
   /** True iff at least one queried provider failed or answered partially. */
   readonly partial: boolean;
-  /** Per-provider outcome, for operator diagnostics (never an HTTP body). */
+  /** Per-provider outcome, for administrator diagnostics (never an HTTP body). */
   readonly sources: readonly { readonly channelType: string; readonly lookup: PeopleDirectoryLookup }[];
 }
 
@@ -105,7 +105,7 @@ export class PeopleDirectoryRegistry {
       }
       if (lookup.partial) partial = true;
       // The same person may be routable on two channels — keep one hit per (channel, ref)
-      // so the operator can pick the channel the step should use.
+      // so the administrator can pick the channel the step should use.
       for (const entry of lookup.people) {
         const hit = sanitizeEntry(entry, provider.channelType);
         const key = hit ? `${hit.channelType}\u0000${hit.principalRef}` : '';

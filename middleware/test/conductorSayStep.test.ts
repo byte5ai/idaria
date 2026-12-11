@@ -463,7 +463,7 @@ describe('ConductorSayService peer gate (#1018)', () => {
       peerGate: async () => enabled,
     });
     assert.equal((await service.say(input)).said, true);
-    // The operator flips the switch mid-run: the very next utterance is refused.
+    // The administrator flips the switch mid-run: the very next utterance is refused.
     enabled = false;
     const outcome = await service.say(input);
     assert.equal(outcome.said === false && outcome.reason, 'peer_disabled');

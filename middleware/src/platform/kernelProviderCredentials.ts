@@ -19,8 +19,8 @@
  *     that name is taken). It stays in the vault and nothing reads it. A key
  *     only a module held is deliberately NOT promoted into the kernel scope:
  *     that would widen which providers the whole instance can reach without
- *     the operator entering the key under LLM access (ADR-0084 posture). The
- *     boot log asks the operator to do that.
+ *     the administrator entering the key under LLM access (ADR-0084 posture). The
+ *     boot log asks the administrator to do that.
  *
  * OAuth tokens (#2313) follow the same rule: they are written to the kernel
  * scope only. A copy the old fan-out left in a module scope is folded in

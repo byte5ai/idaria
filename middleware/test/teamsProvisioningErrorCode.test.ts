@@ -23,13 +23,13 @@ import {
 import {
   projectTeamsConsent,
   projectTeamsIdentityErrorDetail,
-} from '../src/routes/operatorAgents.js';
+} from '../src/routes/adminAgents.js';
 
 /**
  * byte5ai/idaria#897 — the runner persists the STRUCTURED failure.
  *
  * Until #897 the only thing the runner wrote was an English sentence, and the
- * operator route rebuilt `last_error_detail` by parsing it. Now every failure
+ * administrator route rebuilt `last_error_detail` by parsing it. Now every failure
  * writes `error_code` + `error_detail` (migration 0060) next to the sentence,
  * and the read path takes the columns and only falls back to the classifier
  * for a row that has no code.
@@ -309,7 +309,7 @@ describe('a reworded sentence keeps its meaning (#897)', () => {
     });
   });
 
-  it('the operator wire projection reads the persisted columns', () => {
+  it('the administrator wire projection reads the persisted columns', () => {
     assert.deepEqual(projectTeamsIdentityErrorDetail(LEGACY_FREE_ROW), {
       code: 'consent_missing',
       scopes: ['A', 'B'],

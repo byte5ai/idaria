@@ -22,7 +22,7 @@
 
 import type {
   BypassedToolEntry,
-  OperatorClearedFieldEntry,
+  AdminClearedFieldEntry,
   PrivacyBypassedToolRequest,
   PrivacyDatasetProvenance,
   PrivacyDigestAudience,
@@ -197,7 +197,7 @@ interface V4ReceiptAccum {
  *  and the agent runtime proceeds byte-identically to legacy behavior. */
 export const MASK_USER_PROMPT_CONFIG_KEY = 'mask_user_prompt';
 
-/** #760 — operator deny-list config keys (multiline strings, one entry per
+/** #760 — administrator deny-list config keys (multiline strings, one entry per
  *  line): literal terms and advanced regex patterns. Both feed the
  *  'custom-terms' detector alongside the C0 baseline. */
 export const CUSTOM_TERMS_CONFIG_KEY = 'custom_terms';
@@ -222,7 +222,7 @@ function configLines(value: unknown, alsoSemicolon: boolean): string[] {
 /** #760 — build the fingerprint-cached custom-detector resolver. Pattern
  *  vetting runs a wall-clock probe, so construction must happen on config
  *  CHANGE, not on every turn; rejected patterns are logged once per config
- *  change — an operator who typed a protection must learn it is not active.
+ *  change — an administrator who typed a protection must learn it is not active.
  *  The cache lives in the SERVICE closure (returned resolver), never at
  *  module level: two service instances with different configs would
  *  alternate-thrash a shared slot, re-running the probe budget and
@@ -493,11 +493,11 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
   // the receipt (`identityValuesOnWire`). Dropped by `finalizeTurn`.
   const turnPiiValues = new Map<string, Set<string>>();
   // Slice 2.5 — per-turn list of tools whose raw results bypassed the
-  // boundary (operator set `_privacy_mode=bypass` on the originating
+  // boundary (administrator set `_privacy_mode=bypass` on the originating
   // plugin). Drained into the receipt by `finalizeTurn`. Entries carry
   // only tool/plugin names + a byte count (no values).
   const bypassedTools = new Map<string, BypassedToolEntry[]>();
-  const operatorClearedFields = new Map<string, Map<string, OperatorClearedFieldEntry>>();
+  const adminClearedByTurn = new Map<string, Map<string, AdminClearedFieldEntry>>();
   /**
    * Spec 2042 — the roster's agent names (`PrivacyShieldServiceDeps.agentNames`).
    * Fail safe: unknown or a failing reader exempts nothing.
@@ -584,7 +584,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
   // turn.
   const c1Cache = new Map<string, Map<string, readonly PromptPiiSpan[]>>();
   const c1FailedTurns = new Set<string>();
-  // #1562 — when C1 last failed in any turn, for the operator's posture.
+  // #1562 — when C1 last failed in any turn, for the administrator's posture.
   let lastC1FailureAt: Date | undefined;
   /** Is a C1 detector configured right now? An unconfigured sidecar URL
    *  makes the detector report no spans without a call. */
@@ -774,7 +774,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
     }
   }
 
-  // #760 — per-service fingerprint cache for the operator deny-list detector.
+  // #760 — per-service fingerprint cache for the administrator deny-list detector.
   const resolveCustomDetector = makeCustomDetectorResolver();
   // #1556 follow-up — field-classification suggestions: schema-only
   // observations and a bounded value sample (`fieldClassificationService.ts`).
@@ -799,7 +799,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
         })
       : undefined;
 
-  // #1556 — the operator's non-personal fields, re-read whenever a classifier
+  // #1556 — the administrator's non-personal fields, re-read whenever a classifier
   // is built (once per turn store, once per verb call), so a saved setting
   // applies from the next turn without a restart. Rejected entries are logged
   // once per distinct config value.
@@ -826,7 +826,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
       // a safe column. Uploaded tables now deliver real values into this
       // store, so that column must be masked. Dates and amounts are NOT in
       // the booster: they must stay filterable. A miss never promotes (D4).
-      // It also outranks an operator's non-personal rule.
+      // It also outranks an administrator's non-personal rule.
       detector: baselineHasIdentityPii,
       ...(parsed.entries.length > 0 ? { nonPersonal: nonPersonalFieldRule(parsed.entries) } : {}),
     });
@@ -996,20 +996,20 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
     return r;
   }
 
-  // #1556 — the receipt names every field an operator rule cleared, record
+  // #1556 — the receipt names every field an administrator rule cleared, record
   // columns and envelope metadata alike. Here, not in `internToolResultV4`,
   // so every intern path is covered.
-  function recordOperatorCleared(turnId: string, toolName: string, datasetId: string): void {
+  function recordAdminCleared(turnId: string, toolName: string, datasetId: string): void {
     const dataset = stores.get(turnId)?.get(datasetId);
     const cleared = [
       ...(dataset?.schema.fields ?? []),
       ...(dataset?.envelope?.schema.fields ?? []),
     ].filter((f) => f.type === 'label' && f.classification === 'safe-cleartext');
     if (cleared.length === 0) return;
-    let entries = operatorClearedFields.get(turnId);
+    let entries = adminClearedByTurn.get(turnId);
     if (entries === undefined) {
       entries = new Map();
-      operatorClearedFields.set(turnId, entries);
+      adminClearedByTurn.set(turnId, entries);
     }
     const scope = dataset?.provenance.sources?.[0]?.scope;
     for (const f of cleared) {
@@ -1046,7 +1046,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
     const maskedFields = exposed.filter(
       (f) => f.classification === 'sensitive-masked',
     ).length;
-    recordOperatorCleared(turnId, toolName, digest.datasetId);
+    recordAdminCleared(turnId, toolName, digest.datasetId);
     fieldClassification.record(turnId, toolName, digest.datasetId);
     const receipt = receiptFor(turnId);
     receipt.datasetsInterned += 1;
@@ -1355,7 +1355,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
         return { outcome: 'disabled' };
       }
       const detectors: PromptPiiDetector[] = [createBaselineDetector()];
-      // #760 — operator deny-list: literal terms + vetted regex patterns.
+      // #760 — administrator deny-list: literal terms + vetted regex patterns.
       // Same confidence-1, fail-closed path as the baseline.
       const customDetector = resolveCustomDetector(deps?.readConfig);
       if (customDetector) detectors.push(customDetector);
@@ -1427,7 +1427,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
     // user's own words, and a channel replays the answer it delivered — after
     // a `v4_render_answer` turn, real values the turn's model never saw. The
     // detector assembly of `projectFactCheckText` (identity shapes only, so
-    // dates and amounts stay as in a v4 digest; the operator deny-list; C1
+    // dates and amounts stay as in a v4 digest; the administrator deny-list; C1
     // with the per-turn cache and degrade latch), minus caller-named values,
     // and booked as the turn's own egress. Through the turn's map, so the
     // answer-side restore covers these spans; failure-closed in `maskOnce`.
@@ -1464,7 +1464,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
 
     // WP-10 — stored text a background memory job sends outside a turn.
     // Always on, independent of `mask_user_prompt`, with the detector assembly
-    // of `maskReplayedAnswer` (identity shapes, the operator deny-list, C1),
+    // of `maskReplayedAnswer` (identity shapes, the administrator deny-list, C1),
     // but through the job run's own surrogate map instead of a turn's, so the
     // job can restore real values in an output a user reads. No receipt: there
     // is no turn. Failure-closed in `createStoredTextScope`.
@@ -1492,7 +1492,7 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
     },
 
     // Tool-error redaction. The same detector assembly as `maskUserPrompt`
-    // (baseline, operator deny-list, C1 with the per-turn cache and latch),
+    // (baseline, administrator deny-list, C1 with the per-turn cache and latch),
     // but: the baseline is narrowed to identity types (dates and amounts are
     // the hints a tool error exists to carry), substitution is irreversible
     // (`[masked:<type>]`, the turn's surrogate map is read for the known-value
@@ -1663,8 +1663,8 @@ export function createPrivacyShieldServices(deps?: PrivacyShieldServiceDeps): Pr
       turnPiiValues.delete(turnId);
       const bypassed = bypassedTools.get(turnId);
       bypassedTools.delete(turnId);
-      const clearedByRule = [...(operatorClearedFields.get(turnId)?.values() ?? [])];
-      operatorClearedFields.delete(turnId);
+      const clearedByRule = [...(adminClearedByTurn.get(turnId)?.values() ?? [])];
+      adminClearedByTurn.delete(turnId);
       const structured = structuredPayloads.get(turnId);
       structuredPayloads.delete(turnId);
       const errors = toolErrors.get(turnId);

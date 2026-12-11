@@ -44,7 +44,7 @@ function asArray(v: unknown): unknown[] {
  * Evaluate an Odoo search domain against a row's fields. Supports the small
  * slice the DeterministicChecker emits: an AND-list of `[field, op, value]`
  * triples with `=`, `!=`, `in`. An empty domain matches every row. Boolean
- * operator tokens (`'&'`, `'|'`) and any unknown operator make the row NOT
+ * administrator tokens (`'&'`, `'|'`) and any unknown administrator make the row NOT
  * match — conservative on purpose, so a fixture never over-matches silently.
  */
 function matchesDomain(

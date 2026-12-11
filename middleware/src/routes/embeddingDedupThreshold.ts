@@ -13,26 +13,26 @@ import {
  * scores, not to the knowledge graph. idaria writes an adapter's recommended
  * value into the KG config (the KG reads the plain key at activation). It used
  * to write that value as a bare string and then could not tell it apart from a
- * value the operator typed: the threshold of an uninstalled model stayed, a
- * switch never replaced it, and the Store form showed it as the operator's.
+ * value the administrator typed: the threshold of an uninstalled model stayed, a
+ * switch never replaced it, and the Store form showed it as the administrator's.
  *
  * THE MARKER. Next to the value idaria records which provider it recommended
  * the value for, under {@link DEDUP_THRESHOLD_SOURCE_CONFIG_KEY}. A value is
  * idaria's own exactly when the marker names a provider AND the stored value
  * is still that provider's recommendation. Any edit of the value through the
  * Store form (a shallow config merge, so the marker survives) makes the two
- * disagree, and from then on the value is the operator's and is never touched.
- * A changed compiled-in recommendation also reads as the operator's: unsure
+ * disagree, and from then on the value is the administrator's and is never touched.
+ * A changed compiled-in recommendation also reads as the administrator's: unsure
  * means hands off.
  *
  * LEGACY VALUES. Builds before the marker wrote the recommendation as a bare
  * string. A stored value without a marker that equals exactly ONE provider's
  * current recommendation is read as that provider's recommendation (the same
- * legacy rule ADR-0193 uses for boot-seeded defaults): an operator who typed
+ * legacy rule ADR-0193 uses for boot-seeded defaults): an administrator who typed
  * that very number gets the same behaviour they would get from idaria's own
  * value, and without the rule the old model's threshold stays after a switch on
  * every install that predates the marker (#1818). A value that matches no
- * recommendation, or more than one, stays the operator's.
+ * recommendation, or more than one, stays the administrator's.
  */
 
 /** Kernel-synthetic KG config key (underscore prefix, like `_privacy_mode`):
@@ -45,8 +45,8 @@ export type DedupThresholdSource =
   | 'default'
   /** idaria wrote it as the recommendation of `recommendedBy`. */
   | 'recommended'
-  /** The operator set it (or it predates the marker). */
-  | 'operator';
+  /** The administrator set it (or it predates the marker). */
+  | 'admin';
 
 export interface DedupThresholdProvenance {
   readonly source: DedupThresholdSource;
@@ -67,8 +67,8 @@ export interface DedupThresholdOutcome {
     | 'cleared'
     /** The recommendation for this provider is already in place. */
     | 'unchanged'
-    /** The operator already put a value in the store — never overwritten. */
-    | 'operator-set'
+    /** The administrator already put a value in the store — never overwritten. */
+    | 'admin-set'
     /** This adapter makes no recommendation; the KG default stands. */
     | 'no-recommendation'
     /** No knowledge-graph installed, so there is nothing to configure. */
@@ -94,11 +94,11 @@ export function describeDedupThreshold(
     if (recommended !== null && String(recommended) === value) {
       return { source: 'recommended', value, recommendedBy: marker };
     }
-    return { source: 'operator', value, recommendedBy: null };
+    return { source: 'admin', value, recommendedBy: null };
   }
   const legacy = legacyRecommender(value);
   if (legacy !== null) return { source: 'recommended', value, recommendedBy: legacy };
-  return { source: 'operator', value, recommendedBy: null };
+  return { source: 'admin', value, recommendedBy: null };
 }
 
 /** The one provider whose current recommendation is exactly `value`, else `null`. */
@@ -128,7 +128,7 @@ function withoutRecommendation(config: Record<string, unknown>): Record<string, 
  * Bring the threshold in line with the provider that now serves
  * `embeddingClient@1` (`/reactivate` and `/switch`).
  *
- * - operator value → untouched (a stale marker is dropped);
+ * - administrator value → untouched (a stale marker is dropped);
  * - unset or idaria's own → the provider's recommendation, with marker;
  * - provider without a recommendation → idaria's own value is removed, so the
  *   KG default applies again instead of another model's number.
@@ -148,13 +148,13 @@ export async function reconcileRecommendedDedupThreshold(
   const config = entry.config ?? {};
   const current = describeDedupThreshold(config);
 
-  if (current.source === 'operator') {
+  if (current.source === 'admin') {
     if (config[DEDUP_THRESHOLD_SOURCE_CONFIG_KEY] !== undefined) {
       const next = { ...config };
       delete next[DEDUP_THRESHOLD_SOURCE_CONFIG_KEY];
       await registry.register({ ...entry, config: next });
     }
-    return { applied: false, value: recommended, previous: current.value, reason: 'operator-set' };
+    return { applied: false, value: recommended, previous: current.value, reason: 'admin-set' };
   }
 
   if (recommended === null) {
@@ -183,7 +183,7 @@ export async function reconcileRecommendedDedupThreshold(
  * The provider `providerId` was uninstalled: if the stored threshold is
  * idaria's recommendation FOR IT, remove it so the next KG activation uses the
  * default (or the next provider's recommendation, written on its reactivation
- * or switch). An operator value, or another provider's recommendation, stays.
+ * or switch). An administrator value, or another provider's recommendation, stays.
  * Returns whether the config changed.
  */
 export async function releaseRecommendedDedupThreshold(

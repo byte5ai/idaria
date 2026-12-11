@@ -4,7 +4,7 @@
  *
  * Two seams, both reproduction steps from the issue:
  *   GET  /installed                → carries the pushed `action_status`, so an
- *                                    operator polling the API sees the problem
+ *                                    administrator polling the API sees the problem
  *                                    without sending a chat message first.
  *   POST /installed/:id/verify     → re-runs the plugin's own credential check
  *                                    in place, so a key fixed upstream clears

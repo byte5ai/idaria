@@ -41,7 +41,7 @@ export interface FieldObservation extends FieldKey {
   readonly firstSeenAt: string;
   readonly lastSeenAt: string;
   /** True when every sighting since the last drain was CLEARED by an
-   *  operator rule (`non_personal_fields`) instead of masked. The guard keeps sampling
+   *  administrator rule (`non_personal_fields`) instead of masked. The guard keeps sampling
    *  such a field so the kernel can re-vet an approval; the kernel only
    *  counts it for a field it already lists. Absent = masked. */
   readonly cleared?: boolean;
@@ -56,7 +56,7 @@ export interface FieldSampleVerdict extends FieldKey {
   /** Distinct values vetted (0 when the buffer held none). */
   readonly sampleCount: number;
   /** A C0 identity shape (e-mail, IBAN, phone, address, ID number) or an
-   *  operator deny-list term matched at least one sampled value. */
+   *  administrator deny-list term matched at least one sampled value. */
   readonly identityHit: boolean;
   readonly c1: FieldSampleC1Verdict;
   /** Detector types that hit, e.g. `['email']`, `['person']`. */

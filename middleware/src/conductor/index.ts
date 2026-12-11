@@ -241,7 +241,7 @@ export interface ConductorWiring {
   /** Starts an agent topic discussion in a bound chat (the `discussion`
    *  pattern plus the chat floor its `say` steps speak on). */
   discussionService: ConductorDiscussionService;
-  /** Lists and stops the runs agents started themselves (operator surface). */
+  /** Lists and stops the runs agents started themselves (administrator surface). */
   discussionAdmin: ConductorDiscussionAdmin;
   /** Deps for the unauthenticated `/api/hooks/:endpointId` router, which is mounted
    *  much earlier in `index.ts` (before `express.json()`) via a forward reference —
@@ -251,7 +251,7 @@ export interface ConductorWiring {
 
 /**
  * Wire the Conductor subsystem into the kernel: run its migrations, construct its stores +
- * run executor (stub step effects for now), and mount the operator API behind requireAuth.
+ * run executor (stub step effects for now), and mount the administrator API behind requireAuth.
  * Called from the kernel boot inside the `graphPool` block — Conductor is inert on the
  * in-memory backend (no pool), exactly like routines / agent_schedules.
  */
@@ -299,7 +299,7 @@ export async function wireConductor(deps: {
    * with Conductor's own assignment table. Omit for local-only behaviour, which is what every
    * deployment has today: one source, never a partial lookup.
    *
-   * Each source must be one the operator allowed; the registry rejects a duplicate id, so an
+   * Each source must be one the administrator allowed; the registry rejects a duplicate id, so an
    * external source cannot shadow `conductor-local` and substitute its own approver list.
    */
   groupMemberSources?: readonly GroupMemberSource[];
@@ -359,7 +359,7 @@ export async function wireConductor(deps: {
    *  server's clock (`CONDUCTOR_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS`, default 300s),
    *  and whether a request without that header is refused outright
    *  (`CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP`, default false — pre-#1707 senders sign
-   *  the bare body and must keep working until their operator has moved them over). */
+   *  the bare body and must keep working until their administrator has moved them over). */
   webhookTimestampToleranceMs?: number;
   webhookRequireTimestamp?: boolean;
   /** #1707 — how long a rotated inbound endpoint secret keeps its predecessor valid
@@ -373,11 +373,11 @@ export async function wireConductor(deps: {
   webhookDeliveryRetentionDays?: number;
   /** Review finding — the middleware's own externally-reachable base URL
    *  (`CONDUCTOR_WEBHOOK_PUBLIC_BASE_URL` falling back to `PUBLIC_BASE_URL`), used to
-   *  build the absolute inbound endpoint URL the operator UI displays. */
+   *  build the absolute inbound endpoint URL the admin UI displays. */
   webhookInboundBaseUrl?: string;
   /**
    * ADR 0438 — what the discretion label set of a run is checked with: the
-   * operator's integration declarations and the flow audit (`port`), an agent's
+   * administrator's integration declarations and the flow audit (`port`), an agent's
    * granted systems, the field rights of a set of readers, the readers of a
    * channel chat as idaria user ids, and the agent egress phase. Every
    * part absent fails closed for a labelled run.
@@ -435,7 +435,7 @@ export async function wireConductor(deps: {
   void groupMembership.refresh();
   groupMembership.start();
   const scheduleStore = new ConductorScheduleStore(deps.pool);
-  // ADR 0419 — unattended runs that failed open a workflow incident the operator UI shows.
+  // ADR 0419 — unattended runs that failed open a workflow incident the admin UI shows.
   const incidentStore = new ConductorIncidentStore(deps.pool);
   const incidentRecorder = new ConductorIncidentRecorder({ incidentStore, workflowStore, log });
   // ADR 0419 — resolved incidents are deleted 90 days after they were resolved.
@@ -447,7 +447,7 @@ export async function wireConductor(deps: {
   //
   // #1707 — the hardening knobs are resolved HERE, once, because three consumers must
   // agree on them: the inbound router (replay window), the rotate-secret route (grace)
-  // and the operator-facing posture the admin UI renders. A posture that reported
+  // and the administrator-facing posture the admin UI renders. A posture that reported
   // anything other than what is enforced would be worse than no posture at all.
   const webhooksEnabled = deps.webhooksEnabled ?? true;
   const webhookTimestampToleranceMs = deps.webhookTimestampToleranceMs ?? 300_000;
@@ -540,7 +540,7 @@ export async function wireConductor(deps: {
       : undefined;
   };
   // Shared disposal path (terminal-state hook, TTL reaper safety net, and the
-  // operator's stop of a discussion — #2067). Idempotent: an already
+  // administrator's stop of a discussion — #2067). Idempotent: an already
   // reaped or non-ephemeral workflow is a no-op.
   const disposeEphemeralWorkflow = async (workflowId: string, reason: string): Promise<void> => {
     const workflow = await workflowStore.getById(workflowId);
@@ -609,7 +609,7 @@ export async function wireConductor(deps: {
     // `reconcileMissingWebhookDeliveries` above (issue #437 finding).
     notifyRunEnded: (run) => {
       // #1705 — the event NAME carries the outcome, so a receiver can treat an
-      // operator cancel differently from a crash without parsing the payload. This
+      // administrator cancel differently from a crash without parsing the payload. This
       // used to map every non-completed status onto 'run.failed', which delivered a
       // cancel as `run.failed` + `payload.status: "cancelled"`. `null` = a status
       // with no event (not terminal); never a fallback name.
@@ -787,8 +787,8 @@ export async function wireConductor(deps: {
   });
 
   // Every event id this install can already name: what plugins DECLARE they emit plus
-  // the ids operators configured on inbound webhook endpoints (#437) — those are minted
-  // by an operator, never by a manifest, so the plugin catalog alone does not know them
+  // the ids administrators configured on inbound webhook endpoints (#437) — those are minted
+  // by an administrator, never by a manifest, so the plugin catalog alone does not know them
   // (#1713). Feeds the builder prompt, the proposal-prefill vetting and validate()'s
   // `unmatched_event_ref` warning — all suggestion-grade, so an endpoint read that fails
   // degrades to the plugin catalog instead of failing the caller.
@@ -835,7 +835,7 @@ export async function wireConductor(deps: {
   // #478 B4: the viewer-scoped composite catalog feeds its prompt digest + proposal allowlist.
   // Known actions/agents feed the PROMPT and the missing-capability signal, deliberately NOT
   // validatePublishGraph: an `unknown_action_ref` would make the self-correction retry delete the very
-  // placeholder step the operator needs to see ("connector missing → connect it inline").
+  // placeholder step the administrator needs to see ("connector missing → connect it inline").
   const builderAgent = new ConductorBuilderAgent({
     getRegistry: deps.getRegistry,
     knownRefs: async () => ({ eventIds: await knownEventIds(), workflowSlugs: await libraryWorkflowSlugs() }),
@@ -845,23 +845,23 @@ export async function wireConductor(deps: {
     templateCatalog,
     templateKnownRefs,
     publishedWorkflowGraphs,
-    isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
+    isAdminAccountId: async (id) => (await users.findById(id)) !== null,
     log,
   });
 
-  // #2067 — what an operator sees and stops of agent-started runs (hidden from
+  // #2067 — what an administrator sees and stops of agent-started runs (hidden from
   // the library by design). Same executor and disposal as the reaper.
   const discussionAdmin = new ConductorDiscussionAdmin({
     workflowStore,
     runStore,
     ephemeralAttachments,
     executor,
-    disposeWorkflow: (workflowId) => disposeEphemeralWorkflow(workflowId, 'stopped by an operator'),
+    disposeWorkflow: (workflowId) => disposeEphemeralWorkflow(workflowId, 'stopped by an admin'),
     log,
   });
 
   deps.app.use(
-    '/api/v1/operator/conductors',
+    '/api/v1/admin/conductors',
     deps.requireAuth,
     createConductorRouter({
       workflowStore,
@@ -885,8 +885,8 @@ export async function wireConductor(deps: {
       templateStore,
       templateKnownRefs,
       publishedWorkflowGraphs,
-      isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
-      hasOtherActiveOperator: (actor, subject) => users.hasOtherActiveOperator(actor.id, actor.email ?? subject),
+      isAdminAccountId: async (id) => (await users.findById(id)) !== null,
+      hasOtherActiveAdmin: (actor, subject) => users.hasOtherActiveAdmin(actor.id, actor.email ?? subject),
       ...(deps.auditGovernanceChange ? { auditGovernanceChange: deps.auditGovernanceChange } : {}),
       incidentStore,
       webhookEndpoints,

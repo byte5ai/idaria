@@ -1,11 +1,11 @@
 /**
- * #1556 — the operator's list of fields that hold no personal data.
+ * #1556 — the administrator's list of fields that hold no personal data.
  *
  * The shape classifier masks every value it cannot positively recognize, and
  * an Odoo many2one pair `[4, "Research & Development"]` is one of them: the
  * same shape holds a person (`partner_id: [12, "Jonas Weber"]`). So the model
  * could never name a department in a sentence. Whether a field is personal is
- * a fact about the operator's data, not about its shape, so the operator says
+ * a fact about the administrator's data, not about its shape, so the administrator says
  * it — `non_personal_fields`, empty by default.
  *
  * Scoped entries (decision Marcel, 2026-10-30) name the source AND the model
@@ -144,7 +144,7 @@ export function formatScopedEntry(source: FieldSource, path: string): string | u
 /**
  * Pseudo-tools a `*` entry never covers: a helper's free-form prose
  * narration interned as JSON. Its keys are whatever the helper's model
- * wrote, not a tool's schema the operator looked at. Name it explicitly to
+ * wrote, not a tool's schema the administrator looked at. Name it explicitly to
  * clear a field there.
  */
 const WILDCARD_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(['helper']);

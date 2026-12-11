@@ -9,7 +9,7 @@
  * TARGET of the last request. Deriving a binding list from it meant the list
  * could never hold more than one entry, a second team had to be refused rather
  * than recorded, and a re-target silently replaced the only thing resembling a
- * binding. The operator-visible symptom was exactly that: bindings that did not
+ * binding. The administrator-visible symptom was exactly that: bindings that did not
  * persist.
  *
  * This table is the binding, keyed by `(agent_id, team_id)`. The identity row
@@ -18,7 +18,7 @@
  * NAME CACHE, NOT NAME TRUTH. `teamDisplayName` is whatever Graph last said
  * (`teamsProvisioner@1.getTeam`, connector >= 0.5.0). Teams are renamed and
  * nothing notifies us, so the value is stored WITH its `displayNameSyncedAt`
- * timestamp and never treated as authoritative — it exists so the operator UI
+ * timestamp and never treated as authoritative — it exists so the admin UI
  * shows a name instead of a GUID even when the connector is absent, too old or
  * briefly unreachable. `null` means "never resolved", which the UI renders as
  * the bare id rather than inventing a label.
@@ -95,7 +95,7 @@ export class AgentTeamsInstallStore {
 
   /**
    * Every binding of one agent, oldest install first — a stable order, so the
-   * operator list does not reshuffle between reads.
+   * administrator list does not reshuffle between reads.
    */
   async listForAgent(agentId: string): Promise<readonly AgentTeamsInstallRecord[]> {
     const res = await this.pool.query<AgentTeamsInstallRow>(
@@ -208,7 +208,7 @@ export class AgentTeamsInstallStore {
    * teardown has withdrawn the app from the tenant catalog none of them
    * describes anything that still exists. Deleting them one id at a time
    * would leave a half-emptied read model behind if the process died in the
-   * middle, and the operator screen would go on listing installs that Graph
+   * middle, and the administrator screen would go on listing installs that Graph
    * has no memory of.
    *
    * `0` is an ordinary answer, not an error: an identity that never reached

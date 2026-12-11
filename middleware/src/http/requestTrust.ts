@@ -5,7 +5,7 @@
  *
  * `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` are ordinary
  * request headers: anything that can reach the server can send them. They are
- * worth reading only to the extent that a hop the operator vouches for wrote
+ * worth reading only to the extent that a hop the administrator vouches for wrote
  * them, and Express decides that with one setting, `trust proxy`.
  *
  * It used to be `true` — trust every hop — and `isSecureContext` did not even
@@ -29,14 +29,14 @@
  *   trust proxy = false         → req.secure FALSE
  *
  * Only naming the proxy refuses the forgery, so the default is the empty
- * list: trust nothing until an operator names the hop in front of this process.
+ * list: trust nothing until an administrator names the hop in front of this process.
  *
  * `PUBLIC_SCHEME` is the second half, and it is one setting rather than a
  * cookie-only flag on purpose. Narrowing `trust proxy` cannot close the
  * reporter's first failure mode — a proxy that terminates TLS and sets no
  * `X-Forwarded-Proto` leaves `req.secure` false under EVERY value in the table
  * above, because nothing distinguishes it from genuine plain HTTP. The
- * operator has to say. And the same statement governs every scheme-shaped
+ * administrator has to say. And the same statement governs every scheme-shaped
  * decision in the process, not only the cookie flag: the pairing descriptor
  * hands clients `https`/`wss` login and canvas URLs, and a deployment that
  * declares HTTPS for its cookies must advertise HTTPS there too, or an HTTPS
@@ -57,7 +57,7 @@ export type TrustedProxySetting = false | readonly string[];
 
 /**
  * Express's named subnet aliases. Accepted because the shipped desktop
- * topology really is a loopback hop, and rejecting them would push operators
+ * topology really is a loopback hop, and rejecting them would push administrators
  * back to `true`.
  */
 const SUBNET_ALIASES = new Set(['loopback', 'linklocal', 'uniquelocal']);
@@ -65,7 +65,7 @@ const SUBNET_ALIASES = new Set(['loopback', 'linklocal', 'uniquelocal']);
 /** More hops than any shipped topology has; beyond this it is a paste error. */
 export const MAX_TRUSTED_PROXIES = 16;
 
-/** `none` spelled out, for an operator who prefers a word to a blank. */
+/** `none` spelled out, for an administrator who prefers a word to a blank. */
 const EXPLICIT_NONE = 'none';
 
 export function parseTrustedProxies(raw: string): TrustedProxySetting {

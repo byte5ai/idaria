@@ -7,7 +7,7 @@
  * answer `v4_render_answer` materialized server-side carries real values the
  * turn's model never saw. So a replayed answer is masked whatever
  * `mask_user_prompt` says (that flag is about the user's own words): identity
- * shapes, the operator deny-list and C1 when configured, through the turn's
+ * shapes, the administrator deny-list and C1 when configured, through the turn's
  * surrogate map so the answer-side restore covers it, booked as the turn's own
  * egress.
  *
@@ -116,7 +116,7 @@ describe('privacy-shield — replayed assistant answers', () => {
     assert.ok(answer.maskedText.includes(surrogate), answer.maskedText);
   });
 
-  it('masks names through C1 and terms on the operator deny-list, with the flag off', async () => {
+  it('masks names through C1 and terms on the administrator deny-list, with the flag off', async () => {
     const svc = createPrivacyShieldService({
       readConfig: (key: string) => (key === 'custom_terms' ? 'Projekt Apfel' : undefined),
       c1Detector: namesC1(NAME),
@@ -161,7 +161,7 @@ describe('privacy-shield — replayed assistant answers', () => {
     const first = await svc.maskReplayedAnswer!({ ...TURN, text: 'Ticket PRJ-1234 ist erledigt' });
     assert.equal(first.outcome, 'masked');
 
-    // An operator pattern over its runtime budget is aborted mid-pass
+    // An administrator pattern over its runtime budget is aborted mid-pass
     // (`CustomPatternRuntimeError`). The answer must not go out unmasked.
     const result = await svc.maskReplayedAnswer!({
       ...TURN,

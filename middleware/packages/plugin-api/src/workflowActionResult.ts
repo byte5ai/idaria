@@ -34,7 +34,7 @@
 export const WORKFLOW_ACTION_RESULT_KIND = 'workflowActionResult@1';
 
 /** The closed status vocabulary of a position (ADR 0417). Identifiers, not display
- *  text: the operator UI shows them in the reader's language. */
+ *  text: the admin UI shows them in the reader's language. */
 export const WORKFLOW_ITEM_STATUSES = [
   'open',
   'reminded',
@@ -63,7 +63,7 @@ export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
  * string, which reads as English, or a locale map with a required `en` entry,
  * e.g. `{ en: 'reminded', de: 'erinnert' }`. Keys are language tags of language,
  * optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`);
- * the operator UI shows the reader's locale and falls back to `en`.
+ * the admin UI shows the reader's locale and falls back to `en`.
  */
 export type WorkflowResultText = string | WorkflowResultTextMap;
 

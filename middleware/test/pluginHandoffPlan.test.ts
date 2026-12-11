@@ -11,8 +11,8 @@
  * one assertion, and everything else here is a way the file can be wrong.
  *
  * The refusals are TYPED (`PluginHandoffPlanError.reason`) because activation
- * failures are read by operators through the circuit-breaker's message. "plan
- * is invalid" tells an operator nothing they can act on; "escapes the package
+ * failures are read by administrators through the circuit-breaker's message. "plan
+ * is invalid" tells an administrator nothing they can act on; "escapes the package
  * root" and "is not valid JSON" tell them which of two very different mistakes
  * they made.
  */
@@ -126,13 +126,13 @@ describe('#470 C15 loadHandoffPlan', () => {
     assert.match(err.message, /migration runner/i);
   });
 
-  it('accepts the operator-CLI fields and reports the ledger as advisory only', async () => {
+  it('accepts the administrator-CLI fields and reports the ledger as advisory only', async () => {
     // One file has to serve both `middleware/scripts/plugin-ledger-handoff.mjs`
     // (which needs to be told the plugin, the ledger and the directory,
     // because it runs with no manifest) and this loader (which knows all
     // three authoritatively and must never take them from plugin data).
     // Rejecting the CLI's fields would force a plugin to ship two files that
-    // can drift apart — the one an operator previews and the one core runs.
+    // can drift apart — the one an administrator previews and the one core runs.
     await writePlan(
       'handoff-plan.json',
       JSON.stringify({
@@ -283,7 +283,7 @@ describe('#470 C15 loadHandoffPlan', () => {
       }),
     );
     // Two witnesses for one file makes the outcome depend on iteration order.
-    // `seedLedger` refuses this too; refusing it HERE means the operator hears
+    // `seedLedger` refuses this too; refusing it HERE means the administrator hears
     // about it at load time, naming the file.
     const err = await refusal('handoff-plan.json', 'malformed');
     assert.match(err.message, /0001_a\.js/);

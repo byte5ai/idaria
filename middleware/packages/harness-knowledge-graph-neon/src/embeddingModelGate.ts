@@ -120,7 +120,7 @@ export type {
  *    arms the backfill sweep, and it is false for `blocked` — so a thrown
  *    clear that escaped to the plugin's catch-all would permanently disarm the
  *    only thing that can finish the work, with `clear_pending` stuck TRUE and
- *    writes stuck off until an operator noticed. Every `clearStaleVectors`
+ *    writes stuck off until an administrator noticed. Every `clearStaleVectors`
  *    call here goes through `resumeClear()`, which converts a throw into
  *    `pending: true`.
  *
@@ -178,8 +178,8 @@ export interface EmbeddingModelGateOptions {
    * Who passes what:
    *   - plugin activation passes nothing (i.e. false) — a restart is never
    *     allowed to destroy a corpus, and `blocked/column-width-mismatch` is
-   *     reversible: writes off, nothing dropped, operator told what to do;
-   *   - the re-evaluate path passes true only for an operator-initiated switch
+   *     reversible: writes off, nothing dropped, administrator told what to do;
+   *   - the re-evaluate path passes true only for an administrator-initiated switch
    *     that came with `confirmDiscardVectors`, AND only while the KG's
    *     `auto_migrate_vector_columns` master switch is not 'false'.
    */
@@ -196,7 +196,7 @@ export interface EmbeddingModelGateOptions {
    * can grow between reading it and acting on it.
    *
    * It exists because the destructive path was the ONLY way to change the
-   * column width, and it is reachable only from an operator-confirmed provider
+   * column width, and it is reachable only from an administrator-confirmed provider
    * SWITCH. A deployment with one installed adapter (the normal state since
    * #1053 drops the surplus provider at boot) has nothing to switch to, so a
    * fresh 768-wide/empty install could not adopt the keyless 384-wide adapter
@@ -401,10 +401,10 @@ export interface ColumnMigrationPermission {
  *
  * Two independent capabilities, checked in order of how much they can cost:
  *
- *  1. `destructiveAllowed` — the operator confirmed a discard on a provider
+ *  1. `destructiveAllowed` — the administrator confirmed a discard on a provider
  *     switch. It wins outright and stays destructive even if the columns turn
  *     out to be empty, because that is the capability that was handed over.
- *  2. `emptyAllowed` — the operator asked to reactivate a provider that is
+ *  2. `emptyAllowed` — the administrator asked to reactivate a provider that is
  *     stuck behind a width mismatch. Permitted ONLY against columns this
  *     function verifies are empty, right now, against the database. An
  *     unanswerable count is treated as "not empty": a probe that timed out is
@@ -489,7 +489,7 @@ export async function evaluateEmbeddingModelGate(
   // (1) Declared column width — the check that works on an empty corpus.
   const columns = await discoverGovernedVectorColumns(pool);
   // Raised BEFORE the width branch: a boot that ends up blocked (or migrating)
-  // is exactly the boot whose operator most needs to know a vector column is
+  // is exactly the boot whose administrator most needs to know a vector column is
   // outside this gate's reach.
   const ungoverned = columns.filter(
     (c) => !CLEARABLE_COLUMNS.some((k) => k.table === c.table && k.column === c.column),
@@ -509,7 +509,7 @@ export async function evaluateEmbeddingModelGate(
   );
   if (mismatches.length > 0) {
     // #440 — the normal case for a provider switch (768-wide columns, a
-    // 1536/3072-wide model). An operator who confirmed the discard gets the
+    // 1536/3072-wide model). An administrator who confirmed the discard gets the
     // columns rewritten rather than dead-ending on a hand-written migration;
     // everyone else — every boot, every unconfirmed call — falls through to
     // the historical `blocked` outcome below, with the registry untouched.

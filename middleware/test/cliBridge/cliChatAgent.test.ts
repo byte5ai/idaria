@@ -259,7 +259,7 @@ describe('CliChatAgent CLI process boundary (OM-81, OM-83)', () => {
    *
    * The detector, the login flow and the "Install now" button all go through
    * `resolveCliBin()`, which prefers `<cliToolsDir>/bin/claude` over PATH. The
-   * turn path spawned the bare name instead, so an operator could install a
+   * turn path spawned the bare name instead, so an administrator could install a
    * newer CLI through the UI, watch the version badge update, and still have
    * every turn run the image binary — including the version probe that decides
    * whether `--restricted` is passed.

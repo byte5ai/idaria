@@ -237,7 +237,7 @@ describe('buildUiRouteArtifacts — free-form-html mode', () => {
     interactive: false,
   };
 
-  it('emits routes file with operator-provided slot body', () => {
+  it('emits routes file with administrator-provided slot body', () => {
     const spec = specWithRoutes([freeFormRoute], {
       slots: { 'ui-custom-render': 'return htmlDoc({ title: "X", body: html`<h1>Hi</h1>` });' },
     });
@@ -410,12 +410,12 @@ export default function Page(props: PageProps) {
     assert.ok(routerText.includes('refreshSeconds: 60'));
   });
 
-  it('Component file inlines the operator slot verbatim, NO auto-React-import', () => {
+  it('Component file inlines the administrator slot verbatim, NO auto-React-import', () => {
     // Regression guard: a prior version of the codegen prepended
     // `import * as React from 'react'` unconditionally. With
     // `jsx: 'react-jsx'` (mergeTsconfigForReactSsr) that import is
-    // unused → TS6133, AND collides with operator-supplied imports →
-    // TS2300. The fix is to omit the auto-import entirely; the operator
+    // unused → TS6133, AND collides with administrator-supplied imports →
+    // TS2300. The fix is to omit the auto-import entirely; the admin
     // imports React only if they need the namespace explicitly.
     const spec = specWithRoutes([reactSsrRoute], {
       slots: { 'ui-inbox-component': componentSlot },
@@ -430,7 +430,7 @@ export default function Page(props: PageProps) {
     assert.ok(compText.includes('export interface PageProps'));
   });
 
-  it('Component file is safe to fill with an operator React import (no duplicate)', () => {
+  it('Component file is safe to fill with an administrator React import (no duplicate)', () => {
     const withReactImport = `import React from 'react';
 export default function Page(props: { data: unknown; fetchError: string | null }): React.ReactElement {
   return <main>{props.fetchError ?? 'ok'}</main>;
@@ -440,12 +440,12 @@ export default function Page(props: { data: unknown; fetchError: string | null }
     });
     const artifacts = buildUiRouteArtifacts(spec, spec.slots);
     const compText = artifacts.files.get('components/inboxPage.tsx')!.toString('utf-8');
-    // The operator's React import should appear exactly once.
+    // The administrator's React import should appear exactly once.
     const matches = compText.match(/import\s+React\s+from\s+'react'/g) ?? [];
     assert.equal(
       matches.length,
       1,
-      'operator-supplied React import must NOT collide with a codegen-injected one',
+      'admin-supplied React import must NOT collide with a codegen-injected one',
     );
   });
 

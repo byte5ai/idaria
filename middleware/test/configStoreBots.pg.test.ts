@@ -5,7 +5,7 @@
  * byte for byte, the key the Teams plugin builds with `teamsBotKey()` and
  * receives as `activity.recipient.id`. Exact string equality is what routes,
  * so the casing rule is asserted against the real column rather than a mock —
- * an operator-pasted uppercase GUID must not split a bot off its own agent.
+ * an administrator-pasted uppercase GUID must not split a bot off its own agent.
  *
  * Schema comes from the ACTUAL migration file (0049), applied twice, so the
  * query and the migration cannot drift apart silently. Runs in its own schema

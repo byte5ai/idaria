@@ -16,7 +16,7 @@
  * also applies no limit to some positive values (see
  * `SANDBOX_RESOURCE_LIMIT_BOUNDS`). So only a number inside its field's range
  * counts; anything else (0, negative, out of range, empty, junk) falls back
- * to the next source instead of reaching argv. An operator who needs more
+ * to the next source instead of reaching argv. An administrator who needs more
  * sets a larger number within the range.
  */
 export interface SandboxResourceLimits {

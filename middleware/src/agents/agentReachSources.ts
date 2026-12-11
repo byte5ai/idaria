@@ -16,7 +16,7 @@ import {
 /**
  * #2054 — loads what `computeAgentReach` decides on: the connected systems of
  * the instance and one agent's grants. Every source is optional, like the
- * operator router's getters: without the catalog or installed registry there
+ * administrator router's getters: without the catalog or installed registry there
  * are no plugin systems, without the agent graph store no MCP systems — the
  * reach then shows what can be known, never a guess.
  */
@@ -114,7 +114,7 @@ export async function loadAgentReach(
   return computeAgentReach(env, await loadReachGrants(sources, env, agentId, pluginRows), options);
 }
 
-/** The reach as the operator API answers it. */
+/** The reach as the administrator API answers it. */
 export interface ReachDto {
   systems: Array<{
     key: string;

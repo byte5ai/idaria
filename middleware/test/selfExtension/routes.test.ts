@@ -13,7 +13,7 @@ import type { DraftQuota } from '../../src/plugins/builder/draftQuota.js';
 import type { BuildPipeline, PipelineRunResult } from '../../src/plugins/builder/buildPipeline.js';
 import type { PackageUploadService } from '../../src/plugins/packageUploadService.js';
 import {
-  OperatorGate,
+  AdminGate,
   SelfExtendRegistry,
   ExtensionStore,
 } from '../../src/plugins/selfExtension/index.js';
@@ -66,7 +66,7 @@ async function makeApp(email: string | null, store: DraftStore): Promise<TestApp
       store,
       quota: {} as unknown as DraftQuota,
       selfExtension: {
-        gate: new OperatorGate(),
+        gate: new AdminGate(),
         draftStore: store,
         buildPipeline: fakePipeline(),
         packageUploadService: fakeUpload(),
@@ -271,7 +271,7 @@ describe('self-extension routes — template path', () => {
         store,
         quota: {} as unknown as DraftQuota,
         selfExtension: {
-          gate: new OperatorGate(),
+          gate: new AdminGate(),
           draftStore: store,
           buildPipeline: fakePipeline(),
           packageUploadService: fakeUpload(),

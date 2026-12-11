@@ -43,7 +43,7 @@ import {
   trustedTeamsProvisioningErrorOf,
   type TeamsIdentityJobStore,
 } from '../src/services/teamsProvisioningJob.js';
-import type { OperatorTeamsIdentityStore } from '../src/routes/operatorAgents.js';
+import type { AdminTeamsIdentityStore } from '../src/routes/adminAgents.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'agentTeamsIdentityStore',
@@ -116,12 +116,12 @@ describe('W1a AgentTeamsIdentityStore against a real Postgres', { skip: !pgAvail
     assert.ok(jobStore);
   });
 
-  it('is a drop-in OperatorTeamsIdentityStore for the operator router (W2a #860)', () => {
+  it('is a drop-in AdminTeamsIdentityStore for the administrator router (W2a #860)', () => {
     // Compile-time pin, the counterpart of the job-store one above: the
     // team↔agent read model derives the installed team from `teamId`, so a
     // store that stopped exposing it would leave GET /:slug/teams reporting
     // "no installs" forever instead of failing.
-    const routerStore: OperatorTeamsIdentityStore = store;
+    const routerStore: AdminTeamsIdentityStore = store;
     assert.ok(routerStore);
   });
 

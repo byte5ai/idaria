@@ -262,7 +262,7 @@ export interface TurnContextValue {
    * Slice 2.5 — helper bypass flag. Set by the agent runtime in a
    * nested scope around a single domain-tool dispatch (alongside
    * `helperDatasetSink`). Flipped to `true` by `dispatchTool` whenever
-   * a tool call inside that scope honors the operator's per-plugin
+   * a tool call inside that scope honors the administrator's per-plugin
    * `bypass` setting and returns raw. The parent dispatch reads this at
    * the end of the helper run: if set AND `helperDatasetSink` is
    * empty, it passes the helper's narration through raw (instead of
@@ -281,7 +281,7 @@ export interface TurnContextValue {
    * agent runtime in the nested scope around a domain-tool dispatch
    * (alongside `helperDatasetSink` and `helperBypassFlag`) BEFORE
    * the helper's tool loop runs. Read by the privacy bypass resolver
-   * inside `LocalHelper.dispatchToolToTool` to look up the operator's
+   * inside `LocalHelper.dispatchToolToTool` to look up the administrator's
    * `_privacy_mode` on the OWNING agent — so a single bypass setting
    * on (e.g.) `@idaria/agent-confluence` applies to every
    * `confluence_search` / `confluence_get_page` call the helper
@@ -304,7 +304,7 @@ export interface TurnContextValue {
    * Epic #459 W9 (codex fold) — the identity MCP OAuth tokens are keyed to for
    * this turn. Set by the turn's entry point to the authenticated user so the
    * manager resolves that user's token. Unset outside a user turn; the auth
-   * provider then falls back to the operator scope.
+   * provider then falls back to the administrator scope.
    */
   mcpUserKey?: string;
   /**
@@ -472,7 +472,7 @@ export interface TurnContextValue {
    * delegating to a helper.
    *
    * Installed by `dispatchToolInner` in a nested scope around a SINGLE
-   * domain-tool dispatch, and read by the `memory` tool an operator granted to
+   * domain-tool dispatch, and read by the `memory` tool an administrator granted to
    * that helper. It carries the very handler the parent's own dispatch uses
    * for this turn — the turn-bound stack `MemoryBinder.forOrigin` produced, or
    * the build-time agent-scoped one when context memory is off — so the

@@ -1,7 +1,7 @@
 /**
  * OM-102 — the extras plugin's LLM-provider candidate chain.
  *
- * The bug this locks down: on a subscription-only install the operator assigns
+ * The bug this locks down: on a subscription-only install the administrator assigns
  * a provider to the AGENT_RUNTIME and never touches the background-scorer
  * plugin, so a chain that only ever looked at this plugin's own `llm_provider`
  * (defaulting to `anthropic`) left fact extraction, topic detection and the
@@ -61,7 +61,7 @@ describe('buildProviderCandidates', () => {
 
   // The regression this guards: an existing install with a paid Anthropic key
   // on THIS plugin and an agent runtime on `claude-cli` must not silently move
-  // three background jobs onto the operator's subscription quota.
+  // three background jobs onto the administrator's subscription quota.
   it('an own-scope Anthropic key outranks the inherited assignment', () => {
     assert.deepEqual(
       buildProviderCandidates({
@@ -131,7 +131,7 @@ describe('resolveExtrasLlmProvider', () => {
   it('is candidate-major: the first candidate wins across ALL sources', async () => {
     // `claude-cli` is only buildable by the second source. A source-major loop
     // would hand back `anthropic` from the first source instead — which is
-    // exactly the wrong answer when the operator assigned the CLI.
+    // exactly the wrong answer when the administrator assigned the CLI.
     const resolved = await resolveExtrasLlmProvider({
       candidates: ['claude-cli', 'anthropic'],
       sources: [

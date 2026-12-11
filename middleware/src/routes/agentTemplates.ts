@@ -15,11 +15,11 @@ import {
  *   GET /api/v1/admin/agent-templates
  *       every template of every installed plugin, as a summary
  *   GET /api/v1/admin/agent-templates/prefill?plugin=<id>&template=<id>
- *       one template as the bodies of `POST /api/v1/operator/agents` and
- *       `PUT /api/v1/operator/agents/:slug/identity`
+ *       one template as the bodies of `POST /api/v1/admin/agents` and
+ *       `PUT /api/v1/admin/agents/:slug/identity`
  *
  * Read-only by design. A template is inactive metadata; the agent is
- * created by the Agent Builder (as a draft) and only the operator decides
+ * created by the Agent Builder (as a draft) and only the administrator decides
  * what it is granted. Nothing here creates an agent or grants a capability.
  */
 

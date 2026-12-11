@@ -11,7 +11,7 @@ export interface CrawlOptions {
   startUrl: string;
   maxPages: number;
   maxDepth: number;
-  /** Operator-selected audit mode, named in the refusal for a blocked start URL. */
+  /** Administrator-selected audit mode, named in the refusal for a blocked start URL. */
   auditMode: string;
   log: (...args: unknown[]) => void;
 }

@@ -202,7 +202,7 @@ describe('embedding gate status publication (#440)', () => {
     // INVERTED: the warning used to say the columns were "migrated
     // automatically", and while the auto-migration was default-ON during
     // activation that was true. It no longer is — the rewrite is unreachable
-    // from the boot path and only ever follows a switch the operator confirmed
+    // from the boot path and only ever follows a switch the administrator confirmed
     // — so the /health copy must not keep implying the system did it on its
     // own initiative.
     assert.doesNotMatch(String(health.warnings[0]), /migrated automatically/);

@@ -1,10 +1,10 @@
 import type { Pool } from 'pg';
 
 /**
- * Epic #470 C4 / H1 — durable operator consent for plugin public paths.
+ * Epic #470 C4 / H1 — durable administrator consent for plugin public paths.
  *
  * Backs `plugin_public_path_grants` (migration 0046). The in-memory
- * `PublicPathGrantRegistry` decides routing; this decides what the operator
+ * `PublicPathGrantRegistry` decides routing; this decides what the administrator
  * actually agreed to, and it survives a restart.
  *
  * FAIL-CLOSED, EVERY PATH
@@ -26,7 +26,7 @@ export interface PublicPathGrantRow {
 }
 
 export interface PublicPathGrantStore {
-  /** Prefixes the operator has consented to for one plugin. */
+  /** Prefixes the administrator has consented to for one plugin. */
   listForPlugin(pluginId: string): Promise<ReadonlySet<string>>;
   /** Every grant, for the admin surface. */
   listAll(): Promise<readonly PublicPathGrantRow[]>;
@@ -110,7 +110,7 @@ export class PostgresPublicPathGrantStore implements PublicPathGrantStore {
     pathPrefix: string,
     grantedBy: string,
   ): Promise<void> {
-    // The write path does NOT swallow: an operator clicking "grant" and getting
+    // The write path does NOT swallow: an administrator clicking "grant" and getting
     // a silent no-op is the one failure mode worse than a 500 here.
     await this.pool.query(
       `INSERT INTO plugin_public_path_grants (plugin_id, path_prefix, granted_by)

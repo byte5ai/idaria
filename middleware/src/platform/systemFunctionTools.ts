@@ -7,7 +7,7 @@
  * through `ctx.tools.register` is therefore offered to no base-only agent and to
  * no agent with a grant set, except one that still carries a grant row for the
  * module from before #2054 (idaria#2510). Its model-facing surface belongs in a
- * capability plugin that an operator grants per agent, as `@idaria/canvas-publish`
+ * capability plugin that an administrator grants per agent, as `@idaria/canvas-publish`
  * does for the canvas helper.
  *
  * The kernel does not refuse the registration: published system functions
@@ -33,7 +33,7 @@ export function systemFunctionToolNotice(
   return (
     `[plugins] system function '${pluginId}' registered the model-facing tool '${toolName}': ` +
     'no agent can be granted it, because only capability plugins can be granted (ADR 0413). ' +
-    'Ship the tool in a capability plugin that operators grant per agent.'
+    'Ship the tool in a capability plugin that administrators grant per agent.'
   );
 }
 

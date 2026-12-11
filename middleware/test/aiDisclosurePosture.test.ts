@@ -1,7 +1,7 @@
 /**
- * Issue #648 (epic #642) — the operator's AI-Act marking posture is readable.
+ * Issue #648 (epic #642) — the administrator's AI-Act marking posture is readable.
  *
- * The operator may grade the marking down per channel or switch it off; idaria
+ * The administrator may grade the marking down per channel or switch it off; idaria
  * is self-hosted and that is their decision. #648 is about the fact that the
  * decision was invisible: a reduced marking showed up nowhere, so a copied
  * config or a leftover from a test setup was never noticed by anyone.
@@ -10,7 +10,7 @@
  *
  *  - **at the delivered state everything stays quiet** — no boot warning, no
  *    health warning, nothing for a dashboard to render. A hint that fires on a
- *    default install is a hint operators learn to ignore;
+ *    default install is a hint administrators learn to ignore;
  *  - **nothing that permits conclusions about content or users leaves the
  *    process.** That is #648's sharpest acceptance criterion, so it is asserted
  *    against the serialised payload rather than trusted to review.
@@ -31,11 +31,11 @@ import { buildDisclosureHealth } from '../src/health/disclosureHealth.js';
 import type { AiDisclosureSetup } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 
 const ASSISTANT_NAME = 'Heinemann-Assistent';
-const OPERATOR_NOTE = 'Bei Rückfragen wenden Sie sich an service@example.invalid';
+const ADMIN_NOTE = 'Bei Rückfragen wenden Sie sich an service@example.invalid';
 
 describe('#648 — resolved AI-marking posture', () => {
   it('is quiet at the delivered state: no deviation, no boot warning', () => {
-    // `undefined` is the zero-config instance — the operator set no disclosure
+    // `undefined` is the zero-config instance — the administrator set no disclosure
     // field at all.
     const posture = describeAiDisclosurePosture(undefined);
 
@@ -71,7 +71,7 @@ describe('#648 — resolved AI-marking posture', () => {
       ['telegram'],
     );
     assert.equal(posture.deviates, true);
-    assert.equal(posture.source, 'operator');
+    assert.equal(posture.source, 'admin');
 
     const warning = formatDisclosureBootWarning(posture);
     assert.ok(warning?.includes('telegram=concise'));
@@ -84,7 +84,7 @@ describe('#648 — resolved AI-marking posture', () => {
 
   it('treats a global level change as a deviation on every channel', () => {
     // The case a per-channel-only check would miss: no overrides at all, but
-    // the operator switched the global default off.
+    // the administrator switched the global default off.
     const posture = describeAiDisclosurePosture({ level: 'off' });
 
     assert.equal(posture.deviates, true);
@@ -95,7 +95,7 @@ describe('#648 — resolved AI-marking posture', () => {
 
   it('says so when an override cannot fire yet instead of implying it does', () => {
     // Only teams/slack/telegram ever carry a `channelKind` into a turn. An
-    // operator who sets `web=off` and still sees the marking is looking at a
+    // administrator who sets `web=off` and still sees the marking is looking at a
     // correct system and a stale expectation — silence here would read as
     // "your override is in force".
     const posture = describeAiDisclosurePosture({
@@ -150,31 +150,31 @@ describe('#648 — resolved AI-marking posture', () => {
     );
   });
 
-  it('never exposes the assistant name or the operator note', () => {
+  it('never exposes the assistant name or the administrator note', () => {
     // #648: "Keine Angabe im Health-Output, die Rückschlüsse auf Inhalte oder
-    // Nutzer erlaubt." The operator note is free-form, so this is asserted
+    // Nutzer erlaubt." The administrator note is free-form, so this is asserted
     // against the actual serialised payload rather than the type.
     const setup: AiDisclosureSetup = {
       level: 'concise',
       locale: 'en',
       assistantName: ASSISTANT_NAME,
-      operatorNote: OPERATOR_NOTE,
+      adminNote: ADMIN_NOTE,
     };
     const posture = describeAiDisclosurePosture(setup);
     const wire = JSON.stringify(buildDisclosureHealth(posture));
 
     assert.ok(!wire.includes(ASSISTANT_NAME), 'assistant name must not reach /health');
-    assert.ok(!wire.includes(OPERATOR_NOTE), 'operator note must not reach /health');
+    assert.ok(!wire.includes(ADMIN_NOTE), 'admin note must not reach /health');
     assert.ok(!wire.includes('service@example.invalid'));
 
-    // The operator-relevant fact — that they are SET — is still reported.
+    // The administrator-relevant fact — that they are SET — is still reported.
     assert.equal(posture.assistantNameConfigured, true);
-    assert.equal(posture.operatorNoteConfigured, true);
+    assert.equal(posture.adminNoteConfigured, true);
     assert.equal(posture.localeConfigured, true);
     // …and the posture object itself carries no values either.
     const postureWire = JSON.stringify(posture);
     assert.ok(!postureWire.includes(ASSISTANT_NAME));
-    assert.ok(!postureWire.includes(OPERATOR_NOTE));
+    assert.ok(!postureWire.includes(ADMIN_NOTE));
   });
 
   it('does not report an unreadable posture as the delivered state', () => {

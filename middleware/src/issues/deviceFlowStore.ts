@@ -1,11 +1,11 @@
 /**
  * In-memory store for in-flight GitHub device-flow authorizations,
- * keyed by the operator's session `sub`.
+ * keyed by the administrator's session `sub`.
  *
  * Holds the server-only `device_code` (the secret half — never sent to
  * the browser) plus the poll interval and an absolute expiry. One active
- * flow per operator (starting a new one replaces the old), so the map is
- * naturally bounded by the number of operators. Expiry is lazy (checked
+ * flow per administrator (starting a new one replaces the old), so the map is
+ * naturally bounded by the number of administrators. Expiry is lazy (checked
  * on `get`), so no timers are needed.
  *
  * Single-process by design; becomes a shared table if the middleware ever

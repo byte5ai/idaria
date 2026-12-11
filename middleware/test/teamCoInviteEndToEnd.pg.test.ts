@@ -6,7 +6,7 @@
  * lead leaves, the room ends and the kernel takes out what it brought in.
  *
  * Real: the full core migration ledger on a fresh schema, the config store,
- * the consultation store, the team store, the operator teams router over
+ * the consultation store, the team store, the administrator teams router over
  * HTTP, the management router with its availability rule and the room
  * question, the index of coupled rooms, the chat event hub and the
  * scoped CoreApi a channel plugin gets. Only the chat platform is a
@@ -39,7 +39,7 @@ import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scoped
 import { ChannelProviderRegistry } from '../src/channels/sessionCapabilities/providerRegistry.js';
 import { ConsultationStore } from '../src/consultation/consultationStore.js';
 import { runCoreMigrations } from '../src/platform/coreMigrations.js';
-import { createOperatorAgentTeamsRouter } from '../src/routes/operatorAgentTeams.js';
+import { createAdminAgentTeamsRouter } from '../src/routes/adminAgentTeams.js';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
@@ -212,13 +212,13 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
       },
     });
 
-    // The operator side, over HTTP.
+    // The administrator side, over HTTP.
     const app = express();
     app.use(signedInAs());
     app.use(express.json());
     app.use(
-      '/api/v1/operator',
-      createOperatorAgentTeamsRouter({
+      '/api/v1/admin',
+      createAdminAgentTeamsRouter({
         getConfigStore: () => config,
         teamStore: teams,
         onTeamChanged: () => rooms.refresh(),
@@ -231,7 +231,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
-    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/agents`;
+    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/agents`;
   });
 
   after(async () => {
@@ -285,7 +285,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   const statusIn = (list: Array<Record<string, unknown>>, chat: string): Record<string, unknown> =>
     Object.fromEntries(list.filter((i) => i['chat_id'] === chat).map((i) => [i['member'], i['status']]));
 
-  it('the operator builds the team: management leads accounting and HR', async () => {
+  it('the administrator builds the team: management leads accounting and HR', async () => {
     for (const member of ['accounting', 'hr']) {
       const res = await fetch(`${base}/management/team/members/${member}`, {
         method: 'PUT',
@@ -362,7 +362,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     );
   });
 
-  it('where the platform lets only a person add a bot, the operator sees that and the link', async () => {
+  it('where the platform lets only a person add a bot, the administrator sees that and the link', async () => {
     await personAdds('private-finance', 'bot:management', MARTA);
     assert.deepEqual([...(rooms_.get('private-finance') ?? [])], ['bot:management']);
     const waiting = (await invitations()).filter((i) => i['chat_id'] === 'private-finance');

@@ -53,7 +53,7 @@ class FakePluginVerdictStore implements PluginVerdictStore {
     const key = `${row.contentHash}:${row.verifierVersion}`;
     // Mirror the SQL upsert: scan columns are rewritten; the acknowledgement survives
     // only while the new severity is equal or BETTER than the severity the
-    // operator acknowledged (a worse re-scan result clears the acknowledgement).
+    // administrator acknowledged (a worse re-scan result clears the acknowledgement).
     const existing = this.rows.get(key);
     const ackedSeverity =
       this.ackSeverities.get(key) ?? (existing ? existing.severity : undefined);
@@ -197,7 +197,7 @@ describe('createPluginScanScheduler', () => {
       .scheduleScan(scanInput());
     await store.upsertPluginVerdictAcknowledgement('sha-1', PLUGIN_SCANNER_VERSION, 'op@example.com');
 
-    // scan_failed is retried; the operator acknowledged a FAILED scan, never these
+    // scan_failed is retried; the administrator acknowledged a FAILED scan, never these
     // findings — a high_risk upgrade must invalidate the acknowledgement.
     await createPluginScanScheduler({
       store,

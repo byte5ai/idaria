@@ -155,7 +155,7 @@ export const INTERN_FIELD_EXEMPT_TOOLS: ReadonlyMap<string, readonly string[]> =
   // their zone, state, runs and cost are kernel state the model must confirm
   // to the person ("fires at 11:48"). The purpose the model wrote (run on the
   // restored input, so it may carry real names), the last outcome and pause
-  // reason (may quote a failed tool's error) and an operator's target label
+  // reason (may quote a failed tool's error) and an administrator's target label
   // are withheld.
   ...TRIGGER_TOOL_NAMES.map((name): [string, readonly string[]] => [name, TRIGGER_WITHHELD_FIELDS]),
 ]);

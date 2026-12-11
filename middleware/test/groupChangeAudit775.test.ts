@@ -42,13 +42,13 @@ describe('#775 groupChangeAuditEntry', () => {
     assert.equal(entry.actor.email, 'demo@byte5.de');
   });
 
-  test('the operator fallback is preserved rather than dropped', () => {
+  test('the administrator fallback is preserved rather than dropped', () => {
     // No session at all: the closure used to lose nothing here by accident
-    // (the string 'operator' also failed the uuid cast). The mapper keeps it
+    // (the string 'admin' also failed the uuid cast). The mapper keeps it
     // in the free-text email column — an audit row with no actor at all
     // would be worse than one with a non-address marker.
     const entry = groupChangeAuditEntry({
-      actor: 'operator',
+      actor: 'admin',
       groupKey: 'r',
       action: 'add',
       memberId: 'user:u-1',
@@ -56,6 +56,6 @@ describe('#775 groupChangeAuditEntry', () => {
     });
 
     assert.equal(entry.actor.id, undefined);
-    assert.equal(entry.actor.email, 'operator');
+    assert.equal(entry.actor.email, 'admin');
   });
 });

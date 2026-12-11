@@ -2,7 +2,7 @@
 //
 // The instance already knows chats: every chat one of its bots was
 // added to or wrote in left a chat reference
-// (`teams_chat_refs`, kernel-owned). Those are the chats an operator
+// (`teams_chat_refs`, kernel-owned). Those are the chats an admin
 // is most likely to want for the next agent, they cost one indexed query
 // instead of a minute of Graph paging, and they are the default list of the
 // picker. Everything else is found by search or typed as an id or a link.

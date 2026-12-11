@@ -22,6 +22,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   '_profile_storage_migrations',
   '_routine_migrations',
   'admin_audit',
+  'admin_direct_sends',
   'agent_archetypes',
   'agent_blueprints',
   'agent_availability_principals',
@@ -198,6 +199,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'nudge_state',
   'observed_chat_invites',
   'open_card_questions',
+  // Name of the time before the administrator rename (core 0160 renames the
+  // table); the file that created it is still applied, so it stays protected.
   'operator_direct_sends',
   'platform_settings',
   'plugin_access_scope_grants',

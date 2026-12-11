@@ -36,7 +36,7 @@ export const DEFAULT_WORKSPACE_PACKAGES_ROOT = path.join(
 
 /**
  * Build-time-only deps the boilerplate's `scripts/build-zip.mjs` needs but
- * the runtime never imports. Kept middleware-side so the operator-facing
+ * the runtime never imports. Kept middleware-side so the administrator-facing
  * boilerplate `package.json` stays runtime-only (devDependencies in the
  * boilerplate would ship into the uploaded zip and confuse `npm install
  * --omit=dev` consumers). The build-template merges these in alongside
@@ -56,7 +56,7 @@ export const BUILD_TIME_ONLY_DEPS: Readonly<Record<string, string>> = {
   '@types/react-dom': '^18.3.1',
   // B.12 production-fix — @types/express is needed at tsc-time for the
   // codegen-emitted UiRouter (`import { Router } from 'express'`) and
-  // for any operator-authored admin-ui ctx.routes.register() body. The
+  // for any administrator-authored admin-ui ctx.routes.register() body. The
   // express runtime itself is now declared as a peerDep on the
   // boilerplate (so it lands in the plugin's npmDeps automatically),
   // but @types/express needs a host-managed pin because the agent's

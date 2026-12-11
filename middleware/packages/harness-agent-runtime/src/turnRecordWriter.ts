@@ -245,7 +245,7 @@ export class TurnRecordWriter {
     if (this.#tailOnlyTurns.delete(turnId)) return;
     const allowed = settledGate(this.deps.memoryExtractionAllowed);
     // The switch is read when the extraction would start, not when the turn
-    // began: a deferred row may commit after the operator turned it off.
+    // began: a deferred row may commit after the administrator turned it off.
     const extract = (): void =>
       void allowed().then(async (ok) => {
         if (ok) await extractor.extractAndIngest({ turnId, ...facts, entityRefs });

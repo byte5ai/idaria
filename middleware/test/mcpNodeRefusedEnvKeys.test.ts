@@ -7,7 +7,7 @@ import { mcpNode, stdioRefusedEnvKeys } from '../src/routes/agentBuilder.js';
 
 /**
  * #2529 / ADR-0402 — the MCP server list names the stored stdio config keys the
- * spawn check refuses, so the operator sees why a server does not start.
+ * spawn check refuses, so the administrator sees why a server does not start.
  */
 
 function row(transport: 'stdio' | 'http', keys: readonly string[]): McpServerRow {

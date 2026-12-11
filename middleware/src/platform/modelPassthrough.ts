@@ -1,17 +1,17 @@
 import { admitModelCall } from '@idaria/llm-provider';
-import { perCallerService, type ModelPassthroughService, type OperatorJob, type OperatorJobsService, type PerCallerFactory } from '@idaria/plugin-api';
+import { perCallerService, type ModelPassthroughService, type AdminJob, type AdminJobsService, type PerCallerFactory } from '@idaria/plugin-api';
 
 import type { PluginKind } from '../api/admin-v1.js';
 
 import type { ModelWorkHandle, ModelWorkRuns } from './modelWorkRuns.js';
 
 /**
- * Spec 2042 §5.10 — operator jobs and Anthropic Messages passthrough for
- * system functions (`operatorJobs@1`, `modelPassthrough@1`, plugin-api
+ * Spec 2042 §5.10 — administrator jobs and Anthropic Messages passthrough for
+ * system functions (`adminJobs@1`, `modelPassthrough@1`, plugin-api
  * `modelPassthrough.ts`).
  *
  * The module holds no model credentials and talks to no model API: the
- * kernel opens the job (a recorded operator job with budget, deadline and
+ * kernel opens the job (a recorded administrator job with budget, deadline and
  * cancel), takes the instance's Anthropic credentials, admits each call in
  * the job's execution context and returns the provider's response. A job
  * object is only valid when this kernel issued it; one the plugin built
@@ -55,17 +55,17 @@ export interface ModelPassthroughDeps {
 }
 
 export interface ModelPassthroughServices {
-  operatorJobsFor(pluginId: string): OperatorJobsService;
+  adminJobsFor(pluginId: string): AdminJobsService;
   passthroughFor(pluginId: string): ModelPassthroughService;
 }
 
 export function createModelPassthrough(deps: ModelPassthroughDeps): ModelPassthroughServices {
   // Only kernel-issued jobs, and only by the plugin they were issued to.
-  const issued = new WeakMap<OperatorJob, { readonly handle: ModelWorkHandle; readonly pluginId: string }>();
+  const issued = new WeakMap<AdminJob, { readonly handle: ModelWorkHandle; readonly pluginId: string }>();
   const fetchImpl = deps.fetchImpl ?? fetch;
 
   return {
-    operatorJobsFor(pluginId) {
+    adminJobsFor(pluginId) {
       return {
         async open(input) {
           if (typeof input.kind !== 'string' || !JOB_KIND_PATTERN.test(input.kind)) {
@@ -76,14 +76,14 @@ export function createModelPassthrough(deps: ModelPassthroughDeps): ModelPassthr
           const handle = await deps.runs.open(
             {
               kind: `${pluginId}:${input.kind}`.slice(0, 100),
-              context: 'operator_job',
+              context: 'admin_job',
               budgetCalls,
               deadlineMs,
               effects: (Array.isArray(input.effects) ? input.effects : []).map(String).slice(0, 20),
             },
             input.startedBy,
           );
-          const job: OperatorJob = {
+          const job: AdminJob = {
             id: handle.id,
             signal: handle.signal,
             end: (outcome) => handle.finish(outcome),
@@ -99,7 +99,7 @@ export function createModelPassthrough(deps: ModelPassthroughDeps): ModelPassthr
         async forwardAnthropicMessages(input) {
           const entry = issued.get(input.job);
           if (!entry || entry.pluginId !== pluginId) {
-            throw new ModelPassthroughError('model_passthrough.unknown_job', 'the job was not opened through operatorJobs for this plugin');
+            throw new ModelPassthroughError('model_passthrough.unknown_job', 'the job was not opened through adminJobs for this plugin');
           }
           const { apiKey, baseURL } = deps.anthropic();
           if (!apiKey) {

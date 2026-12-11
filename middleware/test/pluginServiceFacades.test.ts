@@ -904,7 +904,7 @@ describe('ADR 0446 · the kernel resolves the responder of an await', () => {
     assert.deepEqual(await responderHolderIds(src, 'teams', { kind: 'teams-aad', id: aad }, () => {}), ['alice@contoso.com']);
   });
 
-  it('an operator link to an account or a directory person decides first, canonicalised', async () => {
+  it('an administrator link to an account or a directory person decides first, canonicalised', async () => {
     assert.deepEqual(
       await responderHolderIds(sources({ linkedUserId: 'acct-1' }).src, 'teams', { kind: 'teams-aad', id: aad }, () => {}),
       ['bob@contoso.com'],

@@ -39,7 +39,7 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
  */
 
 const SIGNING_KEY = new Uint8Array(32).fill(7);
-const OPERATOR = 'operator@example.com';
+const ADMIN = 'admin@example.com';
 const PLUGIN = '@idaria/agent-hr-dash';
 const SLUG = '/p/agent-hr-dash';
 const TEAMS_PREFIX = `${SLUG}/teams`;
@@ -56,7 +56,7 @@ function productionSessionGate(): RequestHandler {
   return createSessionGate({
     identity: requestIdentity,
     signingKey: SIGNING_KEY,
-    whitelist: new EmailWhitelist(OPERATOR),
+    whitelist: new EmailWhitelist(ADMIN),
   }) as unknown as RequestHandler;
 }
 
@@ -64,16 +64,16 @@ function kernelRequireAuth(): RequestHandler {
   return createRequireAuth({
     identity: requestIdentity,
     signingKey: SIGNING_KEY,
-    whitelist: new EmailWhitelist(OPERATOR),
+    whitelist: new EmailWhitelist(ADMIN),
     publicPaths: publicPaths(),
   }) as unknown as RequestHandler;
 }
 
-async function operatorCookie(): Promise<string> {
+async function adminCookie(): Promise<string> {
   const token = await signSession(
     {
       sub: 'op-1',
-      email: OPERATOR,
+      email: ADMIN,
       display_name: 'Op',
       provider: 'local',
       role: 'admin',
@@ -249,10 +249,10 @@ describe("#1620 — auth:'teams-sso' plugin route", () => {
     });
   }
 
-  it('an operator session cookie alone does NOT open it (pure teams-sso)', async () => {
+  it('an administrator session cookie alone does NOT open it (pure teams-sso)', async () => {
     const h = await builderTopology(true);
     try {
-      const res = await getData(h, { Cookie: await operatorCookie() });
+      const res = await getData(h, { Cookie: await adminCookie() });
       assert.equal(res.status, 401);
       assert.deepEqual(await res.json(), UNAUTHORIZED_BODY);
     } finally {
@@ -264,7 +264,7 @@ describe("#1620 — auth:'teams-sso' plugin route", () => {
     const h = await builderTopology(true);
     try {
       const res = await getData(h, {
-        Cookie: await operatorCookie(),
+        Cookie: await adminCookie(),
         Authorization: `Bearer ${mintTeamsToken({ forged: true })}`,
       });
       assert.equal(res.status, 401);
@@ -273,7 +273,7 @@ describe("#1620 — auth:'teams-sso' plugin route", () => {
     }
   });
 
-  it('without the operator grant even a valid token is not served', async () => {
+  it('without the administrator grant even a valid token is not served', async () => {
     const h = await builderTopology(false);
     try {
       const res = await getData(h, { Authorization: `Bearer ${mintTeamsToken()}` });
@@ -417,15 +417,15 @@ describe('#1620 — the Builder topology around a teams-sso route', () => {
     }
   });
 
-  it('the browser page stays session-gated: anonymous → 401, operator → 200', async () => {
+  it('the browser page stays session-gated: anonymous → 401, administrator → 200', async () => {
     const h = await builderTopology(true);
     try {
       const anonymous = await fetch(`${h.baseUrl}${SLUG}/absences`);
       assert.equal(anonymous.status, 401);
-      const operator = await fetch(`${h.baseUrl}${SLUG}/absences`, {
-        headers: { Cookie: await operatorCookie() },
+      const admin = await fetch(`${h.baseUrl}${SLUG}/absences`, {
+        headers: { Cookie: await adminCookie() },
       });
-      assert.equal(operator.status, 200);
+      assert.equal(admin.status, 200);
     } finally {
       h.server.close();
     }
@@ -447,7 +447,7 @@ describe('#1620 — the Builder topology around a teams-sso route', () => {
     const h = await builderTopology(true);
     try {
       const res = await fetch(`${h.baseUrl}${TEAMS_PREFIX}/payroll`, {
-        headers: { Cookie: await operatorCookie() },
+        headers: { Cookie: await adminCookie() },
       });
       assert.equal(res.status, 404);
     } finally {

@@ -3,7 +3,7 @@
  * manifest block (or a bundled built-in) contributes to the runtime catalog.
  * It is purely declarative data: which wire format to speak, where the API
  * lives, vendor quirks for the OpenAI-compatible adapter, compliance hints for
- * the operator UI, and the models served. The runtime catalog + the resolution
+ * the admin UI, and the models served. The runtime catalog + the resolution
  * seam that consume this live in `@idaria/llm-provider`.
  */
 import type { ModelClass, ModelInfo } from './models.js';
@@ -35,7 +35,7 @@ export interface ProviderQuirks {
   readonly extraBody?: Record<string, unknown>;
 }
 
-/** Provider data-protection hints for the operator UI. Defaults are the safe
+/** Provider data-protection hints for the admin UI. Defaults are the safe
  *  conservative choice: a provider with no policy is treated as a third-party,
  *  non-EU processor (disclosure shown, no EU-hosting note). */
 export interface ProviderPolicy {
@@ -123,10 +123,10 @@ export interface LlmProviderDescriptor {
   readonly wireFormat: WireFormat;
   /** Default API base URL (e.g. `https://api.minimax.io/v1`). */
   readonly baseURL: string;
-  /** Optional config key an operator can set to override `baseURL` per scope. */
+  /** Optional config key an administrator can set to override `baseURL` per scope. */
   readonly baseUrlConfigKey?: string;
   readonly quirks?: ProviderQuirks;
-  /** Operator-UI compliance hints (not LLM behaviour) surfaced on the admin
+  /** Admin-UI compliance hints (not LLM behaviour) surfaced on the admin
    *  providers page so the view stays data-driven instead of hard-coding ids. */
   readonly policy?: ProviderPolicy;
   /** Declared when the provider connects via an OAuth login instead of (or in

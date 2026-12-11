@@ -17,7 +17,7 @@ import { answerInternalError, READ_FAILED_TEXT, REQUEST_FAILED_TEXT } from './in
 import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
- * Operator-facing self-update surface (#432).
+ * Administrator-facing self-update surface (#432).
  *
  * Mounted at `/api/v1/admin/update` behind `requireAuth` (cookie session JWT),
  * the same admin surface the Danger Zone uses — not the machine-to-machine
@@ -153,7 +153,7 @@ export function createAdminUpdateRouter(deps: AdminUpdateDeps): Router {
       },
       executor,
       auditAvailable: deps.audit !== undefined,
-      // Lets the admin page print the operator's ACTUAL manual command instead
+      // Lets the admin page print the administrator's ACTUAL manual command instead
       // of one with `<middleware-app>` in it. Non-sensitive: a Fly app name is
       // already public in the app's hostname.
       platform: deps.platform,
@@ -178,7 +178,7 @@ export function createAdminUpdateRouter(deps: AdminUpdateDeps): Router {
   });
 
   router.post('/', async (req: Request, res: Response) => {
-    const operator = signedInEmail(req);
+    const admin = signedInEmail(req);
     const parsed = UpdateBodySchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(res, 400, 'invalid_request', { issues: parsed.error.issues });
@@ -196,9 +196,9 @@ export function createAdminUpdateRouter(deps: AdminUpdateDeps): Router {
     }
     const target = toTag(targetVersion);
 
-    // Server-side type-to-confirm — the operator retypes the exact target tag.
+    // Server-side type-to-confirm — the administrator retypes the exact target tag.
     // Compared against the CANONICAL form so `0.75.0` typed against a `v0.75.0`
-    // target still has to match the tag the operator was shown.
+    // target still has to match the tag the administrator was shown.
     if (toTag(confirm.trim()) !== target) {
       sendError(res, 400, 'confirmation_mismatch');
       return;
@@ -233,7 +233,7 @@ export function createAdminUpdateRouter(deps: AdminUpdateDeps): Router {
     let entryId: string;
     try {
       const entry = await deps.audit.recordRequest({
-        actor: operator,
+        actor: admin,
         fromVersion: current.version,
         toVersion: target,
       });

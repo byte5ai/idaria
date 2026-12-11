@@ -116,7 +116,7 @@ function collectSlotHints(
  *
  *   - the JSON shape it must emit
  *   - the exact slot ids to fill (in render order)
- *   - the operator-authored hint for each slot
+ *   - the administrator-authored hint for each slot
  *   - explicit prohibitions on authoring data sections itself
  *
  * Language is German to match the existing routine prompts in this

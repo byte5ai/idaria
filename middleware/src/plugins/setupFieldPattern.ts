@@ -45,7 +45,7 @@
  * plugin author would write it innocently). That is the right trade — but a
  * rejected pattern must never *silently* disable validation, which is why
  * rejections are recorded in {@link getPatternProblems} and surfaced on the
- * setup field as `pattern_unavailable` so the operator can see the field is
+ * setup field as `pattern_unavailable` so the administrator can see the field is
  * unchecked. See `manifestLoader.ts` / `installService.ts`.
  *
  * WHY NOT RE2? A linear-time matcher would remove the need for (a) entirely,
@@ -102,7 +102,7 @@ export const PATTERN_MATCH_BUDGET_MS = 250;
 
 /**
  * How many times in a row a pattern must overrun before it is reported to the
- * operator as unusable.
+ * administrator as unusable.
  *
  * An overrun is evidence about ONE execution — the host may simply have been
  * busy — whereas {@link getPatternProblems} is a durable statement about the
@@ -430,7 +430,7 @@ const problems: PatternProblem[] = [];
 
 /**
  * Every pattern this process refused. Read by diagnostics / support bundles.
- * The per-field signal the OPERATOR sees is `PluginSetupField.pattern_unavailable`,
+ * The per-field signal the ADMINISTRATOR sees is `PluginSetupField.pattern_unavailable`,
  * set by the manifest projections when {@link compileSetupPattern} returns null.
  */
 export function getPatternProblems(): readonly PatternProblem[] {
@@ -738,7 +738,7 @@ export async function matchWithBudget(
 
 /**
  * Boot the pattern worker ahead of any request. Optional but wired into
- * middleware startup: without it the FIRST operator to save a credential pays
+ * middleware startup: without it the FIRST administrator to save a credential pays
  * thread creation, which measured ~838 ms (#607). Idempotent, never throws,
  * and cheap to skip — the worker is created on demand regardless.
  */
@@ -864,12 +864,12 @@ export async function checkSetupFieldPattern(
   const outcome = await matchWithBudget(regex, value);
   if (outcome === 'overrun') {
     // We cannot prove the value is acceptable, so this WRITE fails closed and
-    // the operator sees the field's generic "wrong format" copy — unchanged.
+    // the administrator sees the field's generic "wrong format" copy — unchanged.
     //
     // The durable verdict is a separate question. One overrun does not prove
     // the pattern is broken; it may just be a busy host losing a race with the
     // budget. Only a run of them earns an entry in the problems registry,
-    // because that entry is what tells the operator the field is permanently
+    // because that entry is what tells the administrator the field is permanently
     // unchecked (#607).
     const proven = noteOverrun(context, field.pattern);
     console.error(

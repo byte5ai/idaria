@@ -13,7 +13,7 @@
  *   - `codeEntry` (#1084): the paste prompt decides. The CLI bundled in the
  *     image (2.1.187) prints "Opening browser…" and "If the browser didn't
  *     open…" and THEN waits on a stdin paste prompt — the old rule read those
- *     two lines as a browser callback and left the operator without a code
+ *     two lines as a browser callback and left the administrator without a code
  *     field. Any paste prompt ⇒ `true` (2.1.187 and 2.1.259 alike, the UI
  *     polls in parallel), a URL with no prompt ⇒ `false`; a paste prompt that
  *     arrives a few ms after the callback lines still counts; start resolves
@@ -268,7 +268,7 @@ describe('cliAuthService — OM-73 exit-code handling + flow detection', () => {
     const res = await start(REAL_2_1_187_OUTPUT);
     assert.equal(res.codeEntry, true);
 
-    // Operator pastes the code; submit writes stdin and sleeps before its
+    // Administrator pastes the code; submit writes stdin and sleeps before its
     // first detection poll. The CLI accepts the code and exits 0 meanwhile.
     const submit = submitCliCode(res.sessionId, 'the-code');
     await delay(5);

@@ -39,7 +39,7 @@ export interface MemoryPurgeCounts {
   datasets?: number;
   processes?: number;
   identity?: number;
-  /** ADR-0420 — rows of the operator direct-send log. */
+  /** ADR-0420 — rows of the administrator direct-send log. */
   directSends?: number;
   /** ADR-0415 — upload bindings and `turnUploads@1` audit rows of the person. */
   turnUploads?: number;

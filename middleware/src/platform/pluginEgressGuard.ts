@@ -17,7 +17,7 @@ import { isPublicIp } from './ssrfGuard.js';
  * makes, whether its effective network permission covers the host:
  *
  *   - the static hosts of its manifest (`permissions.network.outbound`,
- *     including `$config.*` hosts the operator entered), the operator's
+ *     including `$config.*` hosts the administrator entered), the administrator's
  *     `host_list` hosts in `allowlist` mode, or any public host in
  *     `public-web` mode (literal private addresses refused);
  *   - never the endpoints of the installed model providers, unless the

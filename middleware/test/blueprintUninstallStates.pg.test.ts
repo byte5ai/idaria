@@ -176,7 +176,7 @@ await contractSuite('criterion 37: uninstalling a blueprint plugin in every proc
     assert.deepEqual(pending.rows, [{ state: 'pending', attempts: 1 }]);
     await c.k.stop();
 
-    // Restart with the plugin still installed; the operator repeats the
+    // Restart with the plugin still installed; the administrator repeats the
     // uninstall after re-enabling the agent the crash left half-done.
     c.k = await bootModeratorKernel({ pool: c.pool, installed: [ENGINE_PLUGIN, BUSINESS_PLUGIN] });
     await c.k.store.updateAgent((await c.k.store.getAgentBySlug('ava'))!.id, { status: 'enabled' });

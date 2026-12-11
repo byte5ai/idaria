@@ -180,11 +180,11 @@ describe('memory-access oracle', () => {
       false,
       'visibility does not widen members',
     );
-    const operator = mk({
+    const admin = mk({
       owners: [],
       visibility: 'private',
       originAgent: 'none',
-      authorship: 'operator',
+      authorship: 'admin',
       provenance: 'protected',
     });
     const autoDurable = mk({
@@ -195,9 +195,9 @@ describe('memory-access oracle', () => {
       provenance: 'protected',
     });
     assert.equal(
-      expected(room1Alice, 'members', operator).allowed,
+      expected(room1Alice, 'members', admin).allowed,
       true,
-      'operator-authored passes',
+      'admin-authored passes',
     );
     assert.equal(
       expected(room1Alice, 'members', autoDurable).allowed,

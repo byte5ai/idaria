@@ -10,7 +10,7 @@ import {
  * Phase 3 / OB-67 Slice 9 — XML `<personality>`-section builder.
  *
  * Lifts a PersonalityConfig + model family to a deterministic system-prompt
- * fragment. Only delta-based axes (operator-set values that diverge
+ * fragment. Only delta-based axes (administrator-set values that diverge
  * meaningfully from the family default) and the optional `custom_notes`
  * carry through — neutral axes are silenced so the prompt stays terse
  * and the cache key only churns when settings actually changed.
@@ -24,7 +24,7 @@ import {
  *   - sarcasm: very high — wry, ironic, biting wit is welcome
  *   - warmth: noticeably lower — keep emotional distance
  *
- *   Personal notes from the operator:
+ *   Personal notes from the administrator:
  *   Antworte auf Deutsch wenn der User auf Deutsch schreibt.
  *   </personality>
  *
@@ -172,7 +172,7 @@ export interface ComposePersonalityInput {
 
 /**
  * Render the `<personality>…</personality>` system-prompt section. Returns an
- * empty string when there is nothing meaningful to emit (operator
+ * empty string when there is nothing meaningful to emit (administrator
  * cleared the block, all axes are within neutral threshold AND no
  * custom_notes).
  */
@@ -204,7 +204,7 @@ export function composePersonalitySection({
   }
   if (notes.length > 0) {
     if (deltas.length > 0) lines.push('');
-    lines.push('Personal notes from the operator:');
+    lines.push('Personal notes from the administrator:');
     lines.push(notes);
   }
   lines.push('</personality>');

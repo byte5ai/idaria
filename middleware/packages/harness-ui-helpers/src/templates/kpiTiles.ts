@@ -5,7 +5,7 @@
  * grid utilities — 1-tile centred, 2-tile two-column, 3+ wraps to 2 cols
  * on mobile / 3-4 cols on wider viewports.
  *
- * Operator binds tiles to a tool output via spec.ui_routes.data_binding;
+ * Administrator binds tiles to a tool output via spec.ui_routes.data_binding;
  * the bound tool must produce a `Tile[]` shape directly (no item-template
  * interpolation here — values land verbatim, html-escaped at render-time).
  */

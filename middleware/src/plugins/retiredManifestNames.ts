@@ -17,11 +17,13 @@
  * The names themselves are spelled where they are read: the removed
  * permission in `retiredPluginPermissions.ts`, the renamed omissions in
  * `blueprintManifest.ts`, the renamed template key in
- * `agentTemplateManifest.ts`. Nothing here keeps an old name alive.
+ * `agentTemplateManifest.ts`, the administrator's audience value and service
+ * ids in `retiredAdminManifestNames.ts`. Nothing here keeps an old name alive.
  */
 import { renamedTemplateKeyOf } from './agentTemplateManifest.js';
 import { renamedBlueprintBlockOf, renamedBlueprintIdOf, renamedOmissionOf } from './blueprintManifest.js';
 import { renamedChatNameOf } from './retiredChatManifestNames.js';
+import { retiredAdminNameOf } from './retiredAdminManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /** The last segment of the refusal code (`package.<reason>`, `install.<reason>`). */
@@ -79,6 +81,8 @@ export function retiredManifestNameOf(manifest: unknown): RetiredManifestName | 
   if (templateKey) return { reason: 'retired_manifest_name', ...templateKey };
   const chatName = renamedChatNameOf(doc);
   if (chatName) return { reason: 'retired_manifest_name', ...chatName };
+  const adminName = retiredAdminNameOf(doc);
+  if (adminName) return { reason: 'retired_manifest_name', ...adminName };
   return undefined;
 }
 

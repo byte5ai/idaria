@@ -14,7 +14,7 @@ import type {
 } from '../src/plugins/manifestLoader.js';
 
 /**
- * #91 — PATCH /installed/:id/audit-mode. The operator mode switch for an
+ * #91 — PATCH /installed/:id/audit-mode. The administrator mode switch for an
  * audit/scanner plugin. The endpoint validates the mode enum, gates on the
  * manifest's `permissions.network.web_scanner` flag, and merges `audit_mode`
  * into the InstalledRegistry config.

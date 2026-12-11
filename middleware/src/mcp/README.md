@@ -2,14 +2,14 @@
 
 Exposes idaria's own tools over a **stateless Streamable-HTTP MCP server** so an
 external MCP client (Claude Desktop, an agent framework, your own service) can
-call them with an API key instead of driving the operator UI. This document is
+call them with an API key instead of driving the admin UI. This document is
 for **external API consumers** — if you are looking for how the endpoint is
 built, read the source in this directory, starting at `publicMcpServer.ts`.
 
 Mirrors the shape of `packages/harness-channel-api/README.md`, which documents
 the sibling public chat ingress.
 
-> **Dark by default.** The endpoint is not mounted at all unless the operator
+> **Dark by default.** The endpoint is not mounted at all unless the administrator
 > sets `PUBLIC_MCP_ENABLED=true`. If you get a 404, it is off.
 
 ## Surface
@@ -30,7 +30,7 @@ API key" below.
 
 There is **no session**. You do not need to call `initialize`, you will never be
 issued an `Mcp-Session-Id`, and you must not send one. Every POST is independently
-answered, which is what lets an operator run several idaria instances behind a
+answered, which is what lets an administrator run several idaria instances behind a
 load balancer and have any of them serve any of your requests.
 
 Practically: send the JSON-RPC request you want, on its own, every time.
@@ -75,7 +75,7 @@ Three consequences worth internalising before you file a bug:
    write scope, and `mcp:write` on its own is rejected as invalid at key-creation
    time.
 2. **The wildcard `*` does not grant writes.** This is deliberate: `*` is a
-   convenience for an operator's own tooling, and silently including "mutate
+   convenience for an administrator's own tooling, and silently including "mutate
    production data over the internet" in that convenience is not a trade anyone
    makes consciously.
 3. **`tools/list` shows you exactly what you can call — no more.** If a tool is
@@ -86,23 +86,23 @@ Three consequences worth internalising before you file a bug:
 
 ## Your key's tool allowlist
 
-Beyond scopes, the operator binds your key to:
+Beyond scopes, the administrator binds your key to:
 
 - **exactly one agent**, and
 - **an explicit list of tool names** on that agent.
 
 A key with no binding authenticates fine and reaches **zero** tools. Nothing is
-included until an operator names it — which is how integration-backed and
+included until an administrator names it — which is how integration-backed and
 write-capable tools (Odoo, Microsoft 365, Confluence) stay out of reach by
 default.
 
-Some tools can **never** be exposed here regardless of what an operator
+Some tools can **never** be exposed here regardless of what an administrator
 configures — the ones idaria's Privacy Shield deliberately exempts from masking
 because the agent needs to read its own state in clear (`memory`,
 `read_attachment`, and a small fixed set of others). Those are filtered out
 unconditionally.
 
-If a tool you expected is missing, ask the operator to add it to your key's
+If a tool you expected is missing, ask the administrator to add it to your key's
 binding. You cannot change it yourself.
 
 ## Calling a tool
@@ -141,13 +141,13 @@ the shape of the upstream system's rows.
 If masking is unavailable or fails, the call is **refused** rather than answered
 with unmasked data. You will see a JSON-RPC error (`-32603`, "privacy masking …"),
 not a result. That is intentional and not retryable in a tight loop — report it
-to the operator.
+to the administrator.
 
 **A tool that fails** is not a privacy failure. When the tool itself reports an
 error (an MCP tool's `isError` result, an upstream JSON-RPC error, a server that
 still needs an OAuth connection), you get an ordinary tool result with
 `isError: true` and a generic text. The tool's own error text is never served
-here, because it can quote the data the tool failed on; the operator finds the
+here, because it can quote the data the tool failed on; the administrator finds the
 call in the MCP audit log as "tool reported an error".
 
 ## When a tool needs more input (MRTR)
@@ -244,7 +244,7 @@ idaria's own MCP client speaks both since #562 phase 3.
 | Request body | 8 MB |
 | Per-tool execution time | 30 s, then the call errors |
 | Concurrent tool calls (whole endpoint) | 4; excess calls get "at capacity" |
-| Requests/minute | per-key, set by the operator |
+| Requests/minute | per-key, set by the administrator |
 | **Write** calls/minute | a **separate, tighter** per-key budget |
 
 Reads and writes draw on **different** rate-limit budgets. Exhausting your write
@@ -265,9 +265,9 @@ It rides in `params._meta` because **MCP standardizes no idempotency field**.
 That makes it advisory, and the guarantee is narrower than the name suggests:
 
 - It applies to **write tools only**: tools that declare themselves write-capable
-  and tools the operator listed under the binding's write tools. Reads ignore it
+  and tools the administrator listed under the binding's write tools. Reads ignore it
   (deduping a read would serve you stale data).
-- It is **process-local**, with a ~15 minute window. If the operator runs more
+- It is **process-local**, with a ~15 minute window. If the administrator runs more
   than one idaria instance behind a load balancer, **two requests carrying the
   same key can both execute** — they may land on different instances that share
   no dedupe state.
@@ -287,16 +287,16 @@ reconciliation) and treat this field as a bonus.
 
 ## Audit
 
-Every call — including every refusal — is recorded in the operator's MCP call log
+Every call — including every refusal — is recorded in the administrator's MCP call log
 with the acting identity of your key (`apikey:<id>`). Tool arguments and results
-are **not** recorded. The operator can see that you called `create_lead` and
+are **not** recorded. The administrator can see that you called `create_lead` and
 whether it succeeded; they cannot read the payload out of the audit trail.
 
 ## Getting an API key
 
-Keys are issued and managed by the idaria operator, not by external callers, and
+Keys are issued and managed by the idaria administrator, not by external callers, and
 are the **same keys** the public chat ingress uses — scopes decide which surface
-a given key can reach. Ask the operator to create one with the scopes and tool
+a given key can reach. Ask the administrator to create one with the scopes and tool
 allowlist you need; the plaintext token is shown to them exactly once, at
 creation time, and is never recoverable afterwards (only its hash is stored).
 

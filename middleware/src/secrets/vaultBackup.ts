@@ -22,7 +22,7 @@ import {
  *      list is pruned to the N newest objects per file. Errors during prune
  *      do not fail the snapshot.
  *   4. Status is observable via `getStatus()` — surfaced at
- *      /api/v1/admin/vault-status so an operator can confirm without SSH.
+ *      /api/v1/admin/vault-status so an administrator can confirm without SSH.
  */
 
 export interface VaultBackupOptions {
@@ -230,7 +230,7 @@ function isoDate(d: Date): string {
 
 /**
  * Disabled placeholder returned when env does not provide S3 credentials or
- * the operator explicitly turned the feature off. Lets callers ask for a
+ * the administrator explicitly turned the feature off. Lets callers ask for a
  * status without branching on `| undefined`.
  */
 export function createDisabledVaultBackupStatus(

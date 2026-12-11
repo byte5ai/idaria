@@ -118,7 +118,7 @@ export type AudienceMember =
     }
   | {
       readonly kind: 'unresolved';
-      /** Operator-readable. Belongs in logs, never in an HTTP body. */
+      /** Administrator-readable. Belongs in logs, never in an HTTP body. */
       readonly reason: string;
     };
 
@@ -141,7 +141,7 @@ export type Audience =
  * `closed` is not the same as `open` with an empty capability set, even though
  * both permit nothing. `open` means "we know exactly what this room allows and
  * it is nothing"; `closed` means "we could not establish the room". The first is
- * a policy outcome, the second is an outage — and an operator staring at a
+ * a policy outcome, the second is an outage — and an administrator staring at a
  * blocked workflow needs to tell them apart. Same reasoning as `partial` on
  * #333's group lookups.
  */
@@ -253,7 +253,7 @@ export async function resolveAudience<TParticipant>(
  * Subtracting denials AFTER the intersection is what makes them override groups.
  * If a prohibition were expressed as "simply do not grant it", then adding any
  * group that happens to confer the capability would silently lift it — an
- * operator's explicit "this person must never do X" would be undone by an
+ * administrator's explicit "this person must never do X" would be undone by an
  * unrelated group assignment somewhere else.
  */
 export function audienceFloor(audience: Audience): AudienceFloor {
@@ -333,9 +333,9 @@ const TOOL_CAPABILITY_PREFIX = 'tool:';
  * The tool-side twin of {@link UNRESTRICTED_HOST_CAPABILITY}. The audience
  * floor bounds what a ROOM may make an agent do; which tools exist for that
  * agent at all is decided by its grants (INV-8), not here. Enumerating every
- * tool name per principal would break the moment an operator grants an agent a
+ * tool name per principal would break the moment an administrator grants an agent a
  * new capability, so the default member baseline carries this token instead
- * and operators narrow it with explicit prohibitions (`tool:<name>` denials).
+ * and administrators narrow it with explicit prohibitions (`tool:<name>` denials).
  *
  * It is an ordinary capability, so it INTERSECTS: the room holds it only when
  * everyone present does.
@@ -361,7 +361,7 @@ export function hostCapability(host: string): Capability {
  * "May reach any host at all."
  *
  * The escape hatch that makes the host allow-list usable. Without it an
- * operator switching the intersection on would have to enumerate, per
+ * administrator switching the intersection on would have to enumerate, per
  * principal, every host every installed plugin might legitimately reach — and
  * anything they missed would break silently at the worst moment.
  *
@@ -383,7 +383,7 @@ export const UNRESTRICTED_HOST_CAPABILITY: Capability = 'net:*';
  *
  *  1. a `closed` floor allows nothing;
  *  2. an explicit **prohibition wins over everything**, including `net:*` —
- *     otherwise the unrestricted grant would quietly undo an operator's veto,
+ *     otherwise the unrestricted grant would quietly undo an administrator's veto,
  *     which is the one thing a veto must survive;
  *  3. `net:*` allows the rest;
  *  4. otherwise the host must be granted by name.

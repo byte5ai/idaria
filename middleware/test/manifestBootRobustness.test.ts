@@ -288,7 +288,7 @@ describe('OM-93 manifest directory optionality', { concurrency: false }, () => {
 
   it('warns when an explicitly configured options directory is missing', async () => {
     await withTempDir(async (dir) => {
-      const missing = path.join(dir, 'operator-configured-missing');
+      const missing = path.join(dir, 'admin-configured-missing');
       await withCapturedLogs(async ({ warnings, debug }) => {
         const catalog = new PluginCatalog({ manifestDir: missing });
         await catalog.load();

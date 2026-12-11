@@ -97,7 +97,7 @@ export async function retirePackageDir(
   } catch (err) {
     // The folder is usually simply gone (the typical re-upload case: the
     // package was deleted and is being restored), which is nothing to fix.
-    // Logged either way: the alternative is an operator who believes a
+    // Logged either way: the alternative is an administrator who believes a
     // rollback copy exists because the feature promises one.
     log(
       `[upload] ${replaced.id}: no rollback copy — could not retire ${replaced.path}: ${err instanceof Error ? err.message : String(err)}`,

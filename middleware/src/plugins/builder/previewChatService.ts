@@ -27,7 +27,7 @@ import type { DraftStore } from './draftStore.js';
 import { PreviewDraftAgentUnavailableError, type PreviewDraftAgentRef } from './previewDraftAgents.js';
 import type { PreviewHandle, PreviewToolDescriptor } from './previewRuntime.js';
 import type { AgentSpecSkeleton, TranscriptEntry } from './types.js';
-import { showToOperator } from './previewDraftFailure.js';
+import { showToAdmin } from './previewDraftFailure.js';
 import { describeInternalError } from '../../routes/internalErrorAnswer.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
@@ -39,7 +39,7 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
  * no identity, no role text and no grants of its own; it holds exactly the
  * tools the draft plugin registered via `ctx.tools.register` (captured on the
  * preview handle, never in the kernel's tool registry) and speaks as itself,
- * marked "preview". Its output goes only to the operator's admin UI (the
+ * marked "preview". Its output goes only to the administrator's admin UI (the
  * builder SSE route behind the admin session).
  *
  * The draft agent is an `agents` row with status `draft`, one per Builder
@@ -355,7 +355,7 @@ export class PreviewChatService {
       return;
     }
     if (askError) {
-      throw showToOperator(askError);
+      throw showToAdmin(askError);
     }
 
     yield { type: 'chat_message', role: 'assistant', text: assistantText };
@@ -449,7 +449,7 @@ function parseToolText(text: string): unknown {
  * subscription provider it has to run through the CLI for the same reason.
  */
 function defaultBuildHelper(opts: HelperBuildOptions): Askable {
-  // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an operator
+  // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an admin
   // job outside the Privacy Shield, like the `LocalHelper` below; only
   // IDARIA_PRIVACY_FORCE_SHIELDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
@@ -459,7 +459,7 @@ function defaultBuildHelper(opts: HelperBuildOptions): Askable {
       systemPrompt: opts.systemPrompt,
       model: opts.cliModel,
       tools: opts.tools,
-      // #1085 — the binary an operator installed through the UI, not PATH.
+      // #1085 — the binary an administrator installed through the UI, not PATH.
       resolveCliBinary: resolveClaudeCliBin,
       // #1072 — see `builderAgent.defaultBuildHelper`.
       onForeignToolUse: (toolName) => recordForeignToolCall(toolName, 'builder-preview'),
@@ -501,7 +501,7 @@ export function previewDraftAgentPrompt(
     '# Preview',
     'You are a neutral draft agent in the Plugin Builder preview. You have no ' +
       'identity and no role of your own. You test the capabilities of the draft ' +
-      `plugin "${name}" (${id} v${version}, kind ${kind}) for the operator who ` +
+      `plugin "${name}" (${id} v${version}, kind ${kind}) for the administrator who ` +
       'is building it.',
     toolNames.length > 0
       ? `Your only tools are the ones this plugin registers: ${toolNames.join(', ')}. ` +

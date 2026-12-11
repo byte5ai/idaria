@@ -24,7 +24,7 @@ import {
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
- * Operator settings overview — a single editable view of every `.env`-based
+ * Administrator settings overview — a single editable view of every `.env`-based
  * value that bootstrap writes into the runtime config-store / secret vault
  * (see `platform/settingsCatalog.ts`). Mounted at `/api/v1/admin/settings`.
  *
@@ -241,11 +241,11 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
     /** A change whose key IS a setting this server offers, rejected because the
      *  VALUE did not pass validation. It decides which code a fully-rejected
      *  batch answers with (see the `affected.size === 0` branch below): the
-     *  operator can only act on the right one, and "the field list is stale,
+     *  administrator can only act on the right one, and "the field list is stale,
      *  reload" is the wrong advice for a malformed API key. */
     let rejectedValue = false;
     /** Reject a change whose key is known but whose value is not. A
-     *  rejection with a code lets the web UI explain it in the operator's
+     *  rejection with a code lets the web UI explain it in the administrator's
      *  language (`errorHelp.<code>`); `message` stays as the English detail. */
     const rejectValue = (
       key: string,
@@ -323,7 +323,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
               const list = secretDelete.get(target) ?? [];
               list.push(def.secret.vaultKey);
               // Also delete the legacy fallback key, else readProviderApiKey keeps
-              // resolving the stale key and the operator's revoke is ineffective.
+              // resolving the stale key and the administrator's revoke is ineffective.
               if (legacyKey !== undefined) list.push(legacyKey);
               secretDelete.set(target, list);
             }
@@ -332,7 +332,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
             map[def.secret.vaultKey] = value;
             secretSet.set(scope, map);
             // Drop the now-redundant legacy key so it can't diverge from the
-            // canonical value the operator just set (writes run before deletes).
+            // canonical value the administrator just set (writes run before deletes).
             if (legacyKey !== undefined) {
               const dl = secretDelete.get(scope) ?? [];
               dl.push(legacyKey);
@@ -351,7 +351,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
     }
 
     if (affected.size === 0) {
-      // Nothing was written — but WHY decides what the operator should do, and
+      // Nothing was written — but WHY decides what the administrator should do, and
       // one code for both was a false diagnosis (#604). A value this server
       // refused has to be corrected; a key it does not offer at all (unknown,
       // or belonging to a plugin that is no longer installed) means the page's

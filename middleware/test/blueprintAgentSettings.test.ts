@@ -30,7 +30,7 @@ import {
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { AgentBlueprintSettingsStore } from '../src/platform/agentBlueprintSettingsStore.js';
 import { readBlueprintManifest } from '../src/plugins/blueprintManifest.js';
-import { createOperatorAgentBlueprintSettingsRouter } from '../src/routes/operatorAgentBlueprintSettings.js';
+import { createAdminAgentBlueprintSettingsRouter } from '../src/routes/adminAgentBlueprintSettings.js';
 import { registerBlueprint } from './_helpers/kernelBootHandles.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
@@ -181,7 +181,7 @@ describe('blueprint agent settings: route (#2066)', () => {
     app.use(express.json());
     app.use(
       '/agents',
-      createOperatorAgentBlueprintSettingsRouter({
+      createAdminAgentBlueprintSettingsRouter({
         getAgent: (slug) => Promise.resolve(agents[slug]),
         getStore: () => store,
         recordAudit: (entry) => {

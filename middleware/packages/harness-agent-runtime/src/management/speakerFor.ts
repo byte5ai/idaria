@@ -7,9 +7,9 @@ import type { AgentSpeaker } from '@idaria/plugin-api';
 
 import type { AgentRow } from '../registry/configStore.js';
 
-/** The same-origin path the operator API serves an agent's avatar under. */
+/** The same-origin path the administrator API serves an agent's avatar under. */
 export function agentAvatarUrl(slug: string, etag: string): string {
-  return `/api/v1/operator/agents/${encodeURIComponent(slug)}/identity/avatar?v=${encodeURIComponent(etag)}`;
+  return `/api/v1/admin/agents/${encodeURIComponent(slug)}/identity/avatar?v=${encodeURIComponent(etag)}`;
 }
 
 export function speakerFor(

@@ -231,7 +231,7 @@ describe('PackageUploadService ingest × scan scheduler (issue #453)', () => {
   });
 
   // #1401 — the rejection text is German (no request locale); `params` lets
-  // the web UI render the code in the operator's locale instead.
+  // the web UI render the code in the administrator's locale instead.
   it('sends params with a duplicate-version rejection', async () => {
     const svc = service();
     const upload = async (): Promise<unknown> =>
@@ -360,7 +360,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const result = (await svc.ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     })) as { ok: boolean; code: string; params?: unknown };
 
     assert.equal(result.ok, false);
@@ -399,7 +399,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const result = await service.ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
       allowDowngrade: true,
       downgradeConfirmation: {
         pluginId: '@test/scan-target',
@@ -425,7 +425,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const input = {
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     };
     const results = await Promise.all([service.ingest(input), service.ingest(input)]);
     assert.equal(results.filter((result) => result.ok).length, 1);
@@ -459,7 +459,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const result = await service.ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
       reviewedInstallation: { version: '2.0.0', manifestFingerprint: '0'.repeat(64) },
     });
     assert.equal(result.ok ? 'success' : result.code, 'package.install_review_stale');
@@ -482,7 +482,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const result = (await svc.ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
       allowDowngrade: true,
     })) as { ok: boolean; version: string; direction?: string };
 
@@ -490,7 +490,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     assert.equal(result.version, '1.0.0');
     assert.equal(result.direction, 'downgrade');
     assert.equal(packages.get('@test/scan-target')?.version, '1.0.0');
-    // The log line is the only trace an operator reading journald gets, and
+    // The log line is the only trace an administrator reading journald gets, and
     // before #1455 it read exactly like an upgrade.
     const ingestLine = logs.find((l) => l.startsWith('[upload] ingest OK'));
     assert.ok(ingestLine, `no ingest log line in ${JSON.stringify(logs)}`);
@@ -514,7 +514,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const forward = (await svc(seededStore(pre).store).ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     })) as { ok: boolean; direction?: string };
     assert.equal(forward.ok, true);
     assert.equal(forward.direction, 'upgrade');
@@ -528,7 +528,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const backward = (await svc(seededStore(final).store).ingest({
       fileBuffer: rcZip,
       originalFilename: 'scan-target-1.0.0-rc.1.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     })) as { ok: boolean; code?: string };
     assert.equal(backward.ok, false);
     assert.equal(backward.code, 'package.downgrade_blocked');
@@ -559,7 +559,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const result = await svc.ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
 
     assert.equal(result.ok, true);
@@ -581,7 +581,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
       hostDependencies: {},
       log: (m) => logs.push(m),
       // #1452 — this throw is swallowed by design today; #1455 only has to
-      // make sure it does not also cost the operator the way back.
+      // make sure it does not also cost the administrator the way back.
       onPackageReady: async () => {
         throw new Error('activate() blew up');
       },
@@ -590,7 +590,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const first = await svc.ingest({
       fileBuffer: await fixtureZip(),
       originalFilename: 'scan-target-1.0.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
     assert.equal(first.ok, true);
 
@@ -612,7 +612,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const second = await svc.ingest({
       fileBuffer: next,
       originalFilename: 'scan-target-1.1.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
     assert.equal(second.ok, true);
     assert.deepEqual((await fs.readdir(pluginDir)).sort(), ['.retired-1.0.0', '1.1.0']);
@@ -620,7 +620,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
 
   // The ZIP upload is the only way to reach the downgrade path from the UI,
   // so the refusal has to arrive as a client error with its params, not as a
-  // 400 the operator cannot act on.
+  // 400 the administrator cannot act on.
   it('answers the upload route with 409 + params, and honours the allow_downgrade field', async () => {
     const seed = await seedInstalled('@test/scan-target', '2.0.0');
     const { store, packages } = seededStore(seed);
@@ -765,7 +765,7 @@ describe('PackageUploadService ingest × activation failure (issue #1452)', () =
     assert.equal(
       entry?.activation_failure_count,
       1,
-      'one failure is enough — the operator must not wait for the circuit breaker',
+      'one failure is enough — the administrator must not wait for the circuit breaker',
     );
     assert.equal(
       (result as { activation_error?: string }).activation_error,
@@ -842,7 +842,7 @@ describe('PackageUploadService ingest × activation failure (issue #1452)', () =
     // A tool plugin latched `errored` at boot because a provider was missing:
     // `toolPluginRuntime` stored the requires list alongside the error, and
     // `bootstrap.retryErroredPlugins` reads exactly that list to auto-reset the
-    // plugin once the operator installs the provider. `markActivationFailed`
+    // plugin once the administrator installs the provider. `markActivationFailed`
     // treats an omitted list as "clear it", so recording a second failure
     // without forwarding it would strand the plugin: skipped on every
     // subsequent boot with nothing left to re-check.
@@ -880,7 +880,7 @@ describe('PackageUploadService ingest × activation failure (issue #1452)', () =
     assert.ok(reported && reported.length > 0, 'the caller gets something to show');
     assert.ok(
       (registry.get(PLUGIN_ID)?.last_activation_error ?? '').length > 0,
-      'and so does the next operator reading the registry',
+      'and so does the next administrator reading the registry',
     );
   });
 

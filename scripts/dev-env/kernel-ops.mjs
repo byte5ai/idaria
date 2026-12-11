@@ -1,4 +1,4 @@
-// Operator-API steps shared by the dev-env scripts (seed, scenario, teams):
+// Administrator-API steps shared by the dev-env scripts (seed, scenario, teams):
 // making the agent runtime usable and installing plugins from the registry.
 import { KernelError } from './kernel-client.mjs';
 
@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function agentRuntimeUp(k) {
   try {
-    await k.get('/api/v1/operator/agents');
+    await k.get('/api/v1/admin/agents');
     return true;
   } catch (err) {
     if (!(err instanceof KernelError) || err.status !== 503) throw err;
@@ -79,7 +79,7 @@ export async function reconfigurePlugin(k, id, config, secrets, log) {
 }
 
 // A plugin that declares `permissions.sql` or public paths gets neither until
-// an operator grants them: without the SQL grant it has no database (Teams
+// an administrator grants them: without the SQL grant it has no database (Teams
 // then knows no chat and no one counts as present in a channel),
 // without the path grant its pages answer 404 `public_path.not_granted`.
 // Grants what the manifest declares and is still missing; an install or an

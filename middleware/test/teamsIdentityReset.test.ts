@@ -4,7 +4,7 @@
  * WHAT THIS SUITE IS REALLY PINNING. Every case here traces back to one
  * question — *what is the worst state an interrupted reset can leave behind?*
  * The answer is a deleted-but-not-purged Entra application, which keeps
- * reserving its `uniqueName` for 30 days and makes the operator's next attempt
+ * reserving its `uniqueName` for 30 days and makes the administrator's next attempt
  * with the same bot slug collide with the corpse of the previous one
  * (byte5ai/idaria#916). So the suite is built around three claims:
  *
@@ -317,7 +317,7 @@ describe('teams identity reset — the purge is not optional', () => {
   it('REFUSES to delete the app registration when it cannot purge', async () => {
     // The single most important case in this file. Deleting without purging
     // converts a reusable registration into a 30-day reservation on the
-    // operator's own slug — strictly worse than doing nothing.
+    // administrator's own slug — strictly worse than doing nothing.
     const store = memoryStore({});
     const provisioner = stubProvisioner({ canPurge: false });
 
@@ -641,7 +641,7 @@ describe('teams identity reset — the #916 trap, closed from both sides', () =>
     // the purge is confirmed.
     //
     // If this test goes red, a deleted-but-not-purged application keeps
-    // reserving `idaria-teams-bot-<botSlug>` for 30 days, and the operator
+    // reserving `idaria-teams-bot-<botSlug>` for 30 days, and the admin
     // finds out only when their retry collides with it.
     const store = memoryStore({});
     const first = stubProvisioner({ failOn: 'purge' });
@@ -811,7 +811,7 @@ describe('teams identity reset — the full reset', () => {
   it('the MILDER reset still completes in that same state', async () => {
     // The contrast that justifies keeping both. Same Azure uncertainty, and
     // `'run'` may finish: it keeps the row, so the trace survives and the
-    // operator is merely warned to pick a different slug.
+    // administrator is merely warned to pick a different slug.
     const store = memoryStore({});
 
     const result = await resetTeamsIdentity(
@@ -827,7 +827,7 @@ describe('teams identity reset — the full reset', () => {
 
   it('a store that cannot delete is refused BEFORE anything is torn down', async () => {
     // Half-performing this is the worst available outcome: Azure emptied, the
-    // row still filled in, and no way for the operator to tell which of the
+    // row still filled in, and no way for the administrator to tell which of the
     // two they are looking at.
     const store = memoryStore({}, { canDelete: false });
     const provisioner = stubProvisioner();
@@ -884,7 +884,7 @@ describe('teams identity reset — the full reset', () => {
   });
 
   it('nothing provisioned yet: four skips and the row still goes', async () => {
-    // The state an operator is in when they typed a slug they regret before
+    // The state an administrator is in when they typed a slug they regret before
     // ever starting a run. There is nothing in Azure to remove, and the whole
     // point is that the slug becomes free again.
     const store = memoryStore({ appId: null, teamsAppId: null });
@@ -1107,7 +1107,7 @@ describe('teams identity reset — the tenant sign-in', () => {
  * A teardown that leaves it behind is the one failure mode that is INVISIBLE
  * in Azure and still breaks the tenant: channel-teams keeps an adapter for a
  * bot whose registration was just purged, every inbound activity for it fails
- * authentication, and the operator sees a "reset" that did not reset.
+ * authentication, and the administrator sees a "reset" that did not reset.
  */
 describe('teams identity reset — the channel-teams config entry', () => {
   it('removes the entry, by slug, after the registration is gone', async () => {
@@ -1156,7 +1156,7 @@ describe('teams identity reset — the channel-teams config entry', () => {
 
   it('skips when no hook is wired, and names which of the two reasons', async () => {
     // A mount that never wired the automatic write has no entry this teardown
-    // put there. Reported, not hidden — an operator comparing two deployments
+    // put there. Reported, not hidden — an administrator comparing two deployments
     // should see WHY one of them cleaned nothing.
     const withoutHook = await resetTeamsIdentity(
       options(memoryStore({}), stubProvisioner()),
@@ -1302,7 +1302,7 @@ describe('teams identity reset — the purge is confirmed (#2043 D10)', () => {
     // A code the UI has copy for, not a raw sentence.
     assert.equal(step?.detail, 'app_purge_unconfirmed');
     assert.equal(store.resetCalls, 0, 'not cleared: a new run must not start on a tombstone');
-    // The operator presses reset again; by now the tombstone is visible.
+    // The administrator presses reset again; by now the tombstone is visible.
     const second = await resetTeamsIdentity(options(store, provisioner, fast), 'agent-1');
     assert.equal(second.status, 'reset', JSON.stringify(second));
     assert.equal(store.resetCalls, 1);

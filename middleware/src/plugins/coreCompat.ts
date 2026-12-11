@@ -10,7 +10,7 @@
  * (manifestLoader's `compat_core`, with a default range), never enforced.
  *
  * Enforced where a package comes in:
- *  - `PackageUploadService.ingest` — every ZIP (operator upload, source install,
+ *  - `PackageUploadService.ingest` — every ZIP (administrator upload, source install,
  *    depends_on chain, builder install, vendored profile bundle) is refused as
  *    `package.incompatible_core` before it is stored;
  *  - `InstallService.create` — installing a catalog entry, which also covers a
@@ -46,7 +46,7 @@ export interface CoreCompatRefusal {
    *  range. `below_minimum`: the range admits this host, but the version is
    *  older than {@link MINIMUM_STARTABLE_VERSIONS} allows (#1463). */
   readonly reason: 'unsatisfied' | 'invalid_range' | 'below_minimum';
-  /** Operator- and model-readable: names the plugin, the range, this host's
+  /** Administrator- and model-readable: names the plugin, the range, this host's
    *  plugin-api version and the way out. */
   readonly message: string;
   readonly compat_core: string;

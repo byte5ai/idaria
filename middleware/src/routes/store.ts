@@ -48,7 +48,7 @@ interface StoreDeps {
   hasSelfExtensionTemplates?: (pluginId: string) => boolean;
   /** Optional remote sources. When present, their plugins are merged into
    *  the list with `install_state: 'available'` + a `source` marker so the
-   *  operator can install from the source. A local plugin of the same id wins,
+   *  administrator can install from the source. A local plugin of the same id wins,
    *  unless it is an uninstalled source download the source has since moved past;
    *  a source fetch failure never breaks the local listing. */
   client?: PluginSourceClient;
@@ -57,7 +57,7 @@ interface StoreDeps {
   pluginStatusRegistry?: PluginStatusRegistry;
   /** Issue #453 — advisory code-scan verdicts for ingested packages. When
    *  present, the detail response carries a read-only `verdict` and the
-   *  operator acknowledgement endpoint is mounted. Lookup only — GET never scans. */
+   *  administrator acknowledgement endpoint is mounted. Lookup only — GET never scans. */
   verdicts?: PluginVerdictLookup;
   /** OM-16 — read-only access to the secret vault's KEY NAMES (never values)
    *  so `readiness` can tell "installed" from "actually configured". Optional:
@@ -76,7 +76,7 @@ interface StoreDeps {
    *  #1459 — also where an ingested package came from. A local plugin whose
    *  id the source also lists carries the `source` only when its package was
    *  downloaded FROM that source (`uploaded_by: 'source:<name>'`); an
-   *  operator upload or a built-in keeps no `source`, whatever version it is.
+   *  administrator upload or a built-in keeps no `source`, whatever version it is.
    *  Without it no local entry is ever tagged with a `source`. */
   uploadedPackages?: Pick<UploadedPackageStore, 'get'>;
 }
@@ -142,7 +142,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
           ),
         )
         // OB-29-0: builder-reference plugins (`is_reference_only: true`)
-        // are not intended for operator install — they are a pattern source
+        // are not intended for administrator install — they are a pattern source
         // for the BuilderAgent via BUILDER_REFERENCE_ESSENTIALS.
         .filter((plugin) => plugin.is_reference_only !== true);
       // Every local id, BEFORE search/category: a source copy whose local twin
@@ -300,7 +300,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       }
 
       // OB-29-0: hide reference-only plugins from the detail endpoint too,
-      // not just the list. Operator UI must never surface them.
+      // not just the list. Admin UI must never surface them.
       if (entry.plugin.is_reference_only === true) {
         res
           .status(404)
@@ -323,7 +323,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       // (sha256) to a version the Hub offers. `source` makes the button go
       // through the Hub route, which then recognises the package as already
       // present. A bundled or built-in plugin the Hub mirrors, or an
-      // operator's own zip at the Hub's version, keeps installing directly —
+      // administrator's own zip at the Hub's version, keeps installing directly —
       // through the Hub route the ingest would refuse both.
       const uploaded =
         plugin.install_state === 'available' && !plugin.source
@@ -436,8 +436,8 @@ export function createStoreRouter(deps: StoreDeps): Router {
     }
   });
 
-  // Issue #453 — operator acknowledgement of a code-scan verdict. Advisory
-  // model as in #452: any authenticated operator may acknowledge (idaria has no role
+  // Issue #453 — administrator acknowledgement of a code-scan verdict. Advisory
+  // model as in #452: any authenticated administrator may acknowledge (idaria has no role
   // differentiation yet — see the acknowledged gap in agentBuilder.ts), but
   // acknowledged_by/acknowledged_at are persisted for audit.
   router.post('/:id/verdict/acknowledgement', async (req: Request, res: Response) => {
@@ -567,7 +567,7 @@ function matchesSearch(plugin: Plugin, search: string | undefined): boolean {
   const needle = search.trim().toLowerCase();
   if (!needle) return true;
   // #1471 — the localized descriptions too: a word that only appears in the
-  // German description is what a German-speaking operator types.
+  // German description is what a German-speaking administrator types.
   const haystack = [
     plugin.name,
     plugin.description,
@@ -642,7 +642,7 @@ function sourceRef(
 /** #1459 — the `source` a LOCAL plugin may carry: only when its ingested
  *  package was downloaded from that very source. The coordinates are those
  *  of the downloaded version and the checksum is the one recorded at ingest,
- *  not the source's latest artifact. An operator upload, a built-in or a
+ *  not the source's latest artifact. An administrator upload, a built-in or a
  *  local-dev package gets none: the source listing the same id says nothing about
  *  where these bytes came from. */
 function sourceRefForLocal(
@@ -666,7 +666,7 @@ function sourceRefForLocal(
 /** The source's entry for a plugin whose local package is an out-of-date source
  *  download nobody installed — opening the install dialog fetches the package,
  *  so cancelling it leaves one behind. That package is a download, not a
- *  choice: unlike an install or an operator's own upload it must not hide the
+ *  choice: unlike an install or an administrator's own upload it must not hide the
  *  source's newer version. Stays `removable_package`, the old files are still
  *  there until the install replaces them. */
 function sourceOfferOverStaleDownload(
@@ -754,7 +754,7 @@ function isNewerVersion(candidate: string, current: string): boolean {
  *  Uses the latest advertised version. The source's `manifest_summary` is a
  *  display teaser; the authoritative summary is computed from the real
  *  manifest once the package is fetched + ingested. The permissions are
- *  projected anyway (#1457): the detail page is where an operator reviews them
+ *  projected anyway (#1457): the detail page is where an administrator reviews them
  *  BEFORE installing, and the install flow never shows memory, graph or
  *  network access. They go through the same parser as a local manifest, so an
  *  untrusted or malformed block degrades to "declared none" field by field. */

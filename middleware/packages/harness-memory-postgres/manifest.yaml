@@ -70,7 +70,7 @@ playbook:
     gleichzeitig installiert sein.
 
 permissions:
-  # Epic #470 C7 / issue #794 — this plugin holds the operator's Postgres pool
+  # Epic #470 C7 / issue #794 — this plugin holds the administrator's Postgres pool
   # (the shared `graphPool`) and owns its own tables (`memory_files`), so it
   # must declare that intent here. Without this block the C7 gate refuses
   # `ctx.services.get('graphPool')` and the middleware does not boot.
@@ -84,7 +84,7 @@ permissions:
   #     kernel to scan a migrations directory this package does not ship, and
   #     would be a false claim about who applies the schema.
   #   * the ledger name is reserved so that the eventual cutover to core-run
-  #     migrations does not have to re-ask the operator for a different one.
+  #     migrations does not have to re-ask the administrator for a different one.
   # Moving `_memory_migrations` onto the kernel runner is follow-up work, not
   # part of this hotfix: it is a data migration on live deployments and has no
   # business riding along with a boot fix.

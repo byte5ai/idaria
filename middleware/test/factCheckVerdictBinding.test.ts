@@ -2,7 +2,7 @@
  * An injected pipeline's verdict is held to what its claims show before the
  * service acts on it, stores it or streams it (`bindVerdictToClaims`):
  *  - a reason outside the closed codes never reaches the stream — the raw
- *    value goes to the operator log only, escaped onto one line;
+ *    value goes to the administrator log only, escaped onto one line;
  *  - `approved` over no claim is no result (`unavailable` / `pipeline_error`),
  *    and `approved` over a claim it did not confirm takes the status its
  *    claims earn — in the stream summary and in `fact_check_verdicts` alike;

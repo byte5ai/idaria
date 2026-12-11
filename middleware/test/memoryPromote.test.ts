@@ -37,7 +37,7 @@ function baseRequest(overrides: Partial<PromoteRequest> = {}): PromoteRequest {
     source: { axis: 'channel', ctxKey: CHANNEL_KEY, path: 'notes/deploy.md' },
     target: { tier: 'team', ctxKey: TEAM_KEY },
     mode: 'copy',
-    actor: 'operator@byte5.de',
+    actor: 'admin@byte5.de',
     reason: 'team-wide runbook',
     ...overrides,
   };
@@ -56,7 +56,7 @@ async function auditLines(store: InMemoryMemoryStore): Promise<Array<Record<stri
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-describe('memoryPromote (operator tier promotion)', () => {
+describe('memoryPromote (administrator tier promotion)', () => {
   let store: InMemoryMemoryStore;
   let events: Array<Record<string, unknown>>;
   let options: { now: () => Date; securityAuditSink: (e: Record<string, unknown>) => void };
@@ -91,7 +91,7 @@ describe('memoryPromote (operator tier promotion)', () => {
     const content = await store.readFile(target);
     assert.match(content, /^---\n/);
     assert.match(content, /promoted-from: "\/memories\/contexts\/atlas\/channel\//);
-    assert.match(content, /promoted-by: "operator@byte5\.de"/);
+    assert.match(content, /promoted-by: "admin@byte5\.de"/);
     assert.match(content, /promoted-at: "2026-08-26T10:00:00\.000Z"/);
     assert.match(content, /run-the-thing/);
 
@@ -101,7 +101,7 @@ describe('memoryPromote (operator tier promotion)', () => {
     assert.deepEqual(lines[0], {
       ts: AT.toISOString(),
       agentSlug: SLUG,
-      actor: 'operator@byte5.de',
+      actor: 'admin@byte5.de',
       mode: 'copy',
       sourcePath: `${CHANNEL_ROOT}/notes/deploy.md`,
       targetPath: target,

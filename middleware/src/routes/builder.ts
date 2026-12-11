@@ -105,11 +105,11 @@ export interface BuilderRouterDeps {
    *  choice + confirm-issue endpoints stay absent so legacy callers
    *  see no behaviour change. */
   issueReporting?: BuilderIssueReportingDeps;
-  /** Plugin self-extension lifecycle (operator-gated, non-escalating). When
+  /** Plugin self-extension lifecycle (administrator-gated, non-escalating). When
    *  omitted, the /self-extension/* endpoints stay absent. Wired by `index.ts`
-   *  with a process-singleton `OperatorGate` + the same install dependency
+   *  with a process-singleton `AdminGate` + the same install dependency
    *  surface (draftStore / buildPipeline / packageUploadService) so an approved
-   *  self-extension installs and reactivates exactly like an operator upload. */
+   *  self-extension installs and reactivates exactly like an administrator upload. */
   selfExtension?: SelfExtensionRouteDeps;
   /** Resolve the set of provider ids the builder can actually run on (an API
    *  key is configured, or the provider is keyless). When omitted, the model
@@ -250,7 +250,7 @@ export function createBuilderRouter(deps: BuilderRouterDeps): Router {
 
   // ── POST /drafts/:id/manifest-preview ──────────────────────────────────
   // Renders manifest.yaml as it would appear in the next codegen run, so
-  // the Workspace ManifestDiffSidebar (B.11-9) can show the operator the
+  // the Workspace ManifestDiffSidebar (B.11-9) can show the administrator the
   // result of their form edits without having to trigger a full build.
   // Stays cheap because we only execute generate() and return a single
   // file; no zip, no fs writes.
@@ -325,7 +325,7 @@ export function createBuilderRouter(deps: BuilderRouterDeps): Router {
       // above keeps its single-provider scope for the existing pickers; a
       // model policy (primary on one provider, fallback on another) picks
       // from `providers` and greys out the unusable ones instead of hiding
-      // them, so an operator sees what a key would unlock.
+      // them, so an administrator sees what a key would unlock.
       const providerIds = [...new Set(all.map((m) => m.provider))];
       const providers = providerIds.map((id) => ({
         id,
@@ -664,7 +664,7 @@ async function loadDraftLibs(templateId: string): Promise<DraftLib[]> {
     // but a future template might not. Non-fatal.
   }
 
-  // 2) plugin-api `.d.ts` exports — gives the operator autocomplete on
+  // 2) plugin-api `.d.ts` exports — gives the administrator autocomplete on
   //    things like Toolkit, ToolDescriptor, ConversationEntry, etc. when
   //    they import from '@idaria/plugin-api'.
   try {

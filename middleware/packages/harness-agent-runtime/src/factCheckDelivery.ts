@@ -268,22 +268,22 @@ function skipLeavesUnconfirmed(reason: FactCheckSkipReason): boolean {
  * `receiptId`, `model`, `provenance`, `aiDisclosure`, `agentsConsulted`,
  * `privacyReceipt`, `captureDisclosure`, `correlationId`),
  * and so do a degraded turn's failure markers (`degraded`, `committedTools` —
- * tool names): the turn still threw after a tool committed, and the operator
+ * tool names): the turn still threw after a tool committed, and the administrator
  * health signal, the API-key audit and the web chat's turn-incomplete row read
  * them.
  * Everything that carried the withheld answer's content goes — attachments,
  * files, follow-ups, masked values, cards, excerpts and
  * any field added later. The notice is in the turn's disclosure locale, then
- * the operator's, German by default; when the turn folded its AI disclosure
+ * the administrator's, German by default; when the turn folded its AI disclosure
  * into `answer` (first turn of a scope), the notice carries the same block —
  * on `done.answer` only, never in the delta, like every disclosure.
  */
 export function withheldDone(
   done: DoneEvent,
   summary: FactCheckResultSummary,
-  operatorLocale: string | undefined,
+  adminLocale: string | undefined,
 ): { notice: string; done: DoneEvent } {
-  const notice = composeFactCheckBlockedText(done.aiDisclosure?.locale ?? operatorLocale, summary);
+  const notice = composeFactCheckBlockedText(done.aiDisclosure?.locale ?? adminLocale, summary);
   return {
     notice,
     done: {
@@ -328,10 +328,10 @@ export function withheldDone(
 export function withheldTurnResult(
   result: ChatTurnResult,
   summary: FactCheckResultSummary,
-  operatorLocale: string | undefined,
+  adminLocale: string | undefined,
 ): ChatTurnResult {
   return {
-    answer: composeFactCheckBlockedText(result.aiDisclosure?.locale ?? operatorLocale, summary),
+    answer: composeFactCheckBlockedText(result.aiDisclosure?.locale ?? adminLocale, summary),
     toolCalls: result.toolCalls,
     iterations: result.iterations,
     ...(result.runTrace ? { runTrace: result.runTrace } : {}),
@@ -561,7 +561,7 @@ const asIs: FinishDone = (done) => Promise.resolve({ done, events: [] });
 export async function* enforcedVerifiedStream(
   base: AsyncIterable<ChatStreamEvent>,
   verify: (done: DoneEvent) => Promise<EnforcedVerdict>,
-  operatorLocale: string | undefined,
+  adminLocale: string | undefined,
   finishDone: FinishDone = asIs,
 ): AsyncGenerator<ChatStreamEvent> {
   const first = yield* holdTurn(base, false);
@@ -599,7 +599,7 @@ export async function* enforcedVerifiedStream(
     );
   } else {
     const finished = await finishDone(terminal, fromRetry);
-    const withheld = withheldDone(finished.done, summary, operatorLocale);
+    const withheld = withheldDone(finished.done, summary, adminLocale);
     yield { type: 'text_delta', text: withheld.notice };
     yield withheld.done;
   }

@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { systemAuditActor, type AdminAuditLog } from '../auth/adminAuditLog.js';
 
 /**
- * ADR 0424 §2 — durable operator bindings of a plugin's access scopes.
+ * ADR 0424 §2 — durable administrator bindings of a plugin's access scopes.
  *
  * Backs `plugin_access_scope_grants` (migration 0144). Sibling of the
  * kernel-capability grant store (one row per plugin and item), with one
@@ -12,7 +12,7 @@ import { systemAuditActor, type AdminAuditLog } from '../auth/adminAuditLog.js';
  * (`unavailable`), so the refusal reads as an outage, not as policy, and so
  * the consent view never shows "unbound" over an unreadable table.
  *
- * Writes do not swallow either: an operator who binds and gets a silent no-op
+ * Writes do not swallow either: an administrator who binds and gets a silent no-op
  * would believe a person has access who does not, or the reverse.
  */
 
@@ -173,14 +173,14 @@ export class InMemoryAccessScopeGrantStore implements AccessScopeGrantStore {
   }
 }
 
-/** Where the kernel removes bindings without an operator. */
+/** Where the kernel removes bindings without an administrator. */
 export type BindingCleanupReason = 'uninstall' | 'install' | 'update';
 
 /**
  * ADR 0424 §12 — remove the bindings of `pluginId` whose scope is not in
  * `keepScopeIds` (all of them for `[]`), and record what went as one
  * `access_scope.revoke` row with the kernel as actor: an update or an
- * uninstall ends access no operator revoked. THROWS when the removal fails;
+ * uninstall ends access no administrator revoked. THROWS when the removal fails;
  * the audit write is best-effort and loud.
  */
 export async function cleanUpBindings(

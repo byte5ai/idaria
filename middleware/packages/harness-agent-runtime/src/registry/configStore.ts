@@ -50,7 +50,7 @@ import {
 
 /**
  * Reserved, not enforced (#978). Persisted in `agents.privacy_profile`,
- * returned by the operator API and shown in the UI, but read by no runtime
+ * returned by the administrator API and shown in the UI, but read by no runtime
  * path: `AgentRuntimeConfig` carries no posture and nothing branches on
  * `'strict'`. A change refreshes registry metadata (`update`) and does NOT
  * rebuild the agent. What `strict` should enforce is an open product decision
@@ -89,7 +89,7 @@ export interface AgentRow {
   /** Cosmetic canvas coordinate; `null`/absent until first laid out. */
   readonly canvasPosition?: CanvasPosition | null;
   /**
-   * ADR-0377 — the area ("Bereich") the operator files the agent under, for
+   * ADR-0377 — the area ("Bereich") the administrator files the agent under, for
    * grouping the workforce (`agents.area`, migration 0129); `null`/absent =
    * none. Ordering only: no runtime path reads it — not routing, rights,
    * prompts or availability. Not a team, not a role, not a supervisor.
@@ -108,7 +108,7 @@ export interface AgentRow {
   readonly contextMemory?: ContextMemoryMode;
   /**
    * #2290 / ADR-0261 — when migration 0122 moved this agent from `off` to
-   * `members` (ISO string); `null`/absent when it did not or an operator has
+   * `members` (ISO string); `null`/absent when it did not or an administrator has
    * set a mode since. Drives the memory tab's notice that notes written under
    * `off` sit in the agent tier, which `members` turns do not read.
    */
@@ -169,7 +169,7 @@ export interface AgentRow {
    */
   readonly instructions?: string | null;
   /**
-   * #1878 — whether the operator authored behaviour text
+   * #1878 — whether the administrator authored behaviour text
    * (`agent_identities.instructions` not blank). {@link instructions} is
    * `COALESCE(composed_prompt, instructions)`, so without authored text it
    * holds only the compiled character/limits sections, which are appended to
@@ -182,7 +182,7 @@ export interface AgentRow {
    * in beside {@link instructions} and read the same way: read-only here,
    * written through `platform/agentIdentityStore.ts`.
    *
-   * Distinct from {@link name}, which is the registry label an operator gave
+   * Distinct from {@link name}, which is the registry label an administrator gave
    * the agent row (`hr`, `Sales Agent`). This one is the name the bot WEARS —
    * the Teams manifest name, and the name it must introduce itself with. It
    * is deliberately NOT resolved against `name` here: falling back would put
@@ -195,11 +195,11 @@ export interface AgentRow {
   readonly identityName?: string | null;
   /**
    * #967 follow-up — the agent's authored SELF-DESCRIPTION
-   * (`agent_identities.short_description` / `.long_description`, the operator's
+   * (`agent_identities.short_description` / `.long_description`, the administrator's
    * "Steckbrief" tab), joined in beside {@link identityName} and read the same
    * way: read-only here, written through `platform/agentIdentityStore.ts`.
    *
-   * These reached the Teams app package and nothing else, so an operator who
+   * These reached the Teams app package and nothing else, so an administrator who
    * filled in what the agent IS got a store listing that said one thing and a
    * bot that could not say it. They describe the agent rather than instruct it,
    * which is why they are LAYERED onto the identity text rather than replacing
@@ -260,11 +260,11 @@ export interface ChannelBindingRow {
 
 /**
  * A channel key that IS an agent's own provisioned identity — not an
- * operator's routing preference.
+ * administrator's routing preference.
  *
  * WHY THIS IS NOT A `channel_bindings` ROW
  * ----------------------------------------
- * `channel_bindings` is the operator's table: one flat (type, key) namespace
+ * `channel_bindings` is the administrator's table: one flat (type, key) namespace
  * they fill in by hand or that the auto-bind sweep fills in for an observed
  * chat. An identity is a different kind of fact. Provisioning an
  * agent's own Microsoft Teams bot registers an Entra app, an Azure bot and an
@@ -486,7 +486,7 @@ export function validateModelRoutingShape(
 /**
  * Throw `ConfigValidationError` when `ref` is non-empty and does not resolve
  * to any model registered with `@idaria/llm-provider`. Used by every persisted
- * model-id surface (agent runtime routing, helper overrides) so the operator
+ * model-id surface (agent runtime routing, helper overrides) so the administrator
  * cannot pin runtime to an id the live provider set does not serve — an
  * unknown id would 404 at every turn. Empty / whitespace `ref` is rejected —
  * callers should skip the validator when clearing the field instead.
@@ -739,7 +739,7 @@ function mapBinding(row: ChannelBindingDbRow): ChannelBindingRow {
  * is why the composition is stored rather than done here.
  *
  * The two description columns (#967 follow-up) ride along because they are the
- * other half of what the operator authored about this agent: `composed_prompt`
+ * other half of what the administrator authored about this agent: `composed_prompt`
  * says how it behaves, they say what it IS. Joining them here rather than in a
  * per-Agent second query keeps the cost of a rebuild at one round trip.
  *
@@ -1096,10 +1096,10 @@ export class ConfigStore {
   }
 
   /** Agent Builder — set (or clear, with null) the per-agent model routing.
-   *  Direct write (not COALESCE) so the operator can disable routing.
+   *  Direct write (not COALESCE) so the administrator can disable routing.
    *
    *  Validates `main`/`triage`/`simple` against `@idaria/llm-provider` so an
-   *  operator (or a stale REST client) cannot pin an agent to a model id that
+   *  administrator (or a stale REST client) cannot pin an agent to a model id that
    *  no installed provider serves — that would crash every turn at runtime
    *  with `404 not_found_error`. `null` clears routing back to the platform
    *  default and skips validation. */
@@ -1500,7 +1500,7 @@ export interface ConfigSnapshot {
   /** Wave 8 — Agent → working-mode links. */
   readonly workingModeLinks?: readonly WorkingModeLinkRow[];
   readonly mcpServers?: readonly McpServerRow[];
-  /** Epic #459 W4 — operator bindings of skill capability contracts. */
+  /** Epic #459 W4 — administrator bindings of skill capability contracts. */
   readonly skillToolBindings?: readonly SkillToolBindingRow[];
 }
 

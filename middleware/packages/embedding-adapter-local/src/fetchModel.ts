@@ -78,7 +78,7 @@ export const PINNED_MODEL_TOTAL_BYTES = PINNED_MODEL_FILES.reduce(
 
 export interface FetchProgress {
   /** Bytes of fully verified, installed files. Never a partial file: a
-   *  half-downloaded file is not progress the operator can rely on. */
+   *  half-downloaded file is not progress the administrator can rely on. */
   readonly downloadedBytes: number;
   readonly totalBytes: number;
   /** File currently being fetched, or `undefined` once everything is in. */

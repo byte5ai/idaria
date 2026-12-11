@@ -6,7 +6,7 @@ import { sanitizeIssueBody, sanitizeIssueTitle } from '../issueBodySanitizer.js'
 import type { BuilderTool } from './types.js';
 
 /**
- * `idaria_report_core_bug` — operator-confirmed reporting of core bugs
+ * `idaria_report_core_bug` — administrator-confirmed reporting of core bugs
  * into the upstream repo. (Renamed off `report_platform_issue`; see the
  * id comment on the tool below.)
  *
@@ -20,32 +20,32 @@ import type { BuilderTool } from './types.js';
  *      existing ref. The agent then attaches the workaround to that
  *      issue instead of creating a new one.
  *
- *   2. Rate-limit. The per-operator quota (default 3 platform-class
+ *   2. Rate-limit. The per-administrator quota (default 3 platform-class
  *      submissions / 24 h) is checked against the triage log. When
  *      exceeded the tool returns `mode='rate_limited'` so the agent
  *      can surface a clear message and keep moving without an issue.
  *
  *   3. Sanitize. Body is run through the secret/URL/size sanitizer;
- *      the sanitized body is what the operator approves.
+ *      the sanitized body is what the administrator approves.
  *
  *   4. Submit, on one of two paths — the server picks, not the agent:
  *
  *      a. `mode='created-pending'`, when a GitHub App is wired for an
- *         allowlisted upstream: the operator confirms the sanitized
+ *         allowlisted upstream: the administrator confirms the sanitized
  *         body, then the create-issue route files the issue as the bot.
  *         That route sanitizes the body again, adds the fingerprint
  *         marker if it is missing, dedups by fingerprint and sets the
  *         required labels itself.
  *      b. `mode='browser-submit'` otherwise: the tool builds the
  *         pre-populated `github.com/.../issues/new?...` URL, the UI
- *         opens it in a new tab, and the operator creates the issue on
+ *         opens it in a new tab, and the administrator creates the issue on
  *         github.com under their own account. The UI then posts the
  *         issue number to the confirm-issue route, which checks the
  *         issue's bot label and fingerprint marker before it persists
  *         the workaround.
  *
  *      Nothing is filed autonomously in `run`: the App path waits for
- *      the operator's confirm, the browser path for their own submit.
+ *      the administrator's confirm, the browser path for their own submit.
  *
  * There is deliberately no PAT code path and no vault lookup here, so
  * the tool cannot regress into a half-working insecure mode.
@@ -100,7 +100,7 @@ export interface ReportPlatformIssueResult {
   };
   /**
    * Set when `mode === 'created-pending'`: the server can file the issue
-   * directly via the GitHub App, but only after the operator confirms the
+   * directly via the GitHub App, but only after the administrator confirms the
    * sanitized body. The UI shows `sanitizedBody`, and on confirm POSTs to
    * the `workarounds/create-issue` route (which performs the actual,
    * irreversible create server-side). No GitHub tab is opened.
@@ -133,13 +133,13 @@ export const reportPlatformIssueTool: BuilderTool<Input, ReportPlatformIssueResu
     'Use only after `ask_user_choice` returned `report_workaround` or ' +
     '`report_pause` for a platform-classified triage. The tool first ' +
     'checks for a duplicate via fingerprint, then enforces the per-' +
-    'operator daily rate limit, then sanitizes the body. When the server ' +
-    'has a GitHub App wired (mode=created-pending) the operator confirms ' +
+    'admin daily rate limit, then sanitizes the body. When the server ' +
+    'has a GitHub App wired (mode=created-pending) the administrator confirms ' +
     'the sanitized body and the bot files the issue with its label and ' +
     'fingerprint marker; otherwise (mode=browser-submit) a pre-populated ' +
-    'GitHub tab opens, the operator submits under their own account, and ' +
+    'GitHub tab opens, the administrator submits under their own account, and ' +
     'the issue is checked for the label and marker before the workaround ' +
-    'is persisted. Nothing reaches the public repo without the operator.',
+    'is persisted. Nothing reaches the public repo without the administrator.',
   input: InputSchema,
   async run(input, ctx): Promise<ReportPlatformIssueResult> {
     if (!ctx.upstreamIssueConfig || !ctx.githubIssueCache || !ctx.triageLog) {
@@ -173,7 +173,7 @@ export const reportPlatformIssueTool: BuilderTool<Input, ReportPlatformIssueResu
       };
     }
 
-    // 2. Rate-limit pro Operator.
+    // 2. Rate-limit pro Administrator.
     const used = ctx.triageLog.platformCountInWindow(ctx.userEmail);
     if (used >= DEFAULT_RATE_LIMIT_CAP) {
       return {
@@ -195,7 +195,7 @@ export const reportPlatformIssueTool: BuilderTool<Input, ReportPlatformIssueResu
     const sanitizedTitle = sanitizeIssueTitle(input.title);
     const redactions = [...sanitizedTitle.redactions, ...sanitized.redactions];
 
-    // #1783 — count this report against the operator's daily cap. Nothing
+    // #1783 — count this report against the administrator's daily cap. Nothing
     // wrote `builder_triage_log` before, so the cap never applied. Counted
     // when the report is prepared (fail closed): a declined confirm still
     // used one of the three.
@@ -211,12 +211,12 @@ export const reportPlatformIssueTool: BuilderTool<Input, ReportPlatformIssueResu
     const pendingId = randomUUID();
 
     // 4a. Direct-create available (GitHub App wired + allowlisted upstream):
-    //     hand the operator a confirm step on the *sanitized* body. The
+    //     hand the administrator a confirm step on the *sanitized* body. The
     //     actual irreversible POST happens server-side in the create-issue
     //     route only after that confirm — never autonomously here.
     if (ctx.directIssueCreateAvailable) {
       // Surface a confirm card on every open tab. The actual filing happens
-      // only when the operator confirms via the create-issue route.
+      // only when the administrator confirms via the create-issue route.
       ctx.bus.emit(ctx.draftId, {
         type: 'issue_report_pending',
         pendingId,
@@ -236,7 +236,7 @@ export const reportPlatformIssueTool: BuilderTool<Input, ReportPlatformIssueResu
       };
     }
 
-    // 4b. Fallback: browser-submit URL the operator opens + submits under
+    // 4b. Fallback: browser-submit URL the administrator opens + submits under
     //     their own GitHub account.
     const params = new URLSearchParams({
       title: sanitizedTitle.title,

@@ -4,9 +4,9 @@
  * `agentTeamsInstallStore.ts` (0051) in shape.
  *
  * WHAT IT IS FOR. The identity row records the five chain STATES; the minutes
- * an operator waits happen between them (Entra replication, ARM retries with
+ * an administrator waits happen between them (Entra replication, ARM retries with
  * backoff, catalog upload). This store is where the runner writes those down,
- * so the operator UI has something to show between two 3-second polls instead
+ * so the admin UI has something to show between two 3-second polls instead
  * of a frozen badge.
  *
  * FAILURE POSTURE — DELIBERATELY DIFFERENT PER CALLER.
@@ -20,7 +20,7 @@
  *   * The STATUS ROUTE must not care either, for the same reason inverted:
  *     the event list is additive decoration on a response whose real payload
  *     is the identity row. It has its own single choke point in
- *     `routes/operatorAgents.ts`.
+ *     `routes/adminAgents.ts`.
  *
  * Both choke points are one function each; neither is a `try`/`catch` at a
  * call site.
@@ -234,7 +234,7 @@ export class TeamsProvisioningEventStore {
     );
   }
 
-  /** The newest events first — the order the operator timeline renders in. */
+  /** The newest events first — the order the administrator timeline renders in. */
   async listRecent(
     agentId: string,
     limit?: number,

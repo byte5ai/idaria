@@ -1,8 +1,8 @@
 // The turns agents are working on right now (ADR 0368, ADR 0376).
 //
 // One process-local list, filled by the outermost layer of every agent's chat
-// agent (`withAgentTurnExecution`) and read by the operator route
-// `GET /api/v1/operator/turns`. It holds where a turn runs, what started it,
+// agent (`withAgentTurnExecution`) and read by the administrator route
+// `GET /api/v1/admin/turns`. It holds where a turn runs, what started it,
 // the turn that asked for it and which tools it is waiting for: no message
 // text, no tool input or output, no person.
 //
@@ -194,7 +194,7 @@ export class LiveTurnRegistry {
 /**
  * #2662 — the kernel's one list, module-private: no key in the global symbol
  * registry reaches it. A second copy of this package (a plugin bundling its
- * own) gets a list of its own that no operator view reads.
+ * own) gets a list of its own that no administrator view reads.
  */
 let registry: LiveTurnRegistry | undefined;
 

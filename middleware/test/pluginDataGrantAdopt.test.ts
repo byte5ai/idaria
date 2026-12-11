@@ -19,7 +19,7 @@ import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #2574 (ADR 0425, D4) — a first SQL grant over data an earlier installation
- * left is refused with a summary unless the operator adopts the data, and the
+ * left is refused with a summary unless the administrator adopts the data, and the
  * adoption is on record. The install job marks a missing SQL grant over
  * leftover data with `existing_data: true`.
  */

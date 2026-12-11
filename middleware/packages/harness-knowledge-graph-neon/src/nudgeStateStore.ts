@@ -218,7 +218,7 @@ export class NeonNudgeStateStore implements NudgeStateStore {
 
       // Bump regression. When the count hits the threshold, suppress for
       // `NUDGE_SUPPRESS_DEFAULT_DAYS` so we stop badgering the agent — the
-      // operator can also unsuppress via the admin UI later.
+      // administrator can also unsuppress via the admin UI later.
       await client.query(
         `
         INSERT INTO nudge_state (

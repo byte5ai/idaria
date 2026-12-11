@@ -19,7 +19,7 @@
  * (`buildTeamsBotMessagingEndpoint`) and the exemption was NOT extended to
  * match. Every provisioned bot then answered Teams with the middleware's
  * `401 {"code":"auth.missing"}` — the blanket OB-106 `/api` guard rejecting a
- * Bot-Framework bearer token because it is not an operator session cookie —
+ * Bot-Framework bearer token because it is not an administrator session cookie —
  * before the bot handler was ever reached. The bots were silent, and every
  * other link in the chain (app registration, catalog app, Teams channel, chat
  * install, endpoint URL) was correct.
@@ -55,7 +55,7 @@ export const TEAMS_BOT_SLUG_RE = new RegExp(`^${TEAMS_BOT_SLUG_SOURCE}$`);
 /**
  * The no-slug alias, which channel-teams routes to the DEFAULT bot. Listed in
  * the manifest as the documented spelling for Azure setup, so a bot registered
- * by an operator who followed the manifest points here rather than at
+ * by an administrator who followed the manifest points here rather than at
  * `/api/messages`.
  */
 export const TEAMS_DEFAULT_MESSAGING_PATH = `${TEAMS_MESSAGING_ROOT}/${TEAMS_MESSAGING_SEGMENT}`;

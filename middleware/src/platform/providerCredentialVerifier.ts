@@ -4,7 +4,7 @@
  * Before this module, "connected" meant nothing more than "the vault holds a
  * non-empty string for this provider". A stale shell key seeded from
  * `ANTHROPIC_API_KEY` at first boot therefore rendered as a green "connected"
- * badge while every chat turn failed with `invalid x-api-key` — the operator had
+ * badge while every chat turn failed with `invalid x-api-key` — the administrator had
  * no way to tell the difference. This module supplies the missing signal: a
  * cheap, free, wire-format-keyed probe against the provider's `models`
  * endpoint, plus a cache so the admin dashboard can render the verdict without
@@ -13,12 +13,12 @@
  * Design constraints (all load-bearing):
  *  - **Only 401 means "bad key".** A 5xx, a rate-limit, a DNS failure or an
  *    air-gapped install must read as `unverified`, NEVER as `invalid` — an
- *    outage must not accuse the operator of holding a broken credential. 403 is
+ *    outage must not accuse the administrator of holding a broken credential. 403 is
  *    NOT a credential verdict either: OpenAI answers 403 for "Country, region,
  *    or territory not supported" and Anthropic for org-permission and region
  *    blocks, none of which mean the key is wrong. The one exception is a 403
  *    whose body explicitly self-identifies as an authentication error.
- *  - **A 2xx alone does not mean "verified".** An operator behind a corporate
+ *  - **A 2xx alone does not mean "verified".** An administrator behind a corporate
  *    proxy gets `200 text/html` block pages for non-allowlisted hosts, which
  *    would render a bogus key as a green badge. A success verdict therefore
  *    requires a JSON content type AND a body that actually parses as a model
@@ -173,7 +173,7 @@ function cacheKey(providerId: string, fingerprint: string): string {
 const cache = new Map<string, CacheEntry>();
 
 /** Non-reversible short fingerprint of a key — lets the cache detect that the
- *  operator replaced the credential without ever storing the credential. */
+ *  administrator replaced the credential without ever storing the credential. */
 export function keyFingerprint(apiKey: string): string {
   return createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
 }
@@ -439,7 +439,7 @@ function buildProbe(
   return undefined;
 }
 
-/** The one verdict that accuses the operator's key. `error` is the English
+/** The one verdict that accuses the administrator's key. `error` is the English
  *  fallback for a pre-OM-09 client; `code` is what a current web-ui resolves
  *  against its own localized catalogue. Nothing but a real rejection may set
  *  either. */
@@ -453,7 +453,7 @@ function rejected(status: number, checkedAt: string): ProviderVerification {
 }
 
 /**
- * Turn a 2xx into a verdict. A 2xx on its own proves nothing: an operator behind
+ * Turn a 2xx into a verdict. A 2xx on its own proves nothing: an administrator behind
  * a corporate proxy gets `200 text/html` block pages for non-allowlisted hosts,
  * which is exactly how a bogus key used to earn a green badge while every chat
  * turn failed with `invalid x-api-key`. So `verified` requires a JSON content
@@ -496,7 +496,7 @@ export async function verifyProviderCredential(
   const requiresApiKey =
     opts.requiresApiKey ?? descriptor?.policy?.requiresApiKey ?? true;
   // #1460 — a keyless provider (Ollama, vLLM …) is verified by REACHING it:
-  // the same model-list probe, sent without credentials unless the operator
+  // the same model-list probe, sent without credentials unless the admin
   // stored an optional key for an auth proxy. It used to short-circuit to
   // `verified` with zero requests, so a stack with no daemon showed a green
   // "verified" chip until the first chat turn failed.
@@ -550,7 +550,7 @@ export async function verifyProviderCredential(
         ? rejected(res.status, checkedAt)
         : { status: 'unverified', checkedAt, reason: 'forbidden' };
     } else {
-      // 5xx, rate-limit, gateway hiccup — not the operator's fault.
+      // 5xx, rate-limit, gateway hiccup — not the administrator's fault.
       verification = { status: 'unverified', checkedAt, reason: 'http_error' };
     }
   } catch {
@@ -559,7 +559,7 @@ export async function verifyProviderCredential(
   }
 
   // Without a key there is nothing a server could have rejected: a 401/403
-  // means the endpoint wants credentials the operator has not stored, which is
+  // means the endpoint wants credentials the administrator has not stored, which is
   // not an `invalid` key.
   if (keyless && apiKey.length === 0 && verification.status === 'invalid') {
     verification = { status: 'unverified', checkedAt, reason: 'forbidden' };

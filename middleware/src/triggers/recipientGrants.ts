@@ -2,7 +2,7 @@
  * Spec 2042 §5.12 "Same rules as any turn", criterion 24 — recipient grants.
  *
  * A proactive message goes to the context its trigger was created in, or to
- * an explicit target an operator allowed for that agent: a recipient grant.
+ * an explicit target an administrator allowed for that agent: a recipient grant.
  * The grant names the chat (channel + id) and carries the channel's
  * chat reference the message is sent through, so neither the agent
  * nor its model ever supplies a delivery handle.

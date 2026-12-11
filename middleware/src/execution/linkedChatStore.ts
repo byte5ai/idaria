@@ -38,8 +38,8 @@ export type SetSessionStateResult =
   | { readonly ok: true; readonly reservation: ReservationRow; readonly changed: boolean }
   | { readonly ok: false; readonly code: 'unknown_scope' | 'session_state'; readonly message: string };
 
-/** How the operator route names its releases (`routes/operatorExecution.ts`). */
-const OPERATOR_RELEASE_PREFIX = 'released by ';
+/** How the administrator route names its releases (`routes/adminExecution.ts`). */
+const ADMIN_RELEASE_PREFIX = 'released by ';
 
 /** Scope kinds a linked chat becomes a target of. A `closing` scope
  *  lists its targets when it opens. */
@@ -143,7 +143,7 @@ export class LinkedChatStore {
       }
       if (input.linkRequestId === undefined) {
         // The process takes back its own home chat after it lost the
-        // reservation; no link is needed for that. Not after an operator
+        // reservation; no link is needed for that. Not after an admin
         // released it: that release is meant to stand.
         const home = await client.query<{ release_reason: string | null }>(
           `SELECT release_reason FROM chat_reservations
@@ -153,7 +153,7 @@ export class LinkedChatStore {
           [input.pluginId, input.processId, input.channelType, input.chatId],
         );
         const last = home.rows[0];
-        if (last && !(last.release_reason ?? '').startsWith(OPERATOR_RELEASE_PREFIX)) {
+        if (last && !(last.release_reason ?? '').startsWith(ADMIN_RELEASE_PREFIX)) {
           if (holder) return { ok: false, code: 'chat_busy', heldBy: holder };
           const again = await client.query<ReservationDbRow>(
             `INSERT INTO chat_reservations

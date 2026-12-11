@@ -1,8 +1,8 @@
-// What a confirmation of the operator is bound to. A plan a model wrote keeps
-// the operator's confirmations of the draft (`sanitizeModelPlan`), so a
+// What a confirmation of the administrator is bound to. A plan a model wrote keeps
+// the administrator's confirmations of the draft (`sanitizeModelPlan`), so a
 // confirmation must not be a bare name ("this step", "this field"): a later
 // answer of the model could put something else under it. A token names the
-// thing and a digest of exactly what the operator saw. Changed content has
+// thing and a digest of exactly what the administrator saw. Changed content has
 // another token, and the confirmation no longer applies.
 
 import { createHash } from 'node:crypto';

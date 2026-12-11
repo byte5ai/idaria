@@ -92,7 +92,7 @@ or agent in the tool input (`principal`, `user`, `userId`, `user_id`, `requester
 `agentId`, `agent_id`) is refused `identity_from_turn`.
 *Source: ADR 0290; ADR 0355; ADR 0394.*
 Tested by: `test/credentialBrokerTools.test.ts` › is offered only to an agent holding a credential grant · refuses a credential not granted to this agent and names only the granted ones · carry the decision, never a query string or the secret · refuses a principal named in the input · refuses a turn that speaks for no account, before anything is looked up · refuses without an account and with an invalid validity · is the session account on a web turn · is the linked account on a channel turn and nothing for an unlinked one · is nothing for a channel identity linked to a disabled account · is the linked account on a minted channel identity too · is nothing for an HTTP turn without the session origin · refuses outside an agent turn
-Tested by: `test/credentialBrokerPersonal.test.ts` › stops when the credential is revoked or the operator detaches it from the agent · the agent comes from the turn: an input field cannot name another
+Tested by: `test/credentialBrokerPersonal.test.ts` › stops when the credential is revoked or the administrator detaches it from the agent · the agent comes from the turn: an input field cannot name another
 Tested by: `test/agentCredentialGrants.pg.test.ts` › puts a grant once, lists it, and removes it
 Tested by: `test/credentialBrokerSurfaces.test.ts` › grant, list and revoke a named credential, audited · registers both tools as write tools, lists granted hosts and posts a decision once
 
@@ -109,7 +109,7 @@ use credentials; the grant binds an agent id, not what the agent is; a standing 
 one request.
 *Source: ADR 0355; ADR 0394; ADR 0290.*
 Tested by: `test/credentialBrokerTools.test.ts` › needs the account's own credential grant on top of the agent grant · calls the broker as the turn account and returns status, content type and a scrubbed body only · caps the body the model sees · reports a dispatched request without an answer as outcome unknown, not as a refusal
-Tested by: `test/credentialBrokerPersonal.test.ts` › another agent the operator attached the credential to cannot use it · another person cannot use it through the same agent · a grant bound to no agent never serves a personal credential · the broker compares the binding itself · a service credential is unchanged · a grant the owner did not give is not honoured · delivers once the owner approved, with the secret stamped by the kernel
+Tested by: `test/credentialBrokerPersonal.test.ts` › another agent the administrator attached the credential to cannot use it · another person cannot use it through the same agent · a grant bound to no agent never serves a personal credential · the broker compares the binding itself · a service credential is unchanged · a grant the owner did not give is not honoured · delivers once the owner approved, with the secret stamped by the kernel
 Tested by: `test/postgresCredentialStore.pg.test.ts` › activeGrant matches the agent binding exactly
 Tested by: none for the accepted risks
 

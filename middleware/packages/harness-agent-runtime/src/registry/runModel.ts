@@ -12,7 +12,7 @@ import type { ModelRoutingConfig as RuntimeModelRouting } from '../modelRouter.j
  *
  *   - a `model` override (the agent's chosen primary model), and
  *   - an optional `modelRouting` ({classifierModel, simpleModel, complexModel})
- *     when the operator picked per-turn `triage` routing.
+ *     when the administrator picked per-turn `triage` routing.
  *
  * Pure + defensive: unknown / malformed JSON yields `{}` (the registry falls
  * back to the platform default runtime config). Lives in the agent runtime
@@ -30,7 +30,7 @@ const DEFAULT_CLASSIFIER_MODEL = 'class:fast';
  * Hard fallback agent runtime model — the last tier of the per-instance model
  * resolution (issue #296 AC#2):
  *
- *   1. the Agent's own `model_routing.main` (operator's per-instance choice)
+ *   1. the Agent's own `model_routing.main` (administrator's per-instance choice)
  *   2. the global seeded platform default (`model` install config,
  *      itself seeded from the `AGENT_RUNTIME_MODEL` env in middleware/src/config.ts)
  *   3. this constant — so an empty / misconfigured platform default never yields

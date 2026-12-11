@@ -1,5 +1,5 @@
 // ADR-0377 — the area ("Bereich") of an agent: free text that groups the
-// workforce in the operator UI's org chart. Ordering only: nothing at run
+// workforce in the admin UI's org chart. Ordering only: nothing at run
 // time reads it (no routing, no rights, no prompt content, no availability).
 //
 // The one normalisation every writer applies before the value is stored; the

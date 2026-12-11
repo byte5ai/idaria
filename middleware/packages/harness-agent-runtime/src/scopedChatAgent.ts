@@ -30,7 +30,7 @@ export function resolveScopedBundle<B>(
   if (slug !== null) {
     const own = registry.get(slug)?.built.bundle;
     // `'default'` is the legacy bundle's own slug (routines created on it); an
-    // operator-created Agent that happens to be named `default` wins.
+    // administrator-created Agent that happens to be named `default` wins.
     if (own !== undefined || slug !== 'default') return own;
   }
   const instanceDefault = registry.instanceDefaultSlug();

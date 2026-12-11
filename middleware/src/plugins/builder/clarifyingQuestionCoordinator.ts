@@ -6,22 +6,22 @@ import type { SpecEventBus } from './specEventBus.js';
  * Smart-card choice coordinator for the builder agent.
  *
  * The `ask_user_choice` tool calls `create(...)` to register a pending
- * choice and wait for the operator's pick. The UI receives the
+ * choice and wait for the administrator's pick. The UI receives the
  * `clarifying_question_required` event via the SpecEventBus and renders a
- * Smart-Card with two to four buttons. When the operator clicks one,
+ * Smart-Card with two to four buttons. When the administrator clicks one,
  * the route handler calls `resolve(...)` and the tool returns with
  * the chosen value.
  *
  * Coordinator state is in-memory only; pending choices do not survive
- * a middleware restart. A restart is treated as "operator did not
+ * a middleware restart. A restart is treated as "administrator did not
  * answer" — the tool surfaces a `cancelled` reason and the builder
  * agent can re-ask in the next turn if it still needs the answer.
  */
 
 export interface ChoiceOption {
-  /** Stable enum value passed back when the operator picks this option. */
+  /** Stable enum value passed back when the administrator picks this option. */
   value: string;
-  /** Operator-facing button label. */
+  /** Administrator-facing button label. */
   label: string;
   /** Optional short hint shown under the label. */
   description?: string;
@@ -88,7 +88,7 @@ export class ClarifyingQuestionCoordinator {
 
   /**
    * Register a pending choice and emit the `clarifying_question_required` event.
-   * Returns a promise that resolves when the operator picks an option,
+   * Returns a promise that resolves when the administrator picks an option,
    * or when the coordinator times out / is cancelled.
    */
   create(input: {
@@ -166,7 +166,7 @@ export class ClarifyingQuestionCoordinator {
 
   /**
    * Cancel a pending choice. Used by the route layer when the
-   * operator dismisses the smart-card without picking an option.
+   * administrator dismisses the smart-card without picking an option.
    */
   cancel(input: { draftId: string; choiceId: string }): boolean {
     const entry = this.pending.get(input.choiceId);
@@ -188,7 +188,7 @@ export class ClarifyingQuestionCoordinator {
   /**
    * Cancel every pending choice of one draft (#2214). Used when the turn
    * that asked is stopped: its card must not stay clickable, and a click
-   * must not resume a turn the operator ended. Returns how many it cancelled.
+   * must not resume a turn the administrator ended. Returns how many it cancelled.
    */
   cancelForDraft(draftId: string): number {
     let cancelled = 0;

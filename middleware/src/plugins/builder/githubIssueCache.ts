@@ -6,17 +6,17 @@ import type { Database as SqliteDatabase } from 'better-sqlite3';
  *
  * Two responsibilities:
  *
- *   1. Cache the `open` / `closed` state of issues the operator tracks
+ *   1. Cache the `open` / `closed` state of issues the administrator tracks
  *      as workaround triggers, so opening a store page does not hit the
  *      GitHub REST API on every render. The cache TTL is 1 hour by
  *      default; ETag-aware requests refresh stale entries cheaply via
  *      304 responses.
  *
  *   2. Look up an existing builder-bot issue by fingerprint before we
- *      suggest creating a new one, so the operator never spams the
+ *      suggest creating a new one, so the administrator never spams the
  *      upstream repo with duplicates of the same underlying bug. A
  *      `pending_until` window serializes concurrent fingerprint
- *      lookups so two operators triggering the same failure at once do
+ *      lookups so two administrators triggering the same failure at once do
  *      not both create issues — the second caller waits for the first.
  *
  * The cache speaks to GitHub via an injectable `fetch` so unit tests
@@ -311,7 +311,7 @@ export class GithubIssueCache {
 
   /**
    * Validate that a specific issue number actually represents the
-   * fingerprint the operator says it does. Used by the confirm-issue
+   * fingerprint the administrator says it does. Used by the confirm-issue
    * route after browser-submit so a tampered or mistyped issue number
    * cannot link an unrelated upstream issue to the workaround.
    *

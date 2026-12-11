@@ -6,7 +6,7 @@
  * because uploaded content can never reach a directory a migrator scans:
  *
  *   - all eight SQL migrators resolve their directory from their own
- *     `import.meta.url` (or the fixed `middleware/migrations` / an operator
+ *     `import.meta.url` (or the fixed `middleware/migrations` / an administrator
  *     env override), never from package content;
  *   - uploaded packages land only under the packages root, whose
  *     `<id>/<version>` segments are charset-gated in `manifestLoader` and
@@ -196,7 +196,7 @@ describe('PackageUploadService ingest × .sql payloads', () => {
     const result = await service().ingest({
       fileBuffer: await sqlPackageZip('@idaria/plugin-notes', '1.0.0'),
       originalFilename: 'plugin-notes.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
 
     assert.equal(result.ok, true);

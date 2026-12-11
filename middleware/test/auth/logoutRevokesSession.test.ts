@@ -41,7 +41,7 @@ import { sessionOf } from '../../src/auth/requestIdentity.js';
  */
 
 const KEY = new TextEncoder().encode('L'.repeat(64));
-const EMAIL = 'operator@example.com';
+const EMAIL = 'admin@example.com';
 const SECOND = 'second@example.com';
 const PASSWORD = 'correct horse battery';
 const ENTRA_SUB = 'aad-oid-7';
@@ -136,7 +136,7 @@ function seedRow(overrides: Partial<Row>): Row {
     email: EMAIL,
     provider: 'local',
     providerUserId: EMAIL,
-    displayName: 'Operator',
+    displayName: 'Admin',
     role: 'admin',
     status: 'active',
     createdAt: now,
@@ -158,7 +158,7 @@ function stubEntra(): OidcProvider {
         outcome: 'success',
         providerUserId: ENTRA_SUB,
         email: ENTRA_EMAIL,
-        displayName: 'Entra Operator',
+        displayName: 'Entra Admin',
       }),
     revalidateSession: () => Promise.resolve({ outcome: 'ok' }),
   };
@@ -357,7 +357,7 @@ describe('POST /api/v1/auth/logout ends the session server-side', () => {
   it('answers 200 and bumps nothing for a garbage or expired cookie', async () => {
     const h = await start();
     const expired = await signSession(
-      { sub: EMAIL, email: EMAIL, display_name: 'Operator', role: 'admin', provider: 'local', sv: 0, uid: '00000000-0000-4000-8000-00000000a001' },
+      { sub: EMAIL, email: EMAIL, display_name: 'Admin', role: 'admin', provider: 'local', sv: 0, uid: '00000000-0000-4000-8000-00000000a001' },
       KEY,
       Math.floor(Date.now() / 1000) - 60,
     );
@@ -592,33 +592,33 @@ describe('admin actions end sessions end to end (real admin router, real gate)',
 
   it('an unrelated profile edit leaves the session valid', async () => {
     const h = await start();
-    const operator = await login(h);
-    assert.equal(await admin(h, operator, 'PATCH', '/00000000-0000-4000-8000-00000000a001', { display_name: 'Renamed' }), 200);
-    assert.equal((await call(h, 'GET', '/api/v1/admin/ping', operator)).status, 200);
-    assert.equal((await call(h, 'GET', '/api/v1/auth/me', operator)).status, 200);
+    const adminCookie = await login(h);
+    assert.equal(await admin(h, adminCookie, 'PATCH', '/00000000-0000-4000-8000-00000000a001', { display_name: 'Renamed' }), 200);
+    assert.equal((await call(h, 'GET', '/api/v1/admin/ping', adminCookie)).status, 200);
+    assert.equal((await call(h, 'GET', '/api/v1/auth/me', adminCookie)).status, 200);
   });
 
   it("a password reset ends the target's sessions at once, not the admin's", async () => {
     const h = await start();
-    const operator = await login(h);
+    const adminCookie = await login(h);
     const target = await login(h, SECOND);
     assert.equal(
-      await admin(h, operator, 'POST', '/00000000-0000-4000-8000-00000000a002/reset-password', { password: 'a new passphrase' }),
+      await admin(h, adminCookie, 'POST', '/00000000-0000-4000-8000-00000000a002/reset-password', { password: 'a new passphrase' }),
       200,
     );
     assert.deepEqual(pick(await call(h, 'GET', '/api/v1/admin/ping', target)), revoked);
     assert.deepEqual(pick(await call(h, 'POST', '/api/v1/auth/renew', target)), revoked);
-    assert.equal((await call(h, 'GET', '/api/v1/admin/ping', operator)).status, 200);
+    assert.equal((await call(h, 'GET', '/api/v1/admin/ping', adminCookie)).status, 200);
   });
 
   it('disabling ends the sessions at once, and re-enabling does not revive them', async () => {
     const h = await start();
-    const operator = await login(h);
+    const adminCookie = await login(h);
     const target = await login(h, SECOND);
-    assert.equal(await admin(h, operator, 'PATCH', '/00000000-0000-4000-8000-00000000a002', { status: 'disabled' }), 200);
+    assert.equal(await admin(h, adminCookie, 'PATCH', '/00000000-0000-4000-8000-00000000a002', { status: 'disabled' }), 200);
     assert.deepEqual(pick(await call(h, 'GET', '/api/v1/admin/ping', target)), revoked);
 
-    assert.equal(await admin(h, operator, 'PATCH', '/00000000-0000-4000-8000-00000000a002', { status: 'active' }), 200);
+    assert.equal(await admin(h, adminCookie, 'PATCH', '/00000000-0000-4000-8000-00000000a002', { status: 'active' }), 200);
     assert.deepEqual(
       pick(await call(h, 'GET', '/api/v1/admin/ping', target)),
       revoked,
@@ -630,9 +630,9 @@ describe('admin actions end sessions end to end (real admin router, real gate)',
 
   it('deleting the user ends the sessions at once', async () => {
     const h = await start();
-    const operator = await login(h);
+    const adminCookie = await login(h);
     const target = await login(h, SECOND);
-    assert.equal(await admin(h, operator, 'DELETE', '/00000000-0000-4000-8000-00000000a002'), 204);
+    assert.equal(await admin(h, adminCookie, 'DELETE', '/00000000-0000-4000-8000-00000000a002'), 204);
     assert.deepEqual(pick(await call(h, 'GET', '/api/v1/admin/ping', target)), revoked);
   });
 

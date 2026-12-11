@@ -79,7 +79,7 @@ describe('bundled conductor template catalog', () => {
   for (const { file, manifest } of manifests) {
     describe(file, () => {
       it('guards out of a human step read only the answer field the card sends (#2562)', () => {
-        // Card, operator inbox and run trace answer a human step with `{ approved }`; the
+        // Card, administrator inbox and run trace answer a human step with `{ approved }`; the
         // executor's quorum/strict normalization keeps that key. A guard on any other
         // `stepResult.*` key never matches a real answer and silently takes the fallback.
         const collectPaths = (node: unknown, out: string[]): string[] => {
@@ -133,7 +133,7 @@ describe('bundled conductor template catalog', () => {
         }
       });
 
-      it('every operator-facing text carries a German translation (bundled en/de parity)', () => {
+      it('every administrator-facing text carries a German translation (bundled en/de parity)', () => {
         const requireDe = (value: LocalizedText, what: string): void => {
           assert.ok(typeof value === 'object', `${what} is a plain string — bundled templates must localize`);
           const de = value.de;

@@ -9,7 +9,7 @@
  *
  * The guard now reads the roster's agent names (`agentNames@1`) per call and
  * exempts them under the #2190 own-name rules: exact equality only, the
- * operator deny-list wins, a name a human bears stays masked (the kernel drops
+ * administrator deny-list wins, a name a human bears stays masked (the kernel drops
  * it before publishing, `rosterAgentNames`). Values are synthetic.
  */
 
@@ -98,7 +98,7 @@ describe('#2191 — stored-text jobs leave agent names clear', () => {
     }
   });
 
-  it('the operator deny-list still wins in a stored-text scope', async () => {
+  it('the administrator deny-list still wins in a stored-text scope', async () => {
     const result = await maskStored(guardWith(() => [CLIPPY], { custom_terms: CLIPPY }), `Ich bin ${CLIPPY}.`);
     assert.ok(!result.maskedText.includes(CLIPPY), result.maskedText);
   });
@@ -158,7 +158,7 @@ describe('#2192 — a colleague agent\'s name stays clear in a consultation', ()
     }
   });
 
-  it('the operator deny-list still wins over a roster name in a turn', async () => {
+  it('the administrator deny-list still wins over a roster name in a turn', async () => {
     const result = await guardWith(roster, { custom_terms: KAREN }).maskReplayedAnswer!({
       sessionId: 's-d',
       turnId: 't-d',

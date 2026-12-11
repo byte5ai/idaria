@@ -89,7 +89,7 @@ export type IdentityGuardResult =
       /** The model layer could not decide (error, timeout, no judge). */
       readonly outcome: 'unavailable';
       readonly cause: 'timeout' | 'error' | 'no_judge';
-      /** With `error`: the error's message, for the operator log. */
+      /** With `error`: the error's message, for the administrator log. */
       readonly detail?: string;
       readonly latencyMs: number;
     };

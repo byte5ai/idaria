@@ -1,10 +1,10 @@
 /**
- * Plugin self-extension subsystem — operator-gated, non-escalating.
+ * Plugin self-extension subsystem — administrator-gated, non-escalating.
  *
  * Lifecycle: a tool emits a runtime {@link LimitSignal} (plugin-api, Layer A);
  * the agent submits an {@link ExtensionProposal} (spec patches); the
- * {@link OperatorGate} runs the {@link evaluateProposal escalation guard}
- * (auto-denying any privilege widening); an operator approves (and may only
+ * {@link AdminGate} runs the {@link evaluateProposal escalation guard}
+ * (auto-denying any privilege widening); an administrator approves (and may only
  * narrow); the {@link materializeApprovedProposal service} drives the approved
  * spec through the existing Builder install pipeline and runtime reactivation.
  * Every transition is recorded in the {@link SelfExtensionAudit} trail.
@@ -43,19 +43,19 @@ export {
 } from './escalationGuard.js';
 
 export {
-  OperatorGate,
+  AdminGate,
   NarrowingWidensError,
   ProposalNotFoundError,
   IllegalProposalTransitionError,
   type ProposalRecord,
   type ProposalStatus,
   type ProposalKind,
-  type OperatorGateOptions,
+  type AdminGateOptions,
   type SubmitInput,
   type SubmitSpecInput,
   type SubmitTemplateInput,
   type ApproveInput,
-} from './operatorGate.js';
+} from './adminGate.js';
 
 export { ExtensionStore } from './extensionStore.js';
 export { SelfExtendRegistry } from './selfExtendRegistry.js';

@@ -6,14 +6,14 @@ import type { Config } from '../config.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 
 /**
- * Memory-storage backend switch — operator-facing admin endpoint.
+ * Memory-storage backend switch — administrator-facing admin endpoint.
  *
  * Mounted at `/api/v1/admin/memory/backend` behind `requireAuth` (cookie
  * session JWT), consistent with the sibling `/api/v1/admin/memory/purge`
  * router that the admin UI calls. NOT on the machine `ADMIN_TOKEN` surface.
  *
  * The backend is selected at boot by `bootstrapMemoryFromEnv`: a PERSISTED
- * operator choice — the `memory_backend` config key on the active
+ * administrator choice — the `memory_backend` config key on the active
  * `memoryStore` provider's installed-registry entry — wins over the explicit
  * `MEMORY_BACKEND` env value, which in turn wins over the derived default
  * (`DATABASE_URL ? postgres : inmemory`). Postgres REQUIRES `DATABASE_URL`
@@ -53,7 +53,7 @@ function activeProviderId(registry: InstalledRegistry): string | null {
 }
 
 /** Resolve the DESIRED backend, mirroring `resolveMemoryBackend` in
- *  bootstrap.ts: the persisted operator choice (read from whichever provider
+ *  bootstrap.ts: the persisted administrator choice (read from whichever provider
  *  entry carries `memory_backend`) wins over an explicit `MEMORY_BACKEND` env
  *  value, which wins over the derived default (`DATABASE_URL ? postgres :
  *  inmemory`); then apply the postgres→inmemory fallback when DATABASE_URL is
@@ -119,7 +119,7 @@ export function createMemoryBackendRouter(deps: MemoryBackendDeps): Router {
     });
   });
 
-  // Persist the operator's backend choice onto the active provider's entry.
+  // Persist the administrator's backend choice onto the active provider's entry.
   // Takes effect on the next restart.
   router.put('/', async (req: Request, res: Response) => {
     const parsed = PutBodySchema.safeParse(req.body);

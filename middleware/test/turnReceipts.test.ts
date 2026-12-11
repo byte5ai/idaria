@@ -1,6 +1,6 @@
 /**
  * #757 — persistent per-turn receipts: kernel store, retention reaper, and
- * operator read API. The agent-runtime-side wiring (receipt reaches the store
+ * administrator read API. The agent-runtime-side wiring (receipt reaches the store
  * on a real turn) lives in `test/agentRuntime/turnReceiptPersistence.test.ts`;
  * here the units are exercised against a fake pg pool.
  */
@@ -188,7 +188,7 @@ describe('#757 retention reaper', () => {
   });
 });
 
-describe('#757 operator receipts API', () => {
+describe('#757 administrator receipts API', () => {
   const servers: Server[] = [];
   after(async () => {
     await Promise.all(
@@ -214,13 +214,13 @@ describe('#757 operator receipts API', () => {
   ): Promise<{ baseUrl: string; queries: RecordedQuery[] }> {
     const { pool, queries } = fakePool(handler);
     const app = express();
-    app.use('/api/v1/operator/receipts', createReceiptRoutes(pool));
+    app.use('/api/v1/admin/receipts', createReceiptRoutes(pool));
     const server: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
-    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/receipts`, queries };
+    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/receipts`, queries };
   }
 
   it('lists receipts newest-first with camelCase mapping and no cursor on a short page', async () => {

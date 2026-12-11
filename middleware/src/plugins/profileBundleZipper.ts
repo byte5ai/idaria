@@ -160,7 +160,7 @@ export async function zipProfileBundle(
     // Vendoring is best-effort, NOT all-or-nothing. The vendorPlugins
     // flag means "include real bytes for plugins that have them";
     // built-in plugins (catalog-backed, no entry in UploadedPackageStore)
-    // remain pin-only in the bundle. This matches the operator's likely
+    // remain pin-only in the bundle. This matches the administrator's likely
     // intent — they want to ship what they CAN, not abort the snapshot
     // because a system plugin lacks an upload-store ZIP.
     //
@@ -171,7 +171,7 @@ export async function zipProfileBundle(
     const canVendor = wantsVendoring && (!!zipPath || !!inlineBuffer);
     if (wantsVendoring && !canVendor) {
       // Caller wanted vendoring but this plugin can't be packed — fall
-      // through with vendored=false. (Operator-visible warning surfaces
+      // through with vendored=false. (Administrator-visible warning surfaces
       // via the response object's `pinOnlyPlugins` field below.)
     }
 

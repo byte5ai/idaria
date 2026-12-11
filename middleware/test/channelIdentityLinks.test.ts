@@ -1,5 +1,5 @@
 /**
- * ADR-0225 — the kernel's `CoreApi.channelIdentityLinks`: an operator offers,
+ * ADR-0225 — the kernel's `CoreApi.channelIdentityLinks`: an administrator offers,
  * the channel redeems with the attested sender, the kernel links and audits.
  */
 import { strict as assert } from 'node:assert';
@@ -13,7 +13,7 @@ import type { UserRecord } from '../src/auth/userStore.js';
 import { createChannelIdentityLinks } from '../src/channels/channelIdentityLinks.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 
-const OPERATOR = { userId: '7d1c2b3a-0000-4000-8000-00000000b002', email: 'op@example.com' };
+const ADMIN = { userId: '7d1c2b3a-0000-4000-8000-00000000b002', email: 'op@example.com' };
 const ANNA = '7d1c2b3a-0000-4000-8000-00000000a001';
 const BEN = '7d1c2b3a-0000-4000-8000-00000000a002';
 const COOKIE = 'idaria_session=valid';
@@ -41,7 +41,7 @@ function setup(opts: { audit?: boolean } = {}) {
   const rows = [user(ANNA, 'Anna'), user(BEN, 'Ben', 'disabled')];
   const audit: AuditEntryInput[] = [];
   const links = createChannelIdentityLinks({
-    operatorOf: async (cookie) => (cookie === COOKIE ? OPERATOR : null),
+    adminOf: async (cookie) => (cookie === COOKIE ? ADMIN : null),
     users: () => ({
       findById: async (id) => rows.find((r) => r.id === id) ?? null,
       list: async () => rows,
@@ -55,7 +55,7 @@ function setup(opts: { audit?: boolean } = {}) {
 }
 
 describe('ADR-0225 · kernel channel identity links', () => {
-  it('lists only active accounts, and only to an operator session', async () => {
+  it('lists only active accounts, and only to an administrator session', async () => {
     const { links } = setup();
     assert.equal(await links.listLinkableAccounts(undefined), null);
     assert.equal(await links.listLinkableAccounts('idaria_session=forged'), null);
@@ -64,7 +64,7 @@ describe('ADR-0225 · kernel channel identity links', () => {
     ]);
   });
 
-  it('offer → redeem links the sender to the account, audited under the offering operator', async () => {
+  it('offer → redeem links the sender to the account, audited under the offering admin', async () => {
     const { kg, links, audit } = setup();
     const offer = await links.offerLink(COOKIE, { channelType: 'telegram', userId: ANNA });
     assert.ok(offer.ok);
@@ -84,7 +84,7 @@ describe('ADR-0225 · kernel channel identity links', () => {
     });
     assert.equal(audit.length, 1);
     assert.equal(audit[0]!.action, 'channel_identity.link');
-    assert.deepEqual(audit[0]!.actor, { id: OPERATOR.userId, email: OPERATOR.email });
+    assert.deepEqual(audit[0]!.actor, { id: ADMIN.userId, email: ADMIN.email });
     assert.equal(audit[0]!.target, `channel_identity:telegram:${SENDER}`);
   });
 
@@ -164,7 +164,7 @@ describe('ADR-0225 · kernel channel identity links', () => {
     await links.redeemLink({ channelType: 'telegram', channelUserId: SENDER, offerId: offer.offerId });
     // Simulate Anna being disabled: a fresh service over the same rows sees her status.
     const disabled = createChannelIdentityLinks({
-      operatorOf: async () => OPERATOR,
+      adminOf: async () => ADMIN,
       users: () => ({ findById: async () => user(ANNA, 'Anna', 'disabled'), list: async () => [] }),
       knowledgeGraph: () => kg,
       audit: () => undefined,
@@ -178,7 +178,7 @@ describe('ADR-0225 · kernel channel identity links', () => {
     const teams = await kg.resolveOrCreateChannelIdentity({ channelKind: 'teams', channelUserId: 'aad-9', aadObjectId: 'aad-9' });
     const entra = { ...user(ANNA, 'Anna'), provider: 'entra', providerUserId: 'aad-9' };
     const links = createChannelIdentityLinks({
-      operatorOf: async () => OPERATOR,
+      adminOf: async () => ADMIN,
       users: () => ({ findById: async () => entra, list: async () => [entra] }),
       knowledgeGraph: () => kg,
       audit: () => ({ record: async () => undefined }),

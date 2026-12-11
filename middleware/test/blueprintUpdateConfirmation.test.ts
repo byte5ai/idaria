@@ -1,7 +1,7 @@
 /**
  * #2088 — an update of an INSTALLED plugin that makes it a blueprint plugin,
  * changes what its blueprint is allowed, or moves its tables into its own
- * schema is refused until the operator confirms it (rollout defect D32: such
+ * schema is refused until the administrator confirms it (rollout defect D32: such
  * updates ran at once, without a word).
  */
 
@@ -146,7 +146,7 @@ describe('#2088 the ingest refuses an unconfirmed blueprint update of an install
       service.ingest({
         fileBuffer: zip,
         originalFilename: 'arch-own-0.5.2.zip',
-        uploadedBy: 'operator@example.test',
+        uploadedBy: 'admin@example.test',
         ...(confirmBlueprint ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown>; params?: unknown }>;
     return { ingest, packages, activations: () => activations };
@@ -165,7 +165,7 @@ describe('#2088 the ingest refuses an unconfirmed blueprint update of an install
     assert.equal(h.activations(), 0);
   });
 
-  it('runs once the operator confirmed', async () => {
+  it('runs once the administrator confirmed', async () => {
     const h = await setup({ installedPlugin: { kind: 'tool', requires: ['graphPool'] } as never, installed: true });
     const result = await h.ingest(true);
     assert.equal(result.ok, true, result.message ?? 'no message');

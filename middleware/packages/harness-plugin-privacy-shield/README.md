@@ -32,7 +32,7 @@ decision lives at the dispatch seams (`AgentRuntime.dispatchTool`,
 `guardControlFlowResult` from `@idaria/orchestrator` (`toolErrorRedaction.ts`).
 The text behind `Error:` comes back to this package through
 `redactToolErrorText` (`src/toolErrorRedact.ts`): identity-type C0 spans (dates
-and amounts stay readable), the operator deny-list and C1, each replaced
+and amounts stay readable), the administrator deny-list and C1, each replaced
 irreversibly by `[masked:<type>]`. The turn's surrogate map is read for the
 known-value sweep but never extended, and the call does not depend on
 `mask_user_prompt`. A detector failure or a surviving value answers
@@ -90,7 +90,7 @@ NOT an on-wire token map (deleted for cause by #119/#126/#153).
   `maskedContextSpans` for text from earlier chats (replayed user
   messages, recalled context, replayed answers). `nameDetector` reports C1 as
   `active`, `unconfigured` or `failed` (#1562); `nameDetectorStatus()` probes
-  the sidecar's `/health` for the operator's privacy posture.
+  the sidecar's `/health` for the administrator's privacy posture.
 
 ### Replayed answers (always on)
 
@@ -98,7 +98,7 @@ A channel replays the answers it delivered as `priorTurns` (Teams, Telegram),
 and an answer `v4_render_answer` materialized server-side carries real values
 the turn's model never saw. `maskReplayedAnswer` masks such an answer whatever
 `mask_user_prompt` says: identity-shaped C0 spans (dates and amounts stay, as
-in a v4 digest), the operator deny-list and C1 when wired, through the turn's
+in a v4 digest), the administrator deny-list and C1 when wired, through the turn's
 map, so the answer-side restore covers these spans. The spans count as the
 turn's own egress, as earlier context (`maskedContextSpans`). Failure-closed like prompt masking: a failing
 C1 degrades to C0, a detection failure or a surviving value answers `blocked`
@@ -143,14 +143,14 @@ it never reaches the model's `tool_result` (#1402).
 
 The fact check's post-turn model requests run under the same turn map
 (security-architecture §6e). `maskUserPrompt({ stage: 'fact-check' })` masks
-under the operator's policy and books spans in `PrivacyReceipt.verifierEgress`
+under the administrator's policy and books spans in `PrivacyReceipt.verifierEgress`
 (request count + span types), never in `maskedPromptSpans`; `preview: true`
 answers "would this text change?" without keeping anything. A request that
 carries only the turn's own wire view (the claim extraction) is admitted with an
 empty fact-check-stage text: one request booked, nothing masked twice, no C1 call.
 `projectFactCheckText` projects fact-check-composed text (claim + knowledge-graph
 evidence) regardless of `mask_user_prompt`: identity-shaped C0 spans, the
-operator deny-list, C1 when wired and caller-named identity values — dates and
+administrator deny-list, C1 when wired and caller-named identity values — dates and
 amounts stay, as in a v4 digest — and blocks when a real value equals a
 surrogate minted earlier in the turn. `countUnresolvedSurrogates` reports
 placeholders a model reworded so restore could not map them back

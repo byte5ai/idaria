@@ -37,15 +37,15 @@ export interface AutoMigrationAttempt {
  * hazard-carrying) attempt on every other path — "give up" here always means
  * "fall through to the historical `blocked/column-width-mismatch`", which is
  * the outcome that existed before this function and is still correct: writes
- * off, nothing destroyed, operator told exactly what to do. A migration that
+ * off, nothing destroyed, administrator told exactly what to do. A migration that
  * cannot run must never be louder than that, and must never fail activation.
  *
  * `allowed` is a CAPABILITY the caller hands over, not a config value read
  * here. Activation never hands it over, so the boot path can only ever reach
- * the fall-through above; only an operator-confirmed provider switch does.
+ * the fall-through above; only an administrator-confirmed provider switch does.
  *
  * The destructiveness is logged BEFORE the work rather than after, so an
- * operator reading a crash log still sees what was about to happen.
+ * administrator reading a crash log still sees what was about to happen.
  */
 export async function tryAutoMigrateColumns(args: {
   pool: Pool;
@@ -55,7 +55,7 @@ export async function tryAutoMigrateColumns(args: {
   /**
    * Did the CALLER hand this evaluation the capability to destroy the corpus?
    *
-   * False on every boot, and false for any switch the operator did not confirm.
+   * False on every boot, and false for any switch the administrator did not confirm.
    * It is deliberately not defaulted anywhere down here — see
    * `EmbeddingModelGateOptions.allowDestructiveColumnMigration`.
    */
@@ -68,7 +68,7 @@ export async function tryAutoMigrateColumns(args: {
    *
    * It changes BOTH the narration and one mechanic. The narration, because
    * calling an empty-column rebuild "DESTRUCTIVE … EVERY stored embedding is
-   * discarded" in the operator's log is how a safe action gets abandoned
+   * discarded" in the administrator's log is how a safe action gets abandoned
    * halfway through. The mechanic, because the gate's emptiness check runs
    * BEFORE `migrateVectorColumns` takes the advisory lock, so a concurrent
    * backfill tick could embed rows into the window between them: `false` is
@@ -91,9 +91,9 @@ export async function tryAutoMigrateColumns(args: {
   if (!args.allowed) {
     // Two different states reach this line and the wording has to fit both:
     // a boot (which is NEVER allowed to rewrite columns) and a switch the
-    // operator did not confirm, or confirmed while the master switch is off.
+    // administrator did not confirm, or confirmed while the master switch is off.
     args.log(
-      `[graph-embedding-gate] destructive column migration was not permitted for this evaluation — leaving ${named} alone and blocking instead. Vector columns are only rewritten by an operator-confirmed provider switch (Admin → Embedding provider), and only while auto_migrate_vector_columns is not 'false'. A restart never rewrites them. The hand-written route is still open: migrate the way 0005_turn_embeddings_768.sql did.`,
+      `[graph-embedding-gate] destructive column migration was not permitted for this evaluation — leaving ${named} alone and blocking instead. Vector columns are only rewritten by an administrator-confirmed provider switch (Admin → Embedding provider), and only while auto_migrate_vector_columns is not 'false'. A restart never rewrites them. The hand-written route is still open: migrate the way 0005_turn_embeddings_768.sql did.`,
     );
     return {};
   }

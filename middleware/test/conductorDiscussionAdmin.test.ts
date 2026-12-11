@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import { ConductorDiscussionAdmin, type DiscussionAdminDeps } from '../src/conductor/discussionAdmin.js';
 
-// #2067 — the operator's view of runs agents started themselves. All fakes: the
+// #2067 — the administrator's view of runs agents started themselves. All fakes: the
 // contract is the assembly (what the run recorded → one row) and the stop order
 // (cancel the active runs, then dispose through the reaper's path).
 
@@ -192,7 +192,7 @@ describe('#2067 running agent discussions: stop', () => {
     assert.deepEqual(calls, ['listForWorkflow(wf-1)']);
   });
 
-  it('refuses an unknown workflow and one an operator authored', async () => {
+  it('refuses an unknown workflow and one an administrator authored', async () => {
     assert.deepEqual(await harness().admin.stop('wf-9', 'op'), { outcome: 'not_found' });
     const manual = harness({ origin: 'manual' });
     assert.deepEqual(await manual.admin.stop('wf-1', 'op'), { outcome: 'not_found' });

@@ -3,7 +3,7 @@
  *
  * The `PrivacyReceipt` (see `privacyReceipt.ts`) is emitted at most once per
  * turn and was, until #757, attached to the `done` event and then gone — an
- * operator could never answer "what did the system disclose or mask for turn X
+ * administrator could never answer "what did the system disclose or mask for turn X
  * last Tuesday?". This service persists that receipt into a kernel-owned store
  * (`turn_receipts`, migration `0039`) for every turn that produces one. The
  * privacy shield's `finalizeTurn()` produces one only when the shield acted in

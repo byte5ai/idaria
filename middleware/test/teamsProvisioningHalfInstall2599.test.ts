@@ -216,7 +216,7 @@ describe('#2599 — a half install is completed, not reported as installed', () 
     assert.equal(store.row.lastError, null);
   });
 
-  it('the operator’s retry run after a failed run does the same', async () => {
+  it('the administrator’s retry run after a failed run does the same', async () => {
     // A published entry: the 400 is a verdict at once (no replication window
     // this run), so the first run fails and leaves the half install.
     const store = makeStore(PUBLISHED);
@@ -284,7 +284,7 @@ describe('#2599 — a half install is completed, not reported as installed', () 
     assert.deepEqual(calls, ['installToTeam:team-42', 'installToTeam:team-42']);
     assert.ok(
       logs.some((line) => line.includes('may be incomplete')),
-      'the operator learns why the bot may not show',
+      'the administrator learns why the bot may not show',
     );
   });
 });

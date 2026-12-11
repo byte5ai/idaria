@@ -35,7 +35,7 @@ import {
   DEFAULT_AGENT_ACCENT_COLOR,
   resolveAgentIdentity,
 } from '../src/platform/agentIdentityStore.js';
-import type { OperatorAgentIdentityStore } from '../src/routes/operatorAgents.js';
+import type { AdminAgentIdentityStore } from '../src/routes/adminAgents.js';
 import type { IdentityRecomposeStore } from '../src/services/agentIdentityPrompt.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -125,9 +125,9 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
     await pool.end();
   });
 
-  it('is a drop-in OperatorAgentIdentityStore for the operator router', () => {
+  it('is a drop-in AdminAgentIdentityStore for the administrator router', () => {
     // Compile-time pin: the routes talk to the port, not to this class.
-    const routerStore: OperatorAgentIdentityStore = store;
+    const routerStore: AdminAgentIdentityStore = store;
     assert.ok(routerStore);
   });
 
@@ -154,7 +154,7 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
     assert.equal(first.verbosity, 'tldr');
     assert.equal(first.revision, 1);
     // A verbosity-only edit is a real change: the no-op guard must not
-    // swallow it, otherwise the operator sees "saved" and nothing moves.
+    // swallow it, otherwise the administrator sees "saved" and nothing moves.
     const second = await store.save(agentId, { ...EMPTY, verbosity: 'max' });
     assert.equal(second.verbosity, 'max');
     assert.equal(second.revision, 2);
@@ -401,7 +401,7 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
     });
     assert.equal(recomposed?.composed.text, 'built for opus');
     assert.equal(recomposed?.composed.family, 'opus');
-    // Nothing the operator authored changed, so nothing about the Teams
+    // Nothing the administrator authored changed, so nothing about the Teams
     // package did either.
     assert.equal(recomposed?.revision, saved.revision);
   });

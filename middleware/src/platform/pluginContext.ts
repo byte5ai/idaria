@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import { readOnlyTurnContext, TURN_CONTEXT_SERVICE } from './readOnlyTurnContext.js';
-import { scopeOperatorAuthToPlugin } from '../auth/operatorAuthAccessor.js';
+import { scopeAdminSessionToPlugin } from '../auth/adminSessionAccessor.js';
 
 import {
   KgServiceUnavailableError,
@@ -34,7 +34,7 @@ import {
   type NotificationsAccessor,
   type OAuthTokensAccessor,
   OAuthTokenError,
-  type OperatorAuthAccessor,
+  type AdminSessionAccessor,
   type PluginContext,
   type RoutesAccessor,
   type PluginActionStatus,
@@ -251,7 +251,7 @@ export interface CreatePluginContextOptions {
    *  dispose that the plugin's AgentHandle.close() must invoke to symmetric-
    *  ally hot-unregister on deactivate. */
   nativeToolRegistry: NativeToolRegistry;
-  /** ADR-0407 — operator grants of kernel capabilities this plugin may run
+  /** ADR-0407 — administrator grants of kernel capabilities this plugin may run
    *  without an agent. Read per call, only for a call that could need one;
    *  absent = nothing is granted. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
@@ -284,13 +284,13 @@ export interface CreatePluginContextOptions {
   /** Spec 004 — kernel store backing `ctx.status`. Optional: when absent the
    *  accessor is a no-op (test/migration contexts don't surface status). */
   pluginStatusRegistry?: PluginStatusRegistry;
-  /** Issue #438 follow-up — kernel-published `ctx.operatorAuth`. Optional:
-   *  absent in narrow test/migration contexts, in which case `ctx.operatorAuth`
+  /** Issue #438 follow-up — kernel-published `ctx.adminSession`. Optional:
+   *  absent in narrow test/migration contexts, in which case `ctx.adminSession`
    *  is `undefined` and any plugin admin-router relying on it MUST fail closed
-   *  (see the `PluginContext.operatorAuth` doc comment). */
-  operatorAuth?: OperatorAuthAccessor;
+   *  (see the `PluginContext.adminSession` doc comment). */
+  adminSession?: AdminSessionAccessor;
   /**
-   * Epic #470 C7 / G4 — whether the operator has granted this plugin
+   * Epic #470 C7 / G4 — whether the administrator has granted this plugin
    * `permissions.sql`, resolved BEFORE the context is built.
    *
    * It is a boolean and not a store because `ctx.services.get` is synchronous
@@ -306,8 +306,8 @@ export interface CreatePluginContextOptions {
    * meant to have any.
    *
    * The corollary, stated plainly because it is security-relevant: since this
-   * is resolved ONCE, revoking the operator's grant does not disarm a plugin
-   * that is already running. It stops the next activation. An operator who
+   * is resolved ONCE, revoking the administrator's grant does not disarm a plugin
+   * that is already running. It stops the next activation. An administrator who
    * needs the access gone immediately must deactivate/reactivate the plugin.
    * See `PluginSqlGrantStore.revoke`.
    */
@@ -369,7 +369,7 @@ export function buildResolutionChain(
 
 /**
  * ADR 0430 — a copy of a tool's `nonPersonalFields`, frozen at
- * registration: the plugin cannot change what the operator reviews after
+ * registration: the plugin cannot change what the administrator reviews after
  * the tool is registered. Anything that is not an array declares nothing.
  */
 function frozenDeclaration(fields: unknown): readonly string[] {
@@ -440,10 +440,10 @@ export function createPluginContext(
 
   // Epic #470 (C7 / G4) — the SECOND gate, for pool-shaped capabilities only.
   // `assertServiceGranted` answers "did the author declare this?"; this answers
-  // "may this plugin touch the operator's database?". A `requires:` line is the
+  // "may this plugin touch the administrator's database?". A `requires:` line is the
   // author's own say-so, and that is the wrong bar for handing over the pool
   // core writes user data through — so `graphPool` additionally needs a
-  // `permissions.sql` declaration and an operator grant.
+  // `permissions.sql` declaration and an administrator grant.
   const sqlPermission = sqlPermissionOf(agentId, catalog);
   // #2088 — a blueprint plugin that does not ask for the shared pool has a
   // database of its own (schema and login roles), or none.
@@ -457,7 +457,7 @@ export function createPluginContext(
     // C2b's dated allowlist already grandfathered, and retires with it.
     // Read through the same origin-aware accessor (#789) — reaching for the
     // raw table here would have handed an upload shadowing a bundled id the
-    // operator's Postgres pool through the second gate after the first one
+    // administrator's Postgres pool through the second gate after the first one
     // stopped granting it.
     legacyCapabilities: legacyServiceGrantsFor(agentId, catalog),
     log,
@@ -765,7 +765,7 @@ export function createPluginContext(
         if (value !== undefined && value !== null) {
           // #1958 — older builds stored a `boolean` / `integer` field edited
           // after install as a string. Hand the plugin the declared type, so
-          // such a stored value works without the operator re-saving it.
+          // such a stored value works without the administrator re-saving it.
           const field = catalog
             .get(id)
             ?.plugin.setup_fields?.find((f) => f.key === key);
@@ -812,8 +812,8 @@ export function createPluginContext(
   // plugin is a #91 web_scanner (audit/scanner plugins fetch user-supplied
   // URLs and may declare no static hosts at all). The effective allow-list is
   // resolved from the manifest (literal hosts AND `$config.*` references — so a
-  // plugin can let the OPERATOR configure an allowed host, e.g. an attachment
-  // source, rather than hard-coding it) plus the operator-selected audit mode +
+  // plugin can let the ADMINISTRATOR configure an allowed host, e.g. an attachment
+  // source, rather than hard-coding it) plus the administrator-selected audit mode +
   // host_list config. Today the global `fetch` is still reachable — a future
   // hardening pass will sandbox it; plugins should use ctx.http exclusively.
   const outboundHosts = extractOutboundAllowlist(agentId, catalog, (key) =>
@@ -823,7 +823,7 @@ export function createPluginContext(
     catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner ===
     true;
   const auditConfig = extractAuditConfig(agentId, catalog, registry);
-  // ADR-0395 — the declared, kernel-capped budget, and the operator's TLS
+  // ADR-0395 — the declared, kernel-capped budget, and the administrator's TLS
   // trust for the hosts this plugin names. Both are read here, at activation;
   // a change re-activates the plugin (grants route).
   const httpRateLimit =
@@ -863,8 +863,8 @@ export function createPluginContext(
   // (SMTP/IMAP/…). Present only when the manifest declares
   // `permissions.network.outbound_tcp` AND every referenced config field
   // resolves to a concrete host:port — a generic mail plugin references the
-  // operator-entered SMTP host/port (`$config.smtp_host`) rather than a static
-  // manifest hostname, so egress is pinned to exactly what the operator chose.
+  // administrator-entered SMTP host/port (`$config.smtp_host`) rather than a static
+  // manifest hostname, so egress is pinned to exactly what the administrator chose.
   // Resolved here (not in extractOutboundAllowlist) because it needs the
   // already-built `config` accessor to dereference those refs.
   const tcpTargets = resolveTcpTargets(agentId, catalog, (key) =>
@@ -934,7 +934,7 @@ export function createPluginContext(
         // into the registry so the agent runtime dispatch hook can resolve
         // `_privacy_mode` / `_privacy_bypass_scopes` for this tool at
         // dispatch time. `config.get(...)` resolves through the plugin's
-        // own ConfigAccessor chain, so an operator setting saved via the
+        // own ConfigAccessor chain, so an administrator setting saved via the
         // install UI takes effect on the very next dispatch.
         agentId,
         readConfig: (key: string) => config.get(key),
@@ -1075,18 +1075,18 @@ export function createPluginContext(
       }
       // ADR-0393 — a tool runs here only inside a grant: the grant of the
       // agent the call runs for, or a dependency this plugin declares.
-      // ADR-0407 — the operator's grant is read only for a call that runs for
+      // ADR-0407 — the administrator's grant is read only for a call that runs for
       // no agent and names a kernel tool of a capability, and per call, so a
       // revoke counts at once.
-      const operatorKernelCapabilities =
-        toolInvokeGate.operatorGrantCandidate(name, entry, options?.agentId) !== undefined
+      const adminKernelCapabilities =
+        toolInvokeGate.adminGrantCandidate(name, entry, options?.agentId) !== undefined
           ? await readKernelCapabilityGrant({
               pluginId: agentId,
               declared: catalog.get(agentId)?.plugin.permissions_summary.kernel_capabilities ?? [],
               store: opts.kernelCapabilityGrantStore,
             })
           : undefined;
-      const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
+      const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, adminKernelCapabilities);
       // ADR 0424 §10 — a scope label in the running turn makes this call an
       // egress like the model's own tool call: it passes only back into a tool
       // of the declaring plugin registered with that same scope.
@@ -1105,7 +1105,7 @@ export function createPluginContext(
       // the plugin's own account), in the kernel's record and in its turn
       // scope, never with the identity of the scope the calling plugin runs in.
       const run =
-        via === 'operator_grant'
+        via === 'admin_grant'
           ? // ADR-0407 — a call on the plugin's own account runs in its own
             // sandbox, never in a turn's or a shared one.
             () => pluginSandboxFor(toolInvokeGate)(agentId, () => Promise.resolve(handler(input)))
@@ -1133,11 +1133,11 @@ export function createPluginContext(
   // registration time is the manifest declaration, and it is the right gate:
   // a plugin may only opt a prefix out of the kernel session gate, or ask for
   // the global pre-auth raw-body slot, if it ASKED for that prefix in
-  // `permissions.public_paths`, which the operator saw in the install dialog.
+  // `permissions.public_paths`, which the administrator saw in the install dialog.
   //
   // Declaration is necessary, not sufficient. Being served without a session
-  // additionally needs exclusive ownership and operator consent, both checked
-  // at request time by the C4 mount. And `body:'raw'` is just as operator-
+  // additionally needs exclusive ownership and administrator consent, both checked
+  // at request time by the C4 mount. And `body:'raw'` is just as administrator-
   // visible a decision: the prefix is buffered by a GLOBAL mount that runs
   // before authentication, for anonymous callers, and it changes what every
   // request under that prefix looks like. So the failure modes stack the safe
@@ -1314,7 +1314,7 @@ export function createPluginContext(
       }
     : undefined;
 
-  // Status accessor (spec 004): the plugin pushes its operator-facing action
+  // Status accessor (spec 004): the plugin pushes its administrator-facing action
   // status to the kernel registry. Self-scoped to this plugin id — a plugin
   // cannot report another's status. No-op when no registry was threaded
   // (migration/test contexts). `clear()` and a BARE `report({state:'ok'})`
@@ -1516,8 +1516,8 @@ export function createPluginContext(
     ...(oauthTokens ? { oauthTokens } : {}),
     ...(events ? { events } : {}),
     // #1329 — scoped per plugin so every audit row it writes names the plugin.
-    ...(opts.operatorAuth
-      ? { operatorAuth: scopeOperatorAuthToPlugin(opts.operatorAuth, agentId) }
+    ...(opts.adminSession
+      ? { adminSession: scopeAdminSessionToPlugin(opts.adminSession, agentId) }
       : {}),
     // ADR 0424 — present iff this kernel enforces scopes and the plugin
     // declares one: the one feature test.
@@ -1598,7 +1598,7 @@ function createSqlAccessor(opts: SqlAccessorOptions): SqlAccessor {
         throw new SqlMigrationError(
           agentId,
           ledger,
-          "no 'graphPool' is registered — the operator granted permissions.sql but the middleware is running without a database",
+          "no 'graphPool' is registered — the administrator granted permissions.sql but the middleware is running without a database",
         );
       }
       return runPluginMigrations({
@@ -1625,7 +1625,7 @@ function createSqlAccessor(opts: SqlAccessorOptions): SqlAccessor {
         throw new SqlMigrationError(
           agentId,
           ledger,
-          "no 'graphPool' is registered - the operator granted permissions.sql but the middleware is running without a database",
+          "no 'graphPool' is registered - the administrator granted permissions.sql but the middleware is running without a database",
         );
       }
       const entries = validateSeedEntries(agentId, ledger, seedOpts);
@@ -1852,7 +1852,7 @@ export function createPluginMcpAccessor(
     ): Promise<string> {
       const { cfg, tools } = await resolveGranted(serverId);
       if (tools !== null && !tools.has(toolName)) {
-        // Fail closed: a tool the operator did not list is not callable, even
+        // Fail closed: a tool the administrator did not list is not callable, even
         // when the server would offer it.
         throw new Error(`MCP tool "${toolName}" is not on the tool list granted to plugin "${pluginId}"`);
       }
@@ -2226,8 +2226,8 @@ export interface CreateMigrationContextOptions extends CreatePluginContextOption
  * guarantees should rely on `previousConfig` and return the merged result —
  * do not trust `ctx.config.get` to reflect v2 yet.
  *
- * #2524 (ADR-0407) — no operator grant of a kernel capability here. The hook
- * runs during install/update, before the operator has confirmed or granted
+ * #2524 (ADR-0407) — no administrator grant of a kernel capability here. The hook
+ * runs during install/update, before the administrator has confirmed or granted
  * the new version's kernel capabilities, so the context is built without the
  * grant store, whatever the caller passes: `ctx.tools.invoke` of a kernel
  * capability tool is refused as for an ungranted plugin.
@@ -2272,13 +2272,13 @@ export function createMigrationContext(
  * be able to register an unauthenticated router at `/api/plugins/acme` and
  * serve its whole admin surface without a session. Requiring the prefix to sit
  * inside the declaration means every URL the router can possibly answer was
- * declared, and therefore shown to the operator.
+ * declared, and therefore shown to the administrator.
  *
- * `body:'raw'` belongs behind the same gate for the same operator-visibility
+ * `body:'raw'` belongs behind the same gate for the same administrator-visibility
  * reason. The raw parse is not a local router concern; it happens in a GLOBAL
  * mount before authentication, buffers bytes for anonymous callers, and
  * changes what every request under that prefix looks like. That is exactly the
- * kind of boundary decision an operator must have seen in the manifest.
+ * kind of boundary decision an administrator must have seen in the manifest.
  *
  * Throwing (rather than downgrading to `'session'`) is deliberate: a webhook
  * receiver that silently acquires a session gate answers 401 to every delivery
@@ -2299,7 +2299,7 @@ function assertPrefixIsDeclared(
       (declared.length === 0
         ? ' (the manifest declares none)'
         : ` (declared: ${declared.join(', ')})`) +
-      ` — a plugin cannot change authentication or raw-body parsing at a prefix without an operator-visible declaration`,
+      ` — a plugin cannot change authentication or raw-body parsing at a prefix without an administrator-visible declaration`,
   );
 }
 
@@ -2349,9 +2349,9 @@ export function extractOutboundAllowlist(
     if (typeof item !== 'string') continue;
     const trimmed = item.trim();
     if (trimmed.startsWith('$config.')) {
-      // Operator-configured host(s): a `$config.<field>` entry resolves to the
-      // value the operator saved at install. One field MAY hold several hosts
-      // (comma/whitespace/newline separated) so an operator can allow more than
+      // Administrator-configured host(s): a `$config.<field>` entry resolves to the
+      // value the administrator saved at install. One field MAY hold several hosts
+      // (comma/whitespace/newline separated) so an administrator can allow more than
       // one attachment source without the plugin author enumerating them. An
       // unset field contributes nothing (fail closed — no ctx.http).
       const key = trimmed.slice('$config.'.length);
@@ -2389,10 +2389,10 @@ function hostOfConfiguredTarget(value: string): string {
  *
  * Each entry is `{ host, port }` where either value is a literal OR a
  * `"$config.<field>"` reference resolved against the plugin's OWN config (the
- * operator-entered install values). A reference shape is what makes a *generic*
+ * administrator-entered install values). A reference shape is what makes a *generic*
  * SMTP/IMAP plugin possible: the mail host is unknown at manifest-authoring
  * time, so the manifest points at the config field and the kernel pins egress
- * to whatever the operator saved. Entries whose host or port fail to resolve to
+ * to whatever the administrator saved. Entries whose host or port fail to resolve to
  * a concrete, valid value are dropped (an unconfigured plugin simply gets no
  * `ctx.net`), so a half-filled install never yields a half-open allow-list.
  */
@@ -2442,7 +2442,7 @@ function resolveTcpTargets(
 }
 
 /**
- * #91 — resolve the operator-set audit config for a plugin: the selected
+ * #91 — resolve the administrator-set audit config for a plugin: the selected
  * `audit_mode` and the union of every `host_list` setup field's value. Both
  * live in the plugin's own InstalledRegistry config (written by the admin
  * mode-switch UI); unset or malformed entries are simply ignored, so a
@@ -2464,7 +2464,7 @@ export function extractAuditConfig(
       if (typeof host === 'string' && host.length > 0) extraHosts.push(host);
     }
   }
-  // Operator override (registry config) wins; otherwise fall back to the audit
+  // Administrator override (registry config) wins; otherwise fall back to the audit
   // mode the plugin manifest declared as its intended default (#91). A
   // non-web_scanner plugin is still forced to single-host in createHttpAccessor,
   // so this default only takes effect for declared scanners.
@@ -2484,7 +2484,7 @@ export function extractAuditConfig(
 /**
  * ADR-0395 — the hosts `ctx.http` names for an installed plugin, resolved the
  * way its context resolves them: manifest hosts, `$config.*` hosts through
- * the plugin's resolution chain, and the operator's `host_list` hosts in
+ * the plugin's resolution chain, and the administrator's `host_list` hosts in
  * `allowlist` mode. The TLS trust consent offers and accepts only these.
  */
 export function namedHttpHostsOf(
@@ -2512,7 +2512,7 @@ export function namedHttpHostsOf(
 /**
  * ADR-0395 — the stored TLS trust that applies to this activation: entries
  * whose host the plugin names. An entry for any other host (the manifest or
- * the configured host changed since the operator set it) stays stored, shows
+ * the configured host changed since the administrator set it) stays stored, shows
  * as not applied in the grants view, and is said here once per activation.
  */
 function appliedTlsTrust(
@@ -2532,7 +2532,7 @@ function appliedTlsTrust(
   const ignored = stored.filter((entry) => !applied.includes(entry));
   if (applied.length > 0) {
     log(
-      `[security-audit] ctx.http of ${agentId} trusts an operator-set certificate for: ${applied.map((e) => e.host).join(', ')}`,
+      `[security-audit] ctx.http of ${agentId} trusts an administrator-set certificate for: ${applied.map((e) => e.host).join(', ')}`,
     );
   }
   if (ignored.length > 0) {

@@ -1,6 +1,6 @@
 /**
  * ADR-0423 — a version that stops declaring a tool `conductor_only` does not
- * start until an operator confirmed it, whichever path changed the version
+ * start until an administrator confirmed it, whichever path changed the version
  * (here: a bundled reconcile or an inactive plugin, which ask no one).
  */
 
@@ -90,7 +90,7 @@ async function harness(t: TestContext, declared: string[], accepted: string[] | 
   return { runtime: new ToolPluginRuntime(deps), registry, ran: () => flags[RAN_FLAG] ?? 0 };
 }
 
-describe('ADR-0423 · a dropped conductor_only flag waits for the operator', () => {
+describe('ADR-0423 · a dropped conductor_only flag waits for the admin', () => {
   it('is not activated, blocked with update_confirmation_required, and the plugin code never runs', async (t) => {
     const h = await harness(t, [], ['expenses_send']);
     await h.runtime.activateAllInstalled();

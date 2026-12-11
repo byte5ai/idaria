@@ -28,7 +28,7 @@
  *
  *  - **`user`** ids are canonicalized **trim + lowercase**. They arrive from
  *    unrelated sources — a channel plugin's `principalRef` (a Teams email), an
- *    operator-typed group member, an AAD object id — and the SQL that decides
+ *    administrator-typed group member, an AAD object id — and the SQL that decides
  *    whether a reminder reaches a person is a case-sensitive `=`
  *    (`channelBindingStore.ts:23,38,50`). Email and UPN ids are
  *    case-insensitive and GUIDs are already lowercase, so folding case is safe
@@ -160,7 +160,7 @@ function isPrincipalKind(value: string): value is PrincipalKind {
  *  - `user:<e-mail>` when the channel verified the person's e-mail
  *    (`ChannelUserRef.email`, e.g. Teams AAD, Slack with `users:read.email`):
  *    the same person in the web chat, Teams and Slack is one principal, and an
- *    operator can name them by address;
+ *    administrator can name them by address;
  *  - otherwise `user:<kind>:<id>` with the channel user kind
  *    (`user:telegram-chat:12345`, `user:discord-user:<snowflake>`,
  *    `user:whatsapp-phone:<jid>`, `user:custom:<id>`).

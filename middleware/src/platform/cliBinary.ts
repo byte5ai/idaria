@@ -3,9 +3,9 @@
  * is.
  *
  * idaria used to answer that question two ways: `resolveCliBin()` (the runtime
- * install dir first, PATH second) for everything the operator drives — the
+ * install dir first, PATH second) for everything the administrator drives — the
  * version badge, the login flow, the "Install now" button — and a bare
- * `'claude'` constant for every process a turn actually spawned. An operator
+ * `'claude'` constant for every process a turn actually spawned. An administrator
  * could install a newer CLI through the UI, watch the badge update, and have
  * every turn keep running the image binary, including the version probe that
  * decides whether `--restricted` is passed.

@@ -1,5 +1,5 @@
 /**
- * Operator-facing catalog of the *cross-plugin* `.env`-based settings exposed in
+ * Administrator-facing catalog of the *cross-plugin* `.env`-based settings exposed in
  * the `/api/v1/admin/settings` admin overview.
  *
  * Historically this catalog mirrored ~every `.env` → plugin-config mapping from
@@ -74,7 +74,7 @@ export interface SettingDef {
     /**
      * A pre-migration vault key that `readProviderApiKey` still falls back to.
      * Set so that CLEARING the secret also deletes the legacy key — otherwise a
-     * cleared key keeps resolving via the fallback and the operator's revoke is
+     * cleared key keeps resolving via the fallback and the administrator's revoke is
      * silently ineffective.
      */
     readonly legacyVaultKey?: string;
@@ -171,7 +171,7 @@ function signsInWithoutKey(p: ProviderKeySource): boolean {
 }
 
 /** Build per-provider API-key settings for plugin-contributed providers (e.g.
- *  MiniMax) so the operator connects them on the same admin overview as the
+ *  MiniMax) so the administrator connects them on the same admin overview as the
  *  built-in keys. The secret goes to the same kernel scope (ADR-0215).
  *  Skipped: providers the static entries already cover, and providers that
  *  sign in without a key (see `signsInWithoutKey`). */

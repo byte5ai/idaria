@@ -1,7 +1,7 @@
 /**
  * #760 — privacy miss-report review queue (the catch basin for prompt-masking
  * non-detection). Mounted behind `requireAuth` at
- * `/api/v1/operator/privacy/miss-reports` by the caller (`index.ts`).
+ * `/api/v1/admin/privacy/miss-reports` by the caller (`index.ts`).
  *
  * POST /            — file a report ("this should have been masked")
  * GET  /?status=    — list reports, newest first (default: open)

@@ -222,7 +222,7 @@ describe('claim extractor — one targeted repair for an unusable response', () 
     assert.match(note, /cut off at the output token limit/);
     assert.match(note, /leave out unit/);
     // related_entities scopes an aggregate's Odoo query and aggregation picks
-    // its operator: asking the model to drop them would turn a correct total
+    // its administrator: asking the model to drop them would turn a correct total
     // into a false contradiction.
     assert.match(note, /Keep value, odoo_record, related_entities and aggregation/);
     assert.doesNotMatch(note, /leave out[^.]*related_entities/);

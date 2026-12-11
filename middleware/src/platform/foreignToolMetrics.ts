@@ -23,7 +23,7 @@
 export interface ForeignToolMetrics {
   /** Foreign tool calls observed since process start. Expected: 0. */
   readonly calls: number;
-  /** Per-tool-name counts, so an operator can see WHICH built-in leaked. */
+  /** Per-tool-name counts, so an administrator can see WHICH built-in leaked. */
   readonly byTool: Readonly<Record<string, number>>;
   /** Per-agent-slug counts, so a single misconfigured agent is identifiable. */
   readonly byAgent: Readonly<Record<string, number>>;

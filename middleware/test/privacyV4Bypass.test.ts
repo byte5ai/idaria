@@ -1,5 +1,5 @@
 /**
- * Slice 2.5 — Operator-owned per-plugin Privacy Mode tests.
+ * Slice 2.5 — Administrator-owned per-plugin Privacy Mode tests.
  *
  * Covers the contract layer end-to-end:
  *   - `resolveEffectivePrivacyMode` pure-function semantics (default,

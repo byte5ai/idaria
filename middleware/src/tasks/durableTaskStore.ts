@@ -368,8 +368,8 @@ export class DurableTaskStore implements TaskStore {
     );
     let staleFailed = staleWorking.rowCount ?? 0;
 
-    // Parked tasks only when the operator opted in, aged from `updated_at` (when
-    // they parked), with a distinct error so an operator can tell them apart.
+    // Parked tasks only when the administrator opted in, aged from `updated_at` (when
+    // they parked), with a distinct error so an administrator can tell them apart.
     if (opts.parkedStaleAfterMs !== undefined) {
       const parkedCutoff = new Date(
         now.getTime() - opts.parkedStaleAfterMs,

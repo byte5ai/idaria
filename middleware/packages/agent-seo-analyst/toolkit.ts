@@ -31,7 +31,7 @@ export interface ToolkitOptions {
   userAgent: string;
   crawlMaxPages: number;
   crawlMaxDepth: number;
-  /** #91 — operator-selected audit mode, woven into the blocked-host error
+  /** #91 — administrator-selected audit mode, woven into the blocked-host error
    *  message so the agent reports honestly instead of substituting a URL. */
   auditMode: string;
   log: (...args: unknown[]) => void;
@@ -86,7 +86,7 @@ export function createToolkit(opts: ToolkitOptions): Toolkit {
         'Report (Meta, Headings, Links, Bilder, JSON-LD, Score). Nutze das Tool ' +
         'für eine konkrete Seite; für eine ganze Domain `audit_site`. Liegt der ' +
         'Host außerhalb des erlaubten Audit-Modus, schlägt der Call mit einem ' +
-        'Fehler fehl und es wird NICHTS analysiert — dann muss der Operator den ' +
+        'Fehler fehl und es wird NICHTS analysiert — dann muss der Administrator den ' +
         'Audit-Modus weiten oder den Host freigeben. Der Score ist eine ' +
         'deterministische Heuristik, kein Google-Ranking: max. 100 Punkte, je ' +
         '20 für Meta, Headings, Links, Bilder und Structured Data; Grade A ab ' +

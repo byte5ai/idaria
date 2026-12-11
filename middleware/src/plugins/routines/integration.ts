@@ -133,7 +133,7 @@ export function createRoutinesIntegration(
      * `runAgentRuntimeTurn`), so there is no turn context to scope by here —
      * only, at worst, a stale one. A click that names no usable principal is
      * refused with `RoutineActorRequiredError` before any row is read
-     * (`cardActorScope`), and it is never run as `{ kind: 'operator' }`:
+     * (`cardActorScope`), and it is never run as `{ kind: 'admin' }`:
      * cross-tenant mutations belong to the `requireAuth`-gated
      * `/api/v1/routines` router alone.
      */
@@ -166,7 +166,7 @@ export function createRoutinesIntegration(
         const status = updated.lastRunStatus ?? 'ok';
         return status === 'ok'
           ? `Routine "${updated.name}" wurde manuell ausgelöst — Antwort kommt gleich.`
-          : `Routine "${updated.name}" lief manuell, aber mit Status "${status}" — siehe Operator-UI für Details.`;
+          : `Routine "${updated.name}" lief manuell, aber mit Status "${status}" — siehe Admin-UI für Details.`;
       }
       const ok = await handle.runner.deleteRoutine(id, scope);
       return ok

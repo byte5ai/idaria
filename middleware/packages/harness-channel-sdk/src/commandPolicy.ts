@@ -37,7 +37,7 @@
  *
  * ## ReDoS and untrusted rule patterns (deliberately out of this layer)
  *
- * qm compiles operator-authored rule regexes through a ReDoS guard. idaria
+ * qm compiles administrator-authored rule regexes through a ReDoS guard. idaria
  * already ships that guard — `screenPatternSource` (allowlist grammar) plus the
  * worker execution bound in `middleware/src/plugins/setupFieldPattern.ts`. It is
  * NOT reused *here* and that is a layering decision, not an oversight: this is a
@@ -47,9 +47,9 @@
  * uses only regexes authored in this file (trusted, no `g` flag; the SQL rule is
  * linear and the fork-bomb rule is bounded to at-worst quadratic on a crafted
  * `(){`-prefixed input — no exponential/catastrophic backtracking in either).
- * Operator-supplied rule patterns are untrusted and must be screened through
- * `screenPatternSource` BEFORE compilation — that happens at the operator-config
- * boundary in app source, which lands with the operator rule UI (documented
+ * Administrator-supplied rule patterns are untrusted and must be screened through
+ * `screenPatternSource` BEFORE compilation — that happens at the administrator-config
+ * boundary in app source, which lands with the administrator rule UI (documented
  * follow-up). This PR introduces no untrusted-regex surface at all.
  */
 

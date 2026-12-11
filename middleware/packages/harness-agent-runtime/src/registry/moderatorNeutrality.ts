@@ -12,7 +12,7 @@
  *     composed before the kind existed, or a hand-edited one.
  *
  * So the block cannot be removed by saving an identity without it, by not
- * saving an identity at all, or by operator text that argues with it. It is
+ * saving an identity at all, or by administrator text that argues with it. It is
  * positioned LAST on purpose: later text wins ties in a system prompt, and
  * the block states its own precedence.
  */

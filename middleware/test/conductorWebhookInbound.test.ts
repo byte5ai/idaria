@@ -49,7 +49,7 @@ function unixNow(offsetSeconds = 0): string {
 interface Harness {
   base: string;
   /** The single known endpoint, by reference — mutate `enabled` mid-test to model an
-   *  operator flipping the endpoint off and on again (issue #1701). */
+   *  administrator flipping the endpoint off and on again (issue #1701). */
   endpoint: ConductorWebhookInboundEndpoint;
   outcomes: Map<string, WebhookInboundOutcome>;
   emitCalls: Array<{ eventId: string; source: string }>;
@@ -325,7 +325,7 @@ describe('conductor webhook inbound route', () => {
       const refused = await post(h.base, body, { deliveryId: 'd7' });
       assert.equal(refused.status, 200);
       assert.equal(refused.json['outcome'], 'disabled');
-      assert.equal(h.outcomes.get('d7'), 'disabled', 'the refusal is still recorded for the operator audit');
+      assert.equal(h.outcomes.get('d7'), 'disabled', 'the refusal is still recorded for the administrator audit');
       assert.equal(h.emitCalls.length, 0);
 
       h.endpoint.enabled = true;

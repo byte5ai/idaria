@@ -136,7 +136,7 @@ describe('a fact check re-entry records as part of the same request', () => {
 
   it('one receipt row per request, and the delivered answer carries the receipt of every pass', async () => {
     const registry = new NativeToolRegistry();
-    // Bypassed by the operator: its raw result reaches the model on every
+    // Bypassed by the administrator: its raw result reaches the model on every
     // pass, and the receipt must say so.
     const lookups: unknown[] = [];
     registry.register('lookup_partner', {

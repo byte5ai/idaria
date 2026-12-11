@@ -26,7 +26,7 @@ lifecycle:
   entry: "dist/plugin.js"
 
 # ---------------------------------------------------------------------------
-# Setup fields. The operator can configure GLOBAL defaults — these apply when
+# Setup fields. The administrator can configure GLOBAL defaults — these apply when
 # the agent runtime calls `responseGuard.getRules` without a profile-quality
 # override. Per-profile overrides land via AGENT.md frontmatter (Phase 2.1)
 # or via the legacy `agent_overrides` map below.
@@ -36,7 +36,7 @@ lifecycle:
 #     one block: AGENT.md `quality` frontmatter → `agent_overrides` → defaults.
 #   - That resolved block is then PREPENDED to every agent's prompt IN ADDITION
 #     to the boundaries the agent already carries from the Agent Builder /
-#     operator "Grenzen" tab. Those two blocks STACK — neither replaces the
+#     administrator "Grenzen" tab. Those two blocks STACK — neither replaces the
 #     other — so a prohibition set in both places appears twice, and a plugin
 #     default sycophancy plus a per-agent slider yield two anti-flattery blocks.
 # ---------------------------------------------------------------------------
@@ -98,8 +98,8 @@ setup:
         en: "Per-agent overrides (JSON)"
         de: "Per-Agent-Overrides (JSON)"
       help:
-        en: "Optional JSON map agent slug → sycophancy level. Example: {\"fallback\":\"off\",\"sales\":\"high\"}. The key is the agent's slug, as in its URL (/operator/agents/<slug>). An agent's own anti-flattery setting (agent editor → Boundaries, or AGENT.md `quality` frontmatter) wins over this map."
-        de: "Optionale Map Agent-Slug → SycophancyLevel als JSON. Beispiel: {\"fallback\":\"off\",\"sales\":\"high\"}. Der Schlüssel ist der Slug des Agenten, wie in seiner URL (/operator/agents/<slug>). Die eigene Schmeichel-Bremse des Agenten (Agent-Editor → Grenzen oder AGENT.md-`quality`-Frontmatter) geht dieser Map vor."
+        en: "Optional JSON map agent slug → sycophancy level. Example: {\"fallback\":\"off\",\"sales\":\"high\"}. The key is the agent's slug, as in its URL (/admin/agents/<slug>). An agent's own anti-flattery setting (agent editor → Boundaries, or AGENT.md `quality` frontmatter) wins over this map."
+        de: "Optionale Map Agent-Slug → SycophancyLevel als JSON. Beispiel: {\"fallback\":\"off\",\"sales\":\"high\"}. Der Schlüssel ist der Slug des Agenten, wie in seiner URL (/admin/agents/<slug>). Die eigene Schmeichel-Bremse des Agenten (Agent-Editor → Grenzen oder AGENT.md-`quality`-Frontmatter) geht dieser Map vor."
       required: false
       default: ""
 
@@ -115,7 +115,7 @@ playbook:
 
 # ---------------------------------------------------------------------------
 # Permissions. The plugin only manipulates strings — no network, no graph,
-# no memory writes. Allow-lists are explicit-empty so the operator sees the
+# no memory writes. Allow-lists are explicit-empty so the administrator sees the
 # zero-attack-surface in the install dialog.
 # ---------------------------------------------------------------------------
 permissions:

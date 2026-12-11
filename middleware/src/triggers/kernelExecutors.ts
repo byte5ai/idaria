@@ -142,7 +142,7 @@ export function triggerTurnHint(trigger: Trigger, status: FiringStatus): string 
     status.occurrence.event ? `Event: ${JSON.stringify(status.occurrence.event).slice(0, 2000)}` : '',
     isHeadless(trigger)
       ? 'This is a standing order with no chat: act through your tools. Your answer is recorded, not sent to anyone.'
-      : `Your answer is sent as your message to ${trigger.target ? 'the other chat this trigger targets (granted by an operator), whose members may differ from the chat it was created in' : 'the chat this trigger was created in'}. If nothing is worth telling, answer exactly ${NOTHING_TO_SAY} and nothing is sent.`,
+      : `Your answer is sent as your message to ${trigger.target ? 'the other chat this trigger targets (granted by an administrator), whose members may differ from the chat it was created in' : 'the chat this trigger was created in'}. If nothing is worth telling, answer exactly ${NOTHING_TO_SAY} and nothing is sent.`,
   ]
     .filter((line) => line.length > 0)
     .join('\n');
@@ -320,7 +320,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
             try {
               return { answer: await chat() };
             } catch (err) {
-              // ADR-0404 — the firing record is the operator's: the original
+              // ADR-0404 — the firing record is the administrator's: the original
               // detail (`cause`) and the reference, not the fixed sentence.
               return { error: turnFailureRecord(err) };
             }

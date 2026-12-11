@@ -23,7 +23,7 @@
 
 /**
  * Field/header names that carry a provider-internal correlation handle. They
- * are meaningless to the operator and a liability the moment the text is
+ * are meaningless to the administrator and a liability the moment the text is
  * pasted into a support thread or a public issue.
  *
  * Written as one alternation so both the JSON shape (`"request_id":"…"`) and

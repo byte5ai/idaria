@@ -18,7 +18,7 @@ const CRON_BACKOFF_BASE_MS = 60_000;
 
 export type JobRunStatus = 'ok' | 'error' | 'timeout';
 
-/** What an operator sees of a job. */
+/** What an administrator sees of a job. */
 export interface JobStatus {
   readonly agentId: string;
   readonly name: string;
@@ -55,7 +55,7 @@ export interface JobStatus {
  *     limit of zero model calls, so a completion request inside it is
  *     refused (embeddings are not model calls of that gate).
  *   - Each job's last run, status, error, failure streak and next probe are
- *     kept for the operator view ({@link list}).
+ *     kept for the administrator view ({@link list}).
  *
  * Overlap policy (per job, see {@link JobSpec.overlap}):
  *   - `'skip'` (default): if the previous run is still in flight when the
@@ -173,7 +173,7 @@ export class JobScheduler {
     }
   }
 
-  /** Snapshot of registered jobs with their run state (operator view). */
+  /** Snapshot of registered jobs with their run state (administrator view). */
   list(): JobStatus[] {
     return [...this.entries.values()].map((e) => ({
       agentId: e.agentId,

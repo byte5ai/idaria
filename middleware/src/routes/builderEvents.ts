@@ -42,7 +42,7 @@ export interface BuilderEventsDeps {
   bus: SpecEventBus;
   /** Option-C, C-4: opt-in. When provided, every SSE-connect arms the
    *  AutoFixCoordinator for this (draftId, userEmail) so backend-side
-   *  failure-loops trigger Builder turns even before any operator
+   *  failure-loops trigger Builder turns even before any administrator
    *  click. Idempotent — re-mount/multi-tab is safe. */
   autoFixCoordinator?: AutoFixCoordinator;
   /** Session lifetime of an open stream. `index.ts` wires
@@ -121,7 +121,7 @@ export function registerBuilderEventsRoutes(
     res.write(': connected\n\n');
 
     // C-4: arm the AutoFix loop now that we know there is an active
-    // operator session for this draft. ensureSubscribed is idempotent
+    // administrator session for this draft. ensureSubscribed is idempotent
     // and never throws on its own; logging stays inside the agent runtime.
     deps.autoFixCoordinator?.ensureSubscribed(draftId, email);
 

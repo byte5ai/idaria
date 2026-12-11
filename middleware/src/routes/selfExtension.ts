@@ -8,7 +8,7 @@ import type { BuildPipeline } from '../plugins/builder/buildPipeline.js';
 import type { PackageUploadService } from '../plugins/packageUploadService.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type {
-  OperatorGate,
+  AdminGate,
   SelfExtendRegistry,
   ExtensionStore,
 } from '../plugins/selfExtension/index.js';
@@ -26,7 +26,7 @@ import {
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
- * Plugin self-extension HTTP surface — the operator-facing API for the
+ * Plugin self-extension HTTP surface — the administrator-facing API for the
  * non-escalating self-extension lifecycle (design doc:
  * docs/harness-platform/DESIGN-plugin-self-extension.md).
  *
@@ -38,7 +38,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   POST /self-extension/proposals/:proposalId/install   materialise + reactivate
  *
  * The proposal is evaluated against the plugin's CURRENT spec (resolved via
- * `DraftStore.findByPublishedAgentId` — the source draft the operator built).
+ * `DraftStore.findByPublishedAgentId` — the source draft the administrator built).
  * The escalation guard auto-denies any privilege widening on submit, so a
  * `denied` verdict comes back 200 with `decision` + `escalations` for the UI to
  * render; only pre-processing failures (auth, missing id, no source spec, bad
@@ -50,7 +50,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface SelfExtensionRouteDeps {
   /** Process-singleton gate holding the in-memory proposal store. */
-  gate: OperatorGate;
+  gate: AdminGate;
   draftStore: DraftStore;
   buildPipeline: BuildPipeline;
   packageUploadService: PackageUploadService;
@@ -132,7 +132,7 @@ export function registerSelfExtensionRoutes(
     if (!draft) {
       return sendJson(res, 404, {
         code: 'self_ext.source_not_found',
-        message: `There is no Builder draft for plugin '${agentId}' owned by this operator.`,
+        message: `There is no Builder draft for plugin '${agentId}' owned by this administrator.`,
       });
     }
     let currentSpec;
@@ -278,7 +278,7 @@ export function registerSelfExtensionRoutes(
 
 // ---------------------------------------------------------------------------
 
-/** Operator-facing view of a proposal record. Deliberately omits the full
+/** Administrator-facing view of a proposal record. Deliberately omits the full
  *  specs (large) — exposes the verdict, escalations, and a tool-count delta. */
 function serializeRecord(record: ProposalRecord): Record<string, unknown> {
   const ev = record.evaluation;

@@ -159,7 +159,7 @@ export function declaringPluginOf(
  * it (see the header): `plugin_declared` on a declared field; a field taken
  * over from a declaration that no longer names it → `confirmed_conflict`
  * with `declaration_withdrawn`; a field released by an override keeps
- * `confirmed` with `operator_override` first.
+ * `confirmed` with `admin_override` first.
  */
 export function withDeclaration(
   shown: { status: FieldStatus; reasons: readonly FieldReason[] },
@@ -186,8 +186,8 @@ export function withDeclaration(
       reasons: [{ code: 'declaration_withdrawn', pluginId: declaration.pluginId }, ...reasons],
     };
   }
-  if (shown.status === 'confirmed' && ownConfirm && decision?.basis === 'operator_override') {
-    reasons = [{ code: 'operator_override' }, ...reasons];
+  if (shown.status === 'confirmed' && ownConfirm && decision?.basis === 'admin_override') {
+    reasons = [{ code: 'admin_override' }, ...reasons];
   }
   return { status: shown.status, reasons };
 }

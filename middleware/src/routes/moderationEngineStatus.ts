@@ -1,4 +1,4 @@
-// GET /api/v1/operator/agents/moderation-engine (#2043) — what the
+// GET /api/v1/admin/agents/moderation-engine (#2043) — what the
 // Moderators directory needs to say "the engine is not set up": which
 // plugin is (or wants to be) the instance's moderation engine and whether
 // moderations can run.

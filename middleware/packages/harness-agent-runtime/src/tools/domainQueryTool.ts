@@ -165,7 +165,7 @@ export interface DomainTool {
   /**
    * Slice 2.5 — originating agent plugin's id (manifest `identity.id`),
    * e.g. `@idaria/agent-confluence`. Used by the agent runtime's privacy
-   * bypass resolver to look up the operator-set `_privacy_mode` on the
+   * bypass resolver to look up the administrator-set `_privacy_mode` on the
    * agent that owns this domain tool — so `bypass` on the agent applies
    * BOTH to the domain tool itself AND to every helper inner tool
    * call that runs within its dispatch.
@@ -175,7 +175,7 @@ export interface DomainTool {
    * Epic #459 — for MCP-backed tools, the originating server's id. Stable (set
    * once at hydration, never changes), it is the key the agent runtime uses to
    * look up the LIVE per-server Privacy Shield bypass flag at dispatch time —
-   * so an operator toggle takes effect without a restart.
+   * so an administrator toggle takes effect without a restart.
    */
   mcpServerId?: string;
   /** Display name of the originating MCP server (epic #459) — used to label
@@ -186,7 +186,7 @@ export interface DomainTool {
   readOnly?: boolean;
   /** The helper's own tools, runnable WITHOUT its model loop — offered
    *  to the deterministic fast lane (`offeredToolDefinitions`, `via` this
-   *  tool); the fast lane's read classifier and the operator's allow-list
+   *  tool); the fast lane's read classifier and the administrator's allow-list
    *  (`fast_lane_agent_tools`) decide which it may plan. */
   helperTools?: () => ReadonlyArray<HelperToolHandle>;
   /**
@@ -251,7 +251,7 @@ interface DomainToolOptions {
   /**
    * Slice 2.5 — owning agent plugin id (manifest `identity.id`).
    * Optional for back-compat with existing callers; when present, the
-   * agent runtime's privacy bypass resolver consults the operator's
+   * agent runtime's privacy bypass resolver consults the administrator's
    * `_privacy_mode` setting on this plugin for BOTH the domain tool
    * dispatch AND every helper inner tool call within it.
    */

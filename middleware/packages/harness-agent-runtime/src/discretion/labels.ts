@@ -32,7 +32,7 @@ export function readersOf(ids: readonly string[]): Readers {
  * - `context`: the chat or memory context the information entered
  *   from, with the people who may know it;
  * - `source`: the system a capability result came from. `restricted` marks a
- *   system the operator declared restricted: its data reaches no integration
+ *   system the administrator declared restricted: its data reaches no integration
  *   whose readership does not accept it. `viaTeam` marks a system the reading
  *   agent did not hold itself: a member of its team read it for a person
  *   (ADR-0387 item 9). What carries it is reused only while the agent still

@@ -155,7 +155,7 @@ describe('defaultDimensionsForModel', () => {
     assert.equal(defaultDimensionsForModel('text-embedding-ada-002'), 1536);
   });
 
-  it('returns undefined for an unknown model so the operator must be explicit', () => {
+  it('returns undefined for an unknown model so the administrator must be explicit', () => {
     assert.equal(defaultDimensionsForModel('some-local-model'), undefined);
   });
 });

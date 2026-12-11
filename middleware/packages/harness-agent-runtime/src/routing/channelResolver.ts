@@ -17,7 +17,7 @@ export type { SystemNoticeRequest } from '../management/systemNoticeRequest.js';
  * (#2055, #1880; spec 2042 INV-1, INV-6, INV-7, §5.6).
  *
  * A thin, structured-logging wrapper around {@link ManagementRouter}: every
- * decision shows up in the operator's log stream with its match (FR-020).
+ * decision shows up in the administrator's log stream with its match (FR-020).
  *
  * There is no fallback agent. A turn reaches the agent that is addressed,
  * selected, bound or named by the default-agent table, or nobody: then the
@@ -102,7 +102,7 @@ export class ChannelResolver {
 
   /**
    * Resolve one inbound turn. Always emits one structured log line per call
-   * (FR-020) so the operator can trace every routing decision.
+   * (FR-020) so the administrator can trace every routing decision.
    */
   resolve(channelType: string, channelKey: string, context: ResolveContext = {}): ResolveResult {
     return this.decide(channelType, channelKey, context);

@@ -94,7 +94,7 @@ mirroring `@idaria/knowledge-graph-neon` /
 
 The kernel allows only **one** provider per capability
 (`ServicesAccessor.provide` throws on duplicate; `pluginContext.ts:323-325`).
-Operators pick Neon for production, in-memory for CI / smoke / local-dev.
+Administrators pick Neon for production, in-memory for CI / smoke / local-dev.
 
 ### 3.1 In-memory sibling semantics (operational reality)
 
@@ -168,9 +168,9 @@ whether `email`-equality auto-merges:
 
 | Edge | v1 behavior |
 |---|---|
-| Shared mailbox (`team@…` used by multiple humans) | Auto-merge disabled by default. If enabled, will silently merge — operators MUST set `pi_auto_merge_on_email=false` for tenants with shared mailboxes. |
+| Shared mailbox (`team@…` used by multiple humans) | Auto-merge disabled by default. If enabled, will silently merge — administrators MUST set `pi_auto_merge_on_email=false` for tenants with shared mailboxes. |
 | Email rename on the same `platformId` | `resolveUserId` keeps the existing `userId`; updates `email_normalized` and `last_seen_at`. No re-merge to a different `userId`. |
-| Recycled email (former user's address handed to a new hire) | v1 does NOT detect this. Operator workflow: invoke `forgetUser` for the former employee BEFORE re-issuing the email. Documented limitation; Slice 2.5 covers via revocation flow. |
+| Recycled email (former user's address handed to a new hire) | v1 does NOT detect this. Administrator workflow: invoke `forgetUser` for the former employee BEFORE re-issuing the email. Documented limitation; Slice 2.5 covers via revocation flow. |
 | Two concurrent first-sights for the same ref | `INSERT … ON CONFLICT (tenant_id, platform_id) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at RETURNING user_id` makes the second arrival see the first arrival's `userId` deterministically. |
 | Unverified email (Telegram, WhatsApp, custom) | `email_verified = false`. Auto-merge ignores. Manual `mergeIdentities` is the only path. |
 
@@ -380,7 +380,7 @@ a drain that overlaps with a successful direct write) is idempotent at
 the `cross_channel_messages` level.
 
 The `ccm-outbox` job (§12.4) flushes rows with exponential backoff up
-to 5 attempts; rows past 5 attempts are left in the table for operator
+to 5 attempts; rows past 5 attempts are left in the table for administrator
 inspection (`ccm_outbox_dlq_total` counter, §13.1).
 
 ### 5.6 Process-local fallback — explicit data-loss disclaimer
@@ -404,7 +404,7 @@ adapter drains the local buffer into the durable outbox.
   is the design assumption).
 
 The adapter emits `ccm_outbox_local_dropped_total` per dropped entry
-so operators can alert on extended outages.
+so administrators can alert on extended outages.
 
 ## 6. Capability API — `crossChannelChatMemory@1`
 
@@ -620,7 +620,7 @@ real and must be bounded:
 "Exclude pending rows on default read" is opinionated: it trades a
 temporary recall gap (seconds, until the redaction job catches up) for
 never leaking unredacted text to a default consumer. The counter lets
-operators detect when the redaction job is falling behind.
+administrators detect when the redaction job is falling behind.
 
 A tenant configuration flag `ccm_redact_on_persist` (default `false`)
 forces an inline redaction pass before append. Strict-compliance tenants
@@ -947,7 +947,7 @@ value fades with time. v2 path to score-decay stays open.
 ### 12.3 Anti-quoting limitation
 
 GC deletes the *original* turn but **cannot** retroactively scrub
-content that the assistant quoted in *later* turns. Operators who need
+content that the assistant quoted in *later* turns. Administrators who need
 strict scrub MUST enable `ccm_redact_on_persist` so the quote is masked
 at write time. Documented; not solvable without summarization /
 compaction (deferred to v2).
@@ -957,7 +957,7 @@ compaction (deferred to v2).
 Separate from `ccm-gc`. Cron `"*/2 * * * *"` (every 2 minutes), drains
 `ccm_outbox` rows with `attempts < 5` using exponential backoff
 `(2^attempts * 30s)`. Rows exceeding 5 attempts stay in the table for
-operator inspection; emit `ccm_outbox_dlq_total` counter.
+administrator inspection; emit `ccm_outbox_dlq_total` counter.
 
 ## 13. Observability
 
@@ -977,7 +977,7 @@ v1 of CCM therefore takes the same path the channel-teams plugin's
 exposed via a normal `ctx.routes.register('/ccm', metricsRouter)`
 call. Authentication / authorization on the route is the plugin's own
 responsibility (e.g., a static token check against
-`ctx.config.get('ccm_metrics_token')`, or operator-managed
+`ctx.config.get('ccm_metrics_token')`, or administrator-managed
 reverse-proxy IP allow-listing). The manifest does **not** declare a
 permissions key for the route.
 
@@ -1075,7 +1075,7 @@ All PRs are **source-mergeable independently**; **deployment** is
 gated by activation order. `requires` is checked at boot
 (`pluginContext.ts:224-225`): the kernel refuses to activate a plugin
 whose `requires` are not matched by another plugin's `provides`. The
-operator must therefore install upstream providers first.
+administrator must therefore install upstream providers first.
 
 | # | PR title (conventional commit) | Adds / changes | Deploy-prerequisite |
 |---|---|---|---|

@@ -17,7 +17,7 @@ import type { RoutineOutputTemplate } from '../src/plugins/routines/routineOutpu
 import { signIn } from './_helpers/requestIdentity.js';
 
 /**
- * Phase C.7 — Coverage for the two new routes the operator-UI consumes:
+ * Phase C.7 — Coverage for the two new routes the admin-UI consumes:
  *   - PUT /v1/routines/:id/template
  *   - POST /v1/routines/preview-template
  *
@@ -102,7 +102,7 @@ async function makeHarness(): Promise<Harness> {
     signIn(req, {
       uid: '00000000-0000-4000-8000-000000000100',
       sub: 'local@example.com',
-      email: 'operator@example.com',
+      email: 'admin@example.com',
       idaria_user_id: 'knowledge-graph-id',
     });
     next();
@@ -165,7 +165,7 @@ describe('PUT /v1/routines/:id/template', () => {
     assert.deepEqual(h.store.setOutputTemplateCalls[0]!.template, VALID_TEMPLATE);
   });
 
-  it('identifies the operator and a same-shape template edit without storing its text', async () => {
+  it('identifies the administrator and a same-shape template edit without storing its text', async () => {
     const id = '00000000-0000-4000-8000-000000000001';
     h.store.seed(makeRoutine(id, { outputTemplate: VALID_TEMPLATE }));
     const res = await fetch(`${h.baseUrl}/v1/routines/${id}/template`, {
@@ -183,7 +183,7 @@ describe('PUT /v1/routines/:id/template', () => {
     assert.deepEqual(h.audits, [{
       action: 'routine.template_change',
       target: 'routine:' + id,
-      actor: { id: '00000000-0000-4000-8000-000000000100', email: 'operator@example.com' },
+      actor: { id: '00000000-0000-4000-8000-000000000100', email: 'admin@example.com' },
       before: summary,
       after: { ...summary, contentChanged: true },
     }]);

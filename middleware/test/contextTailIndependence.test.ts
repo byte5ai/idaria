@@ -271,7 +271,7 @@ describe('#1096 tail size is reachable from the plugin store', () => {
   it('declares context_tail_size in the manifest it reads', async () => {
     // The tail length decides how much of the running chat the model
     // sees at all. A value that only lives in code — the hard-wired 3 this
-    // issue is about — is invisible to the operator who has to diagnose
+    // issue is about — is invisible to the administrator who has to diagnose
     // "the agent forgot what I said", so the declaration is part of the fix.
     const entry = await loadManifestFromPath(
       fileURLToPath(new URL('manifest.yaml', PKG_ROOT)),
@@ -304,7 +304,7 @@ describe('#1096 tail size is reachable from the plugin store', () => {
     // Behavioural, not a grep: activate() with a minimal host, then read the
     // tail through the retriever it publishes. Dropping `tailSize` from the
     // construction would fall back to the default 10 while the ready log
-    // still printed the operator's value.
+    // still printed the administrator's value.
     const kg = new InMemoryKnowledgeGraph();
     for (let i = 1; i <= 12; i++) {
       await kg.ingestTurn(turn('s-wired', i, `frage ${String(i)}`, `antwort ${String(i)}`));

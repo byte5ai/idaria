@@ -37,7 +37,7 @@ describe('ChatTurnError', () => {
     const err = new ChatTurnError({ correlationId: 'turn-9', stage: 'internal', cause: original });
     assert.equal(err.message, 'The turn failed (stage internal, reference turn-9).');
     assert.equal((err as Error & { cause?: unknown }).cause, original);
-    assert.equal(turnFailureDetail(err), original.message, 'operator records read the original');
+    assert.equal(turnFailureDetail(err), original.message, 'admin records read the original');
   });
 });
 

@@ -13,8 +13,8 @@
  *   - NOT SIGNED IN PARKS, IT DOES NOT FAIL. The Entra app, the Azure bot and
  *     the built package are all real by then. A run that fell to `failed`
  *     because nobody had signed in yet would throw that evidence away and send
- *     an operator hunting a fault that does not exist.
- *   - THE FOUR ERRORS STAY FOUR. Each one sends the operator somewhere else —
+ *     an administrator hunting a fault that does not exist.
+ *   - THE FOUR ERRORS STAY FOUR. Each one sends the administrator somewhere else —
  *     start a sign-in, send an admin to a consent URL, sign in again, or go
  *     fix the publisher app. A collapsed code is a dead end on screen.
  *   - THE REFRESHABLE EXPIRY NEVER REACHES A HUMAN. It is recovered in place.
@@ -292,7 +292,7 @@ describe('#924 the chain uploads through the tenant sign-in', () => {
     const catalog = parts.events.written.filter((e) => e.step === 'catalog_uploaded');
     assert.ok(
       catalog.some((e) => e.status === 'progress' && e.detail === DELEGATED_UPLOAD_DETAIL),
-      'the operator gets a line saying the upload runs on the tenant sign-in',
+      'the administrator gets a line saying the upload runs on the tenant sign-in',
     );
     // The whole progress log, searched: a token or an account name in this
     // column would be rendered on a screen and stored for the run's lifetime.
@@ -381,7 +381,7 @@ describe('#924 a run with nobody signed in parks, resumably', () => {
     await parts.run();
 
     const raw = parts.store.row.lastError;
-    assert.ok(raw, 'the operator is told why nothing is moving');
+    assert.ok(raw, 'the administrator is told why nothing is moving');
     assert.equal(
       classifyTeamsProvisioningError(raw).code,
       'delegated_sign_in_required',
@@ -456,7 +456,7 @@ describe('#924 the four delegated errors stay distinguishable', () => {
     assert.equal(result.status, 'halted');
     const detail = classifyTeamsProvisioningError(store.row.lastError ?? '');
     assert.equal(detail.code, 'delegated_consent_required');
-    // Without this the operator is told to "grant consent" with nowhere to go.
+    // Without this the administrator is told to "grant consent" with nowhere to go.
     assert.equal(detail.adminConsentUrl, url);
   });
 
@@ -481,7 +481,7 @@ describe('#924 the four delegated errors stay distinguishable', () => {
     );
     assert.equal(result.status, 'halted');
     // Its OWN code: "your sign-in expired" and "nobody ever signed in" send an
-    // operator to the same button for different reasons, and only one of them
+    // administrator to the same button for different reasons, and only one of them
     // is worth investigating.
     assert.equal(
       classifyTeamsProvisioningError(store.row.lastError ?? '').code,
@@ -529,7 +529,7 @@ describe('#924 the four delegated errors stay distinguishable', () => {
 // The one error a human must never see
 // ---------------------------------------------------------------------------
 
-describe('#924 a refreshable expiry never reaches the operator', () => {
+describe('#924 a refreshable expiry never reaches the admin', () => {
   it('refreshes in place, retries once, and finishes installed', async () => {
     let uploadCalls = 0;
     let refreshCalls = 0;
@@ -564,7 +564,7 @@ describe('#924 a refreshable expiry never reaches the operator', () => {
     assert.equal(uploadCalls, 2);
     // The rotation is persisted, and the second upload used it.
     assert.equal(parts.custody.writes.at(-1)?.accessToken, 'at-refreshed');
-    // Nothing was ever written to last_error: the operator saw no failure at all.
+    // Nothing was ever written to last_error: the administrator saw no failure at all.
     assert.equal(parts.store.row.lastError, null);
   });
 

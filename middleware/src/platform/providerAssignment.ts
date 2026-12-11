@@ -196,7 +196,7 @@ export async function applyProviderAssignment(
   } catch (err) {
     if (err instanceof ProviderDependentRebuildError) {
       // Persisted, but a dependent (extras) is down: its own code, so the
-      // operator is not told the assignment failed to write.
+      // administrator is not told the assignment failed to write.
       return {
         ok: false,
         status: 500,
@@ -279,12 +279,12 @@ function resolveAssignedModel(model: string, provider: string): AssignedModelRes
 // on the subscription exists (keyless provider, provider factory, readiness
 // gate), except the one setting nobody names: `llm_provider` still points at
 // `anthropic`, the agent runtime asks the vault for a key, finds none and never
-// publishes `chatAgent@1`. Every operator surface then answers 503.
+// publishes `chatAgent@1`. Every administrator surface then answers 503.
 //
 // The hand-off flips that assignment automatically, but only where there is
 // nothing to lose: the plugin still sits on the platform DEFAULT provider
 // (`llm_provider` unset or `anthropic`) AND that provider has no credential.
-// Anything the operator chose explicitly — another vendor, an OAuth provider, a
+// Anything the administrator chose explicitly — another vendor, an OAuth provider, a
 // keyless local server — is never overridden, credential or not.
 // ---------------------------------------------------------------------------
 
@@ -300,7 +300,7 @@ export interface SubscriptionAutoAssignDeps extends ProviderAssignmentDeps {
   readonly log?: (message: string) => void;
   /**
    * Leave a plugin alone once `llm_provider` is set at all, the default included.
-   * A login shows what the operator wants; a boot or a re-check does not, and an
+   * A login shows what the administrator wants; a boot or a re-check does not, and an
    * explicit `anthropic` without a key may be someone about to add one.
    */
   readonly onlyUnassigned?: boolean;
@@ -376,9 +376,9 @@ export async function autoAssignSubscriptionCli(
       continue;
     }
     // Only the platform DEFAULT is ever overridden. `llm_provider` unset means
-    // the operator never chose anything, and the default `anthropic` without a
+    // the administrator never chose anything, and the default `anthropic` without a
     // key is exactly the fresh-install state OM-79 describes. An EXPLICIT choice
-    // (`openai`, an OAuth provider, a keyless local server, …) is the operator's
+    // (`openai`, an OAuth provider, a keyless local server, …) is the administrator's
     // decision — even when it currently lacks a credential — and is left alone;
     // the subscription tab's explainer tells them where to re-point it.
     if (readStringConfig(cfg, 'llm_provider') !== undefined && current !== DEFAULT_PROVIDER) {
@@ -492,7 +492,7 @@ let existingLoginHandOff: Promise<SubscriptionAutoAssignOutcome | undefined> | u
  *
  * Stricter than the login path, because nobody asked for it here: it only runs
  * when no provider has a key anywhere, and only moves plugins that were never
- * assigned. Anything else stays the operator's decision.
+ * assigned. Anything else stays the administrator's decision.
  */
 export function handOffExistingCliLogin(
   deps: ExistingCliLoginDeps,

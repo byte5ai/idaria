@@ -1,7 +1,7 @@
 // Workflow-template slot machinery (issues #429, #478). Pure functions, no I/O —
 // matching the package's character. A TemplateManifest is a complete WorkflowGraph
 // whose external references are replaced by `slot:<kind-singular>:<key>` placeholder
-// strings, plus a slot declaration; instantiation substitutes an operator-supplied
+// strings, plus a slot declaration; instantiation substitutes an administrator-supplied
 // slot→entity mapping into the six ref fields and hands the result to the ordinary
 // validate()/publish path.
 //
@@ -234,7 +234,7 @@ export function checkTemplateManifest(
   }
 
   // id / defaultSlug are machine identifiers -- always plain strings. name /
-  // description / useCase are operator-facing and may be localized records.
+  // description / useCase are administrator-facing and may be localized records.
   const emptyMeta: string[] = (['id', 'defaultSlug'] as const).filter(
     (field) => typeof manifest[field] !== 'string' || manifest[field].trim().length === 0,
   );

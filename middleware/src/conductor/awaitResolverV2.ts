@@ -103,7 +103,7 @@ function unique(ids: readonly string[]): string[] {
 
 /**
  * The holder ids of the person the kernel resolves for `ref` on
- * `channelType`; empty when it resolves nobody. An operator link (to a person
+ * `channelType`; empty when it resolves nobody. An administrator link (to a person
  * or an account) decides first, as for a turn; else a Teams user the directory
  * lists by object id. A link to a disabled account or a deprovisioned person
  * names nobody.

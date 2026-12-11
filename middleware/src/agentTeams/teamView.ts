@@ -1,5 +1,5 @@
 /**
- * ADR-0384 — the team of one agent as the operator routes list it: the slugs
+ * ADR-0384 — the team of one agent as the administrator routes list it: the slugs
  * of its leads and the slugs of its members. For the org chart only.
  */
 

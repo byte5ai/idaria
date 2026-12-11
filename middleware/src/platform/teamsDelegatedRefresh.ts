@@ -24,7 +24,7 @@
  * expiry MARGIN, which is why {@link isAccessTokenExpiring} is shared rather
  * than reimplemented; this is the same lesson one level up. Two sites with
  * their own refresh arithmetic drift, and the drift stays invisible until an
- * operator is standing in front of the wrong sentence.
+ * administrator is standing in front of the wrong sentence.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * NO WRITE, NO REFRESH
@@ -86,7 +86,7 @@ export interface DelegatedRefreshContext {
   readonly now?: () => Date;
   /**
    * Called AFTER a rotation is persisted, never before. The runner turns this
-   * into a progress event the operator watches; the listing has nothing to
+   * into a progress event the administrator watches; the listing has nothing to
    * say and leaves it out.
    */
   readonly onRefreshed?: () => Promise<void> | void;

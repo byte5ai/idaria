@@ -6,7 +6,7 @@
  * hook's failure used to be caught, logged to the console, and dropped — so a
  * plugin whose `activate()` threw was left claiming `active` while its own
  * `undo()` had rolled back every route, tool and nav entry it registered. The
- * operator saw a green plugin serving nothing, and the only trace was one line
+ * administrator saw a green plugin serving nothing, and the only trace was one line
  * of stderr.
  *
  * Found by installing a freshly extracted plugin: the registry answered
@@ -102,7 +102,7 @@ void describe('install reports activation truthfully (#470 P5)', () => {
     );
   });
 
-  // #1456 — the install job's activation_state carries the operator-facing
+  // #1456 — the install job's activation_state carries the administrator-facing
   // code, so the drawer can say "this plugin version does not fit this server"
   // instead of the plugin-API's manifest-editing instruction.
   void it('classifies the failure on the job and the registry entry', async () => {
@@ -184,7 +184,7 @@ void describe('install reports activation truthfully (#470 P5)', () => {
   void it('keeps unresolved_requires when a reactivation fails again', async () => {
     // #1452 — the same wipe the upload path had. `markActivationFailed` reads
     // an omitted requires list as "clear it", and `retryErroredPlugins`' cap
-    // path reads exactly that list to auto-reset the plugin once the operator
+    // path reads exactly that list to auto-reset the plugin once the admin
     // installs the missing provider. A failing reactivation must not take the
     // plugin's only route back with it.
     const { service, registry, pluginId } = makeService(async () => {
@@ -203,7 +203,7 @@ void describe('install reports activation truthfully (#470 P5)', () => {
     // `markActivationFailed` alone would NOT do it: CIRCUIT_BREAKER_THRESHOLD
     // is 3, which is right for a boot loop retrying a transient failure and
     // wrong here. An install-time activation failure is a single definitive
-    // event an operator is watching, so ONE failure must be enough.
+    // event an administrator is watching, so ONE failure must be enough.
     const { service, registry, pluginId } = makeService(async () => {
       throw new Error('first and only failure');
     });

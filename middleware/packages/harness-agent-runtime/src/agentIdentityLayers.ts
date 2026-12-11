@@ -1,7 +1,7 @@
 /**
  * The per-agent identity layer of the system prompt (#914, #967, #1878, #1890).
  *
- * Moved out of `buildAgentRuntime.ts` so the runtime and the operator's
+ * Moved out of `buildAgentRuntime.ts` so the runtime and the administrator's
  * "Prompt" preview call the SAME functions: what the preview shows is what the
  * agent is built with, never a second rendering of it.
  */
@@ -29,13 +29,13 @@ import {
  * on introducing itself under that platform name: outwardly one bot, inwardly
  * another, which reads to a user as two different things wearing one avatar.
  *
- * APPENDED, NEVER SUBSTITUTED. The identity text is prose an operator wrote;
+ * APPENDED, NEVER SUBSTITUTED. The identity text is prose an administrator wrote;
  * there is no reliable way to find and replace a name inside it, and trying
  * would corrupt text that merely mentions the name. Stating the name last is
  * both safe and unambiguous — the closing instruction is the one that binds.
  *
  * ONLY THE NAME. No description, no personality, no tone: those belong to the
- * operator's identity form, and inventing them here would put words in an
+ * administrator's identity form, and inventing them here would put words in an
  * agent's mouth that nobody authored. An Agent that has a name and nothing
  * else keeps every behaviour it had, and answers to its name.
  *
@@ -56,11 +56,11 @@ export function withAgentName(
 
 /**
  * Fold an Agent's authored SELF-DESCRIPTION into the identity text (#967
- * follow-up) — the operator's "Steckbrief" tab: short and long description.
+ * follow-up) — the administrator's "Steckbrief" tab: short and long description.
  *
  * THE PROBLEM THIS SOLVES. These two fields described the agent everywhere a
- * human looked — the Teams store listing, the app package, the operator UI —
- * and nowhere the agent could read. An operator who wrote "HR-Assistentin für
+ * human looked — the Teams store listing, the app package, the admin UI —
+ * and nowhere the agent could read. An administrator who wrote "HR-Assistentin für
  * Urlaub und Zeiterfassung" got a bot that rendered that sentence in a catalog
  * and could not say it when asked what it does. The identity tabs are a promise
  * that what you type is what the agent becomes; this is the half of that
@@ -69,12 +69,12 @@ export function withAgentName(
  * APPENDED, NEVER SUBSTITUTED — same rule as {@link withAgentName}, and for a
  * stronger reason here. `instructions` (via `composed_prompt`) REPLACES the
  * platform identity outright, which is deliberate and stays (#914): it is the
- * operator saying "this agent behaves like THIS instead". A description is not
+ * administrator saying "this agent behaves like THIS instead". A description is not
  * that. It says what the agent is, not how it works, so it can only ever be an
  * addition — folding it into the replacing slot would let a one-line Steckbrief
  * silently delete a deployment's whole configured behaviour.
  *
- * VERBATIM, UNDER A LABEL. The text is the operator's own; nothing is
+ * VERBATIM, UNDER A LABEL. The text is the administrator's own; nothing is
  * paraphrased, summarised or expanded. The labels exist because raw prose
  * pasted after a system prompt reads as an instruction rather than as a fact
  * about the agent — the label is framing, not content, and an unauthored field
@@ -84,7 +84,7 @@ export function withAgentName(
  * the Teams manifest caps them at 80 and 4000 characters precisely because they
  * answer different questions ("what is this?" vs "what can it do?"). An agent
  * asked either question should be able to answer it, so neither is dropped in
- * favour of the other. Identical values are the operator's own repetition and
+ * favour of the other. Identical values are the administrator's own repetition and
  * are left alone rather than silently de-duplicated.
  */
 export function withAgentSelfDescription(
@@ -116,7 +116,7 @@ export function withAgentSelfDescription(
  *     `COALESCE(composed_prompt, instructions)`: the Charakter (personality axes)
  *     and Grenzen (boundary presets + sycophancy guard) tabs are compiled into
  *     it upstream by `composeAgentIdentityPrompt`, after the authored text.
- *     #1878 — when the operator wrote no behaviour text
+ *     #1878 — when the administrator wrote no behaviour text
  *     (`identityReplacesBase: false`), that compiled text holds only those
  *     sections, and it is APPENDED to the platform identity instead of
  *     replacing it: a boundary or a slider alone must not silently delete the
@@ -127,7 +127,7 @@ export function withAgentSelfDescription(
  *     agent, layered ON TOP of whichever text step 1 produced, because a
  *     description must never be able to delete configured behaviour.
  *
- *  3. APPENDED LAST — the name. Last word deliberately: an operator's prose (or
+ *  3. APPENDED LAST — the name. Last word deliberately: an administrator's prose (or
  *     the platform identity) may mention some other name, and the closing
  *     instruction is the one that binds. This is why the name goes AFTER the
  *     descriptions and not directly after the identity text — a long
@@ -232,11 +232,11 @@ export const NO_TOOL_ANNOUNCEMENT_LINE =
 
 /**
  * #1890 — the head of the stable system prompt: the agent's identity section,
- * then the language rule (ADR-0220: the user's language, else the operator's
+ * then the language rule (ADR-0220: the user's language, else the administrator's
  * fallback), the tool-announcement line and the answer-size
  * block (empty for `standard`). `buildSystemPrompt` opens with exactly this
  * string, and the built agent exposes it (`BuiltAgentRuntime.identityPrompt`)
- * for the operator's Prompt tab, so the preview is the runtime text.
+ * for the administrator's Prompt tab, so the preview is the runtime text.
  * Ends with a newline: the tool section follows directly.
  */
 export function identityPreamble(

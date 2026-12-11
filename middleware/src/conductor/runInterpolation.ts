@@ -1,4 +1,4 @@
-// Run-context interpolation for a workflow graph's operator-authored fields (#1709).
+// Run-context interpolation for a workflow graph's administrator-authored fields (#1709).
 //
 // `{{ctx.<path>}}` / `{{steps.<stepId>.<field>}}` tokens are rendered against the LIVE
 // run context, every time a step is entered. The grammar itself lives in
@@ -36,7 +36,7 @@
 //     onward — `…/hire/—` in a URL, "—" in a connector field.
 //
 // Disjoint from the template `slot:text:<key>` grammar (conductor-core/textSlots.ts):
-// text slots are substituted ONCE at instantiation with operator-supplied install text,
+// text slots are substituted ONCE at instantiation with administrator-supplied install text,
 // these tokens survive into the instantiated graph and are rendered per run.
 
 import { runTokenMatcher } from '@idaria/conductor-core';

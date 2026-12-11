@@ -46,8 +46,8 @@ interface World {
   readonly directory?: Readonly<Record<string, string>> | 'down';
   /** agents that are deleted by now: the kernel no longer knows them or their bots */
   readonly gone?: ReadonlySet<string>;
-  /** operators who asked the kernel for an install: `agent>room` → principal */
-  readonly operatorInstalls?: Record<string, string>;
+  /** administrators who asked the kernel for an install: `agent>room` → principal */
+  readonly adminInstalls?: Record<string, string>;
 }
 
 function setup(world: World) {
@@ -200,11 +200,11 @@ function setup(world: World) {
       if (world.directory === 'down') throw new Error('directory down');
       return world.directory?.[user.id];
     },
-    operatorWhoInstalled: (agentId, _type, rooms) => {
+    adminWhoInstalled: (agentId, _type, rooms) => {
       for (const room of rooms) {
-        const principal = world.operatorInstalls?.[`${agentId}>${room}`];
+        const principal = world.adminInstalls?.[`${agentId}>${room}`];
         if (principal === undefined) continue;
-        delete world.operatorInstalls![`${agentId}>${room}`];
+        delete world.adminInstalls![`${agentId}>${room}`];
         return principal;
       }
       return undefined;
@@ -358,7 +358,7 @@ describe('team co-invitation', () => {
     assert.equal(t.records.get('management>hr')?.invitedBy, 'user:marta@example.org');
   });
 
-  it('fails closed for a person nobody can identify, and tells the operator why', async () => {
+  it('fails closed for a person nobody can identify, and tells the administrator why', async () => {
     for (const directory of [{}, 'down'] as const) {
       const t = setup({ ...TEAM, onlyFor: { management: 'user:marta@example.org' }, directory });
       await t.coInvite.onBotAdded(botAdded('bot:mgmt', { addedBy: { kind: 'teams-aad', id: 'oid-marta' } }));
@@ -371,29 +371,29 @@ describe('team co-invitation', () => {
   });
 
 
-  it('an install the kernel did for an operator has that operator as its inviter', async () => {
+  it('an install the kernel did for an administrator has that administrator as its inviter', async () => {
     const restricted = { ...TEAM, onlyFor: { management: 'user:olga@example.org' } };
-    // Teams reports the installing app, or nobody, for an operator install.
+    // Teams reports the installing app, or nobody, for an administrator install.
     for (const addedBy of [undefined, { kind: 'teams-aad', id: 'app-oid' }] as const) {
-      const t = setup({ ...restricted, operatorInstalls: { 'management>team-1': 'user:olga@example.org' } });
+      const t = setup({ ...restricted, adminInstalls: { 'management>team-1': 'user:olga@example.org' } });
       await t.coInvite.onBotAdded(botAdded('bot:mgmt', { addedBy, scopeId: 'team-1' }));
       assert.equal(t.statusOf('management', 'hr'), 'invited');
       assert.equal(t.records.get('management>hr')?.invitedBy, 'user:olga@example.org');
     }
-    // An operator who may not use the lead brings nobody, like any person.
-    const other = setup({ ...restricted, operatorInstalls: { 'management>team-1': 'user:peter@example.org' } });
+    // An administrator who may not use the lead brings nobody, like any person.
+    const other = setup({ ...restricted, adminInstalls: { 'management>team-1': 'user:peter@example.org' } });
     await other.coInvite.onBotAdded(botAdded('bot:mgmt', { addedBy: undefined, scopeId: 'team-1' }));
     assert.equal(other.statusOf('management', 'hr'), 'not_available');
     // The note is for that room only.
-    const elsewhere = setup({ ...restricted, operatorInstalls: { 'management>team-2': 'user:olga@example.org' } });
+    const elsewhere = setup({ ...restricted, adminInstalls: { 'management>team-2': 'user:olga@example.org' } });
     await elsewhere.coInvite.onBotAdded(botAdded('bot:mgmt', { addedBy: undefined, scopeId: 'team-1' }));
     assert.equal(elsewhere.statusOf('management', 'hr'), 'not_available');
   });
 
-  it('an install the kernel did is the operator\'s, whatever person the channel names (ADR-0389 item 2)', async () => {
+  it('an install the kernel did is the administrator\'s, whatever person the channel names (ADR-0389 item 2)', async () => {
     // Teams may name a person for an app-only install through Graph.
     const installs: Record<string, string> = { 'management>team-1': 'user:olga@example.org' };
-    const t = setup({ ...TEAM, onlyFor: { management: 'user:olga@example.org' }, operatorInstalls: installs });
+    const t = setup({ ...TEAM, onlyFor: { management: 'user:olga@example.org' }, adminInstalls: installs });
     await t.coInvite.onBotAdded(botAdded('bot:mgmt', { scopeId: 'team-1' }));
     assert.equal(t.statusOf('management', 'hr'), 'invited');
     assert.equal(t.records.get('management>hr')?.invitedBy, 'user:olga@example.org');
@@ -410,7 +410,7 @@ describe('team co-invitation', () => {
     const elsewhere = setup({
       ...TEAM,
       onlyFor: { management: 'user:olga@example.org' },
-      operatorInstalls: { 'management>team-2': 'user:olga@example.org' },
+      adminInstalls: { 'management>team-2': 'user:olga@example.org' },
     });
     await elsewhere.coInvite.onBotAdded(botAdded('bot:mgmt', { scopeId: 'team-1' }));
     assert.equal(elsewhere.records.get('management>hr')?.invitedBy, 'user:marta@example.org');
@@ -667,7 +667,7 @@ describe('team co-invitation', () => {
       const t = setup({ ...MIXED, remove: async () => ({ status: 'removed' }) });
       await t.coInvite.onBotAdded(botAdded('bot:mgmt', { scopeId: 'team-1' }));
       const before = t.roomChanges();
-      // The operator's uninstall names the team; the platform reports nothing.
+      // The administrator's uninstall names the team; the platform reports nothing.
       const ended = await t.coInvite.agentLeftRoom(CHANNEL, 'management', ['team-1']);
       assert.equal(ended.length, 2);
       assert.equal(t.statusOf('management', 'accounting'), 'ended');
@@ -1002,7 +1002,7 @@ describe('team co-invitation', () => {
       await new Promise((resolve) => setTimeout(resolve, 120));
       const stuck = t.records.get('management>accounting');
       assert.equal(t.removals.length, 3, 'the first attempt and both timers');
-      assert.equal(stuck?.removalPending, true, 'the operator sees that it is still open');
+      assert.equal(stuck?.removalPending, true, 'the administrator sees that it is still open');
       assert.match(stuck?.detail ?? '', /^the lead left the room; the member could not be taken out: not listed yet$/);
       // A sweep (also the first one after a restart) asks again.
       assert.equal(await t.coInvite.retryPendingRemovals(), 1);
@@ -1104,7 +1104,7 @@ describe('team co-invitation', () => {
       const outcomes = await t.coInvite.memberJoinedTeam('management', 'hr');
       assert.deepEqual(outcomes.map((o) => [o.member.slug, o.record.status]), [['hr', 'invited']]);
       const hr = t.records.get('management>hr');
-      assert.equal(hr?.invitedBy, 'user:marta@example.org', 'whoever coupled the room, not the operator');
+      assert.equal(hr?.invitedBy, 'user:marta@example.org', 'whoever coupled the room, not the admin');
       assert.equal(hr?.broughtByKernel, true);
       assert.equal(hr?.scopeId, 'team-1');
       assert.equal(hr?.chatId, CHAT);

@@ -8,9 +8,9 @@
  * (`PluginCard`, `store/[id]/page.tsx`) resolve it with `pickLocalized`.
  *
  * What was missing was the CONTENT: not one of the bundled manifests declared
- * a `de:` description, so a German operator read English in the store. Worse,
+ * a `de:` description, so a German administrator read English in the store. Worse,
  * eleven manifests held GERMAN text in the bare string, which the loader reads
- * as English — so an English operator read German.
+ * as English — so an English administrator read German.
  *
  * This test is the regression guard for the content side. A new plugin without
  * a German description fails here rather than in a beta report.

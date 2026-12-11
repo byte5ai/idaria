@@ -297,7 +297,7 @@ describe('BuilderAgent.runTurn', () => {
 
   // OM-101 — with neither an API key nor a connected subscription the failure
   // has to be legible. It used to arrive as a vendor 401 about a credential
-  // the operator was never asked for; it now carries its own code so the UI
+  // the administrator was never asked for; it now carries its own code so the UI
   // can say what is actually missing.
   it('yields a coded llm_access_missing error when no LLM access exists', async () => {
     const agent = harness.agentFor({

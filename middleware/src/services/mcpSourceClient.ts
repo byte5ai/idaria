@@ -15,7 +15,7 @@
 import { isDeprecatedMcpTransport, type McpConfigField } from '@idaria/orchestrator';
 
 import {
-  checkOperatorOutboundUrl,
+  checkAdminOutboundUrl,
   classifyHostSync,
   isBlockedResolvedIp,
   unmapIpv4,
@@ -42,7 +42,7 @@ export interface McpCatalogEntry {
   readonly transport: 'http' | 'sse' | 'stdio' | null;
   /** Issue #541 — the derived transport is deprecated by MCP 2026-07-28. Only
    *  true when the entry offers no non-deprecated alternative; the import is
-   *  still allowed (removal window open), the operator just gets warned. */
+   *  still allowed (removal window open), the administrator just gets warned. */
   readonly transportDeprecated: boolean;
   readonly endpoint: string | null;
   readonly license: string | null;
@@ -98,7 +98,7 @@ export class McpSourceError extends Error {
 }
 
 /** Transport-level failures: the source host never produced an HTTP answer.
- *  Retrying the same host inside one operator action only multiplies the wait,
+ *  Retrying the same host inside one administrator action only multiplies the wait,
  *  so these short-circuit instead of falling through to a second round-trip.
  *
  *  Deliberately excludes `fetch_failed` and every protocol-level code
@@ -121,7 +121,7 @@ function localFilter(
 }
 
 /** An aborted fetch is our own deadline firing, not a network error — it gets
- *  its own code so the operator is told "too slow", not "unreachable". */
+ *  its own code so the administrator is told "too slow", not "unreachable". */
 function isAbort(err: unknown): boolean {
   return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
 }
@@ -376,19 +376,19 @@ function safeHttpUrl(url: string | null): string | null {
 }
 
 /**
- * Source URLs are OPERATOR configuration: the operator outbound host rule in
+ * Source URLs are ADMINISTRATOR configuration: the administrator outbound host rule in
  * `mcpOutboundHostGuard.ts` applies (link-local/metadata refused on the literal
  * host and the resolved addresses; private/loopback allowed). Thin wrapper so
  * the catalog code keeps its typed `McpSourceError`.
  */
 async function assertFetchableSourceUrl(raw: string): Promise<void> {
-  const refusal = await checkOperatorOutboundUrl(raw);
+  const refusal = await checkAdminOutboundUrl(raw);
   if (refusal) throw new McpSourceError(refusal.code, refusal.message);
 }
 
 /**
  * Catalog-provided remote endpoints are UNTRUSTED (a source we browsed, not
- * operator config). Stricter than the source URL: loopback, private, and
+ * administrator config). Stricter than the source URL: loopback, private, and
  * link-local hosts are all refused, so an untrusted catalog cannot point the
  * middleware at internal infrastructure at discover/test-call time. Sync
  * (normalizeEntry is sync) — literal + hostname classes only; the
@@ -545,7 +545,7 @@ export class McpSourceClient {
    * dead host doubled that into a ~60s spinner.
    *
    * `scope` tells the caller what it actually got, because the two are not
-   * interchangeable and the operator must not mistake one for the other:
+   * interchangeable and the administrator must not mistake one for the other:
    *   'source' — the source's own search ranked the whole catalog.
    *   'cached-page' — its search was unavailable, so this is a substring
    *                   filter over the browse page we already held. Correct as
@@ -577,7 +577,7 @@ export class McpSourceClient {
           // necessarily the whole host: registry.modelcontextprotocol.io
           // serves /v0/servers in under a second while ?search= hangs to the
           // full timeout. When the browse page is already cached, filtering it
-          // costs no network and gives the operator real results instead of an
+          // costs no network and gives the administrator real results instead of an
           // error card — strictly better than surfacing the failure.
           const cached = this.freshlyCached(source.id);
           if (cached) {
@@ -702,11 +702,11 @@ export class McpSourceClient {
     };
   }
 
-  /** Test seam / operator action: drop the cache for one or all sources. */
+  /** Test seam / administrator action: drop the cache for one or all sources. */
   invalidate(sourceId?: string): void {
     if (sourceId) {
       this.cache.delete(sourceId);
-      // Also forget the "recently unreachable" note, so an operator who
+      // Also forget the "recently unreachable" note, so an administrator who
       // explicitly asks to retry actually reaches the host instead of being
       // served the suppressed-retry error for the rest of the window.
       this.unreachableUntil.delete(sourceId);
@@ -737,11 +737,11 @@ export class McpSourceClient {
         : [
             `${base}/v0/servers?limit=100${q ? `&search=${encodeURIComponent(q)}` : ''}`,
             // The bare base URL is a `generic` affordance (a plain
-            // { servers: [...] } document). `official` is not operator-set —
+            // { servers: [...] } document). `official` is not administrator-set —
             // migration 0013 assigns it to exactly
             // registry.modelcontextprotocol.io, whose base URL is a landing
             // page, never a catalog. Probing it there only buys a second full
-            // timeout when the host is down, and no operator-added source
+            // timeout when the host is down, and no administrator-added source
             // can reach this branch (those default to `generic`).
             ...(source.kind === 'official' ? [] : [base]),
           ];
@@ -797,7 +797,7 @@ export class McpSourceClient {
       // answer, and those failures must stay on non-transport codes — the
       // fast-fail in search() keys off transport codes, and mislabelling a
       // 200-with-HTML as unreachable would both skip the local-filter
-      // fallback and tell the operator their host is down when it is not.
+      // fallback and tell the administrator their host is down when it is not.
       let res: Response;
       try {
         res = await this.fetchImpl(url, {
@@ -809,7 +809,7 @@ export class McpSourceClient {
           },
           signal: controller.signal,
           // A redirect could bounce the (token-carrying) request to a host the
-          // operator never configured — refuse instead of following (codex fold).
+          // administrator never configured — refuse instead of following (codex fold).
           redirect: 'error',
         });
       } catch (err) {

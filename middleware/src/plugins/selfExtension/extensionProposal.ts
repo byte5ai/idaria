@@ -11,7 +11,7 @@
  * and prove `proposed ⊆ current` BEFORE any codegen runs.
  *
  * The optional {@link LimitSignal} ties the proposal back to the runtime wall
- * that motivated it (Layer A) — useful for the operator review and the audit
+ * that motivated it (Layer A) — useful for the administrator review and the audit
  * trail, not load-bearing for the guard.
  */
 
@@ -42,7 +42,7 @@ export const ExtensionProposalSchema = z
     /** The plugin proposing to extend itself. Must equal the live spec id;
      *  the guard rejects any patch that mutates `/id` (no impersonation). */
     pluginId: z.string().min(1),
-    /** Why the extension is needed — shown to the operator, stored in audit. */
+    /** Why the extension is needed — shown to the administrator, stored in audit. */
     rationale: z.string().min(1),
     /** The spec delta. At least one patch; capped to keep a looping agent from
      *  submitting a megabyte of ops. */

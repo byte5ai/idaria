@@ -1,5 +1,5 @@
 /**
- * #2414 — the config schema an operator saves for a stdio MCP server. Its
+ * #2414 — the config schema an administrator saves for a stdio MCP server. Its
  * fields become environment variables of the spawned process
  * (`McpConfigService.getConfigEnv`), so the route checks them before they are
  * stored: shape, name, duplicates and the reserved names of

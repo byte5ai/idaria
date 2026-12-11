@@ -463,7 +463,7 @@ describe('Agent runtime — issue #474 plugin tool-readiness gate (domain tools)
  * Issue #474 review round 5 — the generic install/Connect flow never calls
  * `ctx.status.report(...)` on the plugin's behalf: `installService.ts`
  * activates a `type:'oauth'` plugin (registering its tools) BEFORE the
- * operator has completed the Connect flow. This block proves the automatic
+ * administrator has completed the Connect flow. This block proves the automatic
  * OAuth-connection signal (`OAuthReadinessTracker`) gates the agent runtime's
  * tool list and dispatch by itself, with NO `ctx.status.report(...)` call
  * anywhere in the test — mirroring the explicit-report tests above but

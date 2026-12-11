@@ -21,14 +21,14 @@ import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/ap
  * with one agent there is nothing to share it with — so an entire class of
  * defect passes through a suite that looks thorough. Two provisioned Teams
  * bots in one group chat is the deployment that makes the class visible, and
- * it is the deployment the operator actually runs.
+ * it is the deployment the administrator actually runs.
  *
  * Two surfaces state a name, and #967 only fixed the first:
  *
  *  1. the SYSTEM PROMPT — `withAgentName`, per agent, already correct;
  *  2. the AI-Act Art. 50 DISCLOSURE LINE — resolved from the platform-wide
  *     `ai_disclosure_assistant_name`, one string for every agent in the
- *     deployment. Whatever the operator typed there, every bot claimed it.
+ *     deployment. Whatever the administrator typed there, every bot claimed it.
  *
  * A third failure sits underneath both: the first-turn-per-scope fold-dedup
  * is keyed on the raw chat scope and backed by a PROCESS-WIDE store,
@@ -158,7 +158,7 @@ test('rebuilding one agent does not rewrite the other agent’s name', () => {
 // ---------------------------------------------------------------------------
 
 test('two agents disclose under their OWN name, not the platform-wide one', () => {
-  // `ai_disclosure_assistant_name` is ONE operator-typed string for the whole
+  // `ai_disclosure_assistant_name` is ONE administrator-typed string for the whole
   // deployment. In a multi-agent deployment it can be right for at most one
   // agent, so every other bot signed its answers with a stranger's name.
   const deps = sharedDeps({

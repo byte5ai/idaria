@@ -11,7 +11,7 @@
  * speaking as somebody else.
  *
  * Deterministic and literal on purpose, like the instruction check of the
- * neutrality contract: the operator gets the same answer for the same text
+ * neutrality contract: the administrator gets the same answer for the same text
  * and sees the sentence it objects to. It is not the only guard. A paraphrase
  * that slips through still lands beneath the identity and its precedence line.
  */

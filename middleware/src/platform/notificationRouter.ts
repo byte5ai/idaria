@@ -10,7 +10,7 @@ import type {
  *
  * V1 contract: every registered channel handler receives every dispatched
  * payload (broadcast model). Per-user channel preference + handler
- * targeting lands when the operator-side channel-routing service ships.
+ * targeting lands when the administrator-side channel-routing service ships.
  *
  * Handler errors are isolated: a throw in one channel does NOT abort the
  * fan-out; the failure surfaces in the returned `DispatchResult.failed`

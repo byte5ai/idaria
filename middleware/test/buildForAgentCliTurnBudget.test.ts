@@ -15,7 +15,7 @@ import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/ap
  * `buildForAgent` hand-lists the runtime knobs it forwards into
  * `buildAgentRuntime`. `cliTurnSeconds` was missing from that list, so
  * with a database (every agent — including the web chat's fallback agent — is
- * built by the registry) the operator's "time limit per turn" had no effect;
+ * built by the registry) the administrator's "time limit per turn" had no effect;
  * only the ENV override or the 600 s default applied. `buildAgentRuntime.test.ts`
  * covers the conversion to `spawnTimeoutMs`; this file pins the forward.
  */
@@ -86,7 +86,7 @@ test('buildForAgent forwards cliTurnSeconds into the CLI agent (#1077)', () => {
   assert.equal(
     agentDeps(built)?.['spawnTimeoutMs'],
     240_000,
-    'the registry-built agent must honour the operator-set turn budget',
+    'the registry-built agent must honour the administrator-set turn budget',
   );
 });
 

@@ -6,7 +6,7 @@
  * builder had not caught up. It resolved every Anthropic-family model to the
  * metered API client and the first turn came back as
  * `[builder] turn … ask failed: 401 API key is invalid` — for a key that was
- * never supposed to exist. The message pointed at a problem the operator could
+ * never supposed to exist. The message pointed at a problem the administrator could
  * not fix, because there was nothing wrong with their setup.
  *
  * Two things follow. The resolver now falls back to the subscription CLI when

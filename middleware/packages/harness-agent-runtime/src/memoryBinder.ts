@@ -52,7 +52,7 @@ import type { TurnAudience } from './turnAudience.js';
  *    `['core', 'private:<slug>:*']` — byte-identical to today's stack, via
  *    today's `AgentMemoryNamespacer`.
  *  - **Rollout-gated.** `mode: 'off'` short-circuits to the context-free stack
- *    for EVERY origin, so an operator can ship this wave dark. `'off'` is a
+ *    for EVERY origin, so an administrator can ship this wave dark. `'off'` is a
  *    routing decision and lives here, not as a second fail-open branch inside
  *    `effectiveMemoryScope`.
  *  - **Cached.** A stack is pure configuration over the shared root store, so

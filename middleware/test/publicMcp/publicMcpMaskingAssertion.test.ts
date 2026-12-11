@@ -214,7 +214,7 @@ describe('public MCP endpoint — the masking boundary must be CROSSED (W4)', ()
   });
 
   it('audits a skipped boundary distinctly from a FAILED one', async (t) => {
-    // Two different operator problems: "the provider is down" and "a code path
+    // Two different administrator problems: "the provider is down" and "a code path
     // bypassed the provider". Collapsing them into one audit reason would hide
     // the second inside the noise of the first.
     const audit: PublicMcpAuditEntry[] = [];
@@ -361,8 +361,8 @@ describe('public MCP endpoint — the masking boundary must be CROSSED (W4)', ()
     assert.match(rpcErrorMessage(payload) ?? '', /has not completed|is unavailable/);
   });
 
-  it('does not fire when no privacy provider is installed and the operator opted out', async (t) => {
-    // `requirePrivacyMasking: false` is a documented operator decision. The
+  it('does not fire when no privacy provider is installed and the administrator opted out', async (t) => {
+    // `requirePrivacyMasking: false` is a documented administrator decision. The
     // assertion must not second-guess it — there is no gate to consult.
     const base = options();
     const { privacyService: _dropped, ...withoutProvider } = base;

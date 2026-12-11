@@ -30,7 +30,7 @@
  * absent grant — the exact trap `resolveCapabilities`'s header describes for
  * capabilities, and it matters even more here because the failure mode is
  * "silently deny access to a secret" (safe) mixed with "the broker cannot tell
- * an outage from a real revocation" (an operator-facing regression).
+ * an outage from a real revocation" (an administrator-facing regression).
  *
  * ## What lives here vs. later phases
  *
@@ -469,7 +469,7 @@ function principalsMatch(a: Principal, b: Principal): boolean {
  * requires ("secrets never appear in logs/audit events/errors").
  *
  * SHA-256 over the raw secret, hex-encoded and truncated to 16 characters
- * (64 bits) — enough to let an operator visually confirm "this is the same
+ * (64 bits) — enough to let an administrator visually confirm "this is the same
  * credential I rotated" without materially aiding a brute-force guess (the
  * fingerprint is a digest of the ALREADY-random secret, not a hash of a
  * dictionary-guessable value).

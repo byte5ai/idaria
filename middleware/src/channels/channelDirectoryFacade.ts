@@ -6,7 +6,7 @@
  * nobody holds yet is claimed by the call). The kernel stamps the caller's
  * kernel-known id as `originPluginId`. `unregister` removes only the caller's
  * own entry. The aggregate (`listAll`, `types`, `size`) is the kernel's: the
- * operator routes read it, no plugin does.
+ * administrator routes read it, no plugin does.
  */
 
 import {

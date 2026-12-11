@@ -10,7 +10,7 @@
  * pre-generated — `@source inline("w-[137px]")` emits it — but the universe
  * of them cannot, so a class core never saw silently renders unstyled. Silent
  * is the worst failure mode available: the package installs, the page loads,
- * and the layout is subtly wrong on the operator's screen only.
+ * and the layout is subtly wrong on the administrator's screen only.
  *
  * So the check runs at ingest, where it can say no with a filename and a line.
  *

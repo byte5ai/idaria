@@ -9,7 +9,7 @@
  *   - package changelogs, which are history.
  *
  * Anywhere else it is a leftover: a comparison on the old literal never
- * matches, and a text with the old word tells an operator or a plugin author
+ * matches, and a text with the old word tells an administrator or a plugin author
  * a name the kernel no longer accepts.
  */
 

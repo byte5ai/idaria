@@ -20,7 +20,7 @@
  * The defect was ORDER, so asserting the outcome is not enough: a run that
  * seeds nothing and applies everything reaches a correct database too. Each
  * case therefore records the order the two steps ran in and asserts on it, and
- * `no-witness` asserts on the WARN — the output an operator actually sees.
+ * `no-witness` asserts on the WARN — the output an administrator actually sees.
  *
  * The suite drives the real `ToolPluginRuntime.activate()` against a real
  * on-disk package and a real Postgres, because the failure being fixed is a
@@ -241,7 +241,7 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
       notificationRouter: { dispatch: (): void => {}, registerChannel: stub },
       uiRouteCatalog: { register: stub, registerNav: stub },
       jobScheduler: { register: stub, stopForPlugin: (): void => {} },
-      // The operator granted exactly the ledger the manifest declares.
+      // The administrator granted exactly the ledger the manifest declares.
       sqlGrantStore: {
         get: async (): Promise<{ ledger: string }> => ({ ledger: grantedLedger }),
       },
@@ -380,7 +380,7 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
     for (const file of files) {
       assert.ok(
         warn.includes(file),
-        `the WARN must name '${file}' — a count alone does not tell an operator where to look`,
+        `the WARN must name '${file}' — a count alone does not tell an administrator where to look`,
       );
     }
 

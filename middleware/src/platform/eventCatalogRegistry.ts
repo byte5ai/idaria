@@ -52,7 +52,7 @@ export class EventCatalogRegistry implements EventCatalogLookup {
     return [...out].sort();
   }
 
-  /** The catalog grouped by source plugin (for an operator/Designer view). */
+  /** The catalog grouped by source plugin (for an admin/Designer view). */
   byPluginId(): Record<string, string[]> {
     const out: Record<string, string[]> = {};
     for (const [pluginId, ids] of this.byPlugin) out[pluginId] = [...ids].sort();

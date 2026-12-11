@@ -447,7 +447,7 @@ describe('#570 — the minted sentinel survives interning', () => {
     // The parking turn short-circuits, so the sentinel is not on THIS turn's
     // wire — but it is the tool result, and a later turn replays the history.
     // So the bound that matters is a property of the string the exemption lets
-    // through, asserted here directly: id + operator-configured server name +
+    // through, asserted here directly: id + administrator-configured server name +
     // tool name + server-authored field NAMES, and nothing else. The
     // server-authored `prompt`/`label`s go to the user's card, never in here,
     // and the collected VALUES never come near this path at all.

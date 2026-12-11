@@ -96,9 +96,9 @@ export type DecisionAction = AdminDecisionAction | SystemDecisionAction;
  * ADR 0430 — where a `confirm` came from, when it is not a plain admin
  * confirm: the admin took over a plugin's declaration (`plugin_declared`,
  * `POST /declared/:pluginId/accept`), or released a field the classifier
- * rates personal with an explicit override (`operator_override`).
+ * rates personal with an explicit override (`admin_override`).
  */
-export const DECISION_BASES = ['plugin_declared', 'operator_override'] as const;
+export const DECISION_BASES = ['plugin_declared', 'admin_override'] as const;
 export type DecisionBasis = (typeof DECISION_BASES)[number];
 
 /** Minimum schema-verdict confidence for a suggestion. */
@@ -144,7 +144,7 @@ export type FieldReason =
   | { readonly code: 'declaration_withdrawn'; readonly pluginId: string }
   /** ADR 0430 — released by an admin's explicit override of a personal
    *  rating; the reasons after it say why the classifier rates it personal. */
-  | { readonly code: 'operator_override' };
+  | { readonly code: 'admin_override' };
 
 /** What the privacy shield's vetting said about the field's sample. */
 export interface SampleVerdictSummary {

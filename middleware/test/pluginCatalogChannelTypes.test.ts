@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 import express from 'express';
 
 import { ChannelTypeClaims } from '../src/channels/scopedCoreApi.js';
-import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
+import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 describe('channel types of channel plugins', () => {
@@ -37,7 +37,7 @@ describe('channel types of channel plugins', () => {
     const app = express();
     app.use(
       '/agents',
-      createOperatorAgentsRouter({
+      createAdminAgentsRouter({
         getConfigStore: () => undefined,
         getRegistry: () => undefined,
         getChatSessionStore: () => undefined,

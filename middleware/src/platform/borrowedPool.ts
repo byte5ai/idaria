@@ -3,7 +3,7 @@
  *
  * WHY THIS EXISTS
  * ---------------
- * `graphPool` is not a copy of the operator's database handle, it IS the
+ * `graphPool` is not a copy of the administrator's database handle, it IS the
  * handle — the same `pg.Pool` core writes user data through. `services.get`
  * previously returned it naked, which meant one line in one plugin
  *
@@ -15,7 +15,7 @@
  * captured.
  *
  * C7 is the change that widens who can reach the pool — from a short audited
- * allowlist to any plugin an operator grants — so it is the change that owes
+ * allowlist to any plugin an administrator grants — so it is the change that owes
  * the guard.
  *
  * WHAT IS AND IS NOT BLOCKED
@@ -56,7 +56,7 @@ export class PoolLifecycleError extends Error {
 
   constructor(pluginId: string, method: string) {
     super(
-      `plugin '${pluginId}' called graphPool.${method}() — the pool is the operator's, shared with core, and is borrowed rather than owned. ` +
+      `plugin '${pluginId}' called graphPool.${method}() — the pool is the administrator's, shared with core, and is borrowed rather than owned. ` +
         'Use query() or connect(); lifecycle belongs to the middleware that opened it.',
     );
     this.name = 'PoolLifecycleError';

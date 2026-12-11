@@ -23,7 +23,7 @@ import { signIn } from './_helpers/requestIdentity.js';
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
 
 const PLUGIN = '@acme/old';
-const OPERATOR_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
+const ADMIN_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 
 function inventory(id: string, include: readonly string[], installed: boolean): PluginDataInventory {
   return baseInventory({
@@ -65,7 +65,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    signIn(req, { email: 'op@example.com', uid: OPERATOR_UID });
+    signIn(req, { email: 'op@example.com', uid: ADMIN_UID });
     next();
   });
   const router = Router();
@@ -272,7 +272,7 @@ describe('#2574 DELETE /plugin-data/:id success', () => {
         pluginId: PLUGIN,
         include: ['plg_acme_old_stray'],
         digest: previewToken.split('.')[2],
-        actor: { id: OPERATOR_UID, email: 'op@example.com' },
+        actor: { id: ADMIN_UID, email: 'op@example.com' },
       },
     ]);
   });

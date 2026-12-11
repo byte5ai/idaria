@@ -17,7 +17,7 @@ const setModelCallHalts = installModelCallHalts();
  * and scopes. A process switch stays with the execution authorization,
  * which already refuses that process's actions.
  *
- * Refreshed right after an operator sets or clears a switch on this machine,
+ * Refreshed right after an administrator sets or clears a switch on this machine,
  * and on an interval for switches set through another machine.
  */
 export interface ModelCallHaltMirror {
@@ -53,7 +53,7 @@ function createModelCallHaltMirror(deps: ModelCallHaltMirrorDeps): ModelCallHalt
       failing = false;
     } catch (err) {
       // The last known halts stay in place: a database hiccup must not lift
-      // a switch an operator set.
+      // a switch an administrator set.
       if (!failing) {
         deps.log?.(
           `[model-gateway] reading the kill switches failed, keeping the last known state: ${err instanceof Error ? err.message : String(err)}`,

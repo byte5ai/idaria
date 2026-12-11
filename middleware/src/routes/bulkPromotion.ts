@@ -9,7 +9,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './int
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
- * Slice 8 — REST surface for the operator-triggered bulk score +
+ * Slice 8 — REST surface for the administrator-triggered bulk score +
  * promotion job. Mounted under `/api/v1/admin/bulk-promote`.
  *
  * Endpoints:
@@ -19,7 +19,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   POST /unretire { turnId }    → #2295: make one promotable again (audited)
  *
  * Both gated by `requireSessionUserId` (single-tenant install — every
- * authenticated session is an operator).
+ * authenticated session is an administrator).
  */
 
 const PreviewQuerySchema = z.object({
@@ -75,7 +75,7 @@ export function createBulkPromotionRouter(deps: {
     }
   });
 
-  // An operator act: the audit row is written first, and a failed write
+  // An administrator act: the audit row is written first, and a failed write
   // refuses the change (same rule as the memory purge).
   router.post('/unretire', async (req: Request, res: Response) => {
     if (!requireSessionUserId(req, res)) return;

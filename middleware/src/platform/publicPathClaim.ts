@@ -60,7 +60,7 @@ export async function claimDeclaredPublicPaths(
     `[${deps.tag}] public paths for ${agentId}: ${String(granted.size)} granted, ` +
       `${String(ungranted.length)} declared-but-awaiting-consent` +
       (ungranted.length > 0
-        ? ` (${ungranted.join(', ')}) — these prefixes stay closed (404 public_path.not_granted) until an operator ` +
+        ? ` (${ungranted.join(', ')}) — these prefixes stay closed (404 public_path.not_granted) until an administrator ` +
           `grants them in the admin UI under Store → ${agentId} → Grants, or with ` +
           `PUT /api/v1/admin/runtime/installed/${encodeURIComponent(agentId)}/grants`
         : ''),

@@ -1,7 +1,7 @@
 /**
  * @idaria/orchestrator-extras — Bulk MergeCandidate Detect (KG-ACL Slice 10).
  *
- * Operator-triggered pass over MemorableKnowledge rows that
+ * Administrator-triggered pass over MemorableKnowledge rows that
  *   (a) have an embedding (cosine candidate-search can find neighbours)
  *   (b) carry no `last_merge_check_at` marker yet
  *

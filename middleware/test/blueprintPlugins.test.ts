@@ -42,7 +42,7 @@ import { capabilityPluginIds } from '../src/plugins/capabilityPlugins.js';
 import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import { retiredManifestKinds } from '../src/plugins/retiredPluginKinds.js';
-import { buildOperatorBlueprints } from '../src/routes/operatorBlueprints.js';
+import { buildAdminBlueprints } from '../src/routes/adminBlueprints.js';
 import { syncBlueprintsAndAttachEngine } from '../src/platform/moderatorEngineAttach.js';
 import { registerBlueprint } from './_helpers/kernelBootHandles.js';
 
@@ -483,9 +483,9 @@ describe('installing a blueprint plugin needs an explicit confirmation', () => {
   });
 });
 
-describe('GET /operator/blueprints', () => {
+describe('GET /admin/blueprints', () => {
   it('lists standard first, the descriptor in force and who delivers it, with agent counts', async () => {
-    const before = buildOperatorBlueprints(listBlueprints(), [], ['standard', 'standard', 'moderator']);
+    const before = buildAdminBlueprints(listBlueprints(), [], ['standard', 'standard', 'moderator']);
     assert.deepEqual(before.map((a) => [a.id, a.source, a.built_in, a.plugin, a.agent_count]), [
       ['standard', 'kernel', true, null, 2],
       ['moderator', 'kernel', false, null, 1],
@@ -496,7 +496,7 @@ describe('GET /operator/blueprints', () => {
     const sync = createBlueprintRegistrySync({ register: registerBlueprint, sources: () => sources(current) });
     await sync.sync();
     try {
-      const list = buildOperatorBlueprints(listBlueprints(), installedBlueprintPlugins(sources(current)), undefined);
+      const list = buildAdminBlueprints(listBlueprints(), installedBlueprintPlugins(sources(current)), undefined);
       const moderator = list.find((a) => a.id === 'moderator');
       assert.deepEqual(moderator?.plugin, { id: ENGINE, status: 'active' });
       assert.deepEqual(moderator?.label_plural, { en: 'Moderators', de: 'Moderatoren' });

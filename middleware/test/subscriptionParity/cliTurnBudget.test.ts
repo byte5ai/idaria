@@ -16,7 +16,7 @@ import { agentDeps, fakeNativeToolRegistry } from './agentRuntimeActivateFixture
 import { buildAgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
- * OM-104 — the turn budget's precedence: an operator setting beats the
+ * OM-104 — the turn budget's precedence: an administrator setting beats the
  * environment variable beats the built-in default. The setting is the new half
  * (the LLM-access page writes `cli_turn_seconds`, `buildAgentRuntime`
  * converts it to `spawnTimeoutMs`); these pin the resolver it feeds so a stale
@@ -37,7 +37,7 @@ describe('OM-104 — CLI turn budget precedence', () => {
     );
   });
 
-  it('lets the operator setting win over the environment variable', () => {
+  it('lets the administrator setting win over the environment variable', () => {
     assert.equal(
       resolveCliSpawnTimeoutMs(300_000, { [CLI_SPAWN_TIMEOUT_ENV_KEY]: '90000' }),
       300_000,

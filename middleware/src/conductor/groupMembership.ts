@@ -7,7 +7,7 @@
  * members of every group are read into memory: every 30 s, and at once after a
  * group or assignment write of this process (`ConductorGroupStore.onChange`).
  * Members come from the Conductor's `GroupMemberRegistry`: the local
- * assignment table plus every member source the operator activated.
+ * assignment table plus every member source the administrator activated.
  *
  * Fail closed:
  *  - a group whose lookup was partial (one source did not answer) has NO

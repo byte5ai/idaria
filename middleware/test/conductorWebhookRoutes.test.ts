@@ -19,7 +19,7 @@ import type {
   ConductorWebhookSubscriptionStore,
 } from '../src/conductor/webhookSubscriptionStore.js';
 import { WebhookUrlNotAllowedError } from '../src/conductor/webhookOutbound.js';
-import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
+import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
 
 type EndpointWithUrl = ConductorWebhookEndpoint & { inboundUrl?: string };
 
@@ -252,20 +252,20 @@ async function makeHarness(opts?: {
   app.use((req, _res, next) => {
     if (req.header('x-viewer') !== 'nobody') {
       signIn(req, {
-        sub: req.header('x-viewer') ?? TEST_OPERATOR.sub,
-        email: req.header('x-viewer-email') ?? TEST_OPERATOR.email,
+        sub: req.header('x-viewer') ?? TEST_ADMIN.sub,
+        email: req.header('x-viewer-email') ?? TEST_ADMIN.email,
       });
     }
     next();
   });
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`,
+    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`,
     endpoints,
     subscriptions,
     urlChecks,
@@ -311,11 +311,11 @@ describe('inbound webhook endpoints admin routes (#437)', () => {
 
   it('creates an endpoint and returns the plaintext secret exactly once', async () => {
     const h = await makeHarness();
-    const res = await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created', description: 'order intake' }, 'operator-a');
+    const res = await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created', description: 'order intake' }, 'admin-a');
     assert.equal(res.status, 201);
     const body = (await res.json()) as { endpoint: ConductorWebhookEndpoint; secret: string };
     assert.equal(body.endpoint.eventId, 'orders.created');
-    assert.equal(body.endpoint.createdBy, 'operator-a');
+    assert.equal(body.endpoint.createdBy, 'admin-a');
     assert.ok(body.secret.length > 0);
 
     // the secret never comes back on a list read.
@@ -431,13 +431,13 @@ describe('outbound webhook subscriptions admin routes (#437)', () => {
     const res = await post(
       `${h.baseUrl}/webhooks/subscriptions`,
       { url: 'https://example.com/hook', event: 'run.completed', description: 'ops channel' },
-      'operator-a',
+      'admin-a',
     );
     assert.equal(res.status, 201);
     const body = (await res.json()) as { subscription: ConductorWebhookSubscription; secret: string };
     assert.equal(body.subscription.url, 'https://example.com/hook');
     assert.equal(body.subscription.event, 'run.completed');
-    assert.equal(body.subscription.createdBy, 'operator-a');
+    assert.equal(body.subscription.createdBy, 'admin-a');
     assert.ok(body.secret.length > 0);
     assert.deepEqual(h.urlChecks, ['https://example.com/hook']);
 
@@ -453,7 +453,7 @@ describe('outbound webhook subscriptions admin routes (#437)', () => {
     assert.equal((await post(`${h.baseUrl}/webhooks/subscriptions`, { url: 'https://example.com/hook' })).status, 400);
   });
 
-  // #1705 — an operator cancel now has its own event name, and a subscription to a
+  // #1705 — an administrator cancel now has its own event name, and a subscription to a
   // name that nothing fires is refused instead of accepted-and-silent.
   it('creates a run.cancelled subscription', async () => {
     const h = await makeHarness();
@@ -469,7 +469,7 @@ describe('outbound webhook subscriptions admin routes (#437)', () => {
     assert.equal(res.status, 400);
     const body = (await res.json()) as { code: string; message: string };
     assert.equal(body.code, 'conductor.invalid_input');
-    assert.match(body.message, /run\.cancelled/, 'the message must name the events an operator CAN subscribe to');
+    assert.match(body.message, /run\.cancelled/, 'the message must name the events an administrator CAN subscribe to');
     assert.deepEqual(
       ((await (await get(`${h.baseUrl}/webhooks/subscriptions`)).json()) as { subscriptions: unknown[] }).subscriptions,
       [],
@@ -577,7 +577,7 @@ describe('webhook admin hardening (#1707)', () => {
       ['endpoint.create', 'endpoint.rotate_secret', 'endpoint.status', 'endpoint.delete'],
     );
     assert.deepEqual(new Set(h.audits.map((a) => a.id)), new Set([id]));
-    assert.deepEqual(new Set(h.audits.map((a) => a.actor)), new Set([TEST_OPERATOR.email]));
+    assert.deepEqual(new Set(h.audits.map((a) => a.actor)), new Set([TEST_ADMIN.email]));
     // No secret may ever reach the trail — neither the created nor the rotated one.
     const serialized = JSON.stringify(h.audits);
     assert.equal(serialized.includes(created.secret), false);
@@ -617,7 +617,7 @@ describe('webhook admin hardening (#1707)', () => {
     assert.deepEqual(entry?.before, { eventId: 'orders.created', enabled: true });
   });
 
-  it('an audit-sink failure never fails the mutation the operator already made', async () => {
+  it('an audit-sink failure never fails the mutation the administrator already made', async () => {
     const h = await makeHarness({ auditThrows: true });
     const res = await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' });
     assert.equal(res.status, 201);
@@ -727,7 +727,7 @@ describe('webhook admin hardening (#1707)', () => {
   });
 
   // Review finding: `actor_email` was receiving the session SUB, which under Entra is
-  // a guid — unreadable for the operator who has to answer "who disabled this?".
+  // a guid — unreadable for the administrator who has to answer "who disabled this?".
   // `auditGroupChange` (the sibling sink) has always preferred the email.
   it('the audit actor label is the session email', async () => {
     const h = await makeHarness();
@@ -842,7 +842,7 @@ describe('webhook admin routes — id handling (#1706)', () => {
   });
 });
 
-// Issue #1713 — an inbound endpoint's eventId is minted by an OPERATOR, so no plugin
+// Issue #1713 — an inbound endpoint's eventId is minted by an ADMINISTRATOR, so no plugin
 // manifest declares it and `EventCatalogRegistry.list()` never knows it. The pickers
 // (designer trigger field, template event slot) must still suggest it, so the catalog
 // route reports those ids additively, beside the plugin-declared ones.

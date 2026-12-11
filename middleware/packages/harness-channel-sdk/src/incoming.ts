@@ -22,7 +22,7 @@ export interface IncomingTurn {
   channelType?: string;
   /**
    * Routing selector — the `channel_bindings.channel_key` for this turn. The
-   * opaque per-binding key the operator bound to an Agent (Teams chat
+   * opaque per-binding key the administrator bound to an Agent (Teams chat
    * id, Telegram chat id / `@bot_username`, …). Additive: when absent the core
    * falls back to `chatId`. Paired with {@link channelType} to look up
    * the bound Agent via the platform `channelResolver`.

@@ -22,7 +22,7 @@ filesystem access (all permission allow-lists are explicit-empty).
 | `default_sycophancy` | enum | `medium` | Global default for profiles without `quality.sycophancy`. `high` = devil's advocate. |
 | `default_boundary_presets` | string | `""` | Comma-separated preset IDs from the shared library in `@idaria/plugin-api` — the same 12 IDs the agent "Boundaries" tab offers (`no-financial-data`, `no-pii`, `no-medical-data`, `no-legal-advice`, `own-domain-only`, `no-code-execution`, `no-external-links`, `no-discount-authority`, `no-commitments`, `no-personnel-decisions`, `no-speculation`, `no-competitor-discussion`). The v0.1 plugin-only IDs (`no-financial-advice`, `no-medical-advice`, `internal-only`, `no-pii-collection`, `no-external-quotes`, `privacy-first`, `factual-only`, `no-reasoning-disclosure`) are still accepted with their old wording. Unknown IDs are logged at activation and ignored. |
 | `default_boundary_custom` | string | `""` | Free-text boundaries, one per line, spliced verbatim as bullet points. |
-| `agent_overrides` | string | `""` | Optional JSON map `agent slug → SycophancyLevel` (the slug from `/operator/agents/<slug>`); the agent's own setting wins over it. |
+| `agent_overrides` | string | `""` | Optional JSON map `agent slug → SycophancyLevel` (the slug from `/admin/agents/<slug>`); the agent's own setting wins over it. |
 
 ## How it combines with per-agent boundaries
 

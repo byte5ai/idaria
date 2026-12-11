@@ -23,12 +23,12 @@ import {
  *
  *   - The ORDER of events. A timeline is only useful if it is true; a `started`
  *     without its `succeeded`, or a step logged after the one that follows it,
- *     tells an operator the opposite of what happened.
+ *     tells an administrator the opposite of what happened.
  *   - SKIPPED STEPS ARE STILL LOGGED. A resume that silently omits the steps
  *     it re-entered above produces a timeline that starts at step 3, which
  *     reads as two lost steps rather than two finished ones.
  *   - RETRIES CARRY THEIR NUMBERS. The attempt counter and the backoff delay
- *     are the copy the operator actually needs during the minutes this feature
+ *     are the copy the administrator actually needs during the minutes this feature
  *     exists to explain, and they are structured arguments — not a sentence
  *     the UI would have to parse.
  *   - A BROKEN SINK CANNOT KILL A RUN. The log is decoration; a run that

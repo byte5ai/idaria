@@ -44,7 +44,7 @@ export function foreignAgentSteps(graph: WorkflowGraph, addressedAgent: string):
  * executor-owned keys (#1702 — see runContext.ts: an inbound payload must not
  * steer the loop budget or fake step results, and a trigger `filter` is
  * evaluated against the same sanitized context the run will actually see).
- * This is the kernel side of the Conductor Surface; a connector calls it (today via the operator emit route
+ * This is the kernel side of the Conductor Surface; a connector calls it (today via the administrator emit route
  * and the inbound webhook route; `ctx.events.emit` for plugins is a follow-up).
  */
 /** #2082 — told of every emitted event (agents' hooks listen on the same bus). */

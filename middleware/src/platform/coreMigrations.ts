@@ -9,8 +9,8 @@ import { applyCoreMigrations } from '@idaria/orchestrator';
  * WHAT WAS WRONG
  * --------------
  * `middleware/migrations/` is a core-owned directory — 47 files, including
- * `0046_plugin_public_path_grants.sql` (C4's operator-consent table for
- * plugin public paths) and `0047_plugin_sql_grants.sql` (C7's operator-consent
+ * `0046_plugin_public_path_grants.sql` (C4's administrator-consent table for
+ * plugin public paths) and `0047_plugin_sql_grants.sql` (C7's administrator-consent
  * table for plugin SQL access). Its only production caller was the
  * harness-agent-runtime plugin's `activate()`, several hundred lines after an
  * early return:

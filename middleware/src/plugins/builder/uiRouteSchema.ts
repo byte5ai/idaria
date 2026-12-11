@@ -51,7 +51,7 @@ const UiRoutePathSchema = z
     'path must start with `/` and contain only lowercase letters/digits/dashes (no trailing slash)',
   )
   // #1620 — `/p/<slug>/teams` is the Teams-tab surface codegen adds; a
-  // ui_route there would be shadowed by it once the operator grants it.
+  // ui_route there would be shadowed by it once the administrator grants it.
   .refine(
     (p) => p !== '/teams' && !p.startsWith('/teams/'),
     'path must not start with `/teams` — reserved for the Teams-tab surface',
@@ -158,7 +158,7 @@ export type UiRoute = z.infer<typeof UiRouteSchema>;
 
 /**
  * Tab-label-suitability check — used by the Builder-UI to warn the
- * operator about Teams-Tab-Pinning-Konflikten. Tab labels über 24
+ * administrator about Teams-Tab-Pinning-Konflikten. Tab labels über 24
  * Zeichen werden in Teams truncated; das Schema enforced das hart.
  */
 export function isTabLabelValid(label: string): boolean {

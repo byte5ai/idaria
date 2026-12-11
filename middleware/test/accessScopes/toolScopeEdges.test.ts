@@ -278,7 +278,7 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
 
   void it('records the saving account as published_by, a uuid only', () => {
     assert.equal(publisherOf(signedInRequest({ uid: ACCOUNT })), ACCOUNT);
-    assert.equal(publisherOf(signedInRequest({ uid: 'operator@example.com' })), null);
+    assert.equal(publisherOf(signedInRequest({ uid: 'admin@example.com' })), null);
     assert.equal(publisherOf({} as Request), null);
   });
 });

@@ -144,7 +144,7 @@ export async function eslintAutoFixBundle(
  * Skipping is safe; the in-memory fix still applies for the current
  * tsc gate, and the scope of slots affected is narrow (placeholders
  * inside agent-authored slots are uncommon — they typically live in
- * boilerplate template code, not in slots the operator/agent writes).
+ * boilerplate template code, not in slots the admin/agent writes).
  *
  * Cross-file collision policy: the first post-fix region found for a
  * given slot key wins. Slots are 1:1 with files in practice (each

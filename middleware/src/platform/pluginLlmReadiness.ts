@@ -27,7 +27,7 @@ import {
 } from './providerCredentialVerifier.js';
 
 /**
- * LLM-consuming plugins whose provider/model is operator-selectable. The
+ * LLM-consuming plugins whose provider/model is administrator-selectable. The
  * provider key is the standardized `llm_provider` (S4b) for all; the model key
  * differs per plugin. `extraOnSwitch` is applied when assigning — e.g. the
  * agent runtime's per-turn model routing must be OFF for a non-Anthropic
@@ -391,8 +391,8 @@ export async function resolveRuntimeReadinessCause(
 }
 
 /** How long one readiness verdict is shared between callers. A dashboard load
- *  fires several widgets that all probe `/operator/agents` within the same
- *  second; the verdict cannot change faster than an operator can click. */
+ *  fires several widgets that all probe `/admin/agents` within the same
+ *  second; the verdict cannot change faster than an administrator can click. */
 export const READINESS_CAUSE_MEMO_MS = 8_000;
 
 /**

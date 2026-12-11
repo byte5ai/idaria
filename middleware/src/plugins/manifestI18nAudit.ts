@@ -1,6 +1,6 @@
 // Manifest text-localization audit (#1401).
 //
-// Convention (decided 2026-10-16): every text a manifest shows an operator is
+// Convention (decided 2026-10-16): every text a manifest shows an administrator is
 // authored as a `{ en, de }` map. A bare string still LOADS — it is read as
 // English (`normalizeLocalized`) — but it shows in the author's language in
 // every UI language, so it is reported. Nothing here rejects a manifest: the

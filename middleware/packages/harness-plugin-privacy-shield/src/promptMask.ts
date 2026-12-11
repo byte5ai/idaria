@@ -303,7 +303,7 @@ export function createBaselineDetector(): PromptPiiDetector {
 }
 
 // ---------------------------------------------------------------------------
-// #760 — operator-defined deny-list (custom terms + patterns).
+// #760 — administrator-defined deny-list (custom terms + patterns).
 // ---------------------------------------------------------------------------
 
 /** Time budget for validating ONE custom regex against the probe corpus. JS
@@ -359,7 +359,7 @@ function probeSteps(probe: string): string[] {
  *  cannot: a pattern whose blowup is keyed on input the probes don't
  *  contain. The patterns run in a worker thread (`customPatternWorker.ts`,
  *  #1553); the main thread aborts the match once the call's budget (this ×
- *  the number of operator patterns) is spent, so the event loop never waits
+ *  the number of administrator patterns) is spent, so the event loop never waits
  *  for it. An overrun throws `CustomPatternRuntimeError` — the service's
  *  tier-2 catch turns that into a BLOCKED turn, never an unmasked
  *  pass-through. The pattern stays active (see `detect()`). */
@@ -368,7 +368,7 @@ const RUNTIME_PATTERN_BUDGET_MS = 100;
 export interface CustomTermsConfig {
   /** Literal terms, matched case-insensitively on word boundaries. */
   readonly terms: readonly string[];
-  /** Operator-supplied regex sources (no flags; compiled with 'giu'). */
+  /** Administrator-supplied regex sources (no flags; compiled with 'giu'). */
   readonly patterns: readonly string[];
   /** Test seam: override the per-pattern runtime budget (ms). */
   readonly runtimeBudgetMs?: number;
@@ -377,7 +377,7 @@ export interface CustomTermsConfig {
 /** Thrown when a custom pattern blew its RUNTIME budget mid-turn (or the
  *  worker that runs the patterns failed). The service's tier-2 catch converts
  *  this into a blocked turn (fail-closed). The pattern is NOT disabled: the
- *  next turn runs it again (in a fresh worker), so the operator has to fix or
+ *  next turn runs it again (in a fresh worker), so the administrator has to fix or
  *  remove it — the log line says which one. */
 export class CustomPatternRuntimeError extends Error {
   constructor(
@@ -485,10 +485,10 @@ export function hasNestedUnboundedQuantifier(source: string): boolean {
   return false;
 }
 
-/** Compile + vet one operator regex: syntax first, then the static
+/** Compile + vet one administrator regex: syntax first, then the static
  *  nested-quantifier check, then a timed probe against the adversarial
  *  corpus (see {@link startProbeClock}). Rejected patterns are reported, never silently dropped — an
- *  operator who typed a protection deserves to know it is not active. */
+ *  administrator who typed a protection deserves to know it is not active. */
 function vetPattern(source: string): { re: RegExp } | { rejected: RejectedCustomPattern } {
   let re: RegExp;
   try {
@@ -503,7 +503,7 @@ function vetPattern(source: string): { re: RegExp } | { rejected: RejectedCustom
   }
   // A warning, not a rejection: the check also flags linear patterns like
   // `(\w+\s)+`, and a rejected pattern is an INACTIVE protection — fail-open
-  // for exactly the values the operator meant to mask. What bounds a truly
+  // for exactly the values the administrator meant to mask. What bounds a truly
   // catastrophic pattern is the worker's runtime budget (`customPatternWorker`):
   // the match is stopped, the turn blocked, the event loop never waits.
   if (hasNestedUnboundedQuantifier(source)) {
@@ -556,9 +556,9 @@ function customSpan(start: number, end: number): PromptPiiSpan {
 }
 
 /**
- * #760 — operator-defined deny-list detector. Literal `terms` (project code
+ * #760 — administrator-defined deny-list detector. Literal `terms` (project code
  * names, customer names, internal identifiers) are matched case-insensitively
- * on word boundaries; `patterns` are operator regexes vetted at construction
+ * on word boundaries; `patterns` are administrator regexes vetted at construction
  * (syntax, nested quantifiers, a backtracking time budget) and run in a
  * worker thread under a runtime budget (#1553). Every span reports type
  * 'custom' with confidence 1 and flows through the same surrogate +
@@ -608,13 +608,13 @@ export function createCustomTermsDetector(config: CustomTermsConfig): {
           }
         }
         if (worker === undefined) return spans;
-        const results = await runOperatorPatterns(worker, patterns, text, runtimeBudgetMs);
+        const results = await runAdminPatterns(worker, patterns, text, runtimeBudgetMs);
         for (const [index, result] of results.entries()) {
           // Runtime backstop (review H1) per pattern, on the worker's own
           // clock. Over budget ⇒ throw — the service's tier-2 catch BLOCKS
           // the turn (fail-closed). No auto-disable: skipping the pattern on
           // later turns would be fail-OPEN for exactly the values it was
-          // meant to protect. The operator sees the greppable log and
+          // meant to protect. The administrator sees the greppable log and
           // removes/fixes the pattern.
           if (result.elapsedMs > runtimeBudgetMs) {
             throw runtimeExceeded(patterns[index]!.source, result.elapsedMs);
@@ -634,10 +634,10 @@ function runtimeExceeded(source: string, elapsedMs: number): CustomPatternRuntim
   return new CustomPatternRuntimeError(source, elapsedMs);
 }
 
-/** The operator patterns over `text` in the worker, with the call's budget
+/** The administrator patterns over `text` in the worker, with the call's budget
  *  (per-pattern budget × pattern count) enforced from the main thread. Every
  *  failure is a `CustomPatternRuntimeError`, so the caller fails closed. */
-async function runOperatorPatterns(
+async function runAdminPatterns(
   worker: CustomPatternWorker,
   patterns: readonly WorkerPattern[],
   text: string,
@@ -659,7 +659,7 @@ async function runOperatorPatterns(
 
 /**
  * C1 seam — transformer-ensemble slot (Piiranha / GLiNER). Ships INERT: it
- * reports no spans, so C0 alone decides until an operator wires a real
+ * reports no spans, so C0 alone decides until an administrator wires a real
  * transformer detector AND the validation harness gates pass for the
  * locale. Kept as a concrete detector (not just a type) so the service's
  * degrade-to-C0 failure path has a stable seam to exercise in tests.
@@ -846,7 +846,7 @@ export function dedupSpans(
 export interface MaskPromptOptions {
   /** The speaking agent's own names, resolved for this call
    *  ({@link resolveOwnNames}): a resolved span whose whole value is one
-   *  stays as written unless the operator deny-list found it, and the
+   *  stays as written unless the administrator deny-list found it, and the
    *  known-value sweep leaves them alone. */
   readonly isOwnName?: OwnNameMatcher;
 }
@@ -915,7 +915,7 @@ export async function maskPrompt(
     // degraded. Returning the raw text here handed that value straight to the
     // wire, and the service's post-mask assertion (which checks the WHOLE
     // turn's map) then had to block the turn: correctly, because the value
-    // really was about to leak, but the operator sees only "prompt masking
+    // really was about to leak, but the administrator sees only "prompt masking
     // failed" on a message that looks harmless.
     //
     // So the known-value sweep runs even with zero fresh spans. It is the same

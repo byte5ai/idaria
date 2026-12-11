@@ -14,7 +14,7 @@ import {
   DiscussionInvalidInputError,
 } from '../src/conductor/discussionService.js';
 
-// `POST /discussions` — the operator's start button for an agent topic
+// `POST /discussions` — the administrator's start button for an agent topic
 // chat. Same in-process express harness as the other router tests.
 
 const servers: Server[] = [];
@@ -43,13 +43,13 @@ async function startApp(discussionService: unknown): Promise<{ baseUrl: string; 
 
   const app: Express = express();
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
-  return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`, starts };
+  return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`, starts };
 }
 
 after(async () => {
@@ -71,7 +71,7 @@ const body = {
 };
 
 describe('POST /discussions', () => {
-  it('starts an operator discussion with an empty label set (ADR 0438: a start payload adds none)', async () => {
+  it('starts an administrator discussion with an empty label set (ADR 0438: a start payload adds none)', async () => {
     const { baseUrl, starts } = await startApp(() => handle);
     const res = await fetch(`${baseUrl}/discussions`, {
       method: 'POST',

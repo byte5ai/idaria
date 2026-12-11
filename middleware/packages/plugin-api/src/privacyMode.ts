@@ -1,9 +1,9 @@
 /**
- * Slice 2.5 — Operator-owned per-plugin Privacy Mode contract.
+ * Slice 2.5 — Administrator-owned per-plugin Privacy Mode contract.
  *
  * Every installed plugin that contributes tools picks up a synthetic
  * `_privacy_mode` setup field (kernel-injected by `extractSetupSchema`).
- * The operator selects how the agent runtime's dispatch hook should treat
+ * The administrator selects how the agent runtime's dispatch hook should treat
  * raw tool results from that plugin:
  *
  *   - `shielded`  default — the plugin's raw results are interned behind the
@@ -15,13 +15,13 @@
  *                see `privacyInternPolicy.ts` and `toolErrorRedaction.ts`
  *                in `@idaria/orchestrator`.
  *   - `bypass`   the agent runtime passes raw results through unmasked;
- *                the LLM sees real values. Operator opt-in for sources
- *                the operator trusts AND whose shape v4 cannot usefully
+ *                the LLM sees real values. Administrator opt-in for sources
+ *                the administrator trusts AND whose shape v4 cannot usefully
  *                summarise (document-shaped pages, binary blobs, …).
  *                A `BypassedToolEntry` lands in the receipt for each
  *                dispatch, best-effort, so the user sees a transparency
  *                notice.
- *   - `per_tool` advanced — the operator picks specific tool names via
+ *   - `per_tool` advanced — the administrator picks specific tool names via
  *                `_privacy_bypass_scopes`; non-listed tools stay
  *                `shielded`. Use when one plugin contributes both
  *                v4-friendly (search hits, row-shape) and v4-incompatible
@@ -29,7 +29,7 @@
  *
  * Compliance override — the org-level env var
  * `IDARIA_PRIVACY_FORCE_SHIELDED=true` clamps every plugin to `shielded`
- * regardless of operator settings, for the results the model gets — and for
+ * regardless of administrator settings, for the results the model gets — and for
  * the agent runtime's MCP-to-knowledge-graph ingestion: a server flagged for
  * both ingestion and privacy bypass then stores a value-free digest of each
  * result instead of the raw result (`isMcpServerBypassInForce`,
@@ -41,7 +41,7 @@
  * inject the synthetic field into every plugin's setup schema).
  */
 
-/** Config-key the operator-UI writes the selected mode into. Leading
+/** Config-key the admin-UI writes the selected mode into. Leading
  *  underscore marks it as kernel-synthetic (not authored by the plugin). */
 export const PRIVACY_MODE_CONFIG_KEY = '_privacy_mode';
 
@@ -50,7 +50,7 @@ export const PRIVACY_MODE_CONFIG_KEY = '_privacy_mode';
 export const PRIVACY_BYPASS_SCOPES_CONFIG_KEY = '_privacy_bypass_scopes';
 
 /** Org-policy env var. When `'true'`, every plugin is clamped to
- *  `shielded` regardless of the operator's per-plugin setting. */
+ *  `shielded` regardless of the administrator's per-plugin setting. */
 export const PRIVACY_FORCE_SHIELDED_ENV_VAR = 'IDARIA_PRIVACY_FORCE_SHIELDED';
 
 /** Allowed values for `_privacy_mode`. Order is the UI-display order. */
@@ -58,7 +58,7 @@ export const PRIVACY_MODE_VALUES = ['shielded', 'bypass', 'per_tool'] as const;
 
 export type PrivacyMode = (typeof PRIVACY_MODE_VALUES)[number];
 
-/** Universal default. Picked when the operator never opened the dropdown. */
+/** Universal default. Picked when the administrator never opened the dropdown. */
 export const PRIVACY_MODE_DEFAULT: PrivacyMode = 'shielded';
 
 /**
@@ -70,7 +70,7 @@ export const PRIVACY_MODE_DEFAULT: PrivacyMode = 'shielded';
  */
 export function resolveEffectivePrivacyMode(input: {
   /** The value stored at `config[_privacy_mode]`, or `undefined` if the
-   *  operator never set one. */
+   *  administrator never set one. */
   readonly storedMode: unknown;
   /** The value stored at `config[_privacy_bypass_scopes]`, or `undefined`.
    *  Consulted only when `storedMode === 'per_tool'`. */
@@ -90,10 +90,10 @@ export function resolveEffectivePrivacyMode(input: {
     : PRIVACY_MODE_DEFAULT;
   if (mode === 'shielded') return 'shielded';
   if (mode === 'bypass') return 'bypass';
-  // per_tool — bypass iff the tool name is in the operator's whitelist.
+  // per_tool — bypass iff the tool name is in the administrator's whitelist.
   // Tolerant parsing — accept both forms the install flow may produce:
   //   - array of strings (programmatic API write)
-  //   - comma- or whitespace-separated string (manual operator entry
+  //   - comma- or whitespace-separated string (manual administrator entry
   //     via the install UI, which uses a plain `string` field for
   //     simplicity in Slice 2.5d MVP)
   for (const tool of parseScopes(input.storedScopes)) {

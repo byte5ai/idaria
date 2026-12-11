@@ -151,7 +151,7 @@ describe('criterion 37 — a test blueprint plugin', () => {
     assert.equal(provider.calls.length, 2);
     assert.ok(provider.calls.every((c) => c.kind === 'execution_scope'));
 
-    setModelCallHalts({ instance: 'operator stop' });
+    setModelCallHalts({ instance: 'admin stop' });
     await assert.rejects(
       runInExecutionContext(scope, () => ctx.llm!.complete(ask)),
       (err: unknown) => isModelCallNotCovered(err),
@@ -177,7 +177,7 @@ describe('criterion 37 — a test capability plugin', () => {
     // Outside any agent turn the gateway refuses it.
     await assert.rejects(ctx.llm!.complete(ask), (err: unknown) => isModelCallNotCovered(err));
     // The kill switch of that agent stops it.
-    setModelCallHalts({ agents: new Map([['mira', 'operator stop']]) });
+    setModelCallHalts({ agents: new Map([['mira', 'admin stop']]) });
     await assert.rejects(
       runInExecutionContext(turn, () => ctx.llm!.complete(ask)),
       (err: unknown) => isModelCallNotCovered(err),

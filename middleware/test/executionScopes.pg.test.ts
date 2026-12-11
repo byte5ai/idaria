@@ -695,7 +695,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const finn = await activeProcess(undefined, 'finn');
       const maraId = agents.get('mara')!.id;
 
-      // A process id names its agent (what the operator route asks without agent_slug).
+      // A process id names its agent (what the administrator route asks without agent_slug).
       assert.deepEqual(await store.agentsOfProcess(mara1.processId), [maraId]);
       assert.deepEqual(await store.agentsOfProcess(finn.processId), [agents.get('finn')!.id]);
       assert.deepEqual(await store.agentsOfProcess('no-such-process'), []);
@@ -781,7 +781,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       await engine.releaseChat({ processId, ...home, reason: 'lost' });
       const back = await engine.reserveChat({ agentSlug: 'mara', processId, ...home });
       assert.equal(back.outcome === 'reserved' && back.reservation.role, 'home');
-      // ...but not after an operator released it.
+      // ...but not after an administrator released it.
       const heldNow = await store.holder(home.channelType, home.chatId);
       await store.releaseReservation(heldNow!.id, 'released by ops@example.com');
       assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId, ...home })), 'link_not_authorized');
@@ -1104,7 +1104,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       assert.equal(codeOf(await ask(late.grant.id, ['anna@example.test'])), 'expired');
     });
 
-    it('an operator stop refuses the use and ends nothing', async () => {
+    it('an administrator stop refuses the use and ends nothing', async () => {
       const { grant, processId } = await dispatch();
       const stop = await store.setKillSwitch({ level: 'process', agentId: agents.get('mara')!.id, processId, reason: '', setBy: 'op' });
       assert.equal(codeOf(await ask(grant.id, ['anna@example.test'])), 'kill_switch');
@@ -1268,12 +1268,12 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       assert.equal(taken.ok, true);
     });
 
-    it('every held reservation is listed for the operator and can be released by its id, once', async () => {
+    it('every held reservation is listed for the administrator and can be released by its id, once', async () => {
       const orphan = await discussion('none', 0);
       const listed = (await store.listHeldReservations(500)).find((r) => r.chatId === orphan);
       assert.ok(listed);
       assert.equal(listed.holderKind, 'agent_discussion');
-      const released = await store.releaseReservation(listed.id, 'released by an operator');
+      const released = await store.releaseReservation(listed.id, 'released by an admin');
       assert.equal(released?.chatId, orphan);
       assert.equal(await store.releaseReservation(listed.id, 'again'), undefined);
       assert.equal(await held(orphan), false);

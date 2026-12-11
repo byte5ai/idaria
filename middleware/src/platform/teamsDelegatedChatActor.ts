@@ -10,7 +10,7 @@
  * administrator is the actor.
  *
  * This module answers one question for both call sites (the provisioning
- * run's install step and the operator's chat uninstall route): is there a
+ * run's install step and the administrator's chat uninstall route): is there a
  * delegated access token that may do this, and if so, which one? It NEVER
  * throws and never blocks the install: no sign-in, a sign-in without the
  * scope, a store that cannot be read, a connector older than 0.14.0 — every
@@ -19,7 +19,7 @@
  * a member of the chat, consent missing, token rejected).
  *
  * The token is the TENANT's single delegated sign-in (#924), not the
- * operator who clicked: Teams names whoever signed in there.
+ * administrator who clicked: Teams names whoever signed in there.
  */
 
 import {

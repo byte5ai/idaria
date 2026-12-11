@@ -8,7 +8,7 @@ import { ConductorChannelBindingStore } from '../src/conductor/channelBindingSto
 import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.js';
 
 // Conductor real-world P2a — the routines turn-capture seam forwards an optional `principalRef` to
-// `onTurnCaptured` so the kernel can key the Conductor channel binding by an operator-addressable id
+// `onTurnCaptured` so the kernel can key the Conductor channel binding by an administrator-addressable id
 // (Teams: the user's email) instead of the channel-native id (AAD object id). This is what lets a
 // reminder/approval addressed to `jane@co` reach Jane's Teams chat.
 
@@ -19,7 +19,7 @@ type Captured = { userId: string; principalRef?: string; channel: string; chatRe
 const stubHandle = {} as unknown as RoutinesHandle;
 
 describe('createRoutinesIntegration onTurnCaptured principalRef (P2a)', () => {
-  it('forwards principalRef so the binding is keyed by the operator-addressable id', () => {
+  it('forwards principalRef so the binding is keyed by the administrator-addressable id', () => {
     const seen: Captured[] = [];
     const integ = createRoutinesIntegration(stubHandle, (info) => seen.push(info));
     integ.captureRoutineTurn({

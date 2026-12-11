@@ -162,7 +162,7 @@ function visibleToAudience(
 }
 
 /**
- * Member-scoped memory parity with Neon: a memorable row an operator wrote,
+ * Member-scoped memory parity with Neon: a memorable row an administrator wrote,
  * not one T3 durable auto-promotion marked `manuallyAuthored` — that one came
  * out of a chat (`created_by` = `auto:…`) and belongs to its owners.
  */
@@ -172,7 +172,7 @@ function ownersOf(node: GraphNode): string[] {
   return Array.isArray(owners) ? (owners as string[]) : [];
 }
 
-function isOperatorAuthored(node: GraphNode): boolean {
+function isAdminAuthored(node: GraphNode): boolean {
   return node.manuallyAuthored === true && !String(node.props['created_by'] ?? '').startsWith('auto:');
 }
 
@@ -1014,7 +1014,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
             lastSeenAt: now,
             // #568 — backfill on the FAST path too. Every login re-enters
             // here, so without this an identity created before the field
-            // existed would never acquire it and the operator would stay
+            // existed would never acquire it and the administrator would stay
             // invisible to their own channel turns forever.
             ...authSubjectProps(ingest),
           },
@@ -2246,7 +2246,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       const admitted =
         opts.audienceOwners !== undefined
           ? (ownersCoverAudience(owners, canonicalOwners(opts.audienceOwners)) ||
-              isOperatorAuthored(node)) &&
+              isAdminAuthored(node)) &&
             agentMatch
           : ownerMatch || teamMatch;
       if (!admitted || !sharedOk) continue;
@@ -2307,7 +2307,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       const admitted =
         opts.audienceOwners !== undefined
           ? (ownersCoverAudience(owners, canonicalOwners(opts.audienceOwners)) ||
-              isOperatorAuthored(parent)) &&
+              isAdminAuthored(parent)) &&
             agentMatch
           : ownerMatch || teamMatch;
       if (!admitted || !sharedOk) continue;
@@ -4214,7 +4214,7 @@ function isEmptyAudience(audience: readonly string[] | undefined): boolean {
   return audience !== undefined && canonicalOwners(audience).length === 0;
 }
 
-/** `{ linkedUserId }` / `{ linkedDirectoryPersonId }` when the identity carries an operator link (ADR-0225, ADR-0300). */
+/** `{ linkedUserId }` / `{ linkedDirectoryPersonId }` when the identity carries an administrator link (ADR-0225, ADR-0300). */
 function linkedUserIdOf(props: Record<string, unknown>): { linkedUserId?: string; linkedDirectoryPersonId?: string } {
   const linked = props['linkedUserId'];
   if (typeof linked === 'string' && linked !== '') return { linkedUserId: linked };
@@ -4222,7 +4222,7 @@ function linkedUserIdOf(props: Record<string, unknown>): { linkedUserId?: string
   return typeof person === 'string' && person !== '' ? { linkedDirectoryPersonId: person } : {};
 }
 
-/** Whether the identity carries an operator link of either kind. */
+/** Whether the identity carries an administrator link of either kind. */
 function hasLink(props: Record<string, unknown>): boolean {
   return Object.keys(linkedUserIdOf(props)).length > 0;
 }
@@ -4237,7 +4237,7 @@ function linkTargetProps(target: { userId?: string; directoryPersonId?: string }
   return userId !== '' ? { linkedUserId: userId } : { linkedDirectoryPersonId: personId };
 }
 
-/** The props without the operator-link keys. */
+/** The props without the administrator-link keys. */
 function withoutLinkProps(props: Record<string, unknown>): Record<string, unknown> {
   const drop = new Set<string>(CHANNEL_IDENTITY_LINK_PROPS);
   return Object.fromEntries(Object.entries(props).filter(([key]) => !drop.has(key)));

@@ -22,7 +22,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * Endpoints:
  *   GET  /                  list (filterable by status)
  *   GET  /:id               detail (Inconsistency + both MKs hydrated)
- *   POST /:id/resolve       operator decision: a_wins|b_wins|both|dismiss
+ *   POST /:id/resolve       administrator decision: a_wins|b_wins|both|dismiss
  *   POST /detect            manual re-trigger of detector for one MK
  *
  * All gated by `requireSessionUserId`. ACL handled inside the KG

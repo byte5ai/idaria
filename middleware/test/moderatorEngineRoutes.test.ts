@@ -1,5 +1,5 @@
 /**
- * #2043 — the moderation engine as the operator routes see it: its state
+ * #2043 — the moderation engine as the administrator routes see it: its state
  * (codes, never sentences), the SQL grant as the trust step, the automatic
  * attach at create, and that the kind is fixed. The refusals for everything a
  * moderator must not have are in `moderatorOmissionsRoutes.test.ts`.
@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 
 import { ENGINE, ODOO, routesHarness } from './_helpers/moderatorRoutesHarness.js';
 
-describe('moderation engine: operator routes', () => {
+describe('moderation engine: administrator routes', () => {
   const h = routesHarness();
 
   it('reports the moderation engine state as codes, never as sentences', async () => {
@@ -59,7 +59,7 @@ describe('moderation engine: operator routes', () => {
   it('an engine that did not start is still the engine, and reported as not started', async () => {
     const status = async (): Promise<Record<string, unknown>> => (await h.call('GET', '/agents/moderation-engine')).json;
     // What an install without the SQL grant leaves behind: the registry entry
-    // is errored. Not "none": the operator has to be told that the installed
+    // is errored. Not "none": the administrator has to be told that the installed
     // engine did not start. The grant itself is no longer a state of its own.
     h.installed = [{ id: ENGINE, status: 'errored' }];
     assert.deepEqual(

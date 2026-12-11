@@ -60,7 +60,7 @@ import { NeonNudgeStateStore } from './nudgeStateStore.js';
  * S+11-2b: capability ownership flipped here from the legacy
  * @idaria/knowledge-graph plugin. Mutual exclusion with the
  * `*-inmemory` sibling — both plugins declare `provides: knowledgeGraph@1`,
- * the operator picks one (RequiresWizard / install UI), `ctx.services.provide`
+ * the administrator picks one (RequiresWizard / install UI), `ctx.services.provide`
  * throws on a duplicate so two-active is structurally impossible.
  *
  * Always-Register-Pattern (S+9.1 Rule #8): activate() runs even without a
@@ -123,7 +123,7 @@ export async function activate(
   ctx.log('[harness-knowledge-graph-neon] activating');
 
   // S+12.5-3: database_url is vault-stored (matches telegram_bot_token-pattern).
-  // Bootstrap writes it during installation; operator can override via
+  // Bootstrap writes it during installation; administrator can override via
   // setup-form (Vault) post-install. The legacy installed.json fallback was
   // dropped; bootstrapKnowledgeGraphFromEnv migrates pre-S+12.5-3 entries
   // automatically on first boot.
@@ -301,7 +301,7 @@ export async function activate(
   // ingest and process writes store NULL embeddings and the backfill stays
   // disarmed. Same shape as the long-standing no-Ollama degradation, and now
   // reversible in-process: the resolver is re-consulted on every embed, so a
-  // refusal that ends (a drained stale-vector clear, or an operator switching
+  // refusal that ends (a drained stale-vector clear, or an administrator switching
   // provider from the admin UI) re-enables writes without a restart.
   //
   // The gate governs THIS plugin's vector writes, not the whole system:
@@ -321,13 +321,13 @@ export async function activate(
   // exactly as it did before the migration existed. The rewrite drops every
   // stored embedding, so a deployment that merely upgrades and restarts must
   // never trigger it: `blocked/column-width-mismatch` is reversible, this is
-  // not. The runtime rewrite is reachable only through an operator-confirmed
+  // not. The runtime rewrite is reachable only through an administrator-confirmed
   // switch in the admin UI (Admin → Embedding provider), which calls
   // `reevaluate({ allowDestructiveMigration: true })` after
   // `confirmDiscardVectors`.
   //
   // `auto_migrate_vector_columns` is the MASTER SWITCH over that: 'false'
-  // forbids the rewrite even from a confirmed switch, so an operator can take
+  // forbids the rewrite even from a confirmed switch, so an administrator can take
   // the destructive path off the table entirely and keep the hand-written
   // 0005-style migration route. It no longer has a boot-path meaning, because
   // the boot path never asks for the capability.
@@ -378,7 +378,7 @@ export async function activate(
   // returns `embedding-unavailable`.
   // Live rather than a snapshot: the gate runs at activation, but the state it
   // describes changes underneath it — the backfill sweep drains the owed
-  // clear, an operator switches provider. A frozen object would keep reporting
+  // clear, an administrator switches provider. A frozen object would keep reporting
   // the boot verdict until the next restart. The same object also carries the
   // (non-enumerable) `reevaluate` entry point the admin switch calls.
   const disposeGateStatus = ctx.services.provide(
@@ -390,7 +390,7 @@ export async function activate(
   // CURRENT verdict AND the client that verdict was computed against, which is
   // the whole point: when the backfill sweep drains an owed stale-vector clear
   // it calls `markStaleVectorClearComplete()` and the very next ingest embeds
-  // again; when an operator switches provider, `reevaluate` swaps the approved
+  // again; when an administrator switches provider, `reevaluate` swaps the approved
   // client and republishes the verdict, and the very next ingest embeds with
   // the NEW provider. No restart in either case.
   //
@@ -646,7 +646,7 @@ export async function activate(
   }
 
   // OB-73 (Phase 4 / Slice C) — Daily GC + Hard-Limits per scope.
-  // Defaults to 04:00 UTC; operators can either change the cron or set
+  // Defaults to 04:00 UTC; administrators can either change the cron or set
   // `graph_gc_interval_minutes` for a fixed-interval schedule (useful in
   // tests + hot-loops). Single-flight via `overlap: 'skip'`.
   let disposeGcJob: (() => void) | undefined;
@@ -719,7 +719,7 @@ export async function activate(
       //
       // Cost of this choice, stated plainly: a reactivate leaves the previous
       // pool open, because `activate()` builds a fresh one. That is a bounded
-      // leak on an operator-initiated action, and it is strictly better than
+      // leak on an administrator-initiated action, and it is strictly better than
       // a live outage — but it is the reason a future change should let
       // `activate()` reuse an already-provided pool rather than always
       // creating one.

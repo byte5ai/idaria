@@ -135,7 +135,7 @@ export class DockerSandboxBackend implements SandboxBackend {
     if (cached && !this.registry) return cached;
     if (cached && this.registry) {
       // #2320: a registered scope whose row is gone was torn down from
-      // outside this process (the reaper, or an operator in the admin view).
+      // outside this process (the reaper, or an administrator in the admin view).
       // The cached handle points at a removed container — drop it and
       // provision again instead of failing the next command.
       let registered: boolean;
@@ -246,7 +246,7 @@ export class DockerSandboxBackend implements SandboxBackend {
    * installed and wrote there. An existing container is stopped instead, so
    * nothing left running in it goes on without the limits, and kept with its
    * files: the next `provision()` retries the update on the stopped container,
-   * and an operator who removes it gets a new, bounded one. A container this
+   * and an administrator who removes it gets a new, bounded one. A container this
    * call just created holds nothing yet, so it is removed; a replacement would
    * meet the same daemon. The log line and the error name the container and
    * the missing limits, never Docker's output.

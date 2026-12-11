@@ -4,7 +4,7 @@
  * The text is the member's answer as the member's own model wrote it, so it
  * never held a value the member's shield kept from that model. The lead's
  * shield still runs its free-text detectors over it (`redactToolErrorText`:
- * the identity types of the regex baseline, the operator deny-list, the
+ * the identity types of the regex baseline, the administrator deny-list, the
  * optional name detector) and replaces every span irreversibly with
  * `[masked:<type>]`: figures and statements stay readable, and no pseudonym
  * of the member's turn can come back out of the lead's answer as if it were a

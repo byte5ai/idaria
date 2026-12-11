@@ -116,7 +116,7 @@ export interface PluginDataInventory {
    *  memory paths, withdrawn ones included; ADR 0426 D2). A purge deletes
    *  them with the data. */
   readonly person_data_declarations: number;
-  /** Includable relations the operator selected for deletion. */
+  /** Includable relations the administrator selected for deletion. */
   readonly include: readonly string[];
   readonly warnings: readonly InventoryWarning[];
 }
@@ -293,7 +293,7 @@ export async function readPluginDataInventory(
   };
 }
 
-/** Relations the operator may include: unattributed and named outside the prefix. */
+/** Relations the administrator may include: unattributed and named outside the prefix. */
 export function includableOf(inv: PluginDataInventory): IncludableRelation[] {
   return [...inv.unattributed, ...inv.named_outside_prefix];
 }
@@ -373,7 +373,7 @@ export function sqlDataSummary(
 const rowsKey = (r: { rows: number | null; estimated: boolean }): number | string | null =>
   r.estimated ? '~' : r.rows;
 
-// `evidence` (ADR 0426 K5 review) is part of the key: an include the operator
+// `evidence` (ADR 0426 K5 review) is part of the key: an include the admin
 // confirmed for a migration-created table must not carry over to one only a
 // declaration names. Added within `v: 3`, which this change introduces.
 const includableKey = (r: IncludableRelation): unknown[] => [r.name, r.kind, rowsKey(r), r.also_prefix_of, r.evidence];

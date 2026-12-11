@@ -36,7 +36,7 @@ export type LimitSignalKind =
  * A structured description of a runtime limit a tool hit. Deliberately small
  * and free of remediation *code* — it points at WHAT was hit and (optionally)
  * a human-readable hint; turning that into a concrete extension proposal is the
- * agent's + operator's job, gated by the escalation guard.
+ * agent's + administrator's job, gated by the escalation guard.
  */
 export interface LimitSignal {
   readonly kind: LimitSignalKind;
@@ -88,8 +88,8 @@ export function formatLimitSignalNote(signal: LimitSignal | undefined): string {
     `[tool-limit:${signal.kind}] ${signal.detail}${boundsStr}.` +
     `${hintStr} This result is INCOMPLETE because the plugin hit a structural` +
     ` limit — if the full data matters and you cannot work around it, call` +
-    ` request_self_extension to propose an operator-approved capability that` +
-    ` lifts it (it will not take effect until an operator approves).`
+    ` request_self_extension to propose an administrator-approved capability that` +
+    ` lifts it (it will not take effect until an administrator approves).`
   );
 }
 

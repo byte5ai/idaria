@@ -65,7 +65,7 @@ describe('PeopleDirectoryRegistry', () => {
       res.people.map((p) => [p.channelType, p.principalRef, p.email]),
       [
         ['teams', 'henrike.quast@example.com', undefined],
-        ['slack', 'henrike.quast@example.com', undefined], // same person, other channel — the operator picks the route
+        ['slack', 'henrike.quast@example.com', undefined], // same person, other channel — the administrator picks the route
         ['slack', 'u123', 'tero@byte5.de'],
       ],
     );

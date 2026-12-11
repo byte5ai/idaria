@@ -11,12 +11,12 @@ import type { TriageClassification } from './platformIssueTriage.js';
  * Two responsibilities:
  *
  *   1. Capture every triage decision (incl. discarded ones) so the
- *      operator can see in the Builder UI that the system actually
+ *      administrator can see in the Builder UI that the system actually
  *      considered the failure. This avoids the "system felt broken
  *      because it never tried" failure mode.
  *
  *   2. Serve as the local rate-limit source — at most 3 `platform`
- *      classifications per operator per 24 h end up as new issue
+ *      classifications per administrator per 24 h end up as new issue
  *      submissions. The counter ignores `agent`/`ambiguous` entries
  *      and only counts platform-classified rows.
  *
@@ -102,7 +102,7 @@ export class BuilderTriageLog {
   }
 
   /**
-   * Count of `platform`-classified entries the given operator wrote
+   * Count of `platform`-classified entries the given administrator wrote
    * inside the rate window. The caller uses this against the per-day
    * cap (default 3) before promoting a triage to an issue submission.
    */

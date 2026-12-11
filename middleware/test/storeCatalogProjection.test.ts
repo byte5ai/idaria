@@ -243,11 +243,11 @@ function tabOf(p: Plugin): 'installed' | 'source' | 'local' {
 }
 
 describe('store · source provenance (#1459)', () => {
-  it('an operator upload of a source id keeps no source, whatever its version', async () => {
+  it('an administrator upload of a source id keeps no source, whatever its version', async () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.4', name: 'Confluence Agent' })],
-        packages: [pkg(CONFLUENCE, '0.3.4', 'operator@example.com', UPLOAD_SHA)],
+        packages: [pkg(CONFLUENCE, '0.3.4', 'admin@example.com', UPLOAD_SHA)],
       },
       async (base) => {
         const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
@@ -316,7 +316,7 @@ describe('store · source provenance (#1459)', () => {
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.0' })],
         installed: { [CONFLUENCE]: '0.3.0' },
-        packages: [pkg(CONFLUENCE, '0.3.0', 'operator@example.com', UPLOAD_SHA)],
+        packages: [pkg(CONFLUENCE, '0.3.0', 'admin@example.com', UPLOAD_SHA)],
       },
       async (base) => {
         const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
@@ -368,7 +368,7 @@ describe('store · an uninstalled hub download the source has moved past', () =>
     });
   });
 
-  it("an operator's own older upload is a choice and stays", async () => {
+  it("an administrator's own older upload is a choice and stays", async () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.0' })],

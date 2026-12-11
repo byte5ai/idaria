@@ -1035,7 +1035,7 @@ describe('codegen.generate', () => {
   });
 
   it('emits top-level admin_ui_path in manifest.yaml when spec sets it (S+7.7)', async () => {
-    // Optional Operator-Admin-UI: when the spec carries `admin_ui_path`,
+    // Optional Admin-UI: when the spec carries `admin_ui_path`,
     // codegen must inject it as a top-level YAML field so manifestLoader
     // picks it up after install and web-ui can iframe the URL.
     const { slots } = loadFixture();
@@ -1256,12 +1256,12 @@ describe('codegen.generate', () => {
       spec,
       slots: {
         ...slots,
-        'admin-ui-body': '<h2>Custom UI</h2>\n<p>Operator-defined content.</p>',
+        'admin-ui-body': '<h2>Custom UI</h2>\n<p>Administrator-defined content.</p>',
       },
     });
     const html = out.get('assets/admin-ui/index.html')!.toString('utf-8');
     assert.match(html, /<h2>Custom UI<\/h2>/);
-    assert.match(html, /Operator-defined content/);
+    assert.match(html, /Administrator-defined content/);
     // Default placeholder text must be replaced, not appended alongside.
     assert.ok(!html.includes('admin-ui-body</code> füllen'));
   });

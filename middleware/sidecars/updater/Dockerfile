@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# idaria updater sidecar (#432) — operator-triggered rolling self-update.
+# idaria updater sidecar (#432) — administrator-triggered rolling self-update.
 #
 # ZERO npm dependencies: node builtins only (`node:http` for both the control
 # plane and the Docker Engine API client). This is the one container in the

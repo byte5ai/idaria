@@ -1,7 +1,7 @@
 /**
  * `/api/v1/admin/providers` — the backend for the dedicated "Modelle"
  * (models/providers) admin page (S6 of the LLM-provider plan). Deliberately
- * SEPARATE from the generic settings catalog: the operator manages many
+ * SEPARATE from the generic settings catalog: the administrator manages many
  * providers + many models here, and per-agent provider/model selection
  * lives on this page (not buried in the per-plugin settings panel).
  *
@@ -78,7 +78,7 @@ import {
   type ModelCatalogSync,
 } from '../platform/modelCatalogSync.js';
 import { applyProviderAssignment } from '../platform/providerAssignment.js';
-import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { KERNEL_PROVIDER_CREDENTIAL_SCOPE } from '../platform/kernelProviderCredentials.js';
 import { rebuildOrder } from '../platform/providerDependents.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
@@ -167,7 +167,7 @@ async function storeProviderOAuthTokens(
 /**
  * Stable provider ordering (OM-10b). `listModels()` returns providers in plugin
  * ACTIVATION order, and `reactivate()` after a key save disposes + re-registers
- * that plugin's models — moving the provider the operator just configured to the
+ * that plugin's models — moving the provider the administrator just configured to the
  * bottom of the list. Sort explicitly instead: usable providers first, then by
  * label, then by id as the final tiebreaker.
  *
@@ -244,7 +244,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
           // lenient. That change stopped calling every 403 a bad key, because
           // OpenAI and Anthropic also answer 403 for region and org-permission
           // blocks — only an explicit `authentication_error` marker still
-          // earns `invalid`. Correct, but it left the operator with a bare
+          // earns `invalid`. Correct, but it left the administrator with a bare
           // `UNVERIFIED` chip and no way to tell "your key is fine, your
           // region is blocked" from "the provider was down". The verdict
           // already carried `reason`; `ProviderVerificationReason`'s own
@@ -269,12 +269,12 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
           // Tool-less (Shape-2 CLI) providers can't drive a tool loop — the UI
           // uses this to disable them for tool-dependent plugins.
           toolLess: descriptor?.wireFormat === 'claude-cli',
-          // Data-protection hints for the operator UI (data-driven, no id checks).
+          // Data-protection hints for the admin UI (data-driven, no id checks).
           // Safe defaults for an unknown provider: third-party, non-EU.
           requiresAvvDisclosure: descriptor?.policy?.requiresAvvDisclosure ?? true,
           euHosted: descriptor?.policy?.euHosted ?? false,
           // Subscription CLIs run on a PERSONAL consumer plan: no DPA/AVV can
-          // exist for them, which the operator must know BEFORE routing
+          // exist for them, which the administrator must know BEFORE routing
           // personal data through such an agent (field-test OM-10 family).
           subscriptionNotice: descriptor?.policy?.subscriptionNotice ?? false,
           // #294: the provider connects via an OAuth device flow, so the UI
@@ -303,7 +303,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
             : {}),
           // Vendor models the last discovery run hid for lack of a `classify`
           // rule (a new model family). Present only when there are some, so
-          // the operator sees why a model the vendor offers is not pickable.
+          // the administrator sees why a model the vendor offers is not pickable.
           ...(() => {
             const hidden = unclassifiedModelIds(
               deps.modelCatalogSync?.lastResult(id)?.dropped ?? [],
@@ -367,7 +367,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
 
   /**
    * Force a live probe of a provider's stored key and record the verdict. This
-   * is the ONLY path in this router that touches the network — the operator
+   * is the ONLY path in this router that touches the network — the administrator
    * asked for it explicitly, so latency and rate limits are acceptable here in a
    * way they never are on the dashboard's read path.
    *
@@ -472,7 +472,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
   /**
    * Re-read a provider's model list from its own API into the catalog. The
    * ONLY other network path in this router besides `verify`, and likewise
-   * operator-triggered. Always 200 with the outcome in `status` (a provider
+   * administrator-triggered. Always 200 with the outcome in `status` (a provider
    * without credentials or rules is a normal answer, not an error); 404 only
    * for an id the registry has never heard of; 503 when discovery is off.
    */
@@ -511,7 +511,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
     // subscription-login hand-off (OM-79) applies exactly the same checks.
     const result = await applyProviderAssignment({
       ...deps,
-      onAssignmentPersisted: (id, before, after) => recordOperatorAudit(deps.audit, req, {
+      onAssignmentPersisted: (id, before, after) => recordAdminAudit(deps.audit, req, {
         action: 'provider.assignment_change',
         target: 'plugin:' + id,
         before,
@@ -542,7 +542,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
   // -------------------------------------------------------------------------
   // #294 — "Sign in with ChatGPT" device-flow connect. The device-auth id +
   // user code (the poll secret) never leave the server; the browser only ever
-  // holds a random flowId. Single-operator, single-process → an in-memory map
+  // holds a random flowId. Single-administrator, single-process → an in-memory map
   // mirrors the plugin OAuth broker's pendingFlows pattern.
   // -------------------------------------------------------------------------
   interface PendingFlow {
@@ -555,7 +555,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
   const MAX_PENDING_FLOWS = 32;
   const oauthConfig = deps.oauthConfig ?? OPENAI_CODEX_OAUTH;
 
-  /** Drop expired flows so an operator closing the modal (or StrictMode's
+  /** Drop expired flows so an administrator closing the modal (or StrictMode's
    *  double-mount) can't leak entries forever. */
   const sweepExpiredFlows = (): void => {
     const now = Date.now();

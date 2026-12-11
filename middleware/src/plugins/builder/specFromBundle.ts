@@ -18,7 +18,7 @@ import { emptyAgentSpec, type AgentSpecSkeleton } from './types.js';
  *      (no spec.json). We seed an empty spec with the bundle's name as
  *      identity placeholder. The agent.md body is not carried over: it is
  *      an agent's role text, and a Plugin Builder draft is a capability
- *      plugin without an identity (spec 2042 §5.10). The operator completes
+ *      plugin without an identity (spec 2042 §5.10). The administrator completes
  *      the plugin in the Builder; the result's `source` says so.
  */
 export interface ReconstructSpecInput {
@@ -31,7 +31,7 @@ export interface ReconstructSpecResult {
   spec: AgentSpecSkeleton;
   name: string;
   /** Path the spec was reconstructed from. Surfaced in import response so
-   *  the operator can tell whether identity fields need filling in. */
+   *  the administrator can tell whether identity fields need filling in. */
   source: 'spec_json' | 'agent_md_fallback';
 }
 
@@ -87,9 +87,9 @@ export function reconstructSpecFromBundle(
 
 /**
  * #1787/#1788 — the knowledge files a Builder snapshot carries for the draft
- * itself, next to the operator's own knowledge files. `spec.json` is the
+ * itself, next to the administrator's own knowledge files. `spec.json` is the
  * spec, `slots.json` the slot code (`draft.slots`, a separate column the
- * spec does not contain). Neither is operator knowledge: importers and the
+ * spec does not contain). Neither is administrator knowledge: importers and the
  * rollback route restore them into the draft, not into the knowledge dir.
  */
 export const BUNDLE_SPEC_FILE = 'spec.json';

@@ -15,7 +15,7 @@
  * closes the floor **with a reason**. A store that swallowed a database error
  * and returned `[]` would instead hand the floor a *smaller* capability set —
  * indistinguishable from a deliberate policy — and the intersection would
- * quietly narrow. The operator would read "the floor forbids it" and never
+ * quietly narrow. The administrator would read "the floor forbids it" and never
  * learn that Postgres was unreachable.
  *
  * So there is no try/catch on the read path here. That is not an oversight, and
@@ -121,7 +121,7 @@ export class PostgresGrantStore implements GrantStore {
 
   // Prohibitions. Same no-try/catch rule as the grant side, and it matters more
   // here: an unread denial that came back as `[]` would not merely under-report
-  // permissions, it would REMOVE a veto the operator put in place.
+  // permissions, it would REMOVE a veto the administrator put in place.
 
   async directDenials(principal: Principal): Promise<readonly Capability[]> {
     const ref = canonicalizePrincipalRef(principal.kind, principalRef(principal));
@@ -142,11 +142,11 @@ export class PostgresGrantStore implements GrantStore {
     return result.rows.map((row) => row.capability);
   }
 
-  // ── admin path (operator surface; never on a turn's hot path) ─────────────
+  // ── admin path (administrator surface; never on a turn's hot path) ─────────────
 
   /**
    * Idempotent by primary key: re-granting an existing capability refreshes who
-   * granted it and when, rather than failing. An operator re-running a seeding
+   * granted it and when, rather than failing. An administrator re-running a seeding
    * script must not have to care whether it ran before.
    */
   async grantToPrincipal(

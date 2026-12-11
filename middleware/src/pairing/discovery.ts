@@ -9,7 +9,7 @@
  * client; here we build the HTTP half.
  *
  * `wsUrl` is always ABSOLUTE (host included) so it survives split deployments
- * where the operator front and the canvas transport live on different hosts.
+ * where the administrator front and the canvas transport live on different hosts.
  * Resolution order:
  *   1. an explicit override (`IDARIA_UI_PUBLIC_WS_URL`) — for proxied / split
  *      topologies where the transport host is not the request host;
@@ -106,7 +106,7 @@ export interface ResolvedScheme {
  * header for us when `TRUSTED_PROXY_ADDRESSES` names the hop that set it.
  *
  * `x-forwarded-host` is still honoured — a split deployment cannot advertise a
- * reachable host otherwise, and an operator who needs the host pinned sets
+ * reachable host otherwise, and an administrator who needs the host pinned sets
  * `IDARIA_UI_PUBLIC_WS_URL`, which wins outright.
  */
 export function resolveScheme(req: PairingRequestInfo): ResolvedScheme {

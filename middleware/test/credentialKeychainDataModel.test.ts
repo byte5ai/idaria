@@ -49,7 +49,7 @@ function baseGrant(overrides: Partial<CredentialGrant> = {}): CredentialGrant {
     principal: ALICE,
     mode: 'standing',
     purpose: 'test',
-    grantedBy: 'operator',
+    grantedBy: 'admin',
     grantedAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   };
@@ -78,7 +78,7 @@ describe('#578 validateNewGrantInput', () => {
         principal: ALICE,
         mode: 'standing',
         purpose: '   ',
-        grantedBy: 'operator',
+        grantedBy: 'admin',
       }),
     );
   });
@@ -90,7 +90,7 @@ describe('#578 validateNewGrantInput', () => {
         principal: ALICE,
         mode: 'once',
         purpose: 'one-off lookup',
-        grantedBy: 'operator',
+        grantedBy: 'admin',
       }),
     );
   });
@@ -102,7 +102,7 @@ describe('#578 validateNewGrantInput', () => {
         principal: ALICE,
         mode: 'standing',
         purpose: 'ongoing sync',
-        grantedBy: 'operator',
+        grantedBy: 'admin',
       }),
     );
   });
@@ -114,7 +114,7 @@ describe('#578 validateNewGrantInput', () => {
         principal: ALICE,
         mode: 'once',
         purpose: 'one-off lookup',
-        grantedBy: 'operator',
+        grantedBy: 'admin',
         expiresAt: new Date('2026-01-01T00:00:00Z'),
       }),
     );

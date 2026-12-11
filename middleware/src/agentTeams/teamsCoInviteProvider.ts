@@ -8,8 +8,8 @@
  * into a team or a chat is the last step of that chain, run by the
  * provisioning runner. Bringing a member along is that same step for one more
  * target, so it goes through the same store and the same runner as the
- * operator's "install into a team", and is recorded in the same place
- * (`agent_teams_installs`). Nothing is installed that the operator could not
+ * administrator's "install into a team", and is recorded in the same place
+ * (`agent_teams_installs`). Nothing is installed that the administrator could not
  * install by hand, and no Graph call is made here.
  *
  * The target is the team the lead was added to (`scopeId`, the team's group
@@ -86,7 +86,7 @@ export interface TeamsCoInviteDeps {
           readonly fromTeam?: (input: { teamId: string; teamsAppId: string }) => Promise<{ readonly outcome: string }>;
           readonly fromChat?: (input: { chatId: string; teamsAppId: string }) => Promise<{ readonly outcome: string }>;
         };
-        /** Walk the identity back when no install is left (as the operator's removal does). */
+        /** Walk the identity back when no install is left (as the administrator's removal does). */
         readonly clearTeamInstall?: (agentId: string) => Promise<unknown>;
         readonly isProvisionerInstalled: () => boolean;
         readonly supportsChatInstall: () => boolean;
@@ -174,7 +174,7 @@ export function createTeamsCoInviteProvider(deps: TeamsCoInviteDeps): ChatCoInvi
           detail: 'the Microsoft 365 connector on this instance cannot install an app into a chat; add the agent there by hand',
         };
       }
-      // The same two refusals as the operator's install route: without the
+      // The same two refusals as the administrator's install route: without the
       // bindings table a second target would overwrite the record of the
       // first, and the runner carries one target per agent at a time.
       if (!provisioning.installs && identity.state === 'installed' && identity.teamId !== null) {
@@ -196,8 +196,8 @@ export function createTeamsCoInviteProvider(deps: TeamsCoInviteDeps): ChatCoInvi
     },
 
     /**
-     * Take the member's app out of the room again, as the operator's
-     * `DELETE /operator/agents/:slug/teams/:teamId` does: the Graph removal
+     * Take the member's app out of the room again, as the administrator's
+     * `DELETE /admin/agents/:slug/teams/:teamId` does: the Graph removal
      * first, then the binding, then the identity's state when nothing is left.
      */
     async remove(request: CoInviteRemovalRequest): Promise<CoInviteRemoval> {

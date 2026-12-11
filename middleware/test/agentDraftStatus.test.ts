@@ -1,7 +1,7 @@
 /**
  * #2049 (spec 2042 §5.10) — a preview runs as a `draft` agent, which is never
  * addressable: the registry builds only `enabled` agents, so a draft has no
- * runtime presence until an operator enables it. Routing (stream S1) treats
+ * runtime presence until an administrator enables it. Routing (stream S1) treats
  * every status except `enabled` as not addressable; this pins the registry
  * half, which holds on its own.
  */

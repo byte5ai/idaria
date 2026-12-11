@@ -8,7 +8,7 @@
  *  2. the account the turn speaks for (`AgentTurnIdentity.accountUserId`,
  *     ADR-0355, ADR-0409). Never read from the tool input: an input naming a principal
  *     is refused (`identity_from_turn`), as the asks route does;
- *  3. the operator's grant of this credential to this agent, read live;
+ *  3. the administrator's grant of this credential to this agent, read live;
  *  4. for a request: the broker (ADR-0102) — the account's own credential
  *     grant, host, method, path, stamping, scrubbing. For a `personal`
  *     credential the grant must be the one its owner approved for this
@@ -185,7 +185,7 @@ function openCall(deps: CredentialBrokerToolDeps, rawInput: unknown): CallFrame 
   if (!principal) {
     return refuse(
       'account_not_linked',
-      'this account is not linked to an idaria user, so no credential can be used for it. Tell the user plainly; an operator can link their channel account.',
+      'this account is not linked to an idaria user, so no credential can be used for it. Tell the user plainly; an administrator can link their channel account.',
     );
   }
   return { agent, principal, input };
@@ -236,7 +236,7 @@ export function formatBrokerResponse(response: BrokerResponse): string {
 
 const DENIAL_HINTS: Partial<Record<BrokerDenialReason, string>> = {
   'no-active-grant':
-    'the person you work for holds no active grant for this credential through you. For a personal credential use credential_ask (an approval given through another agent does not count); otherwise an operator must grant it.',
+    'the person you work for holds no active grant for this credential through you. For a personal credential use credential_ask (an approval given through another agent does not count); otherwise an administrator must grant it.',
   'host-not-allowed': 'this credential may not be sent to that host.',
   'method-not-allowed': 'this credential does not allow that method.',
   'path-not-allowed': 'this credential does not allow that path.',
@@ -244,7 +244,7 @@ const DENIAL_HINTS: Partial<Record<BrokerDenialReason, string>> = {
   'declaration-not-by-owner': 'this personal credential was not set up by its owner, so it cannot be used. Its owner must store it themselves.',
   'grant-not-by-owner': 'the grant for this personal credential was not given by its owner. Use credential_ask.',
   'credential-revoked': 'this credential was revoked.',
-  'secret-too-short': 'this credential cannot be used safely; an operator must replace it.',
+  'secret-too-short': 'this credential cannot be used safely; an administrator must replace it.',
   'store-unavailable': 'the credential store is unavailable right now. Try again later.',
 };
 
@@ -390,7 +390,7 @@ export function createCredentialAskHandler(deps: CredentialBrokerToolDeps): Hand
     }
     if (typeof credential === 'string') return credential;
     if (credential.kind !== 'personal') {
-      return refuse('not_askable', `"${credential.name}" has no owner to ask; use credential_request, an operator grants it.`);
+      return refuse('not_askable', `"${credential.name}" has no owner to ask; use credential_request, an administrator grants it.`);
     }
 
     const now = (deps.now ?? (() => new Date()))();

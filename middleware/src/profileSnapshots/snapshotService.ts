@@ -44,7 +44,7 @@ const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 export interface SnapshotServiceDeps {
   pool: Pool;
   zipperDeps: ZipperDeps;
-  /** Resolves a profile id to its live (operator-edited) state. In
+  /** Resolves a profile id to its live (administrator-edited) state. In
    *  production this is wrapped around `LiveProfileStorageService.getLiveProfileBundle`. */
   profileLoader: (profileId: string) => Promise<LiveProfileState>;
   log?: (msg: string) => void;
@@ -123,12 +123,12 @@ export class SnapshotIntegrityError extends Error {
 
 export interface MarkDeployReadyInput {
   snapshotId: string;
-  operator: string;
+  admin: string;
 }
 
 export interface RollbackInput {
   snapshotId: string;
-  operator: string;
+  admin: string;
   /**
    * Persistence sink for the reconstructed profile state. Re-uses the
    * Phase-2.1 `BundleImporter.onPersist` shape — production wires it to
@@ -404,7 +404,7 @@ export class SnapshotService {
    */
   async markDeployReady(input: MarkDeployReadyInput): Promise<SnapshotSummary> {
     assertSnapshotId(input.snapshotId);
-    assertActor(input.operator);
+    assertActor(input.admin);
 
     const res = await this.deps.pool.query<SnapshotRow>(
       `UPDATE profile_snapshot
@@ -415,12 +415,12 @@ export class SnapshotService {
         RETURNING id, profile_id, profile_version, bundle_hash,
                   bundle_size_bytes, created_at, created_by, notes,
                   is_deploy_ready, deploy_ready_at, deploy_ready_by`,
-      [input.snapshotId, input.operator],
+      [input.snapshotId, input.admin],
     );
     const row = res.rows[0];
     if (!row) throw new SnapshotNotFoundError(input.snapshotId);
     this.log(
-      `[snapshot] mark-deploy-ready ${input.snapshotId} by ${input.operator}`,
+      `[snapshot] mark-deploy-ready ${input.snapshotId} by ${input.admin}`,
     );
     return rowToSummary(row);
   }
@@ -437,7 +437,7 @@ export class SnapshotService {
    */
   async rollback(input: RollbackInput): Promise<RollbackResult> {
     assertSnapshotId(input.snapshotId);
-    assertActor(input.operator);
+    assertActor(input.admin);
 
     const detail = await this.getSnapshot(input.snapshotId);
     if (!detail) throw new SnapshotNotFoundError(input.snapshotId);
@@ -506,7 +506,7 @@ export class SnapshotService {
 
     const appliedAt = new Date();
     this.log(
-      `[snapshot] rollback ${input.snapshotId} for ${detail.profileId} by ${input.operator} (diverged_assets=${divergedAssets.length})`,
+      `[snapshot] rollback ${input.snapshotId} for ${detail.profileId} by ${input.admin} (diverged_assets=${divergedAssets.length})`,
     );
     return {
       rolledBackTo: {

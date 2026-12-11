@@ -11,7 +11,7 @@ import { log } from './log';
  *   - packaged:  idaria runtime lives under `process.resourcesPath/idaria/*`
  *                (placed there as extraResources by electron-builder).
  *   - dev:       idaria runtime is the sibling `middleware/` + `web-ui/` of this
- *                workspace in the repo checkout (`web-ui/` is the operator UI
+ *                workspace in the repo checkout (`web-ui/` is the admin UI
  *                checked out by `node scripts/admin-ui-checkout.mjs`).
  *
  * All mutable state (vault, embedded DB, secrets, plugin uploads) lives under
@@ -112,7 +112,7 @@ export function dbSocketParentDir(): string {
  *
  * `userData` rather than `dataRoot()` on purpose, for the same reason
  * {@link snapshotDir} falls back to it: this is bulk, re-downloadable cache,
- * and an operator who parked their data dir in a cloud-synced folder should
+ * and an administrator who parked their data dir in a cloud-synced folder should
  * not have a sync client carrying (or forking a conflict copy of) a model
  * they can re-fetch in a minute (#934).
  */
@@ -195,7 +195,7 @@ export function uiLocaleFile(): string {
   return path.join(app.getPath('userData'), 'ui-locale.json');
 }
 
-/** A file under userData recording an operator-chosen alternate data dir. */
+/** A file under userData recording an administrator-chosen alternate data dir. */
 function dataDirOverrideFile(): string {
   return path.join(app.getPath('userData'), 'datadir.txt');
 }

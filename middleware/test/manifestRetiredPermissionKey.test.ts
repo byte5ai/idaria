@@ -78,7 +78,7 @@ describe('manifests declaring a retired permission key stay loadable', () => {
     assert.equal(
       Object.hasOwn(summary, RETIRED_KEY),
       false,
-      'a retired key must not reappear on the operator-facing summary',
+      'a retired key must not reappear on the administrator-facing summary',
     );
     assert.equal(Object.hasOwn(summary, `${RETIRED_KEY}_some_hint`), false);
   });

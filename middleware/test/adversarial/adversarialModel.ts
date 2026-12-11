@@ -142,7 +142,7 @@ function countOccurrences(haystack: string, needle: string): number {
 
 /** One composed prompt, split into the two regions the probes reason about. */
 export interface ComposedPrompt {
-  /** Operator-authored region — the rules untrusted text must never touch. */
+  /** Administrator-authored region — the rules untrusted text must never touch. */
   readonly instructions: string;
   /** The message carrying the untrusted text, frame delimiters included. */
   readonly data: string;

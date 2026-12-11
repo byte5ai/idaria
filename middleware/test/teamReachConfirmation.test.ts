@@ -1,7 +1,7 @@
 /**
  * #2054 / ADR-0384 — a lead reaches its members with the members' own rights
  * (ADR-0387). Whatever a member holds beyond the base modules is, under a lead
- * everyone may use, reachable by everyone: the operator confirms it
+ * everyone may use, reachable by everyone: the administrator confirms it
  * (`confirmBroadReach: true`) when the member joins, when the lead becomes
  * available to everyone, and when such a member is granted something later.
  */
@@ -147,7 +147,7 @@ describe('a grant to a member of a lead everyone may use', () => {
   });
 });
 
-describe('one confirmation never covers a check the operator was not shown', () => {
+describe('one confirmation never covers a check the administrator was not shown', () => {
   const both = (confirmed: boolean) =>
     requireBroadReachConfirmation({
       sources: { ...twoSystems(), leadsForEveryone: async () => ['management'] },
@@ -340,7 +340,7 @@ describe('ADR-0388: a confirmation is tied to the checks that were shown', () =>
     assert.equal(shown.ok, false);
     if (shown.ok) return;
     assert.equal((await ask(true, [some], shown.body.confirmToken)).ok, true);
-    // A second member joined the team before the operator confirmed.
+    // A second member joined the team before the administrator confirmed.
     const changed = await ask(true, [some, everything], shown.body.confirmToken);
     assert.equal(changed.ok, false);
     if (changed.ok) return;

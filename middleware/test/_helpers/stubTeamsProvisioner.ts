@@ -4,7 +4,7 @@
  *
  * The `@idaria/integration-microsoft365` connector is not vendored in this
  * checkout, so tests for every kernel-side consumer (the choke-point module,
- * the provisioning job runner, the operator teams-identity routes) drive a
+ * the provisioning job runner, the administrator teams-identity routes) drive a
  * stub that IMPLEMENTS the mirrored {@link TeamsProvisionerAccessor}
  * interface — the compiler keeps the stub honest against the contract.
  *

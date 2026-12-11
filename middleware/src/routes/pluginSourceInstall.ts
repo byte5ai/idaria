@@ -29,7 +29,7 @@ export interface PluginSourceInstallDeps {
   packageUpload: PackageUploadService;
   /** Catalog + installed-registry — needed to resolve the target's
    *  `depends_on` parents (C5): remote-only parents get fetched + ingested so
-   *  the operator wizard can install "parents → target" in one chained flow. */
+   *  the administrator wizard can install "parents → target" in one chained flow. */
   catalog: PluginCatalog;
   registry: InstalledRegistry;
   /** #1495 — the upload store, read to recognise a package this route already
@@ -139,10 +139,10 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
       }
 
       const wanted = asString(req.query['version']) || resolved.entry.latest_version;
-      // #1455 — explicit operator consent to replace the installed version
+      // #1455 — explicit administrator consent to replace the installed version
       // with an older one. Absent, the ingest pipeline refuses the swap.
       // `bareFlag`: `?allow_downgrade` with no value is a hand-typed URL, and
-      // that is the operator writing the flag.
+      // that is the administrator writing the flag.
       const allowDowngrade = isTruthyFlag(req.query['allow_downgrade'], {
         bareFlag: true,
       });
@@ -177,7 +177,7 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
       }
 
       // #1495 — already fetched: same version AND same bytes. A different
-      // sha256 under the same version (an operator's own zip, a republished
+      // sha256 under the same version (an administrator's own zip, a republished
       // Hub version) is NOT this package and still goes to the ingest, which
       // refuses it as `package.duplicate_version`.
       const stored = deps.store?.get(id);
@@ -234,7 +234,7 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
       }
 
       // C5 — resolve + ingest the target's transitive depends_on parents.
-      // `chain` lists the missing (not-yet-installed) parents so the operator
+      // `chain` lists the missing (not-yet-installed) parents so the admin
       // wizard installs them before the target (the install gate is strict on
       // depends_on because the child inherits the parent's vault credentials).
       const { chain } = await resolveDependencyParents(ingested.plugin_id, {
@@ -261,7 +261,7 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
           : {}),
         // #1452 — the ingest succeeded and the plugin did NOT come back up.
         // Still 201: the package is registered, which is what this endpoint
-        // promises; the activation is a separate fact the operator who
+        // promises; the activation is a separate fact the administrator who
         // clicked "Update" has to see, and before this field the only trace
         // was one log line.
         ...(ingested.activation_error !== undefined
@@ -290,7 +290,7 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
         // the pipeline's own code, and a refused parent downgrade answers 409
         // like the target's would rather than a blanket 500.
         // #1477 — with the parent's `params`/`details`, so the drawer can say
-        // it in the operator's locale.
+        // it in the administrator's locale.
         res.status(ingestFailureStatus(err.code)).json(
           ingestFailureBody({
             code: err.code,

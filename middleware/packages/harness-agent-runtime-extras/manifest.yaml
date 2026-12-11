@@ -171,8 +171,8 @@ setup:
 playbook:
   when_to_use: |
     Wird automatisch installiert sobald die Empty-Middleware-Roadmap
-    Phase S+9.2 abgeschlossen ist. Operator-Touchpoints: setze
-    ANTHROPIC_API_KEY (im Operator-Setup oder via legacy .env) damit
+    Phase S+9.2 abgeschlossen ist. Administrator-Touchpoints: setze
+    ANTHROPIC_API_KEY (im Administrator-Setup oder via legacy .env) damit
     Fact-Extraction + Topic-Detection aktiv werden. Ohne Key bleibt
     nur der ContextRetriever — KG-RAG funktioniert weiter.
 

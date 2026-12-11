@@ -86,7 +86,7 @@ export interface FactCheckBundle {
   /**
    * `enforce` draws a second sample of a borderline answer (the setup field
    * `fact_check_resample_on_borderline`, seeded from
-   * `FACT_CHECK_RESAMPLE_ON_BORDERLINE`). On unless the operator set `false`.
+   * `FACT_CHECK_RESAMPLE_ON_BORDERLINE`). On unless the administrator set `false`.
    * Optional so a bundle built before the field existed keeps the default.
    */
   resampleOnBorderline?: boolean;

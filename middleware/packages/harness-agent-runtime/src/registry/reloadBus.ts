@@ -43,7 +43,7 @@ export function isPooledDatabaseUrl(url: string | undefined): boolean {
 
 /**
  * The address for work that needs one server session (LISTEN): the explicit
- * direct URL when the operator set one, else the pooled Neon address with
+ * direct URL when the administrator set one, else the pooled Neon address with
  * `-pooler` taken out of the host name (Neon serves the same database
  * directly there), else the URL as it is.
  */

@@ -118,7 +118,7 @@ describe('#684 — run-trace ingest is best-effort, and every drop is observable
     // #1082 — the text names the known causes only as examples and defers to
     // the error detail instead of guessing: a filtered turn used to be booked here under the
     // "most often no User-Cluster … browser-login path" hint, which sent
-    // operators after a cluster problem that did not exist.
+    // administrators after a cluster problem that did not exist.
     assert.ok(!drop.includes('most often'), `hint must not guess a cause: ${drop}`);
     assert.ok(!drop.includes('browser-login'), `hint must not blame a path: ${drop}`);
     assert.ok(drop.includes('Turn'), 'a missing Turn is named as a cause');

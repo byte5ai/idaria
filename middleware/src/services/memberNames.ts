@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 
 /**
- * Who an idaria user id is, for the operator's memory browser.
+ * Who an idaria user id is, for the administrator's memory browser.
  *
  * `members` notes are owned by KG user clusters (`idariaUserId`), not by rows
  * of the `users` table. A cluster carries an optional `displayName`; its

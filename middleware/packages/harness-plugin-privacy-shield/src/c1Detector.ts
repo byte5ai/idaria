@@ -33,7 +33,7 @@ import { isRoleNounOnly } from './roleNouns.js';
 
 export interface C1HttpDetectorOptions {
   /**
-   * Live URL resolver — read on every `detect()` call so an operator
+   * Live URL resolver — read on every `detect()` call so an administrator
    * config change (install-UI setup field) applies without a plugin
    * restart. `undefined`/empty ⇒ C1 not configured.
    */
@@ -42,7 +42,7 @@ export interface C1HttpDetectorOptions {
   readonly timeoutMs?: number;
   /** Test seam. Defaults to `globalThis.fetch`. */
   readonly fetchFn?: typeof fetch;
-  /** Calibrated fixed label set — NOT operator-extendable open labels
+  /** Calibrated fixed label set — NOT administrator-extendable open labels
    *  (false-positive cascade class, see #242 / the plan on #361). */
   readonly labels?: readonly string[];
   readonly threshold?: number;
@@ -187,12 +187,12 @@ export function createC1HttpDetector(
   return detector;
 }
 
-/** #1562 — the posture probe's budget: an operator page waits on it. */
+/** #1562 — the posture probe's budget: an administrator page waits on it. */
 export const C1_HEALTH_TIMEOUT_MS = 2000;
 
 /**
  * #1562 — does the sidecar's `GET /health` answer 200 with `{ ok: true }`
- * within `timeoutMs`? Never throws. For the operator's posture only; a turn
+ * within `timeoutMs`? Never throws. For the administrator's posture only; a turn
  * never waits on it.
  */
 export async function probeC1Health(

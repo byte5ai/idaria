@@ -1,6 +1,6 @@
 /**
  * #2353 / ADR-0320 — the AI-disclosure line is written in the language of the
- * answer it is appended to; the operator's `ai_disclosure_locale` decides only
+ * answer it is appended to; the administrator's `ai_disclosure_locale` decides only
  * when the answer shows no clear German or English. Agent runtime from SOURCE.
  */
 import { describe, it } from 'node:test';
@@ -115,12 +115,12 @@ describe('the disclosure line follows the answer language (#2353, ADR-0320)', ()
     assert.equal(done.aiDisclosure?.locale, 'en');
   });
 
-  it('the answer language wins over the operator locale', async () => {
+  it('the answer language wins over the administrator locale', async () => {
     const result = await agentRuntimeAnswering(GERMAN, 'en').chat({ userMessage: 'Rechnungen?' });
     assert.ok(result.text.endsWith(DE_LINE), result.text);
   });
 
-  it('an undecided answer keeps the operator locale, else German', async () => {
+  it('an undecided answer keeps the administrator locale, else German', async () => {
     const en = await agentRuntimeAnswering('42', 'en').chat({ userMessage: 'Wie viele?' });
     assert.ok(en.text.endsWith(EN_LINE), en.text);
     const de = await agentRuntimeAnswering('42').chat({ userMessage: 'How many?' });
@@ -146,7 +146,7 @@ describe('an undecided answer follows the user message (#2367, ADR-0331)', () =>
     assert.ok(result.text.endsWith(EN_LINE), result.text);
   });
 
-  it('an undecided answer takes the language of the user message before the operator locale', async () => {
+  it('an undecided answer takes the language of the user message before the administrator locale', async () => {
     const en = await agentRuntimeAnswering('42').chat({ userMessage: 'How many are there?' });
     assert.ok(en.text.endsWith(EN_LINE), en.text);
     const de = await agentRuntimeAnswering('42', 'en').chat({ userMessage: 'Wie viele gibt es?' });

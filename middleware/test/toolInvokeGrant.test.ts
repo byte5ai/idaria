@@ -265,14 +265,14 @@ describe('the refusal text', () => {
   });
 });
 
-describe('ADR-0407 — an operator grant of a kernel capability', () => {
-  const granted = { callerOperatorKernelCapabilities: new Set(['sandbox']) };
+describe('ADR-0407 — an administrator grant of a kernel capability', () => {
+  const granted = { callerAdminKernelCapabilities: new Set(['sandbox']) };
 
   it('covers a kernel tool of that capability when no agent is behind the call', () => {
-    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE, ...granted })), { allowed: true, via: 'operator_grant' });
+    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE, ...granted })), { allowed: true, via: 'admin_grant' });
     assert.deepEqual(
       decideToolInvoke(request({ tool: EXECUTE, callerIsSystemFunction: true, ...granted })),
-      { allowed: true, via: 'operator_grant' },
+      { allowed: true, via: 'admin_grant' },
     );
   });
 

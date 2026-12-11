@@ -28,7 +28,7 @@ function subscription(over: Partial<ConductorWebhookSubscription> = {}): Conduct
     // #1707 — a subscription receives the run context only by opting in; the default
     // here mirrors the column default so a test that forgets it asserts the secure path.
     includeContext: false,
-    createdBy: 'operator',
+    createdBy: 'admin',
     createdAt: new Date(),
     ...over,
   };

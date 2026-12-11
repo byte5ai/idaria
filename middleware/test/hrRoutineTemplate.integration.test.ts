@@ -62,7 +62,7 @@ import type {
  *     `cardBody` (Adaptive Card items) for the adaptive-card variant
  *
  * The reference template lives on disk so this test also acts as a
- * schema regression: if the operator-facing artifact drifts, this
+ * schema regression: if the administrator-facing artifact drifts, this
  * test fails first.
  */
 

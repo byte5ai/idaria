@@ -190,7 +190,7 @@ export interface ChatAgentToolDefinition {
    *  it belongs to. Offered for the fast lane only — the model reaches it
    *  through that domain tool, so it is permitted exactly when `via` is. */
   readonly via?: string;
-  /** owning plugin id of a `via` tool (operator allow-lists key on it) */
+  /** owning plugin id of a `via` tool (administrator allow-lists key on it) */
   readonly agentId?: string;
 }
 
@@ -300,7 +300,7 @@ export interface McpInputCardField {
 export interface PendingMcpInputCard {
   /** Opaque id the answer must carry back. Single-use, TTL-bounded. */
   correlationId: string;
-  /** Operator-configured display name of the asking MCP server. Render it. */
+  /** Administrator-configured display name of the asking MCP server. Render it. */
   serverName: string;
   serverId: string;
   /** The MCP tool that asked. */
@@ -1035,10 +1035,10 @@ export interface ChatTurnResult {
    * AI-Act Art. 50 — the AI disclosure the agent runtime resolved for this turn
    * (#643, epic #642). `toSemanticAnswer` forwards it to
    * `SemanticAnswer.aiDisclosure` and folds its line into `text`. The per-turn
-   * RESOLUTION that populates this (channel policy, locale, operator setup
+   * RESOLUTION that populates this (channel policy, locale, administrator setup
    * fields) lands in the agent runtime in #644; until then `toSemanticAnswer`
    * derives the shipping default when a caller opts in. Omitted only when an
-   * operator turned the disclosure `'off'`.
+   * administrator turned the disclosure `'off'`.
    */
   aiDisclosure?: AiDisclosure;
 }
@@ -1375,8 +1375,8 @@ export type ChatStreamEvent =
       /**
        * #1107 — the privacy-receipt store key (`turn_receipts.turn_id`, a UUID)
        * for this turn. Distinct from `turnId` above (the KG turn-node external
-       * id): this is the id `GET /api/v1/operator/receipts/:id` resolves, so a
-       * caller can hand it to their operator (or use it themselves) to locate
+       * id): this is the id `GET /api/v1/admin/receipts/:id` resolves, so a
+       * caller can hand it to their administrator (or use it themselves) to locate
        * the matching receipt row. Present ONLY when a receipt was actually
        * written for the turn — a row exists solely when the privacy shield
        * recorded activity, so a tool-free turn carries no receipt and no id.
@@ -1417,13 +1417,13 @@ export type ChatStreamEvent =
        * backward-compatible. Distinct from `provenance` above: that is the
        * machine-readable envelope marker for the paths idaria frames end to end
        * (#647), this is the human-readable line for the recipient. The per-turn
-       * RESOLUTION that populates it (channel policy, locale, operator setup
+       * RESOLUTION that populates it (channel policy, locale, administrator setup
        * fields) landed in the agent runtime in #644: `resolveTurnDisclosure`
        * derives the marker once and `discloseDoneEvent` both folds it into
        * `answer` above and attaches it here, so a streaming client gets the
        * SAME marking the non-streaming `toSemanticAnswer` path produces — that
        * parity is the whole point of resolving once and forwarding on both
-       * paths. Omitted only when an operator turned the disclosure `'off'`.
+       * paths. Omitted only when an administrator turned the disclosure `'off'`.
        */
       aiDisclosure?: AiDisclosure;
       /**

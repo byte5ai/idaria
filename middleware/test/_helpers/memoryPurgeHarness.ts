@@ -34,7 +34,7 @@ export const ADMIN_SESSION = {
   idaria_user_id: '0b6f2c1e-1111-4222-8333-944455556666',
 };
 
-/** A real-shaped Teams team id (`:` + `@`) and the two spellings an operator
+/** A real-shaped Teams team id (`:` + `@`) and the two spellings an administrator
  *  may type for it. The route must confirm against the TYPED one. */
 export const TEAM_NATIVE_ID = '19:team-alpha@thread.tacv2';
 export const TEAM_SELECTOR = `teams~${TEAM_NATIVE_ID}`;

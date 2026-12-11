@@ -1,6 +1,6 @@
 /**
  * Issue #669 — `/api/dev/*` used to mount with NO authentication whenever
- * `DEV_ENDPOINTS_ENABLED=true`, and the KG-Lifecycle / priorities operator
+ * `DEV_ENDPOINTS_ENABLED=true`, and the KG-Lifecycle / priorities administrator
  * pages were trapped inside that same flag. Confirmed empirically against a
  * real deployment: uncredentialed `GET`s returned `200` with live payloads,
  * and three `POST`s were anonymous triggers for destructive knowledge-graph
@@ -10,7 +10,7 @@
  *
  *   A. Every route under `/api/dev` answers `401` without a session — one
  *      case per route, including all three destructive POSTs.
- *   B. The operator surfaces answer `200` with a session and `DEV_ENDPOINTS_ENABLED`
+ *   B. The administrator surfaces answer `200` with a session and `DEV_ENDPOINTS_ENABLED`
  *      OFF, which is the whole point of moving them: the admin page works
  *      without publishing anything.
  *
@@ -101,7 +101,7 @@ describe('#669 — /api/dev is authenticated', () => {
     });
   }
 
-  it('serves the dev graph to an authenticated operator', async (t) => {
+  it('serves the dev graph to an authenticated admin', async (t) => {
     if (skip) return t.skip('sandbox denies loopback listeners');
     const res = await h.request(`${DEV_GRAPH_PATH}/stats`, { authenticated: true });
     assert.equal(res.status, 200);
@@ -168,7 +168,7 @@ describe('#669 — the destructive lifecycle sweeps are not anonymous triggers',
     );
   });
 
-  it('runs the sweep for an authenticated operator', async (t) => {
+  it('runs the sweep for an authenticated admin', async (t) => {
     if (skip) return t.skip('sandbox denies loopback listeners');
     assert.ok(h.lifecycle);
     h.lifecycle.calls.length = 0;
@@ -181,13 +181,13 @@ describe('#669 — the destructive lifecycle sweeps are not anonymous triggers',
   });
 });
 
-describe('#669 — the operator surfaces no longer need DEV_ENDPOINTS_ENABLED', () => {
+describe('#669 — the administrator surfaces no longer need DEV_ENDPOINTS_ENABLED', () => {
   let h: DevEndpointsHarness;
   let skip = false;
 
   before(async () => {
     try {
-      // The state an operator is actually in: the dev flag OFF, the KG plugin
+      // The state an administrator is actually in: the dev flag OFF, the KG plugin
       // installed and healthy. Before #669 this combination made the admin
       // page unreachable and blame the database.
       h = await startDevEndpointsHarness({ devEndpointsEnabled: false });
@@ -212,7 +212,7 @@ describe('#669 — the operator surfaces no longer need DEV_ENDPOINTS_ENABLED', 
   ];
 
   for (const path of ADMIN_ROUTES) {
-    it(`GET ${path} → 200 for an operator with the dev flag OFF`, async (t) => {
+    it(`GET ${path} → 200 for an administrator with the dev flag OFF`, async (t) => {
       if (skip) return t.skip('sandbox denies loopback listeners');
       const res = await h.request(path, { authenticated: true });
       assert.equal(
@@ -292,7 +292,7 @@ describe('#669 — the removed publicPaths entry is what closes the hole', () =>
 });
 
 describe('#669 — DEV_ENDPOINTS_LOOPBACK_ONLY', () => {
-  it('serves an authenticated operator over loopback when enabled', async (t) => {
+  it('serves an authenticated administrator over loopback when enabled', async (t) => {
     let h: DevEndpointsHarness;
     try {
       h = await startDevEndpointsHarness({ loopbackOnly: true });
@@ -426,7 +426,7 @@ describe('#2275 — /api/dev is loopback-only under NODE_ENV=production', () => 
   }
 
   for (const path of PATHS) {
-    it(`refuses a non-loopback operator session on ${path} with 403`, async (t) => {
+    it(`refuses a non-loopback administrator session on ${path} with 403`, async (t) => {
       await withProdHarness(t, BRIDGE_PEER, async (h) => {
         const res = await h.request(path, { authenticated: true });
         assert.equal(res.status, 403);
@@ -436,7 +436,7 @@ describe('#2275 — /api/dev is loopback-only under NODE_ENV=production', () => 
     });
   }
 
-  it('still serves a loopback operator session', async (t) => {
+  it('still serves a loopback administrator session', async (t) => {
     await withProdHarness(t, undefined, async (h) => {
       const res = await h.request(`${DEV_GRAPH_PATH}/stats`, { authenticated: true });
       assert.equal(res.status, 200);

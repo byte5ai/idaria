@@ -151,7 +151,7 @@ describe('FactCheckService.chatStream — fact check event states', () => {
     assert.equal(summary.claimCount, 0);
     assert.equal(summary.reason, 'pipeline_error');
     // The event is forwarded verbatim to stream clients: the error text stays
-    // in the operator log.
+    // in the administrator log.
     assert.doesNotMatch(JSON.stringify(summary), /ECONNREFUSED|db\.example\.invalid/);
     assert.ok(logs.some((l) => l.includes('ECONNREFUSED')), 'failure still logged');
   });

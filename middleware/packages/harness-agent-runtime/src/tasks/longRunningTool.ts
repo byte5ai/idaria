@@ -341,7 +341,7 @@ export interface LongRunningToolHandle {
  * implementor:
  *
  *  a. Bypass ATTRIBUTION for work done inside the detached runner is lost. If
- *     the executor's own inner tool calls honour an operator `bypass` setting,
+ *     the executor's own inner tool calls honour an administrator `bypass` setting,
  *     that fact cannot be recorded against the originating turn, because the
  *     turn is over and `privacy.recordBypassedTool` has already run for it. The
  *     data still does not leak (see above) — what is missing is the audit line

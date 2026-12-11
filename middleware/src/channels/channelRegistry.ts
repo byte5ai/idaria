@@ -5,7 +5,7 @@ import {
   UpdateConfirmationRequiredError,
 } from '../plugins/conductorOnlyAcceptance.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
-import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from './operatorDirectSend/grantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from './adminDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
@@ -30,7 +30,7 @@ import type { JobScheduler } from '../plugins/jobScheduler.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type { SecretVault } from '../secrets/vault.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
-import type { OperatorAuthAccessor } from '@idaria/plugin-api';
+import type { AdminSessionAccessor } from '@idaria/plugin-api';
 
 import type {
   ChannelHandle,
@@ -91,12 +91,12 @@ export interface ChannelRegistryDeps {
   flowPublicBaseUrl?: string;
   /** Spec 004 — backing store for `ctx.status`; cleared on deactivate. */
   pluginStatusRegistry?: PluginStatusRegistry;
-  /** Issue #438 follow-up — kernel-published `ctx.operatorAuth`, threaded
+  /** Issue #438 follow-up — kernel-published `ctx.adminSession`, threaded
    *  straight into every `createPluginContext`. Optional so narrow test
    *  contexts can omit it (an admin router relying on it then fails closed).
    *  This is how `@idaria/channel-api`'s `/admin/keys` router — a channel
-   *  plugin — gets a real operator-session check. */
-  operatorAuth?: OperatorAuthAccessor;
+   *  plugin — gets a real admin-session check. */
+  adminSession?: AdminSessionAccessor;
   /**
    * US4 event-emit catalog. A channel plugin that declares `event_emit` capabilities (e.g. Teams
    * emitting `teams.message.posted`) has them registered here on activate, so `ctx.events.emit` is
@@ -106,7 +106,7 @@ export interface ChannelRegistryDeps {
   eventCatalogRegistry?: EventCatalogRegistry;
   resolver: ChannelPluginResolver;
   /**
-   * idaria#838 / ADR-0050 — the operator's `permissions.sql` grants. A
+   * idaria#838 / ADR-0050 — the administrator's `permissions.sql` grants. A
    * channel that declares `permissions.sql` (Teams) gets `ctx.sql` and its
    * migrations applied before `activate()` only when granted, exactly as in
    * the tool runtime. Absent (tests, no database): every channel is
@@ -115,7 +115,7 @@ export interface ChannelRegistryDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR 0426 — where a channel's person-data declaration is stored. */
   personDataDeclarationStore?: PersonDataDeclarationStore;
-  /** ADR-0407 — operator grants of kernel capabilities without an agent:
+  /** ADR-0407 — administrator grants of kernel capabilities without an agent:
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
@@ -218,9 +218,9 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         // alone, no explicit status flip: at boot the threshold is the right
         // policy (a transient infra outage must not latch the entry on the
         // first try), exactly as the tool runtime's boot loop does it.
-        // The operator-triggered seams flip immediately instead.
+        // The administrator-triggered seams flip immediately instead.
         try {
-          // ADR-0423 — waiting for the operator is no transient failure:
+          // ADR-0423 — waiting for the administrator is no transient failure:
           // blocked at once, as in the tool runtime.
           if (err instanceof UpdateConfirmationRequiredError) {
             await this.deps.installedRegistry.markActivationBlocked(entry.id, describeActivationFailure(err));
@@ -279,7 +279,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       throw new Error(`channel not in catalog: ${agentId}`);
     }
 
-    // ADR-0423 — a dropped `conductor_only` flag waits for the operator, as
+    // ADR-0423 — a dropped `conductor_only` flag waits for the administrator, as
     // in the tool runtime (before the resolver imports the package: no plugin code runs).
     assertConductorOnlyAccepted(this.deps.installedRegistry, agentId, catalogEntry.plugin);
 
@@ -348,7 +348,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       flowSigningKey: this.deps.flowSigningKey,
       flowPublicBaseUrl: this.deps.flowPublicBaseUrl,
       pluginStatusRegistry: this.deps.pluginStatusRegistry,
-      operatorAuth: this.deps.operatorAuth,
+      adminSession: this.deps.adminSession,
       activationLease: lease,
     });
 

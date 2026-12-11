@@ -25,7 +25,7 @@ export interface CliHelperOptions {
    *
    * A helper builds its own `CliChatAgent` deps rather than inheriting the
    * chat agent's, so the rule has to be handed in here too: without it the
-   * main turn runs the CLI the operator installed through the UI while every
+   * main turn runs the CLI the administrator installed through the UI while every
    * `ask_<slug>` helper keeps spawning whatever PATH resolves. Absent ⇒ the
    * bare name, the pre-#1085 behaviour.
    */

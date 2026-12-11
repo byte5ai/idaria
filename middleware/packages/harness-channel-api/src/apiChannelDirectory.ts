@@ -1,9 +1,9 @@
 /**
  * #1106 finding #1 — Public API channel's `ChannelKeyDirectory` contribution.
  *
- * Without this, `/operator/channels` builds its list purely from the
+ * Without this, `/admin/channels` builds its list purely from the
  * directories aggregated in the kernel's `ChannelDirectoryRegistry`, so the
- * API channel contributed no rows: an operator had nothing to bind an agent
+ * API channel contributed no rows: an administrator had nothing to bind an agent
  * to, and every API turn fell through to the platform fallback agent runtime.
  *
  * The directory lists one row per ACTIVE (non-revoked) API key, keyed by
@@ -28,7 +28,7 @@ export interface ApiChannelDirectoryDeps {
   /** The plugin's key store — the single source of truth for which keys
    *  exist. Read (never written) here. */
   apiKeys: Pick<ApiKeyStore, 'list'>;
-  /** The `channel_bindings.channel_type` an operator binds under. Must equal
+  /** The `channel_bindings.channel_type` an administrator binds under. Must equal
    *  the value the dispatcher resolves for this channel (`deriveChannelType`
    *  of the plugin's channelId) so a bound row actually matches routed turns.
    *  Passed in rather than hardcoded so the plugin stays the single owner of
@@ -40,7 +40,7 @@ export interface ApiChannelDirectoryDeps {
 }
 
 /**
- * Builds a self-describing picker label for a key. Operators can leave a key
+ * Builds a self-describing picker label for a key. Administrators can leave a key
  * unlabelled; the row must still be distinguishable from its neighbours
  * without reading the opaque `key:<uuid>` selector, so fall back to a short
  * id fragment (the same prefix the admin UI shows).

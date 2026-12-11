@@ -1,9 +1,9 @@
 // Conductor action step → MCP tool call.
 //
-// Runs in the OPERATOR trust class, exactly like the admin Control Center's
-// test-call route: a Conductor workflow is operator-authored and its routes
+// Runs in the ADMINISTRATOR trust class, exactly like the admin Control Center's
+// test-call route: a Conductor workflow is administrator-authored and its routes
 // share the MCP admin router's auth gate, so a workflow calling an enabled
-// server's tool is the operator calling it. There is no acting end-user in a
+// server's tool is the administrator calling it. There is no acting end-user in a
 // run, hence only servers with the shared sign-in (`service`) are callable — `per_user` (and
 // anything unknown) fails closed. A `pluginOnly` server (ADR-0418) is never
 // callable here, whatever its sign-in mode. Results are plain text in the run context,

@@ -1,4 +1,4 @@
-// #2043 — a moderator gets the moderation engine without an operator
+// #2043 — a moderator gets the moderation engine without an admin
 // clicking "grant".
 //
 // The engine is the one thing a moderator may be granted (and the one thing
@@ -8,7 +8,7 @@
 // exist. Nothing else is ever attached here.
 //
 // Insert-if-absent, like every kernel attach: an existing row is the
-// operator's (a disabled engine grant stays disabled). No engine, or more
+// administrator's (a disabled engine grant stays disabled). No engine, or more
 // than one, attaches nothing.
 
 import type { ConfigStore } from '@idaria/orchestrator';
@@ -111,7 +111,7 @@ export interface RevokedBlueprintGrant {
  * S3c — remove every grant of a blueprint plugin from an agent of ANOTHER
  * blueprint (for example the moderation engine on a standard agent). Such a
  * grant is never valid (#2088) and is refused on every write path; rows from
- * before the rule stay behind and block the operator's replace of the
+ * before the rule stay behind and block the administrator's replace of the
  * agent's grant set. Runs at boot and whenever installed plugins or grants
  * change, before the engine is attached. Logs every removal; a failure on one
  * agent does not stop the others. Returns what it removed.

@@ -2,11 +2,11 @@ import { X509Certificate } from 'node:crypto';
 import { isIP } from 'node:net';
 
 /**
- * ADR-0395 — operator-set TLS trust for one host of one plugin.
+ * ADR-0395 — administrator-set TLS trust for one host of one plugin.
  *
  * `ctx.http` verifies TLS against Node's default trust store. A host inside
- * the operator's network often presents a certificate from a private CA, or
- * a self-signed one. The operator may add that certificate for exactly one
+ * the administrator's network often presents a certificate from a private CA, or
+ * a self-signed one. The administrator may add that certificate for exactly one
  * host of one installed plugin; verification stays on, and only connections
  * to that host see the extra certificate (`tlsTrustDispatcher.ts`).
  *
@@ -32,7 +32,7 @@ export interface StoredTlsTrustEntry {
   readonly granted_at: string;
 }
 
-/** What the operator sees of one certificate. */
+/** What the administrator sees of one certificate. */
 export interface TlsTrustCertificateInfo {
   readonly subject: string;
   readonly issuer: string;
@@ -199,7 +199,7 @@ function oneLine(name: string): string {
 }
 
 /**
- * The certificates of a stored entry, for the operator view and the audit
+ * The certificates of a stored entry, for the administrator view and the audit
  * row. Empty when the stored PEM can no longer be read.
  */
 export function certificatesOf(pem: string): readonly TlsTrustCertificateInfo[] {
@@ -217,7 +217,7 @@ export function certificatesOf(pem: string): readonly TlsTrustCertificateInfo[] 
 
 /**
  * Stored entries of an installed-registry entry. The registry is a JSON file
- * an operator can edit; anything that is not a well-formed entry is dropped,
+ * an administrator can edit; anything that is not a well-formed entry is dropped,
  * which leaves that host on the default trust store.
  */
 export function readStoredTlsTrust(

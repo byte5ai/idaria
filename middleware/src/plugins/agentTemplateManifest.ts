@@ -3,13 +3,13 @@
 // An agent template is a preset of identity, personality and suggested
 // capabilities for an agent of an existing blueprint. It is INACTIVE
 // metadata: nothing in it runs, it grants nothing and it is never an
-// actor. Only the operator turns a template into an agent, in the Agent
+// actor. Only the administrator turns a template into an agent, in the Agent
 // Builder; the kernel serves the template as a prefill of that form
 // (`GET /api/v1/admin/agent-templates/prefill`).
 //
 // The block is read strictly, like the `blueprint:` block: a template the
 // kernel cannot read in full rejects the manifest, so an author learns at
-// upload that a field was dropped, instead of an operator later creating an
+// upload that a field was dropped, instead of an administrator later creating an
 // agent from a preset that is silently narrower than its package says.
 
 import { z } from 'zod';
@@ -102,7 +102,7 @@ export const AgentTemplateSchema = z
     personality: PersonalityConfigSchema.optional(),
     quality: QualityConfigSchema.optional(),
     /** Plugin ids of the capabilities the template suggests granting. Only
-     *  a suggestion: the operator grants, and installing grants nothing
+     *  a suggestion: the administrator grants, and installing grants nothing
      *  (INV-8). */
     capabilities: z.array(text(214)).max(MAX_SUGGESTED_CAPABILITIES).optional(),
     /** ADR-0433 — `off`: agents from this preset keep the files people send

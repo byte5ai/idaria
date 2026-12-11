@@ -30,7 +30,7 @@ import {
  * REAL `ToolDispatchService`.
  *
  * Every test here drives `realDispatcher`, so the actual `afterDispatch`
- * pipeline runs (raw capture → intern-exemption → operator bypass → intern).
+ * pipeline runs (raw capture → intern-exemption → administrator bypass → intern).
  * A fake dispatcher returning already-masked text would prove nothing; the
  * assertions below require that a tool returning a genuine email address
  * produces an HTTP response that does NOT contain it.
@@ -39,7 +39,7 @@ import {
  *
  * The sibling unit closed the dispatch privacy seam at PARITY with the chat
  * path, and explicitly handed one consequence to this issue: masking fails OPEN
- * on a provider error. For an operator's own chat that is a considered
+ * on a provider error. For an administrator's own chat that is a considered
  * trade-off. For an untrusted external caller it is a leak, so this endpoint
  * fails CLOSED — implemented entirely in `publicMcpPrivacy.ts` so the chat
  * path's behaviour is untouched.
@@ -444,7 +444,7 @@ describe('public MCP endpoint — privacy', () => {
    * exemption BEFORE consulting the privacy handle, so it cannot be closed from
    * the handle; it is closed at the allowlist instead.
    */
-  it('never lists an intern-exempt tool even when the operator allowlisted it', async (t) => {
+  it('never lists an intern-exempt tool even when the administrator allowlisted it', async (t) => {
     const h = await start(
       options({
         bindingRows: [
@@ -471,7 +471,7 @@ describe('public MCP endpoint — privacy', () => {
     assert.deepEqual(toolNames(payload), [READ_TOOL]);
   });
 
-  it('refuses to CALL an intern-exempt tool even when the operator allowlisted it', async (t) => {
+  it('refuses to CALL an intern-exempt tool even when the administrator allowlisted it', async (t) => {
     const seen: { name: string; input: unknown }[] = [];
     const h = await start(
       options({
@@ -506,15 +506,15 @@ describe('public MCP endpoint — privacy', () => {
     assert.equal(INTERN_EXEMPT_TOOLS.has('memory'), true);
   });
 
-  // ── operator bypass does not reach a public caller ───────────────────────
+  // ── administrator bypass does not reach a public caller ───────────────────────
 
   /**
-   * An operator's per-plugin `_privacy_mode: bypass` means raw passthrough on the
+   * An administrator's per-plugin `_privacy_mode: bypass` means raw passthrough on the
    * chat path. Nobody consented to extending that to an anonymous HTTP caller,
    * so the gate pins `checkBypass` off. Driven here by handing the endpoint a
    * handle whose `checkBypass` WOULD fire.
    */
-  it('ignores an operator per-plugin privacy bypass', async (t) => {
+  it('ignores an administrator per-plugin privacy bypass', async (t) => {
     const service = maskingPrivacyService();
     const h = await start(
       options({
@@ -535,7 +535,7 @@ describe('public MCP endpoint — privacy', () => {
     assert.doesNotMatch(
       body,
       /sensitive\.person@customer\.example/,
-      'an operator bypass must not extend to a public caller',
+      'an administrator bypass must not extend to a public caller',
     );
     assert.match(body, /\[email\]/);
   });
@@ -544,7 +544,7 @@ describe('public MCP endpoint — privacy', () => {
 
   /**
    * `isWriteCapableTool` is declaration-driven. A tool that DECLARES write
-   * capabilities is a write even if the operator filed it under `read_tools` —
+   * capabilities is a write even if the administrator filed it under `read_tools` —
    * otherwise a mis-filed binding would let `mcp:invoke` alone perform a
    * mutation.
    */
@@ -557,7 +557,7 @@ describe('public MCP endpoint — privacy', () => {
           {
             key_id: KEY_ID,
             agent_id: 'sales',
-            // Mis-filed on purpose: the operator called a write tool a read.
+            // Mis-filed on purpose: the administrator called a write tool a read.
             read_tools: [WRITE_TOOL],
             write_tools: [],
             write_rate_limit_per_minute: 10,
@@ -592,7 +592,7 @@ describe('public MCP endpoint — privacy', () => {
    * The other half of the union. `isWriteCapableTool` returns FALSE for a tool
    * that mutates data but ships no annotation (its own docs call that a plugin
    * bug). A plugin bug must not become a public write escalation, so the
-   * operator's `write_tools` list still forces the write treatment.
+   * administrator's `write_tools` list still forces the write treatment.
    */
   it('treats an UNANNOTATED tool as a write when the binding says so', async (t) => {
     const seen: { name: string; input: unknown }[] = [];
@@ -604,7 +604,7 @@ describe('public MCP endpoint — privacy', () => {
             key_id: KEY_ID,
             agent_id: 'sales',
             read_tools: [],
-            // Declares nothing in code; the operator knows it mutates.
+            // Declares nothing in code; the administrator knows it mutates.
             write_tools: [READ_TOOL],
             write_rate_limit_per_minute: 10,
             enabled: true,

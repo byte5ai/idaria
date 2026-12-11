@@ -160,7 +160,7 @@ describe('#757 turn-receipt persistence — agent runtime wiring', () => {
     const done = events.find((e) => e.type === 'done');
     assert.ok(done, 'the stream must settle with a done event');
     assert.equal(recorded.length, 1, 'a receipt was written for this masked turn');
-    // The id the caller sees IS the store key the operator route looks up by
+    // The id the caller sees IS the store key the administrator route looks up by
     // (`turn_receipts.turn_id`), so a caller can correlate the turn.
     assert.equal(
       done!['receiptId'],

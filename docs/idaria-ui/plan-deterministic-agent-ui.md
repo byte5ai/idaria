@@ -27,7 +27,7 @@ helper, no model turn. Measured dispatch on the first consumer
 
 ## How an agent declares it
 
-Two manifest flags on a capability, both autodiscovered (no operator config):
+Two manifest flags on a capability, both autodiscovered (no administrator config):
 
 ```yaml
 capabilities:
@@ -44,7 +44,7 @@ Both are **deny-by-default** and **declare → resolve → derive**: the plugin
 declares, the kernel resolves on (de)activation, the agent runtime derives its
 allow-set lazily per check. A tool reaches the fast-lane only when it declares
 **both** (emit a surface *and* be deterministic). The agent runtime's
-`deterministic_action_tools` config field remains an operator override on top.
+`deterministic_action_tools` config field remains an administrator override on top.
 
 Data-driven agents simply omit `deterministic_action` — they keep using the
 compose path. Same plugin can mix: some tools generative, some deterministic.

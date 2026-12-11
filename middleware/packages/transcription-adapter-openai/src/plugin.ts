@@ -38,7 +38,7 @@ import { parseAllowedHosts, probeOpenAiKey, undeclaredHost } from './endpointChe
  *
  * Cost guardrails (#584, day one): the published service is wrapped in
  * `withTranscriptionGuardrails` — per-call duration cap, per-agent minute
- * quota (in-memory, resets on restart), minute metering to the operator log.
+ * quota (in-memory, resets on restart), minute metering to the administrator log.
  * Attribution keys on the agent runtime turn's agent slug, read from the
  * kernel-bridged `turnContext` service at call time.
  *

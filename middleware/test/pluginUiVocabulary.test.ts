@@ -34,13 +34,13 @@ import { fileURLToPath } from 'node:url';
  *   2. DOC → ARTIFACT. Every class `plugin-ui-vocabulary.md` promises must be
  *      in the generated sheet. The document is the contract plugin authors
  *      read; a promise the artifact does not keep is a class that renders
- *      unstyled on an operator's screen and nowhere else.
+ *      unstyled on an administrator's screen and nowhere else.
  *
  * Both read the COMMITTED artifact rather than regenerating, because the
  * committed bytes are what middleware serves. (`npm run plugin-ui:css:check`
  * covers source → committed artifact drift.)
  *
- * Ported from the operator UI's vitest suite when the UI moved to
+ * Ported from the admin UI's vitest suite when the UI moved to
  * byte5ai/idaria-admin; the vocabulary source now lives in
  * `middleware/assets/plugin-ui/src/` (ADR 0066).
  */

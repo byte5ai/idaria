@@ -8,7 +8,7 @@
  * and BEFORE `onInstalled`, the hook that does the activating. #799 taught the
  * registry to correct ITSELF when that hook fails (`markActivationFailed`, then
  * an explicit flip to `errored`), but nothing went back to correct the job. So
- * an install where the operator skipped the grants answered:
+ * an install where the administrator skipped the grants answered:
  *
  *   GET /api/v1/install/jobs/:id                        → state: "active"
  *   GET /api/v1/admin/runtime/installed/:id/grants      → state: "errored",
@@ -31,7 +31,7 @@
  *
  * The activation hook here is the same shape as the real one in
  * `runtimeGrantsRoute.test.ts`: it reaches for its SQL grant at activate time
- * and throws when the operator has not given it. A stub that flipped a status
+ * and throws when the administrator has not given it. A stub that flipped a status
  * field would let every assertion below pass over a service that never worked.
  */
 
@@ -153,7 +153,7 @@ interface Harness {
 
 /**
  * @param opts.grantSql        write the SQL consent row BEFORE the install, the
- *                             way an operator who answered the dialog would.
+ *                             way an administrator who answered the dialog would.
  * @param opts.grantPath       same for the public-path row.
  * @param opts.activationThrows a non-grant activation failure (the plugin threw
  *                             on its own account), to separate "needs a grant"
@@ -185,7 +185,7 @@ function makeHarness(
     sqlRows.set(PLUGIN, {
       pluginId: PLUGIN,
       ledger: LEDGER,
-      grantedBy: 'operator',
+      grantedBy: 'admin',
       grantedAt: new Date(),
     });
   }
@@ -193,7 +193,7 @@ function makeHarness(
     pathRows.set(`${PLUGIN}::${PATH_ONE}`, {
       pluginId: PLUGIN,
       pathPrefix: PATH_ONE,
-      grantedBy: 'operator',
+      grantedBy: 'admin',
       grantedAt: new Date(),
     });
   }
@@ -250,7 +250,7 @@ function makeHarness(
       ? {}
       : {
           // THE PLUGIN ITSELF: it reaches for its grants at activate time and
-          // throws when the operator skipped them, exactly as a real
+          // throws when the administrator skipped them, exactly as a real
           // `permissions.sql` consumer does.
           onInstalled: async (agentId: string) => {
             harness.activations += 1;
@@ -440,7 +440,7 @@ void describe('#825 — install with the grants skipped', () => {
     );
     assert.ok(
       h.registry.has(PLUGIN),
-      'the registry entry must survive — the operator grants, then re-activates',
+      'the registry entry must survive — the administrator grants, then re-activates',
     );
     assert.equal(job.error, null, 'the INSTALL did not fail, the activation did');
   });
@@ -554,7 +554,7 @@ void describe('#825 — errored and failed stay different answers', () => {
     assert.deepEqual(
       job.activation_state?.missing,
       [],
-      'nothing is ungranted, so the operator has no grant to give — missing must not invent one',
+      'nothing is ungranted, so the administrator has no grant to give — missing must not invent one',
     );
     assert.match(String(job.activation_state?.error), /boom/);
   });
@@ -643,13 +643,13 @@ void describe('#825 — errored is a terminal INSTALLED state', () => {
 // ── 4a. re-activation must refresh completed install jobs ─────────────────
 
 void describe('#825 — re-activation refreshes completed install jobs', () => {
-  void it('updates an errored job after the operator grants what was missing', async () => {
+  void it('updates an errored job after the administrator grants what was missing', async () => {
     const h = makeHarness();
     const job = await install(h);
     assert.equal(job.state, 'errored');
 
-    await h.sqlStore.grant(PLUGIN, LEDGER, 'operator');
-    await h.pathStore.grant(PLUGIN, PATH_ONE, 'operator');
+    await h.sqlStore.grant(PLUGIN, LEDGER, 'admin');
+    await h.pathStore.grant(PLUGIN, PATH_ONE, 'admin');
 
     const status = await h.service.reactivate(PLUGIN);
 

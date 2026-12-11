@@ -59,7 +59,7 @@ export interface EndOfServiceReport {
   readonly blueprint: string;
   readonly reason: AgentEndOfServiceReason;
   readonly processOutcome: ProcessEndOutcome;
-  /** Why step 1 is `failed`, for the operator. */
+  /** Why step 1 is `failed`, for the administrator. */
   readonly processDetail?: string;
   readonly processes: readonly BlueprintProcessEnded[];
   readonly subscriptionsEnded: readonly EndedSubscription[];

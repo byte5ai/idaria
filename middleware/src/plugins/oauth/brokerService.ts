@@ -2,7 +2,7 @@
  * Spec 005 — kernel OAuth broker service (the logic behind
  * `/api/v1/install/oauth/start` + `/callback`).
  *
- * Standard authorization-code flow, kernel-owned end to end: the operator
+ * Standard authorization-code flow, kernel-owned end to end: the administrator
  * clicks Connect, the broker resolves the plugin's declarative descriptor +
  * its stored client credentials, signs a single-use plugin-bound state, and
  * redirects to the IdP. On callback it verifies state, consumes the pending
@@ -42,7 +42,7 @@ export interface OAuthBrokerDeps {
   pendingFlows: PendingFlowStore;
   /** Kernel-held HS512 key — also signs sessions; never exposed to plugins. */
   signingKey: Uint8Array;
-  /** Operator-facing origin. The callback redirect_uri is
+  /** Administrator-facing origin. The callback redirect_uri is
    *  `${publicBaseUrl}/bot-api/v1/install/oauth/callback`; the post-callback
    *  redirect is `${publicBaseUrl}/store/<id>?connected=…`. */
   publicBaseUrl: string;

@@ -15,7 +15,7 @@ import {
  *
  * Every case here passes `allowDestructiveColumnMigration: true`, because this
  * whole suite exercises the ONE path that may destroy a corpus: a provider
- * switch an operator confirmed in the admin UI. Activation does not pass it and
+ * switch an administrator confirmed in the admin UI. Activation does not pass it and
  * therefore cannot reach any of this — that guarantee is asserted next door, in
  * `embeddingGateReevaluation.pg.test.ts` and `embeddingModelGate.test.ts`.
  *
@@ -413,7 +413,7 @@ describe('#440 runtime vector-column migration (real Postgres)', { skip: !pgAvai
   });
 
   it('a retried switch resumes cleanly once the blocker is gone', async () => {
-    // Same tables the previous case left fully un-migrated: the operator hits
+    // Same tables the previous case left fully un-migrated: the administrator hits
     // the switch again and it just works. (It has to be a retried SWITCH, not
     // a restart — a restart never rewrites columns.)
     const outcome = await evaluateEmbeddingModelGate({

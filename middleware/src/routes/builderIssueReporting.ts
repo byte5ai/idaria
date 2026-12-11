@@ -41,7 +41,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *
  * All endpoints require an admin session. Drafts are owner-scoped
  * via DraftStore — a foreign user cannot resolve choices or persist
- * workarounds on another operator's draft.
+ * workarounds on another administrator's draft.
  */
 
 export interface BuilderIssueReportingDeps {
@@ -202,7 +202,7 @@ export function registerBuilderIssueReportingRoutes(
       const draftId = readParam(req, 'id');
       if (!draftId) return sendJson(res, 400, { code: 'builder.invalid_id' });
 
-      // Direct-create is opt-in: without a wired GitHub App the operator
+      // Direct-create is opt-in: without a wired GitHub App the admin
       // must use browser-submit. Never silently no-op.
       if (!deps.issueCreator) {
         return sendJson(res, 409, {
@@ -230,7 +230,7 @@ export function registerBuilderIssueReportingRoutes(
       }
 
       // Owner-scoped load — a foreign user cannot file against another
-      // operator's draft.
+      // administrator's draft.
       const draft = await deps.store.load(email, draftId);
       if (!draft) return sendJson(res, 404, { code: 'builder.draft_not_found' });
 
@@ -246,7 +246,7 @@ export function registerBuilderIssueReportingRoutes(
       const sanitized = sanitizeIssueBody(withMarker);
 
       // Dedup against an existing builder-bot issue before creating — a
-      // concurrent operator (or a retry) must not open a second copy.
+      // concurrent administrator (or a retry) must not open a second copy.
       const existing = await deps.githubIssueCache.searchByFingerprint(
         owner,
         repo,
@@ -313,7 +313,7 @@ export function registerBuilderIssueReportingRoutes(
       );
       if (!persisted.ok) {
         // The issue exists upstream but we could not record the workaround.
-        // Surface the issue ref so the operator is not left guessing.
+        // Surface the issue ref so the administrator is not left guessing.
         return sendJson(res, 500, {
           code: 'builder.create_issue_persist_failed',
           issueRef,
@@ -373,7 +373,7 @@ export function registerBuilderIssueReportingRoutes(
         '',
         'Please re-evaluate whether the platform fix shipped lets us drop',
         'the workaround. If yes: remove the workaround from the spec and',
-        'rebuild. If the issue is still open and the operator forced',
+        'rebuild. If the issue is still open and the administrator forced',
         'resume, continue from where the build stopped without removing',
         'the workaround.',
       ];

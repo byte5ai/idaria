@@ -3,7 +3,7 @@
  * Data-Plane Boundary.
  *
  * The plugin's primary export is `activate` — invoked by the harness
- * runtime when an operator installs the plugin. `createPrivacyShieldService`
+ * runtime when an administrator installs the plugin. `createPrivacyShieldService`
  * is re-exported for tests. The v4 engine modules (Dataset Store, Shape
  * Classifier, Digest, Verb API, Materializer) are imported directly from
  * their `./v4/*` paths by tests and have no public re-export here.

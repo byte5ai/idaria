@@ -8,7 +8,7 @@ import { getChatAgent } from './chatAgentService.js';
  *
  * The platform's multi-agent registry builds one *scoped* agent runtime
  * per Agent — each carrying only the domain tools its enabled plugins grant.
- * Inbound channel turns must reach the Agent the operator *bound* to their
+ * Inbound channel turns must reach the Agent the administrator *bound* to their
  * `(channel_type, channel_key)`, not the shared, fully-tooled `chatAgent`
  * singleton. The agent runtime plugin publishes a {@link ChannelBindingResolver}
  * under {@link CHANNEL_RESOLVER_SERVICE} that does exactly that lookup.
@@ -77,7 +77,7 @@ export interface ChannelResolveResult {
   readonly chatAgent?: ChatAgent;
   /**
    * `true` iff the key IS the agent's provisioned identity — the bot that
-   * was registered to BE this agent — rather than a binding an operator (or
+   * was registered to BE this agent — rather than a binding an administrator (or
    * the auto-bind sweep) chose for it.
    *
    * Only matters for an adapter that probes MORE THAN ONE key per turn.
@@ -105,7 +105,7 @@ export interface ChannelResolveResult {
   /**
    * #2055 — why this agent (or this refusal) was chosen: `identity` (the key
    * IS the agent's own bot), `explicit` (addressed by slug or id),
-   * `selection` (the sender's `/agent` choice), `binding` (an operator bound
+   * `selection` (the sender's `/agent` choice), `binding` (an administrator bound
    * the key) or `default` (the default-agent table). An adapter that probes
    * more than one key per turn prefers a decided match (`identity`,
    * `explicit`, `selection`, `binding`) over `default`, which every key
@@ -170,7 +170,7 @@ export interface ChannelBindingResolver {
  *
  * @example
  * // Teams: channelType is constant for the plugin; channelKey is the
- * // chat id the operator binds in the dashboard.
+ * // chat id the administrator binds in the dashboard.
  * const agent = resolveChatAgentForChannel(ctx, 'teams', chatId);
  * if (!agent) throw new Error('agent runtime unavailable');
  * const answer = await agent.chat({ userMessage, sessionScope, userId });

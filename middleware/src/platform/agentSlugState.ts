@@ -20,7 +20,7 @@
 // tool calls embed the scope `<slug>::…`. So on create (`remaining`) the
 // kernel refuses a slug while state is still keyed by it — graph history,
 // curated memory (`origin_agent`), a memory tree a failed or older delete
-// left, a binding. The operator purges it first (Danger Zone, axis `agent`,
+// left, a binding. The administrator purges it first (Danger Zone, axis `agent`,
 // selector = the slug).
 //
 // `retire` never throws: a part that fails is in the report, and the create

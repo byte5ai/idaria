@@ -16,7 +16,7 @@
  * @typedef {object} UpdateEngine
  * @property {'docker'|'fly'} kind
  * @property {boolean} canPersistPin
- *   Whether the chosen version survives the operator's next routine deploy.
+ *   Whether the chosen version survives the administrator's next routine deploy.
  *   False on Fly, where `fly deploy` reads a local file the updater cannot
  *   reach — reported to the UI rather than papered over.
  * @property {(service: string) => Promise<UpdateTarget>} resolveTarget

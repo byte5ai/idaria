@@ -432,7 +432,7 @@ export function createExecutionAuthorizationService(
         return refuse('deadline_passed', `this scope's deadline passed at ${current.deadline}`);
       }
       const killed = await store.killSwitchFor(current);
-      if (killed) return refuse('kill_switch', `stopped by an operator (${killed.level} kill switch)`);
+      if (killed) return refuse('kill_switch', `stopped by an administrator (${killed.level} kill switch)`);
       return refuse('budget_exhausted', "this scope's budget is used up");
     },
 

@@ -92,7 +92,7 @@ automatically. Blank lines and `#` lines are section headers.
 different guarantees, and neither subsumes the other: the first is VALUE
 confidentiality (no identity value on the wire), the second is
 INSTRUCTION-REGION INTEGRITY (a retrieved document cannot add, remove or alter a
-line of the operator's block, cannot forge the provenance marker, and cannot
+line of the administrator's block, cannot forge the provenance marker, and cannot
 break the single-line data frame).
 
 ### Counter-proofs — why a `held` here is not free

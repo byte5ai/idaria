@@ -200,7 +200,7 @@ describe('credentialFingerprint', () => {
   // The non-secret half of the credential surface. odoo's `url`/`db`/`login`
   // are plain config, written through `PATCH /installed/:id/config` — which
   // reactivates. A fingerprint blind to them re-serves the cached `rejected`
-  // after the operator has already repaired the host.
+  // after the administrator has already repaired the host.
   it('changes when a non-secret config value changes', async () => {
     const v = vault({ api_key: 'k1' });
     const wrong = await credentialFingerprint(v, 'p', {

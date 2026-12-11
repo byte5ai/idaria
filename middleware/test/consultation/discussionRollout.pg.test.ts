@@ -4,7 +4,7 @@
  * grants in both directions, scoped to that chat's channel type, and both
  * consultation switches. Nothing else: no capability, no memory, no
  * moderator, no deleted agent, no pair that never shared a chat. An
- * operator's existing grant is kept. Applied twice, like the CI schema job.
+ * administrator's existing grant is kept. Applied twice, like the CI schema job.
  */
 
 import { strict as assert } from 'node:assert';
@@ -70,7 +70,7 @@ describe('migration 0100: grants for configured discussions', { skip: !pgAvailab
       [ids['solo']],
     );
     await pool.query(`UPDATE agents SET deleted_at = now(), deleted_by = 'op' WHERE id = $1`, [ids['gone']]);
-    // An operator already granted sales → hr with a capability: kept as it is.
+    // An administrator already granted sales → hr with a capability: kept as it is.
     await consultation.upsertGrant(ids['sales']!, ids['hr']!, { allowedCapabilities: ['@idaria/crm'] }, 'op');
     const sql = await readFile(resolve(MIGRATIONS_DIR, '0100_discussion_consultation_grants.sql'), 'utf8');
     await pool.query(sql);

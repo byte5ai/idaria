@@ -44,9 +44,9 @@ export interface PluginVerdictStore {
     verifierVersion: string,
   ): Promise<PluginVerdictRow | undefined>;
   /**
-   * Rewrites the scan columns. An existing operator acknowledgement survives only while
+   * Rewrites the scan columns. An existing administrator acknowledgement survives only while
    * the new severity is equal or BETTER than the severity acknowledged (recorded
-   * at acknowledgement time); a WORSE re-scan result clears the acknowledgement — the operator
+   * at acknowledgement time); a WORSE re-scan result clears the acknowledgement — the administrator
    * never saw those findings.
    */
   upsertPluginVerdict(row: PluginVerdictRow): Promise<void>;

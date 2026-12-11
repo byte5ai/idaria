@@ -7,7 +7,7 @@ import { sessionOf } from './requestIdentity.js';
  *
  * This is the OAuth-shaped key the MCP token table is keyed on: the same value
  * `/mcp-servers/:id/authorize` stores a token under, so a later chat turn from
- * the same operator resolves that token again. It is deliberately NOT
+ * the same administrator resolves that token again. It is deliberately NOT
  * the session's `idaria_user_id` (the KG cluster-root id that `chat.ts`'s
  * `sessionUserId` reads) — those are different namespaces, and conflating them
  * would look up a token that was never stored.

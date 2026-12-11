@@ -76,7 +76,7 @@ export function createTavilyProvider(
         body['days'] = days;
         // Tavily applies `days` only when topic === 'news'; switching keeps
         // recency filtering meaningful. Without `news`, `days` is silently
-        // ignored, which would surprise the operator.
+        // ignored, which would surprise the administrator.
         body['topic'] = 'news';
       }
 

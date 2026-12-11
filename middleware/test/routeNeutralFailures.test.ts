@@ -22,14 +22,14 @@ import { createDevGraphLifecycleRouter } from '../src/routes/devGraphLifecycle.j
 import { createDuplicatesRouter } from '../src/routes/duplicates.js';
 import { createInconsistenciesRouter } from '../src/routes/inconsistencies.js';
 import { CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT, WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
-import { createOperatorDefaultAgentsRouter } from '../src/routes/managementLayer.js';
+import { createAdminDefaultAgentsRouter } from '../src/routes/managementLayer.js';
 import { createMemoryPromoteRouter } from '../src/routes/memoryPromote.js';
 import { createMemoryPurgeRouter } from '../src/routes/memoryPurge.js';
 import { createModelWorkRouter } from '../src/routes/modelWork.js';
-import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
-import { createOperatorChannelsRouter } from '../src/routes/operatorChannels.js';
-import { createOperatorExecutionRouter } from '../src/routes/operatorExecution.js';
-import { createOperatorTriggersRouter } from '../src/routes/operatorTriggers.js';
+import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
+import { createAdminChannelsRouter } from '../src/routes/adminChannels.js';
+import { createAdminExecutionRouter } from '../src/routes/adminExecution.js';
+import { createAdminTriggersRouter } from '../src/routes/adminTriggers.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
 import { createRoutinesRouter } from '../src/routes/routines.js';
 import { createSkillPromotionRouter } from '../src/routes/skillPromotion.js';
@@ -66,7 +66,7 @@ const bulk = (): Router => createBulkPromotionRouter({ service: failing });
 const lifecycle = (): Router => createDevGraphLifecycleRouter({ lifecycle: failing });
 const priorities = (): Router => createAgentPrioritiesRouter({ store: failing });
 const execution = (): Router =>
-  createOperatorExecutionRouter({ store: getFailing, agentBySlug: () => Promise.resolve(undefined), agentSlugs: () => Promise.resolve(new Map()) });
+  createAdminExecutionRouter({ store: getFailing, agentBySlug: () => Promise.resolve(undefined), agentSlugs: () => Promise.resolve(new Map()) });
 const routines = (): Router => createRoutinesRouter({ store: failing, runner: failing, runsStore: failing } as never);
 const asks = (): Router => createCredentialAskRouter({ store: failing } as never);
 const datasets = (): Router => createDatasetsRouter({ graph: failing });
@@ -119,7 +119,7 @@ const CASES: readonly Case[] = [
   { router: execution, request: 'POST /kill-switches', body: { level: 'instance', reason: 'test' }, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
   { router: execution, request: `DELETE /kill-switches/${UUID}`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
   { router: execution, request: `POST /reservations/${UUID}/release`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
-  { router: () => createOperatorExecutionRouter({ store: getFailing, agentBySlug: failing, agentSlugs: failing, discussions: getFailing }), request: `POST /discussions/${UUID}/stop`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
+  { router: () => createAdminExecutionRouter({ store: getFailing, agentBySlug: failing, agentSlugs: failing, discussions: getFailing }), request: `POST /discussions/${UUID}/stop`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
   { router: routines, request: `GET /${UUID}/runs`, code: 'routines.runs_list_failed', text: READ_FAILED_TEXT },
   { router: routines, request: `PUT /${UUID}/template`, body: { template: null }, code: 'routines.template_update_failed', text: CHANGE_FAILED_TEXT },
   { router: routines, request: 'GET /', code: 'routines.list_failed', text: READ_FAILED_TEXT },
@@ -141,7 +141,7 @@ const CASES: readonly Case[] = [
   { router: () => createProfilesRouter({ registry: { get: throwsNow, has: throwsNow }, catalog: unused } as never), request: 'POST /production/apply', code: 'profiles.apply_failed', text: CHANGE_FAILED_TEXT },
   { router: profiles, request: 'GET /sample/snapshots', code: 'profile_snapshot.internal', text: READ_FAILED_TEXT },
   { router: () => createSkillPromotionRouter({ store: failing } as never), request: 'POST /s1/promote', body: { targetScope: { kind: 'org', orgId: 'sample' } }, code: 'skill_promotion.failed', text: CHANGE_FAILED_TEXT },
-  { router: () => createOperatorTriggersRouter({ triggers: () => ({ service: failing, store: failing, profiles: failing, grants: failing }) }), request: 'GET /', code: 'triggers.failed', text: READ_FAILED_TEXT },
+  { router: () => createAdminTriggersRouter({ triggers: () => ({ service: failing, store: failing, profiles: failing, grants: failing }) }), request: 'GET /', code: 'triggers.failed', text: READ_FAILED_TEXT },
   { router: () => createChatSessionsRouter({ getStore: getFailing } as never), request: 'GET /sessions', code: 'internal_error', text: READ_FAILED_TEXT, extra: { error: 'internal_error' } },
   { router: () => createBuilderRouter({ store: failing, quota: failing }), request: 'GET /drafts', code: 'builder.list_failed', text: READ_FAILED_TEXT },
   { router: () => createBuilderRouter({ store: failing, quota: failing }), request: `POST /drafts/${UUID}/manifest-preview`, code: 'builder.manifest_preview_failed', text: READ_FAILED_TEXT },
@@ -149,9 +149,9 @@ const CASES: readonly Case[] = [
   { router: installRouter, request: 'POST /drafts/from-installed/sample', code: 'builder.clone_failed', text: CHANGE_FAILED_TEXT },
   { router: () => createMemoryPromoteRouter({ store: failing }), request: 'GET /sample', code: 'audit_read_failed', text: READ_FAILED_TEXT, extra: { error: 'audit_read_failed' } },
   { router: () => createMemoryPurgeRouter({ store: failing } as never), request: 'POST /preview', body: { axis: 'agent', selector: 'sample' }, code: 'memory_purge_preview_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_preview_failed' } },
-  { router: () => createOperatorDefaultAgentsRouter(live), request: 'GET /', text: READ_FAILED_TEXT, ...internal },
-  { router: () => createOperatorChannelsRouter(live), request: 'DELETE /binding', body: { channel_type: 'teams', channel_key: 'c1' }, text: CHANGE_FAILED_TEXT, ...internal },
-  { router: () => createOperatorAgentsRouter(live), request: 'GET /deleted', text: READ_FAILED_TEXT, ...internal },
+  { router: () => createAdminDefaultAgentsRouter(live), request: 'GET /', text: READ_FAILED_TEXT, ...internal },
+  { router: () => createAdminChannelsRouter(live), request: 'DELETE /binding', body: { channel_type: 'teams', channel_key: 'c1' }, text: CHANGE_FAILED_TEXT, ...internal },
+  { router: () => createAdminAgentsRouter(live), request: 'GET /deleted', text: READ_FAILED_TEXT, ...internal },
   { router: () => createAgentBuilderRouter(live), request: `POST /mcp-servers/${UUID}/discover`, code: 'mcp_discover_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'mcp_discover_failed' } },
   { router: () => createAgentBuilderRouter(live), request: 'GET /skills', text: READ_FAILED_TEXT, ...internal },
 ];

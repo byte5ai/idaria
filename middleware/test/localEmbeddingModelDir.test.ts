@@ -167,7 +167,7 @@ describe('OM-97 legacy weight adoption', () => {
     // to fail on its own, because the legacy location is a read-only
     // application bundle, which is the entire premise of OM-97. Sharing a
     // `try` with the copy turned that EPERM into "adoption failed" and sent
-    // the operator off to re-download 129 MB they already had.
+    // the administrator off to re-download 129 MB they already had.
     const root = tempRoot();
     const legacy = path.join(root, 'legacy');
     const target = path.join(root, 'target');
@@ -194,7 +194,7 @@ describe('OM-97 legacy weight adoption', () => {
         assert.ok(fs.existsSync(path.join(modelPath(target), file)), file);
       }
       // Said out loud rather than swallowed — it is dead disk space, and the
-      // operator is the only one who can reclaim it.
+      // administrator is the only one who can reclaim it.
       assert.ok(logged.some((m) => /could not be removed/.test(m)));
     } finally {
       fs.chmodSync(legacyParent, 0o755);

@@ -10,7 +10,7 @@ export interface ConductorWorkflow {
   description: string | null;
   status: 'enabled' | 'disabled';
   activeVersionId: string | null;
-  /** The number behind `activeVersionId` (the `v4` an operator sees). Optional so
+  /** The number behind `activeVersionId` (the `v4` an administrator sees). Optional so
    *  fakes/fixtures keep typechecking; null when nothing is published. */
   activeVersionNumber?: number | null;
   /** Template provenance (#478): which template manifest (id + version) this
@@ -132,7 +132,7 @@ export class ConductorWorkflowStore {
     // the event router never event-triggers an ephemeral workflow: those are
     // run-scoped (exactly one run, started by createEphemeralRun), not standing
     // event subscribers. The reaped_at filter extends the same contract to deleted
-    // manual workflows (operator DELETE, logical shape): hidden from the library and
+    // manual workflows (administrator DELETE, logical shape): hidden from the library and
     // never event-triggered again, while the row stays as audit trace.
     const r = await this.pool.query<WorkflowRow>(
       `SELECT ${WORKFLOW_COLS} FROM conductor_workflows WHERE origin = 'manual' AND reaped_at IS NULL ORDER BY created_at DESC`,
@@ -170,7 +170,7 @@ export class ConductorWorkflowStore {
     return r.rows.map((row) => ({ workflow: toWorkflow(row), graph: row.graph }));
   }
 
-  /** #330 round 4 — the operator lens over live moderations: every not-yet-
+  /** #330 round 4 — the administrator lens over live moderations: every not-yet-
    *  reaped ephemeral workflow. Deliberately a separate method: the library
    *  list() above stays user-authored-only by contract. */
   async listEphemeralActive(): Promise<ConductorWorkflow[]> {
@@ -313,7 +313,7 @@ export class ConductorWorkflowStore {
   }
 
   /** True while any run of any of the workflow's versions is active —
-   *  deletion is blocked then (the operator cancels via the #759 route first).
+   *  deletion is blocked then (the administrator cancels via the #759 route first).
    *  Shares `ACTIVE_RUN_STATUSES` with the run history that holds that cancel
    *  button: the two drifting apart was #1710. */
   async hasActiveRuns(workflowId: string): Promise<boolean> {

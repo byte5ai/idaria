@@ -279,7 +279,7 @@ describe('ConductorBuilderAgent.runTurn', () => {
       }),
     ]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'start with a greeting' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'start with a greeting' });
     assert.equal(res.validation.ok, true);
     assert.equal(res.graph.steps.length, 1);
     assert.equal(res.graph.entryStepId, 's1');
@@ -299,7 +299,7 @@ describe('ConductorBuilderAgent.runTurn', () => {
       }),
     ]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'break it' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'break it' });
     assert.equal(res.validation.ok, false);
     assert.ok(res.validation.errors.some((e) => e.code === 'unknown_entry_step'));
     assert.equal(res.graph.steps.length, 1); // draft still returned for the user to see
@@ -318,7 +318,7 @@ describe('ConductorBuilderAgent.runTurn', () => {
       }),
     ]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'make a step' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'make a step' });
     assert.equal(calls(), 2);
     assert.equal(res.validation.ok, true);
     assert.equal(res.reply, 'fixed');
@@ -335,25 +335,25 @@ describe('ConductorBuilderAgent.runTurn', () => {
     });
     const { registry, calls } = stubRegistry([draft('/relative'), draft('https://hooks.example.com/in')]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'post to our hook' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'post to our hook' });
     assert.equal(calls(), 2, 'the publish-only refusal triggered the correction attempt');
     assert.equal(res.validation.ok, true);
     assert.equal(res.reply, 'posts to https://hooks.example.com/in');
   });
 
-  it('#2586 — reports an operator account UUID as a human principal like the publish does', async () => {
+  it('#2586 — reports an administrator account UUID as a human principal like the publish does', async () => {
     const ref = '55197aac-0332-4978-9b11-bbae73fc2994';
     const { registry } = stubRegistry([
       JSON.stringify({
-        reply: 'asks the operator',
+        reply: 'asks the admin',
         patches: [
           { op: 'add_step', step: { id: 's1', kind: 'human', human: { principal: { kind: 'user', ref }, channel: 'teams', message: 'Approve?' } } },
           { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
         ],
       }),
     ]);
-    const agent = new ConductorBuilderAgent({ getRegistry: () => registry, isOperatorAccountId: async (id) => id === ref });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'let me approve' });
+    const agent = new ConductorBuilderAgent({ getRegistry: () => registry, isAdminAccountId: async (id) => id === ref });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'let me approve' });
     assert.equal(res.validation.ok, false);
     assert.ok(res.validation.errors.some((e) => e.code === 'invalid_user_ref'));
   });
@@ -371,7 +371,7 @@ describe('ConductorBuilderAgent.runTurn', () => {
       getRegistry: () => registry,
       listActions: () => [{ id: 'mcp:crm:create_lead', serverName: 'CRM', requiredInputs: ['name'] }],
     });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'create a lead' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'create a lead' });
     assert.equal(calls(), 2, 'invalid_action_input triggered the correction attempt');
     assert.match(prompts[1] ?? '', /invalid_action_input/);
     assert.match(prompts[1] ?? '', /do not invent a URL or any other value/);
@@ -394,7 +394,7 @@ describe('ConductorBuilderAgent.runTurn', () => {
       // The live catalog knows its action ids; validating against it would flag the placeholder.
       templateKnownRefs: () => ({ actionIds: ['mcp:crm:create_lead'] }),
     });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'book the invoice' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'book the invoice' });
     assert.equal(calls(), 1);
     assert.equal(res.validation.ok, true);
     assert.equal(res.graph.steps.length, 1, 'the placeholder step is kept');
@@ -414,10 +414,10 @@ describe('ConductorBuilderAgent.runTurn', () => {
     ]);
     const agent = new ConductorBuilderAgent({
       getRegistry: () => registry,
-      isOperatorAccountId: () => Promise.reject(new Error('connection terminated')),
+      isAdminAccountId: () => Promise.reject(new Error('connection terminated')),
       log: (m) => logs.push(m),
     });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'let someone approve' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'let someone approve' });
     assert.equal(res.validation.ok, true);
     assert.ok(logs.some((l) => l.includes('account lookup failed')), logs.join('\n'));
   });
@@ -425,19 +425,19 @@ describe('ConductorBuilderAgent.runTurn', () => {
   it('#2241 — maps a CLI privacy refusal of the default agent to ConductorBuilderUnavailableError', async () => {
     const { registry, calls } = stubRegistry([CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await assert.rejects(() => agent.runTurn({ viewer: 'operator', message: 'hi' }), ConductorBuilderUnavailableError);
+    await assert.rejects(() => agent.runTurn({ viewer: 'admin', message: 'hi' }), ConductorBuilderUnavailableError);
     assert.equal(calls(), 1);
   });
 
   it('#2241 — and a blocked prompt-mask notice the same way', async () => {
     const { registry } = stubRegistry([PROMPT_MASK_BLOCKED_ANSWER]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await assert.rejects(() => agent.runTurn({ viewer: 'operator', message: 'hi' }), ConductorBuilderUnavailableError);
+    await assert.rejects(() => agent.runTurn({ viewer: 'admin', message: 'hi' }), ConductorBuilderUnavailableError);
   });
 
   it('throws ConductorBuilderUnavailableError when no registry is present', async () => {
     const agent = new ConductorBuilderAgent({ getRegistry: () => undefined });
-    await assert.rejects(() => agent.runTurn({ viewer: 'operator', message: 'hi' }), ConductorBuilderUnavailableError);
+    await assert.rejects(() => agent.runTurn({ viewer: 'admin', message: 'hi' }), ConductorBuilderUnavailableError);
   });
 
   it('turn response carries NO templateProposals key when the agent proposes none (v1 shape regression)', async () => {
@@ -475,7 +475,7 @@ describe('ConductorBuilderAgent.runTurn', () => {
       'sorry, no json here',
     ]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    const res = await agent.runTurn({ viewer: 'operator', graph: base, message: 'edit it' });
+    const res = await agent.runTurn({ viewer: 'admin', graph: base, message: 'edit it' });
     assert.equal(calls(), 2);
     assert.equal(res.reply, 'attempt0');
     assert.equal(res.validation.ok, false);
@@ -512,7 +512,7 @@ describe('ConductorBuilderAgent template awareness', () => {
   it('renders NO template section without a catalog (v1 prompt regression)', async () => {
     const { registry, prompts } = stubRegistry([cleanResponse]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await agent.runTurn({ viewer: 'operator', graph: validBaseGraph(), message: 'hello' });
+    await agent.runTurn({ viewer: 'admin', graph: validBaseGraph(), message: 'hello' });
     assert.ok(!prompts[0].includes('WORKFLOW TEMPLATE CATALOG'));
     assert.ok(!prompts[0].includes('templateProposals'));
   });
@@ -549,7 +549,7 @@ describe('ConductorBuilderAgent template awareness', () => {
 
   // #1713 — an event-slot guess outside the catalog survives: the instantiate form's
   // event slot is free text (an event id is minted by whoever emits it), so stripping the
-  // guess would hand the operator an empty field for a value the route accepts.
+  // guess would hand the administrator an empty field for a value the route accepts.
   it('keeps an event-slot prefill the known-event catalog does not contain', async () => {
     const eventTemplate: TemplateSummary = {
       ...vacationTemplate,
@@ -704,14 +704,14 @@ describe('ADR-0012 — the builder runs on the instance default agent', () => {
       },
     } as unknown as AgentRuntimeRegistry;
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await agent.runTurn({ viewer: 'operator', message: 'hi' });
+    await agent.runTurn({ viewer: 'admin', message: 'hi' });
     assert.deepEqual([...new Set(asked)], ['assistant']);
   });
 
   it('refuses loudly when no default agent is set', async () => {
     const registry = { instanceDefaultSlug: () => undefined, get: () => undefined } as unknown as AgentRuntimeRegistry;
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await assert.rejects(() => agent.runTurn({ viewer: 'operator', message: 'hi' }), /no default agent is set/);
+    await assert.rejects(() => agent.runTurn({ viewer: 'admin', message: 'hi' }), /no default agent is set/);
   });
 });
 
@@ -733,7 +733,7 @@ describe('builder — declared trigger kinds (ADR 0435)', () => {
       getRegistry: () => registry,
       knownRefs: () => ({ workflowSlugs: ['invoice-intake'] }),
     });
-    await agent.runTurn({ viewer: 'operator', message: 'start after the intake', graph: validBaseGraph() });
+    await agent.runTurn({ viewer: 'admin', message: 'start after the intake', graph: validBaseGraph() });
     assert.match(prompts[0] ?? '', /kind: 'manual'\|'event'\|'cron'\|'workflow'/);
     assert.match(prompts[0] ?? '', /KNOWN WORKFLOW SLUGS \(for workflow triggers\): invoice-intake/);
     assert.match(prompts[0] ?? '', /Never use kind 'channel' or 'agent'/);
@@ -753,7 +753,7 @@ describe('builder — declared trigger kinds (ADR 0435)', () => {
         graph: { entryStepId: 'draft', steps: [{ id: 'draft', kind: 'agent', agentId: 'clerk' }], transitions: [] },
       }],
     });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'pass the answer on', graph: draft });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'pass the answer on', graph: draft });
     // The follow-up run inherits the source run's labels instead (ADR 0438 §4).
     assert.deepEqual(res.validation.errors.map((e) => e.code), []);
   });

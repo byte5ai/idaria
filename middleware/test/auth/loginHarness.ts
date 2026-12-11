@@ -8,7 +8,7 @@
  * a shared limiter would leak budget between cases.
  *
  * The real admin users router is mounted too, at /api/v1/admin/users, behind
- * a fixed operator session and wired to the same limiter and device cookies
+ * a fixed administrator session and wired to the same limiter and device cookies
  * as production wires it — so a reset, disable or delete in a test takes the
  * production path.
  */
@@ -212,11 +212,11 @@ export interface Harness {
   audit: AuditEntryInput[];
 }
 
-/** The operator the mounted admin users router acts for — not a stored user. */
-const OPERATOR_SESSION = {
-  sub: 'operator@example.com',
-  email: 'operator@example.com',
-  display_name: 'Operator',
+/** The administrator the mounted admin users router acts for — not a stored user. */
+const ADMIN_SESSION = {
+  sub: 'signed-in-admin@example.com',
+  email: 'signed-in-admin@example.com',
+  display_name: 'Admin',
   role: 'admin' as const,
   provider: LOCAL_PROVIDER_ID,
 };
@@ -291,7 +291,7 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
   app.use(
     '/api/v1/admin/users',
     (req, _res, next) => {
-      signIn(req, OPERATOR_SESSION);
+      signIn(req, ADMIN_SESSION);
       next();
     },
     createAdminUsersRouter({
@@ -305,7 +305,7 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
   return { app, store, provider, verifies, limiter, devices, clock, audit };
 }
 
-/** An admin users route call as the operator (`POST …/reset-password`, `PATCH`, `DELETE`). */
+/** An admin users route call as the administrator (`POST …/reset-password`, `PATCH`, `DELETE`). */
 export function admin(
   h: Harness,
   method: 'POST' | 'PATCH' | 'DELETE',

@@ -55,7 +55,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
- * Danger-Zone memory purge — operator-facing admin endpoints.
+ * Danger-Zone memory purge — administrator-facing admin endpoints.
  *
  * Mounted at `/api/v1/admin/memory/purge` behind `requireAuth` (cookie
  * session JWT), consistent with the other `/api/v1/admin/*` routers
@@ -132,7 +132,7 @@ export interface MemoryPurgeDeps extends PluginDataRouterDeps {
   /** #1843 — the processes a person created go with a user purge. Resolved
    *  per call: the provider can change at runtime. */
   processMemory?: () => ProcessMemoryService | undefined;
-  /** ADR-0420 — the person's rows of the operator direct-send log go with a
+  /** ADR-0420 — the person's rows of the administrator direct-send log go with a
    *  user purge (ADR-0186). */
   directSends?: DirectSendsPurge;
   /** ADR-0415 — the person's uploads and their `turnUploads@1` audit rows go
@@ -695,9 +695,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     // Server-side type-to-confirm: 'all' demands the fixed phrase; every
     // other axis demands the selector be re-typed verbatim.
     //
-    // "Verbatim" means the string the OPERATOR typed, never the `ctxKey` the
+    // "Verbatim" means the string the ADMINISTRATOR typed, never the `ctxKey` the
     // purge service derives from it. Confirming against the derived key would
-    // make the gesture unperformable (the operator cannot type a sha256 stem)
+    // make the gesture unperformable (the administrator cannot type a sha256 stem)
     // and would silently accept two different selectors that normalise to one
     // key — the confirmation must guard the input, not the normalisation.
     const expected = axis === 'all' ? CONFIRM_ALL : rawSelector;

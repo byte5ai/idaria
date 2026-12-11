@@ -10,7 +10,7 @@
  *   2. The server renders `data-table` and `data-list` sections from
  *      the raw, pre-tokenisation tool result data captured during
  *      `processToolResult`.
- *   3. `static-markdown` sections embed verbatim operator-authored
+ *   3. `static-markdown` sections embed verbatim administrator-authored
  *      text.
  *   4. The composed output is the final user-facing payload.
  *
@@ -124,7 +124,7 @@ export interface RoutineDataListSection {
 
 /**
  * Verbatim markdown emitted by the renderer with no LLM or data
- * involvement. Use for operator-authored disclaimers, contact lines,
+ * involvement. Use for administrator-authored disclaimers, contact lines,
  * static instructions.
  */
 export interface RoutineStaticMarkdownSection {
@@ -140,7 +140,7 @@ export type RoutineTemplateSection =
 
 /**
  * Top-level template attached to a routine row. The agent runtime
- * checks for its presence to decide which pipeline to run. Operator
+ * checks for its presence to decide which pipeline to run. Administrator
  * UI / admin API persist the JSON blob.
  */
 export interface RoutineOutputTemplate {
@@ -160,7 +160,7 @@ export function isStaticOnlyTemplate(template: RoutineOutputTemplate): boolean {
 /**
  * Narrow type-guard the agent runtime uses to validate a JSONB blob
  * fetched from Postgres before treating it as a template. Defensive
- * against operator typos and schema drift. Returns the typed value
+ * against administrator typos and schema drift. Returns the typed value
  * on success, or a descriptive error message string on failure.
  *
  * Validation is shallow — structural shape only, not semantic

@@ -111,7 +111,7 @@ function installedTeamRoomAccess(): TeamRoomAccess | undefined {
 
 /**
  * ADR-0389 — who gave a person an agent in a room they invited it into.
- * `givenBy` is the giver's routing principal; absent = the operator gave it,
+ * `givenBy` is the giver's routing principal; absent = the administrator gave it,
  * and it rests on nobody.
  */
 export interface RoomAccessGiver {

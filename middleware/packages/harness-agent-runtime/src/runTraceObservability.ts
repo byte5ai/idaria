@@ -10,7 +10,7 @@
  * properties of the surrounding code say it should not be promised to be:
  *
  *  1. **The graph sink is optional by construction.** `SessionLogger` guards
- *     every ingest behind `if (this.graph)`; an operator can run idaria with no
+ *     every ingest behind `if (this.graph)`; an administrator can run idaria with no
  *     knowledge-graph plugin at all. A record that exists only when an optional
  *     subsystem happens to be installed cannot be the artefact a compliance
  *     answer rests on.
@@ -70,7 +70,7 @@ export const RUN_TRACE_RECORDED = 'recorded' satisfies RunTraceOutcome;
 export type RunTraceOutcomeCounts = Readonly<Record<RunTraceOutcome, number>>;
 
 /** #1082 — the service name the agent runtime plugin publishes its shared
- *  {@link RunTraceOutcomeStats} under, so an operator surface
+ *  {@link RunTraceOutcomeStats} under, so an administrator surface
  *  (`GET /api/admin/run-trace`) can read the counts without a reference into
  *  the plugin. */
 export const RUN_TRACE_STATS_SERVICE = 'runTraceStats';
@@ -137,7 +137,7 @@ export class RunTraceOutcomeStats {
   }
 }
 
-/** Operator-facing explanation per drop reason. Kept next to the union so a new
+/** Administrator-facing explanation per drop reason. Kept next to the union so a new
  *  member cannot be added without a line a human can act on. */
 const DROP_REASON_TEXT: Readonly<Record<Exclude<RunTraceOutcome, 'recorded'>, string>> =
   Object.freeze({

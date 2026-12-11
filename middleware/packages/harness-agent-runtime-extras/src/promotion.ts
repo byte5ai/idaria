@@ -57,7 +57,7 @@ export type PromotionRetiredReason =
   | 'no_person_owner'
   | 'hygiene'
   // #2294 / ADR-0263 — the discretion check refused it. Retired so it does
-  // not take a slot of every later run; an operator can allow it again.
+  // not take a slot of every later run; an administrator can allow it again.
   | 'discretion';
 
 /**

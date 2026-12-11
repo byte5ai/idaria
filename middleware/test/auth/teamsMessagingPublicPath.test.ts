@@ -75,7 +75,7 @@ describe('the Teams messaging webhook is reachable without a session', () => {
       createRequireAuth({
         identity: requestIdentity,
         signingKey: new Uint8Array(64).fill(9),
-        whitelist: new EmailWhitelist('operator@example.com'),
+        whitelist: new EmailWhitelist('admin@example.com'),
         publicPaths: publicPaths(),
       }),
       Router(),
@@ -175,7 +175,7 @@ describe('the Teams messaging webhook is reachable without a session', () => {
         res.status,
         200,
         `${path} must reach the Bot Framework adapter, which is what authenticates ` +
-          'it (Teams sends a Bot-issued bearer token, never an operator session ' +
+          'it (Teams sends a Bot-issued bearer token, never an administrator session ' +
           `cookie). Got ${String(res.status)} ${res.body} — a 401 here is the ` +
           'session guard answering before routing, i.e. a silent bot.',
       );

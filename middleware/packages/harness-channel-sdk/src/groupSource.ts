@@ -15,9 +15,9 @@
  *
  * ## Shape borrowed from `ProviderRegistry`, and why the split matters MORE here
  *
- * `auth/providerRegistry.ts` separates a **catalog** (the superset an operator
+ * `auth/providerRegistry.ts` separates a **catalog** (the superset an administrator
  * allowed via env) from the **active registry** (what the admin UI switched on),
- * so "a compromised admin can never enable a provider the operator didn't
+ * so "a compromised admin can never enable a provider the administrator didn't
  * intend". A group source is strictly more dangerous than an auth provider: an
  * auth provider decides *whether you get in*, a group source decides *what you
  * are once inside*. Silently registering one is privilege escalation with no
@@ -64,7 +64,7 @@ export type GroupLookup =
   | {
       readonly outcome: 'unavailable';
       readonly code: GroupLookupUnavailableCode;
-      /** Operator-readable. Belongs in logs, never in an HTTP body. */
+      /** Administrator-readable. Belongs in logs, never in an HTTP body. */
       readonly message: string;
     };
 
@@ -73,7 +73,7 @@ export type GroupLookup =
  * HR record, a local table.
  *
  * Mirrors `AuthProvider`: a stable `id` the registry keys on, a `displayName`
- * for operator surfaces, and one async method. Implementations live outside
+ * for administrator surfaces, and one async method. Implementations live outside
  * this package (`middleware/src`), so this file stays dependency-free and
  * importable from the agent runtime, the kernel and the middleware alike.
  */
@@ -104,12 +104,12 @@ export interface AggregateGroupLookup {
   readonly groups: readonly string[];
   /** True iff at least one active source failed to answer. */
   readonly partial: boolean;
-  /** Per-source outcome, in registration order. For operator diagnostics. */
+  /** Per-source outcome, in registration order. For administrator diagnostics. */
   readonly bySource: readonly { readonly sourceId: string; readonly lookup: GroupLookup }[];
 }
 
 /**
- * The superset of sources the operator allowed. Built once at boot from
+ * The superset of sources the administrator allowed. Built once at boot from
  * configuration and immutable thereafter — the admin UI may only activate
  * something that already exists here.
  */
@@ -156,7 +156,7 @@ export class GroupSourceRegistry {
 
   /**
    * Activate a catalogued source by id. Returns false when the id is not in the
-   * catalog — the operator gate. Callers must treat `false` as "refused", never
+   * catalog — the administrator gate. Callers must treat `false` as "refused", never
    * retry by constructing the source themselves.
    */
   activate(catalog: GroupSourceCatalog, id: string): boolean {

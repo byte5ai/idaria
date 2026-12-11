@@ -2,7 +2,7 @@
  * ADR-0387 — whether a lead and one of its members can have a team
  * consultation at all, as far as the two agents themselves decide it. One
  * rule for the consultation broker (which adds what only a turn knows: the
- * person, the room, an unattended run) and for the operator routes that tell
+ * person, the room, an unattended run) and for the administrator routes that tell
  * the org chart whether the lead can ask its member.
  */
 

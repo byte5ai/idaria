@@ -5,7 +5,7 @@ import tls from 'node:tls';
 import { Agent, buildConnector } from 'undici';
 
 /**
- * ADR-0395 — the dispatcher `ctx.http` uses for a host with operator-set TLS
+ * ADR-0395 — the dispatcher `ctx.http` uses for a host with administrator-set TLS
  * trust.
  *
  * The extra certificate is bound to the host, not to the dispatcher: a

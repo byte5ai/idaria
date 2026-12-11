@@ -1,9 +1,9 @@
 /**
- * ADR 0424 — access scopes: a plugin names what needs protecting, the operator
+ * ADR 0424 — access scopes: a plugin names what needs protecting, the administrator
  * decides who gets it, the kernel checks it.
  *
  * A plugin declares scopes in `permissions.access_scopes` of its manifest
- * ({@link AccessScopeDeclaration}). The operator binds each scope to people
+ * ({@link AccessScopeDeclaration}). The administrator binds each scope to people
  * and groups on the plugin's consent surface. The kernel then checks a scope
  *
  *  - at a route registered with `{ scope }` (`RouteRegisterOptions.scope`),
@@ -62,7 +62,7 @@ export const ACCESS_SCOPE_REQUIRED_STATUS = 403;
 export const ROUTE_CALLER_REQUEST_KEY = 'idariaCaller';
 
 /**
- * Text for the operator: a locale map (`{ en: …, de: … }`), or a bare string,
+ * Text for the administrator: a locale map (`{ en: …, de: … }`), or a bare string,
  * which reads as English (the manifest rule of `identity.description`).
  */
 export type AccessScopeText = string | Readonly<Record<string, string>>;
@@ -82,9 +82,9 @@ export interface AccessScopeDeclaration {
   /** Local id ({@link ACCESS_SCOPE_ID_PATTERN}). The kernel names the scope
    *  `<plugin id>:<id>`; a plugin cannot name another plugin's scope. */
   readonly id: string;
-  /** What the operator binds, in a few words. */
+  /** What the administrator binds, in a few words. */
   readonly label: AccessScopeText;
-  /** What a holder gets to see or do: the operator decides on this sentence. */
+  /** What a holder gets to see or do: the administrator decides on this sentence. */
   readonly reason: AccessScopeText;
 }
 
@@ -247,7 +247,7 @@ export type RouteCallerKind = 'session' | 'teams-sso';
 /**
  * Why a caller holds a scope.
  *
- *  - `binding`: the operator bound the scope to this person, or to a group
+ *  - `binding`: the administrator bound the scope to this person, or to a group
  *    the person is in.
  *  - `administrator`: no binding covers the person; they hold the scope
  *    because the kernel resolved them to an administrator account

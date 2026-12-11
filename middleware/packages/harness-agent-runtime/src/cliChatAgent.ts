@@ -520,7 +520,7 @@ const CLI_LIMIT_FAILURE_RE = /usage limit|limit reached|rate.?limit|too many req
 
 /**
  * #1325 — the error a CLI turn fails with when the CLI ended it with a terminal
- * `is_error` result. Says what to do for the causes an operator can fix (login,
+ * `is_error` result. Says what to do for the causes an administrator can fix (login,
  * quota), and keeps the CLI's own text for everything else, so the client's
  * single `error` event names the cause rather than "CLI exited with code 1".
  */
@@ -1006,10 +1006,10 @@ export interface CliChatAgentDeps {
    * #1085 — resolves the `claude` binary this agent spawns, called ONCE PER
    * TURN.
    *
-   * Everything the operator drives — the version badge, the login flow, the
+   * Everything the administrator drives — the version badge, the login flow, the
    * "Install now" button — goes through `resolveCliBin()` in the kernel's
    * `cliBackendDetector`, which prefers `<cliToolsDir>/bin/claude` over PATH.
-   * This path spawned the bare name, so an operator could install a newer CLI
+   * This path spawned the bare name, so an administrator could install a newer CLI
    * through the UI, watch the badge update, and still have every turn run the
    * image binary — including the version probe below that decides whether
    * `--restricted` is passed, which is why the gate quietly dropped the flag
@@ -1018,7 +1018,7 @@ export interface CliChatAgentDeps {
    * A function, not a string, because `resolveCliBin` evaluates `existsSync`
    * at call time and an install is expected to take effect on the next turn:
    * a string resolved at construction would miss exactly the install the
-   * operator just performed. Wired by `buildAgentRuntime` from the
+   * administrator just performed. Wired by `buildAgentRuntime` from the
    * kernel's `cliBinaryResolver` service (the rule has to live in the
    * application layer, which this package cannot import). Left unset (unit
    * tests, legacy hosts) the bare name is spawned, the pre-#1085 behaviour.
@@ -1234,7 +1234,7 @@ export interface CliChatAgentDeps {
    * turns (a privacy shield service is installed). While it holds, a turn runs
    * only with a privacy handle — its own ({@link turnPrivacy}) or the one of
    * the turn that called it — and is refused otherwise (fail closed), exactly
-   * as under the org policy. Absent → only the org policy decides (operator
+   * as under the org policy. Absent → only the org policy decides (administrator
    * tools, ADR-0196).
    */
   readonly privacyShielded?: () => boolean;
@@ -1248,7 +1248,7 @@ export interface CliChatAgentDeps {
   readonly turnPrivacy?: (input: ChatTurnInput, turnId: string) => CliTurnPrivacy | undefined;
   /**
    * The language a notice to the user is written in, for `input`: the turn's
-   * AI-disclosure locale, else the operator's configured one
+   * AI-disclosure locale, else the administrator's configured one
    * (`AgentRuntime.noticeLocale`). Absent or `undefined` → German.
    */
   readonly noticeLocale?: (input: ChatTurnInput) => string | undefined;
@@ -1269,7 +1269,7 @@ export interface CliPriorTurn {
  * give a chat the same depth of short-term memory. A shorter window brings the
  * #1096 symptom back on this provider — the model presents the last few turns
  * as the whole chat, with no disclosure note, because the tail DID
- * read. The operator's `context_tail_size` overrides it: `buildAgentRuntime`
+ * read. The administrator's `context_tail_size` overrides it: `buildAgentRuntime`
  * passes the ContextRetriever's `tailSize` as `sessionTailSize` (#1087).
  */
 export const DEFAULT_CLI_SESSION_TAIL_SIZE = 10;
@@ -1388,7 +1388,7 @@ export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE =
   'Subscription CLI), und für diese Anfrage stand der Datenschutz-Schild ' +
   'nicht bereit. Deshalb ' +
   'wurde nichts an das Sprachmodell gesendet. Bitte wende dich an deinen ' +
-  'Betreiber: Er kann dem Agenten unter LLM-Zugang einen Anbieter mit ' +
+  'Administrator: Er kann dem Agenten unter LLM-Zugang einen Anbieter mit ' +
   'API-Schlüssel zuweisen.';
 /** #1535 — the same answer in English. */
 export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_EN =
@@ -1397,7 +1397,7 @@ export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_EN =
   'on every request. This agent runs on the Claude subscription CLI, and the ' +
   'Privacy Shield was not available for this request, so nothing was sent to ' +
   'the language model. ' +
-  'Please contact your operator, who can assign this agent a provider with an ' +
+  'Please contact your administrator, who can assign this agent a provider with an ' +
   'API key under LLM access.';
 
 /** #1535 — both languages, for a caller that has no turn locale. */
@@ -1430,14 +1430,14 @@ export function cliPrivacyShieldRequiredAnswer(locale: string | undefined): stri
 }
 
 /**
- * What the operator reads in the log for every refused turn: the cause and
- * both ways out. The user only sees "contact your operator", so this line is
- * where the operator learns which switch did it.
+ * What the administrator reads in the log for every refused turn: the cause and
+ * both ways out. The user only sees "contact your administrator", so this line is
+ * where the administrator learns which switch did it.
  */
 export const CLI_PRIVACY_SHIELD_REQUIRED_LOG =
   'turn refused: IDARIA_PRIVACY_FORCE_SHIELDED is set and this Claude subscription ' +
   'CLI (claude-cli) turn has no Privacy Shield handle (no privacy shield running, ' +
-  'or a CLI helper/operator tool outside a shielded turn). Install the privacy ' +
+  'or a CLI helper/admin tool outside a shielded turn). Install the privacy ' +
   'guard, assign this agent a provider with an API key under LLM access, or ' +
   'unset IDARIA_PRIVACY_FORCE_SHIELDED.';
 
@@ -2002,7 +2002,7 @@ export class CliChatAgent implements ChatAgent {
       toolCalls: parser.toolCalls(),
       iterations: parser.iterations(),
       // `RunStatus` stays binary; the degraded nuance lives on the event.
-      // The operator detail of the row: the first line, capped. A CLI failure
+      // The administrator detail of the row: the first line, capped. A CLI failure
       // can carry the whole stderr; the full text is in the log line above,
       // under the same reference.
       runTrace: { ...traced, status: 'error', error: runTraceFailureDetail(error) },
@@ -2139,7 +2139,7 @@ export class CliChatAgent implements ChatAgent {
     }
   }
 
-  /** The refusal for `input`'s language, logged for the operator. */
+  /** The refusal for `input`'s language, logged for the administrator. */
   private refusalAnswer(input: ChatTurnInput): string {
     const cause = this.forceShielded() ? CLI_PRIVACY_SHIELD_REQUIRED_LOG : CLI_PRIVACY_SHIELD_ACTIVE_LOG;
     (this.deps.logger ?? consoleSpawnLogger).warn(cause, {
@@ -2333,7 +2333,7 @@ export class CliChatAgent implements ChatAgent {
       this.deps.sessionTail === undefined ||
       input.sessionScope === undefined
     ) {
-      // `limit === 0` is an operator who turned the tail read off; the model
+      // `limit === 0` is an administrator who turned the tail read off; the model
       // still has to know it is answering without the chat's earlier turns.
       // Handled here rather than by `slice`, where `-0` returns the WHOLE array.
       return { turns: [], available: false };
@@ -2934,7 +2934,7 @@ export class CliChatAgent implements ChatAgent {
         const halt = modelCallHaltFor(haltedAgent);
         if (halt === undefined) return;
         logger.warn('claude CLI turn stopped by a kill switch', { agent: haltedAgent ?? 'default' });
-        failRuntime(new ModelCallRefusedError('kill_switch', `stopped by an operator (${halt})`));
+        failRuntime(new ModelCallRefusedError('kill_switch', `stopped by an administrator (${halt})`));
       }, CLI_HALT_POLL_MS);
       haltTimer.unref();
 

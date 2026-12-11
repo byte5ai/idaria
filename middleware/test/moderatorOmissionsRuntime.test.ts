@@ -255,7 +255,7 @@ describe('moderator runtime omissions', () => {
 
   it('plugin grants: a reload rebuilds a moderator when the engine binding changed, rows unchanged', async () => {
     // Found in the integration run: at boot the moderators are built before
-    // the operator's SQL grants can be read, so the engine row was dropped;
+    // the administrator's SQL grants can be read, so the engine row was dropped;
     // the rows never change afterwards, the diff stayed empty and the
     // moderator had no tools until the next restart (which repeated it).
     const { deps } = setup();

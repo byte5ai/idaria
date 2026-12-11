@@ -10,7 +10,7 @@
  * silent.
  *
  * The witness rule still saves the installation (the schema objects are there,
- * so the files are seeded anyway), but the operator loses the one number that
+ * so the files are seeded anyway), but the administrator loses the one number that
  * makes a restore visible: the DISAGREEMENT between what core recorded and
  * what the catalog shows. So the link is asserted rather than assumed.
  *

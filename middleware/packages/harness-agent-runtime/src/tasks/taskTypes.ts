@@ -383,7 +383,7 @@ export interface TaskReapResult {
    * {@link TaskReapOptions.staleAfterMs}, plus — only when
    * {@link TaskReapOptions.parkedStaleAfterMs} was supplied — `input_required`
    * tasks past that separate window. The two carry different `error` strings on
-   * the row, so an operator can still tell them apart.
+   * the row, so an administrator can still tell them apart.
    */
   readonly staleFailed: number;
   /** Terminal tasks deleted. */

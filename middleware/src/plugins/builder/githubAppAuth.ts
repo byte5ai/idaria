@@ -7,7 +7,7 @@ import { mintAppJwt } from '../../services/githubAppJwt.js';
  * Why a GitHub App and not a PAT for an OPEN-SOURCE product:
  *
  *   - Installation tokens are short-lived (≈1 h) and auto-rotating, so a
- *     leak from the operator's own infra has a small blast radius and is
+ *     leak from the administrator's own infra has a small blast radius and is
  *     centrally revocable by uninstalling the App.
  *   - The App is scoped to `issues:write` on exactly the target repo —
  *     it cannot push code, read private repos, or touch other repos.

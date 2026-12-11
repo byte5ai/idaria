@@ -280,13 +280,13 @@ describe('McpSourceClient', () => {
     assert.equal(entries.length, 1);
     assert.equal(entries[0]?.transport, 'sse');
     // Issue #541: an sse-only entry stays importable (the MCP removal window is
-    // open) but is flagged so the operator sees what they are signing up for.
+    // open) but is flagged so the administrator sees what they are signing up for.
     assert.equal(entries[0]?.transportDeprecated, true);
   });
 
   // ── issue #541: deprecated-transport preference on the import path ─────────
   // The marketplace importer is the SECOND way an `sse` row can be minted (the
-  // operator picker is the first), so the deprecation has to bite here too — a
+  // administrator picker is the first), so the deprecation has to bite here too — a
   // UI-only change would keep importing legacy SSE servers from catalogs.
   describe('deprecated transport preference (#541)', () => {
     async function catalogOf(remotes: unknown[]) {
@@ -398,7 +398,7 @@ describe('McpSourceClient', () => {
     // The fast-fail must key off TRANSPORT failure only. A source that
     // answers 200 with a non-JSON body is answering — the local-filter
     // fallback is exactly the rescue path for it, and labelling it
-    // "unreachable" would both skip that path and misinform the operator.
+    // "unreachable" would both skip that path and misinform the administrator.
     it('still falls back to the local filter when the source answers badly', async () => {
       let calls = 0;
       const answersHtml: typeof fetch = (async () => {
@@ -433,7 +433,7 @@ describe('McpSourceClient', () => {
       await assert.rejects(client.catalog(official));
       assert.equal(calls.n, 1);
 
-      // The operator explicitly asking to retry does reach the host again.
+      // The administrator explicitly asking to retry does reach the host again.
       client.invalidate(official.id);
       await assert.rejects(client.search(official, 'strava'));
       assert.equal(calls.n, 2);
@@ -443,7 +443,7 @@ describe('McpSourceClient', () => {
   // Live finding after deploying the fast-fail: registry.modelcontextprotocol.io
   // serves /v0/servers in under a second (66 servers) while ?search= hangs to
   // the full timeout. Failing fast was right, but reporting an error while
-  // holding a perfectly good browse page in cache was not — the operator asked
+  // holding a perfectly good browse page in cache was not — the administrator asked
   // for hits and we had hits.
   describe('falls back to the cached browse page when only search is broken', () => {
     /** Browse answers; the search URL never does. */

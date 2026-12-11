@@ -14,7 +14,7 @@ import {
 /**
  * The agent runtime's setup fields for the sandbox container ceilings. Both
  * Docker paths (`execute` and `publish`) are built from ONE reading of these
- * keys in `plugin.ts`, so this mapping is what an operator's setting reaches.
+ * keys in `plugin.ts`, so this mapping is what an administrator's setting reaches.
  * Precedence per field: setup field > `IDARIA_SANDBOX_*` env > built-in
  * default, the same order `cli_turn_seconds` uses (OM-104).
  */
@@ -64,7 +64,7 @@ describe('readSandboxResourceLimits', () => {
 });
 
 describe('agent runtime manifest — sandbox limit setup fields', () => {
-  it('declares all three keys as optional string fields, so operators can edit them', async () => {
+  it('declares all three keys as optional string fields, so administrators can edit them', async () => {
     const entry = await loadManifestFromPath(MANIFEST);
     assert.ok(entry, 'agent runtime manifest.yaml failed to load');
     const fields = entry.plugin.setup_fields ?? [];

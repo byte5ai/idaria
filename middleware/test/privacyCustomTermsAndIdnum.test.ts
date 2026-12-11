@@ -1,5 +1,5 @@
 /**
- * #760 — operator deny-list (custom terms + vetted patterns), idnum C0
+ * #760 — administrator deny-list (custom terms + vetted patterns), idnum C0
  * coverage, service wiring (config keys → detector, receipt type 'custom'),
  * manifest↔code key wiring, and a smoke run of the CI eval gate.
  */

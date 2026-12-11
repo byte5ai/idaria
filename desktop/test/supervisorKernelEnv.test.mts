@@ -68,7 +68,7 @@ describe('Supervisor.kernelEnv mDNS wiring (OM-70)', () => {
 });
 
 /**
- * The first-user setup wizard needs an operator setup token on every kernel
+ * The first-user setup wizard needs an administrator setup token on every kernel
  * except the desktop app's own: the kernel skips the token only when it sees
  * the supervisor's explicit flag AND a loopback bind. Losing either half here
  * would put a token prompt in front of every fresh desktop install — or, for

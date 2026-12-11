@@ -114,7 +114,7 @@ export async function refreshMcpGrantPolicy(): Promise<void> {
   pluginToolLists = toolListsByGrant(pluginGrants);
   // Privacy Shield bypass is likewise read LIVE at dispatch (epic #459): a
   // reload is additive and won't update a baked marker, so publish the current
-  // bypass set here — an operator toggle takes effect on the next call.
+  // bypass set here — an administrator toggle takes effect on the next call.
   setMcpPrivacyBypassServers(servers.filter((s) => s.privacyBypass).map((s) => s.id));
   setMcpKgIngestServers(servers.filter((s) => s.kgIngest).map((s) => s.id));
 }
@@ -128,15 +128,15 @@ export function isMcpGrantBlocked(serverId: string, toolName: string): boolean {
  *  null to allow. Fail-closed on unscanned pairs. */
 export function mcpDispatchDenial(serverId: string, toolName: string): string | null {
   if (disabledServers.has(serverId)) {
-    return `Error: MCP tool "${toolName}" is unavailable because its server is disabled. An operator can re-enable it in the MCP Control Center.`;
+    return `Error: MCP tool "${toolName}" is unavailable because its server is disabled. An administrator can re-enable it in the MCP Control Center.`;
   }
   const k = key(serverId, toolName);
   const severity = blockedBySeverity.get(k);
   if (severity) {
-    return `Error: MCP tool "${toolName}" is blocked by the scan-verdict policy (unacknowledged "${severity}"). An operator must acknowledge it in the MCP Control Center before it can run.`;
+    return `Error: MCP tool "${toolName}" is blocked by the scan-verdict policy (unacknowledged "${severity}"). An administrator must acknowledge it in the MCP Control Center before it can run.`;
   }
   if (!scannedPairs.has(k)) {
-    return `Error: MCP tool "${toolName}" has no current scan verdict. An operator must run Discover on its server in the MCP Control Center so the tool is scanned before use.`;
+    return `Error: MCP tool "${toolName}" has no current scan verdict. An administrator must run Discover on its server in the MCP Control Center so the tool is scanned before use.`;
   }
   return null;
 }
@@ -189,15 +189,15 @@ export function mcpReachDenial(
   if (!pluginOnlyServers.has(serverId)) return null;
   if (caller.kind === 'plugin' && typeof caller.id === 'string' && caller.id !== '') {
     if (pluginToolLists.get(key(serverId, caller.id))?.has(toolName) === true) return null;
-    return `Error: MCP tool "${toolName}" is not on the tool list the operator granted to plugin "${caller.id}" for this server.`;
+    return `Error: MCP tool "${toolName}" is not on the tool list the administrator granted to plugin "${caller.id}" for this server.`;
   }
-  return `Error: MCP tool "${toolName}" is unavailable here: its server is reserved for plugins with an operator-granted tool list.`;
+  return `Error: MCP tool "${toolName}" is unavailable here: its server is reserved for plugins with an administrator-granted tool list.`;
 }
 
 /**
  * The runtime McpManager's call guard: the scan/disable policy first, then
  * the ADR-0418 reach check with the caller the turn context names. The admin
- * router's own manager (Control Center test calls, operator trust class) keeps
+ * router's own manager (Control Center test calls, administrator trust class) keeps
  * `mcpDispatchDenial` alone.
  */
 export function runtimeMcpCallDenial(serverId: string, toolName: string): string | null {

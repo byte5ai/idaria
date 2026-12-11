@@ -56,7 +56,7 @@ describe('a shared TCP peer (every browser behind the web-ui proxy)', () => {
     for (let i = 0; i < 6; i += 1) {
       await login(h, wrong(`nobody${String(i)}@example.com`), PROXY);
     }
-    // The operator, same proxy address, no device cookie.
+    // The administrator, same proxy address, no device cookie.
     assert.equal((await login(h, right(), PROXY)).status, 200);
 
     // The sender keeps going; a colleague still gets in.
@@ -68,7 +68,7 @@ describe('a shared TCP peer (every browser behind the web-ui proxy)', () => {
 
   it('what bounds a sender there is the global capacity, and a known browser has a reserve in it', async () => {
     const h = await harness({ config: { globalMaxPerMinute: 6, globalDeviceReservePerMinute: 2 } });
-    // The operator signed in from this browser before: it holds a device cookie.
+    // The administrator signed in from this browser before: it holds a device cookie.
     const first = await login(h, right(), PROXY);
     assert.equal(first.status, 200);
     const device = deviceCookieFrom(first);
@@ -78,7 +78,7 @@ describe('a shared TCP peer (every browser behind the web-ui proxy)', () => {
     assertBusy(await sprayUntilRefused(h, () => PROXY));
     assertBusy(await login(h, right(), PROXY));
 
-    // The operator's browser is not an unknown browser.
+    // The administrator's browser is not an unknown browser.
     const back = await login(h, right(), { ...PROXY, headers: { cookie: device } });
     assert.equal(back.status, 200);
   });

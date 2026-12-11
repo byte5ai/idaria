@@ -188,7 +188,7 @@ describe('ADR 0462 — a manifest that declares the retired permission is reject
           'dist/plugin.js': 'export async function activate() { return { close: async () => {} }; }\n',
         }),
         originalFilename: 'asks-an-agent.zip',
-        uploadedBy: 'operator@example.com',
+        uploadedBy: 'admin@example.com',
       })) as typeof result;
     } finally {
       console.warn = original;

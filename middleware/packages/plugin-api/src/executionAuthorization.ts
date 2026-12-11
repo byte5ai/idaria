@@ -326,7 +326,7 @@ export interface ExecutionAuthorizationService {
    *  targets of the process's open `configuring` and `active` scopes.
    *  Asked again by the process that holds it: the same reservation. A
    *  process that lost its own HOME chat's reservation takes it back
-   *  without a link request, unless an operator released it. */
+   *  without a link request, unless an administrator released it. */
   reserveChat(request: {
     agentSlug: string;
     processId: string;

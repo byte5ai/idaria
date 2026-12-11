@@ -91,9 +91,9 @@ export interface RoutineTurnInput {
    */
   conductorBinding?: boolean;
   /**
-   * Operator-addressable principal id used as the Conductor channel-binding key, so proactive
+   * Administrator-addressable principal id used as the Conductor channel-binding key, so proactive
    * reminders / approvals reach this user. For Teams this is the lowercased email/UPN — the id an
-   * operator enters as a group member or human-step principal. Omitted ⇒ the binding falls back to
+   * administrator enters as a group member or human-step principal. Omitted ⇒ the binding falls back to
    * `userId` (the channel-native id, e.g. AAD object id). Does NOT affect routine attribution.
    */
   principalRef?: string;
@@ -102,7 +102,7 @@ export interface RoutineTurnInput {
    * `manage_routine` tool permits this user to create routines that
    * proactively message OTHER people (via `targetEmail` → a
    * `ColdStartTarget`). Channel plugins populate it from their own
-   * governance source (e.g. an operator-configured allowlist of AAD
+   * governance source (e.g. an administrator-configured allowlist of AAD
    * object ids / groups). Omitted ⇒ self-only, unchanged behaviour.
    */
   canTargetOthers?: boolean;
@@ -218,7 +218,7 @@ export interface RoutinesIntegration {
    * leaked forward from an earlier turn (see
    * {@link RoutinesIntegration.captureRoutineTurn}). And never to an
    * unscoped, cross-tenant action: that exists only on the kernel's
-   * authenticated operator routes.
+   * authenticated administrator routes.
    *
    * Kernels before this rule ran an identity-less click unscoped. Channel
    * adapters MUST pass `actor`; channel-teams does since 0.26.1. An adapter

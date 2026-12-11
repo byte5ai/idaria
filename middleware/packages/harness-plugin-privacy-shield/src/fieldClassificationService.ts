@@ -2,7 +2,7 @@
  * #1556 follow-up — the privacy shield's side of the `non_personal_fields`
  * suggestions, wired into the service by `createPrivacyShieldService`.
  *
- * Schema-only observations of masked fields — and of fields an operator rule
+ * Schema-only observations of masked fields — and of fields an administrator rule
  * cleared, flagged `cleared`, so the kernel can re-vet an approval — per
  * (tool, scope, path) plus a bounded, TTL'd value sample per field
  * (`fieldObservations.ts`). The sample
@@ -36,7 +36,7 @@ export interface FieldClassificationDeps {
   /** Tools whose results are never candidates (helper narration, canvas
    *  producers); `v4_*` verbs are excluded by the recorder itself. */
   readonly excludedTools: ReadonlySet<string>;
-  /** The operator deny-list detector, resolved per call. */
+  /** The administrator deny-list detector, resolved per call. */
   readonly customDetector: () => PromptPiiDetector | undefined;
   /** C1 at the near-miss threshold, else at the normal one, while C1 is
    *  configured; `undefined` otherwise. */

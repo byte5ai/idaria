@@ -52,7 +52,7 @@ export interface OwnBotDeps {
 
 export interface OwnBotDisclosure {
   /** The instance's disclosure for this agent on this channel, by the same
-   *  rule as its turn answers. `undefined` = the operator turned it off. */
+   *  rule as its turn answers. `undefined` = the administrator turned it off. */
   /** `text` is the message being posted: the line follows its language (ADR-0320). */
   readonly disclosureFor: (
     agentSlug: string,

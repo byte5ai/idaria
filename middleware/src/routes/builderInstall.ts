@@ -7,7 +7,7 @@ import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import { installedManifestForReview } from '../plugins/packageUploadService.js';
 
-import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import {
   installDraft,
   publishReviewFingerprint,
@@ -160,7 +160,7 @@ export function registerBuilderInstallRoutes(
           draftId,
           ...(review ? { review } : {}),
           ...(allowDowngrade && downgradeConfirmation ? { downgradeConfirmation } : {}),
-          onPackageIngested: (ingest) => recordOperatorAudit(deps.adminAudit, req, {
+          onPackageIngested: (ingest) => recordAdminAudit(deps.adminAudit, req, {
             action: 'plugin.package_upload',
             target: 'plugin:' + ingest.plugin_id,
             before: ingest.replaced_version ? { version: ingest.replaced_version } : null,

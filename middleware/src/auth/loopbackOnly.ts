@@ -3,7 +3,7 @@
  *
  * The primary fix for #669 is that `/api/dev/*` now sits behind the same
  * session gate as every other `/api` route. This is the second half of the
- * issue's suggested direction: an operator who considers that surface
+ * issue's suggested direction: an administrator who considers that surface
  * genuinely local-only can bind it to loopback instead of relying on a code
  * comment saying "LOCAL USE ONLY".
  *

@@ -33,7 +33,7 @@ export interface RefreshSource {
   rowKey?: string;
   /** deterministic post-filter on the RAW records, all clauses AND-ed —
    *  for what the source cannot filter server-side (Odoo has no
-   *  birthday-month operator). Applied before mapping, on every replay. */
+   *  birthday-month administrator). Applied before mapping, on every replay. */
   filter?: RefreshFilter[];
   /** deterministic post-fetch order, applied after `filter`: clauses by
    *  priority (the first is the primary key), ties keep the fetch order. */
@@ -208,7 +208,7 @@ function zonedIsoDate(now: Date, timeZone: string, days: number): string {
 }
 
 /**
- * Relative dates for sources without relative operators (an Odoo domain has
+ * Relative dates for sources without relative administrators (an Odoo domain has
  * no "today"): a recipe input may carry `{today}` / `{today±Nd}` as a whole
  * string value, resolved HERE, at execution, to the calendar date
  * `YYYY-MM-DD` in `timeZone` (the business day, not the server clock). The

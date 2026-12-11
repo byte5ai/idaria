@@ -27,7 +27,7 @@ import {
 } from './_helpers/tlsFixtures.js';
 
 /**
- * ADR-0395 — operator-set TLS trust and the declared rate limit of `ctx.http`.
+ * ADR-0395 — administrator-set TLS trust and the declared rate limit of `ctx.http`.
  *
  * The TLS cases run against real HTTPS servers whose certificates a private
  * test CA issued, because what is decided here is what a TLS handshake
@@ -47,7 +47,7 @@ function causeText(err: unknown): string {
 
 const CERTIFICATE_REFUSED = /UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|unable to verify|self.signed/i;
 
-describe('ctx.http — operator TLS trust', { skip: skipWithoutOpenssl() }, () => {
+describe('ctx.http — administrator TLS trust', { skip: skipWithoutOpenssl() }, () => {
   let ca: TestCa;
   /** Presents a certificate for `localhost`. */
   let named: TestHttpsServer;
@@ -82,7 +82,7 @@ describe('ctx.http — operator TLS trust', { skip: skipWithoutOpenssl() }, () =
     );
   });
 
-  it('reaches the host once the operator added its CA', async () => {
+  it('reaches the host once the administrator added its CA', async () => {
     const http = createHttpAccessor({
       agentId: 'a',
       outbound: ['localhost'],
@@ -154,7 +154,7 @@ describe('ctx.http — operator TLS trust', { skip: skipWithoutOpenssl() }, () =
   it('checks the certificate against the named host when a request names another server', async () => {
     // undici's lower-level API derives the TLS server name from a Host header.
     // The dispatcher must not let that choose the name the certificate has to
-    // match: the operator trusted the CA for `localhost`, nothing else.
+    // match: the administrator trusted the CA for `localhost`, nothing else.
     const agent = createHostTrustAgent({ host: 'localhost', caPem: ca.caPem });
     const reached = wrongName.hosts.length;
     try {
@@ -373,7 +373,7 @@ describe('ctx.http — which requests use a trust dispatcher', () => {
     assert.equal(sent[0]!.url, 'https://erp.internal.example/b');
   });
 
-  it('counts operator host_list hosts as named only in allowlist mode', () => {
+  it('counts administrator host_list hosts as named only in allowlist mode', () => {
     const base = { outbound: ['a.example'], extraHosts: ['b.example'] };
     assert.deepEqual(namedHttpHosts({ ...base, webScanner: true, auditMode: 'allowlist' }), {
       mode: 'allowlist',

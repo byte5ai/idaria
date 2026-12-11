@@ -114,7 +114,7 @@ export interface ConductorDiscussionsCapability {
    * the two things `startHere`/`partnersHere` refuse without. Synchronous and
    * side-effect free, so a plugin can call it once per model round to decide
    * whether to offer its tools. It does not consult the peer gate: that is an
-   * operator switch with its own refusal, not a property of the channel.
+   * administrator switch with its own refusal, not a property of the channel.
    */
   availableHere(): boolean;
 }
@@ -132,14 +132,14 @@ export type PeerGate = (
 
 /**
  * The agent that received the turn is not allowed to talk to peers in this
- * chat — its own switch is off, or no operator enabled it for this
+ * chat — its own switch is off, or no administrator enabled it for this
  * chat. Distinct from an unknown opener: the agent is known and
- * present, the operator simply has not opened the gate.
+ * present, the administrator simply has not opened the gate.
  */
 export class DiscussionPeerDisabledError extends Error {
   constructor(readonly agentSlug: string) {
     super(
-      `agent '${agentSlug}' is not enabled for agent-to-agent chat in this chat — an operator must switch it on for the agent and for this chat`,
+      `agent '${agentSlug}' is not enabled for agent-to-agent chat in this chat — an administrator must switch it on for the agent and for this chat`,
     );
     this.name = 'DiscussionPeerDisabledError';
   }
@@ -155,7 +155,7 @@ export class DiscussionNotGrantedError extends Error {
     readonly agentB: string,
   ) {
     super(
-      `agents '${agentA}' and '${agentB}' may not discuss with each other — an operator must grant consultation in both directions`,
+      `agents '${agentA}' and '${agentB}' may not discuss with each other — an administrator must grant consultation in both directions`,
     );
     this.name = 'DiscussionNotGrantedError';
   }

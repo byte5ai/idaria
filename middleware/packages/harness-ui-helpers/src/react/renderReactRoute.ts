@@ -136,7 +136,7 @@ export function renderReactRoute<P>(
     // hung for the full 30s). `renderRoute` (the library/free-form-html
     // wrapper) does the same dance — `res.type('html').send(result)` after
     // the handler returns — so this aligns the two render modes.
-    // Defensive: if the operator's component (via a nested handler call)
+    // Defensive: if the administrator's component (via a nested handler call)
     // already wrote to res, don't double-send.
     if (!res.headersSent && !res.writableEnded) {
       res.type('html').send(wrapped);
@@ -155,7 +155,7 @@ const DEFAULT_REACT_VERSION = '18.3.1';
  * Security note: `props` are JSON-stringified into a `<script type=
  * "application/json">` block. `JSON.stringify` with no replacer is
  * safe from `</script>` injection only when we additionally escape the
- * literal `</` sequence. We do that here so even an operator-controlled
+ * literal `</` sequence. We do that here so even an administrator-controlled
  * string field can't break out of the script tag.
  */
 export function buildHydrationScripts<P>(

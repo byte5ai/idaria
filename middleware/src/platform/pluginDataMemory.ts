@@ -78,7 +78,7 @@ async function claimedTrees(
       if (owner !== pluginId) continue;
       const tree = rest.slice(0, -'.json'.length);
       // A record for a name no plugin may declare is not a tree to delete:
-      // `/memories/<name>` could be a private or operator tree.
+      // `/memories/<name>` could be a private or administrator tree.
       if (!isDeclarableMemoryTree(tree)) {
         invalid.push(entry.virtualPath);
         continue;

@@ -16,7 +16,7 @@ metadata.
 ## Download links need a grant
 
 The signed links are served under the public path `/documents/dl`. Until an
-operator grants it (Store → Headless Office → **Grants**), every link answers
+administrator grants it (Store → Headless Office → **Grants**), every link answers
 `404 public_path.not_granted`, logged in or not; the env auto-install creates no
 grant. The signing secret lives in the plugin's vault and is rotated through the
 setup field "HMAC secret for signed file URLs" (`DIAGRAM_URL_SECRET` is read only
@@ -161,7 +161,7 @@ control characters on the way into the XML, and XML cannot hold an unpaired
 surrogate, U+FFFE or U+FFFF) or `_x` followed by a hexadecimal digit, the file
 format's escape for a single character. The input schema refuses the same, so
 the model gets the error before any dataset is resolved. Outside quotes a
-formula may only use letters, digits, plain spaces and operators, on one line:
+formula may only use letters, digits, plain spaces and administrators, on one line:
 tabs, line breaks, other spaces and invisible or look-alike characters are
 refused there, while tab and line feed are fine inside quotes. Names are read
 as Excel's grammar reads them, so `?` and non-ASCII characters continue a name.

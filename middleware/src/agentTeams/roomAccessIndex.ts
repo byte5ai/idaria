@@ -18,7 +18,7 @@ export interface RoomAccessRoom {
 }
 
 /**
- * Who gave a person the agent in a room. `givenBy` absent: the operator gave
+ * Who gave a person the agent in a room. `givenBy` absent: the administrator gave
  * it, it rests on nobody. `boundTo`: given by binding this chat; it
  * counts only while the binding still names the agent (ADR-0389 item 12).
  */
@@ -68,7 +68,7 @@ export class RoomAccessIndex {
       for (const row of await this.deps.store.listOpen()) {
         const key = RoomAccessIndex.key(row.channelType, RoomAccessIndex.roomOf(row), row.agentId, row.principal);
         const giver: RoomAccessGiver =
-          row.how === 'operator'
+          row.how === 'admin'
             ? {}
             : row.how === 'bound'
               ? { givenBy: row.givenBy, boundTo: row.chatId }

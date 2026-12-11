@@ -237,7 +237,7 @@ describe('#2050 §6.11 — a helper never exceeds its agent (native tools)', () 
       parent: parent.view,
       nativeTool: () => crmWrite(calls),
     });
-    parent.set({ natives: [] }); // the operator takes the tool away from the agent
+    parent.set({ natives: [] }); // the administrator takes the tool away from the agent
     const answer = await tool.handle({ question: 'write it' });
     assert.deepEqual(offeredTools(model.requests[0]), ['crm_write'], 'it was materialised while held');
     assert.equal(calls.n, 0, 'the revoked capability never ran');

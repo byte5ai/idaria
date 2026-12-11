@@ -4,7 +4,7 @@
  *
  * Pins: no secret material or fingerprint in any body; owner-only revocation
  * for personal credentials and their grants (ADR-0102); service credentials
- * revocable by any operator; one audit row per revocation, none on refusal.
+ * revocable by any administrator; one audit row per revocation, none on refusal.
  */
 
 import { strict as assert } from 'node:assert';
@@ -141,7 +141,7 @@ describe('#2320 admin credentials route', () => {
       const byId = new Map(list.map((c) => [c['id'], c]));
       assert.equal(byId.get(personal.id)?.['owner'], 'user:alice');
       assert.equal(byId.get(personal.id)?.['can_revoke'], false, 'bob is not the owner');
-      assert.equal(byId.get(service.id)?.['can_revoke'], true, 'service: any operator');
+      assert.equal(byId.get(service.id)?.['can_revoke'], true, 'service: any admin');
       assert.deepEqual((byId.get(service.id)?.['broker'] as Record<string, unknown>)['host'], 'api.notion.com');
     });
   });
@@ -201,7 +201,7 @@ describe('#2320 admin credentials route', () => {
     assert.ok(!JSON.stringify(audit).includes(SECRET));
   });
 
-  it('lets any operator revoke a service credential', async () => {
+  it('lets any administrator revoke a service credential', async () => {
     const store = newStore();
     const { service } = await seed(store);
     await withServer(buildApp(store, []), async (base) => {

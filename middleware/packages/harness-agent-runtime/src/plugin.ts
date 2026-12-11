@@ -231,7 +231,7 @@ const CONFIG_STORE_SERVICE = 'configStore';
 const GRAPH_POOL_SERVICE = 'graphPool';
 const PLUGIN_CAPABILITIES_SERVICE = 'pluginCapabilities';
 
-// Fallback when the operator has not set `model` in the install
+// Fallback when the administrator has not set `model` in the install
 // config. Shared with the registry's per-instance resolution (tier 3) so the
 // install-config default and the per-Agent overlay fall back to the same id.
 // Kept in sync with the kernel default `AGENT_RUNTIME_MODEL` in
@@ -326,7 +326,7 @@ export const DEFAULT_MAX_TOKENS = 32_000;
 const DEFAULT_MAX_ITERATIONS = 100;
 // Optional per-turn wall-clock budget, seconds. 0 = disabled (the default —
 // the iteration cap + loop guard are the bounds; we do NOT truncate honest
-// long turns by default). Operators can opt in via `max_turn_seconds`.
+// long turns by default). Administrators can opt in via `max_turn_seconds`.
 const DEFAULT_MAX_TURN_SECONDS = 0;
 
 /**
@@ -430,14 +430,14 @@ function parseAiDisclosureOverrides(
 }
 
 /**
- * Resolve the operator's AI-disclosure setup (#644) from the plugin config.
- * Returns `undefined` when the operator set NO disclosure field at all — the
+ * Resolve the administrator's AI-disclosure setup (#644) from the plugin config.
+ * Returns `undefined` when the administrator set NO disclosure field at all — the
  * signal the agent runtime reads as "shipping default (standard, active) on
  * every channel, `source: 'default'`" (AC1). As soon as ANY field is set the
- * whole config is operator-sourced, so an `'off'` level is honoured (a turn
- * cannot silence itself; only the operator can).
+ * whole config is administrator-sourced, so an `'off'` level is honoured (a turn
+ * cannot silence itself; only the administrator can).
  */
-function resolveAiDisclosureSetup(
+export function resolveAiDisclosureSetup(
   read: (key: string) => unknown,
 ): AiDisclosureSetup | undefined {
   const level = parseAiDisclosureLevel(read('ai_disclosure_level'));
@@ -460,8 +460,8 @@ function resolveAiDisclosureSetup(
   const pauseParsed = parseNumberOrDefault(pauseRaw, Number.NaN);
   const pauseMinutes =
     Number.isFinite(pauseParsed) && pauseParsed >= 1 ? Math.floor(pauseParsed) : undefined;
-  const noteRaw = read('ai_disclosure_operator_note');
-  const operatorNote =
+  const noteRaw = read('ai_disclosure_admin_note');
+  const adminNote =
     typeof noteRaw === 'string' && noteRaw.trim().length > 0
       ? noteRaw.trim()
       : undefined;
@@ -471,7 +471,7 @@ function resolveAiDisclosureSetup(
     overrides === undefined &&
     locale === undefined &&
     assistantName === undefined &&
-    operatorNote === undefined &&
+    adminNote === undefined &&
     frequency === undefined &&
     pauseMinutes === undefined
   ) {
@@ -479,13 +479,13 @@ function resolveAiDisclosureSetup(
   }
   return {
     // Level unset but other fields present → keep the shipping-default level;
-    // `source: 'operator'` (implied by a non-undefined setup) still lets an
-    // explicit `'off'` through when the operator DID set it.
+    // `source: 'admin'` (implied by a non-undefined setup) still lets an
+    // explicit `'off'` through when the administrator DID set it.
     level: level ?? 'standard',
     ...(overrides ? { overrides } : {}),
     ...(locale ? { locale } : {}),
     ...(assistantName ? { assistantName } : {}),
-    ...(operatorNote ? { operatorNote } : {}),
+    ...(adminNote ? { adminNote } : {}),
     ...(frequency ? { frequency } : {}),
     ...(pauseMinutes !== undefined ? { pauseMinutes } : {}),
   };
@@ -502,7 +502,7 @@ function parseSecurityPosture(raw: unknown): SecurityPosture | undefined {
 }
 
 /** #579 — parse the screen mode. Default (unset/unknown) → `enforce`, the safe
- *  direction: an operator opts INTO shadow, never falls into it by a typo. */
+ *  direction: an administrator opts INTO shadow, never falls into it by a typo. */
 function parseSecurityScreenMode(raw: unknown): SecurityScreenMode {
   if (typeof raw === 'string' && raw.trim().toLowerCase() === 'shadow') {
     return 'shadow';
@@ -511,9 +511,9 @@ function parseSecurityScreenMode(raw: unknown): SecurityScreenMode {
 }
 
 /**
- * #579 — resolve the operator's security-posture setup from plugin config, the
+ * #579 — resolve the administrator's security-posture setup from plugin config, the
  * same arrival pattern as {@link resolveAiDisclosureSetup}. Returns `undefined`
- * when the operator set NO security field at all — the signal the agent runtime
+ * when the administrator set NO security field at all — the signal the agent runtime
  * reads as "shipping default (`auto`, enforce)". `security_posture` is the org
  * FLOOR; `security_posture_override` may only TIGHTEN it (a looser value is
  * warned and dropped, so it clamps to the floor at resolution — never a silent
@@ -879,13 +879,13 @@ export async function activate(
       'model (AGENT_RUNTIME_MODEL)',
     );
   }
-  // Operator identity. Empty → AgentRuntime falls back to its generic,
+  // Administrator identity. Empty → AgentRuntime falls back to its generic,
   // integration-agnostic `DEFAULT_ASSISTANT_IDENTITY`. Lets a deployment
   // brand the bot without a hardcoded company / Odoo identity in the harness.
   const assistantIdentity = (
     ctx.config.get<string>('assistant_identity') ?? ''
   ).trim();
-  // Operator's target answer size (`answer_verbosity`). Undefined (unset or a
+  // Administrator's target answer size (`answer_verbosity`). Undefined (unset or a
   // value the enum does not know) → the agent runtime's `standard`, which adds
   // no prompt block at all. See `answerVerbosity.ts`.
   const answerVerbosity = parseAnswerVerbosity(
@@ -894,14 +894,14 @@ export async function activate(
   // #1992 / ADR-0220 — fallback answer language (`answer_language`). The agent
   // mirrors the user's language; unset or unknown → German.
   const answerLanguage = parseAnswerLanguage(ctx.config.get<unknown>('answer_language'));
-  // AI-Act Art. 50 (#644) — resolve the operator's disclosure setup once at
+  // AI-Act Art. 50 (#644) — resolve the administrator's disclosure setup once at
   // build time (same arrival pattern as `assistantIdentity`). Undefined → the
   // agent runtime applies the shipping default (standard, active) on every
-  // channel; a set value flips the whole policy to operator-sourced.
+  // channel; a set value flips the whole policy to administrator-sourced.
   const aiDisclosure = resolveAiDisclosureSetup((key) =>
     ctx.config.get<unknown>(key),
   );
-  // #579 — resolve the operator's security posture once at build time. Undefined
+  // #579 — resolve the administrator's security posture once at build time. Undefined
   // → the agent runtime applies the shipping default (`auto`, enforce). The
   // screener + audit sink are wired in `buildAgentRuntime` (they need the
   // provider + session logger); only the posture setup is config-derived here.
@@ -920,10 +920,10 @@ export async function activate(
   // Postgres). Absent: no `consult` tool, labels live only for the turn.
   const consultation = ctx.services.getOptional<ConsultationPort>('consultation');
   const discretion = ctx.services.getOptional<DiscretionPort>('discretion');
-  // #648 — publish the RESOLVED posture so `/health` and the operator
+  // #648 — publish the RESOLVED posture so `/health` and the admin
   // dashboard can read what this instance actually does, and warn once at boot
   // when it deviates from the delivered state. A reduced marking is a
-  // legitimate operator decision; the failure mode #648 is about is that it was
+  // legitimate administrator decision; the failure mode #648 is about is that it was
   // previously invisible, so a copy-paste error in a config or a leftover from
   // a test setup was never noticed by anyone.
   //
@@ -959,14 +959,14 @@ export async function activate(
     DEFAULT_MAX_ITERATIONS,
   );
   // Optional per-turn wall-clock budget (seconds). Default 0 = off; a stale
-  // config is not floored (operators may legitimately want no budget).
+  // config is not floored (administrators may legitimately want no budget).
   const maxTurnSeconds = parseNumberOrDefault(
     ctx.config.get<unknown>('max_turn_seconds'),
     DEFAULT_MAX_TURN_SECONDS,
   );
-  // OM-104 — operator-set wall-clock budget for one CLI-owned turn, in
+  // OM-104 — administrator-set wall-clock budget for one CLI-owned turn, in
   // seconds. `0` (the default) means "not set": the ENV override and then the
-  // 600 s built-in stay in charge. Not floored — an operator on a slow box may
+  // 600 s built-in stay in charge. Not floored — an administrator on a slow box may
   // legitimately want a much larger budget, and a small one is their call too.
   const cliTurnSeconds = parseNumberOrDefault(
     ctx.config.get<unknown>('cli_turn_seconds'),
@@ -985,7 +985,7 @@ export async function activate(
 
   // KG-ACL Slice 4b — env-var opt-in for auto-promotion at
   // significance ≥ threshold. Read straight from process.env (these
-  // are operator-level feature flags, not per-plugin setup fields).
+  // are administrator-level feature flags, not per-plugin setup fields).
   // Default ON — significant turns auto-promote to the Knowledge-Graph
   // out of the box. Still gated at runtime by the capture-filter scorer
   // (needs `capture_level >= normal`, now the default) and the presence of
@@ -1184,7 +1184,7 @@ export async function activate(
   // directory in the scope sandbox into a running, immutably-versioned web
   // app. Same honest-inert opt-in convention as `execute` above, behind its
   // OWN flag (`sandbox_publish_enabled`, independent of
-  // `sandbox_execute_enabled` — an operator may want one without the
+  // `sandbox_execute_enabled` — an administrator may want one without the
   // other). `PublishStore` durability follows the shared graph pool when
   // one is configured; without it, versions are recorded in-memory only
   // (process-lifetime durability, same posture `InMemorySandboxRegistry`
@@ -1253,13 +1253,13 @@ export async function activate(
   // #1082 — ONE tally for every SessionLogger this plugin builds (the
   // per-call transcription loggers below and every Agent's logger via
   // `agentRuntimeDeps`), published as `RUN_TRACE_STATS_SERVICE` so the
-  // operator route can read it.
+  // administrator route can read it.
   const runTraceStats = new RunTraceOutcomeStats();
 
   // #584 WS I — `transcribe_recording` native tool: batch ingestion of
   // recorded audio through the `transcription@1` capability. Registered
   // UNCONDITIONALLY with a late-bound service getter: the transcription
-  // provider is an operator-installed plugin that may (de)activate any time
+  // provider is an administrator-installed plugin that may (de)activate any time
   // after this activate ran, so availability is decided per dispatch — an
   // install without a provider gets a clear, model-readable error string,
   // the same graceful-degrade posture read_attachment takes for a missing
@@ -1394,7 +1394,7 @@ export async function activate(
     // screen URL). Undefined → the agent runtime's shipping default (`auto`).
     ...(securityPosture ? { securityPosture } : {}),
     // #575 — the audience floor's grant store, published by the kernel only
-    // when the operator enabled the floor. Absent is the normal case and means
+    // when the administrator enabled the floor. Absent is the normal case and means
     // the guards stay inert; see `AgentRuntimeDeps.audienceGrants`.
     ...(audienceGrants ? { audienceGrants } : {}),
     ...(consultation ? { consultation } : {}),
@@ -1494,7 +1494,7 @@ export async function activate(
   // US4 — multi-agent registry. Optional: only when a Postgres pool
   // is available (test/in-memory boots skip it). The registry runs its own
   // migration, loads the config snapshot, and publishes itself as
-  // `agentRuntimeRegistry@1` for US7 (channel routing) and US9 (operator UI).
+  // `agentRuntimeRegistry@1` for US7 (channel routing) and US9 (admin UI).
   // The legacy `chatAgent@1` keeps serving the default boot path — the
   // registry sits alongside it. `graphPool` is already late-resolved at
   // the top of activate() (merged from main 2026-05-26).
@@ -1519,7 +1519,7 @@ export async function activate(
         PLUGIN_CAPABILITIES_SERVICE,
       );
       const store = agentConfigStore ?? new ConfigStore(graphPool);
-      // US9 / T037 — publish the configStore so the operator REST router
+      // US9 / T037 — publish the configStore so the administrator REST router
       // can perform writes without re-instantiating its own store
       // (singleton; cheaper than reconnecting, and write events flow
       // through the same trigger → reload-bus pipeline).

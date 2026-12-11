@@ -11,7 +11,7 @@
  * throw into an `unresolved` audience member and closes the floor WITH A REASON.
  * A store that swallowed the failure and returned `[]` would hand the floor a
  * perfectly well-formed smaller capability set instead — the room would narrow
- * silently, and an operator reading "the floor forbids it" would have no way to
+ * silently, and an administrator reading "the floor forbids it" would have no way to
  * discover that Postgres was unreachable or that the store had not been
  * hydrated yet.
  *
@@ -144,7 +144,7 @@ describe('#575 PostgresGrantStore — canonicalisation matches the lookup that h
     const store = new PostgresGrantStore(pool);
     // The floor skips empty capabilities when building its set, so such a row
     // would show up in the admin list while granting nothing.
-    await assert.rejects(() => store.grantToPrincipal(ALICE, '   ', 'operator'), /must not be empty/);
-    await assert.rejects(() => store.grantToGroup('Approver', '', 'operator'), /must not be empty/);
+    await assert.rejects(() => store.grantToPrincipal(ALICE, '   ', 'admin'), /must not be empty/);
+    await assert.rejects(() => store.grantToGroup('Approver', '', 'admin'), /must not be empty/);
   });
 });

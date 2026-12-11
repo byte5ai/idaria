@@ -178,7 +178,7 @@ describe('end to end — the fact check’s requests fall under the turn’s pri
     const answer = await agent.chat({ userMessage: ASK, sessionScope: 'sess-e2e-off' });
 
     assert.equal(requests.length, 2);
-    // Extraction request: the operator's policy says the prompt is not
+    // Extraction request: the administrator's policy says the prompt is not
     // masked, so it carries what the turn's own model saw — nothing more.
     assert.ok(requests[0]!.includes(RAW_EMAIL));
     // Judge request: knowledge-graph evidence is projected regardless, and

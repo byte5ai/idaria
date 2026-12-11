@@ -45,7 +45,7 @@ function inTurn<T>(collector: TurnDataCollector | undefined, fn: () => Promise<T
 const disclosure: AiDisclosure = {
   level: 'standard',
   locale: 'de',
-  source: 'operator',
+  source: 'admin',
   text: 'Diese Antwort wurde von Erika (KI) erstellt.',
 };
 

@@ -15,7 +15,7 @@ import type {
 import type { PreviewRebuildScheduler } from '../plugins/builder/previewRebuildScheduler.js';
 import type { PreviewSecretBuffer } from '../plugins/builder/previewSecretBuffer.js';
 import type { SpecEventBus } from '../plugins/builder/specEventBus.js';
-import { operatorText } from '../plugins/builder/previewDraftFailure.js';
+import { adminText } from '../plugins/builder/previewDraftFailure.js';
 import {
   missingSetupValueKey,
   warmPreview,
@@ -270,7 +270,7 @@ export function registerBuilderPreviewRoutes(
           write({
             type: 'error',
             code: 'builder.preview_chat_failed',
-            message: operatorText(err) ?? REQUEST_FAILED_TEXT,
+            message: adminText(err) ?? REQUEST_FAILED_TEXT,
           });
         }
       } finally {
@@ -494,7 +494,7 @@ export function registerBuilderPreviewRoutes(
         cleaned[k] = v;
       }
       // Merge — NOT replace. The drawer can only resend the fields the
-      // operator typed this session (it never sees already-buffered values),
+      // administrator typed this session (it never sees already-buffered values),
       // so a replace would wipe every sibling not currently re-typed — the
       // "values set higher up vanish on every apply" bug. Merge keeps them;
       // "Clear all" (DELETE) is the only full wipe.
@@ -542,7 +542,7 @@ export function registerBuilderPreviewRoutes(
   // Behavior:
   //   - 401 ohne Session.
   //   - 404 wenn Draft nicht existiert ODER ui_routes[routeId] nicht.
-  //   - 503 wenn kein warmer PreviewHandle (operator: Build first).
+  //   - 503 wenn kein warmer PreviewHandle (administrator: Build first).
   //   - 502 wenn der temp-probe-server nicht aufgesetzt werden kann.
   //   - 200 sonst — pipes durchschlägt status + body von der captureten
   //     Route, mit ergänzten Surrogate-CSP-Headers für iframe-Embedding.
@@ -693,7 +693,7 @@ interface ProxyResult {
 /**
  * Mounts the given captures on a fresh localhost server, fetches the
  * target path, returns the response. Listening on an ephemeral port
- * (0) keeps repeated calls safe even under concurrent operator clicks.
+ * (0) keeps repeated calls safe even under concurrent administrator clicks.
  * All captures share the same prefix (see caller filter) — mounting
  * them sequentially mirrors the production kernel, where Express tries
  * each registered router in order until one responds.
@@ -717,7 +717,7 @@ async function proxyCapturedHtmlRoute(opts: {
   // Error-trap middleware: surfaces SSR / route-handler crashes that would
   // otherwise vanish into Express's silent default error handler (returns
   // generic 'Internal Server Error' HTML with no detail — useless for
-  // diagnosing why an operator's react-ssr component throws). We log the
+  // diagnosing why an administrator's react-ssr component throws). We log the
   // full stack server-side AND return a JSON body the frontend can parse
   // into a meaningful banner. The frontend's `(no detail)` fallback was
   // exactly because the captured router 500'd with HTML and the iframe
@@ -890,7 +890,7 @@ function sendError(res: Response, err: unknown, fallbackCode: string): void {
     typeof err === 'object' && err !== null && 'status' in err
       ? Number((err as { status: number }).status) || 500
       : 500;
-  const shown = operatorText(err);
+  const shown = adminText(err);
   if (status >= 500 && shown === undefined) {
     answerInternalError(res, { code: fallbackCode, text: REQUEST_FAILED_TEXT }, err, 'builder-preview');
     return;

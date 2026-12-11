@@ -1,7 +1,7 @@
 /**
  * Server-rendered Admin-UI for the profile-snapshot tab (OB-64 Slice E).
  *
- * Returns a self-contained HTML page that an operator can open at
+ * Returns a self-contained HTML page that an administrator can open at
  *   GET /api/v1/profiles/:id/snapshots/admin-ui
  *
  * The page consumes the JSON routes from Slice D via `fetch()`. It's
@@ -10,9 +10,9 @@
  * pattern documented in `docs/harness-platform/PLAN-admin-ui-theming.md`.
  *
  * The CSS is co-located inline because this view is rendered standalone
- * (not embedded in the web-ui shell). When an operator-UI page for it
+ * (not embedded in the web-ui shell). When an admin-UI page for it
  * lands in `web-ui`, that React surface can call the same JSON routes
- * and replace this view; until then this is the operator surface for
+ * and replace this view; until then this is the administrator surface for
  * the snapshot lifecycle.
  *
  * Brand-rules: no Magenta on state (reserved for the b5-colon mark);

@@ -50,7 +50,7 @@ export interface UsageRecord extends UsageTokens {
   readonly occurredAt?: Date | undefined;
   /**
    * OM-103 — billed cost, when the CALLER knows it and the price table does
-   * not. Set to `0` by the subscription (`claude-cli`) seams: the operator
+   * not. Set to `0` by the subscription (`claude-cli`) seams: the administrator
    * pays a flat fee, so per-token pricing would invent money nobody spent.
    * Omitted (the ordinary case) means "derive it from the price table".
    */

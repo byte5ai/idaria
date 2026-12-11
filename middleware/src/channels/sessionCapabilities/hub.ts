@@ -150,7 +150,7 @@ export class SessionCapabilityHub {
    * A refused readiness check says why, once (#2043 D13). The engine turns
    * "not ready" into a sentence for the group; without this line the cause
    * (at the rollout: a Graph 400 for an id that was not a chat id)
-   * existed nowhere an operator could read it. Once per chat and set
+   * existed nowhere an administrator could read it. Once per chat and set
    * of codes, so a moderator that is asked again does not fill the log.
    */
   private logRefusal(

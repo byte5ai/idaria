@@ -332,7 +332,7 @@ describe('chat path — a thrown tool exception is withheld from the model', () 
   it('parity — without a privacy provider the raw message still reaches the model', async () => {
     // Nothing is masked on an unshielded deployment, tool results included;
     // withholding only the exception text there would protect nothing and cost
-    // the operator the driver message.
+    // the administrator the driver message.
     const { provider, seen } = recordingProvider([
       toolCallResponse('odoo_search_partner'),
       textResponse('done'),

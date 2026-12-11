@@ -9,10 +9,10 @@ interface DevGraphLifecycleDeps {
 }
 
 /**
- * Operator-facing lifecycle admin endpoints (palaia Phase 4 / OB-73, Slice D).
+ * Administrator-facing lifecycle admin endpoints (palaia Phase 4 / OB-73, Slice D).
  *
  * Mounted at `/api/v1/admin/kg-lifecycle` by `routes/graphRouterMounts.ts`,
- * behind the operator session gate, whenever `graphLifecycle@1` is published.
+ * behind the administrator session gate, whenever `graphLifecycle@1` is published.
  * Issue #669 moved it here: it used to sit under the unauthenticated
  * `/api/dev/graph/lifecycle` prefix, which made the three `run-*` routes below
  * anonymous triggers for destructive sweeps on any internet-reachable

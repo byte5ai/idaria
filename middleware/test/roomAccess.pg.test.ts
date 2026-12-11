@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
 import { applyChatRename } from './_helpers/chatRenamedSql.js';
+import { applyAdminRenameMigration } from './_helpers/adminRenameMigration.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
@@ -59,6 +60,8 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The files above write the names of their time; core 0160 gives them today's.
+    await applyAdminRenameMigration(pool, SCHEMA);
     // The stores read today's table and column names (core 0161).
     await applyChatRename(pool);
     // Count the statements the store sends (one batch per cover).

@@ -306,7 +306,7 @@ test('an LLM plugin with an invalid provider verdict becomes awaiting_llm', asyn
     llmPlugin([field({ key: 'workspace' })]),
     registry,
     vaultWith([]),
-    // A stored key the provider rejects is exactly the state the operator was
+    // A stored key the provider rejects is exactly the state the administrator was
     // being lied to about, so it must not read as ready.
     probeReturning({ status: 'invalid' }),
   );
@@ -478,7 +478,7 @@ test('a positive or absent status leaves readiness ready', async () => {
 });
 
 test('missing configuration outranks a reported connection error', async () => {
-  // Nothing to connect with yet — sending the operator to a connection
+  // Nothing to connect with yet — sending the administrator to a connection
   // problem when the form is still empty is the wrong instruction.
   const registry = await registryWith({ config: {} });
   const r = await computeReadiness(

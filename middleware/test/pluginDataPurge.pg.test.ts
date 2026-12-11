@@ -482,7 +482,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       assert.deepEqual(
         inv.named_outside_prefix.map((r) => [r.name, r.evidence]),
         [[NOTES_OUTSIDE, 'declaration']],
-        'withdrawn, but the table exists; the operator sees that only the declaration names it',
+        'withdrawn, but the table exists; the administrator sees that only the declaration names it',
       );
       assert.equal(inv.person_data_declarations, 3);
       const listing = await service().listLeftovers();

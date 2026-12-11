@@ -3,13 +3,13 @@
  *
  * This is how a hand-written / side-loaded plugin (one WITHOUT a Builder
  * `AgentSpec` draft, e.g. an integration developed in its own repo and uploaded
- * as a ZIP) opts into operator-gated self-extension. The host cannot codegen a
+ * as a ZIP) opts into administrator-gated self-extension. The host cannot codegen a
  * new tool into an arbitrary repo — so the plugin itself ships the materialiser:
  *
  *   - `templates`  — declarative, parametric extension points the plugin
  *                    supports (id + params schema + the privilege sub-surface
  *                    each one needs). The host reads these to (a) offer them to
- *                    the operator and (b) prove `requires ⊆ manifest surface`
+ *                    the administrator and (b) prove `requires ⊆ manifest surface`
  *                    in the escalation guard, BEFORE anything is approved.
  *   - `apply()`    — given an APPROVED extension, the plugin's OWN code builds
  *                    the new tool(s) and registers them via `ctx.tools.register`,
@@ -50,7 +50,7 @@ export interface ExtensionTemplate {
   readonly title: string;
   readonly description: string;
   /**
-   * JSON-Schema for the `params` an operator/agent fills (the plugin validates
+   * JSON-Schema for the `params` an admin/agent fills (the plugin validates
    * them in `apply`). Kept as a plain object so plugin-api stays validator-free.
    */
   readonly paramsSchema: Record<string, unknown>;
@@ -62,7 +62,7 @@ export interface ExtensionTemplate {
   readonly requires?: ExtensionRequiredSurface;
 }
 
-/** An operator-approved instantiation of a template. Persisted by the host and
+/** An administrator-approved instantiation of a template. Persisted by the host and
  *  replayed into `apply()` on every activation. */
 export interface ApprovedExtension {
   readonly templateId: string;

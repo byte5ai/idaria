@@ -9,14 +9,14 @@ import { mcpToolGap, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.
 
 /**
  * Epic #470 C16 (issue #825) — the ONE derivation of "what did the manifest ask
- * for that the operator has not granted".
+ * for that the administrator has not granted".
  *
  * WHY IT LIVES HERE
  * -----------------
  * Two surfaces answer this question and they must never disagree:
  *
  *   * `GET /api/v1/admin/runtime/installed/:id/grants` (routes/runtimeGrants.ts),
- *     the operator-facing consent panel; and
+ *     the administrator-facing consent panel; and
  *   * the install job's `activation_state.missing` (plugins/installService.ts),
  *     which #825 added so automation driving the install API learns the same
  *     thing the wizard learns.
@@ -41,7 +41,7 @@ export interface GrantGapDeps {
   catalog?: PluginCatalog;
   publicPathGrantStore?: PublicPathGrantStore;
   sqlGrantStore?: PluginSqlGrantStore;
-  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  /** ADR-0407 — administrator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** ADR-0418 — plugin MCP grants with a tool list. */
   mcpToolGrantStore?: PluginMcpToolGrantStore;
@@ -66,7 +66,7 @@ export interface GrantGap {
   /** Every kernel-capability grant on record, INCLUDING ones the manifest no
    *  longer declares — in effect is only declared ∩ granted. */
   readonly grantedKernelCapabilities: ReadonlySet<string>;
-  /** What the manifest asks for and the operator has not granted. */
+  /** What the manifest asks for and the administrator has not granted. */
   readonly missing: readonly MissingGrant[];
 }
 
@@ -133,7 +133,7 @@ export async function readGrantGap(
       missing.push({ kind: 'kernel_capability', capability });
     }
   }
-  // ADR-0418 — declared MCP tools without an operator grant.
+  // ADR-0418 — declared MCP tools without an administrator grant.
   missing.push(
     ...(await mcpToolGap(deps.mcpToolGrantStore, id, deps.catalog?.get(id)?.plugin.mcp_dependencies ?? [])),
   );

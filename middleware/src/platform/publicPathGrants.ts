@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Epic #470 C4 / H1 — manifest-declared, operator-consented public-path grants
+ * Epic #470 C4 / H1 — manifest-declared, administrator-consented public-path grants
  * with exclusive prefix ownership.
  *
  * WHY THIS IS NOT A DYNAMIC `publicPaths`
@@ -33,7 +33,7 @@ import { z } from 'zod';
  *   2. **Ownership** — the prefix is claimed exclusively at activation time.
  *      First activation wins; a second plugin declaring an overlapping prefix
  *      fails to activate with a named-conflict error.
- *   3. **Consent** — the operator has a row in `plugin_public_path_grants` for
+ *   3. **Consent** — the administrator has a row in `plugin_public_path_grants` for
  *      that exact prefix. Declared-but-not-granted prefixes are claimed (so
  *      nobody else can take them) but never mounted publicly.
  *
@@ -58,9 +58,9 @@ export const PLUGIN_PUBLIC_PATH_ROOT = '/api/plugins/';
  * list is about which URLs skip the session gate, this one is about which URLs
  * a plugin may never *claim*, granted or not. `/api/v1/admin` is not in
  * `publicPaths()` (it is firmly behind the gate) and precisely for that reason
- * it must never become claimable: an operator clicking through a consent
+ * it must never become claimable: an administrator clicking through a consent
  * dialog should not be able to hand a plugin the admin surface. A same-origin
- * plugin UI riding the operator cookie can reach that surface anyway; that is
+ * plugin UI riding the administrator cookie can reach that surface anyway; that is
  * the known, accepted exposure of the current iframe trust model, not a route
  * the plugin contract may ever claim.
  */
@@ -74,6 +74,7 @@ const CORE_RESERVED_ROOTS: readonly string[] = [
   '/api/v1/auth',
   '/api/v1/install',
   '/api/v1/memory',
+  // The MCP OAuth callback keeps this root (a URL registered outside the instance).
   '/api/v1/operator',
   '/api/v1/setup',
 ];
@@ -220,7 +221,7 @@ export function validateDeclaredPublicPath(
   return { ok: true, path: p };
 }
 
-/** Thrown by `claim()`. Carries the conflicting plugin so the operator-facing
+/** Thrown by `claim()`. Carries the conflicting plugin so the administrator-facing
  *  error names both sides rather than saying "conflict". */
 export class PublicPathClaimError extends Error {
   constructor(
@@ -239,7 +240,7 @@ export class PublicPathClaimError extends Error {
 export interface PublicPathClaim {
   readonly pluginId: string;
   readonly prefix: string;
-  /** Whether the operator has consented to this prefix. Claimed-but-ungranted
+  /** Whether the administrator has consented to this prefix. Claimed-but-ungranted
    *  prefixes hold the ownership reservation and serve nothing. */
   readonly granted: boolean;
 }
@@ -250,9 +251,9 @@ export interface PublicPathMatch {
 }
 
 /**
- * Who owns which public prefix, and which of those the operator consented to.
+ * Who owns which public prefix, and which of those the administrator consented to.
  *
- * In-memory and authoritative for routing. Durable operator consent lives in
+ * In-memory and authoritative for routing. Durable administrator consent lives in
  * `plugin_public_path_grants` (see `publicPathGrantStore.ts`); this registry is
  * told about it at activation and whenever consent changes.
  */
@@ -273,14 +274,14 @@ export class PublicPathGrantRegistry {
    * failed activation cannot squat on a prefix nobody can then reclaim.
    *
    * #1465 — a declared prefix the plugin serves no router under is only a
-   * failure when the operator GRANTED it: that grant would make public
+   * failure when the administrator GRANTED it: that grant would make public
    * something nobody answers. Ungranted, it makes nothing public, so it is
    * reserved like any other ungranted prefix (still exclusive, still behind
    * `requireAuth`) and reported back instead of failing the activation. A
    * plugin that registers that router only when a feature is on would
    * otherwise be unable to start with the feature off.
    *
-   * @param grantedPrefixes prefixes the operator has already consented to.
+   * @param grantedPrefixes prefixes the administrator has already consented to.
    *        Anything outside this set is claimed but not served.
    * @returns the ungranted prefixes the plugin registered no router under.
    */
@@ -340,7 +341,7 @@ export class PublicPathGrantRegistry {
   }
 
   /**
-   * Re-apply operator consent for an already-activated plugin, so granting or
+   * Re-apply administrator consent for an already-activated plugin, so granting or
    * revoking in the admin UI takes effect without a restart. Prefixes the
    * plugin never declared are ignored — consent cannot invent ownership.
    */
@@ -373,7 +374,7 @@ export class PublicPathGrantRegistry {
   }
 
   /**
-   * #1349 — the declared prefix `requestPath` falls under when the operator has
+   * #1349 — the declared prefix `requestPath` falls under when the administrator has
    * NOT granted it, or `null`. Never used for routing (an ungranted prefix is
    * closed whatever this returns); it only lets the final 404 say why.
    */

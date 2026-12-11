@@ -340,7 +340,7 @@ describe('claudeCliAdapter completion (Shape 2)', { skip: IS_WINDOWS ? 'POSIX sh
       writeFakeClaude({ version: '2.1.300', stdout: okJson('clean answer') });
       const res = await provider.complete(request());
       assert.deepEqual(res.content, [{ type: 'text', text: 'clean answer' }]);
-      // The CLI ran in the profile, where its login lives, not the operator's home.
+      // The CLI ran in the profile, where its login lives, not the administrator's home.
       assert.equal(readCaptured('profile.txt'), `${profile}|${profile}`);
 
       rmSync(path.join(binDir, 'argv.txt'));

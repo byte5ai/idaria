@@ -38,10 +38,10 @@ slots:
     target_file: assets/admin-ui/index.html
     required: false
     description: |
-      Optional operator admin UI body content (HTML, inline <style>+<script>
+      Optional administrator admin UI body content (HTML, inline <style>+<script>
       allowed). Mounted via ctx.routes.register() in the activate-body
       and declared in manifest.yaml as the top-level admin_ui_path. When
-      not set: the default placeholder explains to the operator that
+      not set: the default placeholder explains to the administrator that
       no admin UI is configured.
   - key: plugin-imports
     target_file: plugin.ts

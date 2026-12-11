@@ -12,7 +12,7 @@ import { invoke } from './_helpers/httpInvoke.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 /**
- * #1829 / #1831 (ADR-0185) — `/api/v1/admin/memory/ownerless`: an operator
+ * #1829 / #1831 (ADR-0185) — `/api/v1/admin/memory/ownerless`: an administrator
  * lists and deletes memorable knowledge nobody owns; owned memory stays
  * out of reach, and the delete is audited first.
  */

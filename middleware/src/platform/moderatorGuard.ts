@@ -10,12 +10,12 @@
  * `moderator` is the engine. No plugin id is written down anywhere in the
  * kernel. More than one is not "pick the first": a moderator with two
  * engines would have two sources of truth about a vote, so every grant is
- * refused until the operator removes one.
+ * refused until the administrator removes one.
  *
  * THE TRUST STEP IS THE INSTALL. A blueprint plugin is installed, and
- * updated into one, only on the operator's explicit confirmation of its
+ * updated into one, only on the administrator's explicit confirmation of its
  * descriptor (#2088). Until K6 a second form existed (a `provides:
- * moderationEngine@1` line, trusted once the operator had granted the
+ * moderationEngine@1` line, trusted once the administrator had granted the
  * plugin its database ledger); it is gone, and with it the state `ungranted`.
  * The SQL grant keeps its own job: without it the plugin has no database and
  * does not start, which the status reports as `inactive`.
@@ -66,7 +66,7 @@ function declaredEngines(sources: ModerationEngineSources): { id: string; errore
  * A healthy candidate outranks an errored one, so a broken leftover does not
  * make a working engine ambiguous. But when the ONLY engine plugin is
  * errored, it still counts: dropping it would report "no engine installed"
- * where the operator has to be told that the installed one did not start.
+ * where the administrator has to be told that the installed one did not start.
  */
 export function moderationEnginePluginIds(sources: ModerationEngineSources): string[] {
   const declared = declaredEngines(sources);
@@ -94,7 +94,7 @@ export function moderatorGrantablePluginIds(sources: ModerationEngineSources): r
   return engine.state === 'bound' ? [engine.pluginId] : [];
 }
 
-/** A plugin grant a moderator was refused, with the reason an operator can act on. */
+/** A plugin grant a moderator was refused, with the reason an administrator can act on. */
 export class ModeratorGrantRefusedError extends BlueprintOmissionError {
   constructor(
     agentSlug: string,
@@ -115,7 +115,7 @@ export class ModeratorGrantRefusedError extends BlueprintOmissionError {
 
 /**
  * Refuse any ENABLED grant to a moderator other than the engine's. A
- * disabled row grants nothing and is allowed through, so an operator can
+ * disabled row grants nothing and is allowed through, so an administrator can
  * still switch a stale grant off.
  */
 export function assertModeratorPluginGrants(

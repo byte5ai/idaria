@@ -1,5 +1,5 @@
 /**
- * Answer verbosity — the operator's target SIZE for the final answer.
+ * Answer verbosity — the administrator's target SIZE for the final answer.
  *
  * ## Why this exists
  *
@@ -12,7 +12,7 @@
  *
  * ## What this is
  *
- * A five-step scale, `tldr` … `max`, that the operator picks once per
+ * A five-step scale, `tldr` … `max`, that the administrator picks once per
  * installation (`answer_verbosity` setup field). Each step is a PROMPT
  * contract — what the answer contains and what it leaves out — not a token
  * budget. `standard` is the delivered state and emits NO block at all, so an
@@ -26,7 +26,7 @@
  * (`ChatTurnInput.answerVerbosity`, phase 3, the uncached per-turn hint built
  * by {@link buildAnswerVerbosityTurnBlock}). The user's own wording in a
  * message ("kurz", "alle Details") wins for that one turn as well — the block
- * says so — because the operator's default must never fight the person asking.
+ * says so — because the administrator's default must never fight the person asking.
  *
  * The personality axis `conciseness` (agent identity) is a TONE hint relative to
  * the model family's baseline (trim filler / elaborate). It stays separate:
@@ -63,7 +63,7 @@ export function parseAnswerVerbosity(raw: unknown): AnswerVerbosity | undefined 
     : undefined;
 }
 
-/** Operator-facing label, used in the block's heading so a reader of the
+/** Administrator-facing label, used in the block's heading so a reader of the
  *  prompt sees which setting produced it. */
 const LEVEL_LABEL: Record<Exclude<AnswerVerbosity, 'standard'>, string> = {
   tldr: 'TL;DR',
@@ -124,7 +124,7 @@ ${contract}
 export function buildAnswerVerbosityBlock(level: AnswerVerbosity): string {
   if (level === 'standard') return '';
   const label = LEVEL_LABEL[level];
-  return `Antwortumfang (vom Betreiber auf «${label}» gestellt):
+  return `Antwortumfang (vom Administrator auf «${label}» gestellt):
 ${LEVEL_CONTRACT[level]}
 - Ergebnisse von Fach-Werkzeugen sind Rohmaterial: verdichte sie auf diesen Umfang, gib sie nicht wörtlich oder nacherzählt weiter.
 - Bittet der User in seiner Nachricht ausdrücklich um mehr oder weniger Umfang («kurz», «nur die Zahl», «ausführlich», «alle Details»), gewinnt seine Bitte für diesen Turn.

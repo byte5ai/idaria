@@ -189,24 +189,24 @@ export const MIN_RUN_INTERVAL_MS = 60_000;
  * is exactly how `pause`/`resume`/`delete` came to accept a bare id from
  * any principal. Here TypeScript makes every call site state which case it
  * is, so a cross-tenant operation is a deliberate, greppable
- * `{ kind: 'operator' }` instead of an omission that reads like an
+ * `{ kind: 'admin' }` instead of an omission that reads like an
  * oversight.
  *
  *   - `channel-user` — an end user acting through a channel. Scoped to the
  *     (tenant, userId) the turn context carries (`manage_routine`) or the
  *     smart-card click's `actor` names (`handleRoutineAction`).
- *   - `operator`     — the authenticated operator surface, deliberately
+ *   - `admin`     — the authenticated administrator surface, deliberately
  *     cross-tenant (see the routes' own `requireAuth` rationale). Built by
  *     `routes/routines.ts` only, and never as a fallback for a missing
  *     principal: a door that cannot name one refuses instead
- *     (`RoutineActorRequiredError`). `test/routineOperatorScope.test.ts`
+ *     (`RoutineActorRequiredError`). `test/routineAdminScope.test.ts`
  *     fails if a second producer appears.
  */
 export type RoutineActorScope =
   | ({ kind: 'channel-user' } & RoutineOwner)
-  | { kind: 'operator' };
+  | { kind: 'admin' };
 
-/** The store-level owner filter for a scope, or undefined for an operator. */
+/** The store-level owner filter for a scope, or undefined for an administrator. */
 /**
  * #1907 / ADR-0206 — the outer turn scope of a routine run. Fresh on purpose
  * (see `runTurnWithOptionalCapture`): it carries the routine owner's MCP
@@ -242,7 +242,7 @@ function ownerFilter(scope: RoutineActorScope): RoutineOwner | undefined {
  */
 function ownedBy(routine: Routine, scope: RoutineActorScope): boolean {
   return (
-    scope.kind === 'operator' ||
+    scope.kind === 'admin' ||
     (routine.tenant === scope.tenant && routine.userId === scope.userId)
   );
 }
@@ -353,7 +353,7 @@ export interface RoutineRunnerOptions {
    */
   resolveAgent?: (routine: Pick<Routine, 'agentSlug' | 'agentId'>) => RoutineAgentResolution;
   /**
-   * #1776 — a manual run's cost goes onto the routine's trigger (the operator
+   * #1776 — a manual run's cost goes onto the routine's trigger (the administrator
    * trigger view, ADR 0020); a cron run's cost is settled by its firing.
    */
   bookManualRunCost?: (routineId: string, costUsd: number) => Promise<void>;
@@ -1165,7 +1165,7 @@ export class RoutineRunner {
         }
 
         // Backwards-compat: keep updating last_run_* on the routines row
-        // so the existing operator-UI tabular row keeps working without
+        // so the existing admin-UI tabular row keeps working without
         // having to join into routine_runs. Not for a cancelled run: whoever
         // paused the routine wrote why on the row (an agent that ended
         // service, the owner), and the run's own note must not replace it.
@@ -1230,7 +1230,7 @@ export class RoutineRunner {
    * Slot-parse failure mode: fall back to empty slots and render the
    * template anyway. Data sections + static-markdown still ship; the
    * narrative chrome is lost for the day. Diagnosed in stdout for the
-   * operator until S-7.5 (receipt persistence) lands. We prefer this
+   * administrator until S-7.5 (receipt persistence) lands. We prefer this
    * over swapping in an error placeholder because routines fire on a
    * cron and the user cannot easily retry — a partial output is more
    * useful than a "today's run failed" placeholder.

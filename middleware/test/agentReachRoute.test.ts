@@ -1,5 +1,5 @@
 /**
- * #2054 — the operator routes of least privilege (spec 2042 §5.7, §7):
+ * #2054 — the administrator routes of least privilege (spec 2042 §5.7, §7):
  *
  *  1. `GET /:slug/reach` and the directory (`GET /`) show the reach, and it
  *     matches the agent's effective grants (plugin + MCP grants).
@@ -33,7 +33,7 @@ import {
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
-import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
+import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { FakeConfigRevisions } from './_helpers/fakeConfigRevisions.js';
 
@@ -193,8 +193,8 @@ async function harness(): Promise<Harness> {
   const app = express();
   app.use(express.json());
   app.use(
-    '/api/v1/operator/agents',
-    createOperatorAgentsRouter({
+    '/api/v1/admin/agents',
+    createAdminAgentsRouter({
       getConfigStore: () => store as unknown as ConfigStore,
       getRegistry: () => registry as unknown as AgentRuntimeRegistry,
       getChatSessionStore: () => ({}) as unknown as ChatSessionStore,
@@ -209,7 +209,7 @@ async function harness(): Promise<Harness> {
   const server: Server = await listenLoopback(app);
   const port = (server.address() as AddressInfo).port;
   return {
-    base: `http://127.0.0.1:${String(port)}/api/v1/operator/agents`,
+    base: `http://127.0.0.1:${String(port)}/api/v1/admin/agents`,
     store,
     audits,
     setInstanceDefault: (slug) => {
@@ -432,7 +432,7 @@ describe('#2054 — reach, broad-reach confirmation and first-run flow', () => {
     assert.equal(twice.json['error'], 'onboarding_not_required');
   });
 
-  it('a Plugin Builder preview draft does not count as the operator\'s first agent', async () => {
+  it('a Plugin Builder preview draft does not count as the administrator\'s first agent', async () => {
     h = await harness();
     await h.store.createAgent({ slug: 'builder-preview-d1', name: 'Preview: Weather' });
     const offer = await call(h, 'GET', '/onboarding');

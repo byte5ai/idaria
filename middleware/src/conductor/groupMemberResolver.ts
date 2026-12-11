@@ -17,7 +17,7 @@ import type { ConductorGroupStore } from './groupStore.js';
  * handling as any remote directory, and there is no second merge routine that
  * could drift from the first.
  *
- * ## The id is load-bearing for the operator gate
+ * ## The id is load-bearing for the administrator gate
  *
  * `'conductor-local'` is reserved for this source. An external source claiming
  * that id would collide at registration (the registry throws) rather than
@@ -47,7 +47,7 @@ export function localGroupMemberSource(groupStore: ConductorGroupStore): GroupMe
 
 /**
  * Builds the registry Conductor resolves through: the local table plus whatever
- * external sources the operator activated.
+ * external sources the administrator activated.
  *
  * Passing no external sources reproduces today's behaviour exactly — one
  * source, never partial — so introducing this seam changes nothing until a
@@ -67,7 +67,7 @@ export function buildGroupMemberRegistry(
 export type GroupMemberResolver = (groupKey: string) => Promise<AggregateMemberLookup>;
 
 /**
- * Adapter for the call sites that legitimately only need a list — the operator
+ * Adapter for the call sites that legitimately only need a list — the administrator
  * inbox and the reminder nudger. Both degrade gracefully on a partial result:
  * they show or nudge whoever is known, and showing fewer people is not a
  * correctness failure the way completing a quorum with fewer people is.

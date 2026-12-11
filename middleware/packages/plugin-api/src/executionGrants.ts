@@ -56,7 +56,7 @@ export interface ExecutionGrant {
   readonly revokedAt?: string;
   readonly revokeReason?: string;
   /** Live right now: scope open and inside its deadline, not expired, not
-   *  revoked. (An operator stop refuses the use, it does not end the grant.) */
+   *  revoked. (An administrator stop refuses the use, it does not end the grant.) */
   readonly live: boolean;
 }
 

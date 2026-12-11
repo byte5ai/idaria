@@ -14,7 +14,7 @@ import { UNRESOLVED_PLACEHOLDER } from '../src/conductor/runInterpolation.js';
 
 // #1709 — an await parked BEFORE the interpolation fix still holds raw `{{ctx.…}}`
 // template text, and an await row is written once and never rewritten, so the
-// operator inbox would show it forever. `ConductorAwaitStore` joins the run's
+// administrator inbox would show it forever. `ConductorAwaitStore` joins the run's
 // context into every read and renders such a row on the way out.
 //
 // This file exists for the SQL: the aliased join (`conductor_awaits a LEFT JOIN
@@ -115,7 +115,7 @@ describe('ConductorAwaitStore — stored message rendering (pg)', { skip: !pgAva
   const RENDERED = 'New hire Ada Lovelace starts on 2026-12-01. Please confirm.';
   const CONTEXT = { employeeName: 'Ada Lovelace', startDate: '2026-12-01' };
 
-  it('renders a legacy row through get() and listWaiting() — the operator inbox', async () => {
+  it('renders a legacy row through get() and listWaiting() — the administrator inbox', async () => {
     const runId = await newRun(CONTEXT);
     const awaitId = await parkLegacyAwait(runId, TEMPLATE);
 

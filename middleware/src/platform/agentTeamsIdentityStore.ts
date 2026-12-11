@@ -5,7 +5,7 @@
  * difference: those stores are fail-closed on read because an unread row
  * removes a PERMISSION; here a missing row simply means "no Teams identity
  * provisioned yet", so query failures SURFACE to the caller instead of
- * masquerading as a fresh 'pending' identity. A 500 the operator can see is
+ * masquerading as a fresh 'pending' identity. A 500 the administrator can see is
  * strictly better than a status endpoint inventing provisioning state.
  *
  * SINGLE WRITER RULE. `state` and `last_error` are written exclusively
@@ -15,7 +15,7 @@
  * → installed (terminal: failed) and the exported
  * {@link TEAMS_PROVISIONING_STATES} union is the SINGLE vocabulary — its
  * values mirror the CHECK constraint of migration 0049 exactly, and both the
- * runner and the operator router import it from here.
+ * runner and the administrator router import it from here.
  *
  * `error_code` / `error_detail` (migration 0060, byte5ai/idaria#897) travel
  * WITH `last_error`: the runner writes the typed failure it holds next to
@@ -427,7 +427,7 @@ export class AgentTeamsIdentityStore {
    * state a fresh `POST /:slug/teams` resumes from, so re-installing later
    * costs one Graph call instead of re-running the whole chain.
    *
-   * `lastError` is cleared with it: whatever failed before, the operator has
+   * `lastError` is cleared with it: whatever failed before, the administrator has
    * just successfully driven the row to a clean state.
    */
   async clearTeamInstall(agentId: string): Promise<AgentTeamsIdentityRecord> {
@@ -445,7 +445,7 @@ export class AgentTeamsIdentityStore {
    *
    * A RESET, NOT A ROW DELETION. `bot_slug` and `display_name` are the only
    * two fields in this row a human typed; every other one is an identifier
-   * Azure handed back. Dropping the row would throw the operator's two
+   * Azure handed back. Dropping the row would throw the administrator's two
    * answers away and make them retype both to try again — and because
    * `bot_slug` is `UNIQUE`, dropping it also silently changes what a
    * re-create is allowed to be called. Keeping them means the retry is one
@@ -527,8 +527,8 @@ export class AgentTeamsIdentityStore {
    *  is running (the POST handler calls this best-effort from its
    *  fire-and-forget catch). State is deliberately untouched.
    *
-   *  Coded `'unknown'` explicitly (#897) — the operator UI has no dedicated
-   *  message for it (the ops runbook sends operators to the raw prefix), and
+   *  Coded `'unknown'` explicitly (#897) — the admin UI has no dedicated
+   *  message for it (the ops runbook sends administrators to the raw prefix), and
    *  writing the code here means no new row depends on the sentence
    *  classifier. The value is a member of the runner's
    *  `TeamsProvisioningErrorCode` union in `services/teamsProvisioningJob.ts`. */
@@ -542,7 +542,7 @@ export class AgentTeamsIdentityStore {
   /**
    * Rows a boot-time resume should re-enqueue: provisioning started (a team
    * target is recorded) but neither completed nor terminally failed.
-   * 'failed' is deliberately excluded — it stays parked until an operator
+   * 'failed' is deliberately excluded — it stays parked until an administrator
    * re-POSTs.
    */
   async listResumable(): Promise<readonly AgentTeamsIdentityRecord[]> {

@@ -156,7 +156,7 @@ describe('claudeCliAdapter (Shape-2)', () => {
       // Nothing installed yet → the bare name, i.e. PATH, exactly as before.
       assert.equal(resolveClaudeCliBin(), 'claude');
 
-      // An operator hits "Install now": npm writes <cliToolsDir>/bin/claude.
+      // An administrator hits "Install now": npm writes <cliToolsDir>/bin/claude.
       // Resolution happens per call, so the very next completion picks it up
       // without a restart — a module-level constant would not.
       mkdirSync(path.join(dir, 'bin'), { recursive: true });

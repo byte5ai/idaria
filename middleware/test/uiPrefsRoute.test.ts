@@ -110,9 +110,9 @@ describe('ui-prefs router', () => {
       assert.equal(get.status, 200);
       assert.deepEqual(get.body, { palette: 'petrol', appearance: 'dark' });
 
-      // Stored under the collapsed default/operator scope for this user.
+      // Stored under the collapsed default/admin scope for this user.
       const raw = await h.store.readFile(
-        '/memories/ui-prefs/default/user-1/operator.json',
+        '/memories/ui-prefs/default/user-1/admin.json',
       );
       assert.deepEqual(JSON.parse(raw), { palette: 'petrol', appearance: 'dark' });
     } finally {
@@ -190,9 +190,9 @@ describe('ui-prefs router', () => {
     try {
       assert.equal((await req(h.baseUrl, 'PUT', { palette: 'petrol' })).status, 204);
       // The '..' must be escaped, NOT left as a real parent-dir segment that
-      // would land the file at /memories/ui-prefs/operator.json.
+      // would land the file at /memories/ui-prefs/admin.json.
       assert.equal(
-        await store.fileExists('/memories/ui-prefs/operator.json'),
+        await store.fileExists('/memories/ui-prefs/admin.json'),
         false,
       );
       assert.deepEqual((await req(h.baseUrl, 'GET')).body, { palette: 'petrol' });
@@ -207,7 +207,7 @@ describe('ui-prefs router', () => {
     try {
       // Simulate a hand-edited / partially-written file at the user's path.
       await store.writeFile(
-        '/memories/ui-prefs/default/user-1/operator.json',
+        '/memories/ui-prefs/default/user-1/admin.json',
         '{ this is not json',
       );
       // GET treats corrupt as unset rather than erroring.

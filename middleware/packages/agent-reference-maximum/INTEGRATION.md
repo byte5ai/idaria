@@ -12,7 +12,7 @@ hat keine Identität, keinen System-Prompt, keine `prompt_partial`-Skills und ke
 eigene Modell-Schleife; die aufrufenden Agenten entscheiden, wann sie die Tools
 nutzen. Rolle und Tonfall gehören einem Agenten: Dieses Package liefert sie nur
 als inaktive Agent-Vorlagen im Manifest (`agent_templates:`), aus denen der
-Operator im Agent Builder einen Agenten macht.
+Administrator im Agent Builder einen Agenten macht.
 
 ## Patterns
 
@@ -98,7 +98,7 @@ Wissensbegleiter für die Notiz-Tools). Die Rolle steht dann als inaktive
 Vorlage im Block `agent_templates:` (flach: `id`, `name`, `short_description`,
 `long_description`, `instructions`, `language`, `personality`, `quality`,
 `capabilities`; eine Vorlage pro Sprache). Sie läuft nie von selbst und gewährt
-nichts: Der Operator macht im Agent Builder einen Agenten daraus und teilt ihm
+nichts: Der Administrator macht im Agent Builder einen Agenten daraus und teilt ihm
 die Capability zu. Ein `persona:`/`speaker:`-Block oder eine `AGENT.md` direkt am
 Plugin wird beim Install abgelehnt.
 
@@ -267,5 +267,5 @@ Mehrfach-Choices kommt nur eine durch.
 
 - **Streaming `LlmAccessor.complete_streaming`** — bei konkretem
   Use-Case (heute alle Plugin-Tools sind non-streaming).
-- **Per-Plugin-Cost-Tracking + Operator-Audit-Endpoint** — wenn
+- **Per-Plugin-Cost-Tracking + Administrator-Audit-Endpoint** — wenn
   Multi-Tenant-Setups mit Per-Plan-Budgets aufkommen.

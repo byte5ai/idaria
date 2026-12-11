@@ -2,7 +2,7 @@
  * Spec 2042 §5.10, §6 criterion 37 — the network sandbox of plugins.
  *
  *   - a plugin's effective network permission is its manifest hosts, the
- *     operator's hosts and `public-web`, minus model providers (unless it is
+ *     administrator's hosts and `public-web`, minus model providers (unless it is
  *     a model plugin);
  *   - the request is the plugin's when its own code makes it; a request the
  *     kernel makes on its behalf (`ctx.http`, `ctx.llm`) is the kernel's;

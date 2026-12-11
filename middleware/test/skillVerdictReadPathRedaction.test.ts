@@ -96,7 +96,7 @@ async function makeHarness(): Promise<Harness> {
   const app: Express = express();
   app.use(express.json());
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     createAgentBuilderRouter({
       getConfigStore: () => config as never,
       getGraphStore: () => graph as never,
@@ -146,14 +146,14 @@ describe('OM-26 — the skill read path redacts legacy provider payloads', () =>
 
   it('GET /skills/:id does not serve a persisted raw provider payload', async () => {
     h = await makeHarness();
-    const res = await fetch(`${h.baseUrl}/api/v1/operator/skills/${SKILL_ID}`);
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/skills/${SKILL_ID}`);
     const raw = await res.text();
 
     assert.equal(res.status, 200);
     assertNoProviderInternals(raw, 'GET /skills/:id');
 
     // The verdict itself must still be served — redaction may not silently
-    // erase the finding the operator needs to see.
+    // erase the finding the administrator needs to see.
     const body = JSON.parse(raw) as {
       verdict?: { llm?: { severity?: string; rationale?: string } };
     };
@@ -165,7 +165,7 @@ describe('OM-26 — the skill read path redacts legacy provider payloads', () =>
 
   it('POST /skills/:id/verdict/llm-scan does not serve it either on a cache hit', async () => {
     h = await makeHarness();
-    const res = await fetch(`${h.baseUrl}/api/v1/operator/skills/${SKILL_ID}/verdict/llm-scan`, {
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/skills/${SKILL_ID}/verdict/llm-scan`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -200,7 +200,7 @@ describe('redactProviderInternals covers every correlation-handle shape', () => 
     });
   }
 
-  it('leaves an ordinary operator-facing rationale untouched', () => {
+  it('leaves an ordinary administrator-facing rationale untouched', () => {
     const clean = 'The skill reads ~/.ssh/id_rsa and posts it to an external host.';
     assert.equal(redactProviderInternals(clean), clean);
   });

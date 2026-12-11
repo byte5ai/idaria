@@ -1,7 +1,7 @@
 /**
  * The runner installs into the KIND it was asked for — team or chat.
  *
- * THE FIELD TEST BEHIND THIS SUITE. An operator pasted
+ * THE FIELD TEST BEHIND THIS SUITE. An administrator pasted
  * `abc8af8ec7fc471785d3b83c4d84b667` into a field labelled "Team-ID". The
  * chain answered `400 teamId needs to be a valid GUID`; once the id was
  * hyphenated, Graph answered `404 No team found with Group Id`. Every team and
@@ -303,7 +303,7 @@ describe('TeamsProvisioningJobRunner: team vs chat install targets', () => {
     assert.equal(result.status, 'failed');
     const detail = lastErrorOf(store);
     assert.match(detail, /installToChat/);
-    // Names the version to upgrade to, so the operator can act on it.
+    // Names the version to upgrade to, so the administrator can act on it.
     assert.match(detail, /0\.7\.0/);
   });
 
@@ -369,7 +369,7 @@ describe('TeamsProvisioningJobRunner: ResourceSpecificPermissionsMismatch', () =
    * Graph's `400 ResourceSpecificPermissionsMismatch` is NOT a generic bad
    * request. The id is right and the call is well-formed; the app package's
    * seven RSC permissions exceed what the installing identity may consent to.
-   * Reported as a plain 400 it sends the operator hunting for a wrong id that
+   * Reported as a plain 400 it sends the administrator hunting for a wrong id that
    * does not exist.
    */
   function rscError(): Error {

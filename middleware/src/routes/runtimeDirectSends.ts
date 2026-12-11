@@ -1,21 +1,21 @@
 import type { Request, Response, Router } from 'express';
 
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
-import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
+import type { SendLogStore } from '../channels/adminDirectSend/sendLog.js';
 
 /**
  * ADR-0420 — `GET /installed/:id/direct-sends`: whom a plugin let an agent
- * write to, newest first, from the send log (`operator_direct_sends`). Rows
+ * write to, newest first, from the send log (`admin_direct_sends`). Rows
  * carry person id, agent, channel, outcome and code, never the text.
  *
  * Mounted on the runtime router, which sits behind `requireAuth` like every
- * other operator endpoint. `?limit=` (1..200, default 50) and `?before=` (an
+ * other administrator endpoint. `?limit=` (1..200, default 50) and `?before=` (an
  * ISO instant: rows decided strictly before it) page through the 90 days.
  */
 
 export interface DirectSendLogRouteDeps {
   readonly installedRegistry: InstalledRegistry;
-  readonly operatorDirectSendLog?: SendLogStore;
+  readonly adminDirectSendLog?: SendLogStore;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -55,7 +55,7 @@ export function registerDirectSendLogRoute(router: Router, deps: DirectSendLogRo
       });
       return;
     }
-    if (!deps.operatorDirectSendLog) {
+    if (!deps.adminDirectSendLog) {
       res.status(503).json({
         code: 'runtime.direct_sends_unavailable',
         message: 'the direct-send log requires a database — none is configured',
@@ -63,11 +63,11 @@ export function registerDirectSendLogRoute(router: Router, deps: DirectSendLogRo
       return;
     }
     try {
-      const sends = await deps.operatorDirectSendLog.list(id, { limit, ...(before ? { before } : {}) });
+      const sends = await deps.adminDirectSendLog.list(id, { limit, ...(before ? { before } : {}) });
       res.json({ sends, retention_days: 90 });
     } catch (err) {
       console.error(
-        `[operator-direct-send] reading the send log of ${JSON.stringify(id)} failed:`,
+        `[admin-direct-send] reading the send log of ${JSON.stringify(id)} failed:`,
         err instanceof Error ? err.message : err,
       );
       res.status(503).json({

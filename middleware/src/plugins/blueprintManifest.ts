@@ -219,7 +219,7 @@ const MAX_LIST_ITEMS = 20;
 const SETTING_KEY_RE = /^[a-z][a-z0-9_]{0,62}$/;
 
 /**
- * #2066 — `blueprint.agent_settings`: fields the operator sets per agent of
+ * #2066 — `blueprint.agent_settings`: fields the administrator sets per agent of
  * the blueprint. Read as strictly as the rest of the block: a type the kernel
  * cannot validate rejects the manifest.
  */

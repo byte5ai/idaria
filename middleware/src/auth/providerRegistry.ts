@@ -8,7 +8,7 @@ import type { AuthProvider, ProviderSummary } from './providers/AuthProvider.js'
  *
  * Construction is responsibility of `index.ts`: it parses `AUTH_PROVIDERS`
  * env-var (= "whitelist" of allowed providers), instantiates each one
- * into a `ProviderCatalog`, then registers the subset the operator has
+ * into a `ProviderCatalog`, then registers the subset the administrator has
  * marked active in `platform_settings.auth.active_providers` — falling
  * back to the full whitelist when no override exists. The registry has
  * no knowledge of any specific provider implementation — that keeps the
@@ -68,10 +68,10 @@ export class ProviderRegistry {
 }
 
 /**
- * Whitelisted superset of providers the operator has *allowed* via the
+ * Whitelisted superset of providers the administrator has *allowed* via the
  * `AUTH_PROVIDERS` env-var. The admin-UI can only flip providers active
  * if they exist in the catalog — so a compromised admin can never enable
- * a provider the operator didn't intend (e.g. switch on Entra in a
+ * a provider the administrator didn't intend (e.g. switch on Entra in a
  * local-only deployment). Built once at boot, immutable thereafter.
  */
 export class ProviderCatalog {
@@ -188,10 +188,10 @@ export interface AdminAllowlistWarningInput {
  * registry itself uses to decide whether to construct an `EntraProvider`; when
  * either fails it logs its own "skipping entra registration" line, so the
  * situation is not going unreported — it is being reported by the component
- * that owns it, in terms the operator can act on.
+ * that owns it, in terms the administrator can act on.
  *
  * Deliberately NOT considered: the admin-UI's stored active-provider subset. It
- * is resolved from the database much later in boot, and an operator who has
+ * is resolved from the database much later in boot, and an administrator who has
  * merely toggled entra off in the UI can toggle it back on at any moment — the
  * missing secret would then bite with no warning ever having been printed.
  */

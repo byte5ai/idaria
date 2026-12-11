@@ -5,7 +5,7 @@
 // needs the server registry: the server exists, and when the field names a
 // `catalog_id`, the server was created from that catalog entry. Fail closed:
 // without a server registry no value is accepted. The setting grants nothing —
-// the plugin reaches the server only through an operator's plugin MCP grant.
+// the plugin reaches the server only through an administrator's plugin MCP grant.
 
 import type { InstallSetupField } from '../api/admin-v1.js';
 

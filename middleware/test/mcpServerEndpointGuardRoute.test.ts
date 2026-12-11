@@ -17,7 +17,7 @@ import { MCP_STDIO_DISABLED_MESSAGE } from '../src/services/mcpOutboundHostGuard
 import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
- * Route tests for issues #1341 / #1342: the operator outbound host rule at
+ * Route tests for issues #1341 / #1342: the administrator outbound host rule at
  * save time (`POST /mcp-sources`, `POST /mcp-servers`), the stdio switch
  * (`MCP_STDIO_ENABLED`) at save time (manual + catalog import) and connect
  * time (Discover), and the OAuth routes that would otherwise fetch metadata
@@ -125,13 +125,13 @@ async function makeHarness(
   const app: Express = express();
   app.use(express.json());
   app.use(signedInAs());
-  app.use('/api/v1/operator', createAgentBuilderRouter(options));
+  app.use('/api/v1/admin', createAgentBuilderRouter(options));
   const httpServer: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   const port = (httpServer.address() as AddressInfo).port;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator`,
+    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin`,
     created,
     audits,
     oauthCalls,

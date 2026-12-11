@@ -193,9 +193,9 @@ export interface AgentRuntimeConfig {
    * OM-104 — wall-clock budget of one CLI-owned turn, in seconds. Only the
    * subscription (`claude-cli`) runtime reads it; the in-process runtime is
    * bounded by {@link maxTurnSeconds} instead. Omitted / 0 means "not set by
-   * the operator", which leaves the `IDARIA_CLI_SPAWN_TIMEOUT_MS` environment
+   * the administrator", which leaves the `IDARIA_CLI_SPAWN_TIMEOUT_MS` environment
    * override and then the 600 s default in charge. Setting beats environment
-   * beats default, so an operator who raises it on the LLM-access page is not
+   * beats default, so an administrator who raises it on the LLM-access page is not
    * silently overruled by a stale deployment variable.
    */
   readonly cliTurnSeconds?: number;
@@ -210,7 +210,7 @@ export interface AgentRuntimeConfig {
    * `AgentRuntimeDeps.assistantIdentity` for this Agent.
    *
    * Same slot, not an additional block: `assistantIdentity` is the opening
-   * section of the system prompt, and an agent whose operator wrote its
+   * section of the system prompt, and an agent whose administrator wrote its
    * behaviour down means that text, not that text appended to a generic
    * one. Absent/blank → the platform identity, exactly as before.
    *
@@ -239,7 +239,7 @@ export interface AgentRuntimeConfig {
    * A LAYER, NOT A SLOT. Unlike {@link identityInstructions}, this does not
    * replace the assistant identity — it is appended to whichever identity text
    * ends up applying. The name is one fact about the Agent; the identity is
-   * everything else it should do, and an operator who only typed a name into
+   * everything else it should do, and an administrator who only typed a name into
    * the Teams provisioning form has not asked to discard the platform's
    * behaviour text along with its name.
    *
@@ -248,7 +248,7 @@ export interface AgentRuntimeConfig {
   readonly identityName?: string;
   /**
    * #967 follow-up — this Agent's authored SELF-DESCRIPTION
-   * (`agent_identities.short_description` / `.long_description`, the operator's
+   * (`agent_identities.short_description` / `.long_description`, the administrator's
    * "Steckbrief" tab), already trimmed and non-empty when present.
    *
    * LAYERS, LIKE THE NAME, NOT SLOTS. They say what the Agent IS; they never
@@ -282,7 +282,7 @@ export interface AgentRuntimeConfig {
    *
    * Off-by-default plus an optional `origin` is what makes this a no-flag-day
    * change: every combination of old/new middleware and old/new channel plugin
-   * behaves exactly as it does today until an operator flips this.
+   * behaves exactly as it does today until an administrator flips this.
    */
   readonly contextMemory?: ContextMemoryMode;
   /**
@@ -333,7 +333,7 @@ export interface AgentRuntimeConfig {
    * `ChatAgent` answers with a fixed refusal. Absent = `standard`.
    */
   readonly blueprint?: BlueprintId;
-  /** #1876 — `false`: the operator switched this agent's fast lane off. */
+  /** #1876 — `false`: the administrator switched this agent's fast lane off. */
   readonly fastLane?: boolean;
   /** #2043 — the agent's own language (BCP 47), when its identity names one. */
   readonly identityLanguage?: string;
@@ -382,7 +382,7 @@ export interface AgentRuntimeDeps {
    * Process-shared, not per Agent, for the SAME reason as `runTraceStats`: the
    * registry replaces an agent runtime instance on
    * any config diff, and a per-instance store would drop every parked call
-   * whenever an operator changed something unrelated — after the user had
+   * whenever an administrator changed something unrelated — after the user had
    * already seen the card.
    */
   readonly sharedMcpInput?: boolean;
@@ -502,10 +502,10 @@ export interface AgentRuntimeDeps {
   /** Shared Postgres pool the agent runtime may use for direct KG writes. */
   readonly graphPool?: Pool;
   readonly graphTenantId?: string;
-  /** Operator-set assistant identity (overrides the built-in default). */
+  /** Administrator-set assistant identity (overrides the built-in default). */
   readonly assistantIdentity?: string;
   /**
-   * Operator's target answer size (`answer_verbosity` setup field), shared by
+   * Administrator's target answer size (`answer_verbosity` setup field), shared by
    * every Agent this process builds. Absent → `standard`, no prompt block. See
    * `AgentRuntimeOptions.answerVerbosity`.
    */
@@ -517,7 +517,7 @@ export interface AgentRuntimeDeps {
    */
   readonly answerLanguage?: AnswerLanguage;
   /**
-   * AI-Act Art. 50 (#644) — resolved operator disclosure config. Absent → the
+   * AI-Act Art. 50 (#644) — resolved administrator disclosure config. Absent → the
    * shipping default (standard, active) on every channel. See
    * `AgentRuntimeOptions.aiDisclosure`.
    */
@@ -527,7 +527,7 @@ export interface AgentRuntimeDeps {
    * per-Agent config, for the SAME reason as `runTraceStats`: the
    * registry replaces an agent runtime instance on any config diff, and a
    * per-instance store would re-fold the marking into every live chat
-   * whenever an operator changed something unrelated.
+   * whenever an administrator changed something unrelated.
    */
   readonly aiDisclosureSeenStore?: DisclosureSeenStore;
   /**
@@ -547,7 +547,7 @@ export interface AgentRuntimeDeps {
   /**
    * #575 — durable capability grants for the audience floor.
    *
-   * Present ONLY when the operator enabled the floor: the kernel publishes the
+   * Present ONLY when the administrator enabled the floor: the kernel publishes the
    * `audienceGrants` service behind `AUDIENCE_FLOOR_ENABLED`. Absent ⇒ the
    * agent runtime installs no audience provider and the three guards
    * short-circuit, which is the "not enforced ≠ closed" rule they are built on.
@@ -590,7 +590,7 @@ export interface BuiltAgentRuntime {
    * #1890 — the head of this agent's stable system prompt as the turn loop
    * sends it: the identity section ({@link assembleAgentIdentity}), the
    * language line and the answer-size block ({@link identityPreamble}). What
-   * the operator's Prompt tab shows, read from the built agent so the preview
+   * the administrator's Prompt tab shows, read from the built agent so the preview
    * cannot drift from the runtime. Excludes the per-turn parts (working mode,
    * Quality Guard rules before it, tool docs and context after it).
    */
@@ -619,7 +619,7 @@ function nameKey(name: string): string {
 }
 
 /**
- * The names an agent answers as — only operator-set agent identity: the
+ * The names an agent answers as — only administrator-set agent identity: the
  * display name and slug of the speaker the identity guard checks, and the
  * name it signs with (its identity name, else the platform assistant name,
  * the precedence of the AI-disclosure line). Deduplicated, blanks dropped.
@@ -917,7 +917,7 @@ export function buildAgentRuntime(
   //
   // It is built unconditionally and gated by MODE, not by presence: with
   // `contextMemory: 'off'` — the default, and what every existing agent row
-  // reports until an operator changes it — `forOrigin` ignores the origin and
+  // reports until an administrator changes it — `forOrigin` ignores the origin and
   // returns the context-free stack, which is the same ScopedMemoryStore +
   // AgentMemoryNamespacer + DurableRulesMemoryStore composition the
   // lines above build. One code path, so the rollout switch cannot drift away
@@ -995,7 +995,7 @@ export function buildAgentRuntime(
   // #579 — security screener + audit sink, keyed off the resolved posture.
   // Late-bound thunks (see `AgentRuntimeOptions`): resolved once per turn, so a
   // screen-URL change on rebuild takes effect without touching this closure.
-  // The screener is the external HTTP proxy when the operator set a URL, else
+  // The screener is the external HTTP proxy when the administrator set a URL, else
   // the default LLM judge over THIS agent's provider + model (temperature 0).
   const securityScreener = (): SecurityScreener => {
     const url = deps.securityPosture?.screenUrl;
@@ -1020,7 +1020,7 @@ export function buildAgentRuntime(
   // #1878 — extended by the compiled character/limits sections when nothing
   // was authored; then the Steckbrief, the name, the identity rules and, last,
   // the blueprint's role contract. `assembleAgentIdentity` owns the order; the
-  // operator's Prompt preview (#1890) reads the same result from the built
+  // administrator's Prompt preview (#1890) reads the same result from the built
   // agent, so the two cannot drift.
   const assistantIdentityWithName = assembleAgentIdentity(deps.assistantIdentity, config);
   const identityPrompt = identityPreamble(
@@ -1063,7 +1063,7 @@ export function buildAgentRuntime(
   // Agent's DB-defined helper tools once the registry exists.
   const agentRuntime = markBuilt(new AgentRuntime({
     agentId: config.agentId,
-    // #2582 / ADR-0428 — the operator's per-agent switch, read live.
+    // #2582 / ADR-0428 — the administrator's per-agent switch, read live.
     memoryExtractionAllowed: rememberTurns,
     // Spec 2042 §6 criterion 1 — every run trace names the agent that answers.
     traceAgentId: agentSpeaker.agentId,
@@ -1161,7 +1161,7 @@ export function buildAgentRuntime(
     // the prompt is deliberately out of reach. Without this it had only the
     // platform-wide `ai_disclosure_assistant_name` — one string for every
     // Agent — so each provisioned bot signed its answers with whichever single
-    // name the operator had typed there.
+    // name the administrator had typed there.
     ...(config.identityName?.trim()
       ? { identityName: config.identityName.trim() }
       : {}),
@@ -1294,7 +1294,7 @@ export function buildAgentRuntime(
           // nodes from the knowledge graph, whose capture filter drops turns
           // below its significance threshold — the short turns a chat is full
           // of — so a KG-backed tail would be lossy. Same depth as that tail:
-          // the operator's `context_tail_size` when the retriever is wired.
+          // the administrator's `context_tail_size` when the retriever is wired.
           ...(deps.contextRetriever
             ? { sessionTailSize: deps.contextRetriever.tailSize }
             : {}),
@@ -1345,12 +1345,12 @@ export function buildAgentRuntime(
             : {}),
           // #1085 — without this forward the kernel publishes the rule and
           // the turn still spawns whatever PATH resolves, which is the whole
-          // bug: an operator's runtime install moves the version badge and
+          // bug: an administrator's runtime install moves the version badge and
           // nothing else.
           ...(deps.resolveCliBinary
             ? { resolveCliBinary: deps.resolveCliBinary }
             : {}),
-          // OM-104 — operator-set turn budget. Only forwarded when actually
+          // OM-104 — administrator-set turn budget. Only forwarded when actually
           // configured, so an unset field leaves the ENV override reachable.
           ...(config.cliTurnSeconds !== undefined && config.cliTurnSeconds > 0
             ? { spawnTimeoutMs: Math.trunc(config.cliTurnSeconds * 1000) }
@@ -1381,7 +1381,7 @@ export function buildAgentRuntime(
       enabled: true,
       mode: deps.factCheckBundle.mode,
       maxRetries: deps.factCheckBundle.maxRetries,
-      // The operator's switch for the borderline resample
+      // The administrator's switch for the borderline resample
       // (`fact_check_resample_on_borderline`); absent → the service default (on).
       ...(deps.factCheckBundle.resampleOnBorderline !== undefined
         ? { resampleOnBorderline: deps.factCheckBundle.resampleOnBorderline }
@@ -1390,7 +1390,7 @@ export function buildAgentRuntime(
         ? { turnHookRegistry: deps.turnHookRegistry }
         : {}),
       // The notice for an answer `enforce` withholds is worded in the turn's
-      // disclosure locale; this is the fallback when the operator turned the
+      // disclosure locale; this is the fallback when the administrator turned the
       // disclosure off (same rule as the turn-incomplete notice).
       ...(deps.aiDisclosure?.locale ? { locale: deps.aiDisclosure.locale } : {}),
     }));

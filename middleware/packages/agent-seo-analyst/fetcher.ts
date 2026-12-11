@@ -21,7 +21,7 @@ export interface FetcherOptions {
   timeoutMs: number;
   log: (...args: unknown[]) => void;
   /** #91 — the per-plugin ctx.http accessor. Every outbound request goes
-   *  through it so the manifest allow-list and the operator-selected
+   *  through it so the manifest allow-list and the administrator-selected
    *  audit mode are enforced (no raw global `fetch`). */
   http: HttpAccessor;
 }

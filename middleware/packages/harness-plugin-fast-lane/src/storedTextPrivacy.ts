@@ -9,7 +9,7 @@ import type { PrivacyShieldService, PrivacyStoredTextPriority } from '@idaria/pl
  * starts, so the turn's privacy handle does not exist yet. With a privacy
  * shield running, the text goes through the shield's stored-text scope instead
  * (`openStoredTextScope`, always on): the identity shapes of the C0 baseline,
- * the operator deny-list and C1 through the call's own surrogate map, which
+ * the administrator deny-list and C1 through the call's own surrogate map, which
  * also restores the model's skeleton so its labels show the real values.
  *
  * Failure-closed: a shield without `openStoredTextScope`, a scope that cannot

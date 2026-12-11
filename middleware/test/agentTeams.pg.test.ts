@@ -399,7 +399,7 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       assert.equal((await teams.endOfAgent(id('management'), 'lead', 'member')).length, 1);
     });
 
-    it('keeps a removal that is still pending, for the sweep and the operator (migration 0134)', async () => {
+    it('keeps a removal that is still pending, for the sweep and the administrator (migration 0134)', async () => {
       await teams.addMember(id('management'), id('hr'), 'op');
       await invite('hr');
       const [ended] = await teams.endInRoom('teams', ['team-1'], id('management'), 'lead', 'member');

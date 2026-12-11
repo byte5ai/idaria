@@ -27,7 +27,7 @@ import {
   type PublicMcpKeyBindingAdminStore,
 } from '../src/mcp/publicMcpKeyBindingsAdmin.js';
 import { createAgentSlugState, hasRemainingSlugState } from '../src/platform/agentSlugState.js';
-import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
+import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import { purgeMemory, resolvePurgeTargets } from '../src/services/memoryPurge.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
@@ -212,7 +212,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
     app.use(signedInAs());
     app.use(
       '/agents',
-      createOperatorAgentsRouter({
+      createAdminAgentsRouter({
         getConfigStore: () => store,
         getRegistry: () => registry,
         getChatSessionStore: () => undefined,

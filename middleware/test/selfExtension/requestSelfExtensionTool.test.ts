@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { createRequestSelfExtensionTool } from '../../src/plugins/selfExtension/requestSelfExtensionTool.js';
-import { OperatorGate } from '../../src/plugins/selfExtension/operatorGate.js';
+import { AdminGate } from '../../src/plugins/selfExtension/adminGate.js';
 import { SelfExtendRegistry } from '../../src/plugins/selfExtension/selfExtendRegistry.js';
 import type { PluginCatalog } from '../../src/plugins/manifestLoader.js';
 import type { NotificationRouter } from '../../src/platform/notificationRouter.js';
@@ -33,7 +33,7 @@ const DELTA: ExtensionTemplate = {
 
 function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } = {}) {
   let n = 0;
-  const gate = new OperatorGate({ now: () => 1, genId: () => `q${++n}` });
+  const gate = new AdminGate({ now: () => 1, genId: () => `q${++n}` });
   const registry = new SelfExtendRegistry();
   if (opts.withTemplates !== false) registry.register(AGENT, [opts.template ?? DELTA]);
   const catalog = {
@@ -48,10 +48,10 @@ function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } =
 }
 
 describe('request_self_extension (auto-author tool)', () => {
-  it('submits a pending proposal + notifies the operator', async () => {
+  it('submits a pending proposal + notifies the admin', async () => {
     const { gate, tool, notes } = setup();
     const out = await tool.handler({ targetPluginId: AGENT, rationale: 'delta needed', templateId: 'odata.delta', params: { entitySet: 'salesorders' } });
-    assert.match(out, /PENDING operator approval/);
+    assert.match(out, /PENDING administrator approval/);
     assert.equal(gate.list({ pluginId: AGENT, status: 'pending' }).length, 1);
     assert.deepEqual(notes, [AGENT]);
   });

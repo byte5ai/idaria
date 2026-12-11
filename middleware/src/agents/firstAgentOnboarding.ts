@@ -5,7 +5,7 @@ import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.j
  * holding any capability; the first-run flow creates the first agent with an
  * explicit choice of capabilities (no preselection, zero allowed).
  *
- * The flow is due while the instance has no agent of the operator's making.
+ * The flow is due while the instance has no agent of the administrator's making.
  * There is no boot seed any more (#2055 removed the fallback agent), so that
  * means: no agent at all (a Plugin Builder preview's draft agent does not
  * count; the caller leaves those out).

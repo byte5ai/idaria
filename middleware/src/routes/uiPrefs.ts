@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { MemoryStore } from '@idaria/plugin-api';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { retiredUiPrefsMover, UI_PREFS_FILE, UI_PREFS_ROOT } from './uiPrefsRetiredPath.js';
 
 /**
  * Per-user UI preferences — the server-side home for the Lume palette +
@@ -13,10 +14,10 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * `memory://ui-prefs/<tenantId>/<userId>/<contextKey>/accent`. The first Lume
  * integration (#284) parked the palette + appearance choice in localStorage —
  * per browser, no multi-device sync. This router moves it into the MemoryStore
- * so the choice follows the user across devices. The operator UI is a single
+ * so the choice follows the user across devices. The admin UI is a single
  * context today, so `tenantId` and `contextKey` collapse to the constants
- * `default` / `operator` (per the ticket: "contextKey can collapse to a single
- * operator context for now").
+ * `default` / `admin` (per the ticket: "contextKey can collapse to a single
+ * administrator context for now").
  *
  * The web-ui mirrors the value into a non-secret cookie so the pre-paint
  * bootstrap can set `data-palette`/`data-theme` on <html> with no FOUC; this
@@ -63,7 +64,7 @@ function safeSegment(id: string): string {
 }
 
 function prefsPath(userId: string): string {
-  return `/memories/ui-prefs/default/${safeSegment(userId)}/operator.json`;
+  return `${UI_PREFS_ROOT}/${safeSegment(userId)}/${UI_PREFS_FILE}`;
 }
 
 /** Read + validate the stored prefs, or `{}` when absent. A stored value that
@@ -102,11 +103,15 @@ function requireSessionUserId(req: Request, res: Response): string | null {
 export function createUiPrefsRouter(deps: UiPrefsRouterDeps): Router {
   const router = Router();
   const log = deps.log ?? ((m) => console.log(m));
+  // Preferences stored under the former file name are moved before the first
+  // read or write (see `uiPrefsRetiredPath.ts`).
+  const moveRetired = retiredUiPrefsMover(deps.store, log);
 
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     const userId = requireSessionUserId(req, res);
     if (!userId) return;
     try {
+      await moveRetired();
       res.json(await readPrefs(deps.store, prefsPath(userId)));
     } catch (err) {
       // Log the detail; return a generic message so an internal store error
@@ -133,6 +138,7 @@ export function createUiPrefsRouter(deps: UiPrefsRouterDeps): Router {
       // MERGE, not replace: the fields are individually optional, so a PUT of
       // `{ palette }` must leave a previously stored `appearance` intact (and
       // vice versa) rather than silently dropping the other key.
+      await moveRetired();
       const path = prefsPath(userId);
       const next = { ...(await readPrefs(deps.store, path)), ...parsed.data };
       await deps.store.writeFile(path, JSON.stringify(next));

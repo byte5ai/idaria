@@ -106,7 +106,7 @@ export interface DiscussionServiceDeps {
    * ADR-0018 / spec 2042 §5.4 "One authorization" — every participant must be
    * enabled for agent-to-agent chat here (#1018) and every two of them
    * must hold consultation grants for each other. Checked on EVERY start path
-   * (chat capability and operator route alike), so no entry point starts a
+   * (chat capability and administrator route alike), so no entry point starts a
    * discussion the grants do not allow. Absent = no check (test harness
    * without a store); production wires both.
    */

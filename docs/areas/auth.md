@@ -76,7 +76,7 @@ Tested by: `test/channelApi/auditLog.test.ts` › caps the log at MAX_ENTRIES, d
 Tested by: `test/channelApi/apiKeyLifecycle.test.ts` › POST stores owner + expiry and writes an api_key.create row without the token · revoke writes one api_key.revoke row; a repeat revoke writes none · two concurrent revokes of one key write a single api_key.revoke row
 Tested by: `test/channelApi/publicPathsExemption.test.ts` › exempts the public chat route · does NOT exempt the key-admin routes · does not exempt an unrelated path that merely starts with the prefix
 Tested by: `test/publicPaths.test.ts` › exempts the public MCP endpoint from the session gate · does NOT widen the bypass to sibling /api/v1/mcp* routes
-Tested by: `test/channelApi/adminKeysRouter.test.ts` › no Cookie header → 401 auth.missing · the #439 scopes surface is BEHIND the gate too · POST / → 503 operator_auth.unavailable
+Tested by: `test/channelApi/adminKeysRouter.test.ts` › no Cookie header → 401 auth.missing · the #439 scopes surface is BEHIND the gate too · POST / → 503 admin_session.unavailable
 Tested by: none for the 1–6,000 clamp in the store and for the separate chat and MCP limiters
 
 ## Administrator sessions
@@ -87,7 +87,7 @@ is 64 random bytes in vault scope `core:auth` (`session_signing_key`); rotating 
 posture: `SameSite=Lax` and no token layer, for kernel and plugin routes alike; no CORS middleware; sign-out also
 refuses cross-site requests by fetch metadata (403).
 *Source: ADR 0106.*
-Tested by: `test/http/cookieSecure.test.ts` › keeps the other attributes the cookies always carried · a forged x-forwarded-proto on a direct HTTP connection sets no Secure · honours x-forwarded-proto from a proxy the operator named
+Tested by: `test/http/cookieSecure.test.ts` › keeps the other attributes the cookies always carried · a forged x-forwarded-proto on a direct HTTP connection sets no Secure · honours x-forwarded-proto from a proxy the administrator named
 Tested by: `test/auth/logoutRevokesSession.test.ts` › refuses a cross-site request (403) and sets no cookie, even when one arrives
 Tested by: none for HS512 and issuer `idaria`, the 4 h window, the signing key, and the CSRF and no-CORS posture
 

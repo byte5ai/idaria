@@ -12,7 +12,7 @@
  *    generations in a different class via `restClass`);
  *  - the ONE model per rule that is "current" (`select: newest`), which
  *    carries the rule's aliases (`opus`, `sonnet`, …);
- *  - the class default per (provider, class) — rule order is the operator's
+ *  - the class default per (provider, class) — rule order is the administrator's
  *    preference, newest wins within a rule;
  *  - capability fields the vendor omitted, filled from the seed entry of the
  *    same id, then the rule's fallbacks, then conservative defaults.

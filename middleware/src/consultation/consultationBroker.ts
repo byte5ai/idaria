@@ -374,7 +374,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     ]);
     // ADR-0387 — the team assignment is the permission: neither switch is
     // needed, and without a grant row the default terms apply. A grant row of
-    // the operator's still sets the terms (channels, memory, budgets).
+    // the administrator's still sets the terms (channels, memory, budgets).
     if (!inTeam && !fromSwitches?.mayConsult) {
       return { ok: false, outcome: refused('may_not_consult', 'you are not allowed to consult colleagues.') };
     }

@@ -79,7 +79,7 @@ export function createDirectoryConnectRouter(deps: DirectoryConnectDeps): Router
         res.status(404).json({ code: 'directory.unknown_server' });
         return;
       }
-      // A server with the shared sign-in is the operator's to connect, not a person's.
+      // A server with the shared sign-in is the administrator's to connect, not a person's.
       if (resolveMcpUserKey(server, person.externalId) !== person.externalId) {
         res.status(409).json({ code: 'directory.not_per_user' });
         return;

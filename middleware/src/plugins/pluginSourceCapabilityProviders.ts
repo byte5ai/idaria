@@ -15,7 +15,7 @@ import { versionDirection } from './versionDirection.js';
  * `walkCapabilityInstallChain` only searches the local catalog, which holds ONE
  * version per plugin id: the installed one. With an outdated parent installed
  * (`integration-odoo` 0.2.0, `provides: []`), a consumer's requires came back
- * with no provider at all, and the wizard told the operator to upload one —
+ * with no provider at all, and the wizard told the administrator to upload one —
  * while the Hub's newer version of that very parent provides the capability.
  *
  * For each capability the catalog cannot provide, this looks at the latest Hub
@@ -28,7 +28,7 @@ import { versionDirection } from './versionDirection.js';
  *
  * Capabilities that already have catalog candidates are left as they are.
  * Never throws: an unreachable Hub leaves the chain unchanged, which is the
- * answer the operator got before.
+ * answer the administrator got before.
  */
 export async function addPluginSourceCapabilityProviders(
   chain: InstallChainResolution,

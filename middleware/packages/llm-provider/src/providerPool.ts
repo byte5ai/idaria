@@ -13,11 +13,11 @@
  *   - `get(id)` resolves on first use and memoises the result — including a
  *     negative result (no key), so a turn on a policy whose fallback provider
  *     is unconfigured does not re-read the vault every time. `invalidate(id)`
- *     / `invalidateAll()` drop entries when an operator adds or rotates a key,
+ *     / `invalidateAll()` drop entries when an administrator adds or rotates a key,
  *     so the next `get` re-resolves.
  *   - Concurrent first calls share one in-flight resolution (the promise is
  *     cached, not the value), so a burst of turns cannot build N clients.
- *   - `usable(id)` answers the operator-facing question "could this provider
+ *   - `usable(id)` answers the administrator-facing question "could this provider
  *     serve a turn right now?" without handing out the provider.
  *
  * The pool is deliberately a thin coordination layer: credential reading, wire

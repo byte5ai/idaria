@@ -166,7 +166,7 @@ function lintEnglishDescription(
         message:
           'spec.description_en is not set — the generated manifest falls back to ' +
           'the German description for its English locale, so the Hub shows German ' +
-          'to English-speaking operators. Set spec.description_en.',
+          'to English-speaking administrators. Set spec.description_en.',
         path: '/description_en',
       },
     ];
@@ -226,7 +226,7 @@ function lintNameCollision(
 interface GatedAccessor {
   /** Accessor property on `ctx`, e.g. 'llm'. */
   readonly accessor: string;
-  /** Human-readable spec field the operator must set to grant it. */
+  /** Human-readable spec field the administrator must set to grant it. */
   readonly specField: string;
   /** Returns true when the spec grants the accessor (non-empty declaration). */
   readonly granted: (spec: AgentSpec) => boolean;

@@ -104,7 +104,7 @@ describe('teamsProvisioner resolution', () => {
     assert.equal(seen[0]?.pluginId, '@idaria/core');
   });
 
-  it('duplicate providers stay a registry-level error (operator must uninstall one)', () => {
+  it('duplicate providers stay a registry-level error (administrator must uninstall one)', () => {
     const registry = registryWith(createStubTeamsProvisioner().accessor);
     assert.throws(
       () =>

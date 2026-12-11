@@ -8,7 +8,7 @@
  *
  *   - C0: the baseline identity detector (e-mail, IBAN, phone, address, ID
  *     number; a bare ISO date never counts) on each value.
- *   - The operator's deny-list (custom terms / patterns) on each value.
+ *   - The administrator's deny-list (custom terms / patterns) on each value.
  *   - C1 (GLiNER sidecar) over the joined sample, when configured. Its
  *     detector runs at the lower near-miss threshold; a span at or above
  *     the normal threshold is a `hit`, any lower one a `near-miss`. Not
@@ -42,7 +42,7 @@ const MAX_PREVIEW_LIMIT = 50;
 
 export interface VetSampleInput extends FieldKey {
   readonly values: readonly string[];
-  /** The operator's deny-list detector, when any is configured. */
+  /** The administrator's deny-list detector, when any is configured. */
   readonly customDetector?: PromptPiiDetector;
   /** The C1 detector, only when C1 is configured. */
   readonly c1Detector?: PromptPiiDetector;

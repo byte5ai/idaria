@@ -3,7 +3,7 @@
  *
  * The agent answers in the language of the user's latest message. Only when
  * that message does not show a language (a name, a number, a link, an emoji)
- * does it use the operator's fallback, the `answer_language` setup field
+ * does it use the administrator's fallback, the `answer_language` setup field
  * (default German, the shipped behaviour). A channel's `ChatTurnInput.locale`
  * stays a hint for kernel notices and never overrides what the user wrote.
  *
@@ -91,7 +91,7 @@ export function detectAnswerLocale(text: string | undefined): 'de' | 'en' | unde
 /**
  * #2367 (ADR-0331) — the language of the kernel's disclosure line: the
  * answer's, else the language of the user's message the answer replies to
- * (for a routine, its prompt), else `undefined` (the operator's
+ * (for a routine, its prompt), else `undefined` (the administrator's
  * `ai_disclosure_locale` decides).
  */
 export function disclosureLocaleOf(

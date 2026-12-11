@@ -1,6 +1,6 @@
 /**
  * ADR-0416 — an update that newly declares `permissions.directory` is refused
- * until the operator confirms it (reason `adds_directory`), and the refusal
+ * until the administrator confirms it (reason `adds_directory`), and the refusal
  * names what the new version declares (`directory_resolve`).
  */
 import { strict as assert } from 'node:assert';
@@ -108,7 +108,7 @@ describe('ADR-0416 · the ingest of an update that declares permissions.director
       service.ingest({
         fileBuffer: zip,
         originalFilename: 'directory-1.1.0.zip',
-        uploadedBy: 'operator@example.test',
+        uploadedBy: 'admin@example.test',
         ...(confirm ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages };

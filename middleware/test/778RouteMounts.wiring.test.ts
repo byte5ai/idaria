@@ -61,11 +61,11 @@ describe('#778 W1 — index.ts actually mounts the #577/#578 routers', () => {
     );
   });
 
-  it('mounts the skill-promotion router at /api/v1/admin/skills behind requireAuth', () => {
+  it('mounts the skill-promotion router at /api/v1/admin/skill-promotions behind requireAuth', () => {
     assert.match(
       liveIndexSource,
-      /app\.use\(\s*'\/api\/v1\/admin\/skills',\s*requireAuth,\s*createSkillPromotionRouter\(/,
-      "app.use('/api/v1/admin/skills', requireAuth, createSkillPromotionRouter(...)) must appear as LIVE code in index.ts, not only in a comment",
+      /app\.use\(\s*'\/api\/v1\/admin\/skill-promotions',\s*requireAuth,\s*createSkillPromotionRouter\(/,
+      "app.use('/api/v1/admin/skill-promotions', requireAuth, createSkillPromotionRouter(...)) must appear as LIVE code in index.ts, not only in a comment",
     );
   });
 
@@ -90,14 +90,14 @@ describe('#778 W1 — index.ts actually mounts the #577/#578 routers', () => {
     // without it, commenting out the app.use(...) line would still match
     // the raw-source regex and this whole test file would be a no-op.
     const withMountCommentedOut = indexSource.replace(
-      /app\.use\(\s*'\/api\/v1\/admin\/skills',\s*requireAuth,\s*createSkillPromotionRouter\(/,
+      /app\.use\(\s*'\/api\/v1\/admin\/skill-promotions',\s*requireAuth,\s*createSkillPromotionRouter\(/,
       (m) => `// ${m}`,
     );
     assert.notEqual(withMountCommentedOut, indexSource, 'the mount line must exist to be commented out by this check');
     const strippedIfCommented = withoutLineComments(withMountCommentedOut);
     assert.doesNotMatch(
       strippedIfCommented,
-      /app\.use\(\s*'\/api\/v1\/admin\/skills',\s*requireAuth,\s*createSkillPromotionRouter\(/,
+      /app\.use\(\s*'\/api\/v1\/admin\/skill-promotions',\s*requireAuth,\s*createSkillPromotionRouter\(/,
       'a commented-out mount must not satisfy the live-code check',
     );
   });

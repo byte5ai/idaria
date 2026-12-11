@@ -67,7 +67,7 @@ function present(value: string | null | undefined): string | undefined {
 /**
  * The entry. Checked with the manifest reader itself before it leaves: an
  * export that the catalog would reject is an error here, not a file the
- * operator finds broken at upload.
+ * administrator finds broken at upload.
  */
 export function agentTemplateFromAgent(input: AgentTemplateExportInput): AgentTemplateManifest {
   const i = input.identity;

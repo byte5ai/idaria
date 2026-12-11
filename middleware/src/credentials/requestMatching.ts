@@ -136,7 +136,7 @@ export function normalizePathForMatch(rawPath: string): NormalizedPath {
  *
  * The URL is built absolute (`https://host` + path), never resolved
  * relative to a base: a relative `/\evil.example.com` would re-target the
- * authority. `host` is the operator's declaration; anything that is not a
+ * authority. `host` is the administrator's declaration; anything that is not a
  * plain `host[:port]` (userinfo, a path, whitespace) or that the parser
  * rejects throws, and the broker denies it as `invalid-broker-declaration`.
  *

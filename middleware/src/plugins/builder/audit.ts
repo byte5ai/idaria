@@ -5,9 +5,9 @@ import type { DraftStore } from './draftStore.js';
  *
  * Fire-and-forget logging surface for mutating Builder tools. Every
  * write is wrapped in a try/catch so a logging failure can never break
- * the calling tool — the operator's personality / quality / spec edit still
+ * the calling tool — the administrator's personality / quality / spec edit still
  * lands; only the audit row is lost. Errors are swallowed silently
- * (intentional — there is no actionable signal for the operator).
+ * (intentional — there is no actionable signal for the administrator).
  *
  * Schema lives in `draftStore.ts` (v1 → v2 migration, `builder_audit`
  * table). The API surface is in `routes/builderAudit.ts`.
@@ -58,7 +58,7 @@ export function createAuditLogger(store: DraftStore): AuditLogger {
           details: details ?? {},
         });
       } catch {
-        // Fire-and-forget — never throw on audit failure. The operator
+        // Fire-and-forget — never throw on audit failure. The admin
         // mutation already landed; losing the audit row is preferable
         // to bubbling a logging error back up to the tool result.
       }

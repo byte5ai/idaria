@@ -258,7 +258,7 @@ async function staleEntries(privacy: PrivacyTurnHandle, entries: readonly string
 function logWithheld(count: number, toolName: string): void {
   if (count === 0) return;
   console.warn(
-    `[privacy] ${toolName}: ${String(count)} stored entr${count === 1 ? 'y' : 'ies'} withheld — placeholders from an earlier turn (pre-ADR-0191 content); an operator can remove them in the memory/process admin`,
+    `[privacy] ${toolName}: ${String(count)} stored entr${count === 1 ? 'y' : 'ies'} withheld — placeholders from an earlier turn (pre-ADR-0191 content); an administrator can remove them in the memory/process admin`,
   );
 }
 

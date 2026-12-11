@@ -1,7 +1,7 @@
 /**
  * #2060 — write-time refusals for moderator-kind agents (spec 2043 §2.3).
  *
- * Every omission an operator could try to configure is refused by the route
+ * Every omission an administrator could try to configure is refused by the route
  * that would write it, with a stable `error`/`omission` pair and a message
  * that says why, and WITHOUT a write. The fakes record every mutating call,
  * so "refused" also means "nothing changed". The engine side (status, grant,
@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 
 import { ENGINE, ODOO, routesHarness, SERVER_ID, SKILL_ID } from './_helpers/moderatorRoutesHarness.js';
 
-describe('moderator omissions: operator routes', () => {
+describe('moderator omissions: administrator routes', () => {
   const h = routesHarness();
 
   it('plugin grant: a business plugin is refused (toggle and replace)', async () => {

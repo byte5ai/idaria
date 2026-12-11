@@ -3,7 +3,7 @@
  * capability `credentialBroker@1`.
  *
  * Two layers, both required on every call:
- *  1. this grant (operator → agent, named credentials only, no wildcard) —
+ *  1. this grant (administrator → agent, named credentials only, no wildcard) —
  *     the coarse gate the channel-sdk header calls `credential:broker:use`;
  *  2. the per-principal `CredentialGrant` the broker itself checks
  *     (ADR-0102), for the account the turn speaks for (ADR-0355).

@@ -4,8 +4,8 @@
  *
  * Reads a YAML config file describing the desired Agent set and applies it
  * to the live Postgres so the next process boot (or US5 hot-reload) picks
- * it up. Operator-readable input; intended for dev + smoke tests until the
- * US9 operator UI lands.
+ * it up. Administrator-readable input; intended for dev + smoke tests until the
+ * US9 admin UI lands.
  *
  * Usage:
  *   DATABASE_URL=postgres://... \
@@ -32,7 +32,7 @@
  *
  * The apply is **replace-by-slug**: any agent in the YAML is upserted, its
  * plugins + bindings are fully replaced. Agents present in the DB but absent
- * from the YAML are **left alone** (so an operator can ship an additive YAML
+ * from the YAML are **left alone** (so an administrator can ship an additive YAML
  * without wiping their existing config); pass `--prune` to delete agents not
  * referenced by the YAML.
  */

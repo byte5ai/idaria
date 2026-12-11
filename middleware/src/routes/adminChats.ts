@@ -10,7 +10,7 @@ import type { UserRecord } from '../auth/userStore.js';
  * #1762 follow-up (ADR-0184) — `POST /api/v1/admin/chats/assign-orphans`.
  *
  * Web chats written before chats had owners (ADR-0180) are hidden from
- * everyone on an instance with more than one account. This operator tool
+ * everyone on an instance with more than one account. This administrator tool
  * gives every such chat to one account:
  *
  *   body `{ userId: <users.id>, dryRun?: boolean }`

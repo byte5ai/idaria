@@ -72,7 +72,7 @@ export class WebSearchAuthError extends WebSearchError {
 
 /**
  * Configuration issue detected at activate-time or first request — for
- * example, the operator selected `provider: brave` but never filled
+ * example, the administrator selected `provider: brave` but never filled
  * `brave_api_key`. Thrown synchronously from the service factory.
  */
 export class WebSearchConfigError extends WebSearchError {

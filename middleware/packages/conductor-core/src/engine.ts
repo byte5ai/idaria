@@ -112,7 +112,7 @@ export function nextStep(
   // as one that was granted, and ran the action it was meant to gate. Only an edge whose guard
   // asks for the rejection may fire — and that holds for the deadline fallback too: it carries
   // no answer either, and firing it would report an explicit "no" as a missed deadline (an
-  // escalation step then reads "was not decided within 48 hours" to the operator).
+  // escalation step then reads "was not decided within 48 hours" to the administrator).
   const rejected = step.kind === 'human' && isRejection(stepResult);
   const rejectionAllows = (t: Transition): boolean =>
     !rejected || (t.guard !== undefined && evaluatePredicate(t.guard, scope));

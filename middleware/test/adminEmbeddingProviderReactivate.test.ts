@@ -16,7 +16,7 @@ import { createAdminEmbeddingProviderRouter } from '../src/routes/adminEmbedding
  * OM-98 — `POST /reactivate`, the action that unblocks a subscription install.
  *
  * The dead end it removes: the ONLY path allowed to change a vector column's
- * width was an operator-confirmed provider SWITCH, and #1053 drops the surplus
+ * width was an administrator-confirmed provider SWITCH, and #1053 drops the surplus
  * `embeddingClient@1` provider at boot — so a deployment with 768-wide EMPTY
  * columns and the keyless 384-d adapter had no second provider to switch to
  * and nothing to confirm. It also covers the other half of the same report:
@@ -297,7 +297,7 @@ describe('OM-98 POST /reactivate', () => {
     }
   });
 
-  it('never overwrites a threshold the operator set', async () => {
+  it('never overwrites a threshold the administrator set', async () => {
     const h = await makeHarness({
       vectors: 0,
       installed: [
@@ -309,7 +309,7 @@ describe('OM-98 POST /reactivate', () => {
       const res = await h.post();
       const dedup = res.body['dedupThreshold'] as Record<string, unknown>;
       assert.equal(dedup['applied'], false);
-      assert.equal(dedup['reason'], 'operator-set');
+      assert.equal(dedup['reason'], 'admin-set');
       assert.equal(dedup['previous'], '0.80');
       assert.equal(
         h.registry.get(KG_NEON)?.config?.['process_dedup_threshold'],
@@ -434,7 +434,7 @@ describe('OM-98 POST /reactivate', () => {
       assert.equal(res.body['code'], 'embeddingProvider.reactivate_failed');
       const details = res.body['details'] as Record<string, unknown>;
       assert.equal(details['capabilityPublished'], false);
-      // The operator has to learn from this response that nothing is serving —
+      // The administrator has to learn from this response that nothing is serving —
       // a vaguer "may now be inactive" is what sent people looking in the
       // wrong place.
       assert.match(String(res.body['message']), /NO active embedding provider/);
@@ -458,7 +458,7 @@ describe('OM-98 POST /reactivate', () => {
       assert.equal(details['capabilityPublished'], true);
       assert.equal(details['gateReevaluated'], false);
       // The reactivation itself DID happen and is not rolled back — saying so
-      // is what stops the operator from cycling the provider a second time.
+      // is what stops the administrator from cycling the provider a second time.
       assert.deepEqual(h.calls, [`deactivate:${LOCAL}`, `activate:${LOCAL}`]);
       assert.match(String(res.body['message']), /IS publishing embeddingClient@1/);
       // And the dedup threshold is never written off a failed gate run.

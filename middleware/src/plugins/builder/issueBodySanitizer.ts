@@ -2,7 +2,7 @@
  * Issue-body sanitizer.
  *
  * Runs over the rendered body of a builder-generated GitHub issue before
- * the operator approves submission. Three responsibilities:
+ * the administrator approves submission. Three responsibilities:
  *
  *   1. Secrets scanner — replace known credential patterns with
  *      `[REDACTED:<kind>]`. Anthropic / OpenAI keys, AWS keys, GitHub PATs,
@@ -13,12 +13,12 @@
  *      IPs, link-local / cloud-metadata `169.254.*`, `localhost`) with
  *      `[REDACTED:internal-url]`.
  *   3. Hard size limit — truncate at 64 KB and append a marker so the
- *      operator never silently ships a 200 KB body they did not preview.
+ *      administrator never silently ships a 200 KB body they did not preview.
  *
- * The output is the body the operator sees in the approval modal
+ * The output is the body the administrator sees in the approval modal
  * alongside a "I have reviewed this body and confirm no confidential
  * data is included" checkbox. The sanitizer reduces the surface area of
- * what the operator has to catch by eye; it does NOT replace operator
+ * what the administrator has to catch by eye; it does NOT replace administrator
  * review.
  *
  * Patterns are intentionally conservative — a false positive (over-
@@ -97,7 +97,7 @@ const PATTERNS: Pattern[] = [
     kind: 'bearer-token',
     regex: /\bAuthorization:\s*Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   },
-  // Email addresses. We intentionally redact ALL emails — operator notes
+  // Email addresses. We intentionally redact ALL emails — administrator notes
   // often include customer emails or "send to alice@…" patterns.
   {
     kind: 'email',
@@ -116,7 +116,7 @@ const PATTERNS: Pattern[] = [
 const SECRET_VALUE_REGEX =
   /\b((?:[A-Za-z0-9]+[_-])*(?:api[_-]?key|apikey|access[_-]?key|secret(?:[_-]?key)?|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|password|passwd|pwd)\b["']?\s*[=:]\s*)(["']?)(?!\[REDACTED:)([^\s"'&,;)\]}]{4,})\2/gi;
 
-// Absolute home-directory paths name the operator's account and machine
+// Absolute home-directory paths name the administrator's account and machine
 // layout: `/Users/<name>/…`, `/home/<name>/…`, `/root/…`, `C:\Users\<name>\…`.
 const HOME_PATH_REGEX =
   /(?:\/(?:Users|home)\/[^\s/"'`]+|\/root(?=\/)|\b[A-Za-z]:\\Users\\[^\s\\"'`]+)/g;
@@ -197,7 +197,7 @@ export function sanitizeIssueBody(
 /**
  * Convenience helper: returns true when the sanitizer made at least one
  * redaction OR truncated the body. Used by the approval modal to nudge
- * the operator to re-read the preview.
+ * the administrator to re-read the preview.
  */
 export function hasSensitiveContent(result: SanitizeResult): boolean {
   return result.redactions.length > 0 || result.truncated;

@@ -22,7 +22,7 @@ import { InMemoryKnowledgeGraph } from './inMemoryKnowledgeGraph.js';
  * S+11-2b: capability ownership flipped here from the legacy
  * @idaria/knowledge-graph plugin. Mutual exclusion with the
  * `*-neon` sibling — both plugins declare `provides: knowledgeGraph@1`,
- * the operator picks one (RequiresWizard / install UI), `ctx.services.provide`
+ * the administrator picks one (RequiresWizard / install UI), `ctx.services.provide`
  * throws on a duplicate so two-active is structurally impossible.
  */
 

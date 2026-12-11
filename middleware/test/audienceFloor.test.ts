@@ -73,7 +73,7 @@ describe('the intersection of nothing is never everything', () => {
 describe('closed and empty-but-open are different answers', () => {
   it('an empty intersection is OPEN with nothing in it', () => {
     // Both permit nothing, but this one is a policy outcome and `closed` is an
-    // outage. An operator staring at a blocked workflow needs to tell them apart.
+    // outage. An administrator staring at a blocked workflow needs to tell them apart.
     const floor = audienceFloor(known(member(alice, 'a'), member(bob, 'b')));
     assert.equal(floor.outcome, 'open');
     assert.equal(floor.outcome === 'open' ? floor.capabilities.size : -1, 0);
@@ -200,7 +200,7 @@ describe('a lower bound is not an answer — the chain from #333 to the floor', 
 
   it('and that closes the floor end-to-end, with a reason', async () => {
     // The whole point of the chain: a directory outage surfaces as a closed
-    // room an operator can diagnose, not as a quietly stricter policy.
+    // room an administrator can diagnose, not as a quietly stricter policy.
     const groups = groupsReturning({ outcome: 'unavailable', code: 'source_error', message: 'entra down' });
     const grants = new InMemoryGrantStore().grantToPrincipal(alice, 'tool:web_search');
 

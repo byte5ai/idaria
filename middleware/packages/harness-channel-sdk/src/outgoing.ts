@@ -126,7 +126,7 @@ export interface SemanticAnswer {
   /**
    * Spec 2042 §5.14, criterion 29 — the persisted turn id
    * (`ChatTurnResult.turnId`) of this answer: the reference to its trace in
-   * the operator UI. Never rendered into the message body; channels with an
+   * the admin UI. Never rendered into the message body; channels with an
    * answer-details element may link it there.
    */
   turnId?: string;
@@ -310,7 +310,7 @@ export interface SemanticAnswer {
    * Present on every turn the disclosure is active, EVEN when the line was not
    * folded into `text` this turn (folding is first-turn-per-scope; the
    * structured field is every-turn): a field that appears only when folded
-   * cannot tell a client the marking is still in force. Omitted only when an operator turned it `'off'`. Sidecar —
+   * cannot tell a client the marking is still in force. Omitted only when an administrator turned it `'off'`. Sidecar —
    * does NOT short-circuit the answer.
    */
   aiDisclosure?: AiDisclosure;

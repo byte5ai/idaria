@@ -11,7 +11,7 @@ import {
 import type { UploadedPackageStore } from '../plugins/uploadedPackageStore.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import { isTruthyFlag } from '../http/requestFlags.js';
-import { auditActorFromRequest, recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
@@ -84,7 +84,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
           code: `upload.${code.toLowerCase()}`,
           message,
           // #1401 — multer's text is English; the limit lets the UI say it
-          // in the operator's locale.
+          // in the administrator's locale.
           ...(code === 'LIMIT_FILE_SIZE'
             ? { params: { maxBytes: String(deps.maxBytes) } }
             : {}),
@@ -103,10 +103,10 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
       }
 
       // #1455 — an older zip of an installed plugin is refused unless the
-      // operator confirms. The consent travels as a multipart text field (what
+      // administrator confirms. The consent travels as a multipart text field (what
       // the upload dialog sends alongside the file); a query parameter is
       // accepted too, for curl. An EMPTY field is not consent — that is what a
-      // form sends when the operator left it alone — so only the query string
+      // form sends when the administrator left it alone — so only the query string
       // may use the bare-flag spelling.
       const allowDowngrade =
         isTruthyFlag(
@@ -135,7 +135,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
         return;
       }
 
-      await recordOperatorAudit(deps.audit, req, {
+      await recordAdminAudit(deps.audit, req, {
         action: 'plugin.package_upload',
         target: 'plugin:' + result.plugin_id,
         before: result.replaced_version ? { version: result.replaced_version } : null,

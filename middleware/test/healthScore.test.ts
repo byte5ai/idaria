@@ -12,7 +12,7 @@ import type { AssetDiff } from '../src/profileSnapshots/snapshotService.js';
  * Phase 2.3 Slice 1 — healthScore pure-function coverage.
  *
  * The score algorithm is a heuristic, but the tests pin down the
- * invariants the operator + UI rely on:
+ * invariants the administrator + UI rely on:
  *  - zero-diff input ⇒ score 100
  *  - critical asset (`agent.md`) diverged ⇒ score 0 + critical suggestion
  *  - identical-status diffs are ignored

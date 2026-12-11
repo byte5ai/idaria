@@ -10,7 +10,7 @@
  *      typo'd tag or a registry outage must not be discovered halfway through,
  *      with the middleware already gone
  *   3. persist the chosen version where the platform's own tooling will read
- *      it, so the operator's next routine deploy does not silently revert the
+ *      it, so the administrator's next routine deploy does not silently revert the
  *      stack (compose only — see `canPersistPin`)
  *   4. replace in the configured order (middleware before web-ui: it applies
  *      the schema migrations at boot)
@@ -118,7 +118,7 @@ export async function runUpdate(opts) {
     }
   } else {
     log(
-      'this platform cannot persist the version pin — a later routine deploy will use whatever the operator has configured locally',
+      'this platform cannot persist the version pin — a later routine deploy will use whatever the administrator has configured locally',
     );
   }
 
@@ -133,7 +133,7 @@ export async function runUpdate(opts) {
       // point of mutation* — on Fly the machine is already carrying the new
       // image when the wait-for-started step throws — and a bookkeeping entry
       // written only on success makes that invisible: rollback finds nothing
-      // to restore and the operator is told "rolled back" while the service
+      // to restore and the administrator is told "rolled back" while the service
       // is running the new build. Recording pessimistically is safe in the
       // other direction, because restoring an image the service never left is
       // a no-op.

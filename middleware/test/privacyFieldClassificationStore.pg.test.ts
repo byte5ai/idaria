@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { applyAdminRenameMigration } from './_helpers/adminRenameMigration.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { PgFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
@@ -44,6 +45,8 @@ describe('#1556 field classification store against a real Postgres', { skip: !pg
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The files above write the names of their time; core 0160 gives them today's.
+    await applyAdminRenameMigration(pool, SCHEMA);
     store = new PgFieldClassificationStore(pool);
   });
 
@@ -307,8 +310,8 @@ describe('#1556 field classification store against a real Postgres', { skip: !pg
     const confirm = { action: 'confirm' as const, fingerprint: row.fingerprint, byId: null, byEmail: 'admin@example.com' };
     await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:00:00.000Z', basis: 'plugin_declared' }, 'confirmed');
     assert.equal((await store.get(row.id))?.decision?.basis, 'plugin_declared');
-    await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:01:00.000Z', basis: 'operator_override' }, 'confirmed');
-    assert.equal((await store.get(row.id))?.decision?.basis, 'operator_override');
+    await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:01:00.000Z', basis: 'admin_override' }, 'confirmed');
+    assert.equal((await store.get(row.id))?.decision?.basis, 'admin_override');
     await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:02:00.000Z' }, 'confirmed');
     assert.equal((await store.get(row.id))?.decision?.basis, null);
     await assert.rejects(

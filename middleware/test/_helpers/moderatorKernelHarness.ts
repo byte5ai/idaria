@@ -3,7 +3,7 @@
 // agent runtime registry and agent build, native tool registry, service
 // registry with per-caller services, CoreApi, the blueprint registry, the
 // execution authorization (scopes and reservations), message hub, send
-// services, agentTurn, readiness and session capabilities, and the operator
+// services, agentTurn, readiness and session capabilities, and the admin
 // routes — with three stand-ins at the edges:
 //
 //   - a SIMULATED CHANNEL of type 'teams' (the only type agents have their
@@ -97,8 +97,8 @@ import {
 import { ObservedChatInvites } from '../../src/platform/observedChatInvites.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
-import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
-import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
+import { createAdminAgentsRouter } from '../../src/routes/adminAgents.js';
+import { createAdminDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
 import { listenLoopback } from './listenLoopback.js';
 import { signedInAs } from './requestIdentity.js';
 import { scriptedModel, type ScriptedModel } from './scriptedModel.js';
@@ -541,14 +541,14 @@ export async function bootModeratorKernel(options: HarnessOptions): Promise<Mode
   });
   registerTool('crm_lookup', BUSINESS_PLUGIN, async () => 'customer data');
 
-  // ── operator routes over HTTP ────────────────────────────────────────────
+  // ── administrator routes over HTTP ────────────────────────────────────────────
   const graph = new AgentGraphStore(pool);
   const app = express();
   app.use(express.json());
   app.use(signedInAs());
   app.use(
     '/agents',
-    createOperatorAgentsRouter({
+    createAdminAgentsRouter({
       getConfigStore: () => store,
       getRegistry,
       getChatSessionStore: () => undefined,
@@ -564,7 +564,7 @@ export async function bootModeratorKernel(options: HarnessOptions): Promise<Mode
   // #2055 — the default-agent table replaced `PUT /agents/fallback`.
   app.use(
     '/default-agents',
-    createOperatorDefaultAgentsRouter({ getConfigStore: () => store, getRegistry }),
+    createAdminDefaultAgentsRouter({ getConfigStore: () => store, getRegistry }),
   );
   const server: Server = await listenLoopback(app);
   const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;

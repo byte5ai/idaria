@@ -1,7 +1,7 @@
 /**
  * #2319 — the surfaces around the credential broker tools: the owner notice
- * and the decision post (`credentialAskNotices.ts`), the operator grant routes
- * (`operatorCredentialGrants.ts`) and the asks route's decision hook.
+ * and the decision post (`credentialAskNotices.ts`), the administrator grant routes
+ * (`adminCredentialGrants.ts`) and the asks route's decision hook.
  */
 import { strict as assert } from 'node:assert';
 import type { Server } from 'node:http';
@@ -21,7 +21,7 @@ import {
   ownerNoticeText,
 } from '../src/credentials/credentialAskNotices.js';
 import { createCredentialAskRouter } from '../src/routes/credentialAsks.js';
-import { createOperatorCredentialGrantRouter } from '../src/routes/operatorCredentialGrants.js';
+import { createAdminCredentialGrantRouter } from '../src/routes/adminCredentialGrants.js';
 import { signedInAs, signIn } from './_helpers/requestIdentity.js';
 
 const seal = (p: string): EncryptedSecretMaterial => ({ iv: 'iv', tag: 'tag', ciphertext: Buffer.from(p).toString('base64') });
@@ -113,7 +113,7 @@ describe('#2319 · ask notices', () => {
   });
 });
 
-describe('#2319 · operator credential grant routes', () => {
+describe('#2319 · administrator credential grant routes', () => {
   const credentials = new InMemoryCredentialStore(seal, unseal);
   const grants = new InMemoryAgentCredentialGrantStore();
   const audit: AuditEntryInput[] = [];
@@ -135,8 +135,8 @@ describe('#2319 · operator credential grant routes', () => {
     const app = express();
     app.use(signedInAs());
     app.use(
-      '/api/v1/operator',
-      createOperatorCredentialGrantRouter({
+      '/api/v1/admin',
+      createAdminCredentialGrantRouter({
         getConfigStore: () => ({
           // Only the two fields the router reads.
           getAgentBySlug: async (slug: string) => (slug === 'clara' ? { id: 'agent-1', slug: 'clara' } : null) as never,
@@ -156,7 +156,7 @@ describe('#2319 · operator credential grant routes', () => {
   after(() => server.close());
 
   it('grant, list and revoke a named credential, audited', async () => {
-    const url = `${base}/api/v1/operator/agents/clara/credential-grants`;
+    const url = `${base}/api/v1/admin/agents/clara/credential-grants`;
     assert.equal((await fetch(`${url}/${credentialId}`, { method: 'PUT' })).status, 201);
     assert.equal((await fetch(`${url}/${credentialId}`, { method: 'PUT' })).status, 200);
     const listed = (await (await fetch(url)).json()) as { capability: string; grants: Array<Record<string, unknown>> };
@@ -177,12 +177,12 @@ describe('#2319 · operator credential grant routes', () => {
   });
 
   it('404 for an unknown agent or credential, 400 for a malformed id, 409 for a revoked credential', async () => {
-    assert.equal((await fetch(`${base}/api/v1/operator/agents/nobody/credential-grants`)).status, 404);
-    assert.equal((await fetch(`${base}/api/v1/operator/agents/clara/credential-grants/missing`, { method: 'PUT' })).status, 404);
-    assert.equal((await fetch(`${base}/api/v1/operator/agents/clara/credential-grants/bad%20id`, { method: 'PUT' })).status, 400);
+    assert.equal((await fetch(`${base}/api/v1/admin/agents/nobody/credential-grants`)).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/admin/agents/clara/credential-grants/missing`, { method: 'PUT' })).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/admin/agents/clara/credential-grants/bad%20id`, { method: 'PUT' })).status, 400);
     const revoked = await credentials.createCredential({ name: 'old', kind: 'service', secret: 'old-secret-value', createdBy: 'op' });
     await credentials.revokeCredential(revoked.id, 'op');
-    assert.equal((await fetch(`${base}/api/v1/operator/agents/clara/credential-grants/${revoked.id}`, { method: 'PUT' })).status, 409);
+    assert.equal((await fetch(`${base}/api/v1/admin/agents/clara/credential-grants/${revoked.id}`, { method: 'PUT' })).status, 409);
   });
 });
 

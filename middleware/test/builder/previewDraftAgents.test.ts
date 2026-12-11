@@ -87,7 +87,7 @@ describe('preview draft agents', () => {
     assert.equal(await agents.remove('d1'), false, 'nothing left');
   });
 
-  it('the boot sweep removes every preview draft and leaves operator agents alone', async () => {
+  it('the boot sweep removes every preview draft and leaves administrator agents alone', async () => {
     const store = fakeStore([
       { id: 'p1', slug: previewDraftAgentSlug('a'), name: 'Preview: A', status: 'draft' } as AgentRow,
       { id: 'p2', slug: previewDraftAgentSlug('b'), name: 'Preview: B', status: 'draft' } as AgentRow,
@@ -120,7 +120,7 @@ describe('preview draft agents', () => {
       [],
       [
         { id: 'stuck', slug: previewDraftAgentSlug('a'), deletedBy: 'plugin-builder-preview' } as AgentTombstone,
-        { id: 'operator', slug: 'mira', deletedBy: 'anna@example.com' } as AgentTombstone,
+        { id: 'admin', slug: 'mira', deletedBy: 'anna@example.com' } as AgentTombstone,
       ],
     );
     assert.equal(await new PreviewDraftAgents(() => store).sweep(), 1);

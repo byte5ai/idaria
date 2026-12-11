@@ -10,7 +10,7 @@
  * the running turn's id back, so the client re-attaches to it through the
  * resume endpoint. Waiting would hold an HTTP request open for up to the
  * turn timeout, and the queued message would then run against a spec the
- * operator has not seen yet: the answer of the first turn decides whether
+ * administrator has not seen yet: the answer of the first turn decides whether
  * the second message still makes sense.
  *
  * Every lock carries an `AbortController`. `stop()` aborts it; the builder
@@ -26,7 +26,7 @@
 export type DraftTurnSource = 'chat' | 'auto_fix';
 
 /** Why a turn was aborted. Carried as the `AbortSignal` reason. */
-export type DraftTurnStopReason = 'operator' | 'timeout';
+export type DraftTurnStopReason = 'admin' | 'timeout';
 
 export interface ActiveDraftTurn {
   readonly draftId: string;
@@ -129,7 +129,7 @@ export class DraftTurnLock {
     if (turnId !== undefined && entry.turn.turnId !== turnId) {
       return { status: 'not_running' };
     }
-    abortOnce(entry.controller, 'operator');
+    abortOnce(entry.controller, 'admin');
     return { status: 'stopping', turn: entry.turn };
   }
 
@@ -162,7 +162,7 @@ function abortOnce(controller: AbortController, reason: DraftTurnStopReason): vo
   if (!controller.signal.aborted) controller.abort(reason);
 }
 
-/** The stop reason a lock's signal was aborted with (`operator` otherwise). */
+/** The stop reason a lock's signal was aborted with (`admin` otherwise). */
 export function draftTurnStopReason(signal: AbortSignal): DraftTurnStopReason {
-  return signal.reason === 'timeout' ? 'timeout' : 'operator';
+  return signal.reason === 'timeout' ? 'timeout' : 'admin';
 }

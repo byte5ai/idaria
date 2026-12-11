@@ -164,7 +164,7 @@ describe('B1 · durable-curation tier surfaces manual MK', () => {
   });
 
   it('OPT-OUT (durableRelevanceJudgeEnabled=false): durable bypasses the judge and always surfaces', async () => {
-    // The default is now judge=ON (R4). Operators who want the legacy #317
+    // The default is now judge=ON (R4). Administrators who want the legacy #317
     // unconditional always-surface set durableRelevanceJudgeEnabled=false to
     // restore the bypass — durable then never reaches the judge.
     const kg = new InMemoryKnowledgeGraph();
@@ -200,7 +200,7 @@ describe('B1 · durable-curation tier surfaces manual MK', () => {
   });
 
   it('OPT-IN (durableRelevanceJudgeEnabled): durable IS submitted to the judge and an off-topic one is dropped', async () => {
-    // R4 fix: when the operator opts in, durable joins the judge candidate set
+    // R4 fix: when the administrator opts in, durable joins the judge candidate set
     // so an off-topic curated fact no longer surfaces for an unrelated query.
     const kg = new InMemoryKnowledgeGraph();
     const durableId = await seedDurableMk(

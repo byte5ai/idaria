@@ -32,7 +32,7 @@ export interface LlmVerdict {
  * The raw provider payload — including a provider-internal request id — was
  * interpolated straight into `rationale` and rendered verbatim. A provider
  * request id must NEVER reach the UI: it is an internal correlation handle,
- * it is meaningless to the operator, and it invites pasting vendor internals
+ * it is meaningless to the administrator, and it invites pasting vendor internals
  * into support channels.
  *
  * Rather than add a column to `skill_verdicts`, failures now store one of these
@@ -88,7 +88,7 @@ export function scanFailedRationale(code: ScanFailedCode): string {
  *    `authentication_error`, and whatever the next vendor decides to put in a
  *    body we have never seen. So a legacy value is not scrubbed, it is
  *    REPLACED by the generic code. The UI already renders that code as
- *    localized copy, so the operator ends up better informed than before.
+ *    localized copy, so the administrator ends up better informed than before.
  *  - Everything else is a genuine free-text LLM judgment about the skill. It
  *    must survive, so it only gets the token scrubber — the model quotes the
  *    skill body back at us and a skill body can contain anything.
@@ -361,9 +361,9 @@ function startBackgroundScan(
     } catch (err) {
       // OM-26 twin of the in-verifier catch: the raw throw is logged here and
       // NEVER persisted, because whatever lands in `rationale` is rendered to
-      // the operator. `verify()` already converts provider errors into codes,
+      // the administrator. `verify()` already converts provider errors into codes,
       // so reaching this branch means the verifier itself broke — an
-      // implementation bug, and the operator gets a generic code for it.
+      // implementation bug, and the administrator gets a generic code for it.
       console.error(
         `[skill-verdict] llm verifier threw unexpectedly (model=${verifier.modelId}):`,
         err instanceof Error ? (err.stack ?? err.message) : String(err),

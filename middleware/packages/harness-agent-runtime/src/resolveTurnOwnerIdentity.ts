@@ -114,7 +114,7 @@ export interface TurnOwnerIdentity {
    */
   principal?: Principal;
   /**
-   * ADR-0225 — the `users.id` an operator linked this turn's channel identity
+   * ADR-0225 — the `users.id` an administrator linked this turn's channel identity
    * to. Set only for a plugin channel turn (identity stated through `origin`)
    * whose identity carries such a link; {@link idariaUserId}, `principal` and
    * `authSubjectKey` then name that account's cluster, and the turn may key
@@ -124,12 +124,12 @@ export interface TurnOwnerIdentity {
   /**
    * ADR-0300 — the person key (AAD object id) of the active directory person
    * this turn's sender is: a Teams sender whose object id the directory
-   * lists, or a channel identity an operator linked to a directory person.
+   * lists, or a channel identity an administrator linked to a directory person.
    * `per_user` MCP tokens of a person without a web login are stored under it
    * ({@link channelTurnMcpUserKey}).
    */
   directoryPersonKey?: string;
-  /** ADR-0300 — the directory person an operator linked this channel identity to. */
+  /** ADR-0300 — the directory person an administrator linked this channel identity to. */
   linkedDirectoryPersonId?: string;
   /**
    * The cluster of the identity a plugin channel turn states through `origin`,
@@ -218,7 +218,7 @@ export async function resolveTurnOwnerIdentity(
         channelUserId: input.channelIdentity.channelUserId,
       });
     // #2324 / ADR-0300 — a minted channel identity (the dispatcher's
-    // `userRef` path) already sits in the cluster an operator linked it to.
+    // `userRef` path) already sits in the cluster an administrator linked it to.
     // A link to a disabled account or a deprovisioned person names nobody:
     // the turn gets no identity at all (fail closed), not the cluster.
     if (linkedUserId && directory && !(await accountActiveOrFalse(directory, linkedUserId))) {
@@ -235,7 +235,7 @@ export async function resolveTurnOwnerIdentity(
     return withPrincipal({
       ...(idariaUserId ? { idariaUserId } : {}),
       // ADR-0225 — the minted identity sits in the account cluster an
-      // operator linked it to; say so, like the origin path does.
+      // administrator linked it to; say so, like the origin path does.
       ...(linkedUserId && idariaUserId ? { linkedUserId } : {}),
       ...(clusterAuthSubject
         ? { authSubjectKey: clusterAuthSubject.providerUserId }
@@ -271,7 +271,7 @@ async function accountActiveOrFalse(directory: TurnIdentityDirectory, userId: st
 }
 
 /**
- * ADR-0300 — a channel identity an operator linked to a directory person runs
+ * ADR-0300 — a channel identity an administrator linked to a directory person runs
  * as the person's cluster and keys `per_user` tokens on the person, while the
  * person is active. Deprovisioned, unknown, or no directory: the raw id, as an
  * unlinked identity.
@@ -297,7 +297,7 @@ async function withLinkedPerson(
  * ADR-0225 — a plugin channel turn (Telegram, Teams, …) names its sender only
  * through `origin` + `userId`. Unlinked, it keeps running as that raw id, as
  * it always did: its datasets and keys were written under it. Linked by an
- * operator, it runs as the account's cluster: canonical id, principal and IdP
+ * administrator, it runs as the account's cluster: canonical id, principal and IdP
  * subject all come from the cluster the link joined. The channel attests the
  * sender; only the kernel-recorded link decides the account.
  */
@@ -350,7 +350,7 @@ async function resolveOriginTurnOwner(
 /**
  * The `mcpUserKey` a channel turn produces itself (the HTTP path sets its own
  * in an outer scope, which always wins). A turn with a minted
- * `channelIdentity`, or a plugin channel turn whose identity an operator
+ * `channelIdentity`, or a plugin channel turn whose identity an administrator
  * linked (ADR-0225), keys on its cluster: the IdP subject when the cluster has
  * one, else the canonical id. Any other turn produces none — its `userId` may
  * come from a client-controlled header.
@@ -435,7 +435,7 @@ export async function resolveRunTraceOwner(
  * ADR-0290 / ADR-0355 — the idaria account a turn speaks for, as the
  * canonical idaria user id (the session's `idaria_user_id`, i.e. the account's
  * User-Cluster). A web account turn takes it from the session (chat route, web
- * routine runner); a channel turn only through an operator's link (ADR-0225).
+ * routine runner); a channel turn only through an administrator's link (ADR-0225).
  * Every other turn — an unlinked channel identity, a directory person without
  * an account, an HTTP turn whose `userId` a client may have chosen — speaks for
  * no account and gets `undefined`. Never derived from tool input.

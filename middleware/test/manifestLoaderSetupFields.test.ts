@@ -29,7 +29,7 @@ const SETUP_FIELDS: Array<Record<string, unknown>> = [
     key: 'api_key',
     type: 'secret',
     // #602 (OM-17) — a localized label/help map must survive identically on
-    // both projections, or a German operator and the install wizard disagree.
+    // both projections, or a German administrator and the install wizard disagree.
     label: { en: 'API key', de: 'API-Schlüssel' },
     help: { en: 'From the provider console', de: 'Aus der Anbieter-Konsole' },
     required: true,

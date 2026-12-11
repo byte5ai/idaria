@@ -1,7 +1,7 @@
 /**
  * @idaria/plugin-api — Bulk-Promotion capability contract (Slice 8).
  *
- * Operator-triggered retrospective pass over historical Turns:
+ * Administrator-triggered retrospective pass over historical Turns:
  *   1. SCORE — every Turn with `significance IS NULL` is fed through
  *      the configured SignificanceScorer (Haiku) and the column is
  *      written.
@@ -41,7 +41,7 @@ export interface BulkPromoteRunOptions {
    * turn: may what the turn read go into the tier the entry would land in
    * (`owners` for a member-scoped turn, otherwise the agent's own memory)?
    * `false` skips the turn (counted as `skipped`, not retired: a later
-   * operator decision may allow it). Supplied by the kernel, which decorates
+   * administrator decision may allow it). Supplied by the kernel, which decorates
    * the published service; a throw counts as `false` (fail closed).
    */
   mayPromote?: (candidate: BulkPromoteCandidate) => Promise<boolean>;
@@ -93,11 +93,11 @@ export interface BulkPromotionService {
   run(options?: BulkPromoteRunOptions): Promise<BulkPromoteRunResult>;
   /**
    * #2295 (1.109.0) — turns retired from promotion (ADR-0190), newest first,
-   * for the operator. Ids and reasons only, never turn text. Optional.
+   * for the administrator. Ids and reasons only, never turn text. Optional.
    */
   listRetired?(options?: { limit?: number }): Promise<RetiredTurn[]>;
   /**
-   * #2295 (1.109.0) — let a retired turn be promoted again (operator act).
+   * #2295 (1.109.0) — let a retired turn be promoted again (administrator act).
    * `not_found` when no retired turn has this id; `no_person_owner` when the
    * turn has no person to own an entry (ADR-0190, #1864: it would only be
    * retired again). Optional.

@@ -186,7 +186,7 @@ export async function readMcpToolSnapshot(
 }
 
 /**
- * Declared tools the operator has not granted, per dependency. A dependency
+ * Declared tools the administrator has not granted, per dependency. A dependency
  * with no connected server from its catalog entry is missing as a whole
  * (`server_id: null`). Fails closed to "everything missing" when the store
  * cannot be read.
@@ -253,7 +253,7 @@ export async function pruneMcpToolGrantsForVersion(
     const depBefore = catalogId === null ? undefined : before?.find((d) => d.catalog_id === catalogId);
     const depAfter = catalogId === null ? undefined : after.find((d) => d.catalog_id === catalogId);
     // Not bound to a declaration (no catalog entry, or neither version names
-    // it): the list stands, as for any operator narrowing of a grant.
+    // it): the list stands, as for any administrator narrowing of a grant.
     if (before !== null && depBefore === undefined && depAfter === undefined) continue;
     const keep = before === null
       ? []

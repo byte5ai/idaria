@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the "management team" scenario in a local kernel, through the operator
+// Builds the "management team" scenario in a local kernel, through the admin
 // API only (never SQL). Idempotent. Called by `idaria-dev scenario`.
 //
 //   Geschäftsführung ──leads──▶ Buchhalter   (Odoo accounting, read-only)
@@ -44,7 +44,7 @@
 //                                   Entra apps and bots in the tenant; never
 //                                   part of a plain run)
 //
-// Every operator-API call is printed in order: the list is the script for
+// Every administrator-API call is printed in order: the list is the script for
 // creating a team from a prompt.
 import { avatarPng } from './avatars.mjs';
 import { connect, KernelError } from './kernel-client.mjs';
@@ -205,9 +205,9 @@ const SCENARIO = SALES_MODE ? SALES : MANAGEMENT;
 const log = (msg) => console.log(`[scenario] ${msg}`);
 const warn = (msg) => console.warn(`[scenario] ⚠ ${msg}`);
 const enc = encodeURIComponent;
-const agentPath = (slug, rest = '') => `/api/v1/operator/agents/${enc(slug)}${rest}`;
+const agentPath = (slug, rest = '') => `/api/v1/admin/agents/${enc(slug)}${rest}`;
 
-// Prints each operator call once it succeeded, numbered: the build order.
+// Prints each administrator call once it succeeded, numbered: the build order.
 function recording(k) {
   let step = 0;
   const call = (method) => async (path, body, opts) => {
@@ -274,7 +274,7 @@ async function salesPreflight(raw) {
 // The agent plugin must be grantable (installed and exposing a capability); the
 // catalog is an agent route and answers 503 while the runtime is unavailable.
 async function crmGrantable(raw) {
-  const catalog = await raw.get('/api/v1/operator/agents/plugin-catalog');
+  const catalog = await raw.get('/api/v1/admin/agents/plugin-catalog');
   return catalog.items.some((item) => item.id === ODOO_CRM && item.capability);
 }
 
@@ -316,7 +316,7 @@ async function awaitCrmPluginActive(raw) {
 
 async function ensureAgent(k, agent) {
   try {
-    await k.post('/api/v1/operator/agents', {
+    await k.post('/api/v1/admin/agents', {
       slug: agent.slug,
       name: agent.name,
       description: agent.description,
@@ -447,7 +447,7 @@ async function startTeamsIdentities(k) {
     const started = await k.post(path, { team_id: teamId, display_name: agent.name });
     log(`teams identity ${agent.slug}: ${started.state}${started.running ? ' (running)' : ''}`);
   }
-  log('provisioning runs in the background; state per agent: GET /api/v1/operator/agents/<slug>/teams-identity');
+  log('provisioning runs in the background; state per agent: GET /api/v1/admin/agents/<slug>/teams-identity');
 }
 
 async function main() {
@@ -486,7 +486,7 @@ async function main() {
   } else if (skipOdoo) log('Odoo skipped (--skip-odoo)');
   else await ensureOdoo(k, raw);
 
-  const catalog = await raw.get('/api/v1/operator/agents/plugin-catalog');
+  const catalog = await raw.get('/api/v1/admin/agents/plugin-catalog');
   const grantable = new Set(catalog.items.filter((i) => i.capability).map((i) => i.id));
 
   for (const agent of SCENARIO.agents) {

@@ -39,13 +39,13 @@ async function startApp(): Promise<{ baseUrl: string; publishCalls: number[] }> 
 
   app.use(signedInAs());
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
-  return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`, publishCalls };
+  return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`, publishCalls };
 }
 
 after(async () => {

@@ -11,11 +11,11 @@
  * `maybe`, the empty string, a repeated parameter that express turns into an
  * array — is false. A flag whose job is to confirm a destructive action must
  * never be switched on by a value nobody meant as consent, and an empty field
- * is the shape a form sends when the operator left it alone.
+ * is the shape a form sends when the administrator left it alone.
  *
  * `bareFlag` is the one exception, and only for a query string: `?flag` with
  * no `=` reaches express as an empty string, and on a URL typed by hand that
- * IS the operator writing the flag. A multipart body has no such spelling, so
+ * IS the administrator writing the flag. A multipart body has no such spelling, so
  * the upload route does not pass the option.
  */
 export function isTruthyFlag(

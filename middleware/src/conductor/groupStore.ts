@@ -26,7 +26,7 @@ export class ConductorGroupInUseError extends Error {}
  *
  * #754 — the external-resolver seam is filled: this store is registered as the
  * `'conductor-local'` `GroupMemberSource` (see `groupMemberResolver.ts`) alongside whatever
- * external sources (Entra, an Odoo HR org chart) the operator activates. Conductor's executor
+ * external sources (Entra, an Odoo HR org chart) the administrator activates. Conductor's executor
  * and workers resolve group → members through the `GroupMemberRegistry`, never through this
  * class's `resolve()` directly — that union carries the `partial`/`unavailable` discipline this
  * store's own `string[]` return type cannot express.

@@ -56,7 +56,7 @@ const REGISTRY = new Map<string, ServiceTypeRegistration>();
  * Register (or replace) the type-import metadata for a service name.
  * Called once per service at kernel-bootstrap or when a runtime
  * registration plugin lights up its surface. Replacement is tolerated
- * (later registrations win) because installation order is operator-
+ * (later registrations win) because installation order is administrator-
  * controlled and reasoning about "first wins" hides shadow bugs.
  */
 export function registerServiceType(

@@ -105,7 +105,7 @@ class FakeSkillLifecycleStore {
 function buildApp(store: FakeSkillLifecycleStore, deps: Partial<SkillPromotionRouteDeps> = {}): Express {
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/admin/skills', (req, _res, next) => {
+  app.use('/api/v1/admin/skill-promotions', (req, _res, next) => {
     // Stand in for requireAuth, which the real mount puts in front of this
     // router — a query flag lets individual tests exercise the "no session"
     // (401) path without a second app instance.
@@ -113,7 +113,7 @@ function buildApp(store: FakeSkillLifecycleStore, deps: Partial<SkillPromotionRo
       signIn(req, {
         sub: 'sub-op-1',
         email: 'op@example.com',
-        display_name: 'Operator One',
+        display_name: 'Admin One',
         provider: 'local',
         role: 'admin',
         idaria_user_id: 'op-1',
@@ -122,7 +122,7 @@ function buildApp(store: FakeSkillLifecycleStore, deps: Partial<SkillPromotionRo
     next();
   });
   app.use(
-    '/api/v1/admin/skills',
+    '/api/v1/admin/skill-promotions',
     createSkillPromotionRouter({ store, signingKey: 'test-signing-key', ...deps }),
   );
   return app;
@@ -134,7 +134,7 @@ async function withServer<T>(app: Express, run: (baseUrl: string) => Promise<T>)
   });
   const port = (server.address() as AddressInfo).port;
   try {
-    return await run(`http://127.0.0.1:${String(port)}/api/v1/admin/skills`);
+    return await run(`http://127.0.0.1:${String(port)}/api/v1/admin/skill-promotions`);
   } finally {
     await new Promise((resolve) => server.close(() => resolve(undefined)));
   }

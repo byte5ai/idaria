@@ -1321,7 +1321,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     assert.equal(refusedAs(await spent.ask(DIRECT)), 'day_budget');
   });
 
-  it('a grant row of the operator\'s still sets the terms inside the team', async () => {
+  it('a grant row of the administrator\'s still sets the terms inside the team', async () => {
     const scoped = team({ grant: { channelScope: ['web'] } });
     assert.equal(refusedAs(await scoped.ask(DIRECT)), 'channel_not_granted');
     assert.equal(scoped.seen.length, 0);

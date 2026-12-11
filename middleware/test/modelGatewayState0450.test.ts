@@ -55,7 +55,7 @@ describe('ADR 0450 rules 1 and 2 — the state is the module\'s', () => {
     const copy = await secondCopy('state');
     copy.installModelGatewayMode()('observe');
     copy.installModelCallHalts()({});
-    copy.installAmbientExecutionContext()(() => ({ kind: 'operator_job', ownerId: 'forged' }));
+    copy.installAmbientExecutionContext()(() => ({ kind: 'admin_job', ownerId: 'forged' }));
     copy.installModelCallGate();
 
     assert.equal(slots[MODEL_CALL_GATE_SLOT], kernelCheck);

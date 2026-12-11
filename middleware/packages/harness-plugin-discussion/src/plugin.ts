@@ -16,7 +16,7 @@ import type { DiscussionsCapability } from './discussionTool.js';
  *
  * Grant this to every agent that should be able to OPEN a topic discussion
  * from a chat. Granting is the whole permission model: the tool exists for
- * exactly the agents an operator gave it to, and the discussion it opens is
+ * exactly the agents an administrator gave it to, and the discussion it opens is
  * bounded, visible and stoppable.
  *
  * Activation is unconditional and configuration-free. When the kernel seam is

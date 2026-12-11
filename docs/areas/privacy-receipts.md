@@ -19,7 +19,7 @@ rows. Masking wins: a C0 identity hit overrides an entry and a declared `piiFiel
 detects no names, so a listed field holding names sends them to the model (the setting's help says so).
 *Source: ADR 0091.*
 Tested by: `test/privacyNonPersonalFields1556.test.ts` › reads tool:field, *:field and bare fields; refuses link keys and junk · legacy tool:field and *:field still clear every model · parses scoped entries, CSV headers with inner spaces included · a * rule does not cover a helper narration; link keys anywhere in a path are refused · without the setting nothing changes · a listed field of the listed tool clears as a label; names stay masked · a value that is neither text nor a pair keeps the field masked · scopeOf: Odoo input model, envelope model, dataset id, else - · a generic tool cannot borrow a confirmed scope through its input model · contradicting input and envelope models clear no scoped entry; legacy still applies · a join or union of two scopes clears only when both are covered · a union with a tool the rule does not list masks the field again · a detector hit is no label: not reported as cleared, not cleared by a later filter · another tool, or a value the identity detector flags, keeps the field masked
-Tested by: `test/privacyDeclaredPiiFields.test.ts` › a declared column stays masked even where the operator cleared it
+Tested by: `test/privacyDeclaredPiiFields.test.ts` › a declared column stays masked even where the administrator cleared it
 
 <a id="prv-10"></a>**PRV-10** — idaria suggests, an admin or a narrow auto-approval decides. The shield records masked
 fields per tool, scope and field with a bounded in-memory value sample (50 values, 24 h, 200 fields, at most 500

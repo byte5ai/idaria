@@ -192,7 +192,7 @@ export function cliBackendBin(cliId: string): string {
  *
  * `harness-agent-runtime` is a separate package and the app layer imports
  * packages, never the reverse — which is how the CLI chat agent came to spawn
- * its own `'claude'` constant while everything the operator sees (version
+ * its own `'claude'` constant while everything the administrator sees (version
  * badge, login state, "Install now") resolved through the rule above. Publish
  * the rule instead of duplicating it; `test/cliBinaryResolverGrant.test.ts`
  * pins this name against the plugin-side literal and the manifest.

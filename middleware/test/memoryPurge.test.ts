@@ -223,7 +223,7 @@ describe('memoryPurge (scratch helpers)', () => {
       'teams~teams~… is a different key, not a lenient match',
     );
 
-    // The key an operator copies out of the memory browser round-trips:
+    // The key an administrator copies out of the memory browser round-trips:
     // `memoryContextKey` is idempotent on an already-safe id.
     assert.equal(await previewMemoryPurge(store, 'team', TEAM_KEY), 2);
     assert.equal(await previewMemoryPurge(store, 'team', TEAM_SELECTOR), 2);

@@ -7,7 +7,7 @@
 // live in the encrypted SecretVault under a synthetic owner namespace — never
 // in plaintext jsonb, never returned in a listing.
 //
-// On first boot the store is seeded: from `PLUGIN_SOURCES` if the operator set
+// On first boot the store is seeded: from `PLUGIN_SOURCES` if the administrator set
 // it (`'[]'` = no source), otherwise with the public default
 // `registry.idaria.ai`. After seeding the list is fully admin-editable and the env
 // var is no longer consulted — a list the admin emptied stays empty (#1483).
@@ -205,7 +205,7 @@ export class InMemoryPluginSourceSettings implements PluginSourceSettingsKV {
 /**
  * Seed the store on first boot, and only then (#1483). `seed` is the parsed
  * `PLUGIN_SOURCES`: `undefined` when the variable is unset (→ the public
- * default `registry.idaria.ai`), `[]` when the operator set it to `'[]'` (→ no
+ * default `registry.idaria.ai`), `[]` when the administrator set it to `'[]'` (→ no
  * source). Once the list has been written — by this seed or by an admin —
  * this is a no-op, so a list the admin emptied stays empty across restarts.
  * Safe to call on every boot.
@@ -231,7 +231,7 @@ export async function seedPluginSourcesOnFirstBoot(
     }
   }
   if (toSeed.length > 0 && added === 0) {
-    // Nothing the operator asked for could be stored (a vault outage, say).
+    // Nothing the administrator asked for could be stored (a vault outage, say).
     // Leave the list unwritten so the next boot tries again, rather than
     // recording "deliberately empty" and losing the configured sources.
     log('[plugin-source] seeding failed for every source — will retry on next boot');

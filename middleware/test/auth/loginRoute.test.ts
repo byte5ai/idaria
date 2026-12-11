@@ -152,7 +152,7 @@ describe('POST /login/:id — client address policy', () => {
 });
 
 describe('POST /login/:id — lockout-DoS behind a shared client key', () => {
-  it('a device cookie from an earlier sign-in keeps the operator out of the attacker’s budget', async () => {
+  it('a device cookie from an earlier sign-in keeps the administrator out of the attacker’s budget', async () => {
     const h = await harness();
     const shared = { remoteAddress: '10.0.0.5' }; // every browser behind the web-ui proxy
     const ok = await login(h, right(), shared);
@@ -167,7 +167,7 @@ describe('POST /login/:id — lockout-DoS behind a shared client key', () => {
     for (let i = 0; i < 5; i += 1) await login(h, wrong(), shared);
     assertRateLimited(await login(h, wrong(), shared));
 
-    // The operator's browser presents its device cookie: its own bucket.
+    // The administrator's browser presents its device cookie: its own bucket.
     const back = await login(h, right(), { ...shared, headers: { cookie: device } });
     assert.equal(back.status, 200);
     // And a typo from that device is an honest 401, not the attacker's 429.

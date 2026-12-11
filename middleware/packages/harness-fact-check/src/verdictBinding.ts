@@ -58,7 +58,7 @@ const STANDING: Readonly<Record<CheckedStatus, number>> = {
 
 export interface BoundVerdict {
   verdict: FactCheckVerdict;
-  /** What did not hold, for the operator log — never for the stream.
+  /** What did not hold, for the administrator log — never for the stream.
    *  Undefined when the verdict held as returned. */
   problem?: string;
 }
@@ -161,7 +161,7 @@ function asLatency(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-/** A raw value for the operator log: JSON-escaped (no line breaks) and cut short. */
+/** A raw value for the administrator log: JSON-escaped (no line breaks) and cut short. */
 function shown(value: unknown): string {
   let text: string;
   try {

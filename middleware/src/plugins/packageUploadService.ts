@@ -32,7 +32,7 @@ import {
   addedKernelCapabilities,
   updateConfirmationReasons,
 } from './blueprintUpdateConfirmation.js';
-import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
@@ -84,7 +84,7 @@ export interface IngestInput {
    * refused with `package.downgrade_blocked`.
    *
    * A request flag rather than an env var (unlike the bundled-id override at
-   * `ALLOW_BUNDLED_ID_OVERRIDE`): a downgrade harms nothing but the operator's
+   * `ALLOW_BUNDLED_ID_OVERRIDE`): a downgrade harms nothing but the administrator's
    * own running plugin, and the decision belongs to whoever is pressing the
    * button — it is a confirmation, not a privilege.
    */
@@ -126,7 +126,7 @@ export interface IngestSuccess {
    *  Absent on a first upload. */
   direction?: VersionChangeDirection;
   /** #1490 — the version this ingest replaced in the store, present exactly
-   *  when `direction` is. Without it an operator who uploaded 1.0.1 over
+   *  when `direction` is. Without it an administrator who uploaded 1.0.1 over
    *  1.0.0 saw the same success line as for a first upload. */
   replaced_version?: string;
   /**
@@ -162,7 +162,7 @@ export interface IngestFailure {
   message: string;
   details?: unknown;
   /**
-   * #1401 — the values a client needs to render `code` in the operator's
+   * #1401 — the values a client needs to render `code` in the administrator's
    * locale (e.g. `{ pluginId, version }` for `package.duplicate_version`).
    */
   params?: Record<string, string>;
@@ -204,7 +204,7 @@ export interface PackageUploadServiceDeps {
   accessScopeGrantStore?: AccessScopeGrantStore;
   /** ADR 0424 — where a removed binding is recorded (late-bound). */
   audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
-  /** ADR-0420 — the operator's direct-message grants; narrowed at ingest. */
+  /** ADR-0420 — the administrator's direct-message grants; narrowed at ingest. */
   directMessageGrantStore?: DirectMessageGrantStore;
   /** ADR-0418 — MCP tools a new version no longer declares in
    *  `mcp_dependencies` are dropped from the plugin's tool-listed grants. */
@@ -288,7 +288,7 @@ export interface PackageUploadServiceDeps {
 }
 
 /**
- * #789 — the operator's explicit opt-out from the bundled-id refusal.
+ * #789 — the administrator's explicit opt-out from the bundled-id refusal.
  *
  * An env var rather than a request flag on purpose: the refusal protects the
  * host from the package, so the permission has to come from the person who
@@ -297,7 +297,7 @@ export interface PackageUploadServiceDeps {
  * the bug this closes rather than a fix for it.
  *
  * Read per call rather than captured at module load, so a test — or an
- * operator restarting with the flag set — does not depend on import order.
+ * administrator restarting with the flag set — does not depend on import order.
  */
 const BUNDLED_ID_OVERRIDE_ENV = 'PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE';
 
@@ -633,7 +633,7 @@ export class PackageUploadService {
       // migration below ran, `onPackageReady` swapped the running instance,
       // and the replaced package folder was deleted — with nothing in the
       // response or the log naming a direction. An older version arriving for
-      // a plugin that is already installed is an operator slip far more often
+      // a plugin that is already installed is an administrator slip far more often
       // than an intent (a stale `?version=` on the Hub route, a stale zip), so
       // it has to be asked for rather than assumed.
       //
@@ -677,7 +677,7 @@ export class PackageUploadService {
       // it (`kernel_capabilities`); confirming grants nothing.
       // ADR-0416 — also when it newly declares `permissions.directory`
       // (`adds_directory`, details `directory_resolve`).
-      // ADR-0423 — what the operator last accepted counts too: a bundled
+      // ADR-0423 — what the administrator last accepted counts too: a bundled
       // reconcile may have left a dropped flag waiting for confirmation.
       const installedDeclaration = replacedPlugin
         ? {
@@ -732,7 +732,7 @@ export class PackageUploadService {
       }
 
       // --- 9a'''. A confirmed `removes_conductor_only` (ADR-0423) -----------
-      // The operator confirmed it here (upload, or Hub install with
+      // The administrator confirmed it here (upload, or Hub install with
       // `confirm_blueprint`). Recorded right before the activation that
       // follows the swap (see there), so an ingest that fails before it
       // records nothing.
@@ -747,8 +747,8 @@ export class PackageUploadService {
       // newly asks for (a leftover row from an earlier version must not answer
       // a new request), are deleted before the swap; for a plugin that is not
       // installed every row of its id goes. A failed delete fails the ingest:
-      // swapping in a version on top of a grant the operator never gave it is
-      // worse than asking the operator to retry.
+      // swapping in a version on top of a grant the administrator never gave it is
+      // worse than asking the administrator to retry.
       if (this.deps.kernelCapabilityGrantStore) {
         const installedNow = replacedPlugin !== undefined && this.deps.registry?.has(plugin.id) === true;
         const nextDeclared = plugin.permissions_summary.kernel_capabilities ?? [];
@@ -981,7 +981,7 @@ export class PackageUploadService {
 
       // #1455 — retire the replaced version instead of deleting it here. This
       // used to be an `fs.rm`, several steps BEFORE `onPackageReady` activates
-      // the new version, so a swap whose activation failed left the operator
+      // the new version, so a swap whose activation failed left the admin
       // with no package to go back to (the swallowed activation error itself
       // is #1452). The copy is removed once activation has succeeded, so this
       // is not the side-by-side layout the old comment ruled out: the store
@@ -1052,7 +1052,7 @@ export class PackageUploadService {
       // `active` with `last_activation_error: null` over a plugin whose
       // `undo()` had rolled everything back, so the store badge kept showing
       // the last SUCCESSFUL activation and readiness kept answering `ready`.
-      // Same bug the install path had in #799 / #825, on the path an operator
+      // Same bug the install path had in #799 / #825, on the path an admin
       // uses far more often: the update button.
       // ADR-0423 — the confirmed declaration, now that the new version is
       // the installed one; the activation below compares with it.
@@ -1151,7 +1151,7 @@ export class PackageUploadService {
    *
    *   * `active`   → the update / re-upload case this hook exists for.
    *   * `errored` below the circuit-breaker threshold → a previous activation
-   *                  failed. Reactivating is the ONLY way an operator can
+   *                  failed. Reactivating is the ONLY way an administrator can
    *                  recover by installing a fixed version; skipping it would
    *                  make the `errored` state this change introduces a dead
    *                  end, because `retryErroredPlugins`' mtime path cannot
@@ -1219,7 +1219,7 @@ export class PackageUploadService {
   /**
    * #1452 — the hook returned, so the plugin is running. Lift the
    * circuit-breaker state first, then stamp the activation: a plugin that
-   * comes back up after the operator installed a fixed version must stop
+   * comes back up after the administrator installed a fixed version must stop
    * reading `errored`, or the update would appear not to have worked.
    *
    * Same pair, in the same order, as `InstallService.reactivate`'s success
@@ -1249,7 +1249,7 @@ export class PackageUploadService {
    * `bootstrap.retryErroredPlugins`; it does not flip the status on its own,
    * because `CIRCUIT_BREAKER_THRESHOLD` is 3. That threshold is right for a
    * boot loop retrying a transient failure and wrong here: an update the
-   * operator just clicked is a single definitive event they are watching, not
+   * administrator just clicked is a single definitive event they are watching, not
    * the first of three strikes. So the status is set explicitly, and only when
    * the entry still reads `active` (the threshold may already have done it).
    *

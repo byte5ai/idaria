@@ -4,7 +4,7 @@
  * `scopeOf`), and a small sample of their values to vet with the guard's own
  * detectors.
  *
- * Also recorded: fields an operator rule CLEARED (type `label`,
+ * Also recorded: fields an administrator rule CLEARED (type `label`,
  * `safe-cleartext` — an entry of `non_personal_fields`), flagged `cleared`.
  * They are in clear, so the kernel must be able to re-vet an approval
  * (above all the recompute's own auto-approvals): their values are sampled
@@ -27,7 +27,7 @@
  * tools, uploads read via `query_dataset`. Never a candidate: `helper`
  * narration, canvas producers (the caller's `excludedTools`), `v4_*` verbs,
  * `__k_` link keys, envelope metadata, fields cleared by anything other than
- * an operator rule (number, date, enum … shapes), mixed-shape fields, any (tool, scope, path)
+ * an administrator rule (number, date, enum … shapes), mixed-shape fields, any (tool, scope, path)
  * that cannot form exactly one scoped `non_personal_fields` entry, a path
  * that is itself a value (an e-mail-keyed map, a person as a CSV header —
  * `valueLikeFieldName.ts`), and the `key` / `value` / `groups` fields of a
@@ -76,12 +76,12 @@ interface ObservationEntry {
   seenCount: number;
   readonly firstSeenAt: string;
   lastSeenAt: string;
-  /** Every sighting since the last drain was cleared by an operator rule. */
+  /** Every sighting since the last drain was cleared by an administrator rule. */
   cleared: boolean;
 }
 
 export interface FieldObservationRecorder {
-  /** Record the masked — and the operator-cleared — in-scope fields of a
+  /** Record the masked — and the administrator-cleared — in-scope fields of a
    *  freshly interned dataset. */
   record(toolName: string, dataset: Dataset, excludedTools: ReadonlySet<string>): void;
   /** The observations since the last call, then cleared. Schema only. */
@@ -132,9 +132,9 @@ function displayOf(value: unknown): string | undefined {
   return trimmed.length > MAX_SAMPLE_VALUE_CHARS ? trimmed.slice(0, MAX_SAMPLE_VALUE_CHARS) : trimmed;
 }
 
-/** A field an operator rule let through in clear (`non_personal_fields`):
+/** A field an administrator rule let through in clear (`non_personal_fields`):
  *  only that path yields type `label` as `safe-cleartext`. */
-export function isOperatorCleared(field: Pick<FieldClassification, 'type' | 'classification'>): boolean {
+export function isAdminCleared(field: Pick<FieldClassification, 'type' | 'classification'>): boolean {
   return field.type === 'label' && field.classification === 'safe-cleartext';
 }
 
@@ -233,7 +233,7 @@ export function createFieldObservationRecorder(opts?: {
         dataset.provenance.sources?.find((s) => s.tool === toolName)?.scope ??
         scopeOf(toolName, dataset.provenance.toolInput, dataset.envelope?.values);
       for (const field of dataset.schema.fields) {
-        const cleared = isOperatorCleared(field);
+        const cleared = isAdminCleared(field);
         if (field.classification !== 'sensitive-masked' && !cleared) continue;
         const key: FieldKey = { toolName, scope, fieldPath: field.path };
         if (!isRecordableField(key)) continue;

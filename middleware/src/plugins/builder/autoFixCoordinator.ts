@@ -1,6 +1,6 @@
 /**
  * AutoFixCoordinator (Option-C, C-4) — closes the build/error → fix
- * loop without operator intervention.
+ * loop without administrator intervention.
  *
  * Architecture: bus-subscriber. The agent runtime listens to the same
  * SpecEventBus that the frontend SSE forwarder uses, so build_status
@@ -22,7 +22,7 @@
  *      iteration drives the rest of the rebuild loop.
  *
  * Loop-state is per-draft and in-memory (Map). The agent runtime must
- * be `ensureSubscribed`d when an operator opens the workspace; the
+ * be `ensureSubscribed`d when an administrator opens the workspace; the
  * SSE route is the natural seam. Subscriptions are idempotent.
  *
  * Why the `userEmail` indirection: runTurn requires it to scope the
@@ -66,7 +66,7 @@ export interface AutoFixCoordinatorDeps {
   /** Budget of one auto turn under the lock (ms). Default 900s. */
   turnTimeoutMs?: number;
   logger?: (...args: unknown[]) => void;
-  /** Spec 2042 §5.10 — runs `work` as one operator job started by
+  /** Spec 2042 §5.10 — runs `work` as one administrator job started by
    *  `startedBy` (the kernel's `modelWork.run`), so its model calls have a
    *  context, a budget and a deadline. Absent (tests): `work` runs as is. */
   runAsJob?: <T>(startedBy: string, work: () => Promise<T>) => Promise<T>;
@@ -166,10 +166,10 @@ export class AutoFixCoordinator {
 
   /**
    * Idempotent: registers a bus listener for the draft if not already
-   * present. Captures the active operator's `userEmail` so failure
+   * present. Captures the active administrator's `userEmail` so failure
    * events know who to attribute the auto-fix-turn to. Re-calling with
    * a new email is a no-op (the agent runtime does not impersonate
-   * across operators within a single draft session).
+   * across administrators within a single draft session).
    */
   ensureSubscribed(draftId: string, userEmail: string): void {
     if (this.perDraft.has(draftId)) return;
@@ -289,7 +289,7 @@ export class AutoFixCoordinator {
     };
 
     // Need an up-to-date spec to read the toggle and guard against an
-    // operator flipping it off mid-build. parseAgentSpec applies the
+    // administrator flipping it off mid-build. parseAgentSpec applies the
     // schema default so legacy drafts without builder_settings parse
     // cleanly (auto_fix_enabled: false).
     const draft = await this.draftStore.load(state.userEmail, draftId);
@@ -303,7 +303,7 @@ export class AutoFixCoordinator {
     } catch {
       // Spec is mid-construction and not yet Zod-valid. AutoFix only
       // makes sense for specs that compile, so we wait for the
-      // operator to clean up enough to pass parseAgentSpec.
+      // administrator to clean up enough to pass parseAgentSpec.
       release();
       return;
     }
@@ -312,7 +312,7 @@ export class AutoFixCoordinator {
       return;
     }
 
-    // #2214 — a turn already runs on the draft (an operator turn): skip
+    // #2214 — a turn already runs on the draft (an administrator turn): skip
     // before counting the fingerprint, so a skipped trigger does not use up
     // one of the MAX_IDENTICAL_ATTEMPTS. The next build re-triggers.
     const running = this.turnLock?.running(draftId);
@@ -439,7 +439,7 @@ export class AutoFixCoordinator {
       });
     }
 
-    // One operator job per synthetic turn, attributed to the operator whose
+    // One administrator job per synthetic turn, attributed to the administrator whose
     // draft session switched auto-fix on.
     void this.runAsJob(state.userEmail, () =>
       this.fireTurn({
@@ -481,7 +481,7 @@ export class AutoFixCoordinator {
     lease?: DraftTurnLease;
   }): Promise<void> {
     const { turnId, lease } = opts;
-    // #2214 — the lock blocks operator turns, so a hung auto turn must not
+    // #2214 — the lock blocks administrator turns, so a hung auto turn must not
     // hold it forever: abort it after the turn budget, like a chat turn.
     const timeoutTimer = lease
       ? setTimeout(() => lease.abort('timeout'), this.turnTimeoutMs)

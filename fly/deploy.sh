@@ -87,7 +87,7 @@ echo "==> Deploying middleware (${MW_APP}) — first boot runs migrations, allow
 echo "==> Deploying admin UI (${UI_APP})"
 "$FLY" deploy --app "$UI_APP" --config web-ui.fly.toml --ha=false
 
-# --- Optional: one-click updates from the Operator UI (issue #696) ----------
+# --- Optional: one-click updates from the Admin UI (issue #696) ----------
 # Opt-in, like the compose overlay: replacing running machines is a capability
 # no deployment should acquire by accident. Without it the admin page still
 # reports versions and flags a newer release, it just cannot apply one.

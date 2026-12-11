@@ -47,7 +47,7 @@ export interface BlueprintProcessEnded {
   outcome: 'aborted' | 'failed';
   /** The plugin told the chat (its closing message went out). */
   reportPosted?: boolean;
-  /** One line for the operator. */
+  /** One line for the administrator. */
   detail?: string;
 }
 

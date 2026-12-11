@@ -2,7 +2,7 @@
  * Plugin self-extension — append-only audit trail.
  *
  * Every self-modification leaves a record: who proposed what, the guard's
- * verdict (incl. the exact escalations on a denial), the operator decision and
+ * verdict (incl. the exact escalations on a denial), the administrator decision and
  * any narrowing, and the final install outcome. Append-only with a monotonic
  * `seq` so the history cannot be silently rewritten; an optional `sink` lets a
  * caller mirror events to durable storage without this module taking a
@@ -17,7 +17,7 @@ export type SelfExtensionAuditType =
   | 'invalid_spec'
   | 'approved'
   | 'narrowed'
-  | 'denied_by_operator'
+  | 'denied_by_admin'
   | 'installed'
   | 'install_failed';
 
@@ -27,7 +27,7 @@ export interface SelfExtensionAuditEvent {
   readonly type: SelfExtensionAuditType;
   readonly pluginId: string;
   readonly proposalId: string;
-  /** Operator email for decision events; agent/system id for `proposed`. */
+  /** Administrator email for decision events; agent/system id for `proposed`. */
   readonly actor: string;
   readonly detail: string;
   /** Present on `denied_escalation` — the precise widenings that blocked it. */

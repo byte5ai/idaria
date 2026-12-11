@@ -231,10 +231,10 @@ describe('ConductorRunStore — stored failure cause (pg)', { skip: !pgAvailable
     assert.equal(step.started_at.getTime(), step.ended_at?.getTime());
   });
 
-  it('leaves both error columns NULL for an operator cancel — a cancel is not a fault', async () => {
+  it('leaves both error columns NULL for an administrator cancel — a cancel is not a fault', async () => {
     const { runId, claimedBy } = await newRun();
     await runStore.recordStepAndAdvance({
-      runId, seq: 0, stepId: 's1', actor: { kind: 'operator_cancel' }, postconditionOutcome: 'n/a',
+      runId, seq: 0, stepId: 's1', actor: { kind: 'admin_cancel' }, postconditionOutcome: 'n/a',
       transitionTaken: null, nextStepId: null, context: {}, status: 'cancelled', claimedBy,
     });
     const run = await runRow(runId);

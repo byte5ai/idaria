@@ -185,7 +185,7 @@ const targetLine = (t: ConsultTarget): string =>
 /**
  * The colleagues, the team first (ADR-0387 item 12). Who is in the agent's
  * team is said here, from the team relation of this turn: instructions an
- * operator or a plan once wrote can be out of date, this list cannot.
+ * administrator or a plan once wrote can be out of date, this list cannot.
  */
 function describeTargets(targets: readonly ConsultTarget[]): string {
   const team = targets.filter((t) => t.teamMember === true);
@@ -243,7 +243,7 @@ export function failedContributionsField(contributions: readonly Contribution[] 
  */
 export function contributionModelText(contribution: Contribution, view?: ContributionModelView): string {
   // The header reaches A's model outside the privacy digest: keep the
-  // operator-set name on one line and free of the closing bracket.
+  // administrator-set name on one line and free of the closing bracket.
   const name = contribution.speaker.displayName.replace(/[\r\n\]]+/g, ' ').trim();
   if (contribution.status !== 'delivered') {
     return `[contribution ${contribution.id} from ${name}: FAILED, the user sees that ${name} could not answer.]\n\n${contribution.text}`;
@@ -380,7 +380,7 @@ export function createConsultTool(port: ConsultationPort, agentSlug: string): Do
       }
       // The guard outside this turn judges all that A says from here on, after
       // a refusal too: words of a colleague can be invented without an answer.
-      // Only the operator's name of a listed colleague goes there, never the
+      // Only the administrator's name of a listed colleague goes there, never the
       // model's own argument: it ends up in the judge's instructions.
       const slug = agent.trim();
       currentAnswerRecordGate()?.noteConsulted(

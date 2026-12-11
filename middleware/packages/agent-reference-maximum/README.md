@@ -2,7 +2,7 @@
 
 > **Reference-only-Plugin** — wird vom Plugin Builder als **PRIMÄRE**
 > Pattern-Quelle verwendet (Catalog-Key `reference-maximum`). Nicht im
-> Operator-Plugin-Catalog sichtbar (siehe `is_reference_only: true` im
+> Administrator-Plugin-Catalog sichtbar (siehe `is_reference_only: true` im
 > `manifest.yaml`).
 
 Lauffähiges, credential-loses **Capability-Plugin** (Kind `integration`, spec
@@ -33,5 +33,5 @@ Check (`npm run check:integration-md`) gegen den realen Code validiert.
 
 ## Status
 
-`is_reference_only: true` — nicht im Operator-Catalog. Plugin-Builder-Zugriff
+`is_reference_only: true` — nicht im Administrator-Catalog. Plugin-Builder-Zugriff
 via `read_reference({ name: 'reference-maximum', file: '...' })`.

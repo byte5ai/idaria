@@ -244,7 +244,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
         const turn: IncomingTurn = {
           channelId: deps.channelId,
           // #1106 — routing selector: stable per API key, never
-          // caller-controlled, so an operator can bind an agent to this key.
+          // caller-controlled, so an administrator can bind an agent to this key.
           // Deliberately SEPARATE from `chatId` below, which stays the
           // per-chat `internalChatId` hash (the memory scope)
           // and must not be reused as the binding selector. Key format lives in
@@ -314,7 +314,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
           if (isErrorEvent(event)) sawInBandError = true;
           // #1094 — a `done` marked `degraded` is a turn that threw after a
           // tool had already committed. It stays `done` on the wire (#506),
-          // but auditing it as 'ok' would leave the operator's audit trail
+          // but auditing it as 'ok' would leave the administrator's audit trail
           // showing a clean turn for a failure that is only visible in the
           // middleware log — the same false negative as issue #403.
           if (isDegradedDoneEvent(event)) sawInBandError = true;

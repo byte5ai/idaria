@@ -181,8 +181,8 @@ describe('channelApi/chatRouter — real agent runtime + real privacy-shield', (
     );
 
     // (4) #1107 — the same `done` event exposes `receiptId`, the correlation id
-    // an API caller hands to their operator to locate the persisted receipt
-    // (`GET /api/v1/operator/receipts/:id`). Present because a receipt was
+    // an API caller hands to their administrator to locate the persisted receipt
+    // (`GET /api/v1/admin/receipts/:id`). Present because a receipt was
     // written for this masked turn.
     assert.ok(
       typeof done?.['receiptId'] === 'string' && (done['receiptId'] as string).length > 0,

@@ -31,19 +31,19 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
 const SIGNING_KEY = new Uint8Array(32).fill(23);
 const TEAMS = '@idaria/channel-teams';
 const UI = '@idaria/ui-channel';
-const OPERATOR = 'operator@example.com';
+const ADMIN = 'admin@example.com';
 const BOT_TOKEN = 'bot-framework-token';
 const API_KEY = 'public-api-key';
 
 const sessionDeps = {
   identity: requestIdentity,
   signingKey: SIGNING_KEY,
-  whitelist: new EmailWhitelist(OPERATOR),
+  whitelist: new EmailWhitelist(ADMIN),
 };
 
-async function operatorCookie(): Promise<string> {
+async function adminCookie(): Promise<string> {
   const token = await signSession(
-    { sub: 'op-1', email: OPERATOR, display_name: 'Op', provider: 'local', role: 'admin' },
+    { sub: 'op-1', email: ADMIN, display_name: 'Op', provider: 'local', role: 'admin' },
     SIGNING_KEY,
   );
   return `${SESSION_COOKIE}=${token}`;
@@ -101,7 +101,7 @@ function registerChannels(channels: ExpressRouteRegistry, calls: Calls): void {
   });
   channels.registerRouter('public-api', '/api/public/v1', publicApi);
 
-  // Telegram: operator administration under `/api`.
+  // Telegram: administrator administration under `/api`.
   const telegramAdmin = Router();
   telegramAdmin.get('/bindings', (_req, res) => {
     calls.push('telegram-admin');
@@ -159,7 +159,7 @@ async function withHarness(
 ): Promise<void> {
   const harness = await start(opts);
   try {
-    await run(harness, await operatorCookie());
+    await run(harness, await adminCookie());
   } finally {
     harness.server.close();
   }
@@ -406,7 +406,7 @@ describe('ADR 0452 the transition list', () => {
       assert.equal(await call(`${url}/attachments/a.png`), 401);
       assert.equal(await call(`${url}/idaria-ui/info`), 401);
       assert.deepEqual(reached, []);
-      const cookie = await operatorCookie();
+      const cookie = await adminCookie();
       assert.equal(await call(`${url}/attachments/a.png`, { cookie }), 200);
       assert.equal(await call(`${url}/idaria-ui/info`, { cookie }), 200);
     } finally {
@@ -436,7 +436,7 @@ describe('ADR 0452 a session a kernel gate already verified', () => {
     try {
       const { port } = server.address() as AddressInfo;
       const url = `http://127.0.0.1:${String(port)}`;
-      const cookie = await operatorCookie();
+      const cookie = await adminCookie();
       assert.equal(await call(`${url}/api/acme/state`, { cookie }), 200);
       assert.equal(mountGateRuns, 0, 'the blanket gate stated the record');
       assert.equal(await call(`${url}/acme/state`, { cookie }), 200);
@@ -479,7 +479,7 @@ describe('ADR 0452 a request a handler before the mount rewrote', () => {
     const app = express();
     let runs = 0;
     const twice: RequestHandler = (req, res, next) => {
-      requestIdentity.session(req, { sub: 'op-1', email: OPERATOR } as never);
+      requestIdentity.session(req, { sub: 'op-1', email: ADMIN } as never);
       next();
       next();
     };

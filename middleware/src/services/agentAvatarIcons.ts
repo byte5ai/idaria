@@ -1,7 +1,7 @@
 /**
  * Avatar → Teams icons (#914).
  *
- * One upload from the operator becomes the two icons a Teams app package
+ * One upload from the administrator becomes the two icons a Teams app package
  * needs: a 192×192 colour icon and a 32×32 outline icon. Derivation happens
  * ONCE, at upload time, so provisioning stays a pure read — a resize failing
  * mid-provisioning would fail a chain that has already created an Entra app.

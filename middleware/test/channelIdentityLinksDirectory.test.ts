@@ -1,5 +1,5 @@
 /**
- * ADR-0300 — an operator links a Telegram account to a directory person (a
+ * ADR-0300 — an administrator links a Telegram account to a directory person (a
  * colleague of the Entra tenant without a web login): the picker lists active
  * people as `directory:<id>`, the redeem joins the person's Teams cluster and
  * records `linkedDirectoryPersonId`, a deprovisioned person names nobody.
@@ -13,7 +13,7 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createChannelIdentityLinks } from '../src/channels/channelIdentityLinks.js';
 import type { DirectoryPerson } from '../src/directory/directoryStore.js';
 
-const OPERATOR = { userId: '7d1c2b3a-0000-4000-8000-00000000b002', email: 'op@example.com' };
+const ADMIN = { userId: '7d1c2b3a-0000-4000-8000-00000000b002', email: 'op@example.com' };
 const COOKIE = 'idaria_session=valid';
 const SENDER = 'telegram:4711';
 const OID = '4f0c1d2e-3b4a-4c5d-8e6f-7a8b9c0d1e2f';
@@ -44,7 +44,7 @@ function setup() {
   ]);
   const audit: AuditEntryInput[] = [];
   const links = createChannelIdentityLinks({
-    operatorOf: async (cookie) => (cookie === COOKIE ? OPERATOR : null),
+    adminOf: async (cookie) => (cookie === COOKIE ? ADMIN : null),
     users: () => ({
       findById: async () => null,
       // p2 has an Entra web login: offered as the account only.
@@ -114,7 +114,7 @@ describe('ADR-0300 · linking a channel account to a directory person', () => {
     assert.deepEqual(again, { ok: false, reason: 'unknown_user' });
   });
 
-  it('an operator unlinks a person link like an account link', async () => {
+  it('an administrator unlinks a person link like an account link', async () => {
     const { links, audit } = setup();
     const offer = await links.offerLink(COOKIE, { channelType: 'telegram', userId: 'directory:p1' });
     assert.ok(offer.ok);

@@ -292,7 +292,7 @@ describe('InstalledRegistry.clearActivationError', () => {
   });
 
   it('keeps a manually-set inactive entry inactive (only lifts errored)', async () => {
-    // The contract is "lift errored → active". An operator-set
+    // The contract is "lift errored → active". An administrator-set
     // 'inactive' is a deliberate choice and not touched by this method.
     const reg = new InMemoryInstalledRegistry();
     await reg.register({

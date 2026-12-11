@@ -10,7 +10,7 @@
 //     delivers it: the worker drains pending rows at boot.
 //   - ONCE PER END OF SERVICE. The procedure runs again only when a crash
 //     interrupted the change it guards (the agent is still enabled, the
-//     plugin still installed) and the operator repeats it; that repeat owes
+//     plugin still installed) and the administrator repeats it; that repeat owes
 //     nothing new. A notice already owed for the same agent, kind and
 //     chat within the dedupe window is not written again. A genuine
 //     second end of service inside the window finds the first notice still
@@ -27,7 +27,7 @@
 //
 // Never throws into the caller: a notice that cannot be written is logged,
 // one that cannot be sent is retried with backoff and then left `failed` for
-// the operator.
+// the administrator.
 
 import { buildSystemNotice, type SystemNoticeRequest } from '@idaria/orchestrator';
 import { SYSTEM_SPEAKER, type Speaker } from '@idaria/plugin-api';

@@ -35,7 +35,7 @@ export interface PendingBindingPurgeDeps {
    *  level for a missing store: warn on a DB host, info without one. */
   hasDatabase: boolean;
   /** Whether the plugin is in the installed registry NOW. A queued id that is
-   *  back by flush time (operator reinstall, provider switch while the store
+   *  back by flush time (administrator reinstall, provider switch while the store
    *  was still missing) is dropped unpurged: its bindings may be fresh
    *  consent, and this queue may only ever touch plugins that are still gone. */
   isInstalled: (pluginId: string) => boolean;

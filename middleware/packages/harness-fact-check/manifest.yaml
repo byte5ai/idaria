@@ -163,7 +163,7 @@ setup:
 playbook:
   when_to_use: |
     Wird automatisch installiert sobald die Empty-Middleware-Roadmap
-    Phase S+9.3 abgeschlossen ist. Operator-Touchpoints:
+    Phase S+9.3 abgeschlossen ist. Administrator-Touchpoints:
       - ANTHROPIC_API_KEY setzen (geteilt mit agent-runtime-extras)
       - FACT_CHECK_ENABLED=true setzen um die Faktenprüfung scharf zu schalten
       - FACT_CHECK_MODE=shadow|enforce wählen (default shadow, sicher für

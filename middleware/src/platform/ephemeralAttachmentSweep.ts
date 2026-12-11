@@ -8,7 +8,7 @@
 //
 // This is what remains of the plugin-era agent setup services
 // ('agentProvisioning', 'chatBindings'): native moderators (#2043)
-// are created by the operator and bound by their own bot, so no
+// are created by the administrator and bound by their own bot, so no
 // plugin provisions agents or binds chats any more.
 
 import type {

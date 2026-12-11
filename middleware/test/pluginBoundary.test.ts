@@ -247,7 +247,7 @@ describe('spec 2042 §6 criterion 15 — the boundary at ingest', () => {
     return (await svc.ingest({
       fileBuffer: await buildZip(files),
       originalFilename: 'boundary.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     })) as { ok: boolean; code?: string; message?: string; params?: unknown };
   }
 

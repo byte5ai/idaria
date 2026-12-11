@@ -196,7 +196,7 @@ function toToolChoice(
  * host's `HELPER_MAX_TOKENS` — both sized for an always-thinking frontier
  * model, where thinking tokens count toward the budget. Sent unchanged to a
  * model with a smaller output cap — a Haiku-class model (8_192), a Mistral
- * (8_192), an operator's OpenAI-compatible or Ollama build — the vendor rejects
+ * (8_192), an administrator's OpenAI-compatible or Ollama build — the vendor rejects
  * the WHOLE request with a 400 rather than silently capping it, so every turn on
  * that model fails. The floor and the clamp are not in tension: the floor raises
  * a stale config to what a frontier model needs, the clamp lowers it to what the
@@ -218,11 +218,11 @@ function toToolChoice(
  * it; callers that do not get the conservative behaviour below.
  *
  * An id the registry cannot resolve passes through UNTOUCHED — the registry is
- * a curated overlay, not the universe of valid ids (an operator-typed id, a
+ * a curated overlay, not the universe of valid ids (an administrator-typed id, a
  * fine-tune, a local build). That is the same pass-through contract
  * `resolveModelIdForProvider` uses, and it keeps the seam's behaviour unchanged
  * for hosts that register no models at all (unit tests). The known gap #1210
- * names is exactly this one: an operator-added OpenAI-compatible / Ollama /
+ * names is exactly this one: an administrator-added OpenAI-compatible / Ollama /
  * MiniMax model is unclamped until its provider contributes a `maxTokens`.
  */
 function clampMaxTokens(

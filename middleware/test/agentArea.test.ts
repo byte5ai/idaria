@@ -1,5 +1,5 @@
 /**
- * ADR-0377 — an agent's area ("Bereich") groups the workforce in the operator
+ * ADR-0377 — an agent's area ("Bereich") groups the workforce in the administrator
  * UI's org chart and does nothing else. The value is normalised at the
  * boundary; changing it rebuilds no agent; and no runtime code reads it
  * (routing, rights, prompts, availability).
@@ -124,18 +124,18 @@ describe('agent area: no runtime effect', () => {
     return out;
   }
 
-  it('only the store, the validation and the operator read routes touch the field', async () => {
+  it('only the store, the validation and the administrator read routes touch the field', async () => {
     // A reader anywhere else (routing, grants, the prompt, availability, the
     // turn envelope) would give the area a run-time meaning ADR-0377 rules
     // out. Extending this list is a decision for a new ADR, not a fix.
     const allowed = new Set([
       'packages/harness-agent-runtime/src/registry/configStore.ts',
       'src/agents/agentArea.ts',
-      'src/routes/operatorAgents.ts',
+      'src/routes/adminAgents.ts',
       'src/routes/agentBuilder.ts',
       // ADR-0385 — a workforce plan names an agent's area like the create
       // form does: the check validates it, the compile diffs it against the
-      // stored one, the model step lists it. Operator tooling, no turn reads it.
+      // stored one, the model step lists it. Administrator tooling, no turn reads it.
       'src/workforce/workforceInventory.ts',
       'src/workforce/workforcePlanCheck.ts',
       'src/workforce/workforcePlanCompile.ts',
@@ -150,6 +150,6 @@ describe('agent area: no runtime effect', () => {
       }
     }
     assert.deepEqual(readers.filter((file) => !allowed.has(file)), []);
-    assert.ok(readers.includes('src/routes/operatorAgents.ts'), 'the guard sees the known reader');
+    assert.ok(readers.includes('src/routes/adminAgents.ts'), 'the guard sees the known reader');
   });
 });

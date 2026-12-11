@@ -54,8 +54,8 @@ import {
  * a capability the CALLER hands over per evaluation. `startGateRunner` (the
  * boot path) never hands it over, so a deployment that upgrades and restarts on
  * a width mismatch stays `blocked/column-width-mismatch`: reversible, nothing
- * dropped, operator decides. Only `reevaluate` can hand it over, and only when
- * the operator confirmed the discard in the admin UI AND the KG's
+ * dropped, administrator decides. Only `reevaluate` can hand it over, and only when
+ * the administrator confirmed the discard in the admin UI AND the KG's
  * `auto_migrate_vector_columns` master switch is not 'false'.
  */
 
@@ -151,7 +151,7 @@ export async function startGateRunner(deps: GateRunnerDeps): Promise<GateRunner>
       provider: readEmbeddingProviderMetadata(approved),
       // NOT PASSED ON PURPOSE. A restart may never destroy an embedding
       // corpus; `blocked/column-width-mismatch` is the reversible answer and
-      // the operator decides from there. See the module header.
+      // the administrator decides from there. See the module header.
       log: deps.log,
     });
   } catch (err) {
@@ -171,7 +171,7 @@ export async function startGateRunner(deps: GateRunnerDeps): Promise<GateRunner>
 
   // Serialises re-evaluations. Two overlapping calls would race the same
   // advisory-locked registry transaction and could publish the older verdict
-  // last; chaining is enough because a re-evaluation is operator-paced.
+  // last; chaining is enough because a re-evaluation is administrator-paced.
   let chain: Promise<unknown> = Promise.resolve();
 
   const runReevaluation = async (
@@ -188,7 +188,7 @@ export async function startGateRunner(deps: GateRunnerDeps): Promise<GateRunner>
       );
     }
     // OM-98 — the reactivation path. Gated on the SAME master switch: an
-    // operator who set `auto_migrate_vector_columns: false` asked for their
+    // administrator who set `auto_migrate_vector_columns: false` asked for their
     // vector columns never to be rewritten automatically, and "the columns
     // were empty anyway" is not a reason to overrule that.
     const wantedEmpty = request?.allowEmptyColumnMigration === true;

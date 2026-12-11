@@ -8,7 +8,7 @@
  * mistake detectable; uploading the file removes the opportunity to make it.
  *
  * The guarantees under test are the ones an upload path has to earn, because it
- * turns operator-supplied bytes into vault contents:
+ * turns administrator-supplied bytes into vault contents:
  *   - the size cap is applied to the RAW text, before `JSON.parse` runs;
  *   - `expect` rejects the wrong file BEFORE any value is extracted;
  *   - a missing path is a readable error, never a silently empty secret;

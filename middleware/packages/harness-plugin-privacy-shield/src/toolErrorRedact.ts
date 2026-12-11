@@ -21,7 +21,7 @@
  *    matches digit runs between a UUID's hyphens (`…-0123-4567-…`); a hit that
  *    lies inside one is dropped, like a hit inside a date.
  *
- * The operator deny-list and the optional C1 detector run exactly as they do for
+ * The administrator deny-list and the optional C1 detector run exactly as they do for
  * prompts (the service assembles the same detectors). Values the turn's prompt
  * masking already identified are swept too.
  */

@@ -79,7 +79,7 @@ permissions:
 # "Karen" is a bot, so it classifies the partner list as personal data and masks
 # it — and a masked slug is useless, because the slug is the whole point. That
 # was observed live: `pii=[partners]`, both fields masked, and the agent
-# concluded no partner existed. Recommend bypass; the operator still decides.
+# concluded no partner existed. Recommend bypass; the administrator still decides.
 privacy:
   recommendation:
     mode: "bypass"

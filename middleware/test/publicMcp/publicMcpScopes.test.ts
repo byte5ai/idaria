@@ -23,7 +23,7 @@ import {
  * Marcel chose to expose WRITE tools over an internet-facing endpoint (I
  * recommended read-only). That decision is what makes the wildcard exclusion
  * below a merge blocker rather than a refinement: with `*` satisfying a write
- * scope, any operator key minted with `*` for convenience would silently carry
+ * scope, any administrator key minted with `*` for convenience would silently carry
  * "delete every Odoo invoice, over the internet, with no session".
  */
 describe('MCP scopes — shape', () => {
@@ -61,7 +61,7 @@ describe('MCP scopes — shape', () => {
 
   /**
    * `mcp:write` is a well-formed TWO-segment scope, so the generic pattern
-   * accepts it — and it is the likeliest thing an operator types meaning "this
+   * accepts it — and it is the likeliest thing an administrator types meaning "this
    * key may write". It would grant nothing (no check ever asks for it), which
    * reads exactly like a revoked key. Rejected outright so the mistake surfaces
    * at mint time. There is no class-wide write scope by design.

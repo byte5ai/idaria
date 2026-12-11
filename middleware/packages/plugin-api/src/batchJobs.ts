@@ -31,7 +31,7 @@ export interface BatchJobResult {
 export interface BatchJob {
   /** Stable id, unique per kernel (`<plugin>.<job>`). */
   readonly id: string;
-  /** Why the job runs, in one sentence (shown to operators). */
+  /** Why the job runs, in one sentence (shown to administrators). */
   readonly purpose: string;
   /** How often it may run, in minutes (the kernel enforces its minimum). */
   readonly intervalMinutes: number;

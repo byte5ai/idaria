@@ -9,7 +9,7 @@
  *
  * A flag that is declared, documented and never consulted is a defect this repo
  * has shipped before, and here it would be invisible in the worst direction —
- * an operator switching the allow-list on would believe egress is now bounded
+ * an administrator switching the allow-list on would believe egress is now bounded
  * while every manifest host stayed reachable. So the switch is exercised
  * end-to-end rather than assumed.
  *

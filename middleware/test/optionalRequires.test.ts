@@ -397,7 +397,7 @@ describe('#795 install gate — optional_requires never yields a 409', () => {
     assert.ok(
       !chain.available_providers.some((p) => p.capability === 'turnContext@1'),
       'an optional capability must not appear in available_providers — the ' +
-        'operator would be told to install a provider for something the ' +
+        'admin would be told to install a provider for something the ' +
         'plugin already said it can live without',
     );
   });

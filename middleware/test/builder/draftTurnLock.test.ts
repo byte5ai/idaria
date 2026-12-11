@@ -39,7 +39,7 @@ describe('DraftTurnLock (#2214)', () => {
     assert.equal(lock.running('d1')?.turnId, 't2');
   });
 
-  it('stop aborts only the named turn, with the operator reason', () => {
+  it('stop aborts only the named turn, with the administrator reason', () => {
     const lock = new DraftTurnLock();
     const acquired = lock.tryAcquire(turn('t1'));
     assert.ok(acquired.ok);
@@ -47,7 +47,7 @@ describe('DraftTurnLock (#2214)', () => {
     assert.equal(acquired.lease.signal.aborted, false);
     assert.equal(lock.stop('d1', 't1').status, 'stopping');
     assert.equal(acquired.lease.signal.aborted, true);
-    assert.equal(draftTurnStopReason(acquired.lease.signal), 'operator');
+    assert.equal(draftTurnStopReason(acquired.lease.signal), 'admin');
     assert.deepEqual(lock.stop('nope'), { status: 'not_running' });
   });
 
@@ -56,7 +56,7 @@ describe('DraftTurnLock (#2214)', () => {
     const acquired = lock.tryAcquire(turn('t1'));
     assert.ok(acquired.ok);
     acquired.lease.abort('timeout');
-    acquired.lease.abort('operator');
+    acquired.lease.abort('admin');
     assert.equal(draftTurnStopReason(acquired.lease.signal), 'timeout');
   });
 

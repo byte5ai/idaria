@@ -740,7 +740,7 @@ export function registerKernelNativeTools(
 // `services/agentRuntime.js`.
 
 /**
- * AI-Act Art. 50 (#644, epic #642) — the operator's resolved disclosure config
+ * AI-Act Art. 50 (#644, epic #642) — the administrator's resolved disclosure config
  * for this Agent, read once from the setup fields (manifest.yaml) by the plugin
  * and handed to the agent runtime pre-resolved (same arrival pattern as
  * `assistantIdentity` / `maxTokens`: the harness-agent-runtime package never
@@ -748,9 +748,9 @@ export function registerKernelNativeTools(
  *
  * Absent entirely → the shipping default ({@link DEFAULT_AI_DISCLOSURE_POLICY}:
  * `standard`, active, `source: 'default'`) on every channel (AC1). Present →
- * the operator set at least one field, so `source` is `'operator'` and an
+ * the administrator set at least one field, so `source` is `'admin'` and an
  * `'off'` level is honoured (a turn cannot silence itself; only an
- * operator-sourced policy can — see `applyAiDisclosure`).
+ * administrator-sourced policy can — see `applyAiDisclosure`).
  */
 export interface AiDisclosureSetup {
   /** Global default level for channels without a per-channel override. */
@@ -772,9 +772,9 @@ export interface AiDisclosureSetup {
   /** Assistant display name woven into the standard line ("… von <name>, einem
    *  KI-System, erzeugt."). Absent → the name-less generic line. */
   readonly assistantName?: string;
-  /** Verbatim operator addendum appended after the marking line; never replaces
+  /** Verbatim administrator addendum appended after the marking line; never replaces
    *  it (AC5). Follows the `RoutineStaticMarkdownSection` verbatim contract. */
-  readonly operatorNote?: string;
+  readonly adminNote?: string;
   /**
    * #2087 — how often the VISIBLE markers (text line, channel chips) appear.
    * Absent → `channel_default` (today's behaviour). The structured field and
@@ -1149,7 +1149,7 @@ export interface AgentRuntimeOptions {
   turnReceiptStore?: () => TurnReceiptStore | undefined;
   /**
    * Slice 2.5 — cross-plugin runtime-config lookup for the privacy
-   * dispatch hook. Given `(agentId, configKey)` returns the operator-set
+   * dispatch hook. Given `(agentId, configKey)` returns the administrator-set
    * value stored on that installed plugin's registry entry. Used by the
    * bypass resolver to look up `_privacy_mode` on:
    *   - a domain tool's owning agent plugin (via DomainTool.agentId)
@@ -1236,7 +1236,7 @@ export interface AgentRuntimeOptions {
   graphPool?: Pool;
   graphTenantId?: string;
   /**
-   * Operator-configurable assistant identity — the opening line(s) of the
+   * Administrator-configurable assistant identity — the opening line(s) of the
    * system prompt. Supplied via the `assistant_identity` setup field. When
    * empty/undefined the agent runtime falls back to
    * `DEFAULT_ASSISTANT_IDENTITY`, a generic integration-agnostic identity.
@@ -1253,12 +1253,12 @@ export interface AgentRuntimeOptions {
    * too, and it is deliberately resolved behind the model (see
    * `resolveTurnDisclosure`) where the prompt is out of reach by design. Without
    * this field that line has only the platform-wide
-   * `ai_disclosure_assistant_name` to go on — ONE operator-typed string for the
+   * `ai_disclosure_assistant_name` to go on — ONE administrator-typed string for the
    * whole deployment, which in a multi-agent deployment is right for at most
    * one Agent and signs every other Agent's answers with a stranger's name.
    *
    * An override, not a replacement: absent (or blank) falls through to the
-   * operator's configured name, so a single-Agent deployment that set one is
+   * administrator's configured name, so a single-Agent deployment that set one is
    * completely unaffected.
    */
   identityName?: string;
@@ -1281,7 +1281,7 @@ export interface AgentRuntimeOptions {
    */
   workingModes?: readonly AgentRuntimeWorkingMode[];
   /**
-   * Operator's target answer size — the `answer_verbosity` setup field. A
+   * Administrator's target answer size — the `answer_verbosity` setup field. A
    * prompt contract (what the answer contains), not a token budget. Absent →
    * `standard`, which emits no block and leaves the system prompt
    * byte-identical. See `answerVerbosity.ts`.
@@ -1294,7 +1294,7 @@ export interface AgentRuntimeOptions {
    */
   answerLanguage?: AnswerLanguage;
   /**
-   * AI-Act Art. 50 (#644) — the operator's resolved disclosure config. Absent →
+   * AI-Act Art. 50 (#644) — the administrator's resolved disclosure config. Absent →
    * the shipping default (standard, active) on every channel. See
    * {@link AiDisclosureSetup}.
    */
@@ -1582,11 +1582,11 @@ const PROMPT_MASK_BLOCKED_ANSWER_DE =
   'Diese Nachricht konnte nicht verarbeitet werden: Der Datenschutz für ' +
   'deinen Text war nicht sicherzustellen (die Maskierung ist fehlgeschlagen), ' +
   'deshalb wurde sie nicht an das Sprachmodell gesendet. Versuche es bitte ' +
-  'erneut oder wende dich an deinen Betreiber.';
+  'erneut oder wende dich an deinen Administrator.';
 const PROMPT_MASK_BLOCKED_ANSWER_EN =
   'This message could not be processed: privacy protection for your text ' +
   'could not be guaranteed (prompt masking failed), so it was not sent to ' +
-  'the language model. Please try again or contact your operator.';
+  'the language model. Please try again or contact your administrator.';
 
 const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_DE =
   'Diese Nachricht konnte nicht verarbeitet werden: Der Datenschutz für ' +
@@ -1594,13 +1594,13 @@ const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_DE =
   'war nicht sicherzustellen, deshalb wurde der Turn vor dem Antwortmodell ' +
   'gestoppt. Ein vorbereitender Schritt, etwa die Planerkennung, kann deine ' +
   'Nachricht bereits so erhalten haben, wie du sie geschrieben hast. Versuche ' +
-  'es bitte erneut oder wende dich an deinen Betreiber.';
+  'es bitte erneut oder wende dich an deinen Administrator.';
 const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_EN =
   'This message could not be processed: privacy protection for part of the ' +
   "turn's context (such as an attachment or an earlier chat) could " +
   'not be guaranteed, so the turn was stopped before the answer model ran. A ' +
   'preparatory step, such as plan detection, may already have received your ' +
-  'message as you wrote it. Please try again or contact your operator.';
+  'message as you wrote it. Please try again or contact your administrator.';
 
 /** #1547 — the refusal of a turn blocked after `onBeforeTurn` fired (see
  *  {@link PromptMaskBlockedError.afterTurnHooks}). Bilingual, like
@@ -1632,11 +1632,11 @@ export class PrivacyShieldRequiredError extends PromptMaskBlockedError {
 const PRIVACY_SHIELD_REQUIRED_ANSWER_DE =
   'Diese Nachricht wurde nicht verarbeitet: Die Organisation verlangt den ' +
   'Datenschutz-Schild, er läuft aber gerade nicht. Deshalb wurde nichts an ' +
-  'das Sprachmodell gesendet. Bitte wende dich an deinen Betreiber.';
+  'das Sprachmodell gesendet. Bitte wende dich an deinen Administrator.';
 const PRIVACY_SHIELD_REQUIRED_ANSWER_EN =
   'This message was not processed: your organisation requires the Privacy ' +
   'Shield, but it is not running right now, so nothing was sent to the ' +
-  'language model. Please contact your operator.';
+  'language model. Please contact your administrator.';
 
 /** User-facing answer for a turn refused by {@link PrivacyShieldRequiredError}.
  *  Both languages, like {@link PROMPT_MASK_BLOCKED_ANSWER}. */
@@ -1734,7 +1734,7 @@ async function maskToolInputForWire(
 
 /**
  * Mask a wire-bound prompt text through the turn's privacy handle. Returns
- * the text unchanged when no handle is present, the operator flag is off,
+ * the text unchanged when no handle is present, the administrator flag is off,
  * or the text is empty — byte-identical legacy behavior. Throws
  * `PromptMaskBlockedError` on the failure-closed `blocked` outcome.
  */
@@ -2396,7 +2396,7 @@ Das \`memory\`-Tool bleibt verfügbar — lies eine konkrete Memory-Datei nur, w
  * Canvas turns: the most session-tail turns context assembly recalls. A
  * canvas turn carries its working context in the skeleton, so the verbatim
  * tail is only conversational glue — and every recalled turn is LLM-bound
- * text the C1 detector has to scan. Other channels keep the operator's
+ * text the C1 detector has to scan. Other channels keep the administrator's
  * `context_tail_size`.
  */
 export const CANVAS_RECALL_TAIL_TURNS = 2;
@@ -2623,7 +2623,7 @@ function withUnscreenedMarker(input: ChatTurnInput): ChatTurnInput {
 }
 
 /**
- * Generic, integration-agnostic fallback identity. Used when the operator
+ * Generic, integration-agnostic fallback identity. Used when the administrator
  * has not set the `assistant_identity` setup field. Deliberately mentions
  * no specific integration (Odoo, Confluence, …) — the concrete agent
  * roster is rendered live from `domainTools` further down in the prompt.
@@ -2772,7 +2772,7 @@ interface UndeliveredPass {
 const CONTEXT_MEMORY_PROMPT_BLOCK = `**Memory-Kontext (dieser Chat):**
 - Deine Notizen unter \`/memories/\` gelten für DIESEN Chat-Kontext — was du hier schreibst, ist in anderen Teams/Kanälen nicht sichtbar, und umgekehrt.
 - Team-weites Wissen liegt unter \`/memories/~team/\` (lesen und schreiben) — nur dorthin schreiben, wenn es für das ganze Team gilt.
-- Agent-weites Alt-Wissen liegt **read-only** unter \`/memories/~agent/\`. Schreibversuche dorthin schlagen fehl; wenn etwas dauerhaft agent-weit gelten soll, sag es dem Nutzer, statt es zu erzwingen — ein Operator hebt es dann bewusst hoch.
+- Agent-weites Alt-Wissen liegt **read-only** unter \`/memories/~agent/\`. Schreibversuche dorthin schlagen fehl; wenn etwas dauerhaft agent-weit gelten soll, sag es dem Nutzer, statt es zu erzwingen — ein Administrator hebt es dann bewusst hoch.
 
 `;
 
@@ -2874,7 +2874,7 @@ d) **Dateien zusammenführen / Duplikate entfernen (Dedup):** Hochgeladene Tabel
    4. Ausgabe über \`v4_render_answer\`${dedupFileExportClause(hasFileExport)}. \`__k_*\`-Spalten **nie** in \`columns\` aufnehmen.
    Die Zeilenzahl vor und nach \`v4_distinct\` steht in den Digests — nenne die Differenz als Anzahl entfernter Duplikate. Fehlt einer Datei die \`__k_\`-Spalte (steht im \`[dataset-imported]\`-Block), ist dateiübergreifendes Dedup nicht möglich — sag genau das. **Frag den User nicht, ob er selbst deduplizieren möchte** — das ist deine Aufgabe.
 
-e) **Rückfragen zu einer früher gezeigten Tabelle.** Die Zeilen einer gerenderten Tabelle gelten nur für ihren Turn — im nächsten Turn sind sie weg, und du hast sie nie gesehen. Wie die Tabelle entstand, steht in ihrer \`Table provenance\`-Notiz (im Ergebnis von \`v4_render_answer\` bzw. im früheren Gesprächsverlauf als \`<!-- agent-runtime:rendered_table … -->\`): Quell-Tool, Schritte (Filter-Felder und -Operatoren, Sortierung, Top-N, Spalten) und Zeilenzahl — ohne Werte. Bezieht sich der User auf „die Tabelle" („die erste Person aus der Tabelle", „Zeile 3"):
+e) **Rückfragen zu einer früher gezeigten Tabelle.** Die Zeilen einer gerenderten Tabelle gelten nur für ihren Turn — im nächsten Turn sind sie weg, und du hast sie nie gesehen. Wie die Tabelle entstand, steht in ihrer \`Table provenance\`-Notiz (im Ergebnis von \`v4_render_answer\` bzw. im früheren Gesprächsverlauf als \`<!-- agent-runtime:rendered_table … -->\`): Quell-Tool, Schritte (Filter-Felder und -Administratoren, Sortierung, Top-N, Spalten) und Zeilenzahl — ohne Werte. Bezieht sich der User auf „die Tabelle" („die erste Person aus der Tabelle", „Zeile 3"):
    1. Führe **dieselbe Quell-Abfrage** erneut aus (dasselbe Fach-Werkzeug, gleiche Frage, gleicher Umfang) und wende **dieselben Schritte in derselben Reihenfolge** an (gleiche Filter, gleiche Sortierung und Richtung).
    2. Weicht die neue Zeilenzahl von der Notiz ab, fehlt die Notiz, oder kannst du einen Schritt nicht nachbilden (z.B. weil seine Filterwerte nicht in der Notiz stehen), dann **sag ausdrücklich, dass deine Antwort auf einer neuen Abfrage beruht** und von der angezeigten Tabelle abweichen kann — und behaupte nicht, du beschreibst „die Tabelle".
 `;
@@ -2897,10 +2897,10 @@ function buildSystemPrompt(
   hasFileExport = false,
   /** #1972 — `create_xlsx` or `create_docx` is offered to this agent this turn. */
   hasOfficeFileTools = false,
-  /** #1992 — the operator's fallback answer language (ADR-0220). */
+  /** #1992 — the administrator's fallback answer language (ADR-0220). */
   answerLanguage: AnswerLanguage = DEFAULT_ANSWER_LANGUAGE,
 ): string {
-  // #1890 — identity, language line and the operator's answer-size contract
+  // #1890 — identity, language line and the administrator's answer-size contract
   // come from `identityPreamble`, the same text the Prompt tab previews.
   const fileGenerationBlock = hasOfficeFileTools ? FILE_GENERATION_RULES_BLOCK : '';
   // W5 — off by default, so a turn that is not context-bound produces a
@@ -2956,7 +2956,7 @@ ${domainList}
 - Formuliere eine Anfrage an ein Fach-Werkzeug vollständig in EINER Frage (Zeitraum, Filter, Gruppierung z. B. „je Monat“, gewünschte Felder), statt erst zu sondieren und dann nachzufassen.
 
 Memory-Namensräume (Konvention):
-- /memories/_rules/… → **gepflegte Regeln aus dem Repo**, für dich nur lesbar. Will der Nutzer eine Regel anlegen oder ändern, sag ihm, dass das ein Operator im Repo pflegt; schreib sie nicht als Notiz woandershin.
+- /memories/_rules/… → **gepflegte Regeln aus dem Repo**, für dich nur lesbar. Will der Nutzer eine Regel anlegen oder ändern, sag ihm, dass das ein Administrator im Repo pflegt; schreib sie nicht als Notiz woandershin.
 - /memories/customers/… → stabile Fakten zu einzelnen Kunden.
 - /memories/observations/… → Zeitstempelbezogene Beobachtungen für Rück-Vergleiche.
 - /memories/sessions/<scope>/YYYY-MM-DD.md → **chronologische Q&A-Transkripte**, von der Middleware geschrieben (nicht von dir). Diese enthalten echte vorangegangene Chats. Wenn der Nutzer auf ein früheres Gespräch verweist ("wie wir das letztens diskutiert haben", "so wie bei den Kostenstellen", "mach das wie beim letzten Mal"), **zuerst den passenden Eintrag in /memories/sessions/ suchen**, bevor du ein Fach-Werkzeug neu befragst — du sparst dir damit typischerweise einen ganzen Roundtrip. Aber: lies nicht standardmäßig alle Sessions, das wäre Token-Verschwendung. Nur auf Rückbezug gezielt nachschlagen. Bei aktivem Datenschutz-Schild verweigert das memory-Tool diesen Pfad (die Transkripte tragen echte Werte); frühere Gespräche kommen dann nur über den mitgegebenen Kontext — versuch es dort nicht erneut.
@@ -3055,7 +3055,7 @@ interface ToolDispatchMeta {
    *  (shield, ledger, labels) like a fresh result. */
   readonly prefetchedOutput?: string;
   /** #1920 / ADR-0272 — set by the dispatch when an MCP tool's result went to
-   *  the model unmasked (operator bypass in force, or no privacy shield). */
+   *  the model unmasked (administrator bypass in force, or no privacy shield). */
   unmaskedMcpResult?: boolean;
   /** #1920 / ADR-0272 — images the tool loop attaches to this call's
    *  `tool_result`. Only set together with `unmaskedMcpResult`. */
@@ -3215,7 +3215,7 @@ export function mcpObservationDigest(raw: string): string {
 }
 
 /**
- * Whether an MCP server's operator `privacy_bypass` is in force for this tool.
+ * Whether an MCP server's administrator `privacy_bypass` is in force for this tool.
  * The flag is read LIVE by server id (a reload is additive and won't update a
  * baked marker), then routed through `resolveEffectivePrivacyMode`, so the org
  * clamp `IDARIA_PRIVACY_FORCE_SHIELDED` holds it back to guarded at every seam
@@ -3241,7 +3241,7 @@ function isMcpServerBypassInForce(serverId: string | undefined, toolName: string
  *
  * 240s is deliberately generous: a domain helper runs its own multi-iteration
  * LLM loop with its own tool calls, so p99 legitimately reaches tens of seconds.
- * Operators whose Odoo/Confluence helpers run longer raise it via
+ * Administrators whose Odoo/Confluence helpers run longer raise it via
  * `IDARIA_TOOL_DISPATCH_TIMEOUT_MS`; `0` disables the deadline entirely.
  *
  * ── ORDERING INVARIANT (W3-A) ───────────────────────────────────────────────
@@ -3269,7 +3269,7 @@ function isMcpServerBypassInForce(serverId: string | undefined, toolName: string
  * INCLUDED — because the per-attempt ceiling was never the number that mattered.
  *
  * `resolveToolDispatchTimeoutMs` is deliberately left as a pure resolver rather
- * than clamping to a coherent value: silently substituting a number the operator
+ * than clamping to a coherent value: silently substituting a number the administrator
  * did not choose hides the misconfiguration instead of reporting it, and a short
  * deadline is legitimate for a deployment that also lowers the MCP ceiling. The
  * boot check is where an incoherent pair is refused.
@@ -3277,7 +3277,7 @@ function isMcpServerBypassInForce(serverId: string | undefined, toolName: string
 const DEFAULT_TOOL_DISPATCH_TIMEOUT_MS = 240_000;
 const TOOL_DISPATCH_TIMEOUT_ENV = 'IDARIA_TOOL_DISPATCH_TIMEOUT_MS';
 
-/** Resolved per dispatch (not cached at module load) so an operator env change
+/** Resolved per dispatch (not cached at module load) so an administrator env change
  *  applies to the next turn without a restart. Exported so the timeout-hierarchy
  *  invariant check reads the REAL resolved value, env overrides included. */
 export function resolveToolDispatchTimeoutMs(): number {
@@ -3301,7 +3301,7 @@ export function resolveToolDispatchTimeoutMs(): number {
  *
  * Throws, rather than warning, because every alternative is worse: a warning is
  * invisible in a container log, and clamping runs the deployment on a number
- * nobody chose. Both knobs are operator-set, so the operator is exactly who can
+ * nobody chose. Both knobs are administrator-set, so the administrator is exactly who can
  * fix it, and startup is exactly when they are looking.
  */
 export function assertTimeoutHierarchy(): void {
@@ -3538,7 +3538,7 @@ export class AgentRuntime {
   private readonly autoPromoteDurableKinds: MemorableKind[] | undefined;
   private readonly graphPool: Pool | undefined;
   private readonly graphTenantId: string | undefined;
-  /** Operator identity — first line(s) of the system prompt. See
+  /** Administrator identity — first line(s) of the system prompt. See
    *  `AgentRuntimeOptions.assistantIdentity` / `DEFAULT_ASSISTANT_IDENTITY`. */
   private readonly assistantIdentity: string;
   /** #967 — this Agent's own authored name. See
@@ -3546,11 +3546,11 @@ export class AgentRuntime {
   private readonly identityName: string | undefined;
   /** See `AgentRuntimeOptions.ownNames`. */
   private readonly ownNames: (() => readonly string[]) | undefined;
-  /** Operator's answer-size contract (see AgentRuntimeOptions.answerVerbosity). */
+  /** Administrator's answer-size contract (see AgentRuntimeOptions.answerVerbosity). */
   private readonly answerVerbosity: AnswerVerbosity;
   /** #1992 — fallback answer language (see AgentRuntimeOptions.answerLanguage). */
   private readonly answerLanguage: AnswerLanguage;
-  /** #644 — resolved operator disclosure config (undefined → shipping default
+  /** #644 — resolved administrator disclosure config (undefined → shipping default
    *  on every channel). See {@link AiDisclosureSetup}. */
   private readonly aiDisclosure: AiDisclosureSetup | undefined;
   /** #644 — first-turn-per-scope fold-dedup store (see AgentRuntimeOptions). */
@@ -3814,7 +3814,7 @@ export class AgentRuntime {
    * `capture_level=minimal` the scorer is off and significance stays
    * null — the helper then skips with reason='no-significance' and the
    * agent runtime returns undefined. That's intentional: auto-saves
-   * require an explicit signal — operator opts into BOTH
+   * require an explicit signal — administrator opts into BOTH
    * `capture_level>=normal` AND `KG_ACL_AUTO_PROMOTE=true`.
    *
    * Never throws. Failures inside promoteTurnIfSignificant are caught
@@ -3835,7 +3835,7 @@ export class AgentRuntime {
     if (!this.graphPool || !this.graphTenantId) return undefined;
     if (!opts.turnId || !opts.userId) return undefined;
     if (!this.knowledgeGraph) return undefined;
-    // #2582 / ADR-0428 — the operator's per-agent switch, read live; a
+    // #2582 / ADR-0428 — the administrator's per-agent switch, read live; a
     // switch that cannot be read is off.
     if (!(await this.memoryExtractionAllowed())) return undefined;
     // Spec 2042 §5.11 — a promoted memorable is a memory write: only into a
@@ -4081,7 +4081,7 @@ export class AgentRuntime {
           // channel UI can render a consolidated list under the tool
           // trace (not inside the individual tool row, which gets
           // collapsed by default and hides the coaching from the
-          // operator). The XML block in `r.content` stays intact for
+          // administrator). The XML block in `r.content` stays intact for
           // the agent's next API call.
           if (onNudge) {
             const useId = String(use.id ?? '');
@@ -4388,7 +4388,7 @@ export class AgentRuntime {
     // (the manager never throws; `renderToolResult` prefixes failures). It is
     // control-flow text, not an MCP row: interning it would hide the failure
     // behind a masked digest and register a renderable 1-row dataset. Same
-    // guard, same position as `dispatchTool` above — after the operator
+    // guard, same position as `dispatchTool` above — after the admin
     // bypass, before interning.
     //
     // Not every failed replay looks like that: `handleFailure` answers an
@@ -5549,7 +5549,7 @@ export class AgentRuntime {
     // `runTurn`). Thread the scope + shared seen-store ONLY when there is a
     // marker to fold, so `toSemanticAnswer` folds it on the FIRST turn of the
     // chat and suppresses the repeat thereafter (the structured field
-    // still rides every turn). When the operator turned the disclosure `'off'`
+    // still rides every turn). When the administrator turned the disclosure `'off'`
     // there is no marker: pass NO ctx so the converter does not resolve and
     // fold the shipping default in its place (a ctx alone re-engages the fold).
     return toSemanticAnswer(
@@ -5582,7 +5582,7 @@ export class AgentRuntime {
 
   /**
    * AI-Act Art. 50 (#644, epic #642) — resolve THIS turn's disclosure once,
-   * from the operator setup fields + the turn's channel, WITHOUT folding or
+   * from the administrator setup fields + the turn's channel, WITHOUT folding or
    * touching the seen-store. Placed on `ChatTurnResult.aiDisclosure` (below) and
    * on the streaming `done` event ({@link discloseDoneEvent}); each output path
    * then folds this same marker. One derivation, both paths — the reason
@@ -5590,10 +5590,10 @@ export class AgentRuntime {
    *
    * The channel picks the level: a per-channel override (keyed on the turn's
    * channel kind, `turnChannelKind`: the channel identity's kind or, #1994,
-   * the kind its `origin` names) wins over the operator's global default,
+   * the kind its `origin` names) wins over the administrator's global default,
    * which wins over the shipping default. A turn whose channel does not resolve
    * to a `ChannelKind` uses the global level — the safe direction (marking
-   * stays active). Returns `undefined` only for an operator `'off'` (AC2).
+   * stays active). Returns `undefined` only for an administrator `'off'` (AC2).
    *
    * Deliberately reads NOTHING from `assistantIdentity` / the identity override /
    * the system prompt: the marking lives behind the model precisely so a
@@ -5623,11 +5623,11 @@ export class AgentRuntime {
     // #2353 / ADR-0320 — the line is written in the language of the answer it
     // is appended to (the answer follows the user, ADR-0220). #2367 /
     // ADR-0331 — an undecided answer takes the language of the user's message
-    // (a routine's prompt). The operator's `ai_disclosure_locale` decides only
+    // (a routine's prompt). The administrator's `ai_disclosure_locale` decides only
     // when neither shows a clear German or English.
     const locale = disclosureLocaleOf(answer, userMessage) ?? setup?.locale;
     // #648 — the precedence lives in ONE place now. `/health`, the boot log and
-    // the operator dashboard project the same function over every channel; a
+    // the administrator dashboard project the same function over every channel; a
     // second copy of these rules here would let the reported posture disagree
     // with what turns actually do, silently, which is the failure #648 exists
     // to prevent.
@@ -5635,13 +5635,13 @@ export class AgentRuntime {
       setup,
       channelKind,
     );
-    // `source` gates the `'off'` opt-out: only an operator-sourced policy may
-    // silence a turn. A resolved `setup` object exists ONLY when the operator
+    // `source` gates the `'off'` opt-out: only an administrator-sourced policy may
+    // silence a turn. A resolved `setup` object exists ONLY when the admin
     // configured at least one disclosure field (the plugin passes `undefined`
-    // otherwise), so its mere presence makes the policy operator-sourced; with
+    // otherwise), so its mere presence makes the policy administrator-sourced; with
     // no config at all it is the shipping default.
-    const source: 'default' | 'operator' =
-      setup !== undefined ? 'operator' : DEFAULT_AI_DISCLOSURE_POLICY.source;
+    const source: 'default' | 'admin' =
+      setup !== undefined ? 'admin' : DEFAULT_AI_DISCLOSURE_POLICY.source;
     const policy: AiDisclosurePolicy = {
       level,
       source,
@@ -5658,7 +5658,7 @@ export class AgentRuntime {
     // the one other surface that states a name.
     //
     // Reading the Agent's OWN name here does not reopen the AC2 hole the
-    // doc-comment above guards: `identityName` is a single operator-authored
+    // doc-comment above guards: `identityName` is a single administrator-authored
     // name from `agent_identities`, not the prompt, so a branded identity still
     // cannot reach in and suppress or reword the marking.
     const assistantName = this.identityName ?? setup?.assistantName;
@@ -5666,7 +5666,7 @@ export class AgentRuntime {
       policy,
       ...(locale ? { locale } : {}),
       ...(assistantName ? { assistantName } : {}),
-      ...(setup?.operatorNote ? { operatorNote: setup.operatorNote } : {}),
+      ...(setup?.adminNote ? { adminNote: setup.adminNote } : {}),
     });
   }
 
@@ -5697,13 +5697,13 @@ export class AgentRuntime {
 
   /**
    * #644 — fold this turn's disclosure into a streaming `done` event: append the
-   * marking (+ operator note) to the authoritative `answer` AND attach the
+   * marking (+ administrator note) to the authoritative `answer` AND attach the
    * structured carrier. Mirrors the non-streaming `toSemanticAnswer` fold — same
    * `resolveAiDisclosure` marker, same `applyAiDisclosure` fold, same shared
    * seen-store — so the streaming and non-streaming paths deliver byte-identical
    * marking (AC: streaming == non-streaming). A turn takes exactly ONE path, so
    * the seen-store is marked once per turn. Returns the event untouched for an
-   * operator `'off'` (no carrier, no fold).
+   * administrator `'off'` (no carrier, no fold).
    */
   private discloseDoneEvent(
     done: Extract<ChatStreamEvent, { type: 'done' }>,
@@ -5782,10 +5782,10 @@ export class AgentRuntime {
   /**
    * #1582 — the AI disclosure for a subscription-CLI turn (`CliChatAgent`),
    * which never passes through this class's output paths: the same per-turn
-   * resolution (operator level, per-channel override, locale, assistant name,
+   * resolution (administrator level, per-channel override, locale, assistant name,
    * note) and the same first-turn fold on the same seen-store as an
    * API-key turn. Returns the answer unchanged and no carrier for an
-   * operator `'off'`.
+   * administrator `'off'`.
    */
   discloseCliAnswer(
     answer: string,
@@ -5817,7 +5817,7 @@ export class AgentRuntime {
    * Teams, Telegram and email render `answer` and nothing else, so a bare flag
    * is invisible there and the raw marker is unreadable. The wording is
    * therefore composed here, through the same locale the AI-Act marking uses
-   * (operator setup → `'de'` default), and the machine-readable fields
+   * (administrator setup → `'de'` default), and the machine-readable fields
    * (`degraded`, `committedTools`, `correlationId`) ride on unchanged. The web
    * chat renders this text too, under its own UI-localized warning heading.
    *
@@ -5831,7 +5831,7 @@ export class AgentRuntime {
   /** The language a delivered notice (refusal, withheld answer, degraded
    *  turn, privacy and fact check notices) is written in. #2372 / ADR-0332 —
    *  the language of the user's message, as the answer would be (ADR-0220);
-   *  else the operator's configured one (composers default to `de`). */
+   *  else the administrator's configured one (composers default to `de`). */
   private turnLocale(input: ChatTurnInput): string | undefined {
     return detectAnswerLocale(input.userMessage) ?? this.aiDisclosure?.locale;
   }
@@ -5868,9 +5868,9 @@ export class AgentRuntime {
     },
   >(turn: T, input: ChatTurnInput): T {
     if (turn.degraded !== true || turn.answerSource === 'privacy-render') return turn;
-    // The resolved carrier is absent when an operator set the disclosure to
+    // The resolved carrier is absent when an administrator set the disclosure to
     // `'off'`; the notice is not a disclosure and must still be localized, so
-    // it falls back to the operator's configured locale and then to the
+    // it falls back to the administrator's configured locale and then to the
     // composer's own `'de'` default.
     const locale = this.turnLocale(input);
     return {
@@ -5986,7 +5986,7 @@ export class AgentRuntime {
    * deliberate: while the guard is down (boot before it activates, a failed
    * reactivation, a tripped breaker) chat answers with a refusal instead of
    * running unmasked; the instance, the admin UI and the store keep working,
-   * so an operator can repair or reinstall the guard.
+   * so an administrator can repair or reinstall the guard.
    */
   private shieldRequiredButMissing(service: PrivacyShieldService | undefined): boolean {
     return service === undefined && isPrivacyForceShielded(process.env);
@@ -6284,7 +6284,7 @@ export class AgentRuntime {
   /**
    * #575 / #2048 — the audience floor provider for one turn, as a spread for
    * the turn context. Installed whenever the deployment supplied a grant store,
-   * which since #2048 is every deployment unless the operator switched the
+   * which since #2048 is every deployment unless the administrator switched the
    * floor off (`AUDIENCE_FLOOR_ENABLED=false`); without one the three guards
    * short-circuit ("not enforced ≠ closed").
    *
@@ -7773,7 +7773,7 @@ export class AgentRuntime {
    * `done`). The answer is the language-free turn-incomplete marker, which
    * is what the session log stores; `chat()` and `discloseDoneEvent` expand
    * it to the localized notice at delivery. The run trace records the failure
-   * (`status: 'error'` with the detail) because it is the operator record that
+   * (`status: 'error'` with the detail) because it is the administrator record that
    * outlives the turn; the person never sees that detail.
    */
   private async degradedTurnResult(args: {
@@ -7845,7 +7845,7 @@ export class AgentRuntime {
   ): Promise<ChatTurnResult> {
     // #361 — mask the wire-bound prompt BEFORE anything LLM-adjacent sees
     // it. `wireUserMessage` is the LLM-facing variant (pseudonyms for
-    // detected PII spans when the operator flag is on; the original text
+    // detected PII spans when the administrator flag is on; the original text
     // otherwise). `input.userMessage` stays untouched for memory
     // persistence (sessionLogger / factExtractor) and receipt attribution.
     // Failure-closed: a `blocked` outcome throws and the turn fails.
@@ -9620,7 +9620,7 @@ export class AgentRuntime {
       };
     }
     // Surface the Haiku-triage decision inline, before the first model call —
-    // the UI renders it at the top of the turn card so the operator sees the
+    // the UI renders it at the top of the turn card so the administrator sees the
     // classifier's verdict (simple/complex → model) as soon as it lands.
     if (resolved.routing) {
       yield {
@@ -10468,7 +10468,7 @@ export class AgentRuntime {
             ...(degraded.turnId ? { turnId: degraded.turnId } : {}),
             // The run trace goes out without its failure text: web chat and
             // API clients receive this event, and the detail is the
-            // operator's (persisted with the row, and riding the event for
+            // administrator's (persisted with the row, and riding the event for
             // server-side readers, `turnFailureCauseOf`).
             ...(degraded.runTrace ? { runTrace: withoutFailureText(degraded.runTrace) } : {}),
           },
@@ -10543,7 +10543,7 @@ export class AgentRuntime {
     const meta: ToolDispatchMeta = { replayed: false };
     const promise = this.dispatchTool(use.name, use.input, observer, turnMemory, meta).catch(
       (err: unknown) => {
-        // Settling the slot must not cost the operator the STACK: the full
+        // Settling the slot must not cost the administrator the STACK: the full
         // error goes to the log under the same ref the notice carries.
         const ref = toolErrorRef();
         console.error(
@@ -10768,7 +10768,7 @@ export class AgentRuntime {
 
     const timeoutMs = resolveToolDispatchTimeoutMs();
     if (timeoutMs === 0) {
-      // Deadline explicitly disabled by the operator — legacy behaviour.
+      // Deadline explicitly disabled by the administrator — legacy behaviour.
       // `return await`, not a bare `return`: a rejection must surface inside
       // this frame so `dispatchTool`'s catch withholds its message.
       return await this.dispatchToolDeadlined(name, input, observer, undefined, turnMemory, meta);
@@ -10960,7 +10960,7 @@ export class AgentRuntime {
     // datasets by reference instead of re-interning the prose.
     const helperSink: string[] = [];
     // Slice 2.5 — mutable flag that captures whether any tool call inside
-    // a domain-tool dispatch honored the operator's per-plugin `bypass`
+    // a domain-tool dispatch honored the administrator's per-plugin `bypass`
     // setting. Read after the helper loop returns so we can decide
     // whether to pass the narration through raw (helper already saw
     // real values, its synthesis carries them) or intern as before.
@@ -11189,7 +11189,7 @@ export class AgentRuntime {
       // dead whenever a privacy shield is installed, which is the default.
       //
       // What this newly exposes to the LLM is bounded by what the sentinel
-      // contains and nothing else: a random UUID, the operator-configured
+      // contains and nothing else: a random UUID, the administrator-configured
       // server name, the tool name, and up to 8 server-authored field NAMES
       // clamped to 64 chars each. The user-facing `prompt`/`label`/
       // `description` are server-authored too but live on the card, never in
@@ -11325,7 +11325,7 @@ export class AgentRuntime {
             });
         }
       }
-      // Slice 2.5 — Operator-owned per-plugin bypass. If the originating
+      // Slice 2.5 — Administrator-owned per-plugin bypass. If the originating
       // plugin's `_privacy_mode` is `bypass` (or per-tool whitelist hits
       // this name), pass the raw result through unmasked AND record an
       // entry on the receipt for transparency. Org-policy override
@@ -11492,7 +11492,7 @@ export class AgentRuntime {
    * activating plugin's context. Marker-only kernel registrations carry
    * neither, so they always go through `shielded`. The readConfig closure
    * routes through the plugin's own ConfigAccessor chain, so an
-   * operator setting saved via the install UI is visible to the very
+   * administrator setting saved via the install UI is visible to the very
    * next dispatch (no restart).
    */
   private buildPrivacyHandle(
@@ -11506,7 +11506,7 @@ export class AgentRuntime {
     // `privacyBypassResolver.ts`.
     const resolveBypass = createPrivacyBypassResolver({
       mcpBypassInForce: (toolName) => {
-        // Path 0 — per-MCP-server operator bypass (epic #459), clamped by
+        // Path 0 — per-MCP-server administrator bypass (epic #459), clamped by
         // `IDARIA_PRIVACY_FORCE_SHIELDED` inside `isMcpServerBypassInForce`.
         const tool = domainTools.get(toolName);
         return isMcpServerBypassInForce(tool?.mcpServerId, toolName)
@@ -12424,7 +12424,7 @@ export class AgentRuntime {
           // fact. This IS the inlined-text path (PDF/DOCX/TXT/MD have no
           // structured equivalent), so say so rather than letting the model
           // invent either a reassurance or an alarm. Whether the prompt-mask
-          // layer additionally redacted spans here depends on the operator's
+          // layer additionally redacted spans here depends on the administrator's
           // `mask_user_prompt` setting, which this code cannot observe — so
           // it claims nothing about it.
           textBlocks.push(

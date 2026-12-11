@@ -106,7 +106,7 @@ The second site was missed by #991 and was the more exposed of the two: its
 prompts are assembled from end-user chat text and uploaded documents, and the
 read-only built-ins never prompt for permission, so injected text could read
 host files and return them inside a summary idaria persists. It also loaded
-the operator's `settings.json` (hence `hooks`) and their MCP servers. It now
+the administrator's `settings.json` (hence `hooks`) and their MCP servers. It now
 uses the same flags plus an mcp-config declaring no servers, since it serves no
 tools and therefore pre-approves nothing.
 
@@ -124,7 +124,7 @@ The gate, asserted by `test/cliBridge/cliSpawnGate.test.ts` and
 | `--system-prompt <idaria prompt>` | Replaces the CLI's default prompt. With `--append-system-prompt` the model kept Claude Code's identity, treated the CLI toolbox as its own and told users in the idaria chat to "go to idaria" (#992). `composeCliSystemPrompt()` always states the runtime and the only toolset the model has. |
 | `--restricted` (#1014, version-gated since OM-85) | Removes the code-running built-ins and WebFetch unless `--tools` names them, ignores user/project/local settings files, and confines the file tools. Additive belt over `--tools ""`. Chosen over `--bare`, which also skips `CLAUDE.md` discovery but reads neither OAuth nor the keychain — it would break the keyless subscription login outright. **Passed only when the installed CLI is ≥ 2.1.248** (`resolveCliVersion()` probes `claude --version`, cached 5 min; `supportsRestrictedFlag()`): older CLIs do not ignore an unknown flag, they exit 1 with `unknown option`, which killed every turn on a 2.1.246 install (OM-85). On every spawn, regardless of version, the env twin `CLAUDE_CODE_RESTRICTED=1` is set — a CLI that knows it gets the same boundary, one that does not ignores the key. **Deliberate trade-off:** an unknown or unparsable version means the flag is left out, i.e. one protective layer fewer (the three layers `--tools ""`, `--disallowedTools`, `dontAsk` still hold), rather than a dead subscription path. A CLI that rejects one of *our* flags surfaces as `CliIncompatibleError` (`code: cli_incompatible`) with the update instruction, not as a failed answer. |
 | `cwd` = empty temp dir (#1014) | The CLI **hardcodes** `CLAUDE.md` / `AGENTS.md` discovery and only `--bare` skips it, so no flag closes this. Without a `cwd` the child inherited the middleware process's directory and any `CLAUDE.md` at or above it joined a prompt built from user content. Both sites now spawn in a per-turn temp dir holding nothing but the mcp-config. |
-| Binary resolution (#1085) | Every spawn site — chat turn, completion provider, and the CLI helpers (`ask_<slug>`, agent builder, preview chat) — resolves the binary through the kernel's `resolveCliBin()` — `<CLI_TOOLS_DIR>/bin/claude` (default `<PLATFORM_DATA_DIR>/cli-tools`) when a runtime install put one there, else the bare name from PATH. Previously they spawned the bare name while the version badge, the login flow and the "Install now" button all used the resolved path, so an operator could install a CLI ≥ 2.1.248 through the UI and every turn kept running the older image binary — including the `--restricted` version probe above, which then dropped the flag against a deployment the UI reported as up to date. The rule is published as the `cliBinaryResolver` kernel service (`optional_requires` in the agent runtime manifest) because `@idaria/orchestrator` cannot import the app layer; kernel-side callers share `src/platform/cliBinary.ts` (`resolveClaudeCliBin()`). Absent, every site falls back to PATH. Resolution runs **per turn / per completion**, so an install takes effect on the next turn rather than the next restart, and the spawn log names the resolved path. Credentials are unaffected either way: both binaries read the same `CLAUDE_CONFIG_DIR`. The candidate must be executable (`X_OK`, which follows symlinks) and is made absolute, because every spawn runs in a temp `cwd` where a relative path would not resolve; otherwise PATH. **Trust consequence:** the install dir is now the binary every turn executes, so its writers — the authenticated `POST /api/v1/admin/cli-backends/:id/install` and anything with write access to the data volume — choose the binary the gate wraps. That route accepts any strict-semver version, so a runtime install below 2.1.248 drops `--restricted` for turns exactly as an old image pin does; the spawn log's `restrictedFlag` shows it. Like any kernel service, `cliBinaryResolver` can be swapped with `ctx.services.replace` by a plugin that declares it under `requires`/`optional_requires` (the #788 gate treats `replace` like `get`); that is no escalation over in-process plugin code, but if such a plugin activates before the agent runtime (which resolves the service once, in `activate()`), it chooses the binary for every chat turn, so a manifest declaring this service deserves review. |
+| Binary resolution (#1085) | Every spawn site — chat turn, completion provider, and the CLI helpers (`ask_<slug>`, agent builder, preview chat) — resolves the binary through the kernel's `resolveCliBin()` — `<CLI_TOOLS_DIR>/bin/claude` (default `<PLATFORM_DATA_DIR>/cli-tools`) when a runtime install put one there, else the bare name from PATH. Previously they spawned the bare name while the version badge, the login flow and the "Install now" button all used the resolved path, so an administrator could install a CLI ≥ 2.1.248 through the UI and every turn kept running the older image binary — including the `--restricted` version probe above, which then dropped the flag against a deployment the UI reported as up to date. The rule is published as the `cliBinaryResolver` kernel service (`optional_requires` in the agent runtime manifest) because `@idaria/orchestrator` cannot import the app layer; kernel-side callers share `src/platform/cliBinary.ts` (`resolveClaudeCliBin()`). Absent, every site falls back to PATH. Resolution runs **per turn / per completion**, so an install takes effect on the next turn rather than the next restart, and the spawn log names the resolved path. Credentials are unaffected either way: both binaries read the same `CLAUDE_CONFIG_DIR`. The candidate must be executable (`X_OK`, which follows symlinks) and is made absolute, because every spawn runs in a temp `cwd` where a relative path would not resolve; otherwise PATH. **Trust consequence:** the install dir is now the binary every turn executes, so its writers — the authenticated `POST /api/v1/admin/cli-backends/:id/install` and anything with write access to the data volume — choose the binary the gate wraps. That route accepts any strict-semver version, so a runtime install below 2.1.248 drops `--restricted` for turns exactly as an old image pin does; the spawn log's `restrictedFlag` shows it. Like any kernel service, `cliBinaryResolver` can be swapped with `ctx.services.replace` by a plugin that declares it under `requires`/`optional_requires` (the #788 gate treats `replace` like `get`); that is no escalation over in-process plugin code, but if such a plugin activates before the agent runtime (which resolves the service once, in `activate()`), it chooses the binary for every chat turn, so a manifest declaring this service deserves review. |
 | Env allowlist (#1014) | `buildGatedCliEnv()` passes only `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, locale/`TZ`, proxy and CA vars, and `USER`/`LOGNAME`. It replaced a deny list that removed credentials and billing switches but passed `NODE_OPTIONS` (which can `--require` arbitrary code into the child) and the whole `CLAUDE_CODE_*` family. The deny list is kept as a second layer, and a test asserts the two never overlap. |
 
 ### Privacy Shield on this path (ADR-0195, #2239) — chat history and graph recall are replayed (#1087, #1391)
@@ -148,13 +148,13 @@ gets the v4 verb tools served by that handle (`v4_render_answer` stays with the
 calling turn and is refused), its tool inputs get the turn's prompt surrogates
 restored (tools that run on model input keep them) and its results are
 re-masked (`cliCallerPrivacy.ts`); the Builder and preview-chat
-CLI helpers are operator jobs outside the shield, refused only under the org
+CLI helpers are administrator jobs outside the shield, refused only under the org
 policy (ADR-0196).
 
 Without a privacy shield (an unshielded instance) the paragraphs below describe
 what reaches the vendor: the live user message, tool results, the replayed chat
 history (#1087) and the knowledge-graph recall (#1391) go out unmasked. `CliChatAgent` replays the newest completed turns of the session into
-the child's stdin prompt — as many as the operator's `context_tail_size`
+the child's stdin prompt — as many as the administrator's `context_tail_size`
 (default 10, the `ContextRetriever`'s `tailSize`) — truncated to 600 characters
 per question and 1,200 per answer, with role markers neutralised so replayed
 text cannot forge a `User:`/`Assistant:` line. For a session whose earlier turns
@@ -220,7 +220,7 @@ becomes effective the moment one is installed on this path.
 The fact check is never installed on this path: `buildAgentRuntime`
 returns the `CliChatAgent` bundle before the `FactCheckService` wrap, so a
 subscription-CLI chat turn has no fact check egress at all, and the subscription
-page tells the operator so (#1391). The reverse case — the fact check plugin's
+page tells the administrator so (#1391). The reverse case — the fact check plugin's
 OWN model on the `claude-cli` completion provider — is refused since #1583:
 the fact check resolves its provider without the catalog, needs an API key and
 would never publish `factCheck@1` there, so `POST /admin/providers/assignment`
@@ -455,10 +455,10 @@ working across it:
   had to leak rather than be enumerated — obscurity, not authorization.
 
   Three things changed. The scope is a required, discriminated argument on the
-  runner (`{ kind: 'channel-user', tenant, userId }` or `{ kind: 'operator' }`)
+  runner (`{ kind: 'channel-user', tenant, userId }` or `{ kind: 'admin' }`)
   rather than an optional `owner?`, because an optional scope is one a caller
   can forget and forgetting it is how this arose; a cross-tenant operation is
-  now a greppable `operator` literal instead of an omission. The predicate
+  now a greppable `admin` literal instead of an omission. The predicate
   itself lives in the SQL (`AND tenant = $n AND user_id = $n`), so it cannot
   be raced by a read-then-act caller and cannot be bypassed by a caller that
   never supplied a scope. And a scoped miss raises the same
@@ -471,11 +471,11 @@ working across it:
   payload reached pause/resume/trigger/delete for any row. And
   `triggerRoutineNow` delivers into the routine's *own* `chatRef`, so
   an unscoped trigger let one principal push messages into another tenant's
-  chat on demand. The operator HTTP router stays deliberately
-  cross-tenant, stated once as `OPERATOR_SCOPE`. Precisely: it sits behind
+  chat on demand. The administrator HTTP router stays deliberately
+  cross-tenant, stated once as `ADMIN_SCOPE`. Precisely: it sits behind
   `requireAuth`, which verifies the session JWT and, for every provider but
   `local` (§10k), the `ADMIN_ALLOWED_EMAILS` whitelist — it checks neither role nor tenant, so
-  the gate is "any valid operator session", not "operators-only" as an
+  the gate is "any valid administrator session", not "administrators-only" as an
   earlier draft of this entry claimed.
 
   **The card path takes its principal from the channel, or refuses (#1029).**
@@ -487,7 +487,7 @@ working across it:
   (the tenant and user of the activity behind the click), but as an interim
   kept a fallback chain: explicit `actor`, then the turn context, then
   UNSCOPED as before #1025. That last step meant a missing principal widened
-  rights to operator level, for any adapter that did not send `actor`.
+  rights to administrator level, for any adapter that did not send `actor`.
 
   The fallback chain is gone. `handleRoutineAction` scopes by `actor` and by
   nothing else (`routineCardActor.ts`): an absent actor, a blank tenant or
@@ -505,8 +505,8 @@ working across it:
   runtime refusal, not the type, is the protection — and plugin-api 2.0 will
   make it required. The capability ref stays `routinesIntegration@1`.
 
-  `{ kind: 'operator' }` now has exactly one producer, the `requireAuth`-gated
-  router in `routes/routines.ts`. `routineOperatorScope.test.ts` walks the
+  `{ kind: 'admin' }` now has exactly one producer, the `requireAuth`-gated
+  router in `routes/routines.ts`. `routineAdminScope.test.ts` walks the
   AST of `src/` and fails on a second object literal of that shape, and pins
   that the router is mounted behind `requireAuth` with no path under it on the
   `publicPaths` list — the list `requireAuth` itself consults before it
@@ -531,9 +531,9 @@ working across it:
   `routineScoping.test.ts` therefore also drives the real `RoutineStore`
   against a recording pool and follows each `$n` the SQL names into its bound
   value, which is what makes a dropped predicate fail. Planted-omission
-  results across `routineScoping.test.ts` and `routineOperatorScope.test.ts`
+  results across `routineScoping.test.ts` and `routineAdminScope.test.ts`
   (re-measured when the card fallback was removed): tool scope replaced by
-  operator 5 red (four behavioural, plus the one-producer scan), store
+  administrator 5 red (four behavioural, plus the one-producer scan), store
   predicate dropped 2 red, delete ordering flipped 2 red, card fallback chain
   restored 7 red.
 - **Web routine delivery writes into an unowned chat (#1071, accepted gap).**
@@ -685,7 +685,7 @@ values, and for a container the daemon cannot update),
 ## 4. Plugin install surface
 
 Apart from the bundled plugins that ship inside the image, a plugin is installed
-as a ZIP package: uploaded through the operator UI, produced by the Builder, or
+as a ZIP package: uploaded through the admin UI, produced by the Builder, or
 downloaded from a plugin source configured in `PLUGIN_SOURCES`. Nothing is discovered
 from a public package manager. Integrity rests on SHA-256 pinning, and there is
 **no publisher signature and no trust root**:
@@ -722,12 +722,12 @@ from a public package manager. Integrity rests on SHA-256 pinning, and there is
 - **No signature anywhere.** The catalog reports `signed: false` and
   `signed_by: null` for every plugin (`manifestLoader.ts`, `routes/store.ts`),
   whatever the manifest says, and the store page shows "unsigned". What the
-  operator trusts is the registry and the ZIP they chose. Publisher-signed
+  administrator trusts is the registry and the ZIP they chose. Publisher-signed
   packages are a roadmap item (`middleware-agent-handoff.md` §13).
 
 This keeps the supply chain explicit:
 
-- The operator chooses which artefacts run.
+- The administrator chooses which artefacts run.
 - A plugin manifest declares its `permissions` (memory, graph, network,
   filesystem). The runtime gates its `PluginContext` accessors (`ctx.http`,
   `ctx.memory`, the scratch directory, …) on that declaration
@@ -756,7 +756,7 @@ This keeps the supply chain explicit:
   code the scan never saw), and as defense in depth the scanner
   force-includes the manifest's entry file in the scan payload when the
   walk skipped it, recording `scan_failed` when coverage cannot be
-  guaranteed. Operator acknowledgements persist
+  guaranteed. Administrator acknowledgements persist
   `acknowledged_by`/`acknowledged_at`/`acknowledged_severity` for audit and are cleared automatically
   when a later re-scan worsens the verdict beyond the acknowledged severity;
   turning the verdict into a hard install block is deferred until idaria
@@ -778,12 +778,12 @@ This keeps the supply chain explicit:
     template's `node_modules` (`src/plugins/builder/previewRuntime.ts`), so
     those packages run inside the middleware during a preview, and every
     Builder build runs `npx tsc` from the template (`scripts/build-zip.mjs`).
-  - The operator-triggered vendor-CLI install
+  - The administrator-triggered vendor-CLI install
     (`src/platform/cliInstallService.ts`) installs a package whose name comes
     from a fixed allowlist.
   - An MCP server whose start command uses `npx`. The MCP catalog
     (`src/services/mcpSourceClient.ts`) writes `npx -y -- <package>` for a
-    server published on npm when the operator imports it, and the stdio
+    server published on npm when the administrator imports it, and the stdio
     transport runs that command whenever idaria connects to the server, so npm
     resolves the package at that moment.
 - Write confirmation is a connector feature. The preview, confirm and draft flow
@@ -814,7 +814,7 @@ This keeps the supply chain explicit:
   server without OAuth has no per-user credential and is called as before.
   Routines record the creating turn's MCP identity (session OAuth key or
   attested channel identity, never a client header) in `routines.mcp_user_key`
-  and act as their owner, also when an operator fires one by hand. Unattended
+  and act as their owner, also when an administrator fires one by hand. Unattended
   callers (workflows, routines, triggers) never start an OAuth flow and never
   park an input request; they get a typed `auth_required` / `input_required`
   failure.
@@ -879,7 +879,7 @@ not read).
   creates and grants nothing.
 - **Every model call in one execution context.** The gate every provider
   adapter passes (`admitModelCall(operation)`) sees the context around the
-  call (agent turn, execution scope, inbound processing, operator job,
+  call (agent turn, execution scope, inbound processing, administrator job,
   maintenance run) and refuses a call outside any context, operations the
   context does not allow, past deadlines, cancels and kill switches.
   `decisionModel@1` (Jev) passes the gate as `complete` in its caller's
@@ -934,7 +934,7 @@ not read).
 - **A system function's own model loop goes through the kernel.** The dev
   platform's coding jobs run the Claude CLI in a container against the
   module's Anthropic-compatible proxy. The proxy holds no provider key: it
-  opens an operator job (`operatorJobs@1`) and forwards each request through
+  opens an administrator job (`adminJobs@1`) and forwards each request through
   `modelPassthrough@1`, which adds the instance's credentials, forwards only
   four protocol headers, admits the call in the job's context and hands the
   response back with auth-like headers dropped and the key scrubbed from
@@ -950,7 +950,7 @@ not read).
   makes it that plugin's; kernel code acting on a plugin's behalf (`ctx.http`,
   `ctx.llm`, kernel services) stays the kernel's. The request must be
   covered by the plugin's effective permission (the same resolution as
-  `ctx.http`: manifest hosts, `$config.*` hosts, the operator's hosts in
+  `ctx.http`: manifest hosts, `$config.*` hosts, the administrator's hosts in
   `allowlist` mode, any public host in `public-web` with literal private
   addresses refused), and **model provider endpoints** (the provider
   catalog's base URLs and the literal hosts of model plugins) are refused to
@@ -983,12 +983,12 @@ not read).
   `src/platform/{tlsTrustDispatcher,pluginTlsTrust,httpRateLimit}.ts`).
   `ctx.http` verifies TLS against Node's default trust store; no setting
   switches verification off. For a host with a private CA or a self-signed
-  certificate the operator adds the certificate for **one installed plugin
+  certificate the administrator adds the certificate for **one installed plugin
   and one exact host**: `PUT /api/v1/admin/runtime/installed/:id/grants` with
-  `tls_trust: [{ host, ca_pem }]` (the complete set; operator session; one
+  `tls_trust: [{ host, ca_pem }]` (the complete set; administrator session; one
   `plugin.grants_change` audit row with hosts and SHA-256 fingerprints; the
   plugin is re-activated). A host is accepted and applied only when the
-  plugin names it (manifest hosts, `$config.*` hosts, the operator's
+  plugin names it (manifest hosts, `$config.*` hosts, the administrator's
   `host_list` hosts in `allowlist` mode; never "any public host", never a
   wildcard), so an entry cannot widen where a plugin may go. The value is
   reduced to its certificates; any other PEM block (a private key) refuses
@@ -1030,7 +1030,7 @@ Residual risks of the sandbox (in-process, a policy, not a boundary against
 hostile code): a plugin that imports its own `undici` or opens sockets with
 `node:net`/`node:tls` directly is not seen (integration-odoo did so with
 `ODOO_INSECURE_TLS=true` until 0.7.0, byte5ai/idaria-integration-odoo#10; a
-host with a private CA now gets operator-set TLS trust, ADR-0395); the DNS-rebinding check runs
+host with a private CA now gets administrator-set TLS trust, ADR-0395); the DNS-rebinding check runs
 only in `ctx.http`'s guarded dispatcher; bundled packages (system functions,
 built-in adapters) count as kernel code; a model server on a local or
 private host (a local Ollama) is not a model endpoint, because the host is
@@ -1225,7 +1225,7 @@ only, and no channel registers or rebinds a mount under another channel's id. Th
 deactivated channel names no channel.
 
 Everything else a channel serves without a session goes through `ctx.routes` with a declared prefix
-and an operator grant (ADR-0052). `registerRoute`/`registerRouter` leave, with the transition list,
+and an administrator grant (ADR-0052). `registerRoute`/`registerRouter` leave, with the transition list,
 in the next major of `@idaria/channel-sdk` (marked `@deprecated` from 0.4.1). Kernels older than
 ADR-0452 apply no check of their own. A control under ADR-0411, not isolation.
 
@@ -1239,7 +1239,7 @@ never from an argument. Wiring in `platform/callerBoundServicesWiring.ts`.
 | Service | What the caller owns | Outside it |
 |---|---|---|
 | `tigrisStore@1` (`platform/tigrisStoreFacade.ts`) | its key space: `plugins/<encoded id>/`; `@idaria/channel-teams` its attachment prefix (setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`); a key's rest has no empty, `.` or `..` segment, no backslash, no control character | `exists` false, `getStream` not found, `put`/`delete` refused |
-| `conductorAwaitResolver@2` (`conductor/awaitResolverV2.ts`, channel plugins only) | awaits of a channel type it holds (ADR-0302, no claim; a type another plugin claimed is not held through the manifest); the responder is the person the kernel resolves for the stated channel user (operator link of ADR-0280 to an active account or an active directory person with an enabled account, else such a Teams user the directory lists) | `already_resolved`; an unresolvable user `not_a_holder` |
+| `conductorAwaitResolver@2` (`conductor/awaitResolverV2.ts`, channel plugins only) | awaits of a channel type it holds (ADR-0302, no claim; a type another plugin claimed is not held through the manifest); the responder is the person the kernel resolves for the stated channel user (administrator link of ADR-0280 to an active account or an active directory person with an enabled account, else such a Teams user the directory lists) | `already_resolved`; an unresolvable user `not_a_holder` |
 | `channelDirectoryRegistry@1` (`channels/channelDirectoryFacade.ts`, channel plugins only) | entries for channel types it holds (a free type is claimed, only by a call that is otherwise valid); `originPluginId` is its id | `register` refused, `unregister` a no-op |
 | `uiRouteCatalog@1`, `canvasOutputRegistry@1` (`platform/kernelCatalogFacades.ts`) | read-only: `list()` (copies of the known fields, each of its type), `has` | no write member |
 
@@ -1276,7 +1276,7 @@ diagram tenant other than `default` is not among the kernel roots.
 ### Recipient grants: where a proactive message may go (criterion 24)
 
 A trigger posts into the chat it was created in, or into a target an
-operator granted the agent (`agent_recipient_grants`). The agent names a
+administrator granted the agent (`agent_recipient_grants`). The agent names a
 target only by grant id, so no model-made delivery reference reaches a
 sender; the grant is re-checked at every send and its stored reference is
 used. The discretion check runs against the target's readers read from the
@@ -1361,7 +1361,7 @@ follow-up). The accessor now decides per call (`decideToolInvoke` in
 | a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
 | runs for an agent | that agent's `AgentRuntime.isToolGranted`, the question the tool loop asks. The instance default stays base only, a moderator keeps its stricter rule. The calling plugin's manifest widens nothing here |
 | runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system function | as with no agent |
-| no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
+| no agent, kernel tool | never, base modules included. The way to open a capability is an administrator grant on a manifest declaration (ADR-0407, follows) |
 | no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
 | `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
 
@@ -1448,7 +1448,7 @@ agents and MCP servers.
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-function`. The kind is read from the catalogue entry when the
 plugin's context is built, never from the call, and a system function enters an
-instance only on the operator's explicit confirmation
+instance only on the administrator's explicit confirmation
 (`install.system_function_confirmation_required`, `becomes_system_function` on
 update). It is the predicate that publishes `agentEnvelope@1`: a module that
 may run turns in an agent's envelope gains nothing by running one tool the
@@ -1465,14 +1465,14 @@ misses.
 **Residual risks (accepted, ADR-0393).** A system function chooses the agent it
 names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
 already places in system functions. `depends_on` is the plugin's own
-declaration, not an operator grant. The plugin boundary is the contract of
+declaration, not an administrator grant. The plugin boundary is the contract of
 `ctx` and the published services; no accessor binds more. A streamed turn its
 consumer neither finishes nor closes is not ended.
 
 ### The audience floor is on by default (#2048)
 
 Since #2048 every deployment enforces the audience floor (#575) unless the
-operator sets `AUDIENCE_FLOOR_ENABLED=false`. The default answer to "what may a
+administrator sets `AUDIENCE_FLOOR_ENABLED=false`. The default answer to "what may a
 person do" is the member baseline (`MemberBaselineGrantStore`): `tool:*`,
 recall and attachment reads for every person resolved to a `user:` principal.
 That is never more than the agent itself may do — the floor is only consulted
@@ -1556,7 +1556,7 @@ The surfaces that boundary must cover, and how each one does:
   writes only the plugin's declared `graph.entity_systems` (ADR-0167;
   a plugin that declares none writes no entity or fact, ADR-0169, #2244;
   `odoo`/`confluence` are declared like any system, so any plugin may declare
-  them and the operator is the bound: the store detail page lists the declared
+  them and the administrator is the bound: the store detail page lists the declared
   systems and flags one an installed plugin already declares, #2245; the kernel's own node namespaces are refused for everyone), and only a
   boundary implementer may `replace` these services. `topicClustering@1`
   is kernel-only for plugins: its reads take any viewer id, and `recluster`
@@ -1567,7 +1567,7 @@ The surfaces that boundary must cover, and how each one does:
   `bulk*` review services, `inconsistencyDetector`, `mergeCandidateDetector`,
   `nudgeProviders`, `graphLifecycle`) resolve only
   for those implementers; `entityRefBus@1` is publish-only for every other
-  plugin (ADR-0257, #2231). `graphPool` stays an operator-granted SQL
+  plugin (ADR-0257, #2231). `graphPool` stays an administrator-granted SQL
   capability (C7); for a plugin that is not bundled every statement on the
   borrowed pool passes `sqlTableGuard.ts` first: a statement naming a kernel
   table (`kernelSqlRelations.ts`, checked against every kernel migration by a
@@ -1578,10 +1578,10 @@ The surfaces that boundary must cover, and how each one does:
   and internals are hidden from `get` and reflection (ADR-0255, #2230).
   Residuals: the guard reads names, not meaning (unlisted extension
   functions); and it does not contain a hostile in-process upload, which can
-  read the connection string from its environment — the operator's grant
+  read the connection string from its environment — the administrator's grant
   stays the bound.
 - **Curated memory:** under `members`, `acl_owners ⊇ audience`, or an
-  operator-authored row. "Operator-authored" means `manually_authored` and a
+  administrator-authored row. "Administrator-authored" means `manually_authored` and a
   `created_by` that is not `auto:…`, because T3 durable auto-promotion sets
   `manually_authored` too. `teamVisibility` does not widen the rule.
   Under `enforce-strict` every curated-memory leg (memory, excerpts and
@@ -1619,7 +1619,7 @@ The surfaces that boundary must cover, and how each one does:
   who reads every current member; anyone else gets no entry and a 404. A
   topic that lost a member since it was written is hidden from everyone
   until the next re-cluster. The dev graph overlay (`GET /api/dev/graph/topics`,
-  behind `DEV_ENDPOINTS_ENABLED` and an operator session) takes no viewer,
+  behind `DEV_ENDPOINTS_ENABLED` and an administrator session) takes no viewer,
   like the rest of the raw graph browser.
 
 The audience is the security input. A group counts as known only when its
@@ -1671,7 +1671,7 @@ canary sweep under `middleware/test/memoryAccess/` (`canarySweep*.test.ts`,
 Agent A may ask agent B through the harness tool `consult`. The boundary:
 
 - **Authorization, fresh on every call:** A's `may_consult`, B's `consultable`, a
-  directed operator grant A→B (`agent_consultation_grants`, migration 0097), its
+  directed administrator grant A→B (`agent_consultation_grants`, migration 0097), its
   channel scope, per-turn and per-day budgets (the per-turn slot is reserved before
   the first await, so parallel calls cannot overrun it; the day budget is counted
   and recorded in one transaction under a transaction-scoped advisory lock), depth 1
@@ -1719,7 +1719,7 @@ of the turn carries all of it.
 
 | Entry | Label |
 |---|---|
-| Tool result | its plugin or MCP server; `restricted` when the operator declared the integration so; `classification:personal` when the shield let fields through unmasked (bypass) |
+| Tool result | its plugin or MCP server; `restricted` when the administrator declared the integration so; `classification:personal` when the shield let fields through unmasked (bypass) |
 | Recall | the label set the recalled turn was written with (`discretion_labels`, persisted transitively) |
 | The chat | its key and the room's readers; a turn without origin (web chat, API) is the owner's private context `owner:<id>` |
 | A colleague's contribution | B's labels |
@@ -1759,9 +1759,9 @@ for an agent that holds capability grants. Existing agents keep their mode.
 
 **Field rights per member (criteria 3c, 18).** The right to see fields the shield
 masks is an audience-floor capability, `privacy:field:<class>` (today only
-`personal`, `discretion/fieldRights.ts`). It is in the member baseline; an operator
+`personal`, `discretion/fieldRights.ts`). It is in the member baseline; an administrator
 withdraws it per person or role with a denial, and a denial binds the whole room.
-Where not every member holds it: no operator bypass applies (the model gets the
+Where not every member holds it: no administrator bypass applies (the model gets the
 masked digest, at all three dispatch sites), prompt surrogates are not restored
 (answer, choices, follow-ups, stored history; a note says some details stay
 masked), values a `v4_render_answer` materialized are masked again, the canvas tap
@@ -1800,11 +1800,11 @@ A typed reply is turned into a `card_answer` only for a question the receiving i
 
 Explicit addressing by agent id (`metadata.agentId`, canvas and UI pickers) goes through `ChannelResolver.resolveAgent`: the agent is checked like any routing target (status, tombstone, channel and sender availability). A refusal is answered by the management layer as a `system` notice naming the agent. It never becomes another agent, and a platform without `resolveAgent` refuses the turn. A provisioned bot identity on the channel key outranks the id, so a bot never answers for another agent (`test/channelResolverExplicitAgent.test.ts`, `test/dispatcherAgentAddressing.test.ts`).
 
-### Kernel capabilities a plugin runs without an agent: operator grant only (ADR-0407, #2417)
+### Kernel capabilities a plugin runs without an agent: administrator grant only (ADR-0407, #2417)
 
 `ctx.tools.invoke` runs no kernel tool for a call that runs for no agent (ADR-0393). The one
-exception is an operator grant: a plugin asks in `permissions.kernel_capabilities`, and the
-operator grants each capability for that plugin on its consent surface
+exception is an administrator grant: a plugin asks in `permissions.kernel_capabilities`, and the
+administrator grants each capability for that plugin on its consent surface
 (`PUT …/runtime/installed/:id/grants`, `plugin.grants_change` audit row).
 
 - The declaration grants nothing. Only capabilities on the hand-kept list
@@ -1839,7 +1839,7 @@ left. The bounds:
   `optional_requires: [directoryPeople@^1]`; the install step and the update confirmation
   (`adds_directory`) show it. Without the declaration the facade answers `not_declared`. This holds
   while plugins run in the kernel process (ADR-0411); a Hub open to third parties needs an
-  operator grant here.
+  administrator grant here.
 - At most 200 addresses per call and the instance setting `directory_resolve_daily_limit`
   (`platform_settings`, default 2000) **distinct** addresses per plugin and UTC day, counted in
   Postgres (`directory_resolve_quota`, migration 0142) under a per-plugin transaction advisory
@@ -1855,20 +1855,20 @@ left. The bounds:
 - Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
   cannot provide or wrap it, which would let it read every other plugin's addresses.
 
-### Operator direct sends: an agent writes to directory people only on an operator policy (ADR-0420)
+### Administrator direct sends: an agent writes to directory people only on an administrator policy (ADR-0420)
 
-`operatorDirectSend@1` (`src/channels/operatorDirectSend/`) lets a plugin's deterministic code
+`adminDirectSend@1` (`src/channels/adminDirectSend/`) lets a plugin's deterministic code
 have an agent write a private message to a person of the directory. It is a separate ground
 from `targetedSend` with `asAgentSlug` (moderators writing to people of a chat they
 moderate); those rules are unchanged.
 
 - **The policy is the boundary.** The plugin declares `permissions.direct_messages` (channel
-  types); that grants nothing. The operator grants a policy on the consent surface
+  types); that grants nothing. The administrator grants a policy on the consent surface
   (`plugin_direct_message_grants`, admin audit row per change): agents, recipients (`list` of
   person ids or the whole `directory`), per-recipient daily limit (1, at most 5), total per day
   (required for `directory`), rate per minute (30, at most 120), delivery window. Nothing in a
   request widens it. A stored policy the kernel cannot parse grants nothing (`unavailable`).
-- **Kernel-held name.** `operatorDirectSend@1` (like `directoryPeople@1`) is reserved where the
+- **Kernel-held name.** `adminDirectSend@1` (like `directoryPeople@1`) is reserved where the
   service registry is built, before any plugin is activated (`decorateOnProvide` with no
   providers): no plugin can provide, wrap or replace it, and a plugin that asks at boot is
   refused instead of making the kernel's own `provide` fail on a duplicate.
@@ -1925,7 +1925,7 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
 - **What is readable.** The sender's live uploads of the same chat that came with this
   turn's message, answered a message this plugin delivered through this agent in the same
   channel chat (send log of ADR-0420; message ids repeat across chats), or fall
-  in the operator's window (`turn_upload_window_minutes`, default 0). Never bound before the
+  in the administrator's window (`turn_upload_window_minutes`, default 0). Never bound before the
   plugin's assignment to the agent, never released, never past a retention. Everything else is
   `not_found`, decided before size and type so no answer describes a foreign upload.
 - **Handles, not keys.** The plugin sees an opaque `uploadId`, a cleaned file name (no path, no
@@ -1942,7 +1942,7 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   default) ends every binding. `release` and `list` reach only uploads of a declared type within the
   plugin's size limit (a plugin cannot delete what it may not read). Bindings and audit rows go
   with the person in the user purge (`turnUploads`), found by `sender_principal`.
-- **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
+- **Kernel-held name.** Reserved before any plugin activates, like `adminDirectSend@1`.
 - **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
   `attachmentKeyCheck` confirms it as an upload of the chat the kernel recorded for the
   open turn (a plugin-made scope naming another room reads nothing); the attachment reader's
@@ -1961,7 +1961,7 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
 
 ### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
 
-A plugin reaches an MCP server only through an operator grant (`plugin_mcp_grants`, migration
+A plugin reaches an MCP server only through an administrator grant (`plugin_mcp_grants`, migration
 0012). Since migration 0141 the grant can carry a tool list, and a server can be marked
 `plugin_only`. Both are in-process checks: they keep honest plugin code inside what it declared;
 a malicious plugin runs in the kernel process and is not held by them (ADR-0411).
@@ -1986,7 +1986,7 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   `mcp:<serverId>:<tool>`, also with the shared sign-in (`service`). The guard reads a policy snapshot
   that every grant and mark change refreshes before it answers; a plugin store without tool
   lists reads as "no list", which closes the server.
-- **Switching on** (`PUT /api/v1/operator/mcp-servers/:id/plugin-only`) is refused with 409
+- **Switching on** (`PUT /api/v1/admin/mcp-servers/:id/plugin-only`) is refused with 409
   `mcp_server_has_other_holders` while agents or helpers hold grants, skills are bound, a plugin
   holds a server-wide grant, or a published workflow has a step `mcp:<id>:*`; the answer names
   them. Every switch writes `mcp_server.plugin_only_change`.
@@ -1997,8 +1997,8 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   grant on the server already names tools (409 `plugin_grant_has_tool_list`), and the store
   keeps the stored list on a server-wide upsert.
 - **What still reaches a `plugin_only` server:** a plugin with a tool list (its listed tools),
-  the wizard's test route (below) and the operator's test call in the Control Center, which runs
-  in the operator trust class on the admin router's own McpManager.
+  the wizard's test route (below) and the administrator's test call in the Control Center, which runs
+  in the administrator trust class on the admin router's own McpManager.
 
 ### Curated MCP catalog: one vouched source, checked against the server (ADR-0418)
 
@@ -2008,7 +2008,7 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   fragment or credentials) are catalog entries that can be shown as checked, carry the vendor
   mark, be connected from or be tested through the catalog. Entries from other registries are
   listed as registry hits.
-- The document is untrusted input: fetched under the operator outbound host rule and through
+- The document is untrusted input: fetched under the administrator outbound host rule and through
   `guardedOutboundFetch`, which checks the address it connects to (no DNS rebinding to a private
   address after the URL check; a catalog on a private address is not read), with a timeout, a 1 MiB bound and `redirect: 'error'` (a registry token never follows a redirect).
   A document without `catalog_version: 1` is not read; an entry whose `catalog` object does not
@@ -2021,7 +2021,7 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   existing discovery client; nothing is registered or stored at the provider (ADR-0208).
   `POST /mcp-servers/from-catalog` creates a server only after `verified` and records
   `catalog_id` with the entry's endpoint.
-- **Test route** (`POST /api/v1/operator/mcp-servers/:id/catalog-test`) calls a tool only when
+- **Test route** (`POST /api/v1/admin/mcp-servers/:id/catalog-test`) calls a tool only when
   the server came from a catalog entry, the entry can be read from the Hub at the time of the
   call, its endpoint is still the server's, and the entry names the tool in both `test_tools`
   and `tools.read`; everything else is refused before anything is sent (403
@@ -2029,7 +2029,7 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   / `mcp_server_disabled`, 404 `catalog_entry_not_found` / `mcp_server_not_found`, 503
   `catalog_unavailable` / `no_catalog_source`, 400 `invalid_tool_name`). "Reading" is the
   catalog's statement about a tool; a tool it lists wrongly would be called. Every call that
-  was sent leaves an audit row `mcp_server.catalog_test` (operator, catalog id, tool name,
+  was sent leaves an audit row `mcp_server.catalog_test` (administrator, catalog id, tool name,
   typed status; never the arguments or the result); a refusal writes none.
 - An empty `mcp_tools` list on the consent surface ends a tool list only. A server-wide grant is
   not removed there unnoticed (409 `runtime.mcp_grant_server_wide`); it is revoked where it was
@@ -2041,7 +2041,7 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
 
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
-Plugins are operator-curated (§4); the npm dependencies of the kernel, the
+Plugins are administrator-curated (§4); the npm dependencies of the kernel, the
 web-ui and the desktop shell are not, so they rest on automated controls and on
 one rule about what counts as a runtime.
 
@@ -2180,7 +2180,7 @@ so rotate both (#1975).
 URLs are scoped to a tenant prefix so that bucket browsing does not reveal
 other tenants' keys.
 
-**No operator session is required to open one — by design.** The people who
+**No administrator session is required to open one — by design.** The people who
 click these links are channel users (Teams, Telegram) who are never logged into
 the middleware. Since Epic #470 C6 every plugin route sits behind the kernel's
 session gate by default, which made every `/documents/…` and `/diagrams/…`
@@ -2189,7 +2189,7 @@ download answer `auth.missing`. Both routers therefore register with
 signature and expiry, exactly like a presigned S3 URL — beneath the prefixes
 `/documents/dl` and `/diagrams/dl`, declared in their manifests'
 `permissions.public_paths` (a claim must be at least two segments deep, hence
-`/dl`). The prefix is only served session-less once the operator has granted
+`/dl`). The prefix is only served session-less once the administrator has granted
 it (`PUT /api/v1/admin/runtime/installed/:id/public-paths`); until then it is
 not served at all, fail-closed. A session does not open it either: `requireAuth`
 runs only under `/api`, and a non-session plugin route is never mounted
@@ -2308,7 +2308,7 @@ from the descriptor.
   decodes. The input schema refuses the same text before any dataset is
   resolved, and the renderer checks it again. Outside quotes, a formula may
   only use the grammar's own characters (letters, digits, the plain space and
-  the operators, on one line), and names are read by Excel's grammar
+  the administrators, on one line), and names are read by Excel's grammar
   ([MS-XLSX] 2.2.2), so the check splits names exactly where the application
   does. The `{row}` check reads only the characters just before each
   placeholder, so checking a template takes time linear in its length.
@@ -2347,7 +2347,7 @@ Now:
 - A plugin route that has to work without an idaria session (a Teams tab that
   only has a Teams SSO token) registers with `auth: 'custom'`, validates the
   token itself, declares the prefix in `permissions.public_paths`, and is only
-  served once the operator grants it (§5). Because the static `/p/` entry is
+  served once the administrator grants it (§5). Because the static `/p/` entry is
   gone, such a `/p/<id>/…` declaration now validates
   (`validateDeclaredPublicPath` used to reject it as "already a static core
   public path").
@@ -2390,7 +2390,7 @@ generated plugin cannot validate a Teams SSO token by itself. Marcel's decision
 - **Same consent as `'public'`/`'custom'`.** The prefix must lie beneath a
   `permissions.public_paths` declaration (else `register()` throws), the entry
   is never mounted ambiently, and it is reached only through the C4 public-path
-  mount while the operator grant stands. No grant: 404, or the 401 of a
+  mount while the administrator grant stands. No grant: 404, or the 401 of a
   session-gated sibling at a shorter prefix.
 - **The gate** (`auth/teamsSsoGate.ts`, bound once per entry inside the
   disposed guard) reads `Authorization: Bearer` and nothing else. The verifier
@@ -2421,7 +2421,7 @@ generated plugin cannot validate a Teams SSO token by itself. Marcel's decision
   every anonymous scan), never the token. A verifier crash is
   a refusal. `Cache-Control: no-store`, `Vary: Authorization`.
 - **Pure**: an idaria session cookie neither opens nor is consulted by a
-  `'teams-sso'` route. A route that also wants operator access registers a
+  `'teams-sso'` route. A route that also wants administrator access registers a
   separate `'session'` router on another prefix.
 - **Identity** reaches the handler as `req.teamsSsoUser = { oid, tenantId,
   appId, upn? }`; the gate deletes any pre-set value first.
@@ -2429,8 +2429,8 @@ generated plugin cannot validate a Teams SSO token by itself. Marcel's decision
 Accepted risk (Marcel's decision: "our tenant, a delegated signed-in user"):
 every **member** of a bot's tenant passes. A generated Builder page renders
 the same tool data for each of them — for an HR dashboard that is the whole
-tenant, where before #1596 it was anonymous and since then operators only.
-The operator grant of `/p/<slug>/teams` is the consent to that reach. To
+tenant, where before #1596 it was anonymous and since then administrators only.
+The administrator grant of `/p/<slug>/teams` is the consent to that reach. To
 narrow it without code, set "Assignment required" on the bot's enterprise app
 in Entra: unassigned users then get no token at all. Hand-written handlers can
 authorise on `req.teamsSsoUser.oid`. A legacy scalar bot whose password
@@ -2439,7 +2439,7 @@ registration of the same tenant.
 
 **Builder codegen** keeps the browser page `'session'` at `/p/<slug><path>` and
 adds the Teams surface under `/p/<slug>/teams` (declared by codegen in the
-manifest, granted by the operator): a data-free shell (`'public'`) per route
+manifest, granted by the administrator): a data-free shell (`'public'`) per route
 that asks Teams for an SSO token and fetches the page from
 `/p/<slug>/teams/_data<path>` (`'teams-sso'`, all ui_route routers merged into
 one, because a granted path dispatches to a single route entry). The
@@ -2503,7 +2503,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   later, like the group snapshot. `scope` with `body: 'raw'` is refused at registration: a raw body is
   buffered before authentication.
 
-- **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
+- **Model.** A plugin declares scopes in `permissions.access_scopes`; the administrator binds each
   to people (`user:<e-mail>`, as for availability) and groups (Conductor groups) on the plugin's
   consent surface; the kernel checks a scope at a route registered with `{ scope }`
   (`'session'`, `'teams-sso'`; after authentication, before the body parser) and at a tool
@@ -2512,7 +2512,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   when the Entra object id the kernel verified (Teams tab token) or the Teams channel attested
   (a participant) is the `provider_user_id` of an active Entra account that passes the standing
   check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
-  administrator, and neither does an operator link of a channel account (§5b-2). A
+  administrator, and neither does an administrator link of a channel account (§5b-2). A
   local-password account is an administrator in the browser only.
 - **What it narrows today.** Teams tab routes, tool calls in channel chats, and runs
   started by people who are not administrators. A
@@ -2522,7 +2522,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   confers no membership; a caller without a principal holds no binding (on a `'teams-sso'`
   route the principal comes from the directory by `oid`, never from the sign-in name in the
   token, and without a directory source for the tenant there is none); readers the kernel cannot
-  establish do not run a scoped tool, also when the operator switched the audience floor off;
+  establish do not run a scoped tool, also when the administrator switched the audience floor off;
   `requireRouteScope` refuses when the host stated no caller; a scope the installed manifest
   does not declare fails the registration (`platform/accessScopeRegistration.ts`).
 - **Known gap (fail closed).** Until the Teams channel states `TurnOrigin.entraTenantId`, a
@@ -2591,7 +2591,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   serves HR records and payroll to `@idaria/agent-odoo-hr` only, which serves them behind
   `hr.records`. Its generic read tools, the accounting and CRM toolkits, the entity sync and
   `odoo.client` for every other plugin and for the kernel (a read-only facade) do not. The
-  accounting scope leaves out payroll accounts and journals (named by the operator in the
+  accounting scope leaves out payroll accounts and journals (named by the administrator in the
   plugin's setup and always recognised by name as well; a notice on the plugin page while no
   codes are set), every journal entry on them with its lines and payments, private employee
   contacts (Odoo 16 and older), every entry in a bank or cash journal that names an employee's
@@ -2623,15 +2623,15 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
 A linked channel account (Telegram today) runs its turns as the idaria account: the account's
 cluster id, principal and IdP subject, so also its `per_user` MCP tokens. What guards that:
 
-- **Only an operator creates a link.** `CoreApi.channelIdentityLinks.offerLink` resolves the
-  operator from the session cookie of the plugin's admin request (same path as
-  `ctx.operatorAuth`); the plugin never names the actor. The account must be active.
+- **Only an administrator creates a link.** `CoreApi.channelIdentityLinks.offerLink` resolves the
+  administrator from the session cookie of the plugin's admin request (same path as
+  `ctx.adminSession`); the plugin never names the actor. The account must be active.
 - **The person proves control of the channel account.** The offer is single-use, lives at most
   15 minutes, and is redeemed with the sender the platform attested (Telegram `/start <token>`).
 - **Per plugin.** Offer, redeem, `linkOf` and unlink refuse a channel type the calling plugin
   does not hold (`ChannelTypeClaims`); `web` and `api` cannot be linked.
 - **Audited before it changes anything.** `channel_identity.link` (actor: the offering
-  operator) and `channel_identity.unlink` (actor: the session) go to `admin_audit` first;
+  administrator) and `channel_identity.unlink` (actor: the session) go to `admin_audit` first;
   without an audit store no offer is made.
 - **Kernel-only graph write.** `KnowledgeGraph.linkChannelIdentity` is `kernel-only` in the
   bounded graph services (ADR-0044).
@@ -2666,9 +2666,9 @@ Colleagues of the Entra tenant without a web login are directory people
 - **Deprovisioning** (removed, `accountEnabled = false`, or missing from a completed full read):
   `directory_person.deprovision` audit row (a failed write is logged, not blocking), every MCP
   token under the person key is revoked at the provider and deleted server by server (a failure
-  sets `revoke_pending`, retried before each later sync run), operator links to the
+  sets `revoke_pending`, retried before each later sync run), administrator links to the
   person are removed, then the row turns `deprovisioned`. Lag: up to one sync interval (6 h)
-  unless an operator syncs. Memories stay until the user purge.
+  unless an administrator syncs. Memories stay until the user purge.
 - **Links from other channels** (Telegram, …) use the ADR-0280 offer with a `directory:<id>`
   picker value; the identity node records `linkedDirectoryPersonId`, and turns key on the person
   only while the person is active.
@@ -2697,12 +2697,12 @@ for chat installs and removals only, so Teams names the signed-in administrator 
   403, 404, RSC consent) → the app-only call of before. The connector logs the refusal
   redacted and returns `actor` / `delegatedFallbackReason`.
 - **Accepted risk.** The actor is the signed-in administrator for every chat install, also
-  ones another operator or the kernel's co-invite started; resource-specific consent runs in
+  ones another administrator or the kernel's co-invite started; resource-specific consent runs in
   their name. The publisher app is a public client whose admin consent covers every user:
   set "Assignment required" on its service principal and assign only the signing-in
   administrators (setup guide of the connector).
 
-- **Sign-out forgets, it does not revoke (ADR-0403).** `DELETE /api/v1/operator/teams/sign-in`
+- **Sign-out forgets, it does not revoke (ADR-0403).** `DELETE /api/v1/admin/teams/sign-in`
   deletes the kernel's only copy of the token set. Nothing changes at Microsoft: the tenant's
   consent for the publisher app stays and the refresh token stays valid there until it
   expires. Microsoft offers no per-token revocation; `revokeSignInSessions` would end every
@@ -2758,7 +2758,7 @@ turn on the grant-less legacy bundle any more:
   service that older canvas helpers would still read.
 - `manage_routine create` is refused when a registry exists but the turn's
   agent runtime is unknown (e.g. a subscription-CLI turn), instead of quietly
-  running the routine on another agent runtime. An operator Agent named
+  running the routine on another agent runtime. An administrator Agent named
   `default` keeps its own routines.
 - The channel SDK helper `resolveChatAgentForChannel` returns `undefined` on a
   resolver reject instead of the shared singleton.
@@ -2769,7 +2769,7 @@ turn on the grant-less legacy bundle any more:
   `memoryDenied`) is refused rather than routed to the provider's unscoped
   handler.
 
-**Operator note.** With a registry but no standard agent runtime set, turns that
+**Administrator note.** With a registry but no standard agent runtime set, turns that
 have no agent runtime of their own (canvas, unbound channel keys, routines
 created before migration 0005) are refused instead of answered with every
 plugin's tools. Set a standard agent runtime under Agent runtimes.
@@ -2842,17 +2842,17 @@ subset of what its agent holds, never more.
 Before #2054, first boot and every kernel install path (Hub, upload,
 reinstall, profile apply, boot-seeded built-ins) attached every plugin to the
 default agent, so whoever could reach that agent held every connected system.
-Now an agent holds exactly what an operator granted it, and a grant that gives
+Now an agent holds exactly what an administrator granted it, and a grant that gives
 one agent everything needs a second, explicit yes.
 
 - **No auto-attach.** `attachAllPlugins`, `attachNewPluginsToFallbackAgent`,
   `attachToDefaultAgentRuntime`, the pending-attach queue and the "reset
   standard to all plugins" route are gone. The boot seed (`ensureFallbackAgent`)
   stays for routing and holds no plugin. Installing a capability plugin only
-  offers it to agents the operator picks, none preselected. The one attach left
+  offers it to agents the administrator picks, none preselected. The one attach left
   is the moderation engine's, which only moderator agents receive.
 - **Deterministic reach** (`agents/agentReach.ts`, `GET
-  /api/v1/operator/agents/:slug/reach`, the directory list). A connected system
+  /api/v1/admin/agents/:slug/reach`, the directory list). A connected system
   is an installed capability plugin or an enabled MCP server. An agent reaches
   one through an enabled plugin grant, an MCP tool grant (its own or a
   helper's), or a `plugin_mcp_grants` row of a plugin it holds. Read and write
@@ -2867,9 +2867,9 @@ one agent everything needs a second, explicit yes.
   broad after), so ordinary grants pass without a prompt. Such a write answers
   `409 broad_reach_confirmation_required` (with the reach it would produce)
   unless the body carries `confirmBroadReach: true`. Gated writes:
-  `PUT|PATCH /api/v1/operator/agents/:slug/plugins`,
-  `PUT /api/v1/operator/mcp-grants`, Agent Builder graph `tool_grant` edges,
-  `PUT /api/v1/operator/plugin-mcp-grants` (checked for every agent holding
+  `PUT|PATCH /api/v1/admin/agents/:slug/plugins`,
+  `PUT /api/v1/admin/mcp-grants`, Agent Builder graph `tool_grant` edges,
+  `PUT /api/v1/admin/plugin-mcp-grants` (checked for every agent holding
   the plugin) and the first-run flow. A confirmed change is audited as
   `agent.broad_reach_grant` only after the write succeeded, so a failed write
   leaves no row claiming a change that did not happen. If the audit write
@@ -2891,7 +2891,7 @@ one agent everything needs a second, explicit yes.
   row; the preview turn gets only the draft plugin's captured tools.
 
 **Default agents.** Making an agent with every connected system a default
-agent (`PUT /api/v1/operator/default-agents`, `change: 'default_agent'`) needs
+agent (`PUT /api/v1/admin/default-agents`, `change: 'default_agent'`) needs
 the same confirmation and is audited as `agent.broad_reach_default`. Existing
 grants on a live instance are unchanged by #2054; only new
 installs stop attaching.
@@ -3104,10 +3104,10 @@ the text came from, not its shape:
 | Carrier | What the model reads | Receipt entry (`toolErrors`) |
 |---|---|---|
 | A handler **threw** | The withheld notice: ``Error: tool `<name>` failed with <ErrorClass> (code <code>) [ref <ref>] …`` — class name and a sanitised code (`describeThrownError`, `@idaria/plugin-api`), never the message; it also says the outcome is unknown and not to repeat a call that changes data. A refusal is the one exception (below) | `thrown` / `withheld` |
-| A handler **returned** an `Error:` string | The text after the prefix, run through the provider's `redactToolErrorText`: the C0 identity types (e-mail, IBAN, phone, address, id number — not `date` or `amount`, which are hints), the operator deny-list (#760) and C1, each span replaced irreversibly by `[masked:<type>]`. **Withheld** whole instead when the text is exception-shaped (a record echo as JSON, as a Python dict, or as a JavaScript object or `Map` the way `util.inspect`, `console.log` and `%o` print it; a record printed with keyword fields — a Python dataclass, a Kotlin data class or Lombok `toString`, a Java record or `Map` — or with positional values, one of them quoted (`Record(42, 'Jane Doe', …)`), or with Go's bare `Key:value` fields; a personal field such as `name=`, `email=` or `phone=` printed as a bare `key=value` pair outside a record; a stack trace; a Postgres `DETAIL:` line, a `Failing row contains (…)` or a `Key (…)=(…)` detail), longer than 4096 characters, or the provider cannot check it | `returned` / `redacted` (with span types) or `withheld` |
+| A handler **returned** an `Error:` string | The text after the prefix, run through the provider's `redactToolErrorText`: the C0 identity types (e-mail, IBAN, phone, address, id number — not `date` or `amount`, which are hints), the administrator deny-list (#760) and C1, each span replaced irreversibly by `[masked:<type>]`. **Withheld** whole instead when the text is exception-shaped (a record echo as JSON, as a Python dict, or as a JavaScript object or `Map` the way `util.inspect`, `console.log` and `%o` print it; a record printed with keyword fields — a Python dataclass, a Kotlin data class or Lombok `toString`, a Java record or `Map` — or with positional values, one of them quoted (`Record(42, 'Jane Doe', …)`), or with Go's bare `Key:value` fields; a personal field such as `name=`, `email=` or `phone=` printed as a bare `key=value` pair outside a record; a stack trace; a Postgres `DETAIL:` line, a `Failing row contains (…)` or a `Key (…)=(…)` detail), longer than 4096 characters, or the provider cannot check it | `returned` / `redacted` (with span types) or `withheld` |
 | The MCP **connect prompt** (`🔒 The MCP server "…`) that `McpManager.handleFailure` produced **in the same dispatch** | Byte-identical: its connect URL and `<mcp-auth-required>` block must survive. Recognised by per-dispatch provenance, never by its prefix: any other text that starts like the prompt is tool data and is interned | `mcp_auth_prompt` / `passed` |
 
-The seams, each applying the helper after the operator bypass and before
+The seams, each applying the helper after the administrator bypass and before
 interning, and for an intern-exempt tool before the exemption (the exemption
 covers the tool's result, not its error):
 
@@ -3155,7 +3155,7 @@ came in:
 | Any path without a privacy provider | None | Raw (parity) |
 
 On the public endpoint the gate's nested handle interns a helper's inner
-tool results through the same fail-closed masking and keeps the operator
+tool results through the same fail-closed masking and keeps the administrator
 bypass off. Its masking never satisfies the endpoint's `masked()` check — that
 signal stays about the call's own result — but a failure inside the helper
 discards the call (`maskingFailed()`). No tool runs there without a handle: a
@@ -3235,7 +3235,7 @@ contract: tool name, carrier, outcome, byte count, masked span types.
 members of `PrivacyShieldService` (`@idaria/plugin-api` 1.20.0). The bundled
 `@idaria/plugin-privacy-shield` implements both from 0.6.0 on, together with
 the fact check's members (§6e). The plugin is not on the Hub, and a ZIP that
-claims its id is refused (`package.id_conflict_bundled`) unless the operator
+claims its id is refused (`package.id_conflict_bundled`) unless the administrator
 set `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. A provider without the redactor is
 therefore an older copy someone put in place of the bundled one on purpose,
 or another `privacy.redact@1` provider. It makes the kernel withhold every
@@ -3253,9 +3253,9 @@ finalized.
 
 - Parity: without a privacy provider nothing is masked, tool results included,
   so thrown and returned error text reaches the model raw — on the public MCP
-  endpoint too, but only when an operator set
+  endpoint too, but only when an administrator set
   `PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING`. The same holds for a returned
-  error of a plugin, tool or MCP server the operator set to bypass; a thrown
+  error of a plugin, tool or MCP server the administrator set to bypass; a thrown
   message is withheld even under bypass. The intern-exempt self tools
   (`privacyInternPolicy.ts`) get no such pass: their errors are redacted or
   withheld like any tool's.
@@ -3272,7 +3272,7 @@ finalized.
   ADR-0195 (§3a, #2239), so both carriers take the same seams as in-process. A
   shielded CLI turn that gets no handle is refused before the spawn
   (`CLI_PRIVACY_SHIELD_ACTIVE_LOG`); the CLI runs unmasked only on an instance
-  without a guard, and the Builder/preview CLI helpers run as operator jobs
+  without a guard, and the Builder/preview CLI helpers run as administrator jobs
   outside the shield (ADR-0196).
 - C0 detects no names; C1 does when it is configured. Without C1 a returned
   error keeps a name that stands in running prose, or in a record the
@@ -3319,7 +3319,7 @@ cleartext channel.
 One kind of exception is written for the model. `@idaria/plugin-api` 1.28.0
 adds `ToolRefusalError`: a plugin tool throws it when it did not carry the call
 out, and its message says why (a host the plugin may not reach, a precondition
-the operator has to change). The kernel's own `ctx.http` permission errors
+the administrator has to change). The kernel's own `ctx.http` permission errors
 count as refusals too: `HttpForbiddenError`, `HttpBlockedAddressError` and
 `HttpRateLimitError`, each thrown before a request leaves the middleware. Both
 are recognised in `modelReadableToolErrorMessage` (`toolErrorNotice.ts`), the
@@ -3351,9 +3351,9 @@ backstop, not the guarantee.
 
 ### 6d. `agents.privacy_profile` is not a Privacy Shield control (#978)
 
-`agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the operator API (`POST` / `PATCH /api/v1/operator/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/operator/agents`, `GET /api/v1/operator/agents/enabled`, `POST /api/v1/operator/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `AgentRuntimeDeps.privacyShield` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
+`agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the administrator API (`POST` / `PATCH /api/v1/admin/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/admin/agents`, `GET /api/v1/admin/agents/enabled`, `POST /api/v1/admin/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `AgentRuntimeDeps.privacyShield` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
 
-Since #978 a change to the value is a metadata `update` (registry row refreshed, live agent runtime kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without operator action (open decision: `docs/middleware-agent-handoff.md` §13).
+Since #978 a change to the value is a metadata `update` (registry row refreshed, live agent runtime kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without administrator action (open decision: `docs/middleware-agent-handoff.md` §13).
 
 ### 6e. The fact check's model requests run under the turn's privacy view
 
@@ -3404,7 +3404,7 @@ answer they check:
   turn's model received it — normalised (an MCP input-card reply is its label,
   never the envelope with the values the user typed for a third-party server)
   and masked under the turn's `mask_user_prompt` policy (as written when the
-  operator left it off — the turn's own model saw the same) — and the answer as
+  administrator left it off — the turn's own model saw the same) — and the answer as
   the model wrote it, before restore. The request is admitted through the view
   (`admitWireView`, one fact check request in the receipt) but never masked a
   second time, which would read the turn's placeholders as new values. The
@@ -3432,7 +3432,7 @@ answer they check:
 - **Evidence is projected regardless of the flag.** The judge's claim,
   context and knowledge-graph evidence are projected in ONE call per request
   through the turn's surrogate map (`projectFactCheckText`): identity-shaped C0
-  spans, the operator deny-list, the C1 detector when wired, the node's display
+  spans, the administrator deny-list, the C1 detector when wired, the node's display
   name and free-text fields (`EvidenceSnippet.identityValues`, deny-by-default
   like the v4 classifier), and the turn's known real values. Dates and amounts
   stay, as in a v4 digest. Node ids never leave the process (an ingested
@@ -3510,7 +3510,7 @@ is never wrapped (§3a); the fact check's own provider cannot be `claude-cli`
 stores claim text, claimed and truth values restored to real values
 (server-side, same trust zone as the session log); prompt masking stays
 default-off, so the extraction request carries the raw prompt when the
-operator chose so. Why a continuation and not the in-turn snapshot used for
+administrator chose so. Why a continuation and not the in-turn snapshot used for
 fact extraction: the judge masks evidence fetched after the turn with the
 live detectors and the same map, and only an unfinalized turn still has both.
 
@@ -3549,7 +3549,7 @@ requests, and only there, the shield acts on four kinds of text:
 - **Tool errors, independent of `mask_user_prompt`.** For a tool that is not
   bypassed, intern-exempt tools included, a returned `Error:` text is redacted
   (or withheld whole) and a thrown one is withheld (§6c). A returned error of a
-  plugin, tool or MCP server the operator set to bypass reaches the model as
+  plugin, tool or MCP server the administrator set to bypass reaches the model as
   returned; a thrown error is withheld even under bypass (§6c, residuals). The
   seams check the bypass before they look for an `Error:` text, and
   `AgentRuntime.dispatchTool`, `LocalHelper` and `ToolDispatchService` look
@@ -3560,7 +3560,7 @@ requests, and only there, the shield acts on four kinds of text:
   answer a channel replays in `priorTurns` goes through
   `maskReplayedAnswer` before it reaches the turn's model
   (`maskPriorTurnsForWire`): the identity shapes of the C0 baseline (e-mail,
-  IBAN, phone, address, ID number), the operator's deny-list and names when
+  IBAN, phone, address, ID number), the administrator's deny-list and names when
   the C1 detector is configured, through the turn's prompt map, so the final
   answer gets the real values back. Dates and amounts stay, as in a v4
   digest. The spans count on the receipt as the turn's own egress, booked as
@@ -3577,7 +3577,7 @@ requests, and only there, the shield acts on four kinds of text:
   upload, the user messages a channel replays in `priorTurns`, live steering text
   and a fact check correction hint are masked in the turn's own model
   requests through the turn's prompt map (`maskPromptForWire`): the C0
-  baseline and the operator's deny-list, plus names when the C1 detector is
+  baseline and the administrator's deny-list, plus names when the C1 detector is
   configured. The turn's model and working-mode routing, its card routing, fact
   extraction and the memory-excerpt pass read that wire text, so they follow
   the setting too. While it is off, all of this reaches the model as typed.
@@ -3677,7 +3677,7 @@ Clippy" in the agent's recalled self-introductions as a person, and the model
 reads "Ich bin <surrogate>" and "corrects" its own name. The rules
 (`harness-plugin-privacy-shield/src/ownNames.ts`):
 
-- **Who supplies them.** Only operator-set agent identity:
+- **Who supplies them.** Only administrator-set agent identity:
   `buildAgentRuntime` derives `ownNames` from the agent's display
   name, slug and identity name (else the platform
   `ai_disclosure_assistant_name` it signs with), and the turn handle passes
@@ -3692,7 +3692,7 @@ reads "Ich bin <surrogate>" and "corrects" its own name. The rules
   receipt. The known-value sweep and the residual check skip own names, so a
   name that an earlier call of the turn put into the map stays clear and does
   not block.
-- **The deny-list wins.** A span from the operator deny-list is never exempt,
+- **The deny-list wins.** A span from the administrator deny-list is never exempt,
   and an own name that the deny-list matches is not treated as an own name in
   that call (sweep and residual check included).
 - **Human namesakes are not exempt.** An own name that equals a known human's
@@ -3753,7 +3753,7 @@ reads "Ich bin <surrogate>" and "corrects" its own name. The rules
   employee and an agent "Karen") reaches the model unmasked in every agent's
   turns and in the memory jobs, not only in that agent's own turns. A
   caller-named `identityValues` entry of `projectFactCheckText` that equals a
-  roster name is not masked either. The operator deny-list is the remedy for
+  roster name is not masked either. The administrator deny-list is the remedy for
   such a name.
 
 **Memory jobs, independent of `mask_user_prompt`.** The memory jobs of
@@ -3794,7 +3794,7 @@ topic detector asks the user. A privacy provider without `openStoredTextScope`
 same way. Only a host with no privacy-shield provider sends the stored text as
 stored. The significance scorer takes the outside-turn route too (#1540): the
 live capture filter (the turn's masked view, or the stored turn when the turn
-had no shield), the operator's bulk promotion over stored turns
+had no shield), the administrator's bulk promotion over stored turns
 (`bulkPromotion.ts`) and the scratch-promotion reaper (agent notes). A run
 that cannot mask fails the score (the turn is stored with the default
 classification, bulk promotion counts it as failed, the reaper leaves the
@@ -3913,7 +3913,7 @@ words at confidence 0.9 or more: C1 also tags role nouns such as "User" or
 "Kunde" as persons, which flagged nearly every convention in a first dry run). Unflagged legacy items stay
 protected: marking everything would hide every curated rule from shielded
 turns. Scratch-reaper memories derived from legacy notes are judged the same
-way. It skips the transcripts, the web UI's chat copies, the operator audit,
+way. It skips the transcripts, the web UI's chat copies, the administrator audit,
 both plugin trees, `_brand/` and non-text notes, logs which detector hit each
 item, is a dry run unless `--apply` is passed, refuses `--apply` without a C1
 URL unless `--c0-only` is given, and aborts when a detector fails (the items
@@ -3950,9 +3950,9 @@ per call, so a cached binding follows the provider. Earlier chats
 reach the model through recall, which masks and skips `unprotected` turns.
 Without a shield the transcripts stay readable: nothing is masked then anyway.
 
-**Operator-cleared labels (#1556).** One field-level exception sits inside the
+**Administrator-cleared labels (#1556).** One field-level exception sits inside the
 digest itself. The privacy shield's `non_personal_fields` setting (empty by
-default) lets an operator declare fields that hold no personal data, such as
+default) lets an administrator declare fields that hold no personal data, such as
 `department_id` or `job_id`. Entries are scoped per source and model
 (contract v2, 2026-10-30): `odoo_execute:hr.employee/department_id` (a tool's
 field in one Odoo model), `dataset:<dataset uuid>/Abteilung` (a column of one
@@ -3988,7 +3988,7 @@ its registration (`ToolRegistrationOptions.piiFields` on `ctx.tools.register`
 and `registerHandler`). The kernel hands them to the Privacy Shield with every
 interned result of that tool (agent runtime dispatch, `ToolDispatchService`),
 and `v4/declaredPii.ts` masks every declared column, whatever the classifier
-or an operator's non-personal entry says. A declaration only adds masking; it
+or an administrator's non-personal entry says. A declaration only adds masking; it
 never clears a field. Only paths that name one column of the result rows apply
 (`field`, `[].field`, `<items>[].field`; a trailing `[N]` masks the whole
 column); a deeper path names no column and is ignored.
@@ -4152,7 +4152,7 @@ back: a `revert` that loses (e.g. to an auto-revoke) or fails leaves its
 entry removed, so the field stays masked (fail closed). A decision row that cannot
 be written takes its entry out again; one failing field never stops the pass.
 Its log line carries counts only. Re-vetting: the guard keeps sampling fields
-an operator rule CLEARED (type `label`) exactly like masked ones (same caps
+an administrator rule CLEARED (type `label`) exactly like masked ones (same caps
 and 24 h TTL, in memory, never logged) and reports them as `cleared`
 observations; every pass vets the buffered values of each auto-approved field
 again. An identity hit, a C1 hit or a near-miss revokes at ANY sample size; a
@@ -4234,11 +4234,11 @@ These tool results skip the digest:
   kind, state, times with their zone (`atLocal`), cron, event id, action
   types, runs and cost reach the model in clear; `purpose` (written on the
   restored input, so it may carry real names), `lastOutcome`, `pausedBecause`
-  and a target's operator `label` are withheld. The same seam rules apply:
+  and a target's administrator `label` are withheld. The same seam rules apply:
   `ToolDispatchService` does not re-mask echoed values, the public MCP
   endpoint refuses the tools.
-- **Operator bypass.** A plugin set to `bypass`, a tool on its `per_tool`
-  list, or a tool of an MCP server the operator flagged `privacyBypass`
+- **Administrator bypass.** A plugin set to `bypass`, a tool on its `per_tool`
+  list, or a tool of an MCP server the administrator flagged `privacyBypass`
   (`mcpPrivacyBypass.ts`; set through the agent builder's MCP server route,
   loaded by `services/mcpGrantPolicy.ts` and checked first by the bypass
   resolver) passes the raw result and records the tool on the receipt. The
@@ -4291,11 +4291,11 @@ These tool results skip the digest:
   (`CliChatAgent`, `cliPrivacyShieldRequiredAnswer`). Its answer names the
   cause and the API-key provider as the fix, in the turn's language
   (`AgentRuntime.noticeLocale`, `en*` → English, else German), and every
-  refused turn logs `CLI_PRIVACY_SHIELD_REQUIRED_LOG` for the operator. A refused
+  refused turn logs `CLI_PRIVACY_SHIELD_REQUIRED_LOG` for the administrator. A refused
   turn fires no turn hook and runs no parked MCP input replay; the canvas
   skeleton skips its model call (`composeSkeleton({ skipModel })`); and the
   memory jobs outside a turn refuse without a guard (`createJobPrivacy`).
-  The operator-only builder preview chat is refused on every turn under the
+  The administrator-only builder preview chat is refused on every turn under the
   clamp, even while the guard runs (`PreviewChatService.runTurn`,
   `builder.privacy_shield_required`, #1540): its model loop has no privacy
   handle, so the draft toolkit's results reach the model as they come back.
@@ -4350,7 +4350,7 @@ their requests; the kernel hands them text the handle already masked.
   the turn closed with the privacy refusal before the screener is called,
   through the exit a blocked model call takes. `LlmScreener`
   (`securityScreener.ts`) sends the payload to the agent's own provider and
-  model, or `HttpProxyScreener` to the operator's `security_screen_url`. A
+  model, or `HttpProxyScreener` to the administrator's `security_screen_url`. A
   turn without an attachment sends nothing, and the posture `dangerous`
   (`security_posture` in the agent runtime plugin's settings) switches
   screening off. The audit record keeps the raw source tags on the server.
@@ -4376,8 +4376,8 @@ provider as its caller built it, with prompt masking on or off: `mask_user_promp
 below, and the shield
 masks text only, so it reads no image block. In-tree these are:
 
-- **Operator backfill and the scratch-promotion reaper, without a guard.**
-  The significance backfill an operator starts over stored turns
+- **Administrator backfill and the scratch-promotion reaper, without a guard.**
+  The significance backfill an administrator starts over stored turns
   (`bulkPromotion.ts`) and the scratch-promotion reaper
   (`scratchPromotionReaper.ts`) score stored text, which holds real values,
   with the turn scorer through the own provider of
@@ -4434,7 +4434,7 @@ Masking these calls is open, embeddings included (`middleware-agent-handoff.md`
 ## 7. Conductor generic webhooks (#437)
 
 Inbound endpoints (`POST /api/hooks/:endpointId`) and outbound subscriptions
-(HMAC-signed deliveries to an operator-supplied URL) are the one place in the
+(HMAC-signed deliveries to an administrator-supplied URL) are the one place in the
 codebase with a deliberately **unauthenticated** ingress route, so the
 security model is documented explicitly rather than left to code comments
 alone.
@@ -4444,7 +4444,7 @@ outbound subscription's signing secret live in the secret vault under the
 `core:conductor` namespace (`webhookEndpointStore.ts` /
 `webhookSubscriptionStore.ts`) — the same metadata-in-Postgres /
 secret-in-Vault split `DevGithubAppStore` uses for GitHub App credentials.
-A secret is returned to the operator **exactly once**, on creation or
+A secret is returned to the administrator **exactly once**, on creation or
 rotation; every list/get response omits it. Nothing under
 `conductor_webhook_endpoints` or `conductor_webhook_subscriptions` ever
 carries a secret column.
@@ -4491,7 +4491,7 @@ loopback / link-local / cloud-metadata target before any DNS lookup, and the
 actual request goes through a guarded `undici` `Agent` that re-checks the
 resolved address to defend against DNS-rebinding between the precheck and
 the connection. A subscription URL is also checked at creation time
-(`assertOutboundUrlAllowed`), so an operator gets an immediate 400 rather
+(`assertOutboundUrlAllowed`), so an administrator gets an immediate 400 rather
 than only discovering the block on the first delivery attempt. A redirect is
 not followed by the client (#2519): `postWebhook` follows hop by hop with
 `platform/httpRedirect.ts` (at most 10 hops, one timeout for the chain), and
@@ -4533,7 +4533,7 @@ can be seeded at all.
 ## 7d. Webhook hardening (#1707)
 
 Five gaps in the §7 surface that together decide what leaves the server and what
-an operator can reconstruct afterwards. Migration
+an administrator can reconstruct afterwards. Migration
 `src/conductor/migrations/0015_webhook_hardening.sql`.
 
 **Run context is opt-in.** An outbound delivery carried the run's whole
@@ -4643,7 +4643,7 @@ had just written — the sender got 401s for an hour it had been promised.
 Serialising the only two writers of that pair is what makes it consistent
 instead: rotation and the lapsed-grace cleanup both hold a per-endpoint advisory
 lock (`pg_advisory_xact_lock(1707, hashtext(endpointId))` — its own namespace, so
-an operator's rotation never blocks the inbound `claim()` hot path for the same
+an administrator's rotation never blocks the inbound `claim()` hot path for the same
 endpoint), and the cleanup re-checks `secret_previous_until <= now()` INSIDE that
 lock, with the vault delete conditional on that UPDATE having matched a row. A
 rotation that stamped a fresh deadline while the cleanup waited for the lock
@@ -4657,13 +4657,13 @@ answered `200 {"ok":true,"outcome":"disabled"}`. Senders saw success and their
 retry policies dropped the events; the log printed its usual "inbound router
 mounted" line; the admin page showed no state. It is now `503
 webhook.inbound_disabled`: honest and retryable. The boot line states the state,
-and `GET /api/v1/operator/conductors/webhooks/posture` reports it plus the
+and `GET /api/v1/admin/conductors/webhooks/posture` reports it plus the
 hardening windows in force — built from the same values handed to the inbound
 router and the retention sweep, so the admin page cannot display a posture the
 server does not enforce. That route answers 200 even unwired
 (`configured: false`), because "webhooks are off" is the answer it exists to
 give and a 503 would be indistinguishable from the kill switch itself. On a
-DB-less install the whole Conductor operator router is unmounted, so that answer
+DB-less install the whole Conductor administrator router is unmounted, so that answer
 cannot arrive at all and the route 404s; the banner reads a 404 as exactly the
 same "no webhook surface here" state rather than as a failed request, so both
 ways of getting there render one banner instead of a red error line.
@@ -4682,7 +4682,7 @@ rewritten chain — optionally anchored to an external append-only file
 prevention** — wholesale destruction shows as sequence gaps and orphaned
 checkpoints; per-row timestamps are anchored by checkpoint cadence, not
 per-row. UPDATE on the table is trigger-forbidden as defence in depth;
-DELETE stays legal for bounded retention. The operator verify surface
+DELETE stays legal for bounded retention. The administrator verify surface
 (endpoint, signed export, offline verifier) is #761.
 
 One consequence to state explicitly: because `created_at` sits outside the
@@ -4701,7 +4701,7 @@ greatest checkpointed seq, so the certified row survives and the suffix
 always has a signed anchor; and the verifier consults the recorded stream
 head, so a wiped or tail-truncated table can never report green
 (`empty_chain_with_history`, `head_beyond_rows`). Verify surface: `GET
-/api/v1/operator/provenance/verify`, signed export + zero-dependency
+/api/v1/admin/provenance/verify`, signed export + zero-dependency
 offline verifier — see `docs/provenance-verification.md`.
 
 Tail truncation with the checkpoints deleted too (#1565, #1566): a
@@ -4907,7 +4907,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   reported. `approved`, `approved_with_disclaimer` or `blocked` over zero
   claims, an unknown status, entries that are not claim verdicts, and a
   `skipped` / `unavailable` reason outside the closed codes are
-  `unavailable` / `pipeline_error`; the raw value goes to the operator log
+  `unavailable` / `pipeline_error`; the raw value goes to the administrator log
   (JSON-escaped, cut short), never onto the stream. A latency that is not a
   duration is 0. The built-in pipeline's verdicts pass unchanged.
 - **Badges are derived under the evidence gate, not from the status alone.**
@@ -5153,7 +5153,7 @@ trace does not support.
   goes out right before a released turn's first surface, or its `done`, and
   never with a withheld or failed turn
   (`@idaria/ui-orchestrator/src/verdictHold.ts`). A withheld turn counts as
-  `ok` for the operator health signal and the API-key audit: it is a policy
+  `ok` for the administrator health signal and the API-key audit: it is a policy
   decision, not a failure — unless it is also degraded (it threw after a
   tool committed), which both still record as a failure.
 - **Not covered — by design or still open:**
@@ -5288,7 +5288,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   own words), the call ids of the turn's own trace and fixed instructions;
   the retry corrects from the turn's own tool results, which it replays, or
   says that a claim could not be confirmed. Evidence content stays with the
-  fact check: its judge model and the `fact_check_contradictions` table (operator
+  fact check: its judge model and the `fact_check_contradictions` table (administrator
   database; no route reads it). The retrieval itself stays tenant-wide
   (handoff §13).
 - **What may run, what ends the re-entry.** A call the first run did not make
@@ -5369,7 +5369,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   is a kernel read. That closes the repeat in the agent runtime's own loops
   and in a subscription-CLI helper's loopback dispatch; `LocalHelper`'s
   own per-run refusal (§6c) stays.
-- **The operator switch.** `fact_check_resample_on_borderline` (seeded from
+- **The administrator switch.** `fact_check_resample_on_borderline` (seeded from
   `FACT_CHECK_RESAMPLE_ON_BORDERLINE`, default `true`) turns the borderline
   resample off.
 - **One ledger per request; failures logged without content.** A request's
@@ -5631,7 +5631,7 @@ explicit here so a deployment can reason about them:
   (`rejection_unguarded_edge`) regardless of `strictApproval` and regardless
   of the target step's kind, and the designer pre-fills an edge drawn out of a
   human step with the approval guard (the next one with the rejection guard).
-  Caveat for operators: this applies to already-published workflow versions
+  Caveat for administrators: this applies to already-published workflow versions
   too, so a graph that routed a rejection through one unguarded edge now needs
   that edge guarded — `{"op":"ne","path":"stepResult.approved","value":true}`
   on a timeout fallback makes it serve rejections as well (a real timeout is
@@ -5641,7 +5641,7 @@ explicit here so a deployment can reason about them:
   tell from a mistake — it checks that a guard is present, not what it says,
   so an `always` on an edge into an irreversible action restores the old
   behaviour silently. Keep it for edges whose target handles both answers.
-- **Run cancellation is an operator surface, not a bypass.** Cancel never
+- **Run cancellation is an administrator surface, not a bypass.** Cancel never
   skips a gate — it terminates the run. A waiting run's open awaits close as
   `'cancelled'`; a running run stops at the next step boundary (mid-step
   kills are not attempted, keeping the at-least-once effect window bounded to
@@ -5650,7 +5650,7 @@ explicit here so a deployment can reason about them:
   notifications are at-least-once — in the narrow expire-vs-cancel race a
   subscriber can see the event twice.
 - **Who may approve is decided by group batons — and every baton move is
-  audited.** Any authenticated operator can assign any group member, including
+  audited.** Any authenticated administrator can assign any group member, including
   themselves; in the current single-role system ('admin' until roles split,
   `src/auth/sessionJwt.ts`) a permission gate on that route would gate
   nothing, so the control with teeth is the audit trail: every add/remove
@@ -5661,10 +5661,10 @@ explicit here so a deployment can reason about them:
   <!-- TODO(roles-split): when user roles split beyond 'admin', add a
        permission gate on POST/DELETE /groups/:key/members (four-eyes or
        admin-only) — the audit trail alone stops being sufficient the moment
-       non-admin operators exist. -->
-- **Template sharing separates author and reviewer when another active operator
-  exists.** The author can submit and a second operator must approve. An
-  installation with one active operator allows self-approval and marks it in
+       non-admin administrators exist. -->
+- **Template sharing separates author and reviewer when another active administrator
+  exists.** The author can submit and a second administrator must approve. An
+  installation with one active administrator allows self-approval and marks it in
   the audit entry. Submit, approve and reject record the actor, status and
   version under ADR-0100. Sharing a new version requires a new review
   (ADR-0253).
@@ -5700,7 +5700,7 @@ explicit here so a deployment can reason about them:
   kernel keeps impartial by construction. Fixed at creation and never the
   default agent (database triggers, migration 0067). Its only grant is the
   one installed blueprint plugin that delivers the blueprint `moderator`
-  (installed only on the operator's explicit confirmation); every
+  (installed only on the administrator's explicit confirmation); every
   other plugin, tool or MCP grant, memory, recall and capture, working
   modes, the fast lane, agent-to-agent talk and consultation are refused at
   write time and not wired at runtime. Every human message of a chat
@@ -5732,7 +5732,7 @@ explicit here so a deployment can reason about them:
   readiness for every message there. A released session chat is
   written to only from a `closing` scope, a `confirming` one only with
   consent, status and stop. A process takes back its own home reservation
-  after losing it, but never after an operator released it. Records of
+  after losing it, but never after an administrator released it. Records of
   superseded message revisions are marked on every read path.
 
 ## 8. What lives in the vault
@@ -5775,7 +5775,7 @@ key is deleted, every other copy is renamed to `superseded:<key>` (numbered when
 taken; the secret stays in the vault, nothing reads it, the boot log names scope and
 key name, never a value). A key only a module held is deliberately not promoted into
 the kernel scope — that would widen the instance's provider reach without the
-operator entering it under LLM access (ADR-0084); the log asks for that. A revoke
+administrator entering it under LLM access (ADR-0084); the log asks for that. A revoke
 under LLM access deletes copies and `superseded:` copies in those two scopes, and a
 provider plugin's uninstall purge removes its `superseded:` copies. A provider API key sent to the fact check's or extras' scope through the
 per-plugin editor is refused (`400 runtime.provider_key_in_kernel_scope`) instead
@@ -5792,7 +5792,7 @@ scope and provider only.
 ### Agents' own channel bots: tokens stay in the channel plugin (spec 2042 §5.3)
 
 An agent's own Telegram, Discord or Slack bot is registered through
-`PUT /api/v1/operator/agents/:slug/bots/:channelType`. The
+`PUT /api/v1/admin/agents/:slug/bots/:channelType`. The
 credentials pass through the kernel once, from the request to the channel
 plugin: `AgentIdentityProvider.identify` checks them with the platform and names
 the bot WITHOUT a side effect; the kernel then refuses the channel's default bot
@@ -5811,7 +5811,7 @@ channel type, the routing key or the refusal code, never a credential.
 
 Removing a bot asks the plugin to stop it and delete the credentials; if the
 plugin fails, nothing is removed. If the plugin is not active, the row goes and
-the answer says `released: false` (the UI then asks the operator to revoke the
+the answer says `released: false` (the UI then asks the administrator to revoke the
 token on the platform, since the inactive plugin may still hold it). Purging a
 deleted agent first stops its bots the same way and is held when an active
 plugin cannot. Until then a bot whose agent is deleted keeps its row (tombstone)
@@ -6171,7 +6171,7 @@ is how a security-critical primitive quietly diverges.
 `ApiKeyPrincipal` to `req.apiKey` and deliberately does **not** populate
 `req.session`: a `SessionClaims` value means "a human logged in", and its
 `role` is hard-typed `'admin'`, so synthesizing one for a machine would make
-every downstream session-reading route silently treat a key as an operator.
+every downstream session-reading route silently treat a key as an administrator.
 A route has to opt in to machine callers by reading
 `apiKeyPrincipalOf(req, apiKeys)`; `req.apiKey` decides nothing (ADR-0449).
 
@@ -6194,12 +6194,12 @@ array, or an array containing anything that is not a valid scope string
 case, `[]`) → the **empty** scope set: the key still authenticates, and every
 `hasScope` check on it fails closed, so it is authorized for nothing. This
 matters because a malformed field is at least as likely to be a key an
-operator deliberately restricted *away* from chat as it is to be corruption,
+administrator deliberately restricted *away* from chat as it is to be corruption,
 and falling back to a capability grant in that case hands the key exactly the
-access the operator removed. Partially-valid arrays deny too rather than
+access the administrator removed. Partially-valid arrays deny too rather than
 silently narrowing to the valid subset — a record we cannot read faithfully
 is a record we must not guess at. Each such case emits a
-`[api-key-auth] malformed persisted scopes` warning so an operator can see
+`[api-key-auth] malformed persisted scopes` warning so an administrator can see
 why a key stopped working.
 
 **Session-gate exemption stays narrow.** `POST /api/public/v1/chat` is the
@@ -6214,7 +6214,7 @@ remains the first and only ingress this app exposes that is **not** cookie-
 or provider-JWT-gated.
 
 **Key administration (`/api/public/v1/admin/keys`) — kernel-published
-`ctx.operatorAuth`, in addition to the broad `/api` session gate.**
+`ctx.adminSession`, in addition to the broad `/api` session gate.**
 `middleware/src/index.ts` mounts `app.use('/api', requireAuth,
 createChatRouter(...))` (the OB-106 hotfix) early in server boot, well
 before `pluginRouteRegistry.mountAll(app)` runs later in the same boot
@@ -6250,9 +6250,9 @@ travels with the router regardless of where or in what order it gets
 mounted — and publishes a reusable accessor so future plugins that need an
 admin surface don't have to rely on the same mount-order coincidence.
 
-The real fix: `PluginContext` now exposes an optional `ctx.operatorAuth`
-(`OperatorAuthAccessor`, `middleware/packages/plugin-api/src/pluginContext.ts`),
-published by the kernel (`middleware/src/auth/operatorAuthAccessor.ts`) and
+The real fix: `PluginContext` now exposes an optional `ctx.adminSession`
+(`AdminSessionAccessor`, `middleware/packages/plugin-api/src/pluginContext.ts`),
+published by the kernel (`middleware/src/auth/adminSessionAccessor.ts`) and
 wired into every plugin-context factory
 (`middleware/src/platform/pluginContext.ts`, threaded through
 `ToolPluginRuntime` and `DefaultChannelRegistry`).
@@ -6263,10 +6263,10 @@ signing key, same whitelist rule for every provider but `local`) — extracted i
 decides session validity, never two that can drift apart.
 `adminKeysRouter.ts` applies this as router-level middleware ahead of every
 route: missing/invalid session → `401` (same `{code, message}` shape as
-`requireAuth`); `ctx.operatorAuth` itself unavailable (an older host that
+`requireAuth`); `ctx.adminSession` itself unavailable (an older host that
 never wired it) → `503`, so the router **fails closed** rather than
 silently mounting unauthenticated. See `adminKeysRouter.test.ts`'s
-"operator-session auth" and "fails closed" test blocks for the coverage
+"admin-session auth" and "fails closed" test blocks for the coverage
 that was missing before this fix.
 
 **Credential model — per-key service identity.** Each API key *is* its own
@@ -6277,7 +6277,7 @@ there is no impersonation trust boundary to design or police, and no
 
 **Storage — vault-backed, hash-only-at-rest.** Keys are minted as
 `omk_<32 random bytes, base64url>` (`apiKeyToken.ts`). The plaintext is
-returned to the operator exactly once, at creation time, and is never
+returned to the administrator exactly once, at creation time, and is never
 persisted; only its sha256 hex digest is written to this plugin's own
 `ctx.secrets` vault namespace (`apiKeyStore.ts`, one vault entry per key —
 no DB migration for v1). Hashing is deliberately unsalted: the key itself
@@ -6328,21 +6328,21 @@ expired) is the one predicate for "can authenticate", used by `verify()`, the
 channel directory and the public-MCP binding lister. `DELETE` removes only a
 revoked or expired record, so deletion can never be an un-audited revoke.
 `createdBy` and every `admin_audit` row take the actor from the kernel's
-session evaluation (`ctx.operatorAuth.sessionPrincipal` /
+session evaluation (`ctx.adminSession.sessionPrincipal` /
 `recordAdminAction`), never from plugin-supplied data: `actor_id` is the
 session's `uid` (`users.id`), `actor_email` its email. `PLUGIN_AUDIT_POLICY` admits an
 action only for named plugins and a target shape (`api_key.*` → only
 `@idaria/channel-api`, target `api-key:<uuid>`), so no plugin can forge
 kernel events such as `user.delete` or another plugin's events. The plugin id
 in that decision comes from the kernel: the unscoped accessor refuses every
-write, and only the per-plugin wrapper (`scopeOperatorAuthToPlugin`, applied
+write, and only the per-plugin wrapper (`scopeAdminSessionToPlugin`, applied
 in `createPluginContext`) can call `recordForPlugin` with its id. That id is
 stamped last into `before.plugin` and `after.plugin`, and each payload is
 capped at 4 KB. Audit payloads carry id, label,
 scopes, rate limit and expiry — never the token or its hash. A failed audit
 write is logged, not turned into an error response (the action already
 happened). The usage log is readable per key (`GET .../keys/:id/usage`,
-operator session required like every route on that router). The public MCP
+administrator session required like every route on that router). The public MCP
 endpoint writes to it as well (`createPublicMcpUsageLog`), with a writer that
 may set only the `usage-audit-log` entry of the key namespace; both writers
 share one process-wide queue. Deleting a key drops its `lastUsed` stamp but
@@ -6367,9 +6367,9 @@ privacy-shield's prompt masking and receipt behavior apply identically. That
 includes the fact check's post-turn model requests: they run under the
 turn's own privacy view and are booked on the same receipt (§6e).
 
-**Operator deny-lists and the miss-report queue (#760).** Operators can add
+**Administrator deny-lists and the miss-report queue (#760).** Administrators can add
 literal terms and vetted regex patterns (`custom_terms` / `custom_patterns`
-on the privacy plugin) to the masking layer; operator regexes are vetted at
+on the privacy plugin) to the masking layer; administrator regexes are vetted at
 config time (syntax + escalating pathological probes over letters, digits,
 mixed and unicode input) AND bounded at runtime — a pattern that blows its
 per-turn budget throws, which the service converts into a BLOCKED turn
@@ -6377,10 +6377,10 @@ per-turn budget throws, which the service converts into a BLOCKED turn
 would be fail-open for exactly the values it protects). Values a detector
 missed have a human path back: `privacy_miss_reports` stores the reported
 term **as the reporter typed it** — a deliberate act on an auth-gated
-operator surface, disclosed in the intake UI, and exactly what the reviewer
+administrator surface, disclosed in the intake UI, and exactly what the reviewer
 needs to build the deny-list rule.
 
-## 10. Operator surfaces vs. dev endpoints (`/api/dev`, issue #669)
+## 10. Administrator surfaces vs. dev endpoints (`/api/dev`, issue #669)
 
 Everything under `/api` is gated by one line in `middleware/src/index.ts`:
 
@@ -6395,7 +6395,7 @@ says otherwise.
 
 `/api/dev/*` used to hold such an entry, added whenever
 `DEV_ENDPOINTS_ENABLED=true`. That made a single boolean the difference between
-"operator only" and "anyone who knows the path" for:
+"administrator only" and "anyone who knows the path" for:
 
 - `GET /api/dev/graph/*` — raw knowledge-graph browsing (sessions, turns,
   neighbours, memories, plans)
@@ -6410,8 +6410,8 @@ Confirmed empirically against a deployment under our control: uncredentialed
 
 1. There is no `/api/dev` entry in `publicPaths`, and `publicPaths()` takes no
    configuration — there is nothing left to flip. Every `/api/dev/*` request
-   needs an operator session, exactly like `/api/v1/admin/*`.
-2. The **operator** surfaces were never dev scaffolding and no longer live
+   needs an administrator session, exactly like `/api/v1/admin/*`.
+2. The **administrator** surfaces were never dev scaffolding and no longer live
    behind the flag. They mount unconditionally under the authenticated admin
    prefix (`middleware/src/routes/graphRouterMounts.ts`):
 
@@ -6507,7 +6507,7 @@ an empty tenant beside a populated neighbour, and the global lock).
 ## 10b. Session renewal and its absolute cap (#965)
 
 The admin UI session is a stateless HS512 JWT (`idaria_session`) with a 4h
-window. `POST /api/v1/auth/renew` lets an operator extend it explicitly
+window. `POST /api/v1/auth/renew` lets an administrator extend it explicitly
 ("I'm still here" on the expiry warning) instead of signing in again. A
 renewal chain that never ends would let a stolen cookie live forever, so the
 route is built around a few rules.
@@ -6527,7 +6527,7 @@ as a new one, never an unbounded one.
 **Renewal requires a currently valid session.** The route sits under the
 public `/api/v1/auth/*` prefix (`auth/publicPaths.ts`) because it
 authenticates itself: it calls `evaluateSessionToken`, the same single code
-path `requireAuth` and `ctx.operatorAuth` use, whitelist gate and
+path `requireAuth` and `ctx.adminSession` use, whitelist gate and
 server-side revocation (§10k) included. An expired cookie gets 401
 `auth.invalid`, a revoked one 401 `auth.revoked`; either can only be replaced
 by a login. A failed revocation lookup answers 503 `auth.unavailable`.
@@ -6637,7 +6637,7 @@ own. The rules below replace that.
    principal of their choosing.
 4. **Approve and deny are owner-only, with no break-glass (D2).** An unknown
    ask answers 404; a session that is not `ask.owner` answers 403
-   `credential_ask.forbidden`. No operator or admin override exists, by
+   `credential_ask.forbidden`. No administrator or admin override exists, by
    maintainer decision. `ask.owner` is fixed when the ask is created
    (migration 0043) and no code path updates it, so reading it before the
    atomic claim cannot race.
@@ -6666,7 +6666,7 @@ own. The rules below replace that.
    only the owner of a `personal` credential revoke it or any grant against
    it (403 `credential.forbidden` otherwise, identity from
    `idaria_user_id` exactly as above); a `service` credential has no single
-   owner and any operator session may revoke it. The route reads metadata
+   owner and any administrator session may revoke it. The route reads metadata
    only — `getSecretMaterial` is not in its dependency type — and its bodies
    carry neither the secret nor the fingerprint. Each revocation is an admin
    audit row (`credential.revoke`, `credential.grant_revoke`) without secret
@@ -6896,7 +6896,7 @@ login and the first-admin setup end in `window.location.href = …`. The value
 also rides along on the hop from `/login` to `/setup`, and it goes into the
 OIDC start link (`/bot-api/v1/auth/login/<id>/start?return=…`). It comes from
 the URL, so whoever writes the link chooses it, and the navigation happens
-right after the operator typed a password.
+right after the administrator typed a password.
 
 **Producers.** The app writes `?return=` in four places, always from the
 browser's own location: `web-ui/proxy.ts` (unauthenticated request),
@@ -6967,7 +6967,7 @@ routes and the OIDC callback).
 ## 10f. Self-update control plane: the Engine proxy is host root, reachability is the boundary (#432)
 
 The optional overlay `docker-compose.update.yaml` gives exactly one component
-Docker Engine access. An update travels this chain: operator session →
+Docker Engine access. An update travels this chain: administrator session →
 `POST /api/v1/admin/update` (type-to-confirm, release tags only) → middleware →
 updater (`http://updater:8090`: shared bearer token, release tags only,
 protected services) → `docker-socket-proxy` (on `idaria-control` only) →
@@ -7021,7 +7021,7 @@ token, release-tag check, protected services) live in the updater's own HTTP
 handler, and a direct call to the proxy never passes through them. Plugins run
 in the middleware process, and a plugin's egress allow-list is no boundary for
 internal hostnames. `permissions.network.outbound` accepts any host string
-(`$config.*` entries resolve to whatever the operator entered), and the
+(`$config.*` entries resolve to whatever the administrator entered), and the
 static allow-list modes of `ctx.http` trust named hosts without the SSRF guard
 (`platform/httpAccessor.ts`). While the proxy sat on `idaria`, a manifest that
 named `docker-socket-proxy` got an HTTP client that could drive the Engine, no
@@ -7058,7 +7058,7 @@ and the address does not route.
 **Assumptions.** The Docker daemon enforces all of the above. It was verified
 on stock dockerd and on OrbStack, not on rootless Docker, Podman or Docker
 Desktop, and a host firewall that rewrites Docker's chains can change it.
-Operators check their own host with the check in `docs/upgrading.md`. It
+Administrators check their own host with the check in `docs/upgrading.md`. It
 first proves that the updater reaches the proxy by name and by address, then
 probes the same name and address from the middleware and the web-ui. It counts
 only a failed lookup (`ENOTFOUND`) or a refused, unroutable or timed-out
@@ -7081,9 +7081,9 @@ asserts that the gate stays closed and the stand-in receives no request.
 
 ---
 
-## 10g. The operator front's login gate (`web-ui/proxy.ts`) and its public allowlist
+## 10g. The administrator front's login gate (`web-ui/proxy.ts`) and its public allowlist
 
-> **Where this code lives now (ADR 0364, 2026-11-30).** The operator front
+> **Where this code lives now (ADR 0364, 2026-11-30).** The administrator front
 > moved to `byte5ai/idaria-admin`; this repository ships the commit pinned in
 > `admin-ui.json` as the `idaria-web-ui` image. The `web-ui/…` paths below name
 > the files as they were in this repository; the contract is unchanged and the
@@ -7091,12 +7091,12 @@ asserts that the gate stays closed and the stand-in receives no request.
 > layout). A change to this contract lands there and reaches users through a
 > pin bump here.
 
-The Next.js operator front (`web-ui/`) puts a login gate in front of every
+The Next.js administrator front (`web-ui/`) puts a login gate in front of every
 page and every `/bot-api/*` call: `web-ui/proxy.ts`, Next 16's `proxy.ts`
 convention. A request passes only with an `idaria_session` cookie whose JWT
 has not expired. Anything else gets `302 /login?return=<path>`, and a stale
 cookie is deleted on the way. The gate decodes the token and never verifies
-its signature. It spares the operator a page that 401s on every call, but it
+its signature. It spares the administrator a page that 401s on every call, but it
 is not the authorization boundary: the middleware's `requireAuth` (§10)
 verifies every `/api/*` call itself, including the ones proxied through
 `/bot-api/*`.
@@ -7109,12 +7109,12 @@ has its own reason:
 | `/login`, `/setup` | The sign-in page and the first-user wizard. |
 | `/bot-api/v1/auth/*` | Sign-in, sign-out, OIDC callback, provider list. The middleware lists `/api/v1/auth` as public too (`auth/publicPaths.ts`). |
 | `/_next/*` | Framework assets and dev tooling. |
-| `/health`, `/favicon.ico` | Fly and Compose health checks must answer before anyone has signed in. Since #1382 `/health` also returns the build `version` (`IDARIA_VERSION`), as the middleware's `/health` already did. That exposes the running release to unauthenticated callers. We accept it: the release tags are public, the version is what an operator's script or the updater needs to tell which image serves, and hiding it would not hide a vulnerable build from anyone probing behaviour. |
-| `/p/*` | Plugin UI iframed by Teams Tabs, where only a Teams SSO token exists. The web-ui only skips its login redirect here; the middleware enforces the session on every `auth: 'session'` plugin route (#1596, §5b), and only the static `/p/<id>/ui/` bundle and operator-granted `auth: 'public'`/`'custom'`/`'teams-sso'` routes answer without one (`'teams-sso'` only to a verified Teams SSO token, §5b-1). |
+| `/health`, `/favicon.ico` | Fly and Compose health checks must answer before anyone has signed in. Since #1382 `/health` also returns the build `version` (`IDARIA_VERSION`), as the middleware's `/health` already did. That exposes the running release to unauthenticated callers. We accept it: the release tags are public, the version is what an administrator's script or the updater needs to tell which image serves, and hiding it would not hide a vulnerable build from anyone probing behaviour. |
+| `/p/*` | Plugin UI iframed by Teams Tabs, where only a Teams SSO token exists. The web-ui only skips its login redirect here; the middleware enforces the session on every `auth: 'session'` plugin route (#1596, §5b), and only the static `/p/<id>/ui/` bundle and administrator-granted `auth: 'public'`/`'custom'`/`'teams-sso'` routes answer without one (`'teams-sso'` only to a verified Teams SSO token, §5b-1). |
 | `/.well-known/idaria-ui`, `/pairing-discovery` | The pairing descriptor (#293), see below. |
-| `/icon.svg` (exact), `/fonts/*` | Added by the operator UI in `byte5ai/idaria-admin` (ADR-0364): the app icon and the webfont that `/login` and `/setup` render before a session exists. Static files from the UI's own `public/`; they carry no instance data. `/fonts/../…` and encoded variants normalise to a gated path or 404 (pinned in that repository's `src/proxy.test.ts`). A development build additionally opens `/design-kit/*`; a production build does not contain that route. |
+| `/icon.svg` (exact), `/fonts/*` | Added by the admin UI in `byte5ai/idaria-admin` (ADR-0364): the app icon and the webfont that `/login` and `/setup` render before a session exists. Static files from the UI's own `public/`; they carry no instance data. `/fonts/../…` and encoded variants normalise to a gated path or 404 (pinned in that repository's `src/proxy.test.ts`). A development build additionally opens `/design-kit/*`; a production build does not contain that route. |
 
-**Pairing discovery.** A desktop client that knows only the operator URL
+**Pairing discovery.** A desktop client that knows only the administrator URL
 fetches `/.well-known/idaria-ui` before it has signed in. The descriptor is
 what tells it where to sign in (`auth.loginStartUrl`) and where to connect
 (`wsUrl`). Next runs the proxy before the `next.config.ts` rewrite to the
@@ -7172,7 +7172,7 @@ middleware's own `buildPairingDescriptor` reads that state.
    (§10).
 
 Tests: `web-ui/app/__tests__/proxy.test.ts` (both discovery paths pass
-without a cookie and leave an expired one alone; operator routes and
+without a cookie and leave an expired one alone; administrator routes and
 near-miss paths redirect; the older exemptions and a fresh session pass) and
 `web-ui/app/pairing-discovery/__tests__/route.test.ts` (the handler answers
 JSON without a cookie and sends none upstream; an unreachable, stalled,
@@ -7181,9 +7181,9 @@ answer is `no-store`).
 
 ---
 
-## 10h. Operator UI response headers and image user (web-ui)
+## 10h. Admin UI response headers and image user (web-ui)
 
-> **Where this code lives now (ADR 0364, 2026-11-30).** The operator front
+> **Where this code lives now (ADR 0364, 2026-11-30).** The administrator front
 > moved to `byte5ai/idaria-admin`; this repository ships the commit pinned in
 > `admin-ui.json` as the `idaria-web-ui` image. The `web-ui/…` paths below name
 > the files as they were in this repository; the contract is unchanged and the
@@ -7191,7 +7191,7 @@ answer is `no-store`).
 > layout). A change to this contract lands there and reaches users through a
 > pin bump here.
 
-Every operator page of the web-ui answers with:
+Every administrator page of the web-ui answers with:
 
 | Header | Value |
 |---|---|
@@ -7206,7 +7206,7 @@ Every operator page of the web-ui answers with:
   build, the same trap that once baked the compose hostname into `rewrites()`,
   so an override set on a published image would do nothing.
 - **`UI_FRAME_ANCESTORS`** (env of the web-ui process) is for deployments that
-  embed operator pages, e.g.
+  embed administrator pages, e.g.
   `'self' https://teams.microsoft.com https://*.teams.microsoft.com`. It
   replaces `'none'` in `frame-ancestors`, and `X-Frame-Options` is then left
   out because it cannot express an allowlist. Only CSP source expressions are
@@ -7215,7 +7215,7 @@ Every operator page of the web-ui answers with:
   log, and the default stays in force. An explicit `'none'` equals the
   default.
 - **`/p`, `/p/*`, `/bot-api` and `/bot-api/*` are left untouched**
-  (segment-exact, so `/bot-apix` is an operator route). These route handlers
+  (segment-exact, so `/bot-apix` is an administrator route). These route handlers
   stream middleware responses, and several of those are documents that are
   framed: plugin UIs (`PluginUiFrame`, and Teams tabs load `/p/*`
   cross-origin), the store's admin panel (`/bot-api<admin_ui_path>`) and the
@@ -7227,8 +7227,8 @@ Every operator page of the web-ui answers with:
   replace a header that is already there, so a header set by the proxy would
   override the middleware's `frame-ancestors` and break those iframes.
   Response headers on `/bot-api/*` stay the middleware's responsibility.
-- **Why `'none'` breaks nothing shipped.** No operator page is framed by
-  another operator page; the three iframe hosts in the web-ui load `/p/*` or
+- **Why `'none'` breaks nothing shipped.** No administrator page is framed by
+  another administrator page; the three iframe hosts in the web-ui load `/p/*` or
   `/bot-api/*`. The Teams channel plugin's tabs (`hub`, `tab-config` and the
   configured `contentUrl`s) all resolve under `/p/*`, and the desktop shell
   loads the UI as a top-level page (`loadURL`). Checked against a prebuilt
@@ -7239,7 +7239,7 @@ Every operator page of the web-ui answers with:
   hydration scripts and components carry inline `style` attributes, so a
   `script-src` needs `'unsafe-inline'` or a per-request nonce, which forces
   every page into dynamic rendering. `object-src` and `base-uri` are locked
-  down because the operator UI renders no `<object>`, `<embed>` or `<base>`.
+  down because the admin UI renders no `<object>`, `<embed>` or `<base>`.
 - **The image runs unprivileged.** The web-ui image's runtime stage ends in
   `USER node` (uid 1000) and copies the build with `--chown=node:node`, so
   `.next/` stays writable. The middleware image drops root in its entrypoint
@@ -7396,7 +7396,7 @@ stack. The rule now:
   parsed fields, never the renderer's object; `readSetup()` rebuilds the
   selection from the file and drops keys older builds wrote.
 - **A capability nothing can switch on is not offered.** Semantic memory needs
-  its model fetched from the admin UI (an operator session the shell does not
+  its model fetched from the admin UI (an administrator session the shell does not
   have), and diagrams need a Kroki server and S3 storage a desktop install does
   not ship. The wizard names where each is set up instead.
 
@@ -7464,7 +7464,7 @@ whatever the provider checked itself: an address off the list gets 401
 `auth.unknown_user` and nothing is stored. A refused callback answers with
 the code only; the provider's message, which can name the address, goes to
 the server log. Before #2653 the gate named `entra` alone,
-and a further provider would have reached admin and operator routes without
+and a further provider would have reached admin and administrator routes without
 it. The tool-access authority (`accessScopes/toolAuthority.ts`, ADR 0424)
 judges an account's standing with the same helper, so the two cannot
 disagree. `local` accounts stay governed by their `users` row, which only an
@@ -7478,7 +7478,7 @@ exists, is `active`, is the row the token was minted for (`uid`, or for a
 token without one, a row created no later than its sign-in second) and still
 has the token's `sv`. Every consumer inherits the check through that
 one function: `requireAuth` (all of `/api`, including plugin routes with
-`auth: 'session'`), `ctx.operatorAuth.hasValidSession`, the channel WebSocket
+`auth: 'session'`), `ctx.adminSession.hasValidSession`, the channel WebSocket
 upgrade, the frame and idle-socket re-checks of open channel sockets (§10d)
 and `POST /renew`, and so do the checks an open builder event stream runs
 with every heartbeat (below). `GET /me` runs the same check, so the UI's
@@ -7533,7 +7533,7 @@ failed lookup is an outage, not a verdict on the credential: 503
 open channel WebSocket that stays open (§10d), and `false` from
 `hasValidSession`, which never throws. The web UI bounces to /login only on a
 401 and the SessionWatcher keeps its state on a 503, so a database blip does
-not sign operators out.
+not sign administrators out.
 
 **A sign-out is confirmed only once the version moved.** If `POST /logout`
 cannot read or write the user's row, the version stays where it was and every
@@ -7597,7 +7597,7 @@ passes every signature-valid session, and the boot log says so.
   /login), consistent with "a reset ends every session of that user".
 
 Tests: `middleware/test/auth/sessionRevocation.test.ts` (guard, status
-mapping, outage path, `ctx.operatorAuth`, a token without `uid` against a
+mapping, outage path, `ctx.adminSession`, a token without `uid` against a
 re-created row),
 `middleware/test/auth/logoutRevokesSession.test.ts` (sign-in → copy cookie →
 sign-out → the copy gets 401 on `/api`, `/me` and `/renew`; stale-cookie
@@ -7618,18 +7618,18 @@ mocked timers) and `middleware/test/builder/builderEventsRoutes.test.ts`
 
 ---
 
-## 10l. First-user setup: one admin, atomically, with operator consent
+## 10l. First-user setup: one admin, atomically, with administrator consent
 
-A fresh install has no operator, so the first-user wizard
+A fresh install has no administrator, so the first-user wizard
 (`POST /api/v1/auth/setup`, `middleware/src/routes/authSetup.ts`) cannot sit
 behind a session. It lives under the public `/api/v1/auth/*` prefix
 (`auth/publicPaths.ts`) and authorises itself. On an install whose wizard is
 still open it is the most valuable endpoint the server has: whoever completes
-it becomes the admin. Two things therefore have to hold. Only the operator may
+it becomes the admin. Two things therefore have to hold. Only the administrator may
 complete it, and it must produce exactly one admin no matter how many requests
 race.
 
-**Operator consent: the setup token.** The handler's first step, before the
+**Administrator consent: the setup token.** The handler's first step, before the
 body is read, is a constant-time comparison (SHA-256 of both sides,
 `timingSafeEqual`) of the `setup_token` body field against the token for this
 boot (`auth/setupToken.ts`). A miss is 403 `auth.setup_token_invalid` and a
@@ -7713,7 +7713,7 @@ logs a skip.
 
 - The generated token sits in the middleware log, and log retention keeps it.
   It is single-use in effect: the wizard locks with the first admin and the
-  row is deleted then. Operators who object set `ADMIN_SETUP_TOKEN`.
+  row is deleted then. Administrators who object set `ADMIN_SETUP_TOKEN`.
 - Anyone who can read the logs or the database can complete setup first.
   Both already imply control of the deployment.
 - A token holder can still make the server run argon2 once per request. The
@@ -7723,7 +7723,7 @@ logs a skip.
   are not counted per client: the token is compared before anything else, and
   a generated one carries 192 bits. The token keeps unauthorised callers out.
 - A desktop kernel on loopback accepts the wizard from any local process.
-  That is the desktop trust model: the local user is the operator.
+  That is the desktop trust model: the local user is the administrator.
 
 Tests: `middleware/test/auth/setupRoute.test.ts` (token order, one predicate,
 409/410 mapping), `middleware/test/auth/setupToken.test.ts` (policy including
@@ -7829,7 +7829,7 @@ counted under. Whatever a collation or a newer Unicode version matches beyond
 the fold therefore cannot sign in on a budget of its own.
 
 **Lockout-DoS.** A per-account lock is a gift to an attacker. A few wrong
-passwords lock the real operator out, and on a single-admin install the unlock
+passwords lock the real administrator out, and on a single-admin install the unlock
 path (an admin session) is exactly what the attack denies. Three mechanisms
 answer it, and the two paragraphs after them say what they leave open.
 
@@ -8103,7 +8103,7 @@ UI warns from there. The public `/health` says nothing about it, like the
 master-key posture (§8), and the public `GET /api/v1/auth/providers` carries
 the two lengths only while the setup wizard is open, never the mode. Residual:
 in that window the lengths give the mode away (8 is relaxed); the instance has
-no account yet. The warning is advice: an operator can run a deployment
+no account yet. The warning is advice: an administrator can run a deployment
 relaxed.
 
 *Accounts with an older password.* The server cannot judge a stored hash. At
@@ -8115,7 +8115,7 @@ audit row are one SQL statement, so neither exists without the other. The mark
 is cleared by any password change and by a sign-in the policy is content
 with, and it is bound to the hash that was verified. Column, audit row and
 log line carry no reason and no length, and the log line names the account by
-id only. Residual: every operator, and anyone
+id only. Residual: every administrator, and anyone
 who can read the `users` table, learns that the account's password is short,
 common or built from its own name; an account that has not signed in since
 the rule changed is not marked. There is no forced change, because there is
@@ -8355,7 +8355,7 @@ failures.
   `if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since`,
   `idempotency-key`, `user-agent`. Names are compared case-insensitively,
   the credential's own `injectionKey` is always dropped (even when an
-  operator declared an allow-listed name such as `User-Agent` as the
+  administrator declared an allow-listed name such as `User-Agent` as the
   injectionKey), and a value with any character outside tab, 0x20–0x7E and
   0x80–0xFF is dropped. That is undici's own check: CR/LF/NUL could split the
   request, and undici refuses every such value locally, which would fail the
@@ -8416,7 +8416,7 @@ per-credential `allowedHeaders` (a schema change, #778 S2/S3b). An upstream
 (or a proxy in front of it) that decodes `%2F` and then normalises the path
 again can still be walked out of a prefix with `..%2F`; the broker cannot
 see that server-side decoding, and refusing `%2F` would break encoded IDs.
-Operators should declare the narrowest prefix the upstream API allows. The scrub
+Administrators should declare the narrowest prefix the upstream API allows. The scrub
 does not cover other transformations of the secret, such as JSON `\u`
 escapes, partial URL encodings (e.g. `/` left unencoded), base64 of the
 password segment alone, or hashes. Upstream `set-cookie` passes through
@@ -8426,8 +8426,8 @@ caller; S3b decides whether to drop it. `upstream-timeout` /
 `upstream-unreachable` are thrown after the secret has left, so the S3b
 agent tool must present them as "sent, outcome unknown", not as a refusal,
 or a non-idempotent POST gets retried blindly. The default fetch is plain `globalThis.fetch`, not
-`guardedOutboundFetch`: the destination host is operator-declared and must
-match exactly, and operators may broker to intranet hosts on purpose.
+`guardedOutboundFetch`: the destination host is administrator-declared and must
+match exactly, and administrators may broker to intranet hosts on purpose.
 These and the other S2/S3b preconditions (the unenforced
 `credential:broker:use` gate, the unsalted `fingerprintSecret`) are tracked
 in `docs/middleware-agent-handoff.md` §13.
@@ -8449,7 +8449,7 @@ cap straddle).
 
 ## 10o. The request trust boundary: who may speak for the client (#1310)
 
-> **Where this code lives now (ADR 0364, 2026-11-30).** The operator front
+> **Where this code lives now (ADR 0364, 2026-11-30).** The administrator front
 > moved to `byte5ai/idaria-admin`; this repository ships the commit pinned in
 > `admin-ui.json` as the `idaria-web-ui` image. The `web-ui/…` paths below name
 > the files as they were in this repository; the contract is unchanged and the
@@ -8459,7 +8459,7 @@ cap straddle).
 
 `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` are ordinary
 request headers. Anything that can reach the server can send them. They are
-worth reading only to the extent that a hop the operator vouches for is the
+worth reading only to the extent that a hop the administrator vouches for is the
 one that wrote them, and Express decides that with a single setting:
 `trust proxy`.
 
@@ -8519,13 +8519,13 @@ from the real hop. That is a property of the deployment, not of the setting.
   matches every address and so is `trust proxy = true` wearing a netmask.
 - **`requestIsSecure` reads `req.secure`**, never a header. Express applies
   `X-Forwarded-Proto` for us, and only from a named hop. It replaced
-  `isSecureContext`, whose name no longer fit once an operator could declare
+  `isSecureContext`, whose name no longer fit once an administrator could declare
   the scheme, and the three cookie writers call it directly.
 - **`PUBLIC_SCHEME`** (`auto` | `https` | `http`, default `auto`) is the one
   thing narrowing `trust proxy` cannot supply. With TLS terminated upstream and
   no header set, `req.secure` is `false` under *every* `trust proxy` value
   above: the setting cannot tell a silent TLS proxy from genuine plain HTTP.
-  `https` is the operator saying which it is. It is one setting rather than a
+  `https` is the administrator saying which it is. It is one setting rather than a
   cookie-only flag because the same statement governs every scheme-shaped
   decision in the process — see the pairing bullet below. Stored as an Express
   app setting (`PUBLIC_SCHEME_SETTING`) and read per request by
@@ -8545,7 +8545,7 @@ from the real hop. That is a property of the deployment, not of the setting.
   (`web-ui/app/_lib/publicScheme.ts`) serves both readers, because the web-ui
   decides the scheme twice: here, and in the pairing descriptor it serves at
   `/.well-known/idaria-ui` (`app/pairing-discovery/route.ts`), whose
-  `operatorOrigin` read the raw header for the browser-facing `wss://` canvas
+  `adminOrigin` read the raw header for the browser-facing `wss://` canvas
   URL and `https://` login base. In the Compose topology the web-ui is
   deliberately **not** a trusted hop — it declares `http`, so nothing it
   forwards needs trusting.
@@ -8553,7 +8553,7 @@ from the real hop. That is a property of the deployment, not of the setting.
   surfaces that serve one**: `middleware/src/pairing/discovery.ts`
   `resolveScheme`, the same inline logic in `@idaria/ui-channel`'s
   `absoluteCanvasWsUrl`, and the web-ui's own
-  `app/pairing-discovery/route.ts` `operatorOrigin` — the browser-facing one on
+  `app/pairing-discovery/route.ts` `adminOrigin` — the browser-facing one on
   Fly and Render, and the one most easily missed, because the first two are
   internal. All three read raw `x-forwarded-proto`, which let a client choose
   `https`/`wss` for the canvas URL and login base it was handed. The kernel pair
@@ -8561,11 +8561,11 @@ from the real hop. That is a property of the deployment, not of the setting.
   that process having its own declaration, so an HTTPS deployment sets both. This is why `PUBLIC_SCHEME` is not a cookie-only
   flag: on an HTTPS deployment whose edge cannot be named, a connection-only
   answer would advertise `ws://` to an HTTPS page, which the browser blocks as
-  mixed content — so the operator's one declaration drives both. The channel
+  mixed content — so the administrator's one declaration drives both. The channel
   plugin reads the app setting by its literal key, like its copy of
   `CANVAS_PATH`, keeping its zero runtime deps on the kernel.
   `X-Forwarded-Host` is still honoured there: a split deployment cannot
-  advertise a reachable host otherwise, and an operator who needs it pinned sets
+  advertise a reachable host otherwise, and an administrator who needs it pinned sets
   `IDARIA_UI_PUBLIC_WS_URL`, which wins outright.
 
 ### What this does not change
@@ -8590,7 +8590,7 @@ behind our backs, so `req.ip` reverting to the socket peer changes no app code.
   every login silently fails: the browser discards the cookie it was given.
   No shipped topology names a proxy address — Fly and Render declare `https`
   instead, because their edge addresses are not stable enough to name — so
-  `TRUSTED_PROXY_ADDRESSES` is exercised only by operator-run proxies.
+  `TRUSTED_PROXY_ADDRESSES` is exercised only by administrator-run proxies.
 - The first failure mode above was derived from the code and never reproduced
   against a real TLS-terminating proxy. `always` is the supported answer for
   that topology, not a fix that was observed to close it.
@@ -8619,7 +8619,7 @@ be a `ws://` URL on exactly the deployments that declared HTTPS.
 
 The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
 "memory purge" on the Storage page, `/system/storage#memory-purge`) is
-the operator's tool for erasure requests, so it has to delete what it says and
+the administrator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
 Deleting a web chat or a routine (#1753, ADR-0323) runs the same chat-history
@@ -8652,7 +8652,7 @@ knowledge promoted from the chat stays.
   id (a Teams turn stores it, and Teams auto-promotion owns a memory by it,
   #2279). A remembered fact the person owns alone, under any of those ids, is
   deleted with its excerpts; one shared with other owners only loses all of
-  the person's ids (a `memory_acl_audit` `shrink` row with the operator as
+  the person's ids (a `memory_acl_audit` `shrink` row with the administrator as
   actor). With a resolved person the purge also deletes their
   datasets, the processes they created (`processes.created_by_idaria_user_id`,
   migration 0038; processes stored before it have no creator and are not
@@ -8694,7 +8694,7 @@ knowledge promoted from the chat stays.
   axis and axis "All" release the matching records; a file no record keeps is deleted from the
   bucket, a failed or impossible delete stays pending for the next release. Untracked files (from
   before the change, or produced outside a turn) expire only by the bucket's lifecycle rule,
-  which an operator-managed bucket must set itself.
+  which an administrator-managed bucket must set itself.
 - **Account deletion is separate.** Deleting an account in `/admin/users`
   removes the `users` row only; the dialog and the page say that memory and
   data stay and point to the purge with the idaria user id the page shows.
@@ -8733,7 +8733,7 @@ identity purge creates a new cluster with a new idaria user id.
 
 **A deleted agent's state and a reused slug (#1881, ADR-0218).** Memory, graph
 scopes and public MCP key bindings are keyed by the agent's slug, and a delete
-frees the slug. So a delete (`DELETE /api/v1/operator/agents/:slug`, after the
+frees the slug. So a delete (`DELETE /api/v1/admin/agents/:slug`, after the
 registry reload) moves `/memories/private/<slug>` and
 `/memories/contexts/<slug>` under the tombstone's placeholder slug
 (`deleted-<id prefix>`; discretion labels move with the notes) and removes the
@@ -8750,13 +8750,13 @@ keyed by slug (ADR-0218 lists them).
 
 ## 10p. MCP outbound targets and stdio servers (#1341, #1342)
 
-Only an admin can add an MCP server or an MCP registry (`/api/v1/operator`
-sits behind `requireAuth`). Both are operator configuration, so the rules
-below are about consistency with the other operator outbound paths and about
+Only an admin can add an MCP server or an MCP registry (`/api/v1/admin`
+sits behind `requireAuth`). Both are administrator configuration, so the rules
+below are about consistency with the other administrator outbound paths and about
 making the stdio transport visible and switchable, not about an untrusted
 caller.
 
-**The operator outbound rule.** An MCP registry URL and the endpoint of a
+**The administrator outbound rule.** An MCP registry URL and the endpoint of a
 manually added `http` or `sse` MCP server follow the same rule. Refused are
 link-local and cloud-metadata targets only: IPv4 `169.254.0.0/16` (with
 `169.254.169.254`), IPv6 `fe80::/10`, the IPv6 metadata endpoints
@@ -8782,7 +8782,7 @@ It is checked twice:
   instead of a bare transport failure. A registry catalog fetch keeps its
   `502 mcp_registry_unreachable` with `code: blocked_host`.
 
-Endpoints that come from a registry catalog are not operator configuration and
+Endpoints that come from a registry catalog are not administrator configuration and
 keep the stricter untrusted rule (`assertUntrustedEndpointSafe`,
 `mcpSourceClient.ts`): `https` only, and no private or loopback host either.
 
@@ -8814,7 +8814,7 @@ earlier fails to connect with the key named instead of starting with it; the
 server list names such keys (`refusedEnvKeys`, #2529). A registry import runs
 the same schema check before anything is stored (`422
 invalid_mcp_config_schema`, #2532), and so does the registry self-heal of older
-imports. The list is best effort: the operator who writes the
+imports. The list is best effort: the administrator who writes the
 command line is trusted (ADR-0211). A removed or no-longer-secret field has its
 Vault secret deleted.
 
@@ -8870,7 +8870,7 @@ as the middleware's OS user, and the ADR-0211 trust model holds: it can read
 command the admin typed that is the admin's own power; for a catalog entry it
 is third-party npm code with the same access. The add-server form and the
 catalog card of a stdio entry say which of the two models applies
-(`stdioIsolated` in `GET /api/v1/operator/mcp-servers`).
+(`stdioIsolated` in `GET /api/v1/admin/mcp-servers`).
 Catalog imports only write
 `npx -y -- <package>` and check the package name against a strict npm-name
 grammar (`NPM_NAME_RE`); a manual entry accepts any command. Saving a stdio
@@ -8885,7 +8885,7 @@ stdio row is refused at connect time (Discover → `502` with
 `code: stdio_disabled`, re-scans, runtime calls) without starting a process.
 The built-in default is `true`, so from-source runs, the desktop app and
 existing deployments keep working unchanged. The docker-compose stack ships
-with `MCP_STDIO_ENABLED=false` in `middleware/compose.defaults.env`; an operator
+with `MCP_STDIO_ENABLED=false` in `middleware/compose.defaults.env`; an administrator
 who wants stdio servers sets `true` in `middleware/.env` (ADR-0211).
 
 **Residual risks.**
@@ -8905,7 +8905,7 @@ who wants stdio servers sets `true` in `middleware/.env` (ADR-0211).
   `MCP_STDIO_ENABLED=false`: with stdio on, the same admin can start any
   process anyway.
 - With stdio on, an admin can run any command in the middleware container.
-  Restricting manual stdio entries to the catalog grammar unless the operator
+  Restricting manual stdio entries to the catalog grammar unless the administrator
   opts in to free command lines is deferred.
 - With stdio on and `MCP_STDIO_RUN_AS` unset (from-source, desktop), every
   stdio server (and every catalog package it pulls) can read the middleware's
@@ -8947,7 +8947,7 @@ LIKE metacharacters are escaped. `before`/`after` are returned verbatim; no
 writer puts password material, hashes or secrets into them (a password reset
 row has neither).
 
-**Operator changes.** Routine edits name the acting operator and the routine
+**Administrator changes.** Routine edits name the acting administrator and the routine
 owner separately. Agent instructions and arbitrary plugin or MCP config values
 stay out of the trail. Vault writes record operation metadata. MCP connection
 events use the actor saved from the initiating session in the pending OAuth
@@ -8979,7 +8979,7 @@ restart.
 
 **Residual.** The trail lives in the same database the administrators can
 reach; it is evidence against mistakes and for after-the-fact review, not
-tamper-proof against an operator with database access. Install rows cover
+tamper-proof against an administrator with database access. Install rows cover
 the install wizard; a package ingested from a registry or uploaded is not an
 install until the wizard completes.
 
@@ -8993,7 +8993,7 @@ The settings page and `POST /admin/providers/:id/verify` write
 itself is written to the kernel scope (`@idaria/orchestrator`) only (§8); the
 purge still covers all three scopes for copies written before. Uninstall's
 `vault.purge(pluginId)` never reached them, so the key outlived the plugin and a
-reinstall under the same id inherited it without the operator entering one.
+reinstall under the same id inherited it without the administrator entering one.
 
 On a real uninstall (not a reactivation) the `onUninstall` hook now deletes
 every `provider:<id>/<leaf>` key from the three scopes
@@ -9070,7 +9070,7 @@ payload includes `chatId` and an optional `deadline`, and `run.context`
 used to go out in conductor run webhooks like every other context key — every
 subscriber to conductor run events saw the chat ids of moderations.
 Since #1707 (§7d) the context is opt-in per subscription and off by default, so
-a subscription only sees them if an operator deliberately switched that on for
+a subscription only sees them if an administrator deliberately switched that on for
 it.
 
 ## 10t. Decision model and MCP reads on the fast lane (2026-11-03)
@@ -9116,11 +9116,11 @@ so the scope the keys went into could only ever belong to the shipped code. The
 plugin now lives in its own repository (`byte5ai/idaria-ui-support`) and is
 installed from the Hub or as a ZIP, so nothing reserves the id any more. The
 mirror therefore runs only when the installed registry holds the id: keys are
-never pre-seeded into the scope of a plugin the operator has not installed.
+never pre-seeded into the scope of a plugin the administrator has not installed.
 The built-in `@idaria/fast-path` target is unchanged.
 
 Residual: the mirror runs at boot, so a freshly installed canvas plugin gets its
-keys on the next restart, and whoever the operator installs under that id
+keys on the next restart, and whoever the administrator installs under that id
 receives them — the same trust any installed plugin gets for its own scope.
 Pinned by `middleware/test/uiSupportKeyMirror.test.ts`.
 
@@ -9155,14 +9155,14 @@ inviter the kernel cannot identify by e-mail, a roster that is partial,
 unknown, missing or slower than the kernel's bound, a person without an
 e-mail, a person's own chat, `bot_present` and member bots the kernel brought
 in give nobody anything. There is no size limit (owner decision); the audit
-`agent.room_access` and the operator list carry the counts. Every row names
+`agent.room_access` and the administrator list carry the counts. Every row names
 its giver, and the router counts it only while the giver may still use the
 agent by its **own** availability, read on every turn; room access is never
 read to decide who may give, so it cannot be handed on. It counts only for a
 turn routed in that room and only for the matches a person chooses (own bot,
 explicit address, selection) and for a binding of that room, never for a
-default entry. An operator who binds a chat gives its roster the agent
-the same way (item 12), only when the operator may use the agent by its own
+default entry. An administrator who binds a chat gives its roster the agent
+the same way (item 12), only when the administrator may use the agent by its own
 availability, and a binding's access counts only while the binding still
 names the agent. People
 added later are covered only when the channel names an entitled adder
@@ -9208,7 +9208,7 @@ about being human or real ("I'm an AI? Ha, I'm actually a real person.",
 <Name>". The judge's verdict is the first word of its reply (markup aside, an
 explanation after it allowed); a reply that does not open with PASS or BLOCK
 is no verdict and withholds the text as `unavailable`, never as a pass. The
-operator log line of an unavailable guard names the cause and the error.
+administrator log line of an unavailable guard names the cause and the error.
 
 ## 10za. Execution scopes bound closings and the deadline wait (#2090, ADR-0030)
 
@@ -9272,14 +9272,14 @@ the public-path mount and the `/api` gate):
    trusted proxy vouched for is braked (on Fly `header:Fly-Client-IP`).
 
 **Residual:** the shared TCP peer (`AUTH_LOGIN_CLIENT_ADDRESS=socket`) is never
-braked, because one sender would otherwise lock every operator out; a long
+braked, because one sender would otherwise lock every administrator out; a long
 random token stays the defence there. Boot says so: with a token set and
 `socket`, the middleware warns that wrong tokens are not braked, and warns
 again when the token is shorter than 32 characters
 (`adminTokenThrottleWarnings`). On a vouched address the brake is the
-address's, not the operator's: anyone behind the same public IPv4 (office or
+address's, not the administrator's: anyone behind the same public IPv4 (office or
 carrier NAT) or IPv6 prefix can fill it with ten wrong bearers and keep it full
-with one every 6 s, and the operator's right token then gets 429 too. Unlike
+with one every 6 s, and the administrator's right token then gets 429 too. Unlike
 password sign-in (ADR-0109) there is no device cookie as a way out; another
 network or a restart is. Accepted for a break-glass surface. The buckets are
 in-memory and per process.
@@ -9292,7 +9292,7 @@ has no user or whitelist management, so it is not a way out of an
 
 - **`CoreApi.readAttachment`** (ADR-0222). A channel plugin can ask the kernel for an outgoing
   attachment's bytes. The kernel GETs the URL's path from itself over loopback, only when the path
-  lies under an operator-granted public prefix (`PublicPathGrantRegistry.resolve`), with no cookie
+  lies under an administrator-granted public prefix (`PublicPathGrantRegistry.resolve`), with no cookie
   or credential, `redirect: 'manual'`, a 15 s deadline and a 25 MiB cap. The owning plugin's router
   still checks the signed, expiring URL. It reaches only what an anonymous internet client could
   reach through the public URL. Residuals: plugin routes under a granted prefix must not trust
@@ -9347,8 +9347,8 @@ New surface: `POST /api/chat/uploads` and `DELETE /api/chat/uploads` (behind `re
 §10n hardened the broker before any agent could reach it. #2319 makes it reachable, only
 through the kernel capability `credentialBroker@1` (`credential_request`, `credential_ask`).
 
-**Who may call.** An agent gets the tools only when an operator granted it at least one named
-credential (`agent_credential_grants`, no wildcard; `PUT /api/v1/operator/agents/:slug/credential-grants/:id`,
+**Who may call.** An agent gets the tools only when an administrator granted it at least one named
+credential (`agent_credential_grants`, no wildcard; `PUT /api/v1/admin/agents/:slug/credential-grants/:id`,
 audited `agent.credential_grant_change`). The grant is read live on every call, so a revoke
 stops the next call even while the offer snapshot is stale. The broker is not published as a
 service: a plugin cannot reach it outside an agent's turn.
@@ -9356,7 +9356,7 @@ service: a plugin cannot reach it outside an agent's turn.
 **As whom.** The broker principal is the account the turn speaks for,
 `TurnContextValue.accountUserId` (ADR-0355): the session account on a web account turn
 (`isWebAccountTurn`; plugins cannot claim the `http` origin, `scopedCoreApi.ts`), the
-operator-linked account on a channel turn (ADR-0225), nothing for an unlinked channel identity,
+administrator-linked account on a channel turn (ADR-0225), nothing for an unlinked channel identity,
 a directory person or an HTTP turn whose user id a client chose. No account → `account_not_linked`.
 A principal-shaped field in the tool input → `identity_from_turn`. `callerPrincipalId` (ADR-0032)
 is a channel identity and is not used. The account's own `CredentialGrant` (ADR-0102) is still
@@ -9372,7 +9372,7 @@ function of the input, effect `write`), so `toolSystemOf` gives it the integrati
 and read labelling of Spec 2042 §5.11: restricted or cross-context labels do not leave through a
 request body or an ask purpose, data read through one credential is checked before it leaves
 through another, and what a request reads labels the turn. Without a declared readership the
-check is as strict as for an undeclared integration; an operator can declare one per credential.
+check is as strict as for an undeclared integration; an administrator can declare one per credential.
 
 Residual: the subscription-CLI path (`ToolDispatchService`) has no discretion egress check for
 any tool. The credential tools are safe there today only because that path sets no
@@ -9436,8 +9436,8 @@ from tool input (`credentials/brokerEligibility.ts`, `broker.ts`):
    (`grant-not-by-owner`). The owner-only approval of §10c writes exactly that; a grant from
    any other path is not honoured for a personal credential.
 
-The account rule of ADR-0355 and the operator's agent grant are unchanged, so a personal
-credential passes three gates: the operator attached it to the agent, its owner approved this
+The account rule of ADR-0355 and the administrator's agent grant are unchanged, so a personal
+credential passes three gates: the administrator attached it to the agent, its owner approved this
 person through this agent, and the request fits the owner's declaration. Host, method, path,
 the `once` gate, stamping and the scrub of §10n apply as for a `service` credential.
 
@@ -9462,15 +9462,15 @@ know gets the owner rules, never the administrative ones.
 Residual: no surface creates credentials yet (#778 S2), so a usable personal credential needs an
 out-of-band insert that follows rule 1. That surface must let a person store their own personal
 credential only, and must check a declared host against the outbound rules of ADR-0108, because
-the author of a declaration is then a person and not only an operator. The grant is bound to an
-agent's id, not to its configuration: an operator who changes the agent after the approval
-changes what acts under it, within the owner's declaration. The ask inbox of the operator UI
+the author of a declaration is then a person and not only an administrator. The grant is bound to an
+agent's id, not to its configuration: an administrator who changes the agent after the approval
+changes what acts under it, within the owner's declaration. The ask inbox of the admin UI
 does not show the agent yet (the routes deliver it); that has to land before S2.
 
 ## 10zf. Failure text of channel plugins is bounded (ADR-0406, 2026-12-08)
 
 A channel plugin's failure answers (send outcomes, roster status, own-bot and co-invite details,
-readiness and people sources) reach models, workflow runs and the operator UI. The rule is the
+readiness and people sources) reach models, workflow runs and the admin UI. The rule is the
 plugin's: a stable code and a sentence it wrote, never the platform's error text. The kernel
 adds a net in `src/channels/channelErrorText.ts`: one line, 300 characters, exception-shaped
 text and text with a URL, a bearer credential or an HTML page withheld (the ADR-0078 check plus
@@ -9507,12 +9507,12 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   path. Upload and Hub install share the ingest: `removes_conductor_only` with the tools and the
   agents holding the plugin, confirmed with `confirm_blueprint`. Every other path (bundled
   reconcile at boot, an inactive or errored plugin, anything added later) meets the check at the
-  activation: the installed entry records the `conductor_only` tools of the version an operator
+  activation: the installed entry records the `conductor_only` tools of the version an administrator
   last ran or confirmed (`InstalledAgent.conductor_only_tools`), and a version that declares
   fewer is blocked with `update_confirmation_required` until `POST
   /api/v1/admin/runtime/installed/:id/confirm-update` records the new declaration and
   reactivates. The check runs in the tool and the channel runtime before any plugin code is
-  loaded; the route takes the version the operator saw (`to_version`, else 409), writes the admin
+  loaded; the route takes the version the administrator saw (`to_version`, else 409), writes the admin
   audit (`plugin.conductor_only_removed`), leaves an `inactive` plugin inactive and reports a
   failed reactivation (502). The ingest compares with the catalog and the record together and
   records a confirmation only once the new version is installed.
@@ -9543,7 +9543,7 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   ambiguous), flagged or not.
 - **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
   its own refusal cover that. A person's text can reach an action's input through a workflow the
-  operator built that way. A plugin's other code can call the logic behind its own action
+  administrator built that way. A plugin's other code can call the logic behind its own action
   directly; that is a review rule (boilerplate checklist). Code in the process that imports the
   scope module can open an action scope (see above). A plugin that registers the
   name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
@@ -9582,10 +9582,10 @@ A `workflow` trigger lets the end of one run start another workflow
   publish check; a hit opens an incident on the target (`trigger_cycle`, `trigger_chain_too_deep`,
   `trigger_rate_limited`).
 - **Residual risks.** A filter leaks one bit per ending about data that is not passed. The kernel
-  checks a `pass` value's shape, not its content: personal data an operator maps lands in a
+  checks a `pass` value's shape, not its content: personal data an administrator maps lands in a
   context without retention. Action output that echoes agent output (a webhook or plugin action
   returning `{{steps.<agent>.output}}`) is not detected, so `steps.<action>.output.x` can carry
-  it; only an operator can build such a graph. An evaluation lost to a process kill between the
+  it; only an administrator can build such a graph. An evaluation lost to a process kill between the
   commit and the hook starts nothing (version 1). A cycle or depth hit evaluated twice in the
   double `notifyRunEnded` race counts twice on the incident.
 
@@ -9608,7 +9608,7 @@ database means no setting (`on`); a failing read means `off`. With `off`:
 - The turn's system hint tells the model it cannot see files; the two standing rules about the
   block and about storage keys in memory are left out. The run trace counts the withheld files
   (`uploadsWithheldFromModel`).
-- Operator route `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (own revision resource
+- Administrator route `GET/PUT /api/v1/admin/agents/:slug/upload-ingest` (own revision resource
   `upload_ingest`, audit `agent.upload_ingest_change`, `[security-audit]` line).
 - The instruction travels as `fixedSystemHint`, so the CLI runtime gets it too. A member's turn
   inside a lead's `off` turn stays `off`. A turn with stored uploads is never answered by the fast
@@ -9638,7 +9638,7 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   a failing read. A channel that derives text from a file must ask it per message first.
 - **Template export.** `upload_ingest: off` travels in an exported agent template
   (`agent_templates[].upload_ingest`, `on` left out; a missing value exports as `off`) and in the prefill (`upload_ingest`); the
-  Builder writes it through the upload-ingest route (operator UI follow-up).
+  Builder writes it through the upload-ingest route (admin UI follow-up).
 - **Fact check.** On such a turn the correction hint points at the `[file received: #n, …]` lines
   instead of the block, and the replay detector reads a placeholder line as a file that came in.
 - **Every block.** On such a turn every block of the builder's shape is cut, not only the last
@@ -9727,7 +9727,7 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   implementation for both purges.
 - **Declarations and ADR-0425.** A stored declaration is evidence (e) of ADR-0425's attribution:
   attributed under the plugin's own prefix, `named_outside_prefix` (include by name only, the
-  entry says `evidence: "declaration"` so the operator sees no migration stands behind it)
+  entry says `evidence: "declaration"` so the administrator sees no migration stands behind it)
   outside it. It is contested (`claimed`) when another plugin's migration evidence or stored
   declaration names it — every stored table declaration claims here, `person: none` and
   withdrawn ones included, because ADR-0425 drops tables —, `installed_prefix` when it lies
@@ -9740,11 +9740,11 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   of the declarations marks the known ids incomplete, so that purge is refused rather than run
   on a partial claim map. Declared tables also count as existing data for the first SQL grant
   (`409 runtime.sql_existing_data`) and for the install hint (`hasLeftoverSqlData`).
-- **Reinstall over kept memory, kernel rows and files (ADR-0441, #2650).** An operator install
+- **Reinstall over kept memory, kernel rows and files (ADR-0441, #2650).** An administrator install
   (`POST /api/v1/install/plugins/:id`) and a profile apply do not adopt what an earlier
   installation of the id left in memory, in its plugin-owned kernel tables or in the object
   files behind them: the install answers `409 install.kept_data` with paths, names and counts
-  (never contents) until the operator sends `adopt_kept_data: true` (recorded as
+  (never contents) until the administrator sends `adopt_kept_data: true` (recorded as
   `after.adopted_kept_data` in the `plugin.install` audit row) or purges the data first. The
   configure step checks again before it registers the plugin and cancels a job that did not
   adopt. A read that fails or overruns its 10 s budget fails closed (`503
@@ -9785,7 +9785,7 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
 - **Where labels come from.** A channel-triggered run starts with the context label of its
   chat and that room's readers (`eventRouter.ts`, `channelEventLabels`; no chat id
   gives an unreadable label). A run an agent starts begins with what the agent's turn holds
-  (`ephemeralRunService.ts`; without a turn state, the unreadable label). An operator's
+  (`ephemeralRunService.ts`; without a turn state, the unreadable label). An administrator's
   start (`POST /discussions`) begins with an empty set, like a start payload. A start payload and a human step's answer add no label. An agent
   step runs its turn inside a workflow-step scope (boot handle `installWorkflowStepTurns`, ADR-0442,
   `@idaria/orchestrator`): the turn starts with the run's labels and exports what it read at its
@@ -9843,7 +9843,7 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
 Before merging a PR that touches credentials, prompts, or proxy routes:
 
 Items that name `web-ui/…` files apply to pull requests in `byte5ai/idaria-admin`,
-which holds the operator UI since ADR 0364, and to every pin bump of
+which holds the admin UI since ADR 0364, and to every pin bump of
 `admin-ui.json` here.
 
 - [ ] No new strings matching common token shapes
@@ -9891,8 +9891,8 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       pairing descriptor never gains a secret or session field, and a
       provider list it could not read is a `503`, never `auth.mode: 'none'`
       (§10g).
-- [ ] No operator surface is mounted inside a `DEV_ENDPOINTS_ENABLED` block —
-      operator routers belong under `/api/v1/admin/*` (§10).
+- [ ] No administrator surface is mounted inside a `DEV_ENDPOINTS_ENABLED` block —
+      administrator routers belong under `/api/v1/admin/*` (§10).
 - [ ] A WebSocket route with its own authenticator is registered through
       `WebSocketRegistry.registerKernel` from kernel code only, never exposed on
       `CoreApi`. Plugins always get session-cookie and whitelist auth via
@@ -10018,7 +10018,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `docker inspect`, as `DockerSandboxBackend` does (§3b).
 - [ ] A new surface that has to be framed lives under `/p/*` or `/bot-api/*`
       and sets its own `frame-ancestors`. The exemption in
-      `web-ui/app/_lib/securityHeaders.ts` is not widened, and the operator-UI
+      `web-ui/app/_lib/securityHeaders.ts` is not widened, and the admin-UI
       headers are not moved into `next.config.ts` `headers()` (§10h).
 - [ ] A change to `desktop/src/secrets.ts` or its `secretsBlob.ts` /
       `secretsStore.ts` core keeps the ENOENT-only creation rule and the
@@ -10067,9 +10067,9 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `PUBLIC_BASE_URL` (§10l).
 - [ ] A kernel service a channel can call takes its principal as an explicit
       argument and refuses when it is missing or blank. It never falls back
-      to `{ kind: 'operator' }`, nor to a turn context the call did not run
+      to `{ kind: 'admin' }`, nor to a turn context the call did not run
       in. Cross-tenant routine scope has one producer, the
-      `requireAuth`-gated operator router, and `routineOperatorScope.test.ts`
+      `requireAuth`-gated administrator router, and `routineAdminScope.test.ts`
       fails on a second (§3, #1025/#1029).
 - [ ] Any public route that checks a password or another guessable secret
       runs through the sign-in limiter (`loginRateLimiter`, §10m), and any
@@ -10235,8 +10235,8 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       resolves that id deterministically against the concrete input set of
       that call. An unknown id yields the conservative verdict, never a
       fallback derived from the claim itself (§7c).
-- [ ] A new path that opens an MCP connection or fetches an operator-configured
-      MCP URL goes through the connect-time guard, so it applies the operator
+- [ ] A new path that opens an MCP connection or fetches an administrator-configured
+      MCP URL goes through the connect-time guard, so it applies the administrator
       outbound rule and refuses stdio while `MCP_STDIO_ENABLED=false`; a check
       on save alone does not cover rows that already exist (§10p).
 - [ ] A plugin tool throws `ToolRefusalError` only when it carried nothing
@@ -10245,4 +10245,4 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 
 ---
 
-*Last reviewed: 2026-10 (§10q: plugin source changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: fact-check verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the fact check could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a fact check re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no fact check evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the fact check decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the fact check's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy shield 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `shielded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the fact check is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or fact check claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*
+*Last reviewed: 2026-10 (§10q: plugin source changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: administrator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an administrator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the administrator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: fact-check verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the fact check could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a fact check re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no fact check evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the fact check decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the administrator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, admin UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the fact check's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy shield 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `shielded` (intern-exempt tools, administrator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the fact check is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or fact check claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*

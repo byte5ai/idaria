@@ -1,7 +1,7 @@
 // Stages the built idaria runtime (middleware + web-ui) into desktop/runtime so
 // electron-builder can ship it as unpacked extraResources.
 //
-// Run AFTER building middleware and web-ui (the operator UI, checked out from
+// Run AFTER building middleware and web-ui (the admin UI, checked out from
 // byte5ai/idaria-admin at the commit pinned in admin-ui.json):
 //   (repo) $ cd middleware && npm run build
 //   (repo) $ node scripts/admin-ui-checkout.mjs

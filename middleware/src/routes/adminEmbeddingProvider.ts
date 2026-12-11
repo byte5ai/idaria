@@ -32,7 +32,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT, describeInternalError, READ_FA
  * `ADMIN_TOKEN` surface.
  *
  * WHY THIS IS NOT THE MEMORY-BACKEND PAGE. `memoryBackend.ts` only PERSISTS a
- * choice and tells the operator to restart. That is unacceptable here: the
+ * choice and tells the administrator to restart. That is unacceptable here: the
  * whole point of the #440 gate work is that a provider swap now takes effect
  * in-process — the knowledge-graph stores resolve their embedding client live
  * and the gate rewrites the vector columns on a width change. So this router
@@ -57,7 +57,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT, describeInternalError, READ_FA
  * this route hands to that re-evaluation, and only after `confirmDiscardVectors`.
  * Plugin activation never hands it over, so a deployment sitting on
  * `blocked/column-width-mismatch` that merely upgrades and restarts keeps its
- * corpus. `auto_migrate_vector_columns` is the operator's master switch over
+ * corpus. `auto_migrate_vector_columns` is the administrator's master switch over
  * the confirmed path, not a boot-path behaviour.
  *
  * SAFETY. Switching provider discards the stored corpus — a different width
@@ -357,7 +357,7 @@ function installedProviderIds(deps: AdminEmbeddingProviderDeps): string[] {
  * provider" only lists installed ones, and a second provider cannot be
  * installed while one is active, so the page names these together with the
  * steps (uninstall the current one, install, reactivate) instead of sending
- * the operator to a store that refuses the install.
+ * the administrator to a store that refuses the install.
  */
 function installableProviders(
   deps: AdminEmbeddingProviderDeps,
@@ -398,7 +398,7 @@ function activeProviderId(
  *
  * `plugin.ts` resolves it as `ctx.config.get('graph_tenant_id') ??
  * process.env['GRAPH_TENANT_ID'] ?? 'default'`, and `graph_tenant_id` IS an
- * operator-settable setup field in the KG manifest. This router used to price
+ * administrator-settable setup field in the KG manifest. This router used to price
  * the switch against the env value alone, so a deployment with
  * `graph_tenant_id: acme` and no env var counted vectors for tenant
  * `'default'`: `storedVectorTotal` came back 0, a same-width target computed
@@ -407,7 +407,7 @@ function activeProviderId(
  * corpus. GET reported `vectorsToDiscard: 0` for a populated corpus.
  *
  * Read live rather than captured: the field is editable in the Store UI, and a
- * value captured at boot would drift the moment an operator changes it.
+ * value captured at boot would drift the moment an administrator changes it.
  */
 function resolveGraphTenantId(deps: AdminEmbeddingProviderDeps): string {
   const configured = deps.installedRegistry.get(KG_NEON_ID)?.config?.[
@@ -427,7 +427,7 @@ function resolveGraphTenantId(deps: AdminEmbeddingProviderDeps): string {
  *
  * It is a MASTER SWITCH over the confirmed switch below, not a boot-path
  * behaviour: `'false'` forbids the destructive column rewrite even when the
- * operator confirms the discard here. `'true'` does not make a restart
+ * administrator confirms the discard here. `'true'` does not make a restart
  * destructive — activation never asks for the capability at all.
  */
 function autoMigrateEnabled(registry: InstalledRegistry): boolean {
@@ -500,7 +500,7 @@ export type CapabilityGapReason =
  *
  * A width mismatch does NOT stop the capability from being published — the
  * adapter publishes and the GATE refuses the writes. The page treats them as
- * one red box today, which is why an operator reads "no API key" when the real
+ * one red box today, which is why an administrator reads "no API key" when the real
  * state is "your columns are 768 wide and this model emits 384".
  */
 export interface WidthCollision {
@@ -528,7 +528,7 @@ function describeCapabilityGap(
     // #1857 — a sibling can only hold the service when a second provider is
     // installed. With the keyless adapter alone, complete weights and no
     // client mean it activated before the download finished: reactivating it
-    // is the whole fix, and blaming a second adapter sends the operator to
+    // is the whole fix, and blaming a second adapter sends the administrator to
     // uninstall one that does not exist.
     return installedProviderCount <= 1 ? 'weights-ready-reactivate' : 'not-published';
   }
@@ -619,7 +619,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
       // generic plugin-install UI, which deliberately does not re-gate — so
       // nothing is broken, but the graph is still governed by a verdict about
       // a model that is no longer active. Surfaced rather than left for an
-      // operator to notice by comparing two fields on the page.
+      // administrator to notice by comparing two fields on the page.
       providerDrift: describeProviderDrift(activeMetadata, gateStatus),
       capabilityPublished: deps.getEmbeddingClient() !== undefined,
       // OM-99 — WHY it is missing, in terms of the adapter that is installed.
@@ -642,7 +642,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
       gate: gateStatus,
       autoMigrateVectorColumns: autoMigrateEnabled(deps.installedRegistry),
       // #1818 — where the KG's dedup threshold came from (default, idaria's
-      // recommendation for a named provider, or the operator).
+      // recommendation for a named provider, or the administrator).
       dedupThresholdProvenance: readDedupThresholdProvenance(deps.installedRegistry),
       knowledgeGraphInstalled: deps.installedRegistry.has(KG_NEON_ID),
       graphAvailable: pool !== undefined,
@@ -727,7 +727,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
     const status = fetcher.status();
     if (status.missingFiles.length === 0) {
       // Nothing to do, and saying so beats a 202 that resolves instantly and
-      // leaves the operator wondering whether anything happened.
+      // leaves the administrator wondering whether anything happened.
       res.json({ ok: true, started: false, reason: 'already-complete', ...status });
       return;
     }
@@ -753,7 +753,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
    *    re-read the weights was a full restart;
    *  - the governed vector columns are 768 wide and EMPTY while the adapter
    *    emits 384, so the gate blocks writes. The only path allowed to change a
-   *    column width was an operator-confirmed provider SWITCH — and #1053
+   *    column width was an administrator-confirmed provider SWITCH — and #1053
    *    removes the surplus provider at boot, so there is no second provider to
    *    switch to and nothing to confirm;
    *  - both at once, which is what a beta tester actually hit.
@@ -886,7 +886,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
     // Only once the provider is genuinely serving: a threshold tuned for a
     // vector space nothing writes into would be noise. #1818 — written with
     // its provenance, so a later switch or uninstall can replace or remove
-    // idaria's own value while an operator value stays.
+    // idaria's own value while an administrator value stays.
     //
     // WHY IT DOES NOT TAKE EFFECT IMMEDIATELY. `process_dedup_threshold` is
     // read once, in the knowledge-graph plugin's `activate()`, and
@@ -1005,7 +1005,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
     try {
       regate = await applySwitch(deps, previousId, pluginId, {
         // THE destructive-capability handover. `destructive && !confirmed`
-        // already returned above, so this is true exactly when the operator
+        // already returned above, so this is true exactly when the admin
         // ticked the box in front of the discard count. Nothing else in the
         // system can hand this capability over — activation certainly cannot.
         allowDestructiveMigration: confirmDiscardVectors === true,
@@ -1032,7 +1032,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
         // Only claim a restore that was VERIFIED. A generic throw restores
         // nothing, and a rollback whose own `activate` failed restores nothing
         // either — both used to report `restoredProviderId: previousId`
-        // regardless, which sent the operator looking at the wrong provider.
+        // regardless, which sent the administrator looking at the wrong provider.
         details: { restoredProviderId: err.restoredProviderId },
       });
       return;
@@ -1040,7 +1040,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
 
     // #1818 — the threshold follows the model on a switch too (ADR-0080):
     // the target's recommendation replaces idaria's previous one, a target
-    // without one removes it, and an operator value stays.
+    // without one removes it, and an administrator value stays.
     const dedupThreshold = await reconcileRecommendedDedupThreshold(
       deps.installedRegistry,
       pluginId,
@@ -1079,7 +1079,7 @@ const GATE_MODEL_DIMENSION_SUFFIX = / \((\d+)d\)$/;
  * with the registry in the sense this warning means. Reporting it as drift
  * rendered the sentence "the verdict names <(gate evaluation failed: …)>" on a
  * page whose whole job is naming models. The gate's own `blocked` status
- * already tells the operator what is wrong there.
+ * already tells the administrator what is wrong there.
  */
 const GATE_FAILURE_SENTINEL = /^\(gate evaluation failed:/;
 
@@ -1237,7 +1237,7 @@ async function applySwitch(
   // is what re-points the knowledge-graph's embedding resolver at the client
   // that just took over — without it the switch would report success while the
   // graph kept embedding with the previous provider — and it is what rewrites
-  // the vector columns when the width changed and the operator confirmed it.
+  // the vector columns when the width changed and the administrator confirmed it.
   // Nothing is deactivated, so the shared `graphPool` survives.
   const reevaluate = readReevaluator(deps.getGateStatus());
   if (reevaluate === undefined) {

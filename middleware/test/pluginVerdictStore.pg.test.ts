@@ -11,7 +11,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 
 /**
  * PG-gated coverage for the plugin_verdicts store surface (issue #453,
- * second-review fix): the SQL upsert must clear an operator acknowledgement whenever a
+ * second-review fix): the SQL upsert must clear an administrator acknowledgement whenever a
  * re-scan under the same verifier_version WORSENS the severity relative to
  * the severity that was acknowledged, and keep it when the result is equal or
  * better — including across the scheduler's interim `pending` write.

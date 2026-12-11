@@ -6,11 +6,11 @@
  * contradictions), they are essentially the same statement said twice.
  * The detector persists each such pair as a `MergeCandidate` node with
  * two `DUPLICATE_OF` edges (one per offending MK) and surfaces them in
- * `/admin/duplicates` for operator-resolve.
+ * `/admin/duplicates` for administrator-resolve.
  *
  * Detection is **cosine-only** — no Haiku judgement pass. At ≥ 0.95 the
  * content overlap is high enough that one is a refinement / restatement
- * of the other. Operator picks `keep_a` / `keep_b` / `not_duplicate`.
+ * of the other. Administrator picks `keep_a` / `keep_b` / `not_duplicate`.
  */
 
 export type MergeCandidateStatus = 'open' | 'resolved' | 'dismissed';

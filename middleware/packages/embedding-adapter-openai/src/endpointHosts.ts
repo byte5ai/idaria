@@ -1,6 +1,6 @@
 /**
  * #1984 / ADR-0200 — the adapter sends texts and its API key only to a host
- * its manifest declares: `api.openai.com`, plus the hosts the operator listed
+ * its manifest declares: `api.openai.com`, plus the hosts the administrator listed
  * in `allowed_hosts` (`$config.allowed_hosts` in
  * `permissions.network.outbound`). A Base URL on any other host is refused at
  * activation, so a custom endpoint is an explicit, visible allow-list entry.

@@ -3,7 +3,7 @@
  *
  * The visual builder is a thin renderer over the config graph: every node is
  * a DB row, every edge is a relationship row. This module is the wire shape
- * that the backend (`GET /api/v1/operator/agents/:slug/graph`) serialises and
+ * that the backend (`GET /api/v1/admin/agents/:slug/graph`) serialises and
  * the web-ui canvas (xyflow) renders/mutates. Pure types — no runtime deps —
  * so both sides import the same contract from the plugin-api surface.
  *
@@ -75,7 +75,7 @@ export interface ModelPolicy {
   readonly fallback: 'none' | 'auto' | ModelRef;
 }
 
-/** What every agent reads as until an operator edits the policy. */
+/** What every agent reads as until an administrator edits the policy. */
 export const DEFAULT_MODEL_POLICY: ModelPolicy = { primary: 'auto', fallback: 'none' };
 
 // ── node DTOs ───────────────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ export interface AgentGraph {
   readonly edges: readonly CanvasEdge[];
 }
 
-/** Body of POST /api/v1/operator/agents/:slug/graph/edges. */
+/** Body of POST /api/v1/admin/agents/:slug/graph/edges. */
 export interface CreateEdgeRequest {
   readonly kind: EdgeKind;
   readonly source: string;

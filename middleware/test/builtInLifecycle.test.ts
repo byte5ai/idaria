@@ -194,9 +194,9 @@ describe('#1481 — an uninstalled built-in stays uninstalled', () => {
 
       assert.equal(registry.has('@test/gone'), false);
       assert.ok(optOuts.has('@test/gone'));
-      assert.ok(lines.some((l) => l.includes('@test/gone skipped — the operator uninstalled it')));
+      assert.ok(lines.some((l) => l.includes('@test/gone skipped — the administrator uninstalled it')));
       // #1498 — exactly the ids this boot added; the existing entry is not
-      // re-reported (its attachment is the operator's business).
+      // re-reported (its attachment is the administrator's business).
       assert.deepEqual(installed, ['@test/fresh']);
     });
   });

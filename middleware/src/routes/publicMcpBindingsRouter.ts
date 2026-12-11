@@ -1,7 +1,7 @@
 /**
- * W5-1 — the operator surface for `public_mcp_key_bindings`.
+ * W5-1 — the administrator surface for `public_mcp_key_bindings`.
  *
- * Mounted by `agentBuilder.ts` under the existing `/api/v1/operator` parent, so
+ * Mounted by `agentBuilder.ts` under the existing `/api/v1/admin` parent, so
  * it reuses the web-ui's `callJson` base and needs no new mount point.
  *
  * WHY A SEPARATE FILE RATHER THAN THREE MORE HANDLERS IN `agentBuilder.ts`.
@@ -16,7 +16,7 @@
  * only arrangement in which a missing gate is actually observable.
  *
  * The gate below is copied from `harness-channel-api/src/adminKeysRouter.ts`
- * (issue #438), not reinvented: same `operatorAuth.hasValidSession` call, same
+ * (issue #438), not reinvented: same `adminSession.hasValidSession` call, same
  * 503-when-unwired / 401-on-missing / 401-on-invalid triple, same `{code,
  * message}` body shape `requireAuth` returns. Two admin surfaces that answer
  * "who are you" differently is how one of them ends up subtly weaker.
@@ -24,7 +24,7 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 
-import { readOperatorAuditState, recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { readAdminAuditState, recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import type {
   PublicMcpKeyBindingAdminRow,
   PublicMcpKeyBindingAdminStore,
@@ -32,10 +32,10 @@ import type {
 } from '../mcp/publicMcpKeyBindingsAdmin.js';
 import { validateBindingInput } from '../mcp/publicMcpKeyBindingsAdmin.js';
 
-/** The subset of `OperatorAuthAccessor` this router needs. Structural rather
+/** The subset of `AdminSessionAccessor` this router needs. Structural rather
  *  than an import of the plugin-api type so the middleware's own routes do not
  *  take a dependency on the plugin surface just to type one method. */
-export interface OperatorSessionCheck {
+export interface AdminSessionCheck {
   hasValidSession(cookieHeader: string | undefined): Promise<boolean>;
 }
 
@@ -48,7 +48,7 @@ export interface OperatorSessionCheck {
  * fully-configured-LOOKING binding that reaches zero tools forever, visually
  * indistinguishable from a working one. A warning is that missing distinction —
  * carried on the write response AND on every list row, so a typo made before
- * this shipped is still flagged the next time an operator opens the pane.
+ * this shipped is still flagged the next time an administrator opens the pane.
  */
 export interface BindingWarning {
   /** #1949 — `key_revoked` / `key_expired` name a key that exists but can no
@@ -100,7 +100,7 @@ export interface PublicMcpBindingsRouterOptions {
   readonly audit?: Pick<AdminAuditLog, 'record'>;
   /** Absent ⇒ every route 503s, BEFORE any handler runs. Never a fallback to
    *  "unauthenticated but mounted". */
-  readonly operatorAuth?: OperatorSessionCheck;
+  readonly adminSession?: AdminSessionCheck;
   /** Absent ⇒ existence is never checked (an older host, or a test that does not
    *  exercise it): every id is accepted and no row is annotated, exactly the
    *  pre-#571 behaviour. Wired, it turns a typo'd `agent_id` into a 400 and a
@@ -127,7 +127,7 @@ export function createPublicMcpBindingsRouter(
   function priorBinding(store: PublicMcpKeyBindingAdminStore, keyId: string) {
     const get = store.get?.bind(store);
     return options.audit && get
-      ? readOperatorAuditState(() => get(keyId))
+      ? readAdminAuditState(() => get(keyId))
       : Promise.resolve('unknown' as const);
   }
 
@@ -136,7 +136,7 @@ export function createPublicMcpBindingsRouter(
     before: PublicMcpKeyBindingAdminRow | undefined | 'unknown',
     after: PublicMcpKeyBindingAdminRow,
   ): Promise<void> {
-    await recordOperatorAudit(options.audit, req, {
+    await recordAdminAudit(options.audit, req, {
       action: 'mcp_server.public_binding_change',
       target: 'public-mcp-key:' + after.keyId,
       before: before === 'unknown' ? before : auditView(before),
@@ -144,25 +144,25 @@ export function createPublicMcpBindingsRouter(
     });
   }
 
-  // Fail-closed operator-session gate, applied to every route below. Copied
+  // Fail-closed admin-session gate, applied to every route below. Copied
   // verbatim in behaviour from `adminKeysRouter.ts:76-110`.
   // `router` is called from the check and is no layer after it, so a refusal
   // leaves nothing to continue with (ADR 0449).
   const gated = Router();
   gated.use((req: Request, res: Response, next: NextFunction) => {
-    const { operatorAuth } = options;
-    if (!operatorAuth) {
-      // No operatorAuth wired (an older host, or a narrow test/migration
+    const { adminSession } = options;
+    if (!adminSession) {
+      // No adminSession wired (an older host, or a narrow test/migration
       // context) — refuse to serve rather than silently mounting a write path
       // to an authorization table with no auth check at all.
       res.status(503).json({
-        code: 'operator_auth.unavailable',
-        message: 'operator auth unavailable',
+        code: 'admin_session.unavailable',
+        message: 'admin auth unavailable',
       });
       return;
     }
     const cookieHeader = req.headers.cookie;
-    return operatorAuth.hasValidSession(cookieHeader).then(
+    return adminSession.hasValidSession(cookieHeader).then(
       (valid) => {
         if (valid) {
           router(req, res, next);
@@ -185,10 +185,10 @@ export function createPublicMcpBindingsRouter(
   /**
    * Logs the real error and answers with a fixed string.
    *
-   * The operator gate runs first, so nothing here reaches an anonymous caller —
+   * The administrator gate runs first, so nothing here reaches an anonymous caller —
    * but pg errors name tables, columns and constraints, sometimes carry the
    * connection host, and land verbatim in browser devtools and whatever ships
-   * the UI's logs. None of that helps the operator and all of it helps whoever
+   * the UI's logs. None of that helps the administrator and all of it helps whoever
    * reads those logs next.
    */
   function fail(res: Response, code: string, err: unknown): void {
@@ -363,7 +363,7 @@ export function createPublicMcpBindingsRouter(
     // `key_id` a vault record, neither a foreign key the DB could enforce.
     //
     // The two halves diverge on purpose. The agent registry is authoritative
-    // in-process, so a typo'd agent is a HARD reject — better a 400 the operator
+    // in-process, so a typo'd agent is a HARD reject — better a 400 the admin
     // sees now than a row that looks configured and silently reaches nothing. A
     // `undefined` set means the registry could not be read; that is "cannot
     // tell", never "unknown", so it does NOT reject.
@@ -388,10 +388,10 @@ export function createPublicMcpBindingsRouter(
       }
 
       // #1949 — a key has ONE binding, so saving for a key that already has one
-      // replaces agent, tools and budget. That needs the operator's explicit
+      // replaces agent, tools and budget. That needs the administrator's explicit
       // `replace: true`; without it the save is a 409 naming what is stored, so
       // a mistyped or already-bound key id cannot silently wipe a colleague's
-      // binding. Check-then-write is not atomic; two operators racing on the
+      // binding. Check-then-write is not atomic; two administrators racing on the
       // same key within milliseconds is accepted.
       if (rawReplace !== true) {
         const existing = (await store.list()).find((r) => r.keyId === validated.value.keyId);
@@ -412,7 +412,7 @@ export function createPublicMcpBindingsRouter(
       await auditBinding(req, created ? undefined : previous ?? 'unknown', binding);
 
       // The key is only ever a WARNING (see `keyUnknownWarning`): the write
-      // still succeeds and the row is stored, but the operator is told the key
+      // still succeeds and the row is stored, but the administrator is told the key
       // does not resolve rather than being left to discover it when the
       // integration reaches zero tools. Checked AFTER the upsert so a vault read
       // failure cannot cost a legitimate save.
@@ -421,7 +421,7 @@ export function createPublicMcpBindingsRouter(
       const warnings = keyNote ? [keyNote] : [];
 
       // 201 only for a row that did not exist. "Created" over an existing
-      // binding is the operator's only per-request hint that they landed on
+      // binding is the administrator's only per-request hint that they landed on
       // somebody else's row — spending it on every save makes it worthless.
       res.status(created ? 201 : 200).json({
         binding: warnings.length > 0 ? { ...binding, warnings } : binding,
@@ -432,7 +432,7 @@ export function createPublicMcpBindingsRouter(
   });
 
   // ── Revoke / restore (park and un-park, never delete) ───────────────────
-  // A revoked binding keeps its configured tool lists so an operator can see
+  // A revoked binding keeps its configured tool lists so an administrator can see
   // what the integration USED to reach, and can restore it without
   // reconstructing the allowlist from memory. `DELETE` exists on the store for
   // completeness but is deliberately not exposed here: the destructive path
@@ -440,7 +440,7 @@ export function createPublicMcpBindingsRouter(
   //
   // RESTORE IS ITS OWN ROUTE rather than a side effect of saving. Since an
   // upsert now preserves `enabled`, re-arming a key had to become something an
-  // operator does ON PURPOSE — and a dedicated route makes that intent legible
+  // administrator does ON PURPOSE — and a dedicated route makes that intent legible
   // in an access log, where `POST /:keyId` would not be.
   function setEnabledRoute(enabled: boolean, code: string) {
     return async (req: Request, res: Response): Promise<void> => {

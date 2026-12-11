@@ -70,7 +70,7 @@ export function loadConfig(env = process.env) {
   }
 
   // Fly needs a service→app mapping and a token per app. Both are validated
-  // here rather than at update time: an operator finding out mid-update that
+  // here rather than at update time: an administrator finding out mid-update that
   // one of two apps has no token is the worst moment to find out.
   const flyApps = {};
   const flyTokens = {};

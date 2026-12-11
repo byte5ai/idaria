@@ -7,11 +7,11 @@
  * detector persists each such pair as an `ExcerptMergeCandidate` node
  * with two `DUPLICATE_EXCERPT_OF` edges (one per offending excerpt)
  * and surfaces them in `/admin/duplicates` (Excerpts tab) for
- * operator-resolve.
+ * administrator-resolve.
  *
  * Detection is cosine-only (no Haiku) — at ≥ 0.97 the content overlap
  * is high enough that one excerpt is a near-verbatim restatement of
- * the other. Operator picks `keep_a` / `keep_b` / `not_duplicate`;
+ * the other. Administrator picks `keep_a` / `keep_b` / `not_duplicate`;
  * keep_a/keep_b delete the loser excerpt via `deleteExcerpt`.
  */
 

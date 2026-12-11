@@ -2,7 +2,7 @@
  * Spec 2042 §5.10 — a tool's declared PII fields (`ctx.tools.register(…,
  * { piiFields })`) at the Privacy Shield's data-plane boundary. Until now the
  * annotation had no reader. A declared column is masked whatever the
- * classifier or an operator's non-personal entry says; the declaration never
+ * classifier or an administrator's non-personal entry says; the declaration never
  * clears a field. Paths that name no row column are ignored.
  */
 
@@ -50,11 +50,11 @@ describe('declared PII fields', () => {
     assert.equal(declaredPiiColumns(undefined).size, 0);
   });
 
-  it('a declared column stays masked even where the operator cleared it', () => {
+  it('a declared column stays masked even where the administrator cleared it', () => {
     const store = storeWith('hr_list:department_id');
     const cleared = store.internToolResult('hr_list', ROWS);
     const dept = store.get(cleared.datasetId)!.schema.fields.find((f) => f.path === 'department_id')!;
-    assert.equal(dept.classification, 'safe-cleartext', 'precondition: the operator entry clears it');
+    assert.equal(dept.classification, 'safe-cleartext', 'precondition: the administrator entry clears it');
 
     const declared = store.internToolResult('hr_list', ROWS, undefined, [
       { path: '[].department_id[1]', idPath: '[].department_id[0]' },

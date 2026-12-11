@@ -259,7 +259,7 @@ describe('RunDiscretion.checkIntegration (ADR 0438 §3)', () => {
     assert.equal(decision.allowed, false);
   });
 
-  it('uses the operator declaration for a declared integration and ignores it for an undeclared one', async () => {
+  it('uses the administrator declaration for a declared integration and ignores it for an undeclared one', async () => {
     const { port } = fakePort({ declarations: { crm: CRM_DECLARED } });
     const rd = new RunDiscretion({ port });
     // Readers of the CRM ⊆ readers of the room: allowed.

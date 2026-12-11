@@ -10,7 +10,7 @@ import {
 
 // #1705 — the status→event mapping used to be an inline ternary in index.ts's
 // notifyRunEnded hook ("completed ? run.completed : run.failed"), which delivered an
-// operator cancel as `run.failed` carrying `payload.status: "cancelled"`. It lives
+// administrator cancel as `run.failed` carrying `payload.status: "cancelled"`. It lives
 // here now, so the mapping itself can be asserted without standing up a conductor.
 
 describe('conductor webhook event vocabulary (#1705)', () => {

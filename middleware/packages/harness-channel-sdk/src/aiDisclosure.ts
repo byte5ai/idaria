@@ -17,7 +17,7 @@
  *
  * This module ships the reusable primitives — the shipping-default policy, the
  * DE/EN text composer, the first-turn-per-scope fold decision and the
- * apply step. Per-turn resolution (which channel, which locale, operator setup
+ * apply step. Per-turn resolution (which channel, which locale, administrator setup
  * fields) is wired in the agent runtime in #644; the machine-readable envelope
  * marker for the API/MCP paths is the separate #647 (provenance.ts).
  */
@@ -32,11 +32,11 @@ import {
 } from './disclosureFrequency.js';
 
 /**
- * Disclosure verbosity. `'off'` is reachable ONLY through explicit operator
+ * Disclosure verbosity. `'off'` is reachable ONLY through explicit administrator
  * configuration — never the shipping default, and not settable from within a
- * turn (a turn does not construct an operator-sourced policy; only the
- * operator's instance config does). See {@link applyAiDisclosure}, which
- * refuses an `'off'` that is not operator-sourced.
+ * turn (a turn does not construct an administrator-sourced policy; only the
+ * administrator's instance config does). See {@link applyAiDisclosure}, which
+ * refuses an `'off'` that is not administrator-sourced.
  */
 export type AiDisclosureLevel = 'standard' | 'concise' | 'off';
 
@@ -45,7 +45,7 @@ export type AiDisclosureLevel = 'standard' | 'concise' | 'off';
  * the harness, never by the model. Present on every turn the disclosure is
  * active (even when the line is NOT folded into `text`: a field that appears
  * only when folded cannot tell a client the state is still active). Absent only when an
- * operator turned it `'off'`.
+ * administrator turned it `'off'`.
  */
 export interface AiDisclosure {
   /** The composed, ready-to-render disclosure line (the same text folded into
@@ -58,23 +58,23 @@ export interface AiDisclosure {
    *  rich-UI channel label or localize its own chrome around the line. */
   readonly locale: string;
   /** Where the effective level came from: the shipping default, or the
-   *  operator's instance config. Makes a deviation from the delivered state
+   *  administrator's instance config. Makes a deviation from the delivered state
    *  visible instead of silent (epic #642). */
-  readonly source: 'default' | 'operator';
+  readonly source: 'default' | 'admin';
   /**
-   * #644 — verbatim operator-authored addendum, folded into `text` on its own
+   * #644 — verbatim administrator-authored addendum, folded into `text` on its own
    * paragraph AFTER the marking line (never before, never in its place). Rides
    * the structured carrier so every path that forwards this disclosure —
    * including the ctx-less `toSemanticAnswer(result)` the proactive routine
    * runner calls — appends it too. Follows the `RoutineStaticMarkdownSection`
    * contract: renderer-verbatim, no LLM or data involvement. Absent when the
-   * operator set none. It can only ADD to the marking, never replace it: an
+   * administrator set none. It can only ADD to the marking, never replace it: an
    * `'off'` disclosure produces no {@link AiDisclosure} at all, so there is no
    * carrier for a note to ride (AC5).
    */
-  readonly operatorNote?: string;
+  readonly adminNote?: string;
   /**
-   * #2087 — the operator's frequency setting this answer was decided under.
+   * #2087 — the administrator's frequency setting this answer was decided under.
    * Absent on a disclosure that was resolved before the answer was decided.
    */
   readonly frequency?: AiDisclosureFrequency;
@@ -90,17 +90,17 @@ export interface AiDisclosure {
 }
 
 /**
- * The operator-resolvable policy for one channel. The shipping default is
- * {@link DEFAULT_AI_DISCLOSURE_POLICY}; an operator overrides `level`, `locale`
- * and, by doing so, flips `source` to `'operator'`. Per-channel resolution
- * (operator config → a policy per channel) and the setup fields that feed it
+ * The administrator-resolvable policy for one channel. The shipping default is
+ * {@link DEFAULT_AI_DISCLOSURE_POLICY}; an administrator overrides `level`, `locale`
+ * and, by doing so, flips `source` to `'admin'`. Per-channel resolution
+ * (administrator config → a policy per channel) and the setup fields that feed it
  * land with the agent runtime in #644; this module carries the shape and the
  * shipping default only.
  */
 export interface AiDisclosurePolicy {
   readonly level: AiDisclosureLevel;
-  readonly source: 'default' | 'operator';
-  /** Operator locale override; absent → the per-turn / channel locale, then `'de'`. */
+  readonly source: 'default' | 'admin';
+  /** Administrator locale override; absent → the per-turn / channel locale, then `'de'`. */
   readonly locale?: string;
   /** #2087 — how often the visible markers appear; absent → `channel_default`. */
   readonly frequency?: AiDisclosureFrequency;
@@ -110,7 +110,7 @@ export interface AiDisclosurePolicy {
 
 /**
  * The delivered state: active, standard verbosity, and `source: 'default'` so a
- * later operator override is distinguishable from it. Frozen so no caller can
+ * later administrator override is distinguishable from it. Frozen so no caller can
  * mutate the value every path shares (same guard as ENVELOPE_PROVENANCE in
  * provenance.ts).
  */
@@ -156,7 +156,7 @@ export class InMemoryDisclosureSeenStore implements DisclosureSeenStore {
 /** Options for {@link composeDisclosureText}. */
 export interface ComposeDisclosureOptions {
   /**
-   * Assistant display name to weave into the sentence when the operator gave
+   * Assistant display name to weave into the sentence when the administrator gave
    * the assistant one. The shipping default is name-less — a generic
    * AI-system disclosure that is correct without any configuration.
    */
@@ -204,7 +204,7 @@ export function composeDisclosureText(
 /** Inputs to {@link applyAiDisclosure}. All optional — the zero-config call
  *  resolves the shipping default and folds it (AC1). */
 export interface ApplyAiDisclosureContext {
-  /** Resolved operator policy for this channel; absent → the shipping default. */
+  /** Resolved administrator policy for this channel; absent → the shipping default. */
   readonly policy?: AiDisclosurePolicy;
   /** A disclosure the agent runtime already resolved this turn (#644). When
    *  present it is used verbatim and `policy` is not consulted — the single
@@ -236,35 +236,35 @@ export interface ApplyAiDisclosureContext {
   /** #2087 — clock, epoch ms. Tests inject it. */
   readonly now?: number;
   /**
-   * #644 — verbatim operator-authored addendum appended after the marking line
+   * #644 — verbatim administrator-authored addendum appended after the marking line
    * when the line is folded. Ignored when a pre-resolved {@link disclosure} is
    * supplied (that carrier already fixes its own note). Blank / whitespace-only
    * is treated as absent.
    */
-  readonly operatorNote?: string;
+  readonly adminNote?: string;
 }
 
 /** Result of {@link applyAiDisclosure}: the (possibly folded) text plus the
  *  structured field to forward. `aiDisclosure` is omitted only for an
- *  operator `'off'`. */
+ *  administrator `'off'`. */
 export interface ApplyAiDisclosureResult {
   readonly text: string;
   readonly aiDisclosure?: AiDisclosure;
 }
 
 /** Resolve the structured disclosure from a policy, enforcing the `'off'`
- *  invariant. Returns `undefined` only for a legitimate operator `'off'`. */
+ *  invariant. Returns `undefined` only for a legitimate administrator `'off'`. */
 function resolveFromPolicy(ctx: ApplyAiDisclosureContext): AiDisclosure | undefined {
   const policy = ctx.policy ?? DEFAULT_AI_DISCLOSURE_POLICY;
-  // AC2: `'off'` is reachable ONLY through explicit operator configuration. An
-  // off policy that is not operator-sourced (the shipping default is never off;
+  // AC2: `'off'` is reachable ONLY through explicit administrator configuration. An
+  // off policy that is not administrator-sourced (the shipping default is never off;
   // a turn cannot silence itself) is not a legitimate opt-out — fall back to the
   // shipping default rather than honour it.
   const effective =
-    policy.level === 'off' && policy.source !== 'operator' ? DEFAULT_AI_DISCLOSURE_POLICY : policy;
+    policy.level === 'off' && policy.source !== 'admin' ? DEFAULT_AI_DISCLOSURE_POLICY : policy;
   if (effective.level === 'off') return undefined;
   const locale = normalizeDisclosureLocale(ctx.locale ?? effective.locale);
-  const operatorNote = ctx.operatorNote?.trim();
+  const adminNote = ctx.adminNote?.trim();
   return Object.freeze({
     text: composeDisclosureText(locale, effective.level, {
       ...(ctx.assistantName !== undefined ? { assistantName: ctx.assistantName } : {}),
@@ -272,7 +272,7 @@ function resolveFromPolicy(ctx: ApplyAiDisclosureContext): AiDisclosure | undefi
     level: effective.level,
     locale,
     source: effective.source,
-    ...(operatorNote ? { operatorNote } : {}),
+    ...(adminNote ? { adminNote } : {}),
     ...(effective.frequency !== undefined ? { frequency: effective.frequency } : {}),
     ...(effective.pauseMinutes !== undefined ? { pauseMinutes: effective.pauseMinutes } : {}),
   });
@@ -284,7 +284,7 @@ function resolveFromPolicy(ctx: ApplyAiDisclosureContext): AiDisclosure | undefi
  * "resolve once per turn" half of the split: the agent runtime calls it to place
  * the marker on `ChatTurnResult.aiDisclosure`, and each output path then folds
  * that same marker via {@link applyAiDisclosure} (`disclosure: …`). Returns
- * `undefined` only for a legitimate operator `'off'` (AC2). One derivation,
+ * `undefined` only for a legitimate administrator `'off'` (AC2). One derivation,
  * both paths — the same reason `deriveAgentsConsulted` was extracted.
  */
 export function resolveAiDisclosure(
@@ -312,11 +312,11 @@ function shouldFold(scope: string | undefined, seen: DisclosureSeenStore | undef
 
 /** Fold the disclosure block into the answer as its own paragraph(s) — the same
  *  honest-degradation fold `withMcpInputPrompt` uses so the line never runs
- *  into the model's prose. The operator note (#644), when present, is appended
+ *  into the model's prose. The administrator note (#644), when present, is appended
  *  AFTER the marking line on its own paragraph: it can only add to the marking,
  *  never stand in its place (AC5). */
-function foldDisclosure(answer: string, line: string, operatorNote?: string): string {
-  const block = operatorNote ? `${line}\n\n${operatorNote}` : line;
+function foldDisclosure(answer: string, line: string, adminNote?: string): string {
+  const block = adminNote ? `${line}\n\n${adminNote}` : line;
   return answer.trim().length > 0 ? `${answer}\n\n${block}` : block;
 }
 
@@ -334,7 +334,7 @@ export function withoutFoldedAiDisclosure(
   disclosure: AiDisclosure | undefined,
 ): string {
   if (!disclosure) return answer;
-  const block = foldDisclosure('', disclosure.text, disclosure.operatorNote);
+  const block = foldDisclosure('', disclosure.text, disclosure.adminNote);
   if (block.length === 0 || !answer.endsWith(block)) return answer;
   if (answer === block) return '';
   const paragraph = `\n\n${block}`;
@@ -348,7 +348,7 @@ export function withoutFoldedAiDisclosure(
  *
  * Zero-config (`applyAiDisclosure(answer)`) resolves the shipping default and
  * folds it — the marking is present with no configuration at all (AC1). An
- * operator `'off'` returns the answer untouched and no structured field (AC2).
+ * administrator `'off'` returns the answer untouched and no structured field (AC2).
  * An undeterminable scope folds rather than omits (AC3).
  */
 export function applyAiDisclosure(
@@ -386,11 +386,11 @@ export function applyAiDisclosure(
     store: ctx.markerStore,
   });
   const aiDisclosure: AiDisclosure = Object.freeze({ ...resolved, frequency, markers });
-  // The note rides the carrier (`aiDisclosure.operatorNote`), so a pre-resolved
+  // The note rides the carrier (`aiDisclosure.adminNote`), so a pre-resolved
   // marker folds its own note and a policy-resolved one folds the note the
-  // policy carried — both without re-reading `ctx.operatorNote` here.
+  // policy carried — both without re-reading `ctx.adminNote` here.
   const text = markers.textLine
-    ? foldDisclosure(answer, aiDisclosure.text, aiDisclosure.operatorNote)
+    ? foldDisclosure(answer, aiDisclosure.text, aiDisclosure.adminNote)
     : answer;
   return { text, aiDisclosure };
 }
@@ -420,7 +420,7 @@ const KNOWN_DISCLOSURE_LINE_RE = new RegExp(
  * answers to a model: the line is the delivery boundary's marking (ADR-0089),
  * not something the agent said, and a model that sees it in its own history
  * starts writing it itself. Lines elsewhere in the text are removed too, since
- * channels fold the line at different positions. An operator note is not
+ * channels fold the line at different positions. An administrator note is not
  * recognizable and stays.
  */
 export function stripKnownAiDisclosureLines(text: string): string {

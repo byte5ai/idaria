@@ -109,7 +109,7 @@ function harness(): Harness {
   return Object.assign(h, { deps, broker });
 }
 
-/** Otto's token, stored by Otto with the service it is for, attached to both agents by an operator. */
+/** Otto's token, stored by Otto with the service it is for, attached to both agents by an administrator. */
 async function ottosToken(h: Harness, overrides: Partial<NewCredentialInput> = {}): Promise<string> {
   const cred = await h.credentials.createCredential({
     name: 'otto-token',
@@ -269,7 +269,7 @@ describe('#2383 · ask → approval → credential_request', () => {
     assert.equal(h.calls.length, 1);
   });
 
-  it('stops when the credential is revoked or the operator detaches it from the agent', async () => {
+  it('stops when the credential is revoked or the administrator detaches it from the agent', async () => {
     const credentialId = await ottosToken(h);
     const askId = await ask(h, undefined, { mode: 'standing' });
     await h.asks.approve(askId, OTTO_ID, h.now);
@@ -306,7 +306,7 @@ describe('ADR-0394 · the approval holds for one person through one agent', () =
     h = harness();
   });
 
-  it('another agent the operator attached the credential to cannot use it', async () => {
+  it('another agent the administrator attached the credential to cannot use it', async () => {
     await ottosToken(h);
     const askId = await ask(h, { agent: CLARA }, { mode: 'standing' });
     await h.asks.approve(askId, OTTO_ID, h.now);
@@ -449,7 +449,7 @@ describe('ADR-0394 · the declaration and the grant are the owner\'s', () => {
       createdBy: OTTO_ID,
       broker: DECLARATION,
     });
-    // What would serve a service credential: a grant bound to no agent, given by an operator.
+    // What would serve a service credential: a grant bound to no agent, given by an administrator.
     await h.credentials.createGrant({ credentialId: odd.id, principal: ANNA, mode: 'standing', purpose: 'p', grantedBy: 'op' });
     await assert.rejects(
       () => h.broker.request(odd.id, ANNA, { host: 'api.example.com', method: 'GET', path: '/v1/x' }, { agentId: CLARA.id }),

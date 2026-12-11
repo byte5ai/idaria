@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 
 /**
- * ADR-0407 — durable operator grants of kernel capabilities to a plugin.
+ * ADR-0407 — durable administrator grants of kernel capabilities to a plugin.
  *
  * Backs `plugin_kernel_capability_grants` (migration 0137). Sibling of
  * `publicPathGrantStore` (one row per plugin and item) and it follows the same
@@ -11,7 +11,7 @@ import type { Pool } from 'pg';
  *    throwing query all answer "nothing granted". An unread row removes a
  *    permission, never adds one. Loud, because an unreadable table looks like
  *    a plugin that was never granted anything.
- *  - Writes do not swallow: an operator who grants and gets a silent no-op
+ *  - Writes do not swallow: an administrator who grants and gets a silent no-op
  *    would believe the plugin can do what it cannot.
  */
 

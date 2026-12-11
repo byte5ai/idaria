@@ -12,7 +12,7 @@
  * get out:
  *
  *   1. THE REDACTOR itself — the choke point every log and error path uses.
- *   2. THE TOKEN STORE's operator-facing projection (`describe`), which is the
+ *   2. THE TOKEN STORE's administrator-facing projection (`describe`), which is the
  *      only thing routes are allowed to render.
  *   3. THE SIGN-IN SERVICE's public surface — start, poll, status, sign-out —
  *      including its LOG OUTPUT, captured and searched.
@@ -41,7 +41,7 @@ import {
 } from '../src/platform/teamsDelegatedSignIn.js';
 import { TeamsDelegatedTokenStore } from '../src/platform/teamsDelegatedTokenStore.js';
 import { TeamsDelegatedSignInService } from '../src/services/teamsDelegatedSignInService.js';
-import { createOperatorTeamsSignInRouter } from '../src/routes/operatorTeamsSignIn.js';
+import { createAdminTeamsSignInRouter } from '../src/routes/adminTeamsSignIn.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 // ---------------------------------------------------------------------------
@@ -143,7 +143,7 @@ describe('#924 redactDelegated', () => {
   it('summarizeTokenSet is a metadata-only projection', () => {
     const summary = summarizeTokenSet(tokenSet());
     assertNoSecrets(JSON.stringify(summary), 'summarizeTokenSet');
-    // The metadata the operator screen renders is still there — this is the
+    // The metadata the administrator screen renders is still there — this is the
     // projection routes use INSTEAD of the token set, so it has to be usable.
     assert.equal(summary.tenantId, 'tenant-1');
     assert.equal(summary.account?.username, 'admin@contoso.test');
@@ -155,7 +155,7 @@ describe('#924 redactDelegated', () => {
 // ---------------------------------------------------------------------------
 
 describe('#924 TeamsDelegatedTokenStore custody', () => {
-  it('encrypts nothing into describe(): the operator projection has no token', async () => {
+  it('encrypts nothing into describe(): the administrator projection has no token', async () => {
     const store = new TeamsDelegatedTokenStore(new FakeVault());
     await store.write(tokenSet());
     const presence = await store.describe();
@@ -283,12 +283,12 @@ describe('#924 sign-in surface holds the flow handle server-side', () => {
     });
     const app = express();
     app.use(express.json());
-    app.use('/api/v1/operator/teams', createOperatorTeamsSignInRouter({
+    app.use('/api/v1/admin/teams', createAdminTeamsSignInRouter({
       getSignIn: () => service,
     }));
     server = await listenLoopback(app);
     const addr = server.address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${String(addr.port)}/api/v1/operator/teams`;
+    baseUrl = `http://127.0.0.1:${String(addr.port)}/api/v1/admin/teams`;
   });
 
   after(async () => {
@@ -309,7 +309,7 @@ describe('#924 sign-in surface holds the flow handle server-side', () => {
     const body = JSON.parse(text) as {
       pending: { userCode: string; adminConsentUrl: string; intervalSeconds: number };
     };
-    // What the operator needs is all there…
+    // What the administrator needs is all there…
     assert.equal(body.pending.userCode, 'ABCD-EFGH');
     assert.equal(
       body.pending.adminConsentUrl,
@@ -396,12 +396,12 @@ describe('#924 sign-in surface degrades honestly', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator/teams',
-      createOperatorTeamsSignInRouter({ getSignIn: () => undefined }),
+      '/api/v1/admin/teams',
+      createAdminTeamsSignInRouter({ getSignIn: () => undefined }),
     );
     const server = await listenLoopback(app);
     const addr = server.address() as AddressInfo;
-    const url = `http://127.0.0.1:${String(addr.port)}/api/v1/operator/teams/sign-in`;
+    const url = `http://127.0.0.1:${String(addr.port)}/api/v1/admin/teams/sign-in`;
     try {
       const res = await fetch(url);
       assert.equal(res.status, 503);
@@ -415,7 +415,7 @@ describe('#924 sign-in surface degrades honestly', () => {
   it('names the connector-too-old case separately from connector-missing', async () => {
     const store = new TeamsDelegatedTokenStore(new FakeVault());
     // An accessor from an older connector: present, but without the delegated
-    // half. Reporting this as "not installed" would send an operator to
+    // half. Reporting this as "not installed" would send an administrator to
     // install a plugin they already have.
     const service = new TeamsDelegatedSignInService({
       tokens: store,

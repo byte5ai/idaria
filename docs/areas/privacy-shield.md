@@ -34,7 +34,7 @@ Tested by: `test/privacyV4Service.test.ts` › hands the canvas-table snapshot t
 Tested by: `test/agentRuntime/v4RenderNoRealValuesOnWire1402.test.ts` › sends no real cell value to the model, still feeds the canvas and the user answer
 Tested by: `test/agentRuntime/v4RenderSideChannel.test.ts` › routes a current guard's canvasSentinel to the side channel · moves a legacy guard's embedded snapshot off the wire
 Tested by: `test/agentRuntime/internFailureFailsClosed.test.ts` › MUTATION CHECK: the model reads the withheld notice, never the raw result · MUTATION CHECK: a re-entry whose interning fails does not replay the raw result · MUTATION CHECK: its own model reads the withheld notice, flagged as an error
-Tested by: `test/privacyDeclaredPiiFields.test.ts` › never clears a field, and leaves an undeclared schema untouched · a declared column stays masked even where the operator cleared it
+Tested by: `test/privacyDeclaredPiiFields.test.ts` › never clears a field, and leaves an undeclared schema untouched · a declared column stays masked even where the administrator cleared it
 Tested by: none for "no second path" and "no setting turns interning off"
 
 <a id="prv-6"></a>**PRV-6** — The agent's own infrastructure tools are exempt by the fixed list `INTERN_EXEMPT_TOOLS`:
@@ -72,7 +72,7 @@ gets `PSEUDONYM_UNRESOLVED_NOTICE`); a value a tool echoes in another form than 
 space, `-` or `_` variants are; a shorter spelling such as a first name alone is not); embeddings, images and `ctx.llm`
 outside a turn are not covered.
 *Source: ADR 0095.*
-Tested by: `test/privacyReplayedAnswerMask.test.ts` › masks identity values with mask_user_prompt off · masks names through C1 and terms on the operator deny-list, with the flag off · degrades to the baseline when C1 fails, instead of blocking the replay
+Tested by: `test/privacyReplayedAnswerMask.test.ts` › masks identity values with mask_user_prompt off · masks names through C1 and terms on the administrator deny-list, with the flag off · degrades to the baseline when C1 fails, instead of blocking the replay
 Tested by: `test/agentRuntime/promptMaskPipeline.test.ts` › turn N+2: a recalled answer with restored values is masked with mask_user_prompt off · turn N+1: a replayed answer is masked with mask_user_prompt off, the replayed user message is not · mid-turn steering (/chat/steer) is masked before it crosses the wire · masks main + fact-extraction LLM params, persists real values · turn N+1: a blocked replayed answer fails the turn closed before the model is called
 Tested by: `test/privacyFactCheckProjection.test.ts` › masks identity values and identity shapes even with prompt masking off
 Tested by: `test/privacySurrogateShapes.test.ts` › remaskKnownValues reverses every value the restore can put in, slugs included

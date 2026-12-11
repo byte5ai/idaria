@@ -61,7 +61,7 @@ stale one fails the audit-row checks for reasons unrelated to the mutant.
 | IM07 | in-memory graph | excerpt search: team branch on without teamVisibility | Killed by `aclContractExcerptsOwnerOnly.test.ts` |
 | IM08 | in-memory graph | memory search: sharedOnly narrowing dropped | Killed by `aclContract.test.ts` |
 | IM09 | in-memory graph | memory search: members room rule ignores the audience | Killed by `aclContract.test.ts` |
-| IM10 | in-memory graph | members: auto-promoted durable rows count as operator-authored | Killed by `aclContract.test.ts` |
+| IM10 | in-memory graph | members: auto-promoted durable rows count as administrator-authored | Killed by `aclContract.test.ts` |
 | IM11 | in-memory graph | memory search: members room rule drops origin-agent isolation | Killed by `aclContract.test.ts` |
 | IM12 | in-memory graph | memory search: Privacy Shield skip dropped | Killed by `aclContract.test.ts` |
 | IM13 | in-memory graph | excerpt search: Privacy Shield skip dropped | Killed by `aclContractExcerptsOwnerOnly.test.ts` |

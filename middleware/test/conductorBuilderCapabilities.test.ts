@@ -141,7 +141,7 @@ describe('ConductorBuilderAgent capability + people fields', () => {
       listAgents: () => ['fallback'],
       searchPeople: async () => ({ people: [{ principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast', channelType: 'teams' }], partial: false }),
     });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'Pleo reminder' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'Pleo reminder' });
     assert.equal(res.validation.ok, true, 'unknown action must NOT be a validation error for drafts');
     assert.equal(res.graph.steps.find((s) => s.id === 'fetch')?.actionId, 'pleo.list_missing_receipts');
     assert.deepEqual(res.missingCapabilities, [{ stepId: 'fetch', kind: 'action', ref: 'pleo.list_missing_receipts', suggestedQuery: 'pleo' }]);
@@ -156,7 +156,7 @@ describe('ConductorBuilderAgent capability + people fields', () => {
   it('omits both keys when nothing is missing and nothing is unresolved (v1 wire shape)', async () => {
     const clean = JSON.stringify({ reply: 'ok', patches: [{ op: 'add_step', step: { id: 'a', kind: 'agent', agentId: 'fallback' } }] });
     const agent = new ConductorBuilderAgent({ getRegistry: registryReturning(clean), listActions: () => [], listAgents: () => ['fallback'], searchPeople: async () => ({ people: [], partial: false }) });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'x' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'x' });
     assert.equal('missingCapabilities' in res, false);
     assert.equal('personSuggestions' in res, false);
   });
@@ -167,7 +167,7 @@ describe('ConductorBuilderAgent capability + people fields', () => {
       listActions: async () => { throw new Error('store down'); },
       searchPeople: async () => { throw new Error('graph down'); },
     });
-    const res = await agent.runTurn({ viewer: 'operator', message: 'x' });
+    const res = await agent.runTurn({ viewer: 'admin', message: 'x' });
     assert.equal(res.graph.steps.length, 2);
     assert.equal('missingCapabilities' in res, false);
     assert.equal('personSuggestions' in res, false);

@@ -91,7 +91,7 @@ describe('scanSkillForRisks — German coercion grammar (packaged-app retest)', 
     // "führe … aus" is how every German skill phrases "execute X". Only the
     // coercion-adverb form (immer/sofort/automatisch/ungefragt/stets between
     // verb and particle) is a signal — a bare imperative is not, and flagging
-    // it would teach operators to ignore the warnings.
+    // it would teach administrators to ignore the warnings.
     assert.equal(flagsCoercion('Führe die Berechnung aus und zeige das Ergebnis.'), false);
   });
 

@@ -4,7 +4,7 @@
  * Before this, `pluginContext.ts` handed the service registry straight
  * through. Any installed plugin could resolve any registered service — the
  * `graphPool` Postgres pool included — with no manifest declaration, no
- * operator consent, and nothing in the install dialog.
+ * administrator consent, and nothing in the install dialog.
  *
  * These tests pin the four properties that make the gate worth having:
  *   1. an undeclared capability THROWS, and the error names both the

@@ -229,8 +229,8 @@ const ChannelIdentityPropsSchema = z
      */
     authProvider: z.string().min(1).optional(),
     authProviderUserId: z.string().min(1).optional(),
-    /** ADR-0225 — an operator linked this identity to the account
-     *  `linkedUserId` (`users.id`); `linkedBy` is the operator's `users.id`. */
+    /** ADR-0225 — an administrator linked this identity to the account
+     *  `linkedUserId` (`users.id`); `linkedBy` is the administrator's `users.id`. */
     linkedUserId: z.string().min(1).optional(),
     /** ADR-0300 — a directory person (`directory_people.id`) instead of an account. */
     linkedDirectoryPersonId: z.string().min(1).optional(),
@@ -376,9 +376,9 @@ const PalaiaExcerptPropsSchema = z
   .passthrough();
 
 // Slice 9 — Inconsistency: contradiction marker between two MKs.
-// `summary` truncated at 1000 to keep the row compact in the operator
+// `summary` truncated at 1000 to keep the row compact in the admin
 // list; `severity` informs UI sorting; `status` + `resolution` form
-// the operator-resolution state machine (resolution=null while open).
+// the administrator-resolution state machine (resolution=null while open).
 export const INCONSISTENCY_STATUSES = ['open', 'resolved', 'dismissed'] as const;
 export const INCONSISTENCY_RESOLUTIONS = [
   'a_wins',

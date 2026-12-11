@@ -577,7 +577,7 @@ describe('source install router (C2)', () => {
 
   /**
    * #1452 — the update path. The ingest succeeds, the new version fails to
-   * activate, and the response is the only place the operator who clicked
+   * activate, and the response is the only place the administrator who clicked
    * "Update" could learn that. Still 201: the package IS registered, which is
    * what this endpoint promises.
    */
@@ -638,7 +638,7 @@ describe('source install router (C2)', () => {
     assert.equal(ingestCalls[0]!.allowDowngrade, undefined);
   });
 
-  it('passes the operator consent through as allowDowngrade and reports the direction', async () => {
+  it('passes the administrator consent through as allowDowngrade and reports the direction', async () => {
     reset();
     ingestResult = {
       ok: true,

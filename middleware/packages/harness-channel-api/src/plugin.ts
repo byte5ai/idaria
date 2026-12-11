@@ -9,7 +9,7 @@
  *                            scope catalog, per-key usage). NOT
  *                            exempted in `publicPaths.ts`, and (as of the
  *                            issue #438 follow-up) actually enforced: gated
- *                            by `ctx.operatorAuth` inside
+ *                            by `ctx.adminSession` inside
  *                            `adminKeysRouter.ts` itself — see that file's
  *                            doc comment. Since ADR 0452 the kernel also
  *                            puts its session check into the mount of every
@@ -39,7 +39,7 @@ import { createApiChannelDirectory } from './apiChannelDirectory.js';
 export const API_PREFIX = '/api/public/v1';
 
 /** Kernel service (published by `src/index.ts`) that aggregates every
- *  channel's `ChannelKeyDirectory` for `/operator/channels`. Declared as
+ *  channel's `ChannelKeyDirectory` for `/admin/channels`. Declared as
  *  `optional_requires` in manifest.yaml — the kernel provides it, so a hard
  *  `requires` would be unresolvable, and a kernel too old to publish it must
  *  still let this channel activate (routing by `channelKey` works regardless;
@@ -99,7 +99,7 @@ export async function activate(
   );
   router.use(
     '/admin/keys',
-    createAdminKeysRouter(apiKeys, ctx.operatorAuth, {
+    createAdminKeysRouter(apiKeys, ctx.adminSession, {
       usageLog: auditLog,
       log: (...args) => ctx.log(...args),
       onKeyDeleted: async (id) => {
@@ -117,7 +117,7 @@ export async function activate(
   );
 
   // #1106 — contribute a ChannelKeyDirectory so each active API key shows up
-  // as a bindable row in /operator/channels. The channel_type an operator
+  // as a bindable row in /admin/channels. The channel_type an admin
   // binds under is what the dispatcher resolves via `deriveChannelType(
   // channelId)`; for this plugin's id (`@idaria/channel-api`: no dotted
   // segment, already lowercase) that is the id verbatim, and the router now
@@ -142,7 +142,7 @@ export async function activate(
     ctx.log(`[channel-api] contributed ChannelKeyDirectory for ${channelType}`);
   } else {
     ctx.log(
-      '[channel-api] channelDirectoryRegistry unavailable — API keys will not appear in /operator/channels (routing by channelKey still works)',
+      '[channel-api] channelDirectoryRegistry unavailable — API keys will not appear in /admin/channels (routing by channelKey still works)',
     );
   }
 

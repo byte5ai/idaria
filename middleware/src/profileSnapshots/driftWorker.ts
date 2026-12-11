@@ -16,7 +16,7 @@
  * - Read-only against `profile_snapshot`/_asset; write-only into
  *   `profile_health_score`. SnapshotService stays audit-free per the
  *   architecture rule — drift is a read operation.
- * - Profiles without a deploy-ready snapshot are skipped (the operator
+ * - Profiles without a deploy-ready snapshot are skipped (the administrator
  *   hasn't released a baseline; drift-detection is semantically
  *   meaningless without one).
  */

@@ -11,7 +11,7 @@
  *      again (`remaskPromptValues`), deterministic and independent of the
  *      `mask_user_prompt` flag;
  *   2. the detectors mask remaining PII spans (`maskUserPrompt`, origin
- *      `context`) when the operator enabled prompt masking. `blocked` fails
+ *      `context`) when the administrator enabled prompt masking. `blocked` fails
  *      the call closed: the request is never sent.
  * The answer text and the string leaves of tool-call inputs are restored to
  * real values before the plugin reads them, so plugin code keeps working on

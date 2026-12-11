@@ -13,7 +13,7 @@
  *
  * Scope (everything stored before `before`, not yet flagged):
  *  - `.md`/`.txt` notes under `/memories/` — never the session transcripts,
- *    the web UI's chat copies, the operator audit, a plugin's `ctx.memory`
+ *    the web UI's chat copies, the administrator audit, a plugin's `ctx.memory`
  *    (the agent tree's `plugins/` and the legacy `/memories/agents/` tree:
  *    machine-read and returned raw to the plugin) or `_brand/` (parsed by
  *    the diagram tool);
@@ -38,7 +38,7 @@ import { isUnprotectedNote, markUnprotectedNote } from './noteProvenance.js';
 
 /**
  * Why the text holds a value the shield would have masked (e.g. `c0`, `c1`),
- * logged with the item for the operator's review; `undefined` for no hit.
+ * logged with the item for the administrator's review; `undefined` for no hit.
  */
 export type ProvenanceDetector = (text: string) => Promise<string | undefined>;
 

@@ -1,10 +1,10 @@
 // ADR-0225 / ADR-0280 — linking a channel account to an idaria account.
 //
 // The kernel owns the link. A channel plugin never names the idaria user a
-// turn runs as: it asks the kernel, on an operator's behalf, to OFFER a link
-// to an account the operator picked, and later REDEEMS that offer with the
+// turn runs as: it asks the kernel, on an administrator's behalf, to OFFER a link
+// to an account the administrator picked, and later REDEEMS that offer with the
 // channel user id the platform attested (Telegram: the sender of
-// `/start <token>`). The kernel checks the operator session, the account, and
+// `/start <token>`). The kernel checks the administrator session, the account, and
 // that the plugin serves the channel type; it records who linked whom.
 //
 // `channelUserId` is always the id the channel's turns carry as
@@ -12,11 +12,11 @@
 // id). That id keys the sender's identity in the kernel; any other spelling
 // links an identity no turn ever resolves.
 //
-// Operator acts take the raw `Cookie` header of the plugin's admin request.
-// The kernel resolves the operator from it, so a plugin cannot act for an
-// operator it has no session of, and cannot name a different actor.
+// Administrator acts take the raw `Cookie` header of the plugin's admin request.
+// The kernel resolves the administrator from it, so a plugin cannot act for an
+// administrator it has no session of, and cannot name a different actor.
 
-/** An account an operator may link a channel account to (picker row). */
+/** An account an administrator may link a channel account to (picker row). */
 export interface LinkableAccount {
   /**
    * What `offerLink` takes: an account's `users.id`, or — ADR-0300 — a
@@ -47,7 +47,7 @@ export interface ChannelAccountLink {
 
 /** Why the kernel refused a link request. */
 export type ChannelIdentityLinkRefusal =
-  /** No valid operator session in the cookie header. */
+  /** No valid administrator session in the cookie header. */
   | 'no_session'
   /** The account does not exist or is not active. */
   | 'unknown_user'
@@ -81,10 +81,10 @@ export const MAX_LINK_OFFER_TTL_MS = 15 * 60 * 1000;
  * (`unsupported_channel`).
  */
 export interface ChannelIdentityLinks {
-  /** Active accounts for the operator's picker; `null` without a valid operator session. */
+  /** Active accounts for the administrator's picker; `null` without a valid administrator session. */
   listLinkableAccounts(cookieHeader: string | undefined): Promise<readonly LinkableAccount[] | null>;
   /**
-   * The operator offers to link a channel account of `channelType` to
+   * The administrator offers to link a channel account of `channelType` to
    * `userId`. Nothing is linked yet: the person proves control of the channel
    * account by redeeming the offer.
    */
@@ -95,7 +95,7 @@ export interface ChannelIdentityLinks {
   /**
    * Redeem an offer for the channel user the platform attested. Links the
    * channel identity to the offered account (replacing an earlier link) and
-   * records the offering operator as the actor. Single-use.
+   * records the offering administrator as the actor. Single-use.
    */
   redeemLink(request: {
     readonly channelType: string;
@@ -108,7 +108,7 @@ export interface ChannelIdentityLinks {
     readonly channelType: string;
     readonly channelUserId: string;
   }): Promise<ChannelAccountLink | null>;
-  /** The operator removes a link; the channel account gets its own identity again. */
+  /** The administrator removes a link; the channel account gets its own identity again. */
   unlink(
     cookieHeader: string | undefined,
     request: { readonly channelType: string; readonly channelUserId: string },

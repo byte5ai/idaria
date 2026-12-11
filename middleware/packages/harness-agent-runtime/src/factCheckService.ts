@@ -138,7 +138,7 @@ export interface FactCheckServiceOptions {
    * #132 — when the first verdict is borderline (`isBorderlineVerdict`: no
    * contradictions, at least one claim confirmed and one a check could not
    * confirm), draw a second sample from the same agent runtime turn and merge
-   * the two verdicts. Default true; the operator switch is the fact check's
+   * the two verdicts. Default true; the administrator switch is the fact check's
    * `fact_check_resample_on_borderline` setup field.
    *
    * Cost note: each enabled re-sample doubles the LLM cost of a turn that
@@ -155,7 +155,7 @@ export interface FactCheckServiceOptions {
    *  Fire-and-forget; never gates the response. */
   turnHookRegistry?: TurnHookRunner;
   /**
-   * Operator locale (the AI-disclosure setup's `locale`) for the notice that
+   * Administrator locale (the AI-disclosure setup's `locale`) for the notice that
    * replaces a withheld answer in `enforce` mode. A turn's own `aiDisclosure.locale` wins; this
    * covers turns without one (disclosure set to `off`). Neither → German,
    * like the turn-incomplete notice.

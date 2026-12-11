@@ -1,8 +1,8 @@
 /**
- * In-app issue reporting: the operator writes a free-form note, the
+ * In-app issue reporting: the administrator writes a free-form note, the
  * primary connected LLM reformulates it into a clean English GitHub
- * issue, the operator reviews it, and it is filed to byte5ai/idaria as
- * the operator's OWN GitHub account.
+ * issue, the administrator reviews it, and it is filed to byte5ai/idaria as
+ * the administrator's OWN GitHub account.
  *
  * GitHub auth uses the **device flow** (only a public client id, no
  * secret), so idaria can ship with byte5's OAuth App baked in. Every
@@ -60,7 +60,7 @@ import {
   getConnection,
   getToken,
   saveConnection,
-} from './operatorGithubStore.js';
+} from './adminGithubStore.js';
 import {
   isIssueCategory,
   reformulateIssue,
@@ -102,7 +102,7 @@ export interface IssuesRouterDeps {
   llmProviderCatalog: LlmProviderCatalog;
   /** GitHub device-flow provider, or null when no client id is configured. */
   githubProvider: GitHubDeviceFlowProvider | null;
-  /** Builds an issue creator bound to the operator's bearer token. */
+  /** Builds an issue creator bound to the administrator's bearer token. */
   createIssueCreator: (getToken: () => Promise<string>) => IssueCreator;
   /** Test seam: override how the primary LLM is resolved. */
   resolveLlm?: () => Promise<{ provider: LlmProvider; model: string } | null>;
@@ -115,7 +115,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   const deviceStore = deps.deviceStore ?? new DeviceFlowStore();
   const scopes = [...GITHUB_ISSUE_SCOPES];
   const resolveLlm = deps.resolveLlm ?? (() => defaultResolveLlm(deps));
-  // Per-operator throttles: bound device-code spam, LLM cost (preview),
+  // Per-administrator throttles: bound device-code spam, LLM cost (preview),
   // and public-repo issue flooding (create).
   const startLimiter = new RateLimiter(10, 5 * 60 * 1000);
   const previewLimiter = new RateLimiter(20, 5 * 60 * 1000);
@@ -303,7 +303,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
           `[issues] reformulate failed (provider=${llm.provider.id}, model=${llm.model}):`,
           msg,
         );
-        // Surface provider quota / rate-limit distinctly so the operator
+        // Surface provider quota / rate-limit distinctly so the admin
         // knows it's a billing/throttling issue, not a phrasing failure.
         const rateLimited = /\b429\b|quota|rate[ _-]?limit/i.test(msg);
         res
@@ -315,7 +315,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
         title: result.title,
         body: result.body,
         category,
-        // Sanitized/truncated up front so the operator reviews the exact
+        // Sanitized/truncated up front so the administrator reviews the exact
         // block that /create will append — never round-tripped through the
         // LLM above.
         ...(diagnostics.value
@@ -372,8 +372,8 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
       }
       const conn = await getConnection(deps.vault, sub);
       const upstream = loadUpstreamIssueConfig();
-      // Defang operator/LLM content before it lands publicly under the
-      // operator's real GitHub identity: no @mention pings, no #ref
+      // Defang admin/LLM content before it lands publicly under the
+      // administrator's real GitHub identity: no @mention pings, no #ref
       // cross-link spam, no raw HTML (tracking pixels). The footer is
       // trusted server content, so it is built AFTER sanitizing.
       const safeTitle = sanitizeIssueText(title);
@@ -478,7 +478,7 @@ function statusForReason(
 
 /** Minimal sliding-window per-key rate limiter (in-memory, single
  *  process). Entries self-prune on access, so the map stays bounded by
- *  the set of recently-active operators. */
+ *  the set of recently-active administrators. */
 class RateLimiter {
   private readonly hits = new Map<string, number[]>();
   constructor(
@@ -502,9 +502,9 @@ class RateLimiter {
   }
 }
 
-/** Neutralize notification/reference/HTML vectors in operator- or
+/** Neutralize notification/reference/HTML vectors in administrator- or
  *  LLM-authored text before it is filed into the public repo under the
- *  operator's own GitHub identity. A zero-width space after the sigil
+ *  administrator's own GitHub identity. A zero-width space after the sigil
  *  keeps the text readable while stopping GitHub from linking it. */
 function sanitizeIssueText(input: string): string {
   const zwsp = String.fromCharCode(0x200b); // zero-width space — breaks the link, stays invisible
@@ -561,7 +561,7 @@ function longestBacktickRun(text: string): number {
  *  the builder's secrets scanner over the FULL raw excerpt first, then
  *  tail-truncate the already-redacted text to MAX_DIAGNOSTICS_BYTES (logs
  *  are the highest-PII payload this flow ever posts). Shared by /preview
- *  (so the operator reviews the exact block before filing) and /create
+ *  (so the administrator reviews the exact block before filing) and /create
  *  (which actually appends it).
  *
  *  Order matters here: redaction MUST run before truncation, not after.

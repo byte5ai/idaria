@@ -24,7 +24,7 @@ import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
 
-// ── #644 primitives — resolveAiDisclosure + operator-note fold ───────────────
+// ── #644 primitives — resolveAiDisclosure + admin-note fold ───────────────
 
 describe('#644 resolveAiDisclosure — resolve without folding', () => {
   it('resolves the shipping default structured marker (no text side effect)', () => {
@@ -32,21 +32,21 @@ describe('#644 resolveAiDisclosure — resolve without folding', () => {
     assert.deepEqual(d, { text: DE_STANDARD, level: 'standard', locale: 'de', source: 'default' });
   });
 
-  it('returns undefined only for a legitimate operator off (AC2)', () => {
-    assert.equal(resolveAiDisclosure({ policy: { level: 'off', source: 'operator' } }), undefined);
-    // An off that is not operator-sourced is refused → shipping default.
+  it('returns undefined only for a legitimate administrator off (AC2)', () => {
+    assert.equal(resolveAiDisclosure({ policy: { level: 'off', source: 'admin' } }), undefined);
+    // An off that is not administrator-sourced is refused → shipping default.
     assert.equal(
       resolveAiDisclosure({ policy: { level: 'off', source: 'default' } })?.level,
       'standard',
     );
   });
 
-  it('carries the operator note on the structured marker, verbatim', () => {
+  it('carries the administrator note on the structured marker, verbatim', () => {
     const d = resolveAiDisclosure({
-      policy: { level: 'standard', source: 'operator' },
-      operatorNote: '  Kontakt: ops@example.com  ',
+      policy: { level: 'standard', source: 'admin' },
+      adminNote: '  Kontakt: ops@example.com  ',
     });
-    assert.equal(d?.operatorNote, 'Kontakt: ops@example.com', 'trimmed, verbatim');
+    assert.equal(d?.adminNote, 'Kontakt: ops@example.com', 'trimmed, verbatim');
   });
 
   it('does NOT touch the seen-store (resolution is fold-free)', () => {
@@ -67,11 +67,11 @@ describe('#644 resolveAiDisclosure — resolve without folding', () => {
   });
 });
 
-describe('#644 applyAiDisclosure — operator note appended after the line (AC5)', () => {
+describe('#644 applyAiDisclosure — administrator note appended after the line (AC5)', () => {
   it('folds the note AFTER the marking line, as its own paragraph', () => {
     const marker = resolveAiDisclosure({
-      policy: { level: 'standard', source: 'operator' },
-      operatorNote: 'Kontakt: ops@example.com',
+      policy: { level: 'standard', source: 'admin' },
+      adminNote: 'Kontakt: ops@example.com',
     })!;
     const { text } = applyAiDisclosure('Antwort.', { disclosure: marker });
     assert.equal(text, `Antwort.\n\n${DE_STANDARD}\n\nKontakt: ops@example.com`);
@@ -84,16 +84,16 @@ describe('#644 applyAiDisclosure — operator note appended after the line (AC5)
     // note to ride.
     assert.equal(
       resolveAiDisclosure({
-        policy: { level: 'off', source: 'operator' },
-        operatorNote: 'Kontakt: ops@example.com',
+        policy: { level: 'off', source: 'admin' },
+        adminNote: 'Kontakt: ops@example.com',
       }),
       undefined,
     );
-    // And folding an operator-off policy leaves the answer untouched — the note
+    // And folding an administrator-off policy leaves the answer untouched — the note
     // rides nothing.
     const { text, aiDisclosure } = applyAiDisclosure('Antwort.', {
-      policy: { level: 'off', source: 'operator' },
-      operatorNote: 'Kontakt: ops@example.com',
+      policy: { level: 'off', source: 'admin' },
+      adminNote: 'Kontakt: ops@example.com',
     });
     assert.equal(text, 'Antwort.');
     assert.equal(aiDisclosure, undefined);
@@ -211,7 +211,7 @@ describe('#644 agent runtime — AC1 default marking on every channel', () => {
 
 describe('#644 agent runtime — AC2 marking is independent of personality / identity', () => {
   it('appends the harness marking even when the assistant identity claims to be human', async () => {
-    // The model answers in a human-sounding first person AND the operator set a
+    // The model answers in a human-sounding first person AND the administrator set a
     // human personality identity — yet the harness marking still rides, because the
     // disclosure lives behind the model and never reads the system prompt.
     const o = makeAgentRuntime({
@@ -320,7 +320,7 @@ describe('#644 agent runtime — AC2 regression: human identity AND an active wo
     // #2051 — the mode sits beneath the identity, it no longer replaces it.
     assert.ok(
       systemText(answerReq).startsWith(HUMAN_IDENTITY),
-      'the operator assistant_identity still opens that prompt',
+      'the administrator assistant_identity still opens that prompt',
     );
 
     // The marking rides anyway — it lives behind the model, so neither the
@@ -364,21 +364,21 @@ describe('#644 agent runtime — AC4 proactive routine path carries the marking'
   });
 });
 
-describe('#644 agent runtime — AC5 operator note appends, off silences both', () => {
-  it('appends the operator note after the marking on a real turn', async () => {
+describe('#644 agent runtime — AC5 administrator note appends, off silences both', () => {
+  it('appends the administrator note after the marking on a real turn', async () => {
     const o = makeAgentRuntime({
       answer: 'Antwort.',
-      aiDisclosure: { level: 'standard', operatorNote: 'Betreiber: ACME GmbH' },
+      aiDisclosure: { level: 'standard', adminNote: 'Betreiber: ACME GmbH' },
     });
     const sa = await o.chat({ userMessage: 'x' });
     assert.equal(sa.text, `Antwort.\n\n${DE_STANDARD}\n\nBetreiber: ACME GmbH`);
-    assert.equal(sa.aiDisclosure?.operatorNote, 'Betreiber: ACME GmbH');
+    assert.equal(sa.aiDisclosure?.adminNote, 'Betreiber: ACME GmbH');
   });
 
-  it('honours an operator off — neither marking nor note is delivered', async () => {
+  it('honours an administrator off — neither marking nor note is delivered', async () => {
     const o = makeAgentRuntime({
       answer: 'Antwort.',
-      aiDisclosure: { level: 'off', operatorNote: 'Betreiber: ACME GmbH' },
+      aiDisclosure: { level: 'off', adminNote: 'Betreiber: ACME GmbH' },
     });
     const sa = await o.chat({ userMessage: 'x' });
     assert.equal(sa.text, 'Antwort.', 'no marking and no note when off');
@@ -399,7 +399,7 @@ describe('#644 agent runtime — AC5 operator note appends, off silences both', 
     });
     assert.match(sa.text, /KI-generiert\./, 'the telegram override used the concise line');
     assert.equal(sa.aiDisclosure?.level, 'concise');
-    assert.equal(sa.aiDisclosure?.source, 'operator');
+    assert.equal(sa.aiDisclosure?.source, 'admin');
   });
 
   it('#1107 — applies a per-channel override on an API turn (api now carries a channelKind)', async () => {
@@ -415,7 +415,7 @@ describe('#644 agent runtime — AC5 operator note appends, off silences both', 
     });
     assert.match(sa.text, /KI-generiert\./, 'the api override used the concise line');
     assert.equal(sa.aiDisclosure?.level, 'concise');
-    assert.equal(sa.aiDisclosure?.source, 'operator');
+    assert.equal(sa.aiDisclosure?.source, 'admin');
   });
 
   it('documents the limitation: a web/email override is inert (no per-turn channelKind → global level)', async () => {
@@ -435,7 +435,7 @@ describe('#644 agent runtime — AC5 operator note appends, off silences both', 
   });
 });
 
-// ── #644 manifest — operator setup fields ────────────────────────────────────
+// ── #644 manifest — administrator setup fields ────────────────────────────────────
 
 const MANIFEST = fileURLToPath(
   new URL('../packages/harness-agent-runtime/manifest.yaml', import.meta.url),
@@ -446,7 +446,7 @@ const DISCLOSURE_FIELDS: ReadonlyArray<{ key: string; type: string }> = [
   { key: 'ai_disclosure_level_overrides', type: 'string' },
   { key: 'ai_disclosure_locale', type: 'enum' },
   { key: 'ai_disclosure_assistant_name', type: 'string' },
-  { key: 'ai_disclosure_operator_note', type: 'string' },
+  { key: 'ai_disclosure_admin_note', type: 'string' },
 ];
 
 describe('#644 agent runtime manifest — disclosure setup fields', () => {

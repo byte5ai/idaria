@@ -73,7 +73,7 @@ export function runWithMcpAuthPromptMint<T>(mint: McpAuthPromptMint, fn: () => T
 /**
  * Called by `McpManager.handleFailure` with the connect prompt it returns.
  * Records into the open dispatch's mint and every mint around it; outside a
- * dispatch (an operator test call, a plugin job) there is none and nothing
+ * dispatch (an administrator test call, a plugin job) there is none and nothing
  * happens.
  */
 export type McpAuthPromptRecorder = (prompt: string) => void;

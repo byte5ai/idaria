@@ -2,7 +2,7 @@
 //
 // A person has no account and no cluster of their own: their cluster is the
 // one that holds their Teams identity (`teams:<AAD object id>`, merged by the
-// object id like an Entra login). An operator link from another channel
+// object id like an Entra login). An administrator link from another channel
 // (Telegram, …) joins that cluster and records `linkedDirectoryPersonId`.
 
 import type { ChannelKind, KnowledgeGraph } from '@idaria/plugin-api';
@@ -21,7 +21,7 @@ export async function personClusterOf(kg: KnowledgeGraph, person: DirectoryPerso
   return resolved.idariaUserId;
 }
 
-/** Channel kinds that join a person only by operator link (never Teams itself, never accounts). */
+/** Channel kinds that join a person only by administrator link (never Teams itself, never accounts). */
 const LINKED_KINDS: ReadonlySet<ChannelKind> = new Set<ChannelKind>([
   'telegram',
   'slack',
@@ -53,7 +53,7 @@ export async function linkedIdentitiesOf(
 }
 
 /**
- * Removes every operator link to the person (deprovisioning). Each unlink is
+ * Removes every administrator link to the person (deprovisioning). Each unlink is
  * audited first; a failed audit write is logged and the unlink still happens,
  * because a leaver's channel accounts must not keep running as them.
  */

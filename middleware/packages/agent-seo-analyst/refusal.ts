@@ -27,7 +27,7 @@ export function assertFetched(res: FetchResult, url: string, auditMode: string):
   if (res.blocked !== undefined) {
     throw toolRefusal(
       `${res.blocked} (audit mode: ${auditMode}). The requested URL was NOT ` +
-        'analysed — ask the operator to widen the audit mode or add the host ' +
+        'analysed — ask the administrator to widen the audit mode or add the host ' +
         'to the allow-list.',
     );
   }

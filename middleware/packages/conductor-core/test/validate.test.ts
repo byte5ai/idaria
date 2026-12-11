@@ -154,7 +154,7 @@ describe('validate', () => {
 
   // #1713 — an id no known ref matches is a WARNING, never an error: event ids are
   // sender-chosen free text ('POST /conductors/emit', an inbound webhook endpoint's
-  // operator-configured id), so the catalog only suggests. As an error it made every
+  // administrator-configured id), so the catalog only suggests. As an error it made every
   // bundled event template un-instantiable on a stack with an empty event catalog.
   it('warns, but does not reject, an event trigger with an unmatched event id', () => {
     const g: WorkflowGraph = {
@@ -210,7 +210,7 @@ describe('validate', () => {
   });
 
   // Same #1713 downgrade for webhook triggers: the inbound endpoint's own eventId is
-  // operator-minted, so it is routinely absent from the plugin-declared catalog. The
+  // administrator-minted, so it is routinely absent from the plugin-declared catalog. The
   // MISSING-eventId error above is what keeps an unreachable trigger out.
   it('warns, but does not reject, a webhook trigger with an unmatched event id', () => {
     const g: WorkflowGraph = {

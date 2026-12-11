@@ -8,10 +8,10 @@ import { createFakeSecrets } from './testSecrets.js';
 
 /**
  * #1106 finding #1 — the Public API channel now contributes a
- * `ChannelKeyDirectory` so `/operator/channels` lists one bindable row per
+ * `ChannelKeyDirectory` so `/admin/channels` lists one bindable row per
  * active API key. These tests pin the directory contract directly (the
  * registry aggregation + REST surface are exercised in
- * `channelDirectoryMembers.test.ts` / `operatorChannels*` tests).
+ * `channelDirectoryMembers.test.ts` / `adminChannels*` tests).
  */
 describe('channelApi/apiChannelDirectory', () => {
   const CHANNEL_TYPE = '@idaria/channel-api';
@@ -78,7 +78,7 @@ describe('channelApi/apiChannelDirectory', () => {
     });
     const [entry] = await directory.listKeys();
 
-    // No operator label — the row must still be distinguishable from its
+    // No administrator label — the row must still be distinguishable from its
     // neighbours without reading the opaque key.
     assert.ok(entry);
     assert.notEqual(entry.label.trim(), '');

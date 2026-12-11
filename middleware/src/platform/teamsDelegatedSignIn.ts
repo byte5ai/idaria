@@ -37,7 +37,7 @@
 // Token set
 // ---------------------------------------------------------------------------
 
-/** The signed-in admin, as far as the operator UI is allowed to care. */
+/** The signed-in admin, as far as the admin UI is allowed to care. */
 export interface DelegatedAccount {
   readonly username?: string;
   readonly displayName?: string;
@@ -47,7 +47,7 @@ export interface DelegatedAccount {
 
 /**
  * One tenant's delegated credentials. BOTH tokens are secrets; the rest is
- * metadata the operator screen renders (who, until when, which scopes).
+ * metadata the administrator screen renders (who, until when, which scopes).
  */
 export interface DelegatedTokenSet {
   /** SECRET. */
@@ -85,8 +85,8 @@ export interface DeviceCodeStart {
   readonly scopes: readonly string[];
   /**
    * Where an admin grants consent when the sign-in page demands it first.
-   * Shown NEXT TO the user code, before anything fails — an operator who
-   * only learns about it from an error is an operator already stuck.
+   * Shown NEXT TO the user code, before anything fails — an administrator who
+   * only learns about it from an error is an administrator already stuck.
    */
   readonly adminConsentUrl: string;
 }
@@ -133,7 +133,7 @@ export interface DelegatedForgetResult {
    * rendering, like {@link adminConsentUrlOf} does for the consent error.
    */
   readonly adminConsentUrl?: string;
-  /** One operator-facing sentence, safe to render verbatim. */
+  /** One administrator-facing sentence, safe to render verbatim. */
   readonly note: string;
 }
 
@@ -186,7 +186,7 @@ export interface TeamsDelegatedProvisionerMethods {
    * A pure description of the token set passed in (ADR-0403): no network
    * call, no token validation. `signedIn: true` means "a credential is
    * stored", never "Microsoft still accepts it"; that is only knowable by
-   * using it. The kernel answers the operator's status from its own store
+   * using it. The kernel answers the administrator's status from its own store
    * (`teamsDelegatedTokenStore.describe`) and does not need this method.
    */
   getDelegatedSignInStatus(input: {
@@ -235,7 +235,7 @@ export type DelegatedCapableProvisioner = Partial<TeamsDelegatedProvisionerMetho
  *
  * The five methods that do the work are checked together on purpose. They
  * are one feature — a connector that could upload but not sign in would leave
- * the operator with a capability they can never satisfy, and reporting it as
+ * the administrator with a capability they can never satisfy, and reporting it as
  * available would light up a button that cannot work.
  *
  * NO SIGN-OUT METHOD IS REQUIRED (ADR-0403). Signing out is the kernel
@@ -291,7 +291,7 @@ export function delegatedSignOutOf(
 //
 // FOUR ERRORS, FOUR DIFFERENT ACTIONS. That is the entire reason they are
 // separate types rather than one `DelegatedError` with a string field: the
-// operator must be told to sign in, OR to send an admin to a consent URL, OR
+// administrator must be told to sign in, OR to send an admin to a consent URL, OR
 // nothing at all (a refresh happens without them), OR to go look at the
 // publisher app's Conditional Access policy. Collapsing them collapses the
 // instructions.
@@ -325,7 +325,7 @@ export type DelegatedTokenExpiredReason =
 
 export interface DelegatedTokenExpiredLike extends Error {
   readonly name: 'DelegatedTokenExpiredError';
-  /** Diagnostic only (ADR-0403): for logs and operator copy, never for the
+  /** Diagnostic only (ADR-0403): for logs and administrator copy, never for the
    *  decision whether to refresh. */
   readonly reason?: DelegatedTokenExpiredReason;
   /**
@@ -382,7 +382,7 @@ export function delegatedStepOf(err: unknown): string | undefined {
 /**
  * The consent URL of a `DelegatedConsentRequiredError` (or of a
  * {@link DelegatedForgetResult}), when it carried one that is safe to put in
- * front of an operator.
+ * front of an administrator.
  *
  * Validated rather than trusted: only an absolute `https:` URL is returned.
  * The value ends up in a link and in `last_error`, so a `javascript:` or a
@@ -466,7 +466,7 @@ export function redactDelegated<T>(value: T, depth = 0): T {
 }
 
 /**
- * A token set as the OPERATOR may see it: metadata only, both tokens gone.
+ * A token set as the ADMINISTRATOR may see it: metadata only, both tokens gone.
  * The one projection any route or UI payload is allowed to build from a
  * {@link DelegatedTokenSet}.
  */
@@ -533,7 +533,7 @@ export const ACCESS_TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
  * refreshed before being used?
  *
  * A margin of `0` is the plain question "has it expired", which is what the
- * operator-facing `accessTokenStale` projection asks. The job runner asks the
+ * administrator-facing `accessTokenStale` projection asks. The job runner asks the
  * same question with {@link ACCESS_TOKEN_REFRESH_MARGIN_MS}. One rule, two
  * margins — so "stale" on screen and "refresh now" in the runner can never
  * drift into two different definitions of expiry.

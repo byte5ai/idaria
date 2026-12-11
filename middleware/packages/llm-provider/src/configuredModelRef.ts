@@ -65,7 +65,7 @@ export function resolveConfiguredModel(
  *   - registry-UNKNOWN (not in the curated set) → the raw trimmed ref. The
  *     registry is a curated subset, not the universe of valid API ids — an id
  *     the registry does not list may still be served (e.g. an undated default
- *     or an operator-typed id). Passing it through preserves pre-resolution
+ *     or an administrator-typed id). Passing it through preserves pre-resolution
  *     behaviour, matching the `resolveModelRef(x)?.modelId ?? x` contract.
  *   - empty / whitespace → `undefined` (no model specified → caller falls back)
  *
@@ -112,8 +112,8 @@ export class UnresolvedModelRefError extends Error {
 }
 
 export interface ResolveModelRefStrictOptions {
-  /** The operator-facing name of the setting the ref came from — named in the
-   *  error so the operator knows what to fix (e.g. `HELPER_MODEL`). */
+  /** The administrator-facing name of the setting the ref came from — named in the
+   *  error so the administrator knows what to fix (e.g. `HELPER_MODEL`). */
   readonly configKey: string;
   /** A pinned concrete default for a class, consulted only when the live
    *  registry yields nothing for the provider (e.g. the host's offline seed). */

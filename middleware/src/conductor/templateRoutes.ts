@@ -4,8 +4,8 @@
 //
 // Read paths (list/get/versions/resolve/instantiate) are viewer-scoped through the
 // composite catalog's visibility rule: bundled/plugin templates and 'shared'/'pending'
-// user templates are visible to every operator (every operator is a potential
-// reviewer on the single-tier operator API), 'private' ones only to their author.
+// user templates are visible to every administrator (every administrator is a potential
+// reviewer on the single-tier administrator API), 'private' ones only to their author.
 // Write paths (POST/PUT/DELETE) are author-only on user-source templates.
 
 import { publisherOf } from './workflowPublisher.js';
@@ -121,7 +121,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
     }
     // #759/#1713 — non-blocking findings travel to the caller so the instantiate form
     // can show them. `unmatched_event_ref` matters most here: a mapped event id that
-    // nothing installed declares is legal (ids are sender-chosen), and the operator
+    // nothing installed declares is legal (ids are sender-chosen), and the admin
     // must still SEE that no run starts until something emits that exact id.
     return { manifest, graph, warnings: result.warnings ?? [] };
   }
@@ -286,10 +286,10 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   });
 
   // Review gate (#478): private → pending → shared, Make's team-template shape.
-  // submit is author-only; approve/reject are open to ANY authenticated operator —
+  // submit is author-only; approve/reject are open to ANY authenticated administrator —
   // reachable because 'pending' is visible install-wide (the revised visibility
   // rule), with `reviewed_by` recorded for audit. Self-approval stays permitted
-  // when there is no second active operator.
+  // when there is no second active administrator.
   router.post('/templates/:id/submit', async (req: Request, res: Response): Promise<void> => {
     const viewer = signedInSub(req);
     if (!deps.templateStore || !deps.templateCatalog) {
@@ -335,7 +335,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
     }
     const id = paramStr(req.params.id);
     try {
-      // Viewer-scoped get, NOT the author-only writable check: any operator may
+      // Viewer-scoped get, NOT the author-only writable check: any administrator may
       // review, and 'pending' is visible to all of them (a non-author reviewer
       // must never 404 here).
       const summary = await deps.templateCatalog.get(id, viewer);
@@ -364,8 +364,8 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         return;
       }
       const selfReview = summary.createdBy === viewer;
-      if (action === 'approve' && selfReview && await deps.hasOtherActiveOperator?.(auditActorFromRequest(req), viewer)) {
-        res.status(403).json({ code: 'conductor.template_self_approval_forbidden', message: 'another operator must approve this template' });
+      if (action === 'approve' && selfReview && await deps.hasOtherActiveAdmin?.(auditActorFromRequest(req), viewer)) {
+        res.status(403).json({ code: 'conductor.template_self_approval_forbidden', message: 'another administrator must approve this template' });
         return;
       }
       const record = await deps.templateStore.setStatus(id, action === 'approve' ? 'shared' : 'private', viewer, {

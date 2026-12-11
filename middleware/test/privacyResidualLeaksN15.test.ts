@@ -251,7 +251,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_SHIELDED fails closed', () => {
     assert.equal(spawned, 0);
   });
 
-  it('words the refusal in the turn language and tells the operator why', async () => {
+  it('words the refusal in the turn language and tells the administrator why', async () => {
     const warned: Array<{ message: string; meta?: Readonly<Record<string, unknown>> }> = [];
     const agent = new CliChatAgent({
       dispatch: {} as unknown as ToolDispatchService,
@@ -267,8 +267,8 @@ describe('#1535 IDARIA_PRIVACY_FORCE_SHIELDED fails closed', () => {
     // The user learns why (shield required, CLI has none) and whom to ask.
     assert.match(answer.text, /Privacy Shield/);
     assert.match(answer.text, /subscription CLI/);
-    assert.match(answer.text, /operator/);
-    // The operator learns which switch did it and both ways out.
+    assert.match(answer.text, /admin/);
+    // The administrator learns which switch did it and both ways out.
     assert.equal(warned.length, 1);
     assert.equal(warned[0]?.message, CLI_PRIVACY_SHIELD_REQUIRED_LOG);
     assert.match(CLI_PRIVACY_SHIELD_REQUIRED_LOG, /IDARIA_PRIVACY_FORCE_SHIELDED/);

@@ -5,20 +5,20 @@ import { ConductorAwaitStore } from '../src/conductor/awaitStore.js';
 import type { AwaitPrincipalKind } from '../src/conductor/awaitStore.js';
 
 /**
- * Guards the operator-inbox query (`listWaiting`).
+ * Guards the administrator-inbox query (`listWaiting`).
  *
  * Epic #470 C5 removed a channel-exclusion predicate from this query when the never-wired
  * Conductor job step it hid was deleted along with the only code that could ever have written
  * such a row. That made the inbox channel-agnostic, and this suite is what keeps it so:
  * `openHumanAwait` is now the single writer of `conductor_awaits`, so EVERY waiting await has a
  * human member and belongs in the inbox regardless of which channel notifies that member. A new
- * channel type must never have to register itself somewhere to become visible to an operator.
+ * channel type must never have to register itself somewhere to become visible to an administrator.
  *
  * #1712 is the other half: a `timer` principal (#330 C3) has NO member, so it is not a human
  * await and must stay out of the inbox — it was rendered with Freigeben/Ablehnen buttons whose
  * respond call could only answer 403. Channel-agnostic, principal-aware.
  */
-describe('ConductorAwaitStore.listWaiting — the operator inbox', () => {
+describe('ConductorAwaitStore.listWaiting — the administrator inbox', () => {
   interface Row {
     id: string;
     run_id: string;
@@ -101,7 +101,7 @@ describe('ConductorAwaitStore.listWaiting — the operator inbox', () => {
     const inbox = await store.listWaiting();
 
     // FAIL-IF-REVERTED: any channel_type predicate in listWaiting drops a member's await out of
-    // the operator inbox, and the run it parks becomes invisible rather than actionable.
+    // the administrator inbox, and the run it parks becomes invisible rather than actionable.
     assert.equal(inbox.length, 4);
     assert.deepEqual(
       inbox.map((a) => a.channelType).sort(),

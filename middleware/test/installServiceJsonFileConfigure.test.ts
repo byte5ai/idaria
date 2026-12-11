@@ -189,7 +189,7 @@ describe('#603 — configure() with an uploaded json_file document', () => {
 
   it('#1494 — the corrected file installs on the SAME job after a rejected one', async () => {
     // The issue's scenario: an OAuth client file where the service-account
-    // key belongs. The server refuses it, and the operator picks the right
+    // key belongs. The server refuses it, and the administrator picks the right
     // file. That second submit used to answer 409 `install.wrong_state`,
     // because the refusal had ended the job.
     const { service, pluginId, secrets } = makeDeps();

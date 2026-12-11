@@ -3,7 +3,7 @@
  * audience member. In a room where one member lacks the right to personal
  * fields (`privacy:field:personal`, withdrawn by a denial):
  *
- *  - an operator bypass does not apply: the model gets the masked digest;
+ *  - an administrator bypass does not apply: the model gets the masked digest;
  *  - the answer keeps the prompt surrogates instead of the restored values;
  *  - a `v4_render_answer` result is masked again;
  *  - an answer whose label set carries the classification is refused whole;
@@ -151,7 +151,7 @@ function hrAgentRuntime(provider: LlmProvider, denied?: string, extra: Record<st
     agentId: 'mira',
     knowledgeGraph,
     audienceGrants: grants(denied),
-    // The operator bypassed the shield for the HR plugin.
+    // The administrator bypassed the shield for the HR plugin.
     pluginConfigGet: (agentId: string, key: string) =>
       agentId === '@idaria/odoo-hr' && key === '_privacy_mode' ? 'bypass' : undefined,
     privacyShield: () => countingService().service,
@@ -246,7 +246,7 @@ function recallingAgentRuntime(denied?: string): AgentRuntime {
 }
 
 describe('field rights per audience member: through a real turn (criterion 18)', () => {
-  it('criterion 18: under an operator bypass the model gets the field only when every member may know it', async () => {
+  it('criterion 18: under an administrator bypass the model gets the field only when every member may know it', async () => {
     const withheld: string[] = [];
     const resultWithheld = await inGroup(() =>
       hrAgentRuntime(readingModel(withheld), 'c').chat(groupInput('Wie lautet die E-Mail von Jana?')),
@@ -255,7 +255,7 @@ describe('field rights per audience member: through a real turn (criterion 18)',
     assert.ok(withheld.every((r) => !r.includes(RAW_EMAIL)), 'mask at entry: the bypass did not apply');
     assert.equal(resultWithheld.text.includes(RAW_EMAIL), false, 'nothing of it reaches the group');
 
-    // Control: nobody denied — the operator's bypass applies as before.
+    // Control: nobody denied — the administrator's bypass applies as before.
     const allowed: string[] = [];
     const resultAllowed = await inGroup(() =>
       hrAgentRuntime(readingModel(allowed), undefined).chat(groupInput('Wie lautet die E-Mail von Jana?')),

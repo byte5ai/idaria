@@ -39,7 +39,7 @@ const GATED_SERVICES: ReadonlyMap<string, ReadonlyMap<PropertyKey, ModelOperatio
   // The decision model (`decisionModel@1`, the Jev model plugin): a small
   // model that picks among options; every call is a `complete` in the
   // caller's context (fast lane, fact check and recall judge in the agent's
-  // turn, the significance scorer in its turn or operator job).
+  // turn, the significance scorer in its turn or administrator job).
   [
     'decisionModel',
     new Map<PropertyKey, ModelOperation>([

@@ -201,6 +201,39 @@ const CASES: readonly Case[] = [
     name: 'subAgents',
     says: /'permissions\.subAgents' was removed with plugin-api 2\.0\.0 \(ADR 0462\).*Remove the key from the manifest/,
   },
+  {
+    label: 'administrator rename: the setup audience is operator',
+    kind: 'tool',
+    old: 'listing:\n  setup_profile:\n    audience: "operator"\n    estimated_minutes: 5\n',
+    current: 'listing:\n  setup_profile:\n    audience: "admin"\n    estimated_minutes: 5\n',
+    reason: 'retired_manifest_name',
+    field: 'listing.setup_profile.audience',
+    name: 'operator',
+    renamedTo: 'admin',
+    says: /listing\.setup_profile\.audience is 'operator', which is called 'admin' since the administrator is 'admin' in code: rename it in the manifest/,
+  },
+  {
+    label: 'administrator rename: requires names operatorJobs@1',
+    kind: 'tool',
+    old: 'requires:\n  - "operatorJobs@1"\n',
+    current: 'requires:\n  - "adminJobs@1"\n',
+    reason: 'retired_manifest_name',
+    field: 'requires',
+    name: 'operatorJobs@1',
+    renamedTo: 'adminJobs@1',
+    says: /requires names 'operatorJobs@1', which is called 'adminJobs@1' since the administrator is 'admin' in code/,
+  },
+  {
+    label: 'administrator rename: optional_requires names operatorDirectSend@1',
+    kind: 'tool',
+    old: 'optional_requires:\n  - "operatorDirectSend@1"\n',
+    current: 'optional_requires:\n  - "adminDirectSend@1"\n',
+    reason: 'retired_manifest_name',
+    field: 'optional_requires',
+    name: 'operatorDirectSend@1',
+    renamedTo: 'adminDirectSend@1',
+    says: /optional_requires names 'operatorDirectSend@1', which is called 'adminDirectSend@1' since the administrator is 'admin' in code/,
+  },
 ];
 
 function buildZip(files: Record<string, string>): Promise<Buffer> {
@@ -286,7 +319,7 @@ describe('ADR 0460, ADR 0461, ADR 0462, ADR 0456, ADR 0457 — a manifest with a
         const result = (await service.ingest({
           fileBuffer: await buildZip({ 'manifest.yaml': manifest(c.kind, c.old), 'dist/plugin.js': ENTRY }),
           originalFilename: 'old-words.zip',
-          uploadedBy: 'operator@example.com',
+          uploadedBy: 'admin@example.com',
         })) as { ok: boolean; code?: string; message?: string; details?: unknown; params?: unknown };
 
         assert.equal(result.ok, false);
@@ -421,7 +454,7 @@ describe('ADR 0460, ADR 0461, ADR 0462, ADR 0456, ADR 0457 — a manifest with a
         'dist/plugin.js': ENTRY,
       }),
       originalFilename: 'corrected.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
       confirmBlueprint: true,
     });
 

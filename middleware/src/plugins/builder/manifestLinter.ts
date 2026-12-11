@@ -250,7 +250,7 @@ export function validateSpec(
   // 10. ui_routes[] — id, path, and tab_label must each be unique.
   //     A duplicate path silently shadows a route in Express (last-mount-
   //     wins); a duplicate tab_label produces twin Hub-Cards that the
-  //     operator can't tell apart; a duplicate id collides on the slot-key
+  //     administrator can't tell apart; a duplicate id collides on the slot-key
   //     namespace (`ui-<id>-component` / `ui-<id>-render`) and on the
   //     generated UiRouter-Filename.
   const uiRoutes = Array.isArray((s as { ui_routes?: unknown }).ui_routes)

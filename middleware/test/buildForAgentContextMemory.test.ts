@@ -21,11 +21,11 @@ import {
  * something.
  *
  * THE FAILURE THIS PINS WAS COMPLETELY SILENT, and it is the same shape as
- * #914's: the value was persisted by the operator route, read back into
+ * #914's: the value was persisted by the administrator route, read back into
  * `AgentRow`, echoed by the API and rendered in the UI — and then dropped at
  * the ONE hand-written field list that decides what a built Agent gets. Every
  * registry-built Agent ran the `'off'` default no matter what its row said, so
- * an operator could set `enforce-strict`, see it saved, see it displayed, and
+ * an administrator could set `enforce-strict`, see it saved, see it displayed, and
  * still have chat-context turns writing into the agent-wide memory tier.
  *
  * Two halves, both load-bearing:
@@ -124,7 +124,7 @@ test('flipping the context-memory mode rebuilds the agent', () => {
   assert.match(
     (action as { reason: string }).reason,
     /context_memory/,
-    'the reason names the switch, so an operator can see why sessions rolled',
+    'the reason names the switch, so an administrator can see why sessions rolled',
   );
 });
 

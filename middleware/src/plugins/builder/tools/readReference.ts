@@ -38,7 +38,7 @@ const ALLOWED_EXTENSIONS: ReadonlySet<string> = new Set([
   '.json',
   '.txt',
   '.toml',
-  // S+7.7 — Operator-Admin-UI templates (assets/admin-ui/index.html).
+  // S+7.7 — Admin-UI templates (assets/admin-ui/index.html).
   // The builder agent needs to read the boilerplate's HTML to know
   // where the `admin-ui-body` marker sits before issuing a fill_slot.
   '.html',

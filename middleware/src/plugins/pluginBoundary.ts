@@ -12,7 +12,7 @@ import { retiredKindUploadMessage, type RetiredKindManifest } from './retiredPlu
  *
  * Allowed on purpose:
  *   - an `agent_templates:` block (and kind `agent-template`): identity and
- *     personality there are inactive metadata the operator turns into an
+ *     personality there are inactive metadata the administrator turns into an
  *     agent;
  *   - a channel plugin transporting several agents' bots: the identities are
  *     the kernel's, the plugin only carries messages;
@@ -32,7 +32,7 @@ export interface BoundaryViolation {
   readonly message: string;
   /** Where in the manifest, e.g. `speaker`, `skills[0]`, `AGENT.md`. */
   readonly field: string;
-  /** What the client needs to say it in the operator's locale. */
+  /** What the client needs to say it in the administrator's locale. */
   readonly params: Readonly<Record<string, string>>;
 }
 

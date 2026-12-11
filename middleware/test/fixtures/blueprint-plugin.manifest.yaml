@@ -118,7 +118,7 @@ blueprint:
     - "session_capabilities"
   requires:
     - "own_bot"
-  # Closes the identity of every moderator, after the operator's own
+  # Closes the identity of every moderator, after the administrator's own
   # sections; no identity setting removes it. One text: it is addressed to the
   # model, which answers in the language of the group either way.
   role_contract: |

@@ -7,9 +7,9 @@
  * C2b made `ctx.services.get(name)` resolve only capabilities the manifest
  * declares in `requires:` (bug B1). That is the right rule for ordinary
  * capabilities, but it is not sufficient for `graphPool`: the pool is not a
- * service *another plugin* provides, it is the operator's own database
+ * service *another plugin* provides, it is the administrator's own database
  * connection — the same one core writes user data through. A `requires:` line
- * is a statement by the plugin author. Handing over the operator's database on
+ * is a statement by the plugin author. Handing over the administrator's database on
  * the strength of the author's own say-so is the wrong bar.
  *
  * So pool-shaped capabilities need BOTH halves:
@@ -18,11 +18,11 @@
  *   2. `permissions.sql: {...}`   — the author declares the INTENT to own
  *                                   schema, which is what the install dialog
  *                                   can show a human.
- *   3. an operator grant row      — the human agreed. (`plugin_sql_grants`)
+ *   3. an administrator grant row      — the human agreed. (`plugin_sql_grants`)
  *
  * Any one missing → `SqlPermissionError`. The two error reasons are kept
  * distinct because they have different fixers: `undeclared` is the plugin
- * author's to fix, `ungranted` is the operator's, and collapsing them would
+ * author's to fix, `ungranted` is the administrator's, and collapsing them would
  * send every author chasing a manifest bug that isn't theirs.
  *
  * WHY THE LEDGER NAME IS VALIDATED HERE AND NOT AT THE CALL SITE
@@ -74,8 +74,8 @@ import type { PluginCatalog } from '../plugins/manifestLoader.js';
  *     `@idaria/memory-postgres` inherits nothing — origin is derived by the
  *     loader from where the package was found, never from the manifest.
  *  2. CLOSED SET. Adding a row means a bundled plugin regressed and needs a
- *     manifest fix plus an operator grant, not a wider gate. It retires when
- *     the operator grant surface ships and these plugins have been granted —
+ *     manifest fix plus an administrator grant, not a wider gate. It retires when
+ *     the administrator grant surface ships and these plugins have been granted —
  *     `plugin_sql_grants` still has no caller of `grant()` in `src/`, which is
  *     why `granted` cannot yet be true for anyone, which is why a ramp is
  *     needed at all.
@@ -345,7 +345,7 @@ export interface SqlAccessInput {
    *  says the package is bundled. Required, not optional: an optional flag
    *  here would let a new call site inherit a default it never considered,
    *  and every call site in this subsystem is a place where "may this plugin
-   *  touch the operator's database?" is being answered. Compute it with
+   *  touch the administrator's database?" is being answered. Compute it with
    *  {@link bundledSqlRampCapabilities}, which is the only thing that reads
    *  the origin. */
   readonly bundledLegacy: boolean;
@@ -394,7 +394,7 @@ export interface SqlGateOptions {
  *
  * Composed rather than merged into `createServiceGrantGate` on purpose: that
  * gate answers "did the author declare this?", this one answers "may this
- * plugin touch the operator's database?". They deny for different reasons and
+ * plugin touch the administrator's database?". They deny for different reasons and
  * are retired on different schedules.
  */
 export function createSqlGate(
@@ -422,9 +422,9 @@ export function createSqlGate(
     if (outcome === 'bundled-legacy' && !warned.has(capability)) {
       warned.add(capability);
       log(
-        `[sql] bundled plugin '${agentId}' resolved the database capability '${capability}' without an operator grant — ` +
+        `[sql] bundled plugin '${agentId}' resolved the database capability '${capability}' without an administrator grant — ` +
           'allowed by the dated built-in ramp (LEGACY_SQL_GRANTS_2026_08_20). It ships inside this middleware image, so ' +
-          'installing the middleware is the consent; the ramp retires once the operator grant surface ships and these ' +
+          'installing the middleware is the consent; the ramp retires once the administrator grant surface ships and these ' +
           'plugins have been granted. A ramp is not a permission.',
       );
     }
@@ -433,7 +433,7 @@ export function createSqlGate(
       log(
         `[sql] '${agentId}' resolved the database capability '${capability}' without a \`permissions.sql\` grant — ` +
           'allowed by the dated legacy allowlist (2026-08-20). Declare `permissions.sql` in the manifest and have the ' +
-          'operator grant it; the allowlist is a migration ramp, not a permission.',
+          'admin grant it; the allowlist is a migration ramp, not a permission.',
       );
     }
   };

@@ -38,7 +38,7 @@ export function liveAgentRow(alias: string): string {
  * `agents.id` is a uuid, and so are most columns that reference it. A table
  * that keeps the agent id as TEXT (the Teams identity tables of migration
  * 0049 and later, which have no foreign key to `agents`) says so with
- * `textColumn`: Postgres has no `text = uuid` operator and refuses the
+ * `textColumn`: Postgres has no `text = uuid` administrator and refuses the
  * statement otherwise. The uuid side is cast, never the column: such a
  * column may hold a value that is no uuid.
  */
@@ -52,7 +52,7 @@ export function tombstoneSlug(agentId: string): string {
   return `deleted-${agentId.replace(/-/g, '').slice(0, 20)}`;
 }
 
-/** A deleted agent as the operator sees it. */
+/** A deleted agent as the administrator sees it. */
 export interface AgentTombstone {
   readonly id: string;
   /** The slug it had while it lived. */

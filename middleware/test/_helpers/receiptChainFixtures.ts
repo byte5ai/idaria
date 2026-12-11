@@ -172,7 +172,7 @@ export async function serveExport(
 ): Promise<string> {
   const app = express();
   app.use(
-    '/api/v1/operator/provenance',
+    '/api/v1/admin/provenance',
     createProvenanceRoutes(fakePool(rows, cps), {
       ...(publicKeyPem ? { publicKeyPem, publicKeyFingerprint: 'test-fingerprint' } : {}),
       retentionDays: 90,
@@ -184,7 +184,7 @@ export async function serveExport(
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
-  const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/operator/provenance/export`);
+  const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/provenance/export`);
   assert.equal(res.status, 200);
   return res.text();
 }

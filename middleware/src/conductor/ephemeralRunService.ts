@@ -77,7 +77,7 @@ export interface CreateEphemeralRunInput {
   ttlMs?: number;
   /**
    * ADR 0438 — the label set the run starts with, set by a kernel caller that
-   * knows it (an operator's start: empty). Absent: what the calling agent's
+   * knows it (an administrator's start: empty). Absent: what the calling agent's
    * turn holds, or the unreadable label without a turn (fail closed).
    */
   discretionLabels?: LabelSet;
@@ -370,7 +370,7 @@ export class ConductorEphemeralRunService {
       expiresAt,
       createdByAgent: agentId,
       // conductor_workflow_versions.published_by is a UUID column reserved for
-      // human operators; the agent handle lives in created_by_agent (TEXT).
+      // human administrators; the agent handle lives in created_by_agent (TEXT).
       publishedBy: null,
     });
 

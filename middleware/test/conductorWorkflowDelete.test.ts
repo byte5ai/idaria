@@ -15,7 +15,7 @@ import { ConductorWorkflowStore, WorkflowSlugExistsError } from '../src/conducto
 import type { ConductorWorkflow } from '../src/conductor/workflowStore.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
 
-// Workflow deletion (operator DELETE /:slug) — two removal shapes mirroring the
+// Workflow deletion (administrator DELETE /:slug) — two removal shapes mirroring the
 // #330 ephemeral reaper, extended to manual workflows: physical DELETE when no
 // run references any version, logical removal (disabled + reaped_at) otherwise.
 // Store tests script pg responses by SQL shape (no DB); route tests run the real
@@ -174,14 +174,14 @@ async function makeHarness(): Promise<Harness> {
 
   app.use(signedInAs());
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`,
+    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`,
     workflowRows,
     calls,
     activeRunWorkflowIds,

@@ -84,7 +84,7 @@ const TEXT_FILE_EXTS = new Set([
   '.yml',
   '.md',
   '.txt',
-  // S+7.7 — Operator-Admin-UI bundle. HTML lives under
+  // S+7.7 — Admin-UI bundle. HTML lives under
   // `assets/admin-ui/` and carries `<!-- #region builder:... -->` markers
   // plus `{{TOKEN}}` placeholders. Without this the file would be copied
   // as a binary buffer and the agent's slot content would never reach disk.
@@ -373,7 +373,7 @@ function reproduceManifestCapabilities(
   doc.setIn(['playbook', 'example_prompts'], doc.createNode(spec.playbook.example_prompts));
 
   // admin_ui_path injection (S+7.7) — when the agent ships an
-  // operator-admin UI, the manifest needs the top-level `admin_ui_path`
+  // admin UI, the manifest needs the top-level `admin_ui_path`
   // field so manifestLoader.ts:212 picks it up after install and web-ui
   // can iframe the URL. Boilerplate's manifest.yaml does not contain the
   // field by default (most agents don't have a UI), so we ADD it here
@@ -426,7 +426,7 @@ function reproduceManifestCapabilities(
   // registers each entry before activate() returns, so a plugin with a
   // weekly-digest job declared here doesn't need any ctx.jobs.register
   // call in activate-body. Programmatic registrations are still allowed
-  // and additive — useful when the schedule depends on operator config.
+  // and additive — useful when the schedule depends on administrator config.
   if (spec.jobs.length > 0) {
     doc.set('jobs', doc.createNode(spec.jobs));
   }
@@ -476,12 +476,12 @@ function reproduceManifestCapabilities(
       // #1596 follow-up — routes reached without an idaria session
       // (webhooks, OAuth callbacks) need a manifest declaration before
       // `ctx.routes.register(..., { auth: 'custom' })` is accepted; the
-      // operator grant then decides whether the kernel serves them.
+      // administrator grant then decides whether the kernel serves them.
       if (perms.public_paths && perms.public_paths.length > 0) {
         permsNode.set('public_paths', doc.createNode(perms.public_paths));
       }
       // Epic #459 W7 (issue #458) — declaring permissions.mcp enables ctx.mcp.
-      // The operator still grants specific servers; servers_hint is a
+      // The administrator still grants specific servers; servers_hint is a
       // suggestion surfaced in the grant UI.
       if (perms.mcp) {
         permsNode.set(
@@ -497,7 +497,7 @@ function reproduceManifestCapabilities(
   // #1620 — a plugin with ui_routes serves its Teams tabs under
   // `/p/<slug>/teams` (`codegenUiRoute.ts`): a data-free shell
   // (`auth:'public'`) and the teams-sso data mount. Both need this one
-  // declaration to be registerable at all, and the operator's grant to be
+  // declaration to be registerable at all, and the administrator's grant to be
   // served. Appended after the spec's own entries (which may never be under
   // `/p/` — `PermissionsSchema`), so codegen is the only writer of it.
   if (spec.ui_routes.length > 0) {
@@ -1042,7 +1042,7 @@ function mergeTsconfigForReactSsr(tsconfigText: string, enableJsx: boolean): str
 /**
  * Merges codegen-managed peerDependencies into the agent's package.json
  * before placeholder substitution. Idempotent — existing entries with
- * non-`*` versions are left untouched (operator override wins).
+ * non-`*` versions are left untouched (administrator override wins).
  */
 function mergePeerDependencies(
   packageJsonText: string,

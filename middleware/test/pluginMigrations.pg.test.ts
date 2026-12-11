@@ -352,7 +352,7 @@ describe('#470 C7 runPluginMigrations', { skip: !pgAvailable }, () => {
     // Waiting on a peer replica must give up fast; a statement that already
     // holds its locks is legitimately slower. If these ever crossed, a
     // contended migration would be cancelled as a runaway statement and the
-    // operator would be sent to debug the package instead of the contention.
+    // administrator would be sent to debug the package instead of the contention.
     assert.ok(PLUGIN_MIGRATION_LOCK_WAIT_MS > 0);
     assert.ok(PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS > 0);
     assert.ok(
@@ -405,7 +405,7 @@ describe('#470 C7 runPluginMigrations', { skip: !pgAvailable }, () => {
   it('reports a statement that blows the budget as a typed SqlMigrationError', async () => {
     // The runner re-throws most pg errors verbatim — a syntax error in a
     // plugin's own SQL is most useful raw. The two TIMEOUT conditions are the
-    // exception: they are properties of the operator's environment, not of the
+    // exception: they are properties of the administrator's environment, not of the
     // package, and surfacing a bare `57014` in an activation log sends whoever
     // reads it to the wrong place entirely.
     await writeFile(
@@ -582,11 +582,11 @@ describe('#470 C7 PostgresPluginSqlGrantStore', { skip: !pgAvailable }, () => {
   it('records, reads back and revokes a grant', async () => {
     assert.equal(await store.get(pluginA), undefined);
 
-    await store.grant(pluginA, ledgerA, 'operator@example.com');
+    await store.grant(pluginA, ledgerA, 'admin@example.com');
     const row = await store.get(pluginA);
     assert.equal(row?.pluginId, pluginA);
     assert.equal(row?.ledger, ledgerA);
-    assert.equal(row?.grantedBy, 'operator@example.com');
+    assert.equal(row?.grantedBy, 'admin@example.com');
     assert.ok(row?.grantedAt instanceof Date);
 
     assert.equal(await store.revoke(pluginA), true);
@@ -606,9 +606,9 @@ describe('#470 C7 PostgresPluginSqlGrantStore', { skip: !pgAvailable }, () => {
     // This is the ACTUAL anti-hijack enforcement — the prefix rule in
     // `pluginSqlGrants.ts` cannot cover the `acme_tool` / `acme_tool_extra`
     // case, and this constraint has no such edge.
-    await store.grant(pluginA, ledgerA, 'operator@example.com');
+    await store.grant(pluginA, ledgerA, 'admin@example.com');
     await assert.rejects(
-      store.grant(pluginB, ledgerA, 'operator@example.com'),
+      store.grant(pluginB, ledgerA, 'admin@example.com'),
       (err: unknown) => {
         assert.ok(err instanceof LedgerAlreadyOwnedError);
         assert.equal(err.ledger, ledgerA);
@@ -623,7 +623,7 @@ describe('#470 C7 PostgresPluginSqlGrantStore', { skip: !pgAvailable }, () => {
 
   it('reads fail CLOSED when the table is unreachable', async () => {
     // An unread row removes a PERMISSION, so degrading to "ungranted" costs
-    // the plugin its database access and costs the operator nothing. The
+    // the plugin its database access and costs the administrator nothing. The
     // inverse would hand out a pool on the strength of a failed query.
     // `pgAvailable` already implies a URL, but the suite-level skip is not a
     // type narrowing — assert it so the check is a runtime fact rather than a

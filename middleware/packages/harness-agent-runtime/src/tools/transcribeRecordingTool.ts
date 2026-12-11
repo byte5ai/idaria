@@ -22,12 +22,12 @@ export const TRANSCRIPTION_PROVIDER_STATE_SERVICE = 'transcriptionProviderState'
 /** #1981 — the error for a turn without a live `transcription@1`. */
 function noProviderError(state: TranscriptionProviderState | undefined): string {
   if (state === 'not_configured') {
-    return 'Error: ein Transkriptions-Provider ist installiert, aber nicht konfiguriert (API-Key fehlt oder Endpoint nicht freigegeben) — der Operator trägt ihn im Setup-Formular des Plugins ein (Admin → Transkription).';
+    return 'Error: ein Transkriptions-Provider ist installiert, aber nicht konfiguriert (API-Key fehlt oder Endpoint nicht freigegeben) — der Administrator trägt ihn im Setup-Formular des Plugins ein (Admin → Transkription).';
   }
   if (state === 'not_installed') {
-    return 'Error: kein Transkriptions-Provider installiert — der Operator muss ein transcription@1-Plugin (z.B. "Transkription (OpenAI)") installieren und konfigurieren.';
+    return 'Error: kein Transkriptions-Provider installiert — der Administrator muss ein transcription@1-Plugin (z.B. "Transkription (OpenAI)") installieren und konfigurieren.';
   }
-  return 'Error: kein Transkriptions-Provider verfügbar — entweder ist keiner installiert, oder er ist nicht konfiguriert (API-Key fehlt). Der Operator prüft das unter Admin → Transkription.';
+  return 'Error: kein Transkriptions-Provider verfügbar — entweder ist keiner installiert, oder er ist nicht konfiguriert (API-Key fehlt). Der Administrator prüft das unter Admin → Transkription.';
 }
 
 /**
@@ -48,7 +48,7 @@ function noProviderError(state: TranscriptionProviderState | undefined): string 
  * digest like every untrusted tool result (ADR-0198,
  * `isPromptMaskedUploadCall`). Producing the transcript sends the raw audio
  * to the configured external provider; that egress is the provider plugin's
- * operator-consented integration, declared in its manifest and admin panel.
+ * administrator-consented integration, declared in its manifest and admin panel.
  *
  * Degrades gracefully: no `transcription@1` provider installed → a clear,
  * model-readable error string, never a throw.

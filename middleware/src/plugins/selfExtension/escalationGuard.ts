@@ -2,12 +2,12 @@
  * Plugin self-extension — the escalation guard.
  *
  * Given the plugin's LIVE spec and an {@link ExtensionProposal}, decide whether
- * the proposal may even be shown to an operator. The two operator constraints
- * are encoded here as hard, pre-operator gates:
+ * the proposal may even be shown to an administrator. The two administrator constraints
+ * are encoded here as hard, pre-administrator gates:
  *
  *   1. NON-ESCALATION — the proposed privilege surface must be a subset of the
  *      current one (no new write, no new egress, no new parent, no loosened
- *      privacy class). Any widening ⇒ `denied_escalation`. The operator never
+ *      privacy class). Any widening ⇒ `denied_escalation`. The administrator never
  *      sees an escalating proposal, so they cannot rubber-stamp one.
  *
  *   2. NO IMPERSONATION — a proposal may not mutate the plugin's identity
@@ -15,7 +15,7 @@
  *      that changes `/id` ⇒ `invalid_spec`.
  *
  * Everything that survives both gates is `needs_approval`: a real human still
- * decides, and can only narrow further (see {@link ./operatorGate.ts}). The
+ * decides, and can only narrow further (see {@link ./adminGate.ts}). The
  * guard is pure and side-effect free — it computes a verdict, it does not
  * persist or build anything.
  */
@@ -62,7 +62,7 @@ export interface ProposalEvaluation {
 
 /**
  * Evaluate a proposal against the live spec. Pure. The returned
- * {@link ProposalEvaluation} is the single source of truth the operator gate
+ * {@link ProposalEvaluation} is the single source of truth the administrator gate
  * persists and acts on.
  */
 export function evaluateProposal(

@@ -36,7 +36,7 @@ import {
   type BlueprintDatabaseHandle,
 } from '../platform/blueprintDatabase.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
-import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -45,7 +45,7 @@ import type { NativeToolRegistry } from '@idaria/orchestrator';
 import type {
   ApprovedExtension,
   ExtensionTemplate,
-  OperatorAuthAccessor,
+  AdminSessionAccessor,
 } from '@idaria/plugin-api';
 import type { BuiltInPackageStore } from './builtInPackageStore.js';
 import type { SelfExtendRegistry } from './selfExtension/selfExtendRegistry.js';
@@ -123,7 +123,7 @@ interface ActiveEntry {
   handle: ToolPluginHandle;
   /** Dispose handles from `selfExtend.apply()` of each approved extension. */
   extDisposes: Array<() => void>;
-  /** Issue #1453 — bound connection probe, kept so the operator-triggered
+  /** Issue #1453 — bound connection probe, kept so the administrator-triggered
    *  re-check can run it against the SAME context the plugin activated with.
    *  Absent for a plugin that exports no `verifyConnection`. */
   probe?: BoundProbe;
@@ -145,7 +145,7 @@ export interface ToolPluginRuntimeDeps {
    *  prefix is ever claimed and every plugin route stays behind `requireAuth`
    *  (the fail-closed direction). */
   publicPathGrants?: PublicPathGrantRegistry;
-  /** Operator consent backing `publicPathGrants`. Optional for the same
+  /** Administrator consent backing `publicPathGrants`. Optional for the same
    *  reason, and with the same consequence: no store, no consent, no public
    *  path. */
   publicPathGrantStore?: PublicPathGrantStore;
@@ -164,16 +164,16 @@ export interface ToolPluginRuntimeDeps {
   flowPublicBaseUrl?: string;
   /** Spec 004 — backing store for `ctx.status`; cleared on deactivate. */
   pluginStatusRegistry?: PluginStatusRegistry;
-  /** Issue #438 follow-up — kernel-published `ctx.operatorAuth`, threaded
+  /** Issue #438 follow-up — kernel-published `ctx.adminSession`, threaded
    *  straight into every `createPluginContext`. Optional so narrow test
    *  contexts can omit it (an admin router relying on it then fails closed). */
-  operatorAuth?: OperatorAuthAccessor;
+  adminSession?: AdminSessionAccessor;
   /** Issue #474 (round 5) — automatic OAuth-connection readiness signal,
    *  refreshed from the vault on every activate() and cleared on
    *  deactivate(). Separate from `pluginStatusRegistry` — see
    *  `OAuthReadinessTracker`'s doc comment for why. */
   oauthConnectionTracker?: OAuthReadinessTracker;
-  /** Epic #470 C7 / G4 — durable operator consent for `permissions.sql`, read
+  /** Epic #470 C7 / G4 — durable administrator consent for `permissions.sql`, read
    *  once per activate. Optional so narrow test contexts can omit it; absent
    *  means ungranted, so a context built without it gets no database access. */
   sqlGrantStore?: PluginSqlGrantStore;
@@ -181,7 +181,7 @@ export interface ToolPluginRuntimeDeps {
    *  activation. Absent without Postgres; a malformed declaration still fails
    *  the activation. */
   personDataDeclarationStore?: PersonDataDeclarationStore;
-  /** ADR-0407 — operator grants of kernel capabilities without an agent:
+  /** ADR-0407 — administrator grants of kernel capabilities without an agent:
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
@@ -194,7 +194,7 @@ export interface ToolPluginRuntimeDeps {
   /** Canvas-output autodiscovery: manifest capability entries declaring
    *  `canvas_output: true` are resolved into this registry on (de)activation
    *  so the @idaria/ui-orchestrator can derive its sentinel allow-set without
-   *  operator config. Optional — absent in narrow test contexts. */
+   *  administrator config. Optional — absent in narrow test contexts. */
   canvasOutputRegistry?: {
     register(pluginId: string, toolIds: readonly string[]): void;
     unregister(pluginId: string): void;
@@ -239,7 +239,7 @@ export interface ToolPluginRuntimeDeps {
   onDeactivated?: (agentId: string) => void | Promise<void>;
   /** Plugin self-extension (Theme B): when present, a plugin exporting
    *  `selfExtend` has its templates registered here on activate and its
-   *  operator-approved extensions (from {@link extensionStore}) re-materialised
+   *  administrator-approved extensions (from {@link extensionStore}) re-materialised
    *  via `selfExtend.apply(...)`. Both optional — absent ⇒ self-extension is
    *  simply not offered for standalone plugins. */
   selfExtendRegistry?: SelfExtendRegistry;
@@ -266,7 +266,7 @@ export { UpdateConfirmationRequiredError } from './conductorOnlyAcceptance.js';
  * ADR-0423 — refuse a plugin whose manifest declares `conductor_only` in a
  * way the kernel cannot enforce (not a boolean, without
  * `deterministic_action: true`, with `canvas_output: true`). The message names
- * the capability, where the operator sees it.
+ * the capability, where the administrator sees it.
  */
 export function assertConductorOnlyDeclarations(agentId: string, manifest: unknown): void {
   const { errors } = readConductorOnlyDeclarations(manifest);
@@ -357,7 +357,7 @@ export class ToolPluginRuntime {
     //   (2) consumers whose `requires` cannot be satisfied by the
     //       eligible set are dropped and marked errored — the boot does
     //       not abort, the unresolved plugin surfaces in the UI with an
-    //       actionable message, and the operator can install the
+    //       actionable message, and the administrator can install the
     //       missing provider via the wizard;
     //   (3) OM-87 / #1053 — a younger duplicate provider is reported and
     //       excluded without aborting boot. Pass installation timestamps as
@@ -427,7 +427,7 @@ export class ToolPluginRuntime {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
           }
-          // ADR-0423 — waits for the operator, not for three boots.
+          // ADR-0423 — waits for the administrator, not for three boots.
           if (err instanceof UpdateConfirmationRequiredError) {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
@@ -507,7 +507,7 @@ export class ToolPluginRuntime {
     assertConductorOnlyDeclarations(agentId, catalogEntry.manifest);
     // ADR-0423 — a version that stops declaring a tool `conductor_only` hands
     // that tool to the agents holding the plugin: it does not start until an
-    // operator confirmed it, on every path that changed the version (upload
+    // administrator confirmed it, on every path that changed the version (upload
     // and Hub confirm in the ingest; a bundled reconcile or anything else
     // confirms through `POST /installed/:id/confirm-update`).
     assertConductorOnlyAccepted(this.deps.registry, agentId, catalogEntry.plugin);
@@ -569,7 +569,7 @@ export class ToolPluginRuntime {
       );
     }
 
-    // Epic #470 C7 / G4 — read the operator's SQL grant BEFORE building the
+    // Epic #470 C7 / G4 — read the administrator's SQL grant BEFORE building the
     // context (`ctx.services.get` is synchronous and cannot await); see
     // `readSqlGrant` for why a grant for another ledger does not count.
     const declaredSql = catalogEntry.plugin.permissions_summary.sql;
@@ -639,7 +639,7 @@ export class ToolPluginRuntime {
       flowSigningKey: this.deps.flowSigningKey,
       flowPublicBaseUrl: this.deps.flowPublicBaseUrl,
       pluginStatusRegistry: this.deps.pluginStatusRegistry,
-      operatorAuth: this.deps.operatorAuth,
+      adminSession: this.deps.adminSession,
       logger: (...args) => console.log(`[${agentId}]`, ...args),
       activationLease: lease,
     });
@@ -703,7 +703,7 @@ export class ToolPluginRuntime {
       // provider' instead of the real activation error.
       // #2043 — and its tools. A plugin that registered tools and then threw
       // (the moderation engine registers its tools before its routes) left
-      // them in the registry; the retry after the operator fixed the cause
+      // them in the registry; the retry after the administrator fixed the cause
       // then failed with "duplicate native-tool name" for good.
       this.rollBack(agentId, lease);
       await this.releaseDatabase(agentId);
@@ -723,7 +723,7 @@ export class ToolPluginRuntime {
     // plugin serves nothing under while it is ungranted: that one makes nothing
     // public, so `claim()` reserves it and reports it instead. Half-activating a plugin whose public-path
     // declaration conflicts with another plugin's is the one outcome worse than
-    // refusing it: the operator would see a healthy plugin serving a prefix
+    // refusing it: the administrator would see a healthy plugin serving a prefix
     // somebody else owns.
     if (this.deps.publicPathGrants) {
       const declared = catalogEntry.plugin.permissions_summary?.public_paths ?? [];
@@ -760,7 +760,7 @@ export class ToolPluginRuntime {
 
     // Plugin self-extension (Theme B): if the module opted into the selfExtend
     // SDK, register its declarative templates and re-materialise every
-    // operator-approved extension via the plugin's OWN `apply()`, passing the
+    // administrator-approved extension via the plugin's OWN `apply()`, passing the
     // SAME capability-scoped ctx. Best-effort: a failing extension is logged,
     // never flips the (healthy) base plugin to errored.
     const extDisposes: Array<() => void> = [];
@@ -882,7 +882,7 @@ export class ToolPluginRuntime {
    * Issue #1453 — settle every connection probe this runtime has started.
    *
    * Exists for tests and for a caller that genuinely needs the verdict (the
-   * operator-triggered re-check awaits its own probe instead). Nothing on the
+   * administrator-triggered re-check awaits its own probe instead). Nothing on the
    * boot path calls it: waiting for probes is exactly what activation does not
    * do.
    */
@@ -893,7 +893,7 @@ export class ToolPluginRuntime {
   /**
    * Issue #1453 — re-run one active plugin's credential check now, in place.
    *
-   * Backs `POST /api/v1/admin/runtime/installed/:id/verify`, so an operator who
+   * Backs `POST /api/v1/admin/runtime/installed/:id/verify`, so an administrator who
    * fixed a key upstream can clear a red badge without saving a field to force
    * a reactivation. Returns `undefined` when the plugin is not active here or
    * exports no `verifyConnection` — "no answer", which the route must not
@@ -943,7 +943,7 @@ export class ToolPluginRuntime {
     // Take the externally-reachable surfaces down BEFORE awaiting close().
     // close() is plugin-controlled and gets a 5s budget, so disposing after
     // it would leave routers answering and the menu entry visible for up to
-    // five seconds into a deactivation the operator already triggered —
+    // five seconds into a deactivation the administrator already triggered —
     // and for the full budget when a plugin's close() hangs.
     //
     // Express cannot unmount, so the route registry flips its entries to
@@ -1012,7 +1012,7 @@ export class ToolPluginRuntime {
       'tool-runtime',
     );
     // #2088 — close the plugin's own database pool. Schema, tables and roles
-    // stay: they are the plugin's last state, kept for the operator.
+    // stay: they are the plugin's last state, kept for the administrator.
     await this.releaseDatabase(agentId);
     this.active.delete(agentId);
 

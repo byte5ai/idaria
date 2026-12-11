@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | **Status** | Live (Epic byte5ai/idaria#860, Waves W0a / W0b / W1a / W2a / W5) |
-| **Zielgruppe** | Operator/Admin mit Azure-Portal-Zugriff |
+| **Zielgruppe** | Admin mit Azure-Portal-Zugriff |
 | **Verifiziert gegen** | `byte5ai/idaria@main` (69f3f5bc), `@idaria/integration-microsoft365` 0.3.1, `@idaria/channel-teams` 0.21.0 |
 | **Stand** | 2026-08-27 |
 
 Diese Anleitung führt von null zu mehreren benannten idaria-Agenten, die in Microsoft
 Teams als jeweils eigener Bot auftreten — mit eigenem Namen, eigenem Icon und eigener
-App-Registrierung. Sie beschreibt den Weg über die Operator-Oberfläche und den
+App-Registrierung. Sie beschreibt den Weg über die Administrator-Oberfläche und den
 gleichwertigen Weg über die REST-API.
 
 ---
@@ -24,7 +24,7 @@ Die Provisionierung läuft als asynchrone Kette
 Entra-App → Azure-Bot → App-Paket → Tenant-Katalog → Team-Install
 ```
 
-über die Operator-UI bzw. die Operator-API und wird im Middleware-Kernel persistiert
+über die Admin-UI bzw. die Administrator-API und wird im Middleware-Kernel persistiert
 (Tabelle `agent_teams_identities`, Core-Migration `0049`). Ein Abbruch setzt genau dort
 wieder auf, wo er stehengeblieben ist.
 
@@ -91,7 +91,7 @@ KG-Konsolidierung **nichts mehr anwendet**. Deployments hatten die Tabelle desha
 und der Write-Through-Cache der Teams-Chat-Refs fiel still auf Cache-only
 zurück (der Store ist best-effort, es hat nie etwas geworfen). `0031` holt die Tabelle
 in die Serie, die tatsächlich läuft, und ergänzt `bot_app_id TEXT NOT NULL DEFAULT ''`
-(`''` = Legacy-/Default-Bot). Für Operatoren gibt es dabei nichts zu tun: die Migration
+(`''` = Legacy-/Default-Bot). Für Administratoren gibt es dabei nichts zu tun: die Migration
 wird beim nächsten Boot angewendet, Single-Bot-Deployments verhalten sich
 byte-identisch weiter.
 
@@ -228,7 +228,7 @@ Azure-Bot-Schritt schon transportseitig geblockt.
 ### Schritt 2 — Admin-Consent erteilen
 
 Die drei Scopes aus 2.4 hinzufügen, Admin-Consent erteilen, **Middleware neu starten**.
-Kontrolle: `GET /api/v1/operator/agents/<slug>/teams-identity` liefert
+Kontrolle: `GET /api/v1/admin/agents/<slug>/teams-identity` liefert
 `"provisioner_installed": true`, sobald der Connector die Capability
 `teamsProvisioner@1` im Service-Registry veröffentlicht.
 
@@ -300,12 +300,12 @@ Setup-Feld **`teams_agent_apps`** („Auto-Invite Agenten-Apps (JSON)"), JSON-Ar
 
 ## 4. Agenten anlegen und provisionieren
 
-Es gibt zwei gleichwertige Wege: die Operator-Oberfläche (empfohlen) und die REST-API.
+Es gibt zwei gleichwertige Wege: die Administrator-Oberfläche (empfohlen) und die REST-API.
 Beide sprechen dieselben Endpunkte.
 
 ### 4.1 Der UI-Weg
 
-Die Agent-Detailseite liegt unter **`/operator/agents/<slug>`**. Sie ist eine einzelne
+Die Agent-Detailseite liegt unter **`/admin/agents/<slug>`**. Sie ist eine einzelne
 vertikale Seite ohne Tabs; die Abschnitte in Reihenfolge:
 
 | Abschnitt | Was er tut |
@@ -387,7 +387,7 @@ Alle Endpunkte hängen unter `/api/v1` und sind über `requireAuth` auth-gated.
 #### Provisionierung starten
 
 ```
-POST /api/v1/operator/agents/<agent-slug>/teams-identity
+POST /api/v1/admin/agents/<agent-slug>/teams-identity
 Content-Type: application/json
 ```
 
@@ -398,7 +398,7 @@ Content-Type: application/json
 | `display_name` | string | nein | 1–120 Zeichen; Default: der Name des Agenten |
 
 ```bash
-curl -X POST "https://<your-idaria-host>/api/v1/operator/agents/vertriebs-agent/teams-identity" \
+curl -X POST "https://<your-idaria-host>/api/v1/admin/agents/vertriebs-agent/teams-identity" \
   -H "Content-Type: application/json" \
   -d '{"team_id":"19:xxxxxxxx@thread.tacv2","bot_slug":"vertriebs-agent","display_name":"Vertriebs-Agent"}'
 ```
@@ -439,7 +439,7 @@ man auch einen in `failed` geparkten Lauf neu.
 #### Status abfragen
 
 ```
-GET /api/v1/operator/agents/<agent-slug>/teams-identity
+GET /api/v1/admin/agents/<agent-slug>/teams-identity
 ```
 
 ```json
@@ -495,7 +495,7 @@ GET /api/v1/operator/agents/<agent-slug>/teams-identity
   Plugin-Config steht: `{state, plugin_id, config_key}` mit
   `state ∈ {synced, out_of_sync, missing, plugin_not_installed, unreadable,
   not_applicable, unknown}`. Der Wert wird bei jedem Aufruf aus der Live-Config
-  abgeleitet, nicht aus einem gespeicherten „wurde gesynct"-Flag — ein Operator kann
+  abgeleitet, nicht aus einem gespeicherten „wurde gesynct"-Flag — ein Administrator kann
   den Eintrag jederzeit ändern oder löschen.
 - `appPasswordSecretRef` ist eine **Referenz**, kein Secret: `teams_bot_password:<appId>`.
   Das Client-Secret verlässt nie den Vault des Connectors und steht weder in der Tabelle
@@ -523,7 +523,7 @@ pending → app_registered → bot_created → package_built → catalog_uploade
 Jeder Schritt ist idempotent über einen stabilen Schlüssel (Graph `uniqueName`,
 ARM-Bot-Handle, Katalog-`externalId`, Team-Install). Ein Resume betritt die Kette anhand
 der persistierten Spalten wieder — nichts wird doppelt angelegt. Auch eine
-`failed`-Zeile resumt so; sie bleibt aber geparkt, bis ein Operator erneut POSTet.
+`failed`-Zeile resumt so; sie bleibt aber geparkt, bis ein Administrator erneut POSTet.
 
 Beim Middleware-Boot werden unterbrochene Läufe automatisch neu eingereiht: alle Zeilen
 mit `state NOT IN ('installed','failed')` **und** gesetzter `team_id`.
@@ -545,7 +545,7 @@ API gewinnt gegen den Backoff, aber nie gegen den Deckel.
 | `arm_not_configured: bot creation needs the ARM setup fields [...]` | bleibt `app_registered` (**nicht terminal**) | ARM-Felder fehlen; die App-Registrierung bleibt erhalten | ARM-Felder am Connector setzen **oder** den Azure-Bot manuell anlegen, dann POST erneut |
 | `throttled: … (gave up after N attempts; retry after Ms)` | erreichter State bleibt erhalten | 429-Drosselung, Retry-Budget erschöpft | später erneut POSTen — der Fortschritt ist echt und bleibt erhalten |
 | `… (gave up after N attempts)` | erreichter State bleibt bei „Provisioner gerade weg"; sonst `failed` | Retry-Budget erschöpft | später erneut POSTen |
-| `enqueue_failed: <message>` | unverändert | Das Einreihen selbst schlug fehl; es läuft nichts | Log `[operator-agents] teams provisioning enqueue for '<slug>' failed:` bzw. `… was refused:` prüfen, dann POST erneut |
+| `enqueue_failed: <message>` | unverändert | Das Einreihen selbst schlug fehl; es läuft nichts | Log `[admin-agents] teams provisioning enqueue for '<slug>' failed:` bzw. `… was refused:` prüfen, dann POST erneut |
 | `teams_app_package_assets_unavailable: …` | `failed` nach Retries | Das App-Paket-Template ist nicht ladbar | `@idaria/channel-teams` muss installiert sein und `appPackage/{manifest.json.template,color.png,outline.png}` mitbringen |
 
 **Merksatz zur Fehlerpolitik:** `consent_missing` ist terminal (Retry kann nichts
@@ -590,7 +590,7 @@ eine `installed`-Identität macht ausschließlich den Config-Abgleich. Gelingt e
 **räumt er die eigene Warnung wieder weg**; ein unbeteiligter Fehler auf der Zeile
 (z. B. `consent_missing`) bleibt dabei unangetastet.
 
-**Der manuelle Weg bleibt** — als Fallback und für Operatoren, die explizit
+**Der manuelle Weg bleibt** — als Fallback und für Administratoren, die explizit
 konfigurieren wollen:
 
 1. `teams_bot`-Block aus der UI kopieren (Button „Kopieren") oder aus
@@ -608,10 +608,10 @@ konfigurieren wollen:
 
 ## 5. Agenten in ein Team bekommen
 
-Es gibt drei Wege, und sie ergänzen sich: die Team-Zuordnung in der Operator-UI, der
+Es gibt drei Wege, und sie ergänzen sich: die Team-Zuordnung in der Admin-UI, der
 Auto-Install beim Einladen eines Bots, und die Fallback-Card im Kanal.
 
-### 5.1 Team-Zuordnung in der Operator-UI
+### 5.1 Team-Zuordnung in der Admin-UI
 
 Der Abschnitt **„Teams-Zuordnung"** auf der Agent-Detailseite zeigt
 
@@ -630,9 +630,9 @@ Die zugehörigen Endpunkte:
 
 | Methode + Pfad | Zweck |
 |---|---|
-| `GET /api/v1/operator/agents/:slug/teams` | abgeleitetes Read-Model + `consent` + `capabilities` + `teams_bot` |
-| `POST /api/v1/operator/agents/:slug/teams` | Body `{"team_id":"…"}` → `202`, setzt das Ziel und lässt die Kette weiterlaufen |
-| `DELETE /api/v1/operator/agents/:slug/teams/:teamId` | entfernt die App aus dem Team (ab Connector 0.4.0) — siehe unten |
+| `GET /api/v1/admin/agents/:slug/teams` | abgeleitetes Read-Model + `consent` + `capabilities` + `teams_bot` |
+| `POST /api/v1/admin/agents/:slug/teams` | Body `{"team_id":"…"}` → `202`, setzt das Ziel und lässt die Kette weiterlaufen |
+| `DELETE /api/v1/admin/agents/:slug/teams/:teamId` | entfernt die App aus dem Team (ab Connector 0.4.0) — siehe unten |
 
 `GET …/teams` liefert ein `capabilities`-Objekt, aus dem die UI ableitet, was sie
 anbieten darf, statt es aus fehlgeschlagenen Requests zu lernen:
@@ -759,26 +759,26 @@ Schutzmechanismen, die man kennen sollte:
 
 Jede Teams-Identität gehört zu genau einem idaria-Agenten — und dessen Fähigkeiten
 werden pro Agent gesetzt. Die Oberfläche dafür ist dieselbe Agent-Detailseite
-(`/operator/agents/<slug>`) mit den Bereichen Agent-Detail, Tool-Grants und
+(`/admin/agents/<slug>`) mit den Bereichen Agent-Detail, Tool-Grants und
 MCP-Server.
 
 Die zugehörigen Endpunkte:
 
 | Methode + Pfad | Zweck |
 |---|---|
-| `GET /api/v1/operator/agents/:slug/plugins` | Plugin-Zuweisung des Agenten lesen |
-| `PUT /api/v1/operator/agents/:slug/plugins` | Plugin-Set ersetzen — Body `{"plugins":[{"id":"@idaria/odoo","config":{…},"enabled":true}]}` |
-| `PATCH /api/v1/operator/agents/:slug/plugins` | **ein** Plugin an-/abschalten — Body `{"id":"@idaria/odoo","enabled":false}` (die ID steht im Body, weil Plugin-IDs `/` enthalten) |
-| `GET /api/v1/operator/agents/:slug/grants` | Tool-Grants des Agenten + MCP-Grants seiner Plugins + `grant_epoch` |
-| `GET \| PUT /api/v1/operator/mcp-grants`, `DELETE /api/v1/operator/mcp-grants/:grantId` | MCP-Grants schreiben. Der Ziel-Agent steht bei `PUT` im **Body** (`agentSlug`, `mcpServerId`, optional `toolNames[]`, optional `delegation: 'service' \| 'per_user'`) |
-| `GET \| PUT \| DELETE /api/v1/operator/plugin-mcp-grants` | MCP-Grants auf Plugin-Ebene |
+| `GET /api/v1/admin/agents/:slug/plugins` | Plugin-Zuweisung des Agenten lesen |
+| `PUT /api/v1/admin/agents/:slug/plugins` | Plugin-Set ersetzen — Body `{"plugins":[{"id":"@idaria/odoo","config":{…},"enabled":true}]}` |
+| `PATCH /api/v1/admin/agents/:slug/plugins` | **ein** Plugin an-/abschalten — Body `{"id":"@idaria/odoo","enabled":false}` (die ID steht im Body, weil Plugin-IDs `/` enthalten) |
+| `GET /api/v1/admin/agents/:slug/grants` | Tool-Grants des Agenten + MCP-Grants seiner Plugins + `grant_epoch` |
+| `GET \| PUT /api/v1/admin/mcp-grants`, `DELETE /api/v1/admin/mcp-grants/:grantId` | MCP-Grants schreiben. Der Ziel-Agent steht bei `PUT` im **Body** (`agentSlug`, `mcpServerId`, optional `toolNames[]`, optional `delegation: 'service' \| 'per_user'`) |
+| `GET \| PUT \| DELETE /api/v1/admin/plugin-mcp-grants` | MCP-Grants auf Plugin-Ebene |
 
 Alle Routen hängen hinter `requireAuth`.
 
 <!-- VERIFY: Die Aussage des Entwurfs "der Fallback-Agent läuft Plugins immer mit der
      globalen Store-Konfiguration; Per-Agent-Config-Overrides sind benannten Agenten
      vorbehalten" ließ sich auf main nicht belegen — weder in
-     routes/operatorAgents.ts noch in der Agentenlaufzeit-ConfigStore. Belegt ist nur, dass
+     routes/adminAgents.ts noch in der Agentenlaufzeit-ConfigStore. Belegt ist nur, dass
      der Fallback-Agent gegen Löschen/Deaktivieren geschützt ist (409
      `fallback_protected`). Vor Veröffentlichung entweder belegen oder streichen. -->
 
@@ -861,22 +861,22 @@ hat drei Werte und den **Default `off`**:
 Unbekannte oder `NULL`-Werte lesen sich als `off` (Deny-Default), damit ein Rollback
 das Memory-Routing nicht verändert. Es gibt **keinen Flag-Day**: jede Kombination aus
 alter/neuer Middleware und altem/neuem Channel-Plugin verhält sich wie vorher, bis ein
-Operator einen Agenten bewusst umschaltet.
+Administrator einen Agenten bewusst umschaltet.
 
 ### Wo man den Schalter umlegt
 
-Auf der Agent-Detailseite `/operator/agents/<slug>`, Abschnitt **Chat-Kontext-Memory**,
+Auf der Agent-Detailseite `/admin/agents/<slug>`, Abschnitt **Chat-Kontext-Memory**,
 neben den anderen Einstellungen des Agenten. Die drei Modi stehen dort als Auswahl;
 beim Wechsel **weg von „Aus"** blendet die Seite die drei Semantiken aus dem nächsten
 Abschnitt ein und verlangt eine ausdrückliche Bestätigung, bevor Speichern aktiv wird.
 Zurück auf „Aus" ist bewusst nicht bestätigungspflichtig — die sichere Richtung darf
 nie schwerer sein als die unsichere.
 
-Dahinter liegen zwei operator-authentifizierte Routen (#899):
+Dahinter liegen zwei administrator-authentifizierte Routen (#899):
 
 ```
-GET /api/v1/operator/agents/<slug>/context-memory   → { slug, mode, modes }
-PUT /api/v1/operator/agents/<slug>/context-memory     { mode: 'off' | 'enforce' | 'enforce-strict' }
+GET /api/v1/admin/agents/<slug>/context-memory   → { slug, mode, modes }
+PUT /api/v1/admin/agents/<slug>/context-memory     { mode: 'off' | 'enforce' | 'enforce-strict' }
 ```
 
 `PUT` validiert gegen dieselbe Werteliste wie der CHECK-Constraint der Migration `0050`
@@ -885,11 +885,11 @@ PUT /api/v1/operator/agents/<slug>/context-memory     { mode: 'off' | 'enforce' 
 also bereits im neuen Scope; ein Neustart ist nicht nötig. Der Moduswechsel wird mit
 dem `[security-audit]`-Präfix geloggt.
 
-Der Modus liegt **nicht** auf `PATCH /operator/agents/<slug>` (dem Umbenennen-/
+Der Modus liegt **nicht** auf `PATCH /admin/agents/<slug>` (dem Umbenennen-/
 Aktivieren-Formular). Eine Änderung am Memory-Scope soll nicht als Beifang einer
 unabhängigen Bearbeitung mitreisen.
 
-### Was Operatoren vor dem Aktivieren wissen müssen
+### Was Administratoren vor dem Aktivieren wissen müssen
 
 Der effektive Scope entsteht aus statischer Agent-Konfiguration ∩ dynamischem Turn:
 
@@ -967,7 +967,7 @@ Teams-Chat-Id `19:abc@thread.tacv2` kollidierte sonst mit dem Literal
 ### Wissen bewusst teilen: Promote
 
 Der einzige Weg, auf dem Wissen eine Kontextgrenze überschreitet, ist eine explizite,
-auditierte Operator-Aktion:
+auditierte Administrator-Aktion:
 
 ```
 POST /api/v1/admin/memory/promotions/<agent-slug>
@@ -1014,11 +1014,11 @@ lief, aber die Audit-Zeile nicht geschrieben werden konnte.
 ### Kontext-Bäume ansehen
 
 Der Memory-Browser im web-ui zeigt die Kontext-Bäume; er liest über die
-operator-authentifizierte Read-only-API
+administrator-authentifizierte Read-only-API
 
 ```
-GET /api/v1/operator/memory/contexts/list?path=<absoluter Pfad unter /memories/contexts>
-GET /api/v1/operator/memory/contexts/file?path=<Datei unter /memories/contexts>
+GET /api/v1/admin/memory/contexts/list?path=<absoluter Pfad unter /memories/contexts>
+GET /api/v1/admin/memory/contexts/file?path=<Datei unter /memories/contexts>
 ```
 
 die strukturell nicht außerhalb von `/memories/contexts` lesen kann. Das Agent-Tier ist
@@ -1054,7 +1054,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | Card meldet „nicht im Teams-App-Katalog gefunden" | Weder `teamsAppId` konfiguriert noch über `getCatalogApp` auflösbar (App nicht publiziert, oder Connector 0.3.0 ohne Lookup) | App in den Org-Katalog hochladen oder `teamsAppId` in `teams_agent_apps[]` eintragen; danach „🔄 Prüfen" klicken |
 | Nachrichten landen beim falschen Bot / Chat-Refs kollidieren | Deployment ohne KG-Migration `0031` (`teams_chat_refs.bot_app_id`) | `0031` einspielen (passiert beim nächsten Boot automatisch). Bis dahin ist Multi-Bot-Betrieb nicht sauber isoliert |
 | `last_error` endet auf `(gave up after N attempts)`, State ist **nicht** `failed` | 429-Drosselung oder Connector zeitweise weg; Retry-Budget (5 Versuche) erschöpft | Später erneut POSTen. Der erreichte Fortschritt bleibt erhalten und wird nicht wiederholt |
-| Provisioning hängt, `running: false`, `last_error` beginnt mit `enqueue_failed:` | Das Einreihen selbst schlug fehl — es läuft nichts | Log `[operator-agents] teams provisioning enqueue for '<slug>' failed:` bzw. `… was refused:` prüfen, Ursache beheben, POST erneut |
+| Provisioning hängt, `running: false`, `last_error` beginnt mit `enqueue_failed:` | Das Einreihen selbst schlug fehl — es läuft nichts | Log `[admin-agents] teams provisioning enqueue for '<slug>' failed:` bzw. `… was refused:` prüfen, Ursache beheben, POST erneut |
 | `teams_app_package_assets_unavailable` | Das App-Paket-Template ist nicht ladbar | `@idaria/channel-teams` installiert und aktuell? Das Paket muss `appPackage/{manifest.json.template,color.png,outline.png}` mitbringen |
 | Memory-ACL aktiviert, aber nichts ändert sich | Der Channel schickt keinen `TurnOrigin`, oder sein `channelType` steht nicht in der Allowlist `{teams, telegram, http, api}` | Channel-Plugin-Version prüfen. Ohne `TurnOrigin` bleibt jeder Turn context-free — genau so ist es gedacht (fail-closed) |
 
@@ -1122,7 +1122,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
   ihren `TurnOrigin` in ihren **eigenen** Repos und können erst nach dem Release des
   Channel-SDK mit `TurnOrigin` gebaut werden. Bis dahin bleibt jeder Turn context-free
   — die ACL ist also aktivierbar, aber ohne Producer folgenlos.
-- **Operator-Route für Kontext-Labels.** Der Memory-Browser fällt auf den dekodierten
+- **Administrator-Route für Kontext-Labels.** Der Memory-Browser fällt auf den dekodierten
   Kontext-Key zurück, solange kein Label-Resolver deployed ist.
 - **Deinstallation ist erledigt** (#900): `teamsProvisioner@1` veröffentlicht seit
   M365-Connector **0.4.0** `uninstallFromTeam`, die Route und der UI-Button sind
@@ -1135,7 +1135,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 
 | Was | Wo |
 |---|---|
-| Operator-Endpunkte (Identity + Team-Zuordnung) | `middleware/src/routes/operatorAgents.ts` |
+| Administrator-Endpunkte (Identity + Team-Zuordnung) | `middleware/src/routes/adminAgents.ts` |
 | State-Maschine + Store | `middleware/src/platform/agentTeamsIdentityStore.ts` |
 | Job-Runner + Fehlerpolitik | `middleware/src/services/teamsProvisioningJob.ts` |
 | Capability-Choke-Point + Endpoint-Builder | `middleware/src/platform/teamsProvisionerService.ts` |
@@ -1143,12 +1143,12 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | `teams_bots`-Projektion + automatischer Sync (#910) | `middleware/src/services/teamsBotsConfigSync.ts` |
 | Tabelle Teams-Identitäten | `middleware/migrations/0049_agent_teams_identities.sql` |
 | Rollout-Flag Memory-ACL | `middleware/migrations/0050_agent_context_memory_flag.sql` |
-| Schalter (API) | `middleware/src/routes/operatorAgents.ts` → `GET`/`PUT /:slug/context-memory` |
-| Schalter (UI) | `web-ui/app/operator/agents/[slug]/_components/AgentContextMemory.tsx` |
+| Schalter (API) | `middleware/src/routes/adminAgents.ts` → `GET`/`PUT /:slug/context-memory` |
+| Schalter (UI) | `web-ui/app/admin/agents/[slug]/_components/AgentContextMemory.tsx` |
 | Turn-Bindung, echter Turn | `middleware/test/agentRuntime/contextMemoryTurnBinding.test.ts` |
 | Chat-Refs pro Bot | `middleware/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
 | Memory-ACL im Detail | [`middleware-agent-handoff.md`](middleware-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
-| Operator-UI Teams-Identität | `web-ui/app/operator/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |
+| Admin-UI Teams-Identität | `web-ui/app/admin/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |
 | Agent Builder (Persönlichkeit) | `web-ui/app/store/builder/[id]/`, `middleware/src/plugins/builder/`, `middleware/src/profileSnapshots/` |
 | Capability-Contract `teamsProvisioner@1` | `idaria-m365-connector/docs/teams-provisioner.md` |
 | Setup-Felder Teams-Channel | `idaria-channel-teams/manifest.yaml` |

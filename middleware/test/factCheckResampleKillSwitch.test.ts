@@ -1,5 +1,5 @@
 /**
- * `fact_check_resample_on_borderline` — the operator's switch for the borderline
+ * `fact_check_resample_on_borderline` — the administrator's switch for the borderline
  * resample in `enforce` mode.
  *
  * The resample doubles the model cost of a borderline turn and re-enters it.

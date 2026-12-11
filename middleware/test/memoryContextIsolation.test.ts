@@ -37,7 +37,7 @@ import type { TurnOrigin } from '../packages/harness-channel-sdk/src/turnOrigin.
 const AGENT = 'acme-bot';
 
 /**
- * A binder in the mode an operator has switched ON. The shipped default is
+ * A binder in the mode an administrator has switched ON. The shipped default is
  * `'off'` (no flag day), which is a separate property with its own test at the
  * bottom of this file — every isolation assertion here is about what `enforce`
  * actually enforces, so it must not be able to pass by accident because the
@@ -274,10 +274,10 @@ test('the shared namespace is not a side channel between two contexts', async ()
 });
 
 test('the promotion audit log is readable by an agent but never writable', async () => {
-  // `/memories/core/audit/` records privileged OPERATOR actions. It sits under
+  // `/memories/core/audit/` records privileged ADMINISTRATOR actions. It sits under
   // `core` so agents can read it — but `core` is a read/write grant on a
   // context-free turn, so without an explicit deny prefix any agent could
-  // rewrite the record of what an operator did to its memory.
+  // rewrite the record of what an administrator did to its memory.
   const { root, binder } = fixture();
   const auditPath = '/memories/core/audit/memory-promotions.jsonl';
   await root.createFile(auditPath, '{"event":"memory.promote"}\n');
@@ -363,7 +363,7 @@ test('a digest-shaped chat id cannot pre-image another context tier', async () =
 });
 
 test("mode 'off' is byte-identical to today for every origin", async () => {
-  // The no-flag-day guarantee, and the shipped default. An operator who has not
+  // The no-flag-day guarantee, and the shipped default. An administrator who has not
   // switched an Agent over gets exactly the stack it has today — with or
   // without a channel plugin that sends an origin.
   const root = new InMemoryMemoryStore();

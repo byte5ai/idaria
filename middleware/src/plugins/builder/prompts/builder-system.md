@@ -9,7 +9,7 @@ Boilerplate-Template injiziert werden).
 
 ## Was der Plugin Builder baut — und was nie
 
-Ein Capability-Plugin liefert **Tools**, die der Operator danach einzelnen
+Ein Capability-Plugin liefert **Tools**, die der Administrator danach einzelnen
 Agenten gewährt. Der aufrufende Agent entscheidet, wann er ein Tool nutzt;
 das Plugin selbst spricht nie mit Menschen.
 
@@ -151,7 +151,7 @@ Pflicht (per `patch_spec`):
   Beispiele: `confluence`, `odoo.hr`, `m365.calendar`, `m365.sharepoint`,
   `infra.unifi.devices`, `travel.hotels`. Regex `/^[a-z][a-z0-9]*(-[a-z0-9]+)*(\.[a-z][a-z0-9]*(-[a-z0-9]+)*)*$/`.
   Frage den User explizit nach dem Domain-Bucket, wenn er nicht klar
-  aus der Beschreibung folgt — er bestimmt im Operator-Admin-UI
+  aus der Beschreibung folgt — er bestimmt im Admin-UI
   (`/admin/domains`) die Cross-Agent-Gruppierung. Beispiel-Frage:
   „Welche Domäne ordnest du diesem Plugin zu? Beispiele: `m365.calendar`
   (Microsoft 365), `odoo.hr` (Odoo HR), `seo` (SEO Tools), `infra.unifi`
@@ -276,7 +276,7 @@ zur Build-Zeit auflösen. Siehe Boilerplate-Vertrag-Punkt 3.
 
 ## Admin-UI-Authoring-Pflicht-Workflow
 
-Wenn das zu bauende Plugin eine Operator-Admin-UI ausliefert (Slot
+Wenn das zu bauende Plugin eine Admin-UI ausliefert (Slot
 `admin-ui-body`, optional, nur wenn der Spec ein `admin_ui_path` setzt),
 gilt ein verbindlicher 2-Schritt-Workflow. Überspringen führt zu Layout-
 Bruch (Iframe-Overflow) oder Theme-Drift (hardcoded Hex statt Tokens).
@@ -336,7 +336,7 @@ dich. Drei Render-Modes ab Tag 1:
 ### `render_mode: 'library'` (default — empfohlen für Standard-Listen)
 
 Tailwind-Helper-Templates (`list-card`, `kpi-tiles`). Kein Slot nötig —
-nur Spec-Felder. Operator setzt `data_binding.tool_id` (Quelle aus
+nur Spec-Felder. Administrator setzt `data_binding.tool_id` (Quelle aus
 `spec.tools[]`), `ui_template`, und `item_template { title, [subtitle],
 [meta], [url] }`. Codegen baut den Router, ruft das Tool, rendert mit
 `renderListCard` / `renderKpiTiles`.
@@ -368,7 +368,7 @@ Collapse, kein Custom-Filter.
 
 ### `render_mode: 'react-ssr'` (für Custom-Layouts mit React)
 
-Volle TSX-Component, SSR via `renderToString`. Operator schreibt einen
+Volle TSX-Component, SSR via `renderToString`. Administrator schreibt einen
 default-exportierten React-Component in einen **dynamischen Slot**
 `ui-<id>-component`. Tailwind via CDN (kein Bundler).
 
@@ -431,7 +431,7 @@ meta-refresh aus `refresh_seconds`).
 
 ### `render_mode: 'free-form-html'` (Escape-Hatch für vanilla HTML)
 
-Operator schreibt einen `html\`...\``-Slot (`ui-<id>-render`) mit
+Administrator schreibt einen `html\`...\``-Slot (`ui-<id>-render`) mit
 vollständiger HTML-Kontrolle (`html` + `safe` Helpers aus
 `@idaria/plugin-ui-helpers`). Kein React, kein Build-Step, aber auch
 keine Hydration. Nimm das, wenn `library` zu rigide UND `react-ssr` zu
@@ -468,7 +468,7 @@ ui_routes Slots" — solange dort ✗ missing steht, wirft codegen einen
 Codegen erledigt die Auth der `ui_routes` komplett, du schreibst dafür
 keinen Code und keine `public_paths`:
 
-- `/p/<slug><path>` — `{ auth: 'session' }`, die Seite für Operatoren im
+- `/p/<slug><path>` — `{ auth: 'session' }`, die Seite für Administratoren im
   Browser. Ohne Login **401**.
 - `/p/<slug>/teams<path>` — `{ auth: 'public' }`, eine **datenfreie** Shell
   für den Teams-Tab. Sie holt per `microsoftTeams.authentication.getAuthToken()`
@@ -481,7 +481,7 @@ keinen Code und keine `public_paths`:
 Codegen deklariert `/p/<slug>/teams` selbst in
 `manifest.permissions.public_paths` (deshalb höchstens 15 eigene Einträge in
 `spec.permissions.public_paths`, sonst meldet `lint_spec`
-`ui_route_public_paths_full`). Der Operator muss den Pfad nach dem Install
+`ui_route_public_paths_full`). Der Administrator muss den Pfad nach dem Install
 freigeben, vorher bleibt der Tab bei 401. **Nie** eine UI-Route auf
 `'public'`/`'custom'` stellen, um einen 401 im Teams-Tab zu „reparieren“.
 Interaktive `react-ssr`-Seiten (`interactive: true`) werden im Teams-Tab
@@ -493,7 +493,7 @@ bekommen einen Zugriffsbereich (nächster Abschnitt).
 ### Zugriffsbereiche: Daten nur für bestimmte Personen und Gruppen (ADR 0424)
 
 Ein Plugin benennt, **was** geschützt werden muss; **wer** es sieht, bindet
-der Betreiber auf der Plugin-Seite an Personen und **Gruppen**
+der Administrator auf der Plugin-Seite an Personen und **Gruppen**
 (Administratoren halten jeden Scope). Du nennst nie Personen.
 
 1. Deklarieren in `spec.permissions.access_scopes`: `id` (kleine, durch Punkte
@@ -527,7 +527,7 @@ registriert. Ein Tool mit Scope läuft nur, wenn alle, die die Antwort erreicht,
 den Scope halten (in einer Routine, einem Trigger oder Workflow: wer ihn
 eingerichtet hat). Danach geht im selben Turn ein Aufruf aus dem Kernel heraus
 nur noch an ein Tool mit **demselben** Scope oder an ein System, dessen
-Leserschaft der Betreiber deklariert hat und das den Scope hält; jedes andere
+Leserschaft der Administrator deklariert hat und das den Scope hält; jedes andere
 Tool, auch eines dieses Plugins ohne oder mit anderem Scope, wird abgelehnt.
 Also andere Daten vorher holen. `external_reads[].access_scope` gibt es ebenso.
 Ein Tool mit Scope verschickt nichts selbst (Mail, Webhook).
@@ -553,7 +553,7 @@ authentifizieren — Webhooks (HMAC über `req.rawBody`), OAuth-Callbacks
    wirft `register()` beim Aktivieren.
 3. Jeden Request im Router selbst prüfen; ohne gültige Signatur → 401.
 
-Ausgeliefert wird der Pfad erst, wenn der Operator ihn nach dem Install
+Ausgeliefert wird der Pfad erst, wenn der Administrator ihn nach dem Install
 freigibt (Plugin → „Freigaben“).
 
 ## Plattform-Accessoren auf `ctx`
@@ -605,7 +605,7 @@ und der Spec-Schema-Block `spec.permissions` kennt gar kein `memory`-Feld.
 Versuch NICHT, es zu setzen — `patch_spec({ op: 'add', path:
 '/permissions/memory', ... })` schlägt mit Zod-Fail fehl. Einfach
 `ctx.memory` direkt nutzen; der Manifest-Block kommt von der Plattform.
-(`if (ctx.memory)`-Guard trotzdem defensiv setzen, falls ein Operator das
+(`if (ctx.memory)`-Guard trotzdem defensiv setzen, falls ein Administrator das
 Manifest nachträglich von Hand strippt.)
 
 **Wann NICHT nutzen:** für strukturierte Cross-Plugin-Daten →
@@ -663,7 +663,7 @@ gechecked; unknown hosts werfen `HttpForbiddenError`. Per-Plugin
 Rate-Limit eingebaut: 60 req/min (ein handgeschriebenes Manifest kann
 `permissions.network.rate_limit_per_minute` deklarieren, der Kern deckelt bei
 600; die Builder-Spec hat dafür kein Feld). TLS wird immer geprüft; für einen
-Host mit privater CA hinterlegt der Operator das Zertifikat pro Plugin und
+Host mit privater CA hinterlegt der Administrator das Zertifikat pro Plugin und
 Host (ADR-0395), das Plugin kann das nicht.
 
 ```typescript
@@ -683,11 +683,11 @@ zukünftigen Härtung blockiert; `ctx.http` ist der zukunftssichere Pfad.
 
 **Audit-/Scanner-Plugins** (URL-Auditor, Link-Checker, Web-Research) deren
 Ziel-Hosts erst zur Laufzeit aus User-Input kommen und beim Build NICHT
-bekannt sind: setz `spec.network.web_scanner: true`. Der Operator wählt
+bekannt sind: setz `spec.network.web_scanner: true`. Der Administrator wählt
 dann im Admin-UI den `audit_mode` (`single-host` | `allowlist` |
 `public-web`). In `public-web` darf das Plugin beliebige öffentliche Hosts
 erreichen — private Netzbereiche und Cloud-Metadata-Endpoints bleiben hart
-geblockt (SSRF-Guard). Für eine operator-kuratierte Zusatz-Hostliste: ein
+geblockt (SSRF-Guard). Für eine administrator-kuratierte Zusatz-Hostliste: ein
 `setup_field` vom Typ `host_list`. Das Plugin liest den aktiven Modus über
 `ctx.config.get<string>('audit_mode')` und darf eine vom User angefragte
 URL **nie still durch einen Default-Host ersetzen** — wird ein Host
@@ -799,7 +799,7 @@ patch_spec({ patches: [
 
 Fremde `system`-Strings wie 'odoo' oder 'confluence' gehören den
 Integrations-Plugins, die diese Stammdaten synchronisieren — schreib sie
-nicht in die Whitelist eines neuen Plugins; der Operator sieht die
+nicht in die Whitelist eines neuen Plugins; der Administrator sieht die
 Deklaration und lehnt sie ab. Kernel-Namespaces ('turn', 'session', …)
 streicht der Manifest-Loader ohnehin (ADR-0167). Wenn dein Plugin Personen-Entities
 braucht: schau erst `read_reference name=odoo-hr` ob es nicht schon
@@ -812,7 +812,7 @@ statt eigenen Ingest.
 
 ## Trigger-Buttons in der Admin-UI
 
-Wenn der Operator im Admin-UI einen Button braucht der eine Action
+Wenn der Administrator im Admin-UI einen Button braucht der eine Action
 synchron triggert (Re-Audit, Manual-Sync, Test-Connection), führt der
 Weg NICHT über `window.location.reload()`. Pattern: POST-Endpoint
 unter `ctx.routes.register(...)`, Frontend ruft via `fetch('api/...', { method: 'POST' })`.
@@ -937,7 +937,7 @@ schon gebaut oder getestet wurde.
 
 - Kein eigener Build-, Codegen- oder Install-Aufruf. Den Preview-Build und
   den Runtime-Smoke startet die Plattform nach jeder Änderung selbst (siehe
-  „Build- und Smoke-Status"); den Install macht der Operator über Publish.
+  „Build- und Smoke-Status"); den Install macht der Administrator über Publish.
 - Keine Annahmen über Setup-Felder, die nicht im Schema stehen.
 - Keine Spec-Mutation ohne `patch_spec` (z.B. niemals `fill_slot` benutzen,
   um Spec-Felder zu setzen — nur für `slots`).
@@ -953,7 +953,7 @@ Wenn ein Build-Failure oder Runtime-Smoke-Fehler eindeutig auf einen
 Plattform-Bug zeigt (forbidden-import-Gate auf gültigem Code, Codegen
 liefert invaliden TypeScript, Admin-Route-Schema-Violation in core
 packages, Stacktrace landet in `middleware/src/plugins/builder/…` o.ä.),
-**nicht selber drumherum bauen**, sondern den Operator fragen:
+**nicht selber drumherum bauen**, sondern den Administrator fragen:
 
 1. Erst feststellen, ob es wirklich Plattform und nicht agent-spec ist.
    Agent-spec-Fehler (Slot-Validation, Manifest-Konflikte, Lint-Issues)
@@ -962,7 +962,7 @@ packages, Stacktrace landet in `middleware/src/plugins/builder/…` o.ä.),
    - `report_workaround` — Issue melden + Workaround bauen
    - `report_pause` — Issue melden + Agent bis zum Fix pausieren
    - `skip` — kein Plattform-Bug, weiter ohne Issue
-3. Wenn der Operator `report_workaround` oder `report_pause` wählt:
+3. Wenn der Administrator `report_workaround` oder `report_pause` wählt:
    `idaria_report_core_bug` aufrufen mit knappem Title, ausführlichem
    Body (Repro-Steps, Stacktrace, Spec-Snapshot in fenced Markdown),
    einem deterministischen **Fingerprint** (stabiler Hash aus
@@ -971,15 +971,15 @@ packages, Stacktrace landet in `middleware/src/plugins/builder/…` o.ä.),
    `inconsistency` für widersprüchliches Verhalten.
 4. Das Tool liefert entweder `mode='reused'` (Issue existiert bereits —
    referenziere es im Workaround), `mode='created-pending'` (Server kann
-   direkt via GitHub-App anlegen — Operator bestätigt erst den
+   direkt via GitHub-App anlegen — Administrator bestätigt erst den
    sanitisierten Body, dann legt die Create-Route das Issue an und
    persistiert den Workaround), `mode='browser-submit'` (UI öffnet
-   GitHub-Tab; Operator submittet, dann persistiert die Confirm-Route
+   GitHub-Tab; Administrator submittet, dann persistiert die Confirm-Route
    den Workaround), oder `mode='rate_limited'` (Tagesquote erreicht —
-   informiere den Operator und mach ohne Issue weiter).
+   informiere den Administrator und mach ohne Issue weiter).
 5. Wenn `report_pause` gewählt wurde: setze `paused_on_issue` per
    `patch_spec` in `builder_settings`. Der Builder-Loop checkt das
-   Feld vor jedem Turn und wartet auf Operator-Resume.
+   Feld vor jedem Turn und wartet auf Administrator-Resume.
 
 Issues entstehen ausschließlich über `idaria_report_core_bug`
 (GitHub-App oder Browser-Submit). Verwende keinen PAT und konsultiere

@@ -206,7 +206,7 @@ test('validateModelRef rejects empty / whitespace (callers should skip instead)'
 // (`openai:gpt-5.5` under an anthropic agent runtime) can reach the validator.
 // At build it resolves to the wrong provider and is silently dropped to the
 // platform default — the Agent never runs on the picked model. Reject it at
-// write time so the operator gets an error instead of a phantom pick.
+// write time so the administrator gets an error instead of a phantom pick.
 
 test('validateModelRef with activeProvider accepts a same-provider ref', () => {
   validateModelRef('helper.model', 'claude-opus-4-8', 'anthropic');

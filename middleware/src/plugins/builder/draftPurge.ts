@@ -5,7 +5,7 @@
  * their vault namespaces stayed forever. The purge removes the rows past the
  * store's grace period and drops each draft's test credentials
  * (`PreviewSecretBuffer`) with them. Unpublished deleted drafts are never
- * purged automatically (losing in-flight work to a timer); the operator
+ * purged automatically (losing in-flight work to a timer); the administrator
  * removes those with "delete permanently".
  */
 

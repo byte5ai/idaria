@@ -1,13 +1,13 @@
 /**
- * Install-target classification — the five shapes an operator can paste, and
+ * Install-target classification — the five shapes an administrator can paste, and
  * the one decision that follows from each.
  *
- * WHY THIS SUITE EXISTS. An operator pasted
+ * WHY THIS SUITE EXISTS. An administrator pasted
  * `abc8af8ec7fc471785d3b83c4d84b667` into the team field. The chain answered
  * `400 teamId needs to be a valid GUID`, then — once the GUID was normalised —
  * `404 No team found with Group Id`. Every team and every channel of the
  * tenant was searched afterwards and the id was neither: it was, with high
- * probability, the stem of a GROUP CHAT id. The operator wanted the right
+ * probability, the stem of a GROUP CHAT id. The administrator wanted the right
  * thing from the start and the chain had no vocabulary for it.
  *
  * So the vocabulary is pinned here, once, and both the route and the runner
@@ -148,7 +148,7 @@ describe('resolveTeamsInstallTarget', () => {
 
   it('accepts the DISAMBIGUATED forms of that same id', () => {
     // The two ways out the refusal names must themselves resolve — otherwise
-    // the message sends the operator somewhere that also fails.
+    // the message sends the administrator somewhere that also fails.
     const asTeam = resolveTeamsInstallTarget('abc8af8e-c7fc-4717-85d3-b83c4d84b667');
     assert.equal(asTeam.ok && asTeam.kind, 'team');
     const asChat = resolveTeamsInstallTarget(
@@ -180,7 +180,7 @@ describe('the legacy @thread.skype group chat', () => {
   // REGRESSION. The tenant chat listing behind the target picker returns these
   // ids with `chatType: 'group'`; the classifier answered 'unrecognised' for
   // them, so the picker offered a chat the field underneath it refused. The
-  // id below is the one an operator actually picked.
+  // id below is the one an administrator actually picked.
   const LEGACY = '19:abc8af8ec7fc471785d3b83c4d84b667@thread.skype';
 
   it('classifies as a group chat, not as unrecognised', () => {

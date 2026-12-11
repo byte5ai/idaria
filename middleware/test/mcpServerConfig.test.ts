@@ -29,7 +29,7 @@ describe('MCP server config (epic #459)', () => {
     assert.deepEqual(keys, ['apiKey', 'tenant_id']);
     for (const f of schema) {
       assert.equal(f.required, true);
-      assert.equal(f.secret, false); // default; operator flips per field
+      assert.equal(f.secret, false); // default; administrator flips per field
       assert.equal(f.type, 'string');
     }
   });

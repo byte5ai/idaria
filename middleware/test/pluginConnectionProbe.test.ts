@@ -3,7 +3,7 @@
  *
  * The seam under test is `runConnectionProbe()`: it takes a plugin's optional
  * `verifyConnection` export, bounds it, and translates its verdict into the
- * operator-facing `ctx.status` channel. The rules it has to hold are the ones
+ * administrator-facing `ctx.status` channel. The rules it has to hold are the ones
  * `providerCredentialVerifier.ts` paid for on the LLM side — only an explicit
  * credential rejection may read as "broken", everything else is inconclusive —
  * plus one this layer adds: a probe must never be able to fail an activation.
@@ -93,7 +93,7 @@ describe('runConnectionProbe', () => {
     assert.equal(rec.clears.length, 1);
   });
 
-  it('leaves the operator’s status untouched for every inconclusive case', async () => {
+  it('leaves the administrator’s status untouched for every inconclusive case', async () => {
     const cases: Array<{ label: string; verify: () => unknown }> = [
       { label: 'declared inconclusive', verify: () => ({ status: 'inconclusive' }) },
       {
@@ -324,7 +324,7 @@ describe('runConnectionProbe — verdict cache (#1453)', () => {
     assert.equal(calls, 2, 'an unkeyed verdict could outlive the key it is about');
   });
 
-  it('honours force, so the operator can always re-check', async () => {
+  it('honours force, so the administrator can always re-check', async () => {
     __clearConnectionProbeCache();
     const rec = recordingStatus();
     let calls = 0;

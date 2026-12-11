@@ -4,7 +4,7 @@
  * The bounded, safe `filter` expression grammar. A `Predicate` is a JSON tree
  * (defined in `../types.ts`), never a string to evaluate. Validation enforces
  * the contract rules P1–P4: predicates range only over `safe-cleartext` fields
- * and row handles, use a closed operator set, and are depth-bounded.
+ * and row handles, use a closed administrator set, and are depth-bounded.
  *
  * Contract: specs/001-privacy-shield-v4/contracts/verb-api.md §3
  */
@@ -75,7 +75,7 @@ export function isLinkKeyField(path: string): boolean {
  *    the model picks.
  *  - P4: combinator nesting is depth-bounded.
  *
- * P2 (closed operator set) is enforced by the `Predicate` type itself.
+ * P2 (closed administrator set) is enforced by the `Predicate` type itself.
  * Throws `VerbError` on the first violation.
  */
 export function validatePredicate(
@@ -104,7 +104,7 @@ export function validatePredicate(
 
 /**
  * #1556 — the display label of an Odoo many2one pair `[id, "label"]`; any
- * other value as it is. A field an operator listed as non-personal holds such
+ * other value as it is. A field an administrator listed as non-personal holds such
  * pairs, and filtering, sorting or grouping on it means its label: the model
  * writes `department_id eq "Research & Development"`, not the pair.
  */

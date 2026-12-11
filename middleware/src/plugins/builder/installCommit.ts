@@ -257,7 +257,7 @@ function mapPipelineError(err: BuildPipelineError, log: (line: string) => void):
   if (err.cause instanceof CodegenError) {
     failure.details = { issues: err.cause.issues };
   } else if (err.code === 'spec_invalid') {
-    // what is wrong with the operator's own spec
+    // what is wrong with the administrator's own spec
     failure.details = serializeCause(err.cause);
   } else if (err.cause !== undefined) {
     log(`${err.code}: ${err.cause instanceof Error ? err.cause.message : String(err.cause)}`);

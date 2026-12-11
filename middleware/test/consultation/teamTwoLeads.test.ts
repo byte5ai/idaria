@@ -243,7 +243,7 @@ describe('ADR-0387 item 12: a lead learns its team from the kernel, each turn', 
     const team = twoLeads();
     await team.broker.refresh();
     assert.doesNotMatch(await team.described('finance', CONTROLLER), /clerk/);
-    // The operator hangs the clerk under finance; the team routes refresh the broker.
+    // The administrator hangs the clerk under finance; the team routes refresh the broker.
     team.edges.add('f>c');
     await team.broker.refresh();
     assert.match(await team.described('finance', CONTROLLER), /who is in your team:\n- accounting: accounting\n- clerk: clerk\nOther colleagues/);

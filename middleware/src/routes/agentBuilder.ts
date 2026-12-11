@@ -1,8 +1,8 @@
 /**
  * Agent Builder canvas — REST surface (P1/P2).
  *
- * Backs the editable `/admin/builder` canvas. Mounted at `/api/v1/operator`
- * (after the operator-agents router, so the `/agents/:slug/graph|helpers|…`
+ * Backs the editable `/admin/builder` canvas. Mounted at `/api/v1/admin`
+ * (after the admin-agents router, so the `/agents/:slug/graph|helpers|…`
  * subpaths fall through to here). Every write routes through `ConfigStore` /
  * `AgentGraphStore`, whose triggers fire the `agents_changed` notify → the
  * registry hot-reloads; we also call `registry.reload()` inline so the
@@ -64,7 +64,7 @@ import {
 } from '@idaria/orchestrator';
 import { Router, type Request, type Response } from 'express';
 
-import { auditActorFromRequest, readOperatorAuditState, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, readAdminAuditState, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
 import {
   evaluateBroadReach,
@@ -93,7 +93,7 @@ import { DISCOVERY_UNAVAILABLE, McpAuthDiscoveryError } from '../services/mcpAut
 import { McpOAuthError } from '../services/mcpOAuthClient.js';
 import type { McpRevocationOutcome } from '../services/mcpOAuthService.js';
 import {
-  checkOperatorOutboundUrl,
+  checkAdminOutboundUrl,
   createMcpConnectGuard,
   isMcpEndpointRefusal,
   MCP_STDIO_DISABLED_MESSAGE,
@@ -155,7 +155,7 @@ import {
 import {
   createPublicMcpBindingsRouter,
   type BindingExistenceCheck,
-  type OperatorSessionCheck,
+  type AdminSessionCheck,
 } from './publicMcpBindingsRouter.js';
 import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
 import { NO_TEAM, teamViewOf, type AgentTeamView } from '../agentTeams/teamView.js';
@@ -231,7 +231,7 @@ export interface AgentBuilderRouterOptions {
   /** ADR-0418 — published workflows with a step `mcp:<serverId>:*`, named in
    *  the 409 of the `plugin_only` switch. */
   readonly workflowsUsingMcpServer?: (serverId: string) => Promise<readonly { slug: string; name: string }[]>;
-  /** Epic #459 W7 (issue #458 UX): lists installed plugins so the operator
+  /** Epic #459 W7 (issue #458 UX): lists installed plugins so the administrator
    *  grant surface can show which plugins declare `permissions.mcp` and their
    *  manifest `servers_hint`. Returns the plugin id, display name, the mcp
    *  permission flag, and the servers hint. */
@@ -342,10 +342,10 @@ export interface AgentBuilderRouterOptions {
    *  only the read store (`wirePublicMcp.ts`); this one never reaches it.
    *  Absent (no graph pool) ⇒ the sub-routes 503. */
   readonly getPublicMcpBindingStore?: () => PublicMcpKeyBindingAdminStore | undefined;
-  /** W5-1 — operator-session check for the binding routes. Absent ⇒ they refuse
+  /** W5-1 — admin-session check for the binding routes. Absent ⇒ they refuse
    *  to serve at all, rather than relying on the `requireAuth` that happens to
    *  sit in front of this router's mount. */
-  readonly operatorAuth?: OperatorSessionCheck;
+  readonly adminSession?: AdminSessionCheck;
   /** #571 — resolves whether a binding's `agent_id` / `key_id` actually exist,
    *  so a typo is a 400 (agent) or a warning (key) instead of a
    *  fully-configured-looking dead row. Forwarded verbatim to the binding
@@ -464,7 +464,7 @@ export function createAgentBuilderRouter(
     createPublicMcpBindingsRouter({
       getStore: () => options.getPublicMcpBindingStore?.(),
       ...(options.recordAudit ? { audit: { record: options.recordAudit } } : {}),
-      ...(options.operatorAuth ? { operatorAuth: options.operatorAuth } : {}),
+      ...(options.adminSession ? { adminSession: options.adminSession } : {}),
       ...(options.publicMcpBindingExistence
         ? { existence: options.publicMcpBindingExistence }
         : {}),
@@ -476,7 +476,7 @@ export function createAgentBuilderRouter(
   const mcp = markBuiltMcp(new McpManager({
     ...(options.mcpCallObserver ? { onToolCall: options.mcpCallObserver } : {}),
     // Issues #1341 / #1342 — every Discover, test-call and Re-scan all connect
-    // passes the operator outbound host rule and the stdio switch first.
+    // passes the administrator outbound host rule and the stdio switch first.
     connectGuard: createMcpConnectGuard({
       stdioEnabled: mcpStdioEnabled,
       ...(options.mcpStdioIsolation
@@ -506,7 +506,7 @@ export function createAgentBuilderRouter(
         //
         // W0-1 (D2): the previous `?? 'operator'` tail is gone. A `per_user`
         // server with no resolvable identity now yields no token and the call
-        // fails closed, instead of quietly using the operator's authority.
+        // fails closed, instead of quietly using the administrator's authority.
         const userKey = resolveMcpUserKey(
           server,
           turnContext.current()?.mcpUserKey,
@@ -604,7 +604,7 @@ export function createAgentBuilderRouter(
   /** Issue #1925 — a removed OAuth authorization leaves a trace: a log line
    *  always, an `admin_audit` row when the hook is wired. One per token. */
   /** #1933 — log + admin audit of a sign-in mode change. Best-effort: the
-   *  audit row goes through the shared operator audit (`auditMcpServer`). */
+   *  audit row goes through the shared administrator audit (`auditMcpServer`). */
   const recordSignInModeChange = async (
     req: Request,
     server: McpServerRow,
@@ -659,14 +659,14 @@ export function createAgentBuilderRouter(
       console.warn(`[mcp] oauth disconnect audit write failed for id=${server.id}: ${msg(err)}`);
     }
   };
-  /** Issues #1341 / #1342 — the operator outbound host rule for a stored
+  /** Issues #1341 / #1342 — the administrator outbound host rule for a stored
    *  server's OAuth surface (`describeAuth`, `beginAuthorization` and
    *  `issuerFor` all fetch metadata from the endpoint). Checks the endpoint as
    *  it is dialled, placeholders substituted. stdio rows never reach the OAuth
    *  discovery, so they pass. */
   const oauthEndpointRefusal = async (server: McpServerRow): Promise<string | null> => {
     if (server.transport === 'stdio' || !server.endpoint) return null;
-    const refusal = await checkOperatorOutboundUrl(
+    const refusal = await checkAdminOutboundUrl(
       substituteMcpConfig(server.endpoint, server.config),
     );
     return refusal?.code === 'blocked_host' ? refusal.message : null;
@@ -789,7 +789,7 @@ export function createAgentBuilderRouter(
           const entry = await mcpSourceClient.resolve(await toMcpSourceConfig(source), row.name);
           if (entry.configSchema && entry.configSchema.length > 0) {
             // #2532 / ADR-0402 — source names pass the same check as an
-            // operator save; a refused schema is not stored.
+            // administrator save; a refused schema is not stored.
             const checked = validateStdioConfigSchema(entry.configSchema, row.endpoint);
             if (isStdioSchemaRefusal(checked)) {
               refusal = checked;
@@ -1200,7 +1200,7 @@ export function createAgentBuilderRouter(
       try {
         const id = str(req.params.id);
         const previous = options.recordAudit
-          ? await readOperatorAuditState(async () => (await l.graph.listAllHelpers()).find((row) => row.id === id))
+          ? await readAdminAuditState(async () => (await l.graph.listAllHelpers()).find((row) => row.id === id))
           : undefined;
         await l.graph.deleteHelper(id);
         if (previous) {
@@ -1287,7 +1287,7 @@ export function createAgentBuilderRouter(
         // tool access — a bigger blast radius than a scoped helper skill
         // grant. Re-scan at attach time (not just import time), same
         // warn-only guard as Wave 5; the UI surfaces `risks` before the
-        // operator confirms, but the attach itself is never blocked.
+        // administrator confirms, but the attach itself is never blocked.
         const risks = scanSkillForRisks(skill.frontmatter, skill.body, skill.description);
         const link = await l.graph.addWorkingMode(agent.id, skillId);
         await auditMutation(req, {
@@ -1318,7 +1318,7 @@ export function createAgentBuilderRouter(
         if (!agent) return;
         const skillId = str(req.params.skillId);
         const previous = options.recordAudit
-          ? await readOperatorAuditState(async () => (await l.graph.listWorkingModes(agent.id)).find((row) => row.skillId === skillId))
+          ? await readAdminAuditState(async () => (await l.graph.listWorkingModes(agent.id)).find((row) => row.skillId === skillId))
           : undefined;
         await l.graph.removeWorkingMode(agent.id, skillId);
         if (previous) {
@@ -1528,7 +1528,7 @@ export function createAgentBuilderRouter(
   });
 
   // Phase 1b (issue #436) — explicit trigger only. Deliberately NOT fired
-  // automatically from any GET: an LLM call is a real cost, so an operator
+  // automatically from any GET: an LLM call is a real cost, so an admin
   // (or a future "scan on import" opt-in) must ask for it. Returns
   // immediately — `getOrComputeLlmVerdict` persists a `pending` row and runs
   // the actual scan in a detached background task, never blocking this
@@ -1916,13 +1916,13 @@ export function createAgentBuilderRouter(
         });
         return;
       }
-      // Issue #1342 — a manual http/sse endpoint is operator configuration, the
+      // Issue #1342 — a manual http/sse endpoint is administrator configuration, the
       // same trust class as a registry URL, so the same host rule applies.
       // Only `blocked_host` is refused: an endpoint that does not parse yet may
       // still hold `{placeholder}` templates that become a valid URL after
       // config substitution, and the connect guard checks that final URL.
       if ((transport === 'http' || transport === 'sse') && typeof endpoint === 'string') {
-        const refusal = await checkOperatorOutboundUrl(endpoint);
+        const refusal = await checkAdminOutboundUrl(endpoint);
         if (refusal?.code === 'blocked_host') {
           res.status(400).json({
             error: 'mcp_endpoint_refused',
@@ -1993,7 +1993,7 @@ export function createAgentBuilderRouter(
         return;
       }
       // Enable gate (issue #455): a server with unacknowledged acknowledgement-requiring
-      // verdicts cannot be enabled — the operator reviews and acknowledges first.
+      // verdicts cannot be enabled — the administrator reviews and acknowledges first.
       if (status === 'enabled') {
         const verdicts = await l.graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION);
         const acknowledgements = await l.graph.listMcpToolVerdictAcknowledgements(CURRENT_VERIFIER_VERSION);
@@ -2125,7 +2125,7 @@ export function createAgentBuilderRouter(
       turnDate: today(),
       ...(discoverIdentity ? { mcpUserKey: discoverIdentity } : {}),
     });
-    // Only what the connection itself reports is shown to the operator.
+    // Only what the connection itself reports is shown to the administrator.
     let connecting = false;
     try {
       const servers = await l.graph.listMcpServers();
@@ -2450,7 +2450,7 @@ export function createAgentBuilderRouter(
     }
   });
 
-  // Operator acknowledgement for a high-risk MCP tool verdict (issue #454). Mirrors the
+  // Administrator acknowledgement for a high-risk MCP tool verdict (issue #454). Mirrors the
   // skill-side `/skills/:id/verdict/acknowledgement` audit-trail semantics: keyed by
   // (server, tool, verifier_version) and pinned to the verdict's content hash,
   // so neither a verifier upgrade nor a content change on re-discover lets a
@@ -2474,7 +2474,7 @@ export function createAgentBuilderRouter(
           return;
         }
         const previous = options.recordAudit
-          ? await readOperatorAuditState(() => l.graph.getMcpToolVerdictAcknowledgement(id, toolName, CURRENT_VERIFIER_VERSION))
+          ? await readAdminAuditState(() => l.graph.getMcpToolVerdictAcknowledgement(id, toolName, CURRENT_VERIFIER_VERSION))
           : undefined;
         const acknowledgement = await l.graph.upsertMcpToolVerdictAcknowledgement(
           id,
@@ -2512,9 +2512,9 @@ export function createAgentBuilderRouter(
   // ── plugin mcp grants (epic #459 W5, issue #458) ──────────────────────────
 
   /** MCP-capable plugins + their current server grants (W7 UX): one payload
-   *  that drives the operator's plugin-grant surface. A plugin only appears if
+   *  that drives the administrator's plugin-grant surface. A plugin only appears if
    *  its manifest declares `permissions.mcp`; the servers_hint is the author's
-   *  suggestion, binding stays an explicit operator action. */
+   *  suggestion, binding stays an explicit administrator action. */
   router.get('/mcp-plugin-candidates', async (_req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -2621,7 +2621,7 @@ export function createAgentBuilderRouter(
       const audits = await pluginMcpGrantBroadReachGate(l, req, res, pluginId, mcpServerId);
       if (audits === undefined) return;
       const previouslyGranted = options.recordAudit
-        ? await readOperatorAuditState(async () => (await l.graph.listGrantedServerIdsForPlugin(pluginId)).includes(mcpServerId))
+        ? await readAdminAuditState(async () => (await l.graph.listGrantedServerIdsForPlugin(pluginId)).includes(mcpServerId))
         : 'unknown';
       await l.graph.upsertPluginMcpGrant(pluginId, mcpServerId, actor);
       await auditMcpServer(req, mcpServerId, 'mcp_server.plugin_grant_change',
@@ -2654,8 +2654,8 @@ export function createAgentBuilderRouter(
   });
 
   // ── generic MCP OAuth (epic #459 W9) ──────────────────────────────────────
-  // Tokens are keyed to the authenticated operator's identity (codex W9 fold):
-  // one operator's token is never reused for another.
+  // Tokens are keyed to the authenticated administrator's identity (codex W9 fold):
+  // one administrator's token is never reused for another.
   //
   // W0-1 (D2): the identity the SESSION offers, with no fallback baked in. The
   // old `|| 'operator'` tail is gone — whether an unresolved identity may
@@ -2665,7 +2665,7 @@ export function createAgentBuilderRouter(
   // W4-1: `sessionIdentity` now lives in `../auth/sessionIdentity.js` (behaviour
   // unchanged) so the chat routes can produce the SAME key these routes consume.
   /** The key to act as for THIS server, or null when a `per_user` server has
-   *  no resolvable identity (fail closed — never silently the operator). */
+   *  no resolvable identity (fail closed — never silently the administrator). */
   const oauthUserKeyFor = (req: Request, server: McpServerRow): string | null =>
     resolveMcpUserKey(server, sessionIdentity(req));
 
@@ -2718,7 +2718,7 @@ export function createAgentBuilderRouter(
         return;
       }
       // W0-1: null under `per_user` with no session identity — report it as
-      // not-connected rather than probing the shared operator token.
+      // not-connected rather than probing the shared administrator token.
       const userKey = oauthUserKeyFor(req, server);
       // #1923 — a stored row is not an authorization: the token may have
       // expired without a refresh token, or been refused since.
@@ -2854,7 +2854,7 @@ export function createAgentBuilderRouter(
         return;
       }
       const previous = options.recordAudit
-        ? await readOperatorAuditState(() => l.graph.getMcpOAuthClient(issuer))
+        ? await readAdminAuditState(() => l.graph.getMcpOAuthClient(issuer))
         : undefined;
       await options.mcpOAuth.setManualClient(issuer, clientId, clientSecret);
       const issuerHost = URL.canParse(issuer) ? new URL(issuer).hostname : null;
@@ -2888,7 +2888,7 @@ export function createAgentBuilderRouter(
       }
       // W0-1: only ever delete the token this caller actually owns. With the
       // old shared fallback an identity-less session could disconnect the
-      // operator's token.
+      // administrator's token.
       const userKey = oauthUserKeyFor(req, server);
       if (userKey === null) {
         res.status(403).json({ error: 'sign_in_mode_identity_unresolved' });
@@ -2922,7 +2922,7 @@ export function createAgentBuilderRouter(
   /** Set a server's sign-in mode (W0-1, D2). `per_user` requires each
    *  caller to have its own identity; `service` is the explicit opt-in to one
    *  shared identity. Migration 0031 grandfathers already-connected servers
-   *  into `service`, so this is how an operator moves one to `per_user`. */
+   *  into `service`, so this is how an administrator moves one to `per_user`. */
   router.put('/mcp-servers/:id/sign-in-mode', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -3196,7 +3196,7 @@ export function createAgentBuilderRouter(
       // them "granted but not currently callable" (stale acknowledgement) — the dispatch
       // guard in mcpGrantPolicy blocks such a tool at call time regardless,
       // and refusing an unrelated clean edit because of it would jam the
-      // editor exactly when the operator needs it. One gate rejection still
+      // editor exactly when the administrator needs it. One gate rejection still
       // aborts the whole edit BEFORE any write.
       for (const toolName of diff.toGrant) {
         await assertMcpToolAllowed(l, mcpServerId, toolName);
@@ -3384,7 +3384,7 @@ export function createAgentBuilderRouter(
         }
         const toolName = await assertMcpToolAllowed(l, mcpServerId, toolRef);
         const previous = options.recordAudit
-          ? await readOperatorAuditState(async () => (await l.graph.listAllSkillToolBindings()).find((row) => row.skillId === id && row.contract === contract))
+          ? await readAdminAuditState(async () => (await l.graph.listAllSkillToolBindings()).find((row) => row.skillId === id && row.contract === contract))
           : undefined;
         await l.graph.upsertSkillToolBinding({
           skillId: id,
@@ -3413,7 +3413,7 @@ export function createAgentBuilderRouter(
         const skillId = str(req.params.id);
         const contract = str(req.params.contract);
         const previous = options.recordAudit
-          ? await readOperatorAuditState(async () => (await l.graph.listAllSkillToolBindings()).find((row) => row.skillId === skillId && row.contract === contract))
+          ? await readAdminAuditState(async () => (await l.graph.listAllSkillToolBindings()).find((row) => row.skillId === skillId && row.contract === contract))
           : undefined;
         await l.graph.deleteSkillToolBinding(skillId, contract);
         if (previous === 'unknown') {
@@ -3481,8 +3481,8 @@ export function createAgentBuilderRouter(
       }
       // Issue #1341 — the catalog fetch refuses link-local/metadata hosts
       // anyway; refusing at save time keeps such a source from being stored
-      // and failing only once the operator selects it.
-      const refusal = await checkOperatorOutboundUrl(url);
+      // and failing only once the administrator selects it.
+      const refusal = await checkAdminOutboundUrl(url);
       if (refusal?.code === 'blocked_host') {
         res.status(400).json({
           error: 'invalid_source',
@@ -3530,7 +3530,7 @@ export function createAgentBuilderRouter(
     try {
       const mcpSourceId = str(req.params.id);
       const previous = options.recordAudit
-        ? await readOperatorAuditState(async () => (await l.graph.listMcpSources()).find((row) => row.id === mcpSourceId))
+        ? await readAdminAuditState(async () => (await l.graph.listMcpSources()).find((row) => row.id === mcpSourceId))
         : undefined;
       await l.graph.deleteMcpSource(mcpSourceId);
       if (previous) {
@@ -3561,7 +3561,7 @@ export function createAgentBuilderRouter(
         return;
       }
       const q = typeof req.query['q'] === 'string' ? req.query['q'] : '';
-      // `refresh=1` is the operator explicitly asking to re-dial: it drops both
+      // `refresh=1` is the administrator explicitly asking to re-dial: it drops both
       // the 5-minute success cache and the short "recently unreachable" note,
       // so Retry and Refresh in the UI actually hit the source instead of
       // being answered from either cache.
@@ -3572,7 +3572,7 @@ export function createAgentBuilderRouter(
       );
       // `scope` travels to the UI: a 'cached-page' result is a substring filter
       // over the browse page, not the source's own ranking of the whole
-      // catalog, and the operator has to be told so before concluding that a
+      // catalog, and the administrator has to be told so before concluding that a
       // server they expected simply is not there.
       res.json({ entries, scope });
     } catch (err) {
@@ -3586,7 +3586,7 @@ export function createAgentBuilderRouter(
 
   /** Gated import (issue #455 Phase 2): resolves the catalog entry
    *  server-side and creates the row DISABLED with full provenance — the
-   *  operator then runs Discover (scan gate) and enables explicitly. */
+   *  administrator then runs Discover (scan gate) and enables explicitly. */
   router.post('/mcp-servers/from-source', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -3613,7 +3613,7 @@ export function createAgentBuilderRouter(
         return;
       }
       // #2532 / ADR-0402 — a stdio entry's fields become environment
-      // variables: its schema passes the operator-save check before anything
+      // variables: its schema passes the administrator-save check before anything
       // is stored, so a reserved name is refused here, not at the first spawn.
       let configSchema: readonly McpConfigField[] = entry.configSchema ?? [];
       if (entry.transport === 'stdio') {
@@ -3659,7 +3659,7 @@ export function createAgentBuilderRouter(
 
   // ── mcp control center v2 (epic #459 W6, issue #463) ──────────────────────
 
-  /** Test-call sandbox: execute one discovered tool directly, for operator
+  /** Test-call sandbox: execute one discovered tool directly, for administrator
    *  debugging without starting an agent chat. Runs through the
    *  router's guarded + audited McpManager, so scan-policy denials apply and
    *  every sandbox call lands in the audit log (as unattributed). */
@@ -3920,9 +3920,9 @@ export function createAgentBuilderRouter(
   });
 
   // #2082 — a schedule runs to a deadline; when it passed, the schedule is
-  // disabled until an operator renews it here (another full period).
+  // disabled until an administrator renews it here (another full period).
   router.post('/agents/:slug/schedules/:id/renew', async (req: Request, res: Response) => {
-    const operator = signedInSub(req);
+    const admin = signedInSub(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -3934,7 +3934,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
       }
-      const row = await options.renewSchedule(id, operator);
+      const row = await options.renewSchedule(id, admin);
       if (!row) {
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
@@ -3967,7 +3967,7 @@ export function createAgentBuilderRouter(
  * Fail-closed MCP tool gate (issues #454/#456): the tool must have a CURRENT
  * scan verdict (an unknown ref or a pre-scan-gate discovery must be
  * re-discovered first — "never scanned" is not a bypass), and every
- * not-scanned-clean severity needs a content-hash-matching operator acknowledgement.
+ * not-scanned-clean severity needs a content-hash-matching administrator acknowledgement.
  * Returns the normalized bare tool name. Shared by the grant edge dispatcher
  * and the skill capability bind route.
  */
@@ -4617,7 +4617,7 @@ export function mcpNode(s: McpServerRow) {
     /** ADR-0418 — reserved for plugins with a granted tool list. */
     pluginOnly: s.pluginOnly === true,
     // Declared config fields, derived from endpoint/header placeholders when the
-    // operator hasn't saved a schema yet (epic #459).
+    // administrator hasn't saved a schema yet (epic #459).
     configSchema:
       s.transport !== 'stdio'
         ? reconcileConfigSchema(s.endpoint, s.headers, s.configSchema).schema
@@ -4627,7 +4627,7 @@ export function mcpNode(s: McpServerRow) {
     /** #2529 / ADR-0402 — stored stdio config keys the spawn check refuses
      *  (saved before the check, or imported). Once such a key has a value the
      *  server does not start, and the config form cannot be saved until the
-     *  operator removes the field. Always empty for http/sse. */
+     *  administrator removes the field. Always empty for http/sse. */
     refusedEnvKeys: stdioRefusedEnvKeys(s),
   };
 }

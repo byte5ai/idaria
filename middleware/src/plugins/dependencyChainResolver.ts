@@ -12,7 +12,7 @@
 // `depends_on` transitively, FETCHES + INGESTS any remote-only parent so it
 // becomes locally installable, and returns the missing parents as an
 // `InstallChainResolution` — the SAME shape the capability-chain wizard
-// consumes, so the operator UI walks "parents → target" with no new component.
+// consumes, so the admin UI walks "parents → target" with no new component.
 //
 // It ingests (makes available) but never activates: each parent still gets its
 // own setup form in the wizard. Topo-ordered, parents-first.

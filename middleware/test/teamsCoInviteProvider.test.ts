@@ -1,7 +1,7 @@
 /**
  * ADR-0386 — the kernel's own co-invite capability for Microsoft Teams: a
  * member's Teams app is installed into the team (or chat) its lead was added
- * to, through the provisioning store and runner the operator's install uses.
+ * to, through the provisioning store and runner the administrator's install uses.
  * It never starts the provisioning chain for an agent whose app is not in
  * the catalog, and it never guesses a team from a channel.
  */
@@ -190,7 +190,7 @@ describe('Teams co-invite provider (kernel)', () => {
     assert.deepEqual(t.enqueued, []);
   });
 
-  it('refuses what the operator route refuses: a second target without the bindings table, a run elsewhere', async () => {
+  it('refuses what the administrator route refuses: a second target without the bindings table, a run elsewhere', async () => {
     const single = setup({ noInstallsTable: true });
     assert.equal((await single.invite()).status, 'failed');
     assert.deepEqual(single.ensured, []);

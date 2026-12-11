@@ -239,7 +239,7 @@ export class DiagramTool {
       : 'Try once more, or answer without the diagram.';
     return (
       `Error: upstream renderer failed for \`${kind}\`${statusClause} [ref ${ref}]. ` +
-      'Its error text was withheld from the model; an operator can find it in the server ' +
+      'Its error text was withheld from the model; an administrator can find it in the server ' +
       `log under this ref. ${advice}`
     );
   }

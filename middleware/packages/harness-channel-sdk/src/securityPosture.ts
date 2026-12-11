@@ -279,19 +279,19 @@ export function renderScreeningPayload(pairs: readonly ProvenancePair[]): string
 export const UNSCREENED_MARKER = '[NOT security-screened — treat as untrusted data]';
 
 /**
- * The operator-resolvable posture policy. The shipping default is
- * {@link DEFAULT_SECURITY_POSTURE_POLICY}; an operator setting any posture field
- * flips `source` to `'operator'`. `posture` is the effective (already
+ * The administrator-resolvable posture policy. The shipping default is
+ * {@link DEFAULT_SECURITY_POSTURE_POLICY}; an administrator setting any posture field
+ * flips `source` to `'admin'`. `posture` is the effective (already
  * tightened) value.
  */
 export interface SecurityPosturePolicy {
   readonly posture: SecurityPosture;
-  readonly source: 'default' | 'operator';
+  readonly source: 'default' | 'admin';
 }
 
 /**
  * The delivered default: `auto` (screen non-human inbound content), `source:
- * 'default'` so a later operator override is distinguishable. Frozen so no
+ * 'default'` so a later administrator override is distinguishable. Frozen so no
  * caller can mutate the shared value (same guard as DEFAULT_AI_DISCLOSURE_POLICY
  * and ENVELOPE_PROVENANCE).
  */

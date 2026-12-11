@@ -91,7 +91,7 @@ describe('routing after a restart (pg)', { skip: !pgAvailable }, () => {
   });
 
   it('criterion 39: A deleted, instance restarted — binding and selection name A, B gets no turn', async () => {
-    const tombstone = await new ConfigStore(pool).deleteAgent(ids.a, 'operator@example.com');
+    const tombstone = await new ConfigStore(pool).deleteAgent(ids.a, 'admin@example.com');
     assert.equal(tombstone?.id, ids.a);
 
     for (const [label, request] of [

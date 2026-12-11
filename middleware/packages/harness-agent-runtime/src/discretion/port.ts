@@ -1,6 +1,6 @@
 /**
  * Spec 2042 §5.11 — what the agent runtime needs from the kernel to keep
- * discretion: the operator's integration declarations, persisted labels, and
+ * discretion: the administrator's integration declarations, persisted labels, and
  * the audit. Implemented by the kernel over Postgres (`src/discretion/`);
  * absent when no database is wired, and then nothing is labelled persistently
  * and outbound calls are checked against "undeclared".
@@ -41,7 +41,7 @@ export interface DiscretionAuditEntry {
 }
 
 export interface DiscretionPort {
-  /** The operator's declaration for an integration; undefined = undeclared. */
+  /** The administrator's declaration for an integration; undefined = undeclared. */
   declarationOf(integration: string): Promise<IntegrationDeclaration | undefined>;
   /** Persisted label sets of written subjects (missing ids are absent). */
   labelsOf(kind: LabelSubjectKind, ids: readonly string[]): Promise<ReadonlyMap<string, LabelSet>>;

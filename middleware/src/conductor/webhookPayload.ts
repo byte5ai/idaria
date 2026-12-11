@@ -12,7 +12,7 @@ import type { JsonObject } from '@idaria/conductor-core';
  *
  * Why a projection rather than dropping `context` from `buildRunEventPayload`: an
  * integration that legitimately needs the step results (an archive, a reporting
- * receiver the operator runs themselves) keeps working by opting in per subscription,
+ * receiver the administrator runs themselves) keeps working by opting in per subscription,
  * and the two delivery paths — the inline terminal-run hook and the retry worker's
  * reconciliation pass — share this one function, so they can never disagree about
  * what a given subscription receives.
@@ -22,7 +22,7 @@ import type { JsonObject } from '@idaria/conductor-core';
  * Project the full run event down to what one subscription may receive. Opted out
  * (the default) the `context` key is REMOVED and `contextOmitted: true` takes its
  * place, so a receiver can tell "this run had no context" apart from "this
- * subscription is not allowed to see it" and its operator knows which flag to flip.
+ * subscription is not allowed to see it" and its administrator knows which flag to flip.
  */
 export function projectRunEventPayload(
   full: JsonObject,

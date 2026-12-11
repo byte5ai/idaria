@@ -532,9 +532,9 @@ export class Supervisor extends EventEmitter {
       HOST: '127.0.0.1',
       // Tells the kernel it is the desktop app's own kernel. Together with the
       // loopback HOST above — and only together with it — the first-user setup
-      // wizard opens without the operator setup token every server install
+      // wizard opens without the administrator setup token every server install
       // needs: nothing off this machine can reach the kernel, and the person
-      // at the keyboard is the operator. Set after `...process.env` on
+      // at the keyboard is the administrator. Set after `...process.env` on
       // purpose: this is a fact about how the shell runs the kernel, not a
       // preference an inherited value may override.
       IDARIA_DESKTOP_EMBEDDED: 'true',

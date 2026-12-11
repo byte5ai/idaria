@@ -657,7 +657,7 @@ describe('round-6 codex review — per-model visionSupported override', () => {
         readerNonVision,
         nonVisionProviderCapabilities,
         // visionSupported intentionally omitted (undefined), not passed as
-        // false — this exercises the `??` fallback operator itself, not
+        // false — this exercises the `??` fallback administrator itself, not
         // just an explicit false override.
       ),
     );

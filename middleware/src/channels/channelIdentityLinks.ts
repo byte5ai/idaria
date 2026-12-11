@@ -2,7 +2,7 @@
 // account (`CoreApi.channelIdentityLinks`).
 //
 // Two steps, both kernel-checked:
-//   1. offer  — an operator (resolved from the session cookie of the plugin's
+//   1. offer  — an administrator (resolved from the session cookie of the plugin's
 //               admin request) picks an active account; the kernel keeps a
 //               single-use offer in memory (≤ 15 min, lost on restart like the
 //               plugin's own pairing tokens).
@@ -10,7 +10,7 @@
 //               platform attested. The kernel joins that channel identity to
 //               the account's User-Cluster (`web:<users.id>`) in the knowledge
 //               graph and writes `channel_identity.link` to the audit trail,
-//               with the offering operator as actor.
+//               with the offering administrator as actor.
 // The link itself is a fact on the ChannelIdentity node (`linkedUserId`,
 // `linkedBy`, `linkedAt`); turns read it in `resolveTurnOwnerIdentity`.
 
@@ -24,7 +24,7 @@ import {
   type ChannelIdentityLinks,
   type LinkableAccount,
 } from '@idaria/channel-sdk';
-import type { ChannelKind, KnowledgeGraph, OperatorPrincipal } from '@idaria/plugin-api';
+import type { ChannelKind, KnowledgeGraph, AdminPrincipal } from '@idaria/plugin-api';
 
 import type { AuditEntryInput } from '../auth/adminAuditLog.js';
 import { ENTRA_PROVIDER_ID } from '../auth/providers/EntraProvider.js';
@@ -51,8 +51,8 @@ function isChannelUserId(value: unknown): value is string {
 const MAX_LINKABLE_ACCOUNTS = 500;
 
 export interface ChannelIdentityLinkDeps {
-  /** The operator behind a cookie header (`ctx.operatorAuth.sessionPrincipal`). */
-  readonly operatorOf: (cookieHeader: string | undefined) => Promise<OperatorPrincipal | null>;
+  /** The administrator behind a cookie header (`ctx.adminSession.sessionPrincipal`). */
+  readonly adminOf: (cookieHeader: string | undefined) => Promise<AdminPrincipal | null>;
   /** The users table; absent without a database. */
   readonly users: () => Pick<UserRecordSource, 'findById' | 'list'> | undefined;
   readonly knowledgeGraph: () => KnowledgeGraph | undefined;
@@ -75,7 +75,7 @@ interface PendingOffer {
   readonly userId: string;
   /** ADR-0300 — the offer names a directory person, not an account. */
   readonly personId?: string;
-  readonly offeredBy: OperatorPrincipal;
+  readonly offeredBy: AdminPrincipal;
   readonly expiresAt: number;
 }
 
@@ -187,7 +187,7 @@ export function createChannelIdentityLinks(deps: ChannelIdentityLinkDeps): Chann
 
   return {
     async listLinkableAccounts(cookieHeader) {
-      if (!(await deps.operatorOf(cookieHeader))) return null;
+      if (!(await deps.adminOf(cookieHeader))) return null;
       const users = deps.users();
       if (!users) return [];
       const rows = await users.list({ limit: MAX_LINKABLE_ACCOUNTS });
@@ -220,8 +220,8 @@ export function createChannelIdentityLinks(deps: ChannelIdentityLinkDeps): Chann
     async offerLink(cookieHeader, request) {
       const channelKind = linkableChannelKind(request.channelType);
       if (!channelKind) return refused('unsupported_channel');
-      const operator = await deps.operatorOf(cookieHeader);
-      if (!operator) return refused('no_session');
+      const admin = await deps.adminOf(cookieHeader);
+      if (!admin) return refused('no_session');
       const users = deps.users();
       if (!users || !deps.audit() || !deps.knowledgeGraph()?.linkChannelIdentity) return refused('unavailable');
       const target = await offerTarget(request.userId);
@@ -234,7 +234,7 @@ export function createChannelIdentityLinks(deps: ChannelIdentityLinkDeps): Chann
         channelKind,
         userId: target.userId,
         ...(target.personId ? { personId: target.personId } : {}),
-        offeredBy: operator,
+        offeredBy: admin,
         expiresAt,
       });
       return {
@@ -355,8 +355,8 @@ export function createChannelIdentityLinks(deps: ChannelIdentityLinkDeps): Chann
       const channelKind = linkableChannelKind(request.channelType);
       if (!channelKind) return refused('unsupported_channel');
       if (!isChannelUserId(request.channelUserId)) return refused('not_linked');
-      const operator = await deps.operatorOf(cookieHeader);
-      if (!operator) return refused('no_session');
+      const admin = await deps.adminOf(cookieHeader);
+      if (!admin) return refused('no_session');
       const kg = deps.knowledgeGraph();
       const audit = deps.audit();
       if (!kg?.linkChannelIdentity || !audit) return refused('unavailable');
@@ -367,7 +367,7 @@ export function createChannelIdentityLinks(deps: ChannelIdentityLinkDeps): Chann
         });
         if (!current.linkedUserId && !current.linkedDirectoryPersonId) return refused('not_linked');
         await audit.record({
-          actor: { ...(operator.userId ? { id: operator.userId } : {}), email: operator.email },
+          actor: { ...(admin.userId ? { id: admin.userId } : {}), email: admin.email },
           action: 'channel_identity.unlink',
           target: `channel_identity:${channelKind}:${request.channelUserId}`,
           before: current.linkedUserId

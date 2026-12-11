@@ -11,9 +11,9 @@ interface AdminDomainsDeps {
 /**
  * Admin → Plugin-Domain overview (Palaia Phase 8 / OB-77 Slice 3c).
  *
- * Read-only operator-facing surface. Lists every plugin currently in the
+ * Read-only administrator-facing surface. Lists every plugin currently in the
  * `PluginCatalog` together with its declared `identity.domain`, grouped
- * by domain so the operator can spot:
+ * by domain so the administrator can spot:
  *   - plugins that auto-fallbacked to `unknown.<id>` (manifest needs a
  *     domain entry)
  *   - clusters of plugins under the same domain (e.g. multiple
@@ -21,7 +21,7 @@ interface AdminDomainsDeps {
  *
  * Curation (rename / merge / hierarchy) is **deferred to OB-78** (Phase 9
  * Agent-Profile + Default-Process-Set). This route intentionally exposes
- * no write endpoints — operators wanting to change a domain edit the
+ * no write endpoints — administrators wanting to change a domain edit the
  * plugin's manifest.yaml or, for uploaded packages, re-upload via the
  * Builder (Slice 3d) which captures the field at agent-creation time.
  *
@@ -45,7 +45,7 @@ export function createAdminDomainsRouter(deps: AdminDomainsDeps): Router {
 
       // Bucket by domain. Sort buckets alphabetically; within a bucket,
       // sort by plugin id. Auto-fallback domains (`unknown.*`) bubble to
-      // the bottom so the operator's eye lands on real domains first.
+      // the bottom so the administrator's eye lands on real domains first.
       const byDomain = new Map<string, typeof plugins>();
       for (const p of plugins) {
         const list = byDomain.get(p.domain) ?? [];

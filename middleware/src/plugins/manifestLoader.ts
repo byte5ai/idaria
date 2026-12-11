@@ -38,7 +38,7 @@ import {
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
 import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
-import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
+import { parseDirectMessagesDeclaration } from '../channels/adminDirectSend/policy.js';
 import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
@@ -67,6 +67,7 @@ import {
   type RetiredManifestNamePackage,
 } from './retiredManifestNames.js';
 import { renamedChatNameOf } from './retiredChatManifestNames.js';
+import { retiredAdminNameOf } from './retiredAdminManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /**
@@ -87,7 +88,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // OM-93 — this gitignored, local-only source is optional. Keep the fallback
 // separate from PLUGIN_MANIFEST_DIR: the Docker image explicitly configures
 // its source because its compiled layout differs, and a missing configured
-// directory is an operator error worth warning about, not an optional source.
+// directory is an administrator error worth warning about, not an optional source.
 const DEFAULT_MANIFEST_DIR = path.join(
   REPO_ROOT, 'docs', 'harness-platform', 'examples',
 );
@@ -488,7 +489,7 @@ async function loadManifestV1Entries(
           manifest: doc,
           source_path: fullPath,
           source_kind: 'manifest-v1',
-          // #794 — the example-manifest directory is operator-pointable via
+          // #794 — the example-manifest directory is administrator-pointable via
           // `PLUGIN_MANIFEST_DIR` and carries no package code (so these
           // entries cannot even be activated: `resolvePackagePath` finds no
           // package root for them). Unprivileged.
@@ -563,7 +564,7 @@ const uninstallPolicyWarned = new Set<string>();
 /**
  * #2574 (ADR 0425, D5) — `lifecycle.uninstall_policy` is accepted and never
  * evaluated: an uninstall keeps a plugin's data, and deleting it is a
- * separate operator action. Said once per plugin and process.
+ * separate administrator action. Said once per plugin and process.
  */
 function warnDeprecatedUninstallPolicy(id: string, doc: Record<string, unknown>): void {
   const lifecycle = doc['lifecycle'];
@@ -572,7 +573,7 @@ function warnDeprecatedUninstallPolicy(id: string, doc: Record<string, unknown>)
   if (uninstallPolicyWarned.has(id)) return;
   uninstallPolicyWarned.add(id);
   console.warn(
-    `[catalog] plugin '${id}': lifecycle.uninstall_policy is deprecated and ignored (ADR 0425). An uninstall keeps the plugin's data; an operator deletes it under plugin data. Remove the field from the manifest.`,
+    `[catalog] plugin '${id}': lifecycle.uninstall_policy is deprecated and ignored (ADR 0425). An uninstall keeps the plugin's data; an administrator deletes it under plugin data. Remove the field from the manifest.`,
   );
 }
 
@@ -726,7 +727,7 @@ export function adaptManifestV1(
       // #603 (OM-17) — the upload's extraction map. Validated HERE, at load
       // time, for the same reason `pattern` is: a manifest is untrusted input,
       // and a `json_file` field whose `extracts` is missing or unusable would
-      // otherwise reach the operator as a file picker that silently produces
+      // otherwise reach the administrator as a file picker that silently produces
       // nothing. Dropping the field entirely is the honest degradation — the
       // form then shows the underlying `secret` fields, i.e. exactly the
       // pre-#603 behaviour, instead of an upload that cannot work.
@@ -804,6 +805,15 @@ export function adaptManifestV1(
     return null;
   }
 
+  // The administrator is `admin` in code — a manifest that still says it with
+  // the former word (the setup audience, the two kernel services) is rejected
+  // by name. It is not read as the new name: the author renames it.
+  const retiredAdminName = retiredAdminNameOf(doc);
+  if (retiredAdminName) {
+    console.warn(`[catalog] manifest rejected: plugin '${id}': ${retiredAdminName.message}.`);
+    return null;
+  }
+
   // #2088 — `identity.kind` decides which runtime runs the package and what
   // it may be attached to, so a value the kernel does not know is REJECTED.
   // It used to become `agent` silently: a manifest of a newer kind (or with a
@@ -839,7 +849,7 @@ export function adaptManifestV1(
       `[manifest:${id}] a \`blueprint:\` block is only read for identity.kind 'blueprint' (this plugin is '${kind}') — ignored.`,
     );
   }
-  // Spec 2042 §5.10 — inactive presets the operator turns into agents. Read
+  // Spec 2042 §5.10 — inactive presets the administrator turns into agents. Read
   // strictly for the same reason as the blueprint block above.
   const templatesRead = readAgentTemplates(doc['agent_templates'], kind);
   if ('error' in templatesRead) {
@@ -848,7 +858,7 @@ export function adaptManifestV1(
   }
   const agentTemplates: readonly AgentTemplate[] = templatesRead.templates;
   // ADR-0418 — the curated MCP services the plugin needs. Strict, for the same
-  // reason: the block bounds what the operator may grant the plugin.
+  // reason: the block bounds what the administrator may grant the plugin.
   const mcpDependenciesRead = readMcpDependencies(
     doc['mcp_dependencies'],
     // Same opt-in rule as `extractPermissions` (`permissions.mcp`: true or a block).
@@ -873,7 +883,7 @@ export function adaptManifestV1(
   const serviceTypes = extractServiceTypes(doc['service_types'], id);
   const channel =
     kind === 'channel' ? extractChannelBlock(doc['channel']) : undefined;
-  // S+7.7 — plugins can ship their own operator-admin UI and announce
+  // S+7.7 — plugins can ship their own admin UI and announce
   // its mount path via top-level `admin_ui_path`. Web-dev embeds it as
   // an iframe on the store-detail page when plugin is 'active'. Path
   // is normalized to start with `/`.
@@ -885,14 +895,14 @@ export function adaptManifestV1(
     : undefined;
 
   // OB-29-0 — top-level `is_reference_only: true` flags Builder-Reference
-  // plugins so the Operator-Plugin-Catalog filters them out. The
+  // plugins so the Administrator-Plugin-Catalog filters them out. The
   // BuilderAgent reaches them via BUILDER_REFERENCE_ESSENTIALS instead.
   const isReferenceOnly = doc['is_reference_only'] === true;
 
   // OB-77 (Palaia Phase 8) — extract + validate `identity.domain`. Required
   // at the manifest level; we warn + auto-fallback to `unknown.<id>` rather
   // than fail-fast so a bad manifest can't deadlock the live middleware
-  // (the operator sees the warning in the boot log and on the Admin UI).
+  // (the administrator sees the warning in the boot log and on the Admin UI).
   const domainCheck = validatePluginDomain(identity['domain']);
   let domain: string;
   if (domainCheck.ok) {
@@ -1325,7 +1335,7 @@ export function extractPermissions(
   // ADR-0167 — a plugin declares every system it writes, `odoo` and
   // `confluence` included (they were host-reserved and stripped here until
   // ADR-0167). The kernel's own node namespaces stay reserved: dropped here,
-  // so the summary the operator sees is what the plugin can write, and
+  // so the summary the administrator sees is what the plugin can write, and
   // refused again by the write guard.
   const entitySystems = extractStringArray(graph?.['entity_systems']).filter(
     (s) => !isKernelReservedSystem(s),
@@ -1360,8 +1370,8 @@ export function extractPermissions(
     memory_reads: extractStringArray(memory?.['reads']),
     memory_writes: extractStringArray(memory?.['writes']),
     // ADR-0256 — a plugin's own top-level `/memories` trees. A name that is
-    // private, `core` or an operator `_*` tree is dropped here, so the
-    // summary the operator sees is what the plugin can change.
+    // private, `core` or an administrator `_*` tree is dropped here, so the
+    // summary the administrator sees is what the plugin can change.
     memory_trees: extractStringArray(memory?.['trees'])
       .map((tree) => tree.toLowerCase())
       .filter(isDeclarableMemoryTree),
@@ -1391,15 +1401,15 @@ export function extractPermissions(
     acquires_oauth: false,
     // Epic #470 C7 / G4 — the plugin ASKS to hold a Postgres pool and own
     // tables. Shape-validated here (including ledger ownership, which needs
-    // only the plugin's own id); operator consent is a separate, durable
+    // only the plugin's own id); administrator consent is a separate, durable
     // decision read from `plugin_sql_grants` at activation. A malformed block
     // is dropped with a warning rather than rejecting the manifest, matching
     // this loader's graceful-degradation rule — and dropping is the safe
     // direction, because a dropped block is one fewer plugin holding the
-    // operator's database, never one more.
+    // administrator's database, never one more.
     sql: parseSqlPermission(permissions?.['sql'], pluginId),
     // Epic #470 C4 / H1 — the prefixes the plugin ASKS to serve without a
-    // session. Validated here for shape only; ownership and operator consent
+    // session. Validated here for shape only; ownership and administrator consent
     // are decided at activation (`platform/publicPathGrants.ts`). A malformed
     // entry is dropped with a warning rather than rejecting the manifest,
     // matching this loader's graceful-degradation rule everywhere else — and
@@ -1408,7 +1418,7 @@ export function extractPermissions(
     public_paths: extractPublicPaths(permissions?.['public_paths'], pluginId),
     // ADR-0407 — the kernel capabilities the plugin ASKS to run through
     // `ctx.tools.invoke` when the call runs for no agent (a job, a route).
-    // A request only: operator consent is a separate, durable decision read
+    // A request only: administrator consent is a separate, durable decision read
     // from `plugin_kernel_capability_grants` on each call. An entry that is
     // not a grantable capability is dropped with a warning — the safe
     // direction, one capability fewer, never one more.
@@ -1418,12 +1428,12 @@ export function extractPermissions(
     // steps show it, the service reads it on each call.
     directory_resolve: parseDirectoryDeclaration(permissions?.['directory'], pluginId),
     // ADR 0424 — the access scopes the plugin names. A declaration grants
-    // nothing; the operator binds a scope on the consent surface. An entry
+    // nothing; the administrator binds a scope on the consent surface. An entry
     // that is not valid is dropped with a warning, and a route or tool that
     // names it then fails to register: the closed direction.
     access_scopes: readAccessScopesDeclaration(permissions?.['access_scopes'], pluginId),
     // ADR-0420 — the plugin ASKS to let agents write to directory people.
-    // A request only: the operator answers with a policy on the consent
+    // A request only: the administrator answers with a policy on the consent
     // surface. Malformed = dropped with a warning (the safe direction).
     direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
     // ADR-0415 — the plugin reads files people hand its agents through
@@ -1475,11 +1485,11 @@ function parseDirectoryDeclaration(raw: unknown, pluginId: string): DirectoryRes
  * schema. It is now VISIBLE, which is the part that was missing.
  */
 const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
-  // ADR 0424 — access scopes the operator binds to people and groups.
+  // ADR 0424 — access scopes the administrator binds to people and groups.
   'access_scopes',
   // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
   'directory',
-  // ADR-0420 — operator-granted direct messages to directory people.
+  // ADR-0420 — administrator-granted direct messages to directory people.
   'direct_messages',
   'events',
   // OM-89 — a live ctx.scratch gate, read from the raw manifest at activation;
@@ -1487,7 +1497,7 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'filesystem',
   'flows',
   'graph',
-  // ADR-0407 — operator-granted kernel capabilities without an agent.
+  // ADR-0407 — administrator-granted kernel capabilities without an agent.
   'kernel_capabilities',
   'llm',
   'mcp',
@@ -1732,7 +1742,7 @@ function asString(value: unknown): string | undefined {
 
 const SETUP_AUDIENCES: readonly SetupAudience[] = [
   'it_admin',
-  'operator',
+  'admin',
   'end_user',
 ];
 
@@ -1772,7 +1782,7 @@ export function parseSetupProfile(raw: unknown): SetupProfile | undefined {
  *
  * Deliberately under `listing`, NOT `setup` (where `setup.guide` lives): the
  * profile is store-CARD presentation shown BEFORE install (audience/effort,
- * alongside the card's name/description), not setup-wizard content the operator
+ * alongside the card's name/description), not setup-wizard content the administrator
  * reads DURING install. Keeping the pre-install teaser separate from the
  * install-step copy is why it gets its own block.
  */

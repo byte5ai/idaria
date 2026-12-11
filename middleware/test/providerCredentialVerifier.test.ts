@@ -22,7 +22,7 @@ import {
  *  - STATUS MAPPING. Only an outright 401 (or a 403 that says in its body it is
  *    an authentication error) may be reported as `invalid`. A 5xx, a timeout, an
  *    offline machine, or a plain 403 region/permission block must degrade to
- *    `unverified` — accusing an operator's perfectly good key of being broken
+ *    `unverified` — accusing an administrator's perfectly good key of being broken
  *    during an outage is the same class of lie as the bug this module fixes.
  *  - A 2xx IS NOT PROOF. A corporate proxy answers 200 text/html for a blocked
  *    host; that must never render as a green `verified` badge.
@@ -141,7 +141,7 @@ describe('verifyProviderCredential — status mapping', () => {
   // F6 — a bare 403 is NOT a credential verdict. OpenAI answers 403 for
   // "Country, region, or territory not supported"; Anthropic for org-permission
   // and region blocks. Calling any of those "your key is wrong" sends the
-  // operator to rotate a key that was never the problem.
+  // administrator to rotate a key that was never the problem.
   it('maps a bare 403 to unverified — a region/permission block is not a bad key', async () => {
     const { impl } = stubFetch(() => new Response('', { status: 403 }));
     const v = await verifyProviderCredential({ ...ANTHROPIC, fetchImpl: impl });
@@ -214,7 +214,7 @@ describe('verifyProviderCredential — status mapping', () => {
 
 /**
  * F5 — "any 2xx counts as verified" was the highest-impact defect in this
- * module. The concrete failure: an operator behind a corporate proxy that
+ * module. The concrete failure: an administrator behind a corporate proxy that
  * answers `200 text/html` block pages for non-allowlisted hosts. A bogus key
  * probes `api.anthropic.com/v1/models`, gets the proxy's 200 HTML, and the admin
  * dashboard renders a green `verified` badge — while every chat turn fails with
@@ -334,7 +334,7 @@ describe('verifyProviderCredential — a 2xx must actually be a model list', () 
  * F7 — `fetch` defaults to `redirect: 'follow'`. The Fetch spec strips
  * `Authorization` and `Cookie` on a cross-origin redirect but NOT custom
  * headers, and the anthropic probe authenticates with `x-api-key`. A followed
- * redirect therefore hands the operator's raw API key to whatever host the
+ * redirect therefore hands the administrator's raw API key to whatever host the
  * redirect names.
  */
 describe('verifyProviderCredential — never follows a redirect', () => {

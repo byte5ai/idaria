@@ -1,5 +1,5 @@
 /**
- * The tenant's delegated Teams sign-in, driven from the operator UI
+ * The tenant's delegated Teams sign-in, driven from the admin UI
  * (byte5ai/idaria#924).
  *
  * ONE FLOW AT A TIME, HELD IN THIS PROCESS. `startDelegatedSignIn` returns a
@@ -16,13 +16,13 @@
  *     to put in a URL bar.
  *
  * WHY IN MEMORY AND NOT IN THE VAULT. The handle is worthless after roughly
- * fifteen minutes, and a restart mid-flow is an event the operator can see and
+ * fifteen minutes, and a restart mid-flow is an event the administrator can see and
  * answer with one click ("start sign-in" again). Persisting a live device code
  * would create a durable copy of a credential to buy a convenience nobody
  * asked for. The TOKENS that come out of the flow are persisted — that is the
  * whole point — and they go to the vault, not here.
  *
- * SINGLE PENDING FLOW, DELIBERATELY. The sign-in is tenant-wide: two operators
+ * SINGLE PENDING FLOW, DELIBERATELY. The sign-in is tenant-wide: two administrators
  * starting one concurrently want the same outcome, and a second `start()`
  * replaces the first rather than racing it. That also bounds this map at one
  * entry, so there is no expiry sweep to get wrong.
@@ -170,7 +170,7 @@ export class TeamsDelegatedSignInService {
   }
 
   /**
-   * The sign-in state the operator screen renders, plus whether a device-code
+   * The sign-in state the administrator screen renders, plus whether a device-code
    * flow is currently waiting for someone to type the code.
    */
   async status(): Promise<{
@@ -228,7 +228,7 @@ export class TeamsDelegatedSignInService {
    * Poll the flow this service is holding. Takes no handle — that is the
    * point.
    *
-   * A `succeeded` poll persists the tokens BEFORE it answers, so an operator
+   * A `succeeded` poll persists the tokens BEFORE it answers, so an administrator
    * who sees "signed in" is looking at a sign-in that survives a restart. The
    * flow is dropped on every terminal verdict; a `pending` one is kept.
    */
@@ -278,7 +278,7 @@ export class TeamsDelegatedSignInService {
    *
    * Returns the refreshed presence, or `undefined` when nobody is signed in.
    * Used by the runner's recovery path for `DelegatedTokenExpiredError` with
-   * `recoverableByRefresh` — a case the operator should never be shown at all.
+   * `recoverableByRefresh` — a case the administrator should never be shown at all.
    */
   async refresh(): Promise<DelegatedSignInPresence | undefined> {
     const current = await this.tokens.read();
@@ -298,7 +298,7 @@ export class TeamsDelegatedSignInService {
    * says so in `tenantGrant: 'unchanged'`.
    *
    * The local clear happens EVEN IF the connector call throws or no connector
-   * offers one. Keeping a credential the operator was told is gone, because a
+   * offers one. Keeping a credential the administrator was told is gone, because a
    * helper failed, would be the worse outcome; the connector's answer is
    * reported alongside as `remote`.
    */
@@ -328,7 +328,7 @@ export class TeamsDelegatedSignInService {
   }
 
   /** The pending flow, unless it has expired — an expired handle is dead
-   *  weight and answering `no_flow` sends the operator to the right button. */
+   *  weight and answering `no_flow` sends the administrator to the right button. */
   private livePending(): PendingFlow | undefined {
     const flow = this.pending;
     if (!flow) return undefined;
@@ -368,7 +368,7 @@ export class TeamsDelegatedSignInService {
 /** Microsoft's own floor when the connector reports nothing usable. */
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
 
-/** One operator-facing sentence; a longer `note` is cut, not rendered whole. */
+/** One administrator-facing sentence; a longer `note` is cut, not rendered whole. */
 const MAX_FORGET_NOTE_LENGTH = 1000;
 
 /**

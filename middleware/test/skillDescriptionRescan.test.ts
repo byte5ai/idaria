@@ -114,7 +114,7 @@ describe('PATCH /skills/:id — a description-only edit is rescanned (#1219)', (
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator',
+      '/api/v1/admin',
       createAgentBuilderRouter({
         getConfigStore: () => ({}) as never,
         getGraphStore: () => graph as never,
@@ -127,7 +127,7 @@ describe('PATCH /skills/:id — a description-only edit is rescanned (#1219)', (
     try {
       const port = (server.address() as AddressInfo).port;
       const res = await fetch(
-        `http://127.0.0.1:${String(port)}/api/v1/operator/skills/${row.id}`,
+        `http://127.0.0.1:${String(port)}/api/v1/admin/skills/${row.id}`,
         {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },

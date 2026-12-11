@@ -1,7 +1,7 @@
 /**
  * ADR 0416 — `directoryPeople@1`: a plugin turns mail addresses it already
  * holds (from a system it connects) into people of the kernel's directory
- * (ADR 0300), so it can address them (`operatorDirectSend@1`), and learns
+ * (ADR 0300), so it can address them (`adminDirectSend@1`), and learns
  * which directory person the current turn answers.
  *
  * The service confirms addresses; it does not list or search the directory. It
@@ -26,7 +26,7 @@ export const DIRECTORY_RESOLVE_MAX_EMAILS = 200;
  * address came from.
  */
 export interface DirectoryPersonRef {
-  /** `directory_people.id`: what `operatorDirectSend@1` takes as recipient.
+  /** `directory_people.id`: what `adminDirectSend@1` takes as recipient.
    *  Stable for the person while the instance keeps the row. */
   readonly personId: string;
   /** The directory's tenant (Entra: the tenant id). */
@@ -96,7 +96,7 @@ export type DirectoryResolveResult =
   | {
       readonly outcome: 'unavailable';
       readonly code: DirectoryUnavailableCode;
-      /** Operator-readable. */
+      /** Administrator-readable. */
       readonly message: string;
     };
 

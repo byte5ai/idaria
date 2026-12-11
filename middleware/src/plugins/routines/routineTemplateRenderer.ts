@@ -37,7 +37,7 @@
  * is missing, unparseable, or the wrong shape, the section renders
  * its `emptyText` (or a `—` placeholder) instead of throwing. The
  * routine still ships with whatever narrative slots are valid, and
- * the operator sees the receipt diagnostic (deferred to S-7.5).
+ * the administrator sees the receipt diagnostic (deferred to S-7.5).
  */
 
 import type {
@@ -58,7 +58,7 @@ export interface RenderRoutineTemplateOptions {
   readonly locale?: string;
   /**
    * ISO currency code for `format: 'currency'` columns. Defaults to
-   * `EUR`. Operator can override per-routine when a future template
+   * `EUR`. Administrator can override per-routine when a future template
    * carries explicit currency metadata; for v1 we keep it global.
    */
   readonly currency?: string;
@@ -514,7 +514,7 @@ function readSourcePath(root: unknown, path: string): unknown {
   if (root === null || typeof root !== 'object') return undefined;
   if (path.length === 0) return root;
   // v1: single-level path lookup. Nested dot-paths (`data.absences`)
-  // are intentionally out of scope — operators flatten their tool
+  // are intentionally out of scope — administrators flatten their tool
   // results or use a wrapper tool. Revisit when a real template
   // needs nesting; complexity not free.
   return (root as Record<string, unknown>)[path];

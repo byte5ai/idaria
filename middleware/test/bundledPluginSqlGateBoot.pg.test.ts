@@ -4,7 +4,7 @@
  * WHAT WENT WRONG
  * ---------------
  * C7 (#787) made a pool-shaped `ctx.services.get('graphPool')` require BOTH a
- * `permissions.sql` declaration AND an operator grant row, with C2b's dated
+ * `permissions.sql` declaration AND an administrator grant row, with C2b's dated
  * `LEGACY_UNDECLARED_SERVICE_GRANTS_2026_08_20` as the only ramp. But that
  * list answers a DIFFERENT question — "this plugin did not declare the
  * SERVICE" — and `@idaria/memory-postgres` had already done C2b's work
@@ -217,7 +217,7 @@ describe('#794 — cold-boot SQL classification of the real bundled manifests', 
   it('memory-postgres declares permissions.sql with a ledger it may own', async () => {
     // The ramp is the belt; the declaration is the braces. It is also what
     // makes the request visible in the admin API at install time, and what
-    // the operator will grant against once the grant surface ships.
+    // the administrator will grant against once the grant surface ships.
     const { catalog } = await loadBundledCatalog();
     const declared = sqlPermissionOf(MEMORY_PG, catalog);
     assert.ok(

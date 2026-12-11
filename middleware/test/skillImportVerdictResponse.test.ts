@@ -101,7 +101,7 @@ async function makeHarness(): Promise<Harness> {
   const app: Express = express();
   app.use(express.json());
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     createAgentBuilderRouter({
       getConfigStore: () => config as never,
       getGraphStore: () => graph as never,
@@ -132,7 +132,7 @@ async function importSkill(
   raw: string,
   dryRun = false,
 ): Promise<{ status: number; body: ImportBody }> {
-  const res = await fetch(`${h.baseUrl}/api/v1/operator/skills/import`, {
+  const res = await fetch(`${h.baseUrl}/api/v1/admin/skills/import`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ raw, dryRun }),

@@ -14,7 +14,7 @@ import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION, turnFailureDetai
  *
  * Deliberately in-memory and process-scoped, like `foreignToolMetrics` and
  * `brokerMetrics`: this is a liveness signal about THIS runtime, so it must
- * not survive a restart (a restart is exactly the remedy an operator applies,
+ * not survive a restart (a restart is exactly the remedy an administrator applies,
  * and a persisted red would then keep lying in the other direction).
  */
 
@@ -74,7 +74,7 @@ function firstLine(message: string): string {
  */
 export function classifyTurnError(err: unknown): TurnOutcome {
   const at = Date.now();
-  // ADR-0404 — the status card is the operator's: a failed turn shows the
+  // ADR-0404 — the status card is the administrator's: a failed turn shows the
   // original detail (`cause`) with its reference, as the stream path does,
   // not the fixed sentence a `ChatTurnError` carries for people.
   const message = isChatTurnError(err)

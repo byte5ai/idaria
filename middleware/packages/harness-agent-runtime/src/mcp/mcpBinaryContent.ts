@@ -7,7 +7,7 @@
  * into a per-dispatch capture (a dedicated AsyncLocalStorage, like
  * `mcpStructuredCapture`), and the agent runtime attaches them to the
  * `tool_result` as provider image blocks — but only when no shield masks the
- * server's results (operator bypass in force, or no privacy shield). Under a
+ * server's results (administrator bypass in force, or no privacy shield). Under a
  * guard the capture is dropped: the shield cannot check an image's contents.
  */
 

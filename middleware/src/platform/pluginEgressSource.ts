@@ -18,7 +18,7 @@ const ROOTS_TTL_MS = 5_000;
  * where installed packages live, each plugin's effective network permission
  * (the same resolution `ctx.http` uses) and the endpoints of the installed
  * model providers. Read per request, so an install, an uninstall or an
- * operator's host change applies to the next request. Builder previews
+ * administrator's host change applies to the next request. Builder previews
  * (`previews`, ADR-0017) are read live, ahead of the installed roots.
  */
 export function createPluginEgressSource(deps: {
@@ -76,7 +76,7 @@ export function createPluginEgressSource(deps: {
       const outbound = extractOutboundAllowlist(pluginId, deps.catalog, (key) => config[key]);
       const webScanner = entry.plugin.permissions_summary.network_web_scanner === true;
       // The same modes as `ctx.http`: only a declared web scanner gets the
-      // operator's hosts or `public-web`.
+      // administrator's hosts or `public-web`.
       const audit = webScanner ? extractAuditConfig(pluginId, deps.catalog, deps.installedRegistry) : undefined;
       const mode = audit?.auditMode ?? 'single-host';
       return {

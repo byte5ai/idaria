@@ -18,12 +18,12 @@ interface StepFailureLike {
  *     agent-generated (ephemeral) workflow belongs to the chat that
  *     started it, which sees its end;
  *   - a FAILURE opens or updates the incident only when nobody started the run
- *     by hand (`triggerKind !== 'manual'`): the operator who pressed "run" is
+ *     by hand (`triggerKind !== 'manual'`): the administrator who pressed "run" is
  *     looking at the result already;
  *   - a run that COMPLETED after a failed action took its fallback counts as a
  *     failure too: the process went on, but the service still needs the
- *     operator (an expired sign-in stays expired);
- *   - any clean completion — manual included, it is how an operator checks a
+ *     administrator (an expired sign-in stays expired);
+ *   - any clean completion — manual included, it is how an administrator checks a
  *     fix — closes the incident, if the run started after the last failure;
  *   - a cancel neither opens nor closes.
  *

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Zod schemas for `quality:` blocks landed via:
- *   1. Plugin manifest setup form (operator-facing global defaults)
+ *   1. Plugin manifest setup form (administrator-facing global defaults)
  *   2. AGENT.md frontmatter (Phase 2.1, per-profile override)
  *   3. AgentSpec.quality (Builder-side, Phase 1 forward-compat)
  *

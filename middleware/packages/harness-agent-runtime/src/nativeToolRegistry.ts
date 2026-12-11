@@ -82,7 +82,7 @@ export interface NativeToolRegistration {
    * config, scoped to the plugin's own ConfigAccessor chain (same one
    * the plugin sees via `ctx.config.get(key)`). Used by the agent runtime
    * dispatch hook to resolve `_privacy_mode` / `_privacy_bypass_scopes`
-   * at dispatch time so the operator's choice takes effect immediately
+   * at dispatch time so the administrator's choice takes effect immediately
    * without restart. Absent for marker-only kernel registrations.
    */
   readonly readConfig?: (key: string) => unknown | undefined;

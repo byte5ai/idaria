@@ -33,8 +33,8 @@ setup:
         en: "API key"
         de: "API-Key"
       help:
-        en: "Bearer token for the transcription endpoint. Stored in the vault, never in installed.json. Without a key the plugin activates but publishes no service (consumers degrade to no-transcription paths). PRIVACY NOTICE: with an active provider, raw audio (meetings, recordings, voice notes) leaves the installation for the configured endpoint — the operator explicitly consents by installing. The secret type also prevents automatic installation through the built-in catalog."
-        de: "Bearer-Token für den Transkriptions-Endpoint. Liegt im Vault, nie in installed.json. Ohne Key aktiviert sich das Plugin, published aber keinen Service (Konsumenten degraden auf no-transcription-Pfade). ACHTUNG Datenschutz: Mit aktivem Provider verlassen Roh-Audiodaten (Meetings, Aufnahmen, Sprachnotizen) die Installation Richtung des konfigurierten Endpoints — der Operator willigt mit der Installation explizit ein. Der secret-Typ verhindert zusätzlich die automatische Installation durch den Built-in-Katalog."
+        en: "Bearer token for the transcription endpoint. Stored in the vault, never in installed.json. Without a key the plugin activates but publishes no service (consumers degrade to no-transcription paths). PRIVACY NOTICE: with an active provider, raw audio (meetings, recordings, voice notes) leaves the installation for the configured endpoint — the administrator explicitly consents by installing. The secret type also prevents automatic installation through the built-in catalog."
+        de: "Bearer-Token für den Transkriptions-Endpoint. Liegt im Vault, nie in installed.json. Ohne Key aktiviert sich das Plugin, published aber keinen Service (Konsumenten degraden auf no-transcription-Pfade). ACHTUNG Datenschutz: Mit aktivem Provider verlassen Roh-Audiodaten (Meetings, Aufnahmen, Sprachnotizen) die Installation Richtung des konfigurierten Endpoints — der Administrator willigt mit der Installation explizit ein. Der secret-Typ verhindert zusätzlich die automatische Installation durch den Built-in-Katalog."
       required: false
     - key: "base_url"
       type: "string"
@@ -136,7 +136,7 @@ permissions:
     writes: []
   network:
     # #1984 / ADR-0200 — the real hosts: the default endpoint plus whatever
-    # the operator listed in `allowed_hosts`. The adapter refuses a Base URL
+    # the administrator listed in `allowed_hosts`. The adapter refuses a Base URL
     # or Realtime URL on any other host.
     outbound:
       - "api.openai.com"

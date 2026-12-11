@@ -98,7 +98,7 @@ export interface PendingMcpInput {
   readonly correlationId: string;
   readonly serverId: string;
   /**
-   * Operator-configured display name of the asking server.
+   * Administrator-configured display name of the asking server.
    *
    * MANDATORY on the card, not decoration. An MCP server can now make idaria
    * render an arbitrary free-text prompt; without attribution a hostile server

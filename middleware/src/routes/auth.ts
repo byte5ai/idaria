@@ -80,7 +80,7 @@ interface AuthDeps {
    */
   setupAllowed: boolean;
   /**
-   * Operator setup token `POST /setup` demands in its `setup_token` body
+   * Administrator setup token `POST /setup` demands in its `setup_token` body
    * field, checked before anything else (`auth/setupToken.ts`). Undefined =
    * no token gate on this boot: the desktop kernel on a loopback bind, or a
    * boot without a wizard. Optional so harnesses that never set up keep
@@ -114,7 +114,7 @@ interface AuthDeps {
   }) => Promise<string | undefined>;
   /**
    * OB-61 — per-plugin secret vault. The /setup endpoint writes an
-   * operator-supplied `anthropic_api_key` here for every plugin in
+   * administrator-supplied `anthropic_api_key` here for every plugin in
    * `anthropicKeyConsumers` so the agent runtime/fact check/extras plugins
    * pick it up on the next activate(). Back-compat only since S4: the
    * wizard UI no longer sends a key, so in practice this seed step is
@@ -125,7 +125,7 @@ interface AuthDeps {
   /**
    * OB-61 — plugin re-activation hook (wired to
    * `installService.reactivate`). Called once per consumer after the
-   * vault write so the operator does NOT have to restart the server to
+   * vault write so the administrator does NOT have to restart the server to
    * pick up the freshly-seeded key. No-op when the plugin is not yet
    * registered (e.g. catalog miss on cold boot).
    */
@@ -238,7 +238,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       // ADR 0396 — the lengths the wizard's password field must meet, and
       // only while the wizard is open: this route is public, and a claimed
       // instance does not tell a stranger how weak a password it accepts.
-      // Signed-in operators read the whole policy at
+      // Signed-in administrators read the whole policy at
       // /api/v1/admin/auth/password-policy.
       ...(state === 'available' ? { password_policy: passwordLengthLimits(passwordPolicy) } : {}),
     });
@@ -505,7 +505,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
     // Server-side revocation. This is what the UI's 60s heartbeat sees: a
     // revoked session answers 401 `auth.revoked` (→ the "session ended" overlay), and
     // a failed lookup 503 `auth.unavailable`, which the watcher treats as a
-    // transient error instead of signing the operator out.
+    // transient error instead of signing the administrator out.
     if (deps.sessions) {
       const verdict = await applyRevocation(claims, deps.sessions);
       if (!verdict.ok) {
@@ -552,7 +552,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
   );
 
   // ── POST /setup (one-shot first-user wizard) ─────────────────────────────
-  // Order: operator setup token → the /providers predicate → the atomic
+  // Order: administrator setup token → the /providers predicate → the atomic
   // first-admin transaction. 403 `auth.setup_token_invalid`, 410
   // `auth.setup_disabled` / `auth.setup_no_local_provider` /
   // `auth.setup_locked`, 409 `auth.setup_in_progress`, 503 `auth.busy` when
@@ -571,7 +571,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       ...(deps.anthropicKeyConsumers
         ? { anthropicKeyConsumers: deps.anthropicKeyConsumers }
         : {}),
-      // Auto-login the freshly-created admin so the operator lands inside
+      // Auto-login the freshly-created admin so the administrator lands inside
       // the UI without a second round-trip. Mirrors the password login: the
       // session cookie plus a device cookie under the epoch of the password
       // just set, so the browser is a known device from the start.

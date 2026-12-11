@@ -2,7 +2,7 @@
  * Teams team (group) ids, in the shape Microsoft Graph insists on
  * (byte5ai/idaria#860).
  *
- * Teams shows a team's group id WITHOUT dashes in several places an operator
+ * Teams shows a team's group id WITHOUT dashes in several places an administrator
  * naturally copies from — the "get link to team" deep link
  * (`groupId=abc8af8ec7fc471785d3b83c4d84b667`), parts of the admin centre, and
  * the Graph responses that echo a deep link back. Graph's own
@@ -11,7 +11,7 @@
  * LAST step of provisioning, after the Entra app, the Azure bot and the
  * catalog upload have all succeeded.
  *
- * So the operator pastes something Teams itself gave them, and the chain dies
+ * So the administrator pastes something Teams itself gave them, and the chain dies
  * at step five with a message about GUID validity. Normalising it here costs
  * one regex and removes a class of failure nobody can be expected to diagnose.
  *

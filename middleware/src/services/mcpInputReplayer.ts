@@ -10,7 +10,7 @@
  * config dropped both, and a replay that found the pooled connection evicted
  * reconnected without them.
  *
- * A server the operator deleted between the two turns returns `undefined`,
+ * A server the administrator deleted between the two turns returns `undefined`,
  * which the agent runtime surfaces as "no longer reachable".
  */
 

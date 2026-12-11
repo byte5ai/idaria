@@ -59,7 +59,7 @@ export class ConductorScheduleStore {
    * The reconcile body on a caller-supplied client — lets `createOrPublish` run it INSIDE its own
    * transaction so the new version and its cron schedules commit atomically. Without this, a failed
    * reconcile after a committed publish would leave stale `conductor_schedules` firing forever
-   * (e.g. an operator removing a cron trigger but the reconcile rolling back).
+   * (e.g. an administrator removing a cron trigger but the reconcile rolling back).
    */
   async reconcileOnClient(client: PoolClient, workflowId: string, graph: WorkflowGraph): Promise<void> {
     // De-duplicate identical expressions so two equal cron triggers don't double-fire each minute.

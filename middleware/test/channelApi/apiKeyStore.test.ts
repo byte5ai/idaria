@@ -106,7 +106,7 @@ describe('channelApi/apiKeyStore — scopes', () => {
     // The read path (`normalizeScopes`) treats a persisted `[]` as corruption
     // and denies everything. If creation resolved the same value to the legacy
     // default, one field would mean "deny all" coming out and "grant chat"
-    // going in — and an operator who asked for zero capabilities would be
+    // going in — and an administrator who asked for zero capabilities would be
     // handed a chat-capable key. Omitting `scopes` is how you ask for the
     // default; `[]` is an error.
     const store = createApiKeyStore(createFakeSecrets());
@@ -143,7 +143,7 @@ describe('channelApi/apiKeyStore — scopes', () => {
 
   it('a key whose persisted scopes field is MALFORMED authenticates but is authorized for nothing', async () => {
     // The fail-open this replaced: a `scopes` field that is present and
-    // unreadable used to hydrate to the legacy default, so a key an operator
+    // unreadable used to hydrate to the legacy default, so a key an admin
     // had restricted away from chat came back chat-capable. Absent means
     // "pre-#439"; malformed means "we cannot tell", and we must not guess in
     // the direction of a grant.

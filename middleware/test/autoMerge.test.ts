@@ -81,7 +81,7 @@ describe('Slice 13 · automatic high-confidence merge', () => {
     );
   });
 
-  it('keeps both when BOTH are durable (left for an operator)', async () => {
+  it('keeps both when BOTH are durable (left for an administrator)', async () => {
     const kg = new InMemoryKnowledgeGraph();
     const a = await seedMk(kg, '# Schema: courses in ud_tutorial', true);
     const b = await seedMk(kg, '# Schema: courses in ud_tutorial', true);

@@ -18,7 +18,7 @@ class TokenBucket {
   private count = 0;
   private windowStart = Date.now();
 
-  /** `capacity` is read on every call, not pinned at creation: an operator
+  /** `capacity` is read on every call, not pinned at creation: an administrator
    *  who changes a limit expects it to apply to the next call (#1935), and the
    *  refusal message already quotes the current value. Units consumed in the
    *  current window stay counted, so lowering a limit mid-window refuses at

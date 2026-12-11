@@ -5,7 +5,7 @@
  * identity prompt (`services/agentIdentityPrompt.ts`) compiles into the
  * system prompt between personality and sycophancy.
  *
- * Operators pick from this structured registry via the Builder UI;
+ * Administrators pick from this structured registry via the Builder UI;
  * unknown IDs (legacy persisted values, future presets) are surfaced
  * back as warnings rather than silently dropped.
  *
@@ -37,7 +37,7 @@ export { BOUNDARY_PRESETS, getBoundaryPreset, type BoundaryPreset };
 export type BoundaryCategory = BoundaryPresetCategory;
 
 /**
- * German label mapping — the operator UI falls back
+ * German label mapping — the admin UI falls back
  * to this when no i18n bundle is loaded. Keys mirror `labelKey` above.
  *
  * Kept inline (rather than a separate i18n bundle) for the Phase B.5
@@ -64,7 +64,7 @@ export const BOUNDARY_LABELS_DE: Readonly<Record<string, string>> = {
  *
  * Unknown IDs are reported via `droppedIds`, not silently dropped, so the
  * agent identity prompt (`droppedBoundaryPresets`) can surface them to the
- * operator.
+ * administrator.
  */
 export function compileBoundaries(
   presetIds: readonly string[],
@@ -82,7 +82,7 @@ export function compileBoundaries(
     }
   }
 
-  // Custom lines are spliced verbatim — the operator writes the finished
+  // Custom lines are spliced verbatim — the administrator writes the finished
   // rule ("Give no investment advice."), and it reaches the prompt with the
   // meaning as written. An older build wrapped each line in a hardcoded
   // "You must NOT: " prefix, which turned a prohibition into a double

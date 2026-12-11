@@ -5,7 +5,7 @@ import { isTruthyFlag } from '../src/http/requestFlags.js';
 
 /**
  * #1455 — the consent flag behind `allow_downgrade`. What counts as consent is
- * the whole point: too narrow and an operator cannot confirm a deliberate
+ * the whole point: too narrow and an administrator cannot confirm a deliberate
  * rollback, too wide and a form field nobody filled in authorises replacing a
  * running plugin with an older one.
  */
@@ -27,7 +27,7 @@ describe('isTruthyFlag', () => {
     assert.equal(isTruthyFlag(''), false);
     assert.equal(isTruthyFlag('  '), false);
     // `?allow_downgrade` with no `=` reaches express as an empty string, and on
-    // a hand-typed URL that is the operator writing the flag.
+    // a hand-typed URL that is the administrator writing the flag.
     assert.equal(isTruthyFlag('', { bareFlag: true }), true);
     // The exception is only about emptiness; a real value still has to qualify.
     assert.equal(isTruthyFlag('false', { bareFlag: true }), false);

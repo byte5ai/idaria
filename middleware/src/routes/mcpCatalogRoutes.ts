@@ -1,6 +1,6 @@
 /**
- * ADR-0418 — operator routes for the curated MCP catalog and for servers
- * reserved for plugins. Mounted on the agent-builder router (`/api/v1/operator`,
+ * ADR-0418 — administrator routes for the curated MCP catalog and for servers
+ * reserved for plugins. Mounted on the agent-builder router (`/api/v1/admin`,
  * behind `requireAuth`), next to the other `/mcp-servers` routes.
  *
  *   GET  /mcp-catalog?q=                       hits by id, name or alias (exact)
@@ -42,7 +42,7 @@ export interface McpCatalogRouteDeps {
   ) => Promise<void>;
   /** Policy refresh + epoch bumps + registry reload after a reach change. */
   readonly afterReachChange: (serverId: string) => Promise<void>;
-  /** The router's own (operator trust class) MCP call. */
+  /** The router's own (administrator trust class) MCP call. */
   readonly callTool: (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) => Promise<McpCallResult>;
   readonly toConfig: (row: McpServerRow) => McpServerConfig;
   readonly node: (row: McpServerRow) => unknown;

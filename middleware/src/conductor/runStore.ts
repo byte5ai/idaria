@@ -70,7 +70,7 @@ export interface ConductorRun {
   triggerSource: JsonValue | null;
   startedAt: Date;
   endedAt: Date | null;
-  /** #759 — set when an operator requested a cancel; the driver honours it at
+  /** #759 — set when an administrator requested a cancel; the driver honours it at
    *  the next step boundary. DELIBERATELY never cleared: the persisted flag is
    *  the load-bearing backstop for every cancel race (park, expire, resume) —
    *  whoever re-drives a flagged run cancels it at the first boundary. */
@@ -118,7 +118,7 @@ export interface ConductorRunStep {
   endedAt: Date | null;
   /** #1699 — why this step did not complete normally. Also set on a step the run
    *  RECOVERED from (a human step skipped for want of a holder, an await that
-   *  timed out into its fallback): the run ends `completed` and the operator
+   *  timed out into its fallback): the run ends `completed` and the administrator
    *  still needs to see it. */
   errorCode: ConductorRunErrorCode | null;
   errorMessage: string | null;
@@ -266,7 +266,7 @@ const RUN_COLS = RUN_COL_NAMES.join(', ');
  *  truth, so the two column lists can never drift apart. */
 const RUN_COLS_JOINED = RUN_COL_NAMES.map((c) => `r.${c}`).join(', ');
 /** Page size of the workflow-wide history. Active runs sort first, so the window
- *  can never hide a run that still needs an operator (#1710). */
+ *  can never hide a run that still needs an administrator (#1710). */
 const RUN_HISTORY_LIMIT = 50;
 /** A jsonb array expression, `[]` for SQL NULL, JSON null or any non-array value
  *  (`jsonb_array_length` / `jsonb_array_elements` raise on those). */
@@ -627,7 +627,7 @@ export class ConductorRunStore {
   }
 
   /**
-   * #759 — flag an operator cancel request. Atomic on non-terminal status:
+   * #759 — flag an administrator cancel request. Atomic on non-terminal status:
    * returns the updated run, or null when the run is already terminal (the
    * caller answers 409). A 'running' run keeps driving until its driver
    * observes the flag at the next step boundary; a 'waiting' run is

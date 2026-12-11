@@ -24,7 +24,7 @@ export type SessionFailureCode =
 /** Outcome of {@link evaluateSessionToken} — mirrors the response shape
  *  `requireAuth` sends on failure (`{code, message}`) so every caller of the
  *  shared evaluation (the Express middleware below AND the plugin-facing
- *  `ctx.operatorAuth` accessor) reports failures identically. */
+ *  `ctx.adminSession` accessor) reports failures identically. */
 export type SessionEvaluation =
   // `VerifiedSession` (a subtype of `SessionClaims`) so expiry-aware callers
   // (`POST /api/v1/auth/renew`, #965) read `exp`/`auth_time` from this same
@@ -69,9 +69,9 @@ export function sessionFailureStatus(code: SessionFailureCode): 401 | 403 | 503 
 
 /**
  * The single code path that decides whether a session token is currently
- * valid — extracted so `requireAuth` (below), the kernel's `ctx.operatorAuth`
- * accessor (`operatorAuthAccessor.ts`), the channel WebSocket upgrade and
- * `POST /renew` can never drift apart on what "a valid operator session"
+ * valid — extracted so `requireAuth` (below), the kernel's `ctx.adminSession`
+ * accessor (`adminSessionAccessor.ts`), the channel WebSocket upgrade and
+ * `POST /renew` can never drift apart on what "a valid administrator session"
  * means. In order: verify the JWT against `signingKey`, apply the
  * allow-list gate (every provider but `local` — see the doc comment below),
  * then ask the revocation guard whether the account still vouches for
@@ -164,7 +164,7 @@ export async function applyRevocation(
  *
  * Strict: missing/invalid/expired/revoked cookie → 401. Whitelist-rejected
  * (every provider but `local`) → 403. Revocation lookup failed → 503 (an outage, so the
- * UI does not sign the operator out). Admin UI redirects to /login on 401.
+ * UI does not sign the administrator out). Admin UI redirects to /login on 401.
  *
  * Public-path bypass (post-deploy 2026-05-14 hotfix): OB-106 mounted
  * `requireAuth` at the broad `/api` prefix to cover the chat-inference
@@ -209,7 +209,7 @@ export function createRequireAuth(
  * "session" route served anonymous callers (employee absences, sick leave).
  * A route that asked for a session gets one checked, whatever its prefix
  * matches; reaching a plugin route without a session is the job of the
- * operator-granted public-path mount (`platform/publicPathMount.ts`), never of
+ * administrator-granted public-path mount (`platform/publicPathMount.ts`), never of
  * this allowlist.
  */
 export function createSessionGate(deps: SessionGateDeps) {

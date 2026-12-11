@@ -26,7 +26,7 @@
  * still sends identity-less clicks — an older channel-teams, or another
  * channel plugin that does not pass `actor` — and its users get the refusal
  * on every routine button until that plugin is updated. The count is how an
- * operator sees that before the users report it.
+ * administrator sees that before the users report it.
  *
  * Process-scoped and in-memory, same trade as the three modules above:
  * this answers "is anything being refused RIGHT NOW", which has to survive a
@@ -38,7 +38,7 @@ import type { RoutineCardAction } from './routineSmartCard.js';
 export interface RefusedRoutineActionMetrics {
   /** Refused card actions since process start. */
   readonly calls: number;
-  /** Per-action counts, so an operator can see WHICH button is refused. */
+  /** Per-action counts, so an administrator can see WHICH button is refused. */
   readonly byAction: Readonly<Record<string, number>>;
   /** Epoch ms of the first occurrence, or undefined while the count is 0. */
   readonly firstSeenAt: number | undefined;

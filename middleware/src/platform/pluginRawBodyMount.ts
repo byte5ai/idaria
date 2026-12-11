@@ -68,7 +68,7 @@ import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
  *     and a disposed entry stops matching immediately;
  *   * `body: 'raw'` is only registerable beneath a prefix the plugin declared
  *     in `permissions.public_paths` (`pluginContext.ts`) — the same
- *     operator-visible gate `auth: 'public' | 'custom'` goes through, because a
+ *     administrator-visible gate `auth: 'public' | 'custom'` goes through, because a
  *     global pre-auth parser is just as much a boundary decision as opting out
  *     of the session gate. C4's declaration schema forbids one-segment paths,
  *     core-reserved roots and core-`publicPaths` collisions, so no plugin can

@@ -20,7 +20,7 @@ import { migrateVectorColumns } from '@idaria/knowledge-graph-neon/dist/vectorCo
  * reachable exactly when the governed vector columns are empty, and must fail
  * CLOSED in every other case — populated, unknowable, or forbidden by the
  * `auto_migrate_vector_columns` master switch. It is the only path in this
- * subsystem that drops a column without an operator confirmation, so "we could
+ * subsystem that drops a column without an administrator confirmation, so "we could
  * not tell" has to read as "no", never as "probably fine".
  *
  * A fake driver rather than Postgres because the interesting inputs are the
@@ -135,7 +135,7 @@ describe('OM-98 areGovernedColumnsEmpty', () => {
 
   it('answers undefined — never false — when the probe fails', async () => {
     // The distinction is the whole point: `false` would have the log tell an
-    // operator their corpus is populated when the truth is that a count timed
+    // administrator their corpus is populated when the truth is that a count timed
     // out. Both refuse; only one of them is a fact.
     const probe = makeProbePool(undefined);
 
@@ -164,7 +164,7 @@ describe('OM-98 resolveColumnMigrationPermission', () => {
     });
 
     assert.deepEqual(permission, { allowed: true, destructive: true, empty: undefined });
-    // The operator handed over the capability to destroy a corpus. Whether the
+    // The administrator handed over the capability to destroy a corpus. Whether the
     // columns happen to be empty does not change what was authorised, and
     // asking would only spend a query.
     assert.equal(probe.sql.length, 0);
@@ -241,7 +241,7 @@ describe('OM-98 resolveColumnMigrationPermission', () => {
 /**
  * The master switch, at the layer that owns it.
  *
- * `auto_migrate_vector_columns: false` is an operator saying "never rewrite my
+ * `auto_migrate_vector_columns: false` is an administrator saying "never rewrite my
  * vector columns automatically". "They were empty anyway" is not a reason to
  * overrule that, so the reactivation capability is ANDed with the switch before
  * it ever reaches the gate.
@@ -510,7 +510,7 @@ describe('OM-98 migrateVectorColumns requireEmpty', () => {
 
     // A DIFFERENT reason from `corpus-not-empty`: both refuse, but only one of
     // them is a claim about the corpus, and only one of them should point an
-    // operator at the discard confirmation.
+    // administrator at the discard confirmation.
     assert.equal(result.ok === false && result.reason, 'emptiness-unknown');
     assert.ok(
       result.ok === false && /could not be established/.test(result.detail),
@@ -528,7 +528,7 @@ describe('OM-98 migrateVectorColumns requireEmpty', () => {
     assert.ok(sql.some((s) => /DROP COLUMN/i.test(s)));
   });
 
-  it('never fires on the operator-confirmed destructive switch', async () => {
+  it('never fires on the administrator-confirmed destructive switch', async () => {
     // A confirmed discard is supposed to destroy vectors. Applying the guard
     // there would break the one path that is allowed to — and it must not take
     // the extra table lock either, which is the non-destructive path's cost.

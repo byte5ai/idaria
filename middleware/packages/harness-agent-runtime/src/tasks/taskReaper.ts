@@ -63,7 +63,7 @@ export async function runTaskReaperOnce(
   return store.reapOrphans({
     ...(now !== undefined ? { now } : {}),
     staleAfterMs: opts.staleAfterMs ?? DEFAULT_TASK_STALE_AFTER_MS,
-    // Forwarded ONLY when the operator set it — no fallback, deliberately.
+    // Forwarded ONLY when the administrator set it — no fallback, deliberately.
     ...(opts.parkedStaleAfterMs !== undefined
       ? { parkedStaleAfterMs: opts.parkedStaleAfterMs }
       : {}),

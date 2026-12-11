@@ -4,7 +4,7 @@
  * A route registered with `scope` and a tool registered with `accessScope`
  * must name a scope the INSTALLED manifest declares
  * (`permissions.access_scopes`); anything else throws, so the activation
- * fails where an operator sees it instead of serving a route, or running a
+ * fails where an administrator sees it instead of serving a route, or running a
  * tool, whose check could never pass or could never mean what the plugin
  * believes. The declaration is read once, from the catalogue entry the plugin
  * was activated with.

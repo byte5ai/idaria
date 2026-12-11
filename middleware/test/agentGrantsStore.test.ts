@@ -146,7 +146,7 @@ function pluginGrantDbRow(pluginId: string): Record<string, unknown> {
   return {
     plugin_id: pluginId,
     mcp_server_id: SERVER_ID,
-    granted_by: 'operator@example.com',
+    granted_by: 'admin@example.com',
     granted_at: new Date(0),
   };
 }
@@ -168,7 +168,7 @@ test('listPluginMcpGrantsForPlugins reads full rows for the given plugin set', a
   assert.deepEqual(rows[0], {
     pluginId: 'odoo-hr',
     mcpServerId: SERVER_ID,
-    grantedBy: 'operator@example.com',
+    grantedBy: 'admin@example.com',
     grantedAt: new Date(0),
     // ADR-0418 — a row without a tool list reads as a server-wide grant.
     tools: null,
@@ -189,7 +189,7 @@ test('listPluginMcpGrants maps rows through the same named shape', async () => {
   const [row] = await store.listPluginMcpGrants();
   assert.equal(row!.pluginId, 'odoo-hr');
   assert.equal(row!.mcpServerId, SERVER_ID);
-  assert.equal(row!.grantedBy, 'operator@example.com');
+  assert.equal(row!.grantedBy, 'admin@example.com');
 });
 
 // ── applyMcpToolAllowlist (transactional bulk edit, W0c #862) ───────────────

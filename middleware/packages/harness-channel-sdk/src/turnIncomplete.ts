@@ -16,7 +16,7 @@
  * those users worse off than the (wrong-language, falsely-successful) sentence
  * this replaced. The web chat renders this text as well, under a UI-localized
  * warning heading it derives from the `degraded` / `committedTools` /
- * `correlationId` fields — so its body is in the operator's locale, which can
+ * `correlationId` fields — so its body is in the administrator's locale, which can
  * differ from the UI locale.
  */
 

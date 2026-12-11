@@ -38,7 +38,7 @@ export const CORE_TREE = 'core';
 const DECLARABLE_TREE_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Whether `tree` may be declared as a plugin's own top-level tree: a plain
- *  lower-case name, not private, not `core`, not an operator `_*` tree. */
+ *  lower-case name, not private, not `core`, not an administrator `_*` tree. */
 export function isDeclarableMemoryTree(tree: string): boolean {
   return DECLARABLE_TREE_RE.test(tree) && !PRIVATE_TREES.has(tree) && tree !== CORE_TREE;
 }

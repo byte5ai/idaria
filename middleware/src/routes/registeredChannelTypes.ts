@@ -1,5 +1,5 @@
 /**
- * #1879 — the channel types this instance routes, as the operator routes
+ * #1879 — the channel types this instance routes, as the administrator routes
  * accept them.
  *
  * The same list the dashboard offers (`GET /plugin-catalog` → `channel_types`,

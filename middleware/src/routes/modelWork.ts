@@ -5,10 +5,10 @@ import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js'
 import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
- * Spec 2042 §5.10 — operator jobs and maintenance runs, for the operator:
+ * Spec 2042 §5.10 — administrator jobs and maintenance runs, for the administrator:
  *
  *   GET  /api/v1/admin/model-work              the newest runs
- *   POST /api/v1/admin/model-work/:id/cancel   cancel a running operator job
+ *   POST /api/v1/admin/model-work/:id/cancel   cancel a running administrator job
  *
  * A cancelled job makes no further model call; the function fails at its
  * next one without further effects.
@@ -27,10 +27,10 @@ export function createModelWorkRouter(deps: { readonly runs: ModelWorkRuns }): R
   });
 
   router.post('/:id/cancel', (req: Request, res: Response) => {
-    const operator = signedInEmail(req);
+    const admin = signedInEmail(req);
     const id = String(req.params['id'] ?? '');
-    if (!deps.runs.cancel(id, operator)) {
-      res.status(404).json({ code: 'model_work.not_running', message: 'no running operator job with this id' });
+    if (!deps.runs.cancel(id, admin)) {
+      res.status(404).json({ code: 'model_work.not_running', message: 'no running administrator job with this id' });
       return;
     }
     res.json({ ok: true });

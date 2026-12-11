@@ -4,7 +4,7 @@
  *
  * Mechanism (verified against `normalizeLocalized`/`pickLocalized`): a bare
  * string normalises to `{ en: … }`, so it carries NO `de`. The German Hub then
- * resolves `de → (miss) → en` and the operator reads English prose. (The reverse
+ * resolves `de → (miss) → en` and the administrator reads English prose. (The reverse
  * also happens — a bare *German* string normalises to `{ en: <German> }` and
  * leaks German into the *English* Hub — but OM-50's betatest finding is the
  * English-into-German direction, so that is what OM-50 (#885) closed.)
@@ -14,7 +14,7 @@
  * resolves with `pickLocalized` (`PluginCard.tsx`). The Hub store list applies
  * NO kind filter (`routes/store.ts`) and the web-UI shows every kind under the
  * default tab, so both `kind:tool` plugins AND the localized extensions surface
- * to the operator.
+ * to the administrator.
  *
  * This test DISCOVERS manifests instead of hard-coding an allowlist, so a new
  * `kind:tool` shipped with a bare (English) description fails HERE — at the
@@ -35,10 +35,10 @@ const PACKAGES_DIR = fileURLToPath(new URL('../packages/', import.meta.url));
 
 /**
  * Non-tool plugins that ARE Hub-visible and were English (or English-leaning),
- * so the German operator hit English prose — localized in this PR. Pinned by id
+ * so the German administrator hit English prose — localized in this PR. Pinned by id
  * so a dropped German (or a revert to a bare string) fails loudly. The many
  * already-German extensions are deliberately NOT here: they read correctly for
- * the German operator; their reverse leak (German → English Hub) is lower
+ * the German administrator; their reverse leak (German → English Hub) is lower
  * priority and was out of OM-50's scope.
  */
 const EXTRA_LOCALIZED: ReadonlyArray<string> = [
@@ -69,7 +69,7 @@ async function loadAllManifestEntries() {
 }
 
 /** Assert the catalog entry's rendered German Hub value differs from English —
- *  i.e. the German operator does NOT fall through to English. */
+ *  i.e. the German administrator does NOT fall through to English. */
 function assertBilingual(entry: NonNullable<Awaited<ReturnType<typeof loadManifestFromPath>>>) {
   const id = entry.plugin.id;
   const map = entry.plugin.description_localized;
@@ -82,7 +82,7 @@ function assertBilingual(entry: NonNullable<Awaited<ReturnType<typeof loadManife
   const de = map['de'];
   assert.ok(en && en.trim().length > 0, `${id} description_localized.en must be non-empty`);
   assert.ok(de && de.trim().length > 0, `${id} description_localized.de must be non-empty`);
-  // If de === en the German operator is still reading English — the whole point.
+  // If de === en the German administrator is still reading English — the whole point.
   assert.notEqual(de.trim(), en.trim(), `${id} German description must differ from English`);
   // Plugin.description (search, English UI, older consumers) stays the resolved
   // English string — the map is additive, never a regression for the English side.

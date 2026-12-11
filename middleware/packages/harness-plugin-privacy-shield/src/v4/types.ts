@@ -104,7 +104,7 @@ export interface DatasetProvenance {
   readonly toolName: string;
   /** #1556 — the sources whose rows this dataset holds (tool + scope, see
    *  `scopeOf`): the tool itself for an interned result, the union of the
-   *  inputs' sources for a verb-derived one. What an operator's
+   *  inputs' sources for a verb-derived one. What an administrator's
    *  `non_personal_fields` rule is matched against. */
   readonly sources?: readonly FieldSource[];
   readonly turnId: string;
@@ -180,7 +180,7 @@ export interface ClassifierContext {
   /** The sources (tool + scope) the rows came from (see `DatasetProvenance`). */
   readonly sources: readonly FieldSource[];
   /**
-   * For a verb-derived dataset: the only paths an operator rule may clear —
+   * For a verb-derived dataset: the only paths an administrator rule may clear —
    * those that were already a `label` in every input holding them, under the
    * same name. A rename (`v4_union` `renameRight`) is never among them, so a
    * masked column cannot be renamed onto a listed path and clear. Absent for

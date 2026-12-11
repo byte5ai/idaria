@@ -109,8 +109,8 @@ calls `ctx.knowledgeGraph` and `ctx.memory` as a domain tool mid-turn.
 viewer (`/api/v1/admin/topics`, `/api/v1/admin/duplicates`, with near-duplicate
 markers seeded across owners) as each person, including every read-by-id route
 with every id of both tenants; `oracle.ts` `expectedHttp` decides. Admin routes
-without a viewer (purge preview, promote, operator memory contexts) are
-operator-only by design. Known leaks are listed once, in `canarySweepSuite.ts` `KNOWN_LEAKS`,
+without a viewer (purge preview, promote, administrator memory contexts) are
+administrator-only by design. Known leaks are listed once, in `canarySweepSuite.ts` `KNOWN_LEAKS`,
 with the modes where they were confirmed; the same sighting anywhere else
 fails.
 
@@ -119,7 +119,7 @@ Completeness guards (step 4) catch what the sweeps cannot see coming:
 - `surfaceInventory.test.ts` reads every mounted route, native tool and
   `PluginContext` method from the source and fails on one missing from the
   hand-written `surfaceClassification.ts` (`no-memory`, `viewer-scoped`,
-  `operator-only`, `dev-only`, each with a reason; a viewer-scoped entry names
+  `administrator-only`, `dev-only`, each with a reason; a viewer-scoped entry names
   the test that proves its filter). Classify a new surface from what its code
   does.
 - `middleware/eslint/viewerlessGraphReads.mjs` makes knowledge-graph reads that

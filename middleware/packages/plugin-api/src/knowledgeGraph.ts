@@ -304,17 +304,17 @@ export interface KnowledgeGraph {
   /**
    * ADR-0185 (#1829, #1831) — MemorableKnowledge with an empty `acl_owners`:
    * entries the system created (scratch reaper, seeded rules). Nobody passes
-   * the owner gate of {@link deleteMemory}, so an operator lists them here,
-   * newest first. Optional (1.100.0): a provider without it has no operator
+   * the owner gate of {@link deleteMemory}, so an administrator lists them here,
+   * newest first. Optional (1.100.0): a provider without it has no administrator
    * view of them.
    */
   listOwnerlessMemorableKnowledge?(
     opts?: ListOwnerlessMemorableKnowledgeOptions,
   ): Promise<GraphNode[]>;
   /**
-   * ADR-0185 — operator delete of ONE owner-less MemorableKnowledge (and its
-   * excerpts), with an ACL audit row naming the operator. Authorisation is
-   * the caller's (an operator route). Throws `memory_not_found`, and
+   * ADR-0185 — administrator delete of ONE owner-less MemorableKnowledge (and its
+   * excerpts), with an ACL audit row naming the administrator. Authorisation is
+   * the caller's (an administrator route). Throws `memory_not_found`, and
    * `has_owners` when the entry has an owner: owned memory stays with its
    * owners and goes through {@link deleteMemory}.
    */
@@ -343,7 +343,7 @@ export interface KnowledgeGraph {
    * Only `type = 'MemorableKnowledge'` rows are removed — other node
    * types are never touched. Attached `PalaiaExcerpt` nodes are cascaded
    * (mirrors {@link deleteMemory}). Unlike `deleteMemory`, this is an
-   * operator-level bulk action: it does NOT enforce per-MK ownership and
+   * administrator-level bulk action: it does NOT enforce per-MK ownership and
    * does NOT write per-MK ACL audit rows (the admin layer writes a single
    * `memory_purge_audit` row for the whole operation).
    */
@@ -362,7 +362,7 @@ export interface KnowledgeGraph {
   ): Promise<string | null>;
   /**
    * ADR-0225 / ADR-0280 (1.107.0) — point a channel identity at another
-   * User-Cluster on an operator's decision, or back to a fresh 1:1 cluster of
+   * User-Cluster on an administrator's decision, or back to a fresh 1:1 cluster of
    * its own. Optional; a backend without it cannot link channel accounts.
    *
    * `target` set: the identity (created if missing) leaves its current cluster
@@ -519,13 +519,13 @@ export interface KnowledgeGraph {
    * Slice 9 — persist a new Inconsistency between two MKs. Idempotent:
    * returns null when an Inconsistency between the same two MKs
    * (regardless of order) already exists, even if it's already
-   * resolved or dismissed (operator already saw it; don't re-flag).
+   * resolved or dismissed (administrator already saw it; don't re-flag).
    */
   createInconsistency(
     input: CreateInconsistencyInput,
   ): Promise<InconsistencyNode | null>;
   /**
-   * Slice 9 — operator resolves an open Inconsistency. The actor
+   * Slice 9 — administrator resolves an open Inconsistency. The actor
    * must own at least one of the two conflicting MKs. Side-effects
    * depend on `resolution`:
    *   - `a_wins`  → deletes mkB via `deleteMemory(mkB, actor)`
@@ -604,7 +604,7 @@ export interface KnowledgeGraph {
    * Slice 10 — persist a near-duplicate marker between two MKs.
    * Idempotent: returns null when a MergeCandidate between the same
    * two MKs (regardless of order, regardless of status) already
-   * exists — operator already saw it. Returns null also when one of
+   * exists — administrator already saw it. Returns null also when one of
    * the MKs is missing (race with deleteMemory). The MK pair is
    * sorted ascending on persist so dedupe-checks are
    * direction-independent.
@@ -613,7 +613,7 @@ export interface KnowledgeGraph {
     input: CreateMergeCandidateInput,
   ): Promise<MergeCandidateNode | null>;
   /**
-   * Slice 10 — operator resolves an open MergeCandidate. The actor
+   * Slice 10 — administrator resolves an open MergeCandidate. The actor
    * must own at least one of the two near-duplicate MKs. Side-effects
    * depend on `resolution`:
    *   - `keep_a`         → deletes mkB via `deleteMemory(mkB, actor)`
@@ -684,7 +684,7 @@ export interface KnowledgeGraph {
     input: CreateExcerptMergeCandidateInput,
   ): Promise<ExcerptMergeCandidateNode | null>;
   /**
-   * Slice 12 — operator resolves an open ExcerptMergeCandidate. The
+   * Slice 12 — administrator resolves an open ExcerptMergeCandidate. The
    * actor must own at least one of the two excerpts' parent MKs.
    * Side-effects:
    *   - `keep_a`        → deletes excerpt B via `deleteExcerpt`
@@ -1034,7 +1034,7 @@ export interface MemorableKnowledgeSearchOptions {
   /**
    * Member-scoped memory — REPLACES the viewer ACL above with the room rule:
    * a row is admitted when its `acl_owners` include every id here (everyone
-   * present owns it), or when an operator authored it (`manually_authored` and
+   * present owns it), or when an administrator authored it (`manually_authored` and
    * a `created_by` other than `auto:…` — T3 durable auto-promotion also sets
    * `manually_authored`, but that row came out of a chat). `visibility` and
    * `teamVisibility`/`sharedOnly` do not widen it: a team-visible row that
@@ -1277,7 +1277,7 @@ export type GraphNodeType =
   | 'MergeCandidate'
   /** Slice 11 — cluster of semantically-related MemorableKnowledge
    *  nodes, named by Haiku. Aggregate metadata; lifetime is until the
-   *  next operator-triggered re-cluster. */
+   *  next administrator-triggered re-cluster. */
   | 'Topic'
   /** Slice 12 — near-duplicate marker between two PalaiaExcerpts
    *  (cosine ≥ 0.97). Mirror of Slice 10 MergeCandidate at the
@@ -1475,7 +1475,7 @@ export interface ChannelIdentityIngest {
    * (see `middleware/src/auth/sessionIdentity.ts`).
    *
    * Stored so a CHANNEL turn — which only ever knows the KG-canonical
-   * `idariaUserId` — can find the token an operator authorized in the web
+   * `idariaUserId` — can find the token an administrator authorized in the web
    * UI. Without it the two namespaces never meet and every `per_user`
    * server fails closed on Teams/Telegram/Slack.
    *
@@ -1518,19 +1518,19 @@ export interface ResolveOrCreateChannelIdentityResult {
    * producer).
    *
    * Cluster-level, not identity-level: the subject typically belongs to a
-   * SIBLING `web:` identity (the operator's Admin-UI login), which is the
+   * SIBLING `web:` identity (the administrator's Admin-UI login), which is the
    * whole point — that sibling is who authorized the token.
    */
   clusterAuthSubject?: { provider: string; providerUserId: string };
   /**
-   * ADR-0225 — the `users.id` an operator linked this identity to
+   * ADR-0225 — the `users.id` an administrator linked this identity to
    * ({@link KnowledgeGraph.linkChannelIdentity}). Absent for an identity that
    * joined its cluster by itself (verified e-mail, AAD oid) or stands alone.
    * The kernel reads it to run a plugin channel turn as that account.
    */
   linkedUserId?: string;
   /**
-   * ADR-0300 — the directory person (`directory_people.id`) an operator linked
+   * ADR-0300 — the directory person (`directory_people.id`) an administrator linked
    * this identity to, instead of an account. Exclusive with `linkedUserId`.
    */
   linkedDirectoryPersonId?: string;
@@ -1551,7 +1551,7 @@ export interface ChannelIdentityLinkInput {
     userId?: string;
     /** ADR-0300 — a directory person's id, stored as `linkedDirectoryPersonId`. */
     directoryPersonId?: string;
-    /** `users.id` of the operator who issued the link. */
+    /** `users.id` of the administrator who issued the link. */
     linkedBy?: string;
   } | null;
   /** Shown on a newly created identity node. */
@@ -1566,7 +1566,7 @@ export interface ChannelIdentityLinkResult {
   previousIdariaUserId?: string;
 }
 
-/** The ChannelIdentity props that carry an operator link (ADR-0225). */
+/** The ChannelIdentity props that carry an administrator link (ADR-0225). */
 export const CHANNEL_IDENTITY_LINK_PROPS = ['linkedUserId', 'linkedDirectoryPersonId', 'linkedBy', 'linkedAt'] as const;
 
 /**
@@ -1641,7 +1641,7 @@ export interface MemorableKnowledgeIngest {
   /**
    * Initial visibility for the new MK. Omitted → `private` (#1823): only
    * the owners recall it. Pass `team` / `public` only for knowledge shared on
-   * purpose (operator durable rules); recall's team branch hands it to every
+   * purpose (administrator durable rules); recall's team branch hands it to every
    * account and agent of the tenant.
    */
   visibility?: Visibility;
@@ -1768,7 +1768,7 @@ export type AclAction =
   | 'delete'
   | 'edit'
   | 'edit_excerpt'
-  /** Slice 12 — emitted by `deleteExcerpt` when an operator picks
+  /** Slice 12 — emitted by `deleteExcerpt` when an administrator picks
    *  keep_a/keep_b on an ExcerptMergeCandidate, removing the loser
    *  excerpt from the parent MK's excerpt batch. */
   | 'delete_excerpt';
@@ -2521,7 +2521,7 @@ export interface TurnSearchHit {
   // Optional + backwards-compatible: backends without the palaia schema omit them.
   /** Memory classification of the turn. Optional — undefined = unknown. */
   entryType?: EntryType;
-  /** True when the turn was manually authored (operator/admin capture).
+  /** True when the turn was manually authored (admin capture).
    *  The assembler applies a score boost to TRUE hits. */
   manuallyAuthored?: boolean;
 }
@@ -2583,7 +2583,7 @@ export interface SearchTurnsByEmbeddingOptions {
 
   /**
    * Type-weight multipliers per entry_type. Default neutral
-   * `{ memory: 1.0, process: 1.0, task: 1.0 }`. Operators can up-weight
+   * `{ memory: 1.0, process: 1.0, task: 1.0 }`. Administrators can up-weight
    * `process` (workflow knowledge) or `task` (open work) once benchmarks
    * show it helps. Multiplicative on the raw score.
    */

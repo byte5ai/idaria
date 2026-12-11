@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 
 /**
- * Live (operator-edited) state of a profile's free-form artefacts: the
+ * Live (administrator-edited) state of a profile's free-form artefacts: the
  * `agent.md` prose body and the `knowledge/*` attachments.
  *
  * Plugin pins live in `installedRegistry.installed_version` and are
@@ -31,7 +31,7 @@ const KNOWLEDGE_EXT_ALLOWLIST: ReadonlySet<string> = new Set([
 
 /**
  * Per-file content cap. Stays well under the 50 MB Profile-Bundle cap
- * defined in Phase 2.1; in practice operators upload small reference
+ * defined in Phase 2.1; in practice administrators upload small reference
  * docs, not videos.
  */
 const MAX_FILE_BYTES = 5 * 1024 * 1024;

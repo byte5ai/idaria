@@ -167,10 +167,10 @@ describe('templateStore create/get/list/delete', () => {
   it('round-trips a manifest: private, owned, version column stamped into manifest.version', async () => {
     const db = fakeDb();
     const store = createTemplateStore(db.pool);
-    const created = await store.create(fixtureManifest(), 'operator-a');
+    const created = await store.create(fixtureManifest(), 'admin-a');
     assert.equal(created.id, 'tpl-approval');
     assert.equal(created.status, 'private');
-    assert.equal(created.createdBy, 'operator-a');
+    assert.equal(created.createdBy, 'admin-a');
     assert.equal(created.latestVersion, 1);
     assert.equal(created.manifest.version, 1); // stamped from the column, absent in the input
 
@@ -187,9 +187,9 @@ describe('templateStore create/get/list/delete', () => {
   it('maps the INSERT unique violation to TemplateIdExistsError (atomic, no pre-check)', async () => {
     const db = fakeDb();
     const store = createTemplateStore(db.pool);
-    await store.create(fixtureManifest(), 'operator-a');
+    await store.create(fixtureManifest(), 'admin-a');
     await assert.rejects(
-      store.create(fixtureManifest(), 'operator-b'),
+      store.create(fixtureManifest(), 'admin-b'),
       (err: unknown) => err instanceof TemplateIdExistsError && err.id === 'tpl-approval',
     );
   });
@@ -200,7 +200,7 @@ describe('templateStore create/get/list/delete', () => {
     const broken = fixtureManifest();
     broken.slots = {}; // undeclared slot placeholder in the graph
     await assert.rejects(
-      store.create(broken, 'operator-a'),
+      store.create(broken, 'admin-a'),
       (err: unknown) => err instanceof TemplateInvalidError && err.errors.some((e) => e.code === 'template_undeclared_slot'),
     );
     assert.equal(db.templates.size, 0);
@@ -211,7 +211,7 @@ describe('templateStore versioning', () => {
   it('addVersion appends an immutable version 2 and keeps version 1 resolvable', async () => {
     const db = fakeDb();
     const store = createTemplateStore(db.pool);
-    await store.create(fixtureManifest(), 'operator-a');
+    await store.create(fixtureManifest(), 'admin-a');
 
     const v2 = fixtureManifest();
     v2.graph.steps[0]!.prompt = 'Do the work, v2.';
@@ -240,17 +240,17 @@ describe('templateStore review status', () => {
   it('setStatus transitions and records the reviewer', async () => {
     const db = fakeDb();
     const store = createTemplateStore(db.pool);
-    await store.create(fixtureManifest(), 'operator-a');
+    await store.create(fixtureManifest(), 'admin-a');
     const pending = await store.setStatus('tpl-approval', 'pending');
     assert.equal(pending!.status, 'pending');
     assert.equal(pending!.reviewedBy, null);
-    const shared = await store.setStatus('tpl-approval', 'shared', 'operator-b');
+    const shared = await store.setStatus('tpl-approval', 'shared', 'admin-b');
     assert.equal(shared!.status, 'shared');
-    assert.equal(shared!.reviewedBy, 'operator-b');
+    assert.equal(shared!.reviewedBy, 'admin-b');
     const revision = await store.addVersion('tpl-approval', fixtureManifest());
     assert.equal(revision?.status, 'private');
     assert.equal(revision?.reviewedBy, null);
-    assert.equal(await store.setStatus('tpl-approval', 'shared', 'operator-b', { status: 'pending', version: 1 }), undefined);
+    assert.equal(await store.setStatus('tpl-approval', 'shared', 'admin-b', { status: 'pending', version: 1 }), undefined);
     assert.equal(await store.setStatus('nope', 'shared'), undefined);
   });
 });

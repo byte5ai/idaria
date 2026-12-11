@@ -24,7 +24,7 @@ import {
 import { allowsFieldClass, type FieldClassAllowance } from './fieldRights.js';
 
 /**
- * What an operator declared about one integration (plugin or MCP server):
+ * What an administrator declared about one integration (plugin or MCP server):
  * - `readers`: who can read what is written there (`everyone` for a
  *   tenant-wide CRM, a set for a private mailbox);
  * - `acceptsSystems`: source systems whose restricted data may be written
@@ -87,7 +87,7 @@ export type DiscretionEgress =
       readonly kind: 'integration';
       /** The integration written to (plugin id or `mcp:<serverId>`). */
       readonly system: string;
-      /** Undefined = the operator declared nothing. */
+      /** Undefined = the administrator declared nothing. */
       readonly readership?: IntegrationReadership;
       /** The turn's own chat: what its members said there passes. */
       readonly currentContextKey?: string;
@@ -98,7 +98,7 @@ export type DiscretionEgress =
        * scope's own system. Absent = the tool has no scope.
        */
       readonly toolScope?: string;
-      /** ADR 0424 §10 — the scopes the readers the operator declared for this
+      /** ADR 0424 §10 — the scopes the readers the administrator declared for this
        *  system hold. Absent = none. */
       readonly readershipScopes?: AccessScopeAllowance;
     };
@@ -163,7 +163,7 @@ function checkClassification(
 ): FlowViolation['reason'] | undefined {
   switch (egress.kind) {
     case 'people':
-      // The model saw a classified field unmasked (an operator bypass, maybe in
+      // The model saw a classified field unmasked (an administrator bypass, maybe in
       // an earlier turn this one reused): every reader must hold the right to
       // that classification (criterion 18), else the answer is refused whole.
       return allowsFieldClass(egress.fieldClasses, label.class) ? undefined : 'readers_lack_field_right';

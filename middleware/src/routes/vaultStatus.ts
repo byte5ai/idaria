@@ -91,7 +91,7 @@ export function createVaultStatusRouter(deps: VaultStatusDeps): Router {
           agent_count: agentCount,
           master_key_source: deps.masterKeySource,
           keychain_key_source: deps.keychainKeySource,
-          // #1387 — this used to check the vault key alone, so an operator who
+          // #1387 — this used to check the vault key alone, so an administrator who
           // followed the vault warning and set only VAULT_KEY got a green
           // "production" card while the keychain key still sat in the dev file.
           production_ready:

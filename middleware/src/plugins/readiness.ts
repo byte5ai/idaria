@@ -4,7 +4,7 @@
  * WHY THIS EXISTS
  * ---------------
  * Two independent state axes already track "how is this plugin doing", and
- * neither one answers the operator's actual question:
+ * neither one answers the administrator's actual question:
  *
  *   A. `Plugin.install_state` ('available' | 'installed' | 'update-available' |
  *      'incompatible') reaches the UI, but is a pure registry-membership test:
@@ -71,12 +71,12 @@ export interface ReadinessLlmProbe {
 }
 
 /** Kernel-injected synthetic setup fields (`_privacy_mode`,
- *  `_privacy_bypass_scopes`, …) are never operator-required — they always have
+ *  `_privacy_bypass_scopes`, …) are never administrator-required — they always have
  *  a kernel default. They are not part of the plugin's manifest contract, so
  *  they must never make a plugin look unconfigured. */
 const SYNTHETIC_FIELD_PREFIX = '_privacy_';
 
-/** Field types the operator cannot satisfy by typing a value into the setup
+/** Field types the administrator cannot satisfy by typing a value into the setup
  *  form. `oauth` fields are completed by the kernel broker flow and store their
  *  tokens under broker-owned keys, so a "missing" check against the manifest
  *  key would report a false positive on every OAuth plugin. */
@@ -200,7 +200,7 @@ export async function computeReadiness(
     }
   } catch {
     // Same rule as the vault and the LLM probe: an infrastructure-side failure
-    // must never invent a problem with the operator's plugin.
+    // must never invent a problem with the administrator's plugin.
   }
 
   if (!llmProbe) {

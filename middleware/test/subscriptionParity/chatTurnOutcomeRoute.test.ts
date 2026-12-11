@@ -243,7 +243,7 @@ describe('OM-100b — chat routes record the turn outcome', () => {
     assert.equal(body['correlationId'], 'c-404');
     assert.equal(body['stage'], 'model');
     assert.doesNotMatch(String(body['message']), /upstream|internal/);
-    // The operator's status card keeps the detail.
+    // The administrator's status card keeps the detail.
     assert.match(getLastTurnOutcome()?.errorMessage ?? '', /upstream 529/);
   });
 
@@ -281,7 +281,7 @@ describe('OM-100b — chat routes record the turn outcome', () => {
     assert.match(String(body['correlationId']), /^[0-9a-f-]{36}$/);
     assert.equal(body['message'], `The turn failed (stage internal, reference ${String(body['correlationId'])}).`);
     assert.doesNotMatch(JSON.stringify(body), /timed out/);
-    assert.equal(getLastTurnOutcome()?.errorCode, 'cli_timeout', 'the operator keeps the class');
+    assert.equal(getLastTurnOutcome()?.errorCode, 'cli_timeout', 'the administrator keeps the class');
   });
 
   it('ADR-0404 — a stream that throws ends in the public error event, never the thrown text', async () => {

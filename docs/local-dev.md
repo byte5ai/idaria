@@ -86,7 +86,7 @@ Docker-Build ruft `npm run build:unlocked` auf (das Sperr-Skript liegt nicht im 
 
 ## Seed „Belegschaft“
 
-`scripts/dev-env/seed.mjs` legt alles über die Operator-API an (kein SQL) und ist idempotent.
+`scripts/dev-env/seed.mjs` legt alles über die Administrator-API an (kein SQL) und ist idempotent.
 Die Daten stehen oben in der Datei (`WORKFORCE`).
 
 | Agent | Rolle | Verfügbarkeit | Besonderheit |
@@ -125,7 +125,7 @@ dann über die Admin-Einstellungen.
 
 ## Szenario „Geschäftsführung mit Team“
 
-`scripts/dev-env/scenario.mjs` (`idaria-dev scenario`) legt drei Agenten über die Operator-API
+`scripts/dev-env/scenario.mjs` (`idaria-dev scenario`) legt drei Agenten über die Administrator-API
 an und ist idempotent. Die Daten stehen oben in der Datei (`SCENARIO`).
 
 | Agent | Bereich | Persönlichkeit | Odoo |
@@ -163,7 +163,7 @@ serverseitig. Ohne diese Werte, oder mit `--skip-odoo`, entstehen die Agenten oh
 Der Connector lässt sich ohne Verbindung nicht installieren, und die Tool-Pakete hängen an ihm.
 Sind die Werte später da, zieht ein erneuter Lauf Installation und Freigaben nach.
 
-Das Skript gibt jeden schreibenden Operator-Aufruf nummeriert aus (`[api] 01 POST …`). Die
+Das Skript gibt jeden schreibenden Administrator-Aufruf nummeriert aus (`[api] 01 POST …`). Die
 Reihenfolge ist: Plugins installieren, dann je Agent anlegen → Identität → Plugin-Freigaben →
 Erreichbarkeit, danach die Team-Beziehung Geschäftsführung → Buchhalter, HR
 (`PUT …/agents/<leitung>/team/members/<mitglied>`), sofern der Kernel sie kennt; sonst meldet
@@ -223,7 +223,7 @@ idaria-dev status            # „tunnel …: 200“
 `https://idaria-dev-8181.<region>.devtunnels.ms`; ungenutzt verfällt er nach 30 Tagen, dann
 erneut `tunnel setup` und `azure-bot` (Endpunkt). Der Tunnel zeigt nicht auf den Kernel, sondern
 auf `scripts/dev-env/tunnel-gate.mjs` (Port 8181). Das lässt nur `/api/teams/*`,
-`/api/messages`, `/p/channel-teams/*` und `/health` durch; Operator-API und Login des lokalen
+`/api/messages`, `/p/channel-teams/*` und `/health` durch; Administrator-API und Login des lokalen
 Kernels bleiben privat, auch bei Pfad-Tricks wie `%2e%2e`.
 
 ### Tunnel am Leben halten (macOS, optional)
@@ -313,7 +313,7 @@ läuft.
 | ngrok: `ERR_NGROK_121` (agent too old) | `brew upgrade --cask ngrok` |
 | Teams: `401` / `Invalid AppId passed on token` | Bot-ID/Secret im Connector passen nicht zur Azure-Bot-Ressource, oder `MICROSOFT_APP_TYPE` nicht SingleTenant: `idaria-dev up && idaria-dev teams` |
 | Teams: App-Upload abgelehnt | Sideloading im Tenant aus, oder Version nicht erhöht (`IDARIA_DEV_APP_REVISION`) |
-| Teams: Rückfrage endet mit `not_connected`, Tab-Dialog zeigt `public_path.not_granted`, Log „declares `permissions.sql` but the operator has not granted it“ | dem Plugin `@idaria/channel-teams` fehlen die Freigaben für Datenbank und `/p/channel-teams`. Eine Installation oder ein Paket-Upload erteilt sie nicht: `idaria-dev teams` holt sie nach (`ensureDeclaredGrants`), sonst Store → Plugin → Permissions. Nach jedem Plugin-Upload prüfen: `GET /api/v1/admin/runtime/installed/<id>/grants`, Feld `missing` |
+| Teams: Rückfrage endet mit `not_connected`, Tab-Dialog zeigt `public_path.not_granted`, Log „declares `permissions.sql` but the administrator has not granted it“ | dem Plugin `@idaria/channel-teams` fehlen die Freigaben für Datenbank und `/p/channel-teams`. Eine Installation oder ein Paket-Upload erteilt sie nicht: `idaria-dev teams` holt sie nach (`ensureDeclaredGrants`), sonst Store → Plugin → Permissions. Nach jedem Plugin-Upload prüfen: `GET /api/v1/admin/runtime/installed/<id>/grants`, Feld `missing` |
 | Teams: Bot antwortet „nicht verfügbar“ | Standard-Agent für `teams` fehlt oder ist nicht für dich verfügbar: `idaria-dev seed` |
 | `next dev` startet mit falscher Node-Version | Node 22 per nvm installieren (`nvm install 22`); das Skript nimmt die neueste 22.x |
 

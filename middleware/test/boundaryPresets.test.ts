@@ -84,7 +84,7 @@ describe('compileBoundaries (issue #54)', () => {
   });
 
   it('does not double-negate a line already phrased as a prohibition (issue #1101)', () => {
-    // Regression: an operator writes the finished rule; the old prefix turned
+    // Regression: an administrator writes the finished rule; the old prefix turned
     // "Give no investment advice" into "You must NOT: Give no investment
     // advice", literally permitting what was forbidden.
     const { text } = compileBoundaries([], [

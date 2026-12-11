@@ -51,7 +51,7 @@ describe('resolveOllamaDimensions (#440)', () => {
     });
   });
 
-  it('needs the operator for an unknown model rather than guessing 768', () => {
+  it('needs the administrator for an unknown model rather than guessing 768', () => {
     assert.deepEqual(resolveOllamaDimensions('some-private-model', undefined), {
       kind: 'unknown',
     });

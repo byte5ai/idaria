@@ -1,6 +1,6 @@
 /**
- * #761 — operator verification surface over the receipt chain (#758).
- * Mounted behind `requireAuth` at `/api/v1/operator/provenance` by the
+ * #761 — administrator verification surface over the receipt chain (#758).
+ * Mounted behind `requireAuth` at `/api/v1/admin/provenance` by the
  * caller (`index.ts`).
  *
  * GET /verify — walk + verify the stored chain, checkpoints, and the

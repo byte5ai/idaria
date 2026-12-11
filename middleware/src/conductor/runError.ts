@@ -114,13 +114,13 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
 };
 
 /**
- * ADR 0419 — the coarse class of a cause, for the operator surface: what the
+ * ADR 0419 — the coarse class of a cause, for the administrator surface: what the
  * workflow list highlights and which remedy it offers ("sign in again" for
  * `auth`). Derived from the code, never stored, so a re-classification needs
  * no data migration. Written as an exhaustive record like the vocabulary.
  */
 export type ConductorRunErrorCategory =
-  /** Sign-in expired or missing — the operator reconnects the service. */
+  /** Sign-in expired or missing — the administrator reconnects the service. */
   | 'auth'
   /** The service did not answer. */
   | 'unreachable'
@@ -190,7 +190,7 @@ export function asRunErrorCode(value: unknown): ConductorRunErrorCode | null {
 }
 
 /**
- * Cap for the persisted message. The column is read by an operator, not a
+ * Cap for the persisted message. The column is read by an administrator, not a
  * debugger: a provider can answer with kilobytes of JSON, and the first lines
  * are the only ones that ever carry the cause.
  */
@@ -205,7 +205,7 @@ export interface ConductorRunError {
 }
 
 /**
- * Make a message fit to persist in an operator-visible column.
+ * Make a message fit to persist in an administrator-visible column.
  *
  * `redactSecrets` strips credentials (bearer tokens, `"api_key": …` fields,
  * auth headers, secret-ish query params) and `redactProviderInternals` strips
@@ -449,7 +449,7 @@ export function runErrorFromThrow(err: unknown, detail?: JsonObject): ConductorR
   if (refused) return refused;
   const timedOut = err instanceof Error && err.name === 'StepTimeoutError';
   // ADR-0404 — a failed agent turn arrives as a `ChatTurnError` whose message
-  // is a fixed sentence. This record is the operator's, so it keeps the
+  // is a fixed sentence. This record is the administrator's, so it keeps the
   // original (from `cause`, redacted below) beside the reference that joins
   // it to the kernel's `turn failed` log line.
   if (isChatTurnError(err)) {

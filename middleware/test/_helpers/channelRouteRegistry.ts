@@ -19,6 +19,6 @@ export function newTestChannelRouteRegistry(
 
 /** Named so a reader of a failing test sees that the suite signs every request in. */
 const signsEveryRequestIn: RequestHandler = (req, _res, next) => {
-  signIn(req, { sub: 'operator@example.com', email: 'operator@example.com' });
+  signIn(req, { sub: 'admin@example.com', email: 'admin@example.com' });
   next();
 };

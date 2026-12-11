@@ -18,7 +18,7 @@ import { signedInAs } from './_helpers/requestIdentity.js';
 // The run routes refuse an id that is not uuid-shaped (#1706), so the cancel step needs a real one.
 const RUN_OLD_ID = '3f1c2a4e-8b7d-4c6a-9e2f-1a2b3c4d5e6f';
 
-// #1710 — the operator run history spans every version of a workflow. It used to
+// #1710 — the administrator run history spans every version of a workflow. It used to
 // be filtered to the ACTIVE version, so re-publishing a workflow emptied it —
 // including for a run still WAITING on an older version, whose cancel button
 // lives in exactly that list while DELETE /:slug keeps refusing the workflow
@@ -160,7 +160,7 @@ function waitingRun(overrides: Partial<ConductorRunListEntry> = {}): ConductorRu
 
 async function makeHarness(): Promise<Harness> {
   const workflowRows: ConductorWorkflow[] = [];
-  // The waiting run of the SUPERSEDED version — the row the operator needs in
+  // The waiting run of the SUPERSEDED version — the row the administrator needs in
   // order to reach its cancel button.
   const runs: ConductorRunListEntry[] = [waitingRun()];
   const listedWorkflowIds: string[] = [];
@@ -209,14 +209,14 @@ async function makeHarness(): Promise<Harness> {
 
   app.use(signedInAs());
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`,
+    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`,
     workflowRows,
     runs,
     listedWorkflowIds,
@@ -276,7 +276,7 @@ describe('GET /:slug/runs', () => {
 });
 
 // The dead end in the issue, end to end: the only way out was to read the run id
-// out of the database. Each step here is one operator click.
+// out of the database. Each step here is one administrator click.
 describe('the cancel → delete escape for a superseded waiting run', () => {
   it('lists the run, cancels it, and then lets DELETE through', async () => {
     const h = await makeHarness();

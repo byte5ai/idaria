@@ -8,7 +8,7 @@
 // a live row with upload facts, bound after the plugin's assignment to the
 // turn's agent, not past a retention, and either handed over in this turn, in
 // answer to a message this plugin sent through the turn's agent (send log of
-// ADR-0420, same channel chat), or inside the operator's window.
+// ADR-0420, same channel chat), or inside the administrator's window.
 
 import type { Pool } from 'pg';
 
@@ -37,7 +37,7 @@ export interface ReachQuery {
   readonly turnKey: string;
   readonly messageId?: string;
   readonly channelChatId?: string;
-  /** Uploads bound at or after this instant are in the operator's window; `null` = no window. */
+  /** Uploads bound at or after this instant are in the administrator's window; `null` = no window. */
   readonly windowStart: Date | null;
   /** Uploads a plugin first read at or before this instant are past their retention. */
   readonly readRetentionCutoff: Date;
@@ -114,7 +114,7 @@ interface ReadableDbRow {
  * row of the live agent (its id from the kernel's registry, which holds no
  * tombstone; `agents` itself is read by the config store only); without one
  * nothing is readable.
- * Its `created_at` is kept when an operator disables and re-enables the
+ * Its `created_at` is kept when an administrator disables and re-enables the
  * plugin (upsert), so uploads of a disabled stretch count as after the
  * assignment: the agent held the plugin before them, and the person's
  * answer was to that agent.
@@ -140,7 +140,7 @@ const READABLE = `
             AND b.channel_chat_id IS NOT NULL
             AND b.channel_chat_id = $11
             AND EXISTS (
-              SELECT 1 FROM operator_direct_sends s
+              SELECT 1 FROM admin_direct_sends s
                WHERE s.plugin_id = $9 AND s.agent_slug = $10
                  AND s.outcome = 'delivered' AND NOT s.dry_run
                  AND s.message_id = b.reply_to_message_id

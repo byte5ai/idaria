@@ -1,5 +1,5 @@
 /**
- * Answer verbosity — the operator's target answer size as a prompt contract.
+ * Answer verbosity — the administrator's target answer size as a prompt contract.
  *
  * Three properties carry the feature and are pinned here:
  *
@@ -197,7 +197,7 @@ describe('buildAnswerVerbosityBlock', () => {
       // Domain-agent results are raw material — the block must say so on
       // every level, otherwise the agent runtime re-tells them in full.
       assert.match(block, /Fach-Werkzeugen sind Rohmaterial/, `${level}: condense rule`);
-      // The operator's default never fights the person asking.
+      // The administrator's default never fights the person asking.
       assert.match(block, /gewinnt seine Bitte/, `${level}: user wording wins`);
     }
   });
@@ -233,7 +233,7 @@ describe('buildAgentRuntime — answerVerbosity reaches the system prompt', () =
   it('tldr splices its block right after the language rule', async () => {
     const prompt = await systemPromptFor('tldr');
     const langIdx = prompt.indexOf('Sprache: Antworte in der Sprache, in der der Nutzer');
-    const blockIdx = prompt.indexOf('Antwortumfang (vom Betreiber auf «TL;DR» gestellt)');
+    const blockIdx = prompt.indexOf('Antwortumfang (vom Administrator auf «TL;DR» gestellt)');
     assert.ok(langIdx >= 0, 'language rule missing');
     assert.ok(blockIdx > langIdx, 'verbosity block must follow the language rule');
     // Everything else is untouched: the block is an insertion, not a rewrite.
@@ -244,7 +244,7 @@ describe('buildAgentRuntime — answerVerbosity reaches the system prompt', () =
 
   it("the agent's own level replaces the installation default — one block, never two", async () => {
     const prompt = await systemPromptFor('max', 'tldr');
-    assert.match(prompt, /Antwortumfang \(vom Betreiber auf «TL;DR» gestellt\)/);
+    assert.match(prompt, /Antwortumfang \(vom Administrator auf «TL;DR» gestellt\)/);
     assert.doesNotMatch(prompt, /«Maximal»/);
     assert.equal(prompt.match(/Antwortumfang \(/g)?.length, 1);
   });
@@ -276,10 +276,10 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
     const { prompt, answer } = await turnFor('tldr', undefined, 'max');
     // Both present: the configured block in the stable prompt (cache key
     // unchanged) and the turn block that explicitly overrides it.
-    assert.match(prompt, /Antwortumfang \(vom Betreiber auf «TL;DR» gestellt\)/);
+    assert.match(prompt, /Antwortumfang \(vom Administrator auf «TL;DR» gestellt\)/);
     assert.match(prompt, /ANTWORTUMFANG FÜR DIESEN TURN \(vom User per Card-Button auf «Maximal» gestellt\)/);
     assert.ok(
-      prompt.indexOf('ANTWORTUMFANG FÜR DIESEN TURN') > prompt.indexOf('Antwortumfang (vom Betreiber'),
+      prompt.indexOf('ANTWORTUMFANG FÜR DIESEN TURN') > prompt.indexOf('Antwortumfang (vom Administrator'),
       'the turn hint comes after the stable prompt',
     );
     assert.deepEqual(answer.answerVerbosity, { effective: 'max', source: 'turn' });
@@ -328,7 +328,7 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
   });
 });
 
-// ── manifest — the operator's setup field ───────────────────────────────────
+// ── manifest — the administrator's setup field ───────────────────────────────────
 
 const MANIFEST = fileURLToPath(
   new URL('../packages/harness-agent-runtime/manifest.yaml', import.meta.url),

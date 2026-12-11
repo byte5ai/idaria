@@ -27,7 +27,7 @@ import { currentTurnIsShielded } from './turnProtection.js';
  *    user or audience, exact chat). Outside the turn's own
  *    chat a tail-only turn, and under a shield an `unprotected` one,
  *    stays out, as in recall (#1096, #1507).
- *  - MemorableKnowledge: `members` — everyone present owns it, or operator-
+ *  - MemorableKnowledge: `members` — everyone present owns it, or administrator-
  *    authored, of this agent; `enforce-strict` — the shared tier only;
  *    `off` / `enforce` — the viewer owns it (this agent), or it is shared and
  *    the deployment's team recall is on. A PalaiaExcerpt follows its memories.
@@ -132,9 +132,9 @@ export function graphNodeFilter(
         return shared;
       case 'members': {
         if (!bound.audience || !agentOk) return false;
-        const operator =
+        const admin =
           node.manuallyAuthored === true && !(stringProp(node, 'created_by') ?? '').startsWith('auto:');
-        return ownersCoverAudience(owners, canonicalOwners(bound.audience)) || operator;
+        return ownersCoverAudience(owners, canonicalOwners(bound.audience)) || admin;
       }
       case 'user':
         return (

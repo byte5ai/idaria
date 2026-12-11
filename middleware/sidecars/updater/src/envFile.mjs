@@ -3,7 +3,7 @@
  *
  * Without this step the update is silently temporary: compose interpolates
  * `${IDARIA_VERSION:-latest}` from the shell or the root `.env` at `up` time,
- * so the operator's next routine `docker compose up -d` would recreate the
+ * so the administrator's next routine `docker compose up -d` would recreate the
  * stack on `latest` and quietly undo the pinned version they chose. The
  * acceptance criterion "the pinned version survives a subsequent manual
  * docker compose up -d" is entirely this file.
@@ -45,7 +45,7 @@ export function upsertVersion(content, value) {
   if (replaced) return next.join('\n');
 
   // Append, keeping exactly one trailing newline regardless of how the
-  // operator's file ended.
+  // administrator's file ended.
   const body = content.replace(/\n+$/, '');
   return body.length === 0 ? `${line}\n` : `${body}\n${line}\n`;
 }
@@ -63,7 +63,7 @@ export function readVersion(content) {
  * Boot-time check that the pin target is usable.
  *
  * The overlay bind-mounts a SINGLE file (`./.env:/workspace/.env`). If the
- * operator skipped `touch .env`, Docker silently creates a DIRECTORY at the
+ * administrator skipped `touch .env`, Docker silently creates a DIRECTORY at the
  * source and mounts that — and the failure would otherwise surface only in the
  * middle of an update, after images have been pulled. It is also the point
  * where a uid mismatch on a Linux host shows up, which is the other way this

@@ -4,7 +4,7 @@
  *
  * Vault-backed like `apiKeyStore.ts` (no DB migration for v1), stored as one
  * JSON array under a single fixed vault key. Capped at `MAX_ENTRIES` — this
- * is an operator-visible recent-activity trail, not a durable compliance
+ * is an administrator-visible recent-activity trail, not a durable compliance
  * log; a future revision can move it to durable storage if that need shows
  * up. Writes are serialized through an internal promise chain so concurrent
  * requests append rather than clobber each other's read-modify-write.

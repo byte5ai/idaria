@@ -7,7 +7,7 @@
  * Magenta (reserved for the b5-colon mark, per feedback-ui-spec-stack-binding).
  *
  * The page intentionally mirrors the snapshot admin-ui's structure so the
- * operator's mental model stays consistent across the lifecycle tabs.
+ * administrator's mental model stays consistent across the lifecycle tabs.
  */
 
 export function renderHealthAdminUi(): string {
@@ -104,7 +104,7 @@ export function renderHealthAdminUi(): string {
   <div id="content"><p class="empty">Loading…</p></div>
   <p class="footnote">
     Daily sweep: <code>0 3 * * *</code> UTC. Profile ohne deploy-ready
-    Snapshot werden nicht überwacht — Operator muss erst eine Baseline
+    Snapshot werden nicht überwacht — Administrator muss erst eine Baseline
     markieren.
   </p>
 <script>
@@ -148,7 +148,7 @@ export function renderHealthAdminUi(): string {
       const body = await res.json();
       const profiles = Array.isArray(body.profiles) ? body.profiles : [];
       if (profiles.length === 0) {
-        content.innerHTML = '<p class="empty">No drift records yet — Operator hat noch keinen deploy-ready Snapshot oder die erste Sweep ist noch nicht gelaufen.</p>';
+        content.innerHTML = '<p class="empty">No drift records yet — Administrator hat noch keinen deploy-ready Snapshot oder die erste Sweep ist noch nicht gelaufen.</p>';
         return;
       }
       const rows = profiles.map((p) => {

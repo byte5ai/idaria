@@ -23,7 +23,7 @@ export interface DirectoryServiceDeps {
    * each server on its own: `failed` counts servers whose token is still there.
    */
   readonly revokePersonConnections: (personKey: string) => Promise<{ revoked: number; failed: number }>;
-  /** Unlink every channel identity an operator linked to the person; resolves the count. */
+  /** Unlink every channel identity an administrator linked to the person; resolves the count. */
   readonly unlinkPersonIdentities: (person: DirectoryPerson) => Promise<number>;
   /** `users.status` of an account; `undefined` = unknown account. */
   readonly accountStatus: (userId: string) => Promise<'active' | 'disabled' | undefined>;

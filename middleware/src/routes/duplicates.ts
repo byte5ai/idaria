@@ -28,8 +28,8 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   GET    /:id                    detail (MergeCandidate + both MKs)
  *   POST   /:id/resolve            keep_a | keep_b | not_duplicate
  *   POST   /detect                 manual re-trigger for one MK
- *   GET    /bulk-detect/preview    operator preview (bucket counts)
- *   POST   /bulk-detect            operator-triggered bulk pass
+ *   GET    /bulk-detect/preview    administrator preview (bucket counts)
+ *   POST   /bulk-detect            administrator-triggered bulk pass
  *   GET    /excerpts               Slice 12 excerpt list (before `/:id`)
  */
 

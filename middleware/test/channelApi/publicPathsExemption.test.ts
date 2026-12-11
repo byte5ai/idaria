@@ -16,9 +16,9 @@ import { publicPaths } from '../../src/auth/publicPaths.js';
  * mounts, in `plugin.ts`) never runs `requireAuth` at all, exempted or not
  * (see `RoutesAccessor`'s doc comment on `PluginContext`: the kernel injects
  * no auth middleware around a plugin-contributed router). The REAL gate for
- * `/admin/keys` is `ctx.operatorAuth`, checked explicitly inside
+ * `/admin/keys` is `ctx.adminSession`, checked explicitly inside
  * `adminKeysRouter.ts` itself — see that file's doc comment and
- * `adminKeysRouter.test.ts`'s "operator-session auth" block for that
+ * `adminKeysRouter.test.ts`'s "admin-session auth" block for that
  * coverage. This file only proves the (necessary, not sufficient) publicPaths
  * half of the story.
  */

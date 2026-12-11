@@ -98,7 +98,7 @@ function isKeptLength(raw: string, token: string): boolean {
  * An OR query over the message's content terms, for
  * `to_tsquery('simple', …)`, or `null` when the message has no content term.
  * Terms hold only letters and digits, so the string carries no tsquery
- * operator a user could inject.
+ * administrator a user could inject.
  */
 export function buildRecallTsQuery(message: string): string | null {
   const terms = extractRecallSearchTerms(message);

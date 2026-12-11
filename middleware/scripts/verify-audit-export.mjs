@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * #761 — offline verifier for an idaria audit export (JSONL from
- * `GET /api/v1/operator/provenance/export`).
+ * `GET /api/v1/admin/provenance/export`).
  *
  * ZERO dependencies beyond node:crypto/node:fs — deliberately: verification
  * that only works while trusting the exporting server proves nothing. Run

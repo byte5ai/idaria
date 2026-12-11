@@ -4,7 +4,7 @@
  *
  * Used in two paths (Option C, AutoFix-Loop):
  *   - C-2: "Fix mit Builder"-Button pre-fills the chat input with the
- *     output of this helper; the operator confirms and sends.
+ *     output of this helper; the administrator confirms and sends.
  *   - C-4: AutoFixCoordinator fires a synthetic builder-turn with the
  *     same string when `spec.builder_settings.auto_fix_enabled === true`.
  *

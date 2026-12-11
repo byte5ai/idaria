@@ -6,7 +6,7 @@
  * only trace of a denial or a broken policy load was whatever the caller chose
  * to log. "Count, don't just log" — the plan's own words for this phase — is
  * what turns "did the gate fire even once" from a grep exercise into a number
- * an operator dashboard can read.
+ * an administrator dashboard can read.
  *
  * In-memory, process-scoped, reset on restart — the same trade-off
  * `securityScreenMetrics.ts` documents and for the same reason: this answers
@@ -38,7 +38,7 @@ export interface CommandPolicyMetrics {
   readonly resolveFailed: number;
   /** Per-rule-id tally for `denied` and `require_approval` decisions only
    *  (an `allowed` decision may also carry a rule id — an org-allowlist hit
-   *  — but that is not what an operator needs to triage). Every key is a
+   *  — but that is not what an administrator needs to triage). Every key is a
    *  rule id that has fired at least once; absent keys are zero, not an
    *  error to guard against. */
   readonly byRuleId: Readonly<Record<string, number>>;

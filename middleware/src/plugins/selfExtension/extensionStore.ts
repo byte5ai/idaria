@@ -1,5 +1,5 @@
 /**
- * Plugin self-extension — persistent store of operator-approved extensions.
+ * Plugin self-extension — persistent store of administrator-approved extensions.
  *
  * For standalone (non-Builder) plugins, an approved self-extension is NOT
  * codegen'd into the package; instead the {@link ApprovedExtension} ({templateId,

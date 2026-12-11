@@ -7,14 +7,14 @@ import { z } from 'zod';
 /**
  * Bootstrap-Profile loader (S+12-1).
  *
- * Profiles are curated plugin-stacks an operator can apply on a fresh
+ * Profiles are curated plugin-stacks an administrator can apply on a fresh
  * deployment. Default-3 (`production`, `minimal-dev`, `blank`) ship as
- * built-ins under `<repo>/middleware/profiles/*.yaml`; operators can also
+ * built-ins under `<repo>/middleware/profiles/*.yaml`; administrators can also
  * upload custom profiles via the existing `/store/upload` mechanic
  * (handled in S+12-2a alongside the apply-endpoint).
  *
  * Schema v1 carries plugin IDs (reverse-domain agent-IDs) plus optional
- * non-secret initial config per plugin. Secrets stay operator-input — the
+ * non-secret initial config per plugin. Secrets stay administrator-input — the
  * profile is shareable, the vault is not.
  */
 

@@ -65,7 +65,7 @@ export type BlueprintAddition = (typeof BLUEPRINT_ADDITIONS)[number];
 export const BLUEPRINT_REQUIREMENTS = ['own_bot'] as const;
 export type BlueprintRequirement = (typeof BLUEPRINT_REQUIREMENTS)[number];
 
-/** A text in the operator's languages; a plain string is shown as written. */
+/** A text in the administrator's languages; a plain string is shown as written. */
 export type BlueprintText = string | Readonly<Partial<Record<'en' | 'de', string>>>;
 
 /** One choice of an `enum` agent setting. */
@@ -82,7 +82,7 @@ interface BlueprintAgentSettingBase {
 }
 
 /**
- * #2066 — a setting the operator can give each agent of the blueprint (spec
+ * #2066 — a setting the administrator can give each agent of the blueprint (spec
  * 2043 §7: a moderator's default methods and reminder policy). The blueprint
  * plugin declares the fields; the kernel validates, stores and shows them and
  * hands the values to the plugin with the agent's profile. A field left unset
@@ -117,22 +117,22 @@ export interface BlueprintDescriptor {
   readonly requires?: readonly BlueprintRequirement[];
   /** How a refusal names such an agent ("a moderator"). */
   readonly noun: string;
-  /** Name of the blueprint for the operator ("Moderator"), plural form
+  /** Name of the blueprint for the administrator ("Moderator"), plural form
    *  for the directory section ("Moderators"), and one paragraph on what
    *  agents of it do. Absent = the kernel's own texts, or the id. */
   readonly label?: BlueprintText;
   readonly labelPlural?: BlueprintText;
   readonly description?: BlueprintText;
-  /** Why, per omission; said to the operator in the refusal. */
+  /** Why, per omission; said to the administrator in the refusal. */
   readonly omissionReasons?: Readonly<Partial<Record<BlueprintOmission, string>>>;
   /**
    * The role contract: a fixed block that closes the identity of every agent
-   * of the blueprint, after the operator's own sections, and that no identity
+   * of the blueprint, after the administrator's own sections, and that no identity
    * setting removes (for the moderator the neutrality contract). Absent =
    * the kernel's own block for that blueprint, if it has one.
    */
   readonly roleContract?: string;
-  /** Per-agent settings the operator can set; absent = none. */
+  /** Per-agent settings the administrator can set; absent = none. */
   readonly agentSettings?: readonly BlueprintAgentSetting[];
 }
 
@@ -348,7 +348,7 @@ export interface BlueprintAgentSettingIssue {
 }
 
 /**
- * #2066 — check settings an operator wants to store for an agent of the
+ * #2066 — check settings an administrator wants to store for an agent of the
  * blueprint against the descriptor's fields. `null` (or an empty list) for a
  * key clears it: the plugin's instance setting applies again. A key the
  * descriptor does not declare, or a value of the wrong shape, is an issue;

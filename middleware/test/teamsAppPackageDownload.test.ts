@@ -7,12 +7,12 @@
  *     that answered JSON, or omitted `Content-Disposition`, would render as a
  *     wall of binary in a tab instead of a file on disk.
  *   - IT REBUILDS PER REQUEST. Two calls either side of an identity edit must
- *     produce different bytes; a cached or stored blob would hand the operator
+ *     produce different bytes; a cached or stored blob would hand the administrator
  *     a package that differs from what provisioning would upload — the exact
  *     drift this endpoint was designed to avoid.
  *   - IT IS AVAILABLE WHENEVER IT IS BUILDABLE, not only after a failure. The
  *     package is a pure render, so gating it on an error state would withhold
- *     a harmless artefact from every operator calmly preparing a rollout.
+ *     a harmless artefact from every administrator calmly preparing a rollout.
  *   - THE FILENAME IS SAFE. It lands in a response header, where a quote or a
  *     newline is a header-injection primitive.
  *   - A MOUNT THAT CANNOT RENDER SAYS SO (501), rather than 500ing.
@@ -28,10 +28,10 @@ import express from 'express';
 import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import {
-  createOperatorAgentsRouter,
+  createAdminAgentsRouter,
   teamsPackageFilenameFor,
-  type OperatorTeamsIdentityRecord,
-} from '../src/routes/operatorAgents.js';
+  type AdminTeamsIdentityRecord,
+} from '../src/routes/adminAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 // ---------------------------------------------------------------------------
@@ -48,7 +48,7 @@ class FakeConfigStore {
   }
 }
 
-const ROW: OperatorTeamsIdentityRecord = {
+const ROW: AdminTeamsIdentityRecord = {
   agentId: 'agent-1',
   botSlug: 'hr',
   displayName: 'HR Bot',
@@ -64,7 +64,7 @@ const ROW: OperatorTeamsIdentityRecord = {
 describe('#924 Teams app package download', () => {
   let server: Server;
   let baseUrl: string;
-  let row: OperatorTeamsIdentityRecord | undefined = ROW;
+  let row: AdminTeamsIdentityRecord | undefined = ROW;
   let canBuild = true;
   let buildCalls = 0;
   /** Stands in for the identity that feeds the manifest — changing it must
@@ -75,8 +75,8 @@ describe('#924 Teams app package download', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator/agents',
-      createOperatorAgentsRouter({
+      '/api/v1/admin/agents',
+      createAdminAgentsRouter({
         getConfigStore: () => new FakeConfigStore() as unknown as ConfigStore,
         getRegistry: () =>
           ({ reload: () => Promise.resolve() }) as unknown as AgentRuntimeRegistry,
@@ -94,7 +94,7 @@ describe('#924 Teams app package download', () => {
           isProvisionerInstalled: () => true,
           ...(canBuild
             ? {
-                buildAppPackage: (record: OperatorTeamsIdentityRecord) => {
+                buildAppPackage: (record: AdminTeamsIdentityRecord) => {
                   buildCalls += 1;
                   // A stand-in render: the bytes depend on the CURRENT
                   // identity, exactly as the real manifest does.
@@ -111,7 +111,7 @@ describe('#924 Teams app package download', () => {
     );
     server = await listenLoopback(app);
     const addr = server.address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${String(addr.port)}/api/v1/operator/agents`;
+    baseUrl = `http://127.0.0.1:${String(addr.port)}/api/v1/admin/agents`;
   });
 
   after(async () => {
@@ -136,7 +136,7 @@ describe('#924 Teams app package download', () => {
   it('rebuilds on every request, so an identity edit reaches the download', async () => {
     const before = buildCalls;
     const first = await (await fetch(`${baseUrl}/hr/teams-identity/package`)).text();
-    manifestRevision = 2; // the operator renames the agent
+    manifestRevision = 2; // the administrator renames the agent
     const second = await (await fetch(`${baseUrl}/hr/teams-identity/package`)).text();
 
     assert.equal(buildCalls, before + 2, 'both requests rendered');

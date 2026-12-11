@@ -319,7 +319,7 @@ export class ExecutionScopeStore {
     return res.rows.map((r) => r.agent_id);
   }
 
-  /** Open scopes of every agent, for the operator. */
+  /** Open scopes of every agent, for the administrator. */
   async listOpenScopes(limit: number): Promise<ScopeRow[]> {
     const res = await this.pool.query<ScopeDbRow>(
       `SELECT ${SCOPE_COLS} FROM execution_scopes WHERE state = 'open' ORDER BY deadline, id LIMIT $1`,
@@ -480,7 +480,7 @@ export class ExecutionScopeStore {
     return res.rowCount ?? 0;
   }
 
-  /** Every chat that is held right now, oldest first (operator view). */
+  /** Every chat that is held right now, oldest first (administrator view). */
   async listHeldReservations(limit: number): Promise<ReservationRow[]> {
     const res = await this.pool.query<ReservationDbRow>(
       `SELECT ${RESERVATION_COLS} FROM chat_reservations
@@ -490,7 +490,7 @@ export class ExecutionScopeStore {
     return res.rows.map(toReservation);
   }
 
-  /** Release one held reservation by its id (operator). `undefined`: no such
+  /** Release one held reservation by its id (administrator). `undefined`: no such
    *  reservation, or it was released already. */
   async releaseReservation(id: string, reason: string): Promise<ReservationRow | undefined> {
     const res = await this.pool.query<ReservationDbRow>(

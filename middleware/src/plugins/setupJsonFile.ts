@@ -31,8 +31,8 @@
  * `extracts` maps a target key to `$.a.b`: a `$` root followed by dot-separated
  * object keys. Not JSONPath. Service-account files are flat records and the full
  * grammar (filters, wildcards, recursive descent, scripts) would add a
- * dependency and an evaluation surface to parse an operator-supplied string
- * against operator-supplied data — for no case anyone has. A manifest asking for
+ * dependency and an evaluation surface to parse an administrator-supplied string
+ * against administrator-supplied data — for no case anyone has. A manifest asking for
  * more than this fails loudly at load time rather than silently matching nothing.
  */
 
@@ -61,7 +61,7 @@ export interface JsonFileFieldSpec {
 
 /** The discriminant of {@link JsonFileFailure}. Exported so a caller can map
  *  every kind exhaustively — the route does, so a new kind cannot ship without
- *  a wire code and operator help copy. */
+ *  a wire code and administrator help copy. */
 export type JsonFileFailureCode =
   | 'too_large'
   | 'not_json'
@@ -72,8 +72,8 @@ export type JsonFileFailureCode =
   | 'invalid_spec';
 
 /**
- * `message` is English operator text. `params` (#1401) carries the values it
- * interpolates, so a client can render `code` in the operator's locale. It
+ * `message` is English administrator text. `params` (#1401) carries the values it
+ * interpolates, so a client can render `code` in the administrator's locale. It
  * never carries an extracted value — only names, paths and the declared
  * expectation.
  */
@@ -110,7 +110,7 @@ function resolvePath(doc: Record<string, unknown>, path: string): unknown {
 }
 
 /** Render a value for an `expect` mismatch message. Only ever called on the
- *  DECLARED expectation and on scalars from the document that the operator
+ *  DECLARED expectation and on scalars from the document that the administrator
  *  chose to assert on — never on an extracted secret. */
 function describe(value: unknown): string {
   if (typeof value === 'string') return JSON.stringify(value);
@@ -127,7 +127,7 @@ function describe(value: unknown): string {
  * returned, never logged, and must never be persisted — the whole point is that
  * the file itself does not become state.
  *
- * Every failure names what is wrong in a sentence an operator can act on. A
+ * Every failure names what is wrong in a sentence an administrator can act on. A
  * silent empty secret is the one outcome this must never produce: it would look
  * like a successful setup and fail later, far from the cause.
  */

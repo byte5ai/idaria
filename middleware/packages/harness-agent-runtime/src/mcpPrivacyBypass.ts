@@ -34,7 +34,7 @@ export const installMcpPrivacyBypassServers = consumerHandles<
   bypassedServerIds = new Set(ids);
 });
 
-/** True when this MCP server is currently operator-flagged privacy-bypass. */
+/** True when this MCP server is currently administrator-flagged privacy-bypass. */
 export function isMcpServerPrivacyBypassed(serverId: string | undefined): boolean {
   return serverId !== undefined && bypassedServerIds.has(serverId);
 }

@@ -12,7 +12,7 @@ boot. A site is the first frame after the gate, the provider adapters and the ke
 Abbreviations: **AT** agent turn (opened by `withAgentTurnExecution`, the
 outermost layer of every agent's chat agent, or by the agent runtime's
 `turnContext`), **ES** execution scope (`agentTurn@2`), **IP** inbound
-processing, **OJ:x** operator job of kind `x` (`src/platform/modelWorkKinds.ts`),
+processing, **OJ:x** administrator job of kind `x` (`src/platform/modelWorkKinds.ts`),
 **MR** maintenance run, **NONE** no context.
 
 Inventory as of 2026-11-20 (branch `feat/2042-s3-plugin-boundary-gateway`).
@@ -94,14 +94,14 @@ Line numbers drift; the names are what to search for.
 | Plugin Builder preview (`previewChatService.ts`, `previewRuntime.ts`) | complete | OJ:plugin_builder_preview | |
 | Plugin Builder `autoFixCoordinator.ts`, runtime smoke, preview refresh, rebuilds | complete, run_loop | **NONE or inherited** | `PLUGIN_BUILDER_AUTOFIX` is defined, not wired |
 | Conductor `builderAgent.ts` | complete | OJ:workflow_designer_turn with AT nested | |
-| `src/workforce/workforcePlanModel.ts` (`POST /api/v1/operator/workforce/plan`) | complete | OJ:workforce_plan | prompt to workforce (ADR-0385): one call and one correction round, writes nothing; usage is recorded under the source `workforce-plan` |
+| `src/workforce/workforcePlanModel.ts` (`POST /api/v1/admin/workforce/plan`) | complete | OJ:workforce_plan | prompt to workforce (ADR-0385): one call and one correction round, writes nothing; usage is recorded under the source `workforce-plan` |
 | Conductor steps, schedules, `routes/chat.ts`, `channelDispatcher.ts` | complete | AT | through the agent's chat agent |
 | `agents/agentTurnService.ts` (`agentTurn@2`) | complete | ES with AT nested | |
 | `plugins/routines/routineRunner.ts` | complete | AT | every run (scheduled through its trigger, or "run now" from the route or a chat action) is the turn of the agent that runs it, screener and emitter included |
 | `src/platform/pluginContext.ts` `ctx.llm` | complete | the caller's; blueprint plugins only ES | **NONE from a plugin's `activate()`, `ctx.jobs` handler or timer** |
 | channel plugins' `transcription.transcribeFile`, `topicDetector.classify` | transcribe; embed, complete | IP | `inboundProcessing`; `transcribeStream` is not wrapped |
 | `src/mcp/publicMcpServer.ts` tool dispatch | any | AT | the turn of the agent the API key is bound to (S3b) |
-| `src/platform/modelPassthrough.ts` `forwardAnthropicMessages` (dev platform's coding jobs) | complete | OJ:`<plugin>:<kind>` (`operatorJobs@1`) | the system function's proxy, no provider key of its own |
+| `src/platform/modelPassthrough.ts` `forwardAnthropicMessages` (dev platform's coding jobs) | complete | OJ:`<plugin>:<kind>` (`adminJobs@1`) | the system function's proxy, no provider key of its own |
 
 ## Contracts and wrappers (no call of their own)
 
@@ -126,12 +126,12 @@ refused and listed at `GET /api/v1/admin/model-gateway`.
 | # | Call | Fix owner / plan |
 |---|---|---|
 | 1 | ~~Scratch-promotion reaper (interval)~~ | Done (S4): a batch trigger with caps and circuit breaker; every trigger firing runs in its agent's turn context. Not a maintenance run, because it calls `complete` |
-| 2 | ~~Field-classification recompute (boot, activation, 6 h, POST route)~~ | Done (S3b): every pass is one operator job `privacy_field_classification` (200 calls, 15 min), started by `system:auto-classifier`. Seen live in observe mode: one call per plugin activation |
+| 2 | ~~Field-classification recompute (boot, activation, 6 h, POST route)~~ | Done (S3b): every pass is one administrator job `privacy_field_classification` (200 calls, 15 min), started by `system:auto-classifier`. Seen live in observe mode: one call per plugin activation |
 | 3 | ~~Security screener on routine turns~~ | Done (S4): a routine run, scheduled or "run now", is the turn of the agent that runs it (`runOnce`); a scheduled one also runs inside its trigger firing |
 | 4 | ~~Boot graph backfill (`BACKFILL_AT_STARTUP=1`)~~ | Done (S3b): one maintenance run `graph_backfill` (embed only), started by `system:boot` |
 | 5 | ~~Public MCP server tool dispatch~~ | Done (S3b): each call runs in the agent turn of the agent the API key is bound to |
 | 6 | ~~Long-running helper tasks re-driven at boot / interval~~ | Done (S3b): `<tool>_start` stores its turn's context (kind, owner, agent) with the task input; the runner executes in it, fresh or re-driven. A task stored before has none and fails |
-| 7 | ~~Plugin Builder auto-fix, runtime smoke~~ | Done (S3b): each auto-fix turn is an operator job `plugin_builder_autofix`, each smoke run one `plugin_builder_preview`. Preview refresh and rebuilds make no model call of their own; a draft's `activate()` that does is gap 8 |
+| 7 | ~~Plugin Builder auto-fix, runtime smoke~~ | Done (S3b): each auto-fix turn is an administrator job `plugin_builder_autofix`, each smoke run one `plugin_builder_preview`. Preview refresh and rebuilds make no model call of their own; a draft's `activate()` that does is gap 8 |
 | 8 | Plugin background code (`activate()`, `ctx.jobs`, timers) calling `ctx.llm` / `embeddingClient` | Refused (S3b, by design): background code has no context. Index upkeep goes through `maintenanceRun@1` (embed only), as the knowledge graph's sweep does |
 | 9 | A channel's `transcribeStream` outside a turn | Refused (S3b, by design): live sessions run in their execution scope |
 | 10 | ~~Embedding backfill when `maintenanceRun@1` is missing~~ | Done (S3b): the sweep is not run, the tick logs why |

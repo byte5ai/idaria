@@ -41,7 +41,7 @@ export interface AuthError {
     | 'idp_error'
     | 'state_mismatch'
     | 'callback_invalid';
-  /** Operator-readable message. Goes into log lines, never into HTTP
+  /** Administrator-readable message. Goes into log lines, never into HTTP
    *  bodies (we surface generic errors externally to avoid user-
    *  enumeration). */
   message: string;
@@ -82,7 +82,7 @@ export type PasswordAuthResult = PasswordAuthSuccess | AuthError;
  *                   Still refused (renewal fails closed) but reported as
  *                   retryable (502) rather than as a denial.
  *
- * `message` is operator-readable and goes to logs only, never into HTTP
+ * `message` is administrator-readable and goes to logs only, never into HTTP
  * bodies (same rule as `AuthError.message`).
  */
 export type SessionRevalidation =

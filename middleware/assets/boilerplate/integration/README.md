@@ -5,7 +5,7 @@ mit Zugangsdaten anbinden. Claude-Guide: [CLAUDE.md](./CLAUDE.md) (der
 10-Punkte-Package-Contract). Schwester-Template ohne externes System:
 `../tool/`.
 
-Ein Capability-Plugin liefert Tools, die der Operator einzelnen Agenten
+Ein Capability-Plugin liefert Tools, die der Administrator einzelnen Agenten
 gewährt. Es hat keine Identität und keinen System-Prompt.
 
 Referenz-Implementierungen: `middleware/packages/agent-reference-maximum/`
@@ -23,7 +23,7 @@ toolkit.ts         # Capability → ToolDescriptor (Zod-Input + run)
 registerTools.ts   # jedes Tool → ctx.tools.register
 plugin.ts          # activate(ctx) → registerToolkit → { close() }
 index.ts           # Barrel
-assets/admin-ui/   # optionale Operator-Admin-UI
+assets/admin-ui/   # optionale Admin-UI
 scripts/build-zip.mjs
 ```
 

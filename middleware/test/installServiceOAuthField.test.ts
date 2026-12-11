@@ -128,7 +128,7 @@ describe('Spec 005 — configure with a type:oauth field', () => {
   it('installs without rejecting the oauth field (it is connected post-install)', async () => {
     const { service, pluginId, secrets } = makeDeps();
     const job = service.create(pluginId);
-    // Operator supplies only the visible creds — NOT the hidden oauth field.
+    // Administrator supplies only the visible creds — NOT the hidden oauth field.
     const result = await service.configure(job.id, {
       client_id: 'cid-123',
       client_secret: 'sshh',

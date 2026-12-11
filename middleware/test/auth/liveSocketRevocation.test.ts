@@ -41,7 +41,7 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
  */
 
 const KEY = new TextEncoder().encode('W'.repeat(64));
-const EMAIL = 'operator@example.com';
+const EMAIL = 'admin@example.com';
 const SECOND = 'second@example.com';
 const PASSWORD = 'correct horse battery';
 const RECHECK_MS = 25;
@@ -275,17 +275,17 @@ describe('live channel sockets follow the session that opened them', () => {
 
   it("an admin disabling a user closes that user's socket at once, not the admin's", async () => {
     const h = await start();
-    const operator = await login(h);
+    const admin = await login(h);
     const target = await login(h, SECOND);
-    const operatorWs = await openSocket(h, operator);
+    const adminWs = await openSocket(h, admin);
     const targetWs = await openSocket(h, target);
 
     const closed = closedWithin(targetWs, 2000);
-    const res = await post(h, '/api/v1/admin/users/00000000-0000-4000-8000-00000000a002', operator, { status: 'disabled' });
+    const res = await post(h, '/api/v1/admin/users/00000000-0000-4000-8000-00000000a002', admin, { status: 'disabled' });
     assert.equal(res.status, 200);
     assert.deepEqual(await closed, [4403, 'session revoked']);
-    assert.equal(await echo(operatorWs, 'still mine'), 'still mine');
-    operatorWs.close();
-    await once(operatorWs, 'close');
+    assert.equal(await echo(adminWs, 'still mine'), 'still mine');
+    adminWs.close();
+    await once(adminWs, 'close');
   });
 });

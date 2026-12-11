@@ -4,7 +4,7 @@
  * The kernel's own defaults are tuned for self-hosters on a LAN. Some of them
  * are wrong for a single-user app where user and services share one machine.
  * Each entry here says which default it overrides and why; an explicit value in
- * the user's environment always wins, so an operator can still opt back in.
+ * the user's environment always wins, so an administrator can still opt back in.
  */
 
 import path from 'node:path';

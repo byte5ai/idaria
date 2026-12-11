@@ -38,7 +38,7 @@ import type { AgentSpecSkeleton } from './types.js';
  *   - 'timeout': handler hung past `toolTimeoutMs`.
  *
  * Setup-fields / secrets: every key gets the stub value `'smoke-test'` on a
- * separate activation with `ctx.smokeMode === true` — never the operator's
+ * separate activation with `ctx.smokeMode === true` — never the administrator's
  * test credentials of the warm preview (#1778, ADR-0059).
  */
 
@@ -74,7 +74,7 @@ export type RuntimeSmokeReason =
  * `empty_warning`— response matched the schema but returned an empty
  *                  array for an external_reads-declared endpoint. NOT a
  *                  failure (a freshly-installed Odoo with 0 employees is
- *                  legitimate); surfaced so the operator can spot config
+ *                  legitimate); surfaced so the administrator can spot config
  *                  drift, but `result.ok` stays true.
  * `schema_violation` — response body is missing the required `ok` field
  *                  (or `ok` is not a boolean). The most common Builder
@@ -175,7 +175,7 @@ const SMOKE_STUB_VALUE = 'smoke-test';
  * Lower-level helper: invoke each tool on an already-activated
  * PreviewHandle, then probe contributed admin-route GET endpoints
  * (Theme D). `runRuntimeSmoke` calls it on its own stub activation; never
- * call it on the warm preview handle, which holds the operator's test
+ * call it on the warm preview handle, which holds the administrator's test
  * credentials (#1778).
  *
  * Phase order:
@@ -741,7 +741,7 @@ function matchesExternalRead(endpoint: string, ids: Set<string>): boolean {
  * Empty-detection: a 2xx body with `ok:true` whose only non-`ok`
  * payload field is an empty array. Conservative — a body shaped like
  * `{ ok: true, items: [], page: 1 }` is NOT flagged because a numeric
- * field is present (operator likely paginating). Only flags the simple
+ * field is present (administrator likely paginating). Only flags the simple
  * "wrapper around an empty array" case.
  */
 function containsEmptyArrayPayload(body: unknown): boolean {

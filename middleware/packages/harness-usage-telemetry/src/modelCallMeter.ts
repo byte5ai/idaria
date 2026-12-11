@@ -5,7 +5,7 @@
  * before it reaches its backend, and this module decides what that does:
  *
  *   1. **Execution context.** Every model call runs in exactly one execution
- *      context (agent turn, execution scope, inbound processing, operator job,
+ *      context (agent turn, execution scope, inbound processing, administrator job,
  *      maintenance run), which says whose budget it uses and what it may do.
  *      A call outside any context is refused in `enforce` mode and recorded
  *      in `observe` mode (the expand step: the live instance keeps working
@@ -49,13 +49,13 @@ export type ExecutionContextKind =
   | 'agent_turn'
   | 'execution_scope'
   | 'inbound_processing'
-  | 'operator_job'
+  | 'admin_job'
   | 'maintenance_run';
 
 export interface ModelExecutionContext {
   readonly kind: ExecutionContextKind;
   /** Whose it is: the agent slug (agent turn, inbound processing), the scope
-   *  id, the operator job id, the maintenance run id. */
+   *  id, the administrator job id, the maintenance run id. */
   readonly ownerId: string;
   /** The agent the call is charged to, where there is one. */
   readonly agentSlug?: string;
@@ -193,7 +193,7 @@ function check(operation: ModelOperation = 'complete'): void {
   context ??= ambient;
 
   if (gateway.instanceHalt !== undefined) {
-    refuse(innermost, new ModelCallRefusedError('kill_switch', `stopped by an operator (${gateway.instanceHalt})`));
+    refuse(innermost, new ModelCallRefusedError('kill_switch', `stopped by an administrator (${gateway.instanceHalt})`));
   }
 
   if (!context) {
@@ -224,7 +224,7 @@ function check(operation: ModelOperation = 'complete'): void {
       }
       if (c.agentSlug !== undefined) {
         const halt = gateway.haltedAgents.get(c.agentSlug);
-        if (halt !== undefined) refuse(innermost, new ModelCallRefusedError('kill_switch', `agent '${c.agentSlug}' stopped by an operator (${halt})`));
+        if (halt !== undefined) refuse(innermost, new ModelCallRefusedError('kill_switch', `agent '${c.agentSlug}' stopped by an administrator (${halt})`));
       }
     }
   }

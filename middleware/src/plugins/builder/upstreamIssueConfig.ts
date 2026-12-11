@@ -3,7 +3,7 @@
  *
  * Defaults to `byte5ai/idaria` with the standard
  * `from-builder-bot` + `needs-triage` labels. Env-overrides let
- * Forks point at a different upstream — but the operator-facing
+ * Forks point at a different upstream — but the administrator-facing
  * allowlist + setup-wizard warning lands in Block 10 of the plan
  * so an accidental switch (e.g. a Fork still pointing at byte5ai)
  * is caught at first build.
@@ -36,7 +36,7 @@ export function loadUpstreamIssueConfig(
 
 /**
  * Allowlist of upstream targets the platform happily accepts without
- * an operator-facing confirmation. Anything outside the allowlist
+ * an administrator-facing confirmation. Anything outside the allowlist
  * surfaces a setup-wizard warning at first build (Block 10).
  */
 export const UPSTREAM_ALLOWLIST: ReadonlyArray<{
@@ -57,7 +57,7 @@ function nonEmpty(v: string | undefined): string | null {
 /**
  * GitHub-App credentials for the optional direct-create path (Issue #206,
  * v1.2). All three are DEPLOYMENT secrets — they live only in the
- * operator's environment, never in the repo. When any is missing the
+ * administrator's environment, never in the repo. When any is missing the
  * loader returns `null` and the platform stays on browser-submit.
  *
  *   GITHUB_APP_ID                — numeric App id

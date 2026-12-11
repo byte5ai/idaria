@@ -515,7 +515,7 @@ function observationKey(field: FieldKey): string {
 }
 
 /**
- * The drained observations to persist. A `cleared` one (an operator rule
+ * The drained observations to persist. A `cleared` one (an administrator rule
  * let the field through in clear) only counts a sighting of a field the page
  * already lists — the shield reports it so an auto-approved field keeps being
  * re-vetted; it never creates a candidate of its own.

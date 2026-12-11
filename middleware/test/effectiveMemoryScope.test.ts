@@ -70,7 +70,7 @@ test('context-free branch grants the agent tier read-WRITE (no ro: modifier)', (
   // Arrange / Act
   const scope = effectiveMemoryScope('public', contextFreeAxes());
 
-  // Assert — operator UI / CLI turns must keep writing where they write today.
+  // Assert — admin UI / CLI turns must keep writing where they write today.
   assert.ok(scope.includes('private:public:*'));
   assert.ok(!scope.some((p) => p.startsWith('ro:')));
 });
@@ -431,7 +431,7 @@ test('enforce-strict names WHY the context was refused', () => {
 });
 
 test('the default mode does not audit context-free turns', () => {
-  // Arrange — operator UI and CLI turns are legitimately context-free; logging
+  // Arrange — admin UI and CLI turns are legitimately context-free; logging
   // each one at security-audit level would bury the strict-mode signal.
   const { lines, log } = sink();
 
@@ -445,7 +445,7 @@ test('the default mode does not audit context-free turns', () => {
 test('the default mode DOES audit a broken axes object', () => {
   // `context-free` is a legitimate turn shape and stays quiet above. These two
   // are not: they only happen when a channel plugin emits a broken axes object,
-  // and the audit line is the only signal an operator gets that context memory
+  // and the audit line is the only signal an administrator gets that context memory
   // silently stopped working for that plugin. Suppressing them outside strict
   // mode — the mode production does NOT run — made the JSDoc's promise false
   // and left the failure invisible.
