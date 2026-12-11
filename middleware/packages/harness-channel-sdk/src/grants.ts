@@ -7,25 +7,25 @@
  * separate:
  *
  *  - a **direct grant** to a `user:` principal, and
- *  - a **role grant**, held by everyone who currently holds that role.
+ *  - a **group grant**, held by everyone who is currently in that group.
  *
- * Role grants are why #333 had to land first. A principal's capabilities are
- * the union of their direct grants and the grants of every role they hold, and
- * "every role they hold" is exactly what `RoleSourceRegistry` answers.
+ * Group grants are why #333 had to land first. A principal's capabilities are
+ * the union of their direct grants and the grants of every group they are in, and
+ * "every group they are in" is exactly what `GroupSourceRegistry` answers.
  *
  * ## Union here, intersection there — and both are deliberate
  *
- * Within one principal, capabilities UNION: holding two roles gives you the
+ * Within one principal, capabilities UNION: being in two groups gives you the
  * powers of both. Across the audience they INTERSECT: a room may only do what
  * everyone in it may do. Getting these backwards in either direction is a
  * privilege bug, so they live in separate modules with the reasoning stated in
  * both.
  *
- * ## A partial role lookup must not produce a capability set
+ * ## A partial group lookup must not produce a capability set
  *
- * #333 phase 2 made "we could not read a role source" a distinct outcome rather
+ * #333 phase 2 made "we could not read a group source" a distinct outcome rather
  * than an empty list. That distinction has to survive the trip here, because a
- * capability set built from partially-known roles is a LOWER BOUND — and the
+ * capability set built from partially-known groups is a LOWER BOUND — and the
  * floor cannot tell a lower bound from a real answer once it is just a `Set`.
  *
  * Reading it as a real answer fails in the direction that matters:
@@ -36,20 +36,20 @@
  *    so an operator sees "the floor forbids it" and never learns a directory
  *    was down.
  *
- * So {@link resolveCapabilities} refuses: a partial role lookup yields
+ * So {@link resolveCapabilities} refuses: a partial group lookup yields
  * `undefined`, which `resolveAudience` turns into an `unresolved` member, which
  * closes the floor with a reason an operator can act on.
  */
 
 import type { Capability, ResolvedAudienceMember } from './audienceFloor.js';
 import { canonicalizePrincipalRef, principalRef, type Principal } from './principal.js';
-import type { RoleSourceRegistry } from './roleSource.js';
+import type { GroupSourceRegistry } from './groupSource.js';
 
 /**
  * Where capability grants are read from.
  *
  * Intentionally two narrow lookups rather than one "give me everything" call:
- * the role side is fanned out over however many roles a principal holds, and a
+ * the group side is fanned out over however many groups a principal is in, and a
  * store backed by SQL wants to see them as separate, cacheable questions.
  *
  * Implementations live outside this package. A store that cannot answer must
@@ -59,8 +59,8 @@ import type { RoleSourceRegistry } from './roleSource.js';
 export interface GrantStore {
   /** Capabilities granted directly to this principal. */
   directGrants(principal: Principal): Promise<readonly Capability[]>;
-  /** Capabilities granted to a role, held by whoever currently holds it. */
-  roleGrants(roleKey: string): Promise<readonly Capability[]>;
+  /** Capabilities granted to a group, held by whoever is currently in it. */
+  groupGrants(groupKey: string): Promise<readonly Capability[]>;
   /**
    * Capabilities explicitly FORBIDDEN to this principal, whatever their grants
    * say. Unioned across the audience and subtracted from the intersection — see
@@ -74,8 +74,8 @@ export interface GrantStore {
    * than return `[]` when it cannot read them — same rule as the grant side.
    */
   directDenials?(principal: Principal): Promise<readonly Capability[]>;
-  /** Capabilities forbidden to everyone currently holding this role. */
-  roleDenials?(roleKey: string): Promise<readonly Capability[]>;
+  /** Capabilities forbidden to everyone currently in this group. */
+  groupDenials?(groupKey: string): Promise<readonly Capability[]>;
 }
 
 /**
@@ -84,28 +84,28 @@ export interface GrantStore {
  * Returns `undefined` — meaning "unresolved", which closes the floor — when the
  * answer would be a lower bound rather than a fact:
  *
- *  - the principal's role lookup came back `partial` (a role source was down),
+ *  - the principal's group lookup came back `partial` (a group source was down),
  *  - or the grant store threw.
  *
  * Both are outages, and an outage must not read as policy.
  *
- * A `role:` principal is not an audience member: rooms contain people, and
- * #333's registry already refuses to resolve roles-of-a-role. Passing one is a
+ * A `group:` principal is not an audience member: rooms contain people, and
+ * #333's registry already refuses to resolve groups-of-a-group. Passing one is a
  * caller error, so it resolves to `undefined` rather than being quietly
- * expanded into its holders — expansion is `RoleHolderRegistry`'s job and doing
+ * expanded into its members — expansion is `GroupMemberRegistry`'s job and doing
  * it here would hide which of the two happened.
  */
 export async function resolveCapabilities(
   principal: Principal,
-  roles: RoleSourceRegistry,
+  groups: GroupSourceRegistry,
   grants: GrantStore,
 ): Promise<ResolvedAudienceMember | undefined> {
   if (principal.kind !== 'user') return undefined;
 
   try {
-    const roleLookup = await roles.resolveRoles(principal);
+    const groupLookup = await groups.resolveGroups(principal);
     // A lower bound is not an answer. See the module header.
-    if (roleLookup.partial) return undefined;
+    if (groupLookup.partial) return undefined;
 
     const capabilities = new Set<Capability>();
     for (const capability of await grants.directGrants(principal)) {
@@ -123,25 +123,25 @@ export async function resolveCapabilities(
       if (trimmed.length > 0) denials.add(trimmed);
     }
 
-    // Role keys keep their case (#333 phase 1: `createRole` writes them
-    // verbatim), so they are canonicalized with the ROLE rule before lookup —
+    // Group keys keep their case (#333 phase 1: `createGroup` writes them
+    // verbatim), so they are canonicalized with the GROUP rule before lookup —
     // lowercasing here would miss every mixed-case grant row.
-    const perRole = await Promise.all(
-      roleLookup.roles.map((role) => grants.roleGrants(canonicalizePrincipalRef('role', role))),
+    const perGroup = await Promise.all(
+      groupLookup.groups.map((group) => grants.groupGrants(canonicalizePrincipalRef('group', group))),
     );
-    for (const granted of perRole) {
+    for (const granted of perGroup) {
       for (const capability of granted) {
         const trimmed = capability.trim();
         if (trimmed.length > 0) capabilities.add(trimmed);
       }
     }
 
-    const perRoleDenials = await Promise.all(
-      roleLookup.roles.map(
-        (role) => grants.roleDenials?.(canonicalizePrincipalRef('role', role)) ?? [],
+    const perGroupDenials = await Promise.all(
+      groupLookup.groups.map(
+        (group) => grants.groupDenials?.(canonicalizePrincipalRef('group', group)) ?? [],
       ),
     );
-    for (const forbidden of perRoleDenials) {
+    for (const forbidden of perGroupDenials) {
       for (const capability of forbidden) {
         const trimmed = capability.trim();
         if (trimmed.length > 0) denials.add(trimmed);
@@ -162,14 +162,14 @@ export async function resolveCapabilities(
  * grants declaratively rather than in a database.
  *
  * Direct grants are keyed by the principal's canonical wire form so a
- * differently-cased id cannot miss its own grants; role grants are keyed by the
- * role key with its case intact, matching `conductor_roles`.
+ * differently-cased id cannot miss its own grants; group grants are keyed by the
+ * group key with its case intact, matching `conductor_groups`.
  */
 export class InMemoryGrantStore implements GrantStore {
   private readonly direct = new Map<string, Set<Capability>>();
-  private readonly byRole = new Map<string, Set<Capability>>();
+  private readonly byGroup = new Map<string, Set<Capability>>();
   private readonly directDenied = new Map<string, Set<Capability>>();
-  private readonly roleDenied = new Map<string, Set<Capability>>();
+  private readonly groupDenied = new Map<string, Set<Capability>>();
 
   grantToPrincipal(principal: Principal, ...capabilities: Capability[]): this {
     const key = principalKey(principal);
@@ -179,11 +179,11 @@ export class InMemoryGrantStore implements GrantStore {
     return this;
   }
 
-  grantToRole(roleKey: string, ...capabilities: Capability[]): this {
-    const key = canonicalizePrincipalRef('role', roleKey);
-    const set = this.byRole.get(key) ?? new Set<Capability>();
+  grantToGroup(groupKey: string, ...capabilities: Capability[]): this {
+    const key = canonicalizePrincipalRef('group', groupKey);
+    const set = this.byGroup.get(key) ?? new Set<Capability>();
     for (const c of capabilities) set.add(c);
-    this.byRole.set(key, set);
+    this.byGroup.set(key, set);
     return this;
   }
 
@@ -191,8 +191,8 @@ export class InMemoryGrantStore implements GrantStore {
     return [...(this.direct.get(principalKey(principal)) ?? [])];
   }
 
-  async roleGrants(roleKey: string): Promise<readonly Capability[]> {
-    return [...(this.byRole.get(canonicalizePrincipalRef('role', roleKey)) ?? [])];
+  async groupGrants(groupKey: string): Promise<readonly Capability[]> {
+    return [...(this.byGroup.get(canonicalizePrincipalRef('group', groupKey)) ?? [])];
   }
 
   /** Forbid a capability outright — beats any grant the principal holds. */
@@ -204,11 +204,11 @@ export class InMemoryGrantStore implements GrantStore {
     return this;
   }
 
-  denyToRole(roleKey: string, ...capabilities: Capability[]): this {
-    const key = canonicalizePrincipalRef('role', roleKey);
-    const set = this.roleDenied.get(key) ?? new Set<Capability>();
+  denyToGroup(groupKey: string, ...capabilities: Capability[]): this {
+    const key = canonicalizePrincipalRef('group', groupKey);
+    const set = this.groupDenied.get(key) ?? new Set<Capability>();
     for (const c of capabilities) set.add(c);
-    this.roleDenied.set(key, set);
+    this.groupDenied.set(key, set);
     return this;
   }
 
@@ -216,8 +216,8 @@ export class InMemoryGrantStore implements GrantStore {
     return [...(this.directDenied.get(principalKey(principal)) ?? [])];
   }
 
-  async roleDenials(roleKey: string): Promise<readonly Capability[]> {
-    return [...(this.roleDenied.get(canonicalizePrincipalRef('role', roleKey)) ?? [])];
+  async groupDenials(groupKey: string): Promise<readonly Capability[]> {
+    return [...(this.groupDenied.get(canonicalizePrincipalRef('group', groupKey)) ?? [])];
   }
 }
 

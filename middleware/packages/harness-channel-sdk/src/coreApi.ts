@@ -239,7 +239,7 @@ export interface CoreApi {
   /**
    * Register the channel's targeted-send (DM one participant) capability
    * (#330 B3). Optional — same feature-detect + deactivate lifecycle as
-   * {@link registerRosterProvider}. Principal→user resolution (incl. role
+   * {@link registerRosterProvider}. Principal→user resolution (incl. group
    * fan-out) happens in the kernel; the provider only ever delivers to one
    * already-resolved user.
    */

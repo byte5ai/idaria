@@ -1,122 +1,122 @@
 /**
- * #333 Phase 3 — role → holders, resolved from pluggable sources.
+ * #333 Phase 3 — group → members, resolved from pluggable sources.
  *
- * Phase 2 answered "what roles does this principal have?". This is the inverse
+ * Phase 2 answered "what groups does this principal have?". This is the inverse
  * direction, and it is the one Conductor already depends on:
- * `conductor/roleStore.ts:22` calls an external resolver "a follow-up", and the
+ * `conductor/groupStore.ts:22` calls an external resolver "a follow-up", and the
  * Phase-0 spec (§6) assigns that follow-up to #333.
  *
- * Today a role's holders come only from `conductor_role_assignments`. With an
- * Entra group or an Odoo HR org chart as a source, the holder set becomes a
+ * Today a group's members come only from `conductor_group_members`. With an
+ * Entra group or an Odoo HR org chart as a source, the member set becomes a
  * union across systems — which introduces a state that could not exist before:
- * **a partially-known holder list**.
+ * **a partially-known member list**.
  *
  * ## Why partiality is not a nicety here
  *
- * Conductor makes three decisions from the holder list, and two of them fail
+ * Conductor makes three decisions from the member list, and two of them fail
  * OPEN if a shrunken list is mistaken for the truth:
  *
  * | Decision | Shrunken list does what | |
  * |---|---|---|
- * | "may this responder resolve the await?" | rejects a real holder | fail-closed, safe |
+ * | "may this responder resolve the await?" | rejects a real member | fail-closed, safe |
  * | **`quorum='all'` completeness** | **completes with too few approvals** | fail-OPEN |
- * | **"role has no holder → take the fallback"** | **skips the human step entirely** | fail-OPEN |
+ * | **"group has no member → take the fallback"** | **skips the human step entirely** | fail-OPEN |
  *
  * A four-eyes approval silently becoming two-eyes during a directory outage, or
  * an approval step being skipped altogether, are exactly the outcomes an
  * approval workflow exists to prevent. So this module never hands out a bare
- * `string[]`: {@link AggregateHolderLookup} carries `partial`, and the callers
+ * `string[]`: {@link AggregateMemberLookup} carries `partial`, and the callers
  * that can fail open are required to consult it.
  *
- * Same discipline as `roleSource.ts` and, before it, `ScopeId`'s `unscoped` and
+ * Same discipline as `groupSource.ts` and, before it, `ScopeId`'s `unscoped` and
  * `Principal`'s `undefined`: **absence is a type, not a value.**
  */
 
 import { canonicalizePrincipalRef } from './principal.js';
 
-/** Why a source could not answer. Never means "this role has no holders". */
-export type HolderLookupUnavailableCode =
+/** Why a source could not answer. Never means "this group has no members". */
+export type MemberLookupUnavailableCode =
   /** The backing directory/API failed, timed out, or refused the read. */
   | 'source_error'
   /** Registered but not configured enough to answer yet. */
   | 'not_configured'
-  /** The source has no concept of this role (not an error — it simply is not its role). */
-  | 'unknown_role';
+  /** The source has no concept of this group (not an error — it simply is not its group). */
+  | 'unknown_group';
 
 /**
- * One source's answer about one role key.
+ * One source's answer about one group key.
  *
- * `resolved` with an empty `holders` array is a real answer: this source knows
- * the role and nobody currently holds it. That is what legitimately triggers
+ * `resolved` with an empty `members` array is a real answer: this source knows
+ * the group and nobody is currently in it. That is what legitimately triggers
  * Conductor's fallback path — and it is precisely what `unavailable` must never
  * be mistaken for.
  */
-export type HolderLookup =
-  | { readonly outcome: 'resolved'; readonly holders: readonly string[] }
+export type MemberLookup =
+  | { readonly outcome: 'resolved'; readonly members: readonly string[] }
   | {
       readonly outcome: 'unavailable';
-      readonly code: HolderLookupUnavailableCode;
+      readonly code: MemberLookupUnavailableCode;
       /** Operator-readable. Belongs in logs, never in an HTTP body. */
       readonly message: string;
     };
 
 /**
- * A pluggable origin of role-holder facts — the local assignment table, an
+ * A pluggable origin of group-member facts — the local assignment table, an
  * Entra group, an Odoo HR reporting line.
  *
  * The local Conductor store is registered as one of these rather than being
  * special-cased, so composition has exactly one code path and the local store
  * enjoys the same failure handling as any remote directory.
  */
-export interface RoleHolderSource {
+export interface GroupMemberSource {
   readonly id: string;
   readonly displayName: string;
   /**
-   * Current holders of `roleKey`, as principal ids.
+   * Current members of `groupKey`, as principal ids.
    *
    * Implementations should **return** `unavailable` rather than throw; the
    * registry defends against throwing anyway, because one unreachable directory
    * must not take down a run.
    */
-  holdersFor(roleKey: string): Promise<HolderLookup>;
+  membersFor(groupKey: string): Promise<MemberLookup>;
 }
 
 /**
  * The union across every active source.
  *
- * `partial` means `holders` is a LOWER BOUND: more people may hold this role
+ * `partial` means `members` is a LOWER BOUND: more people may be in this group
  * than are listed. Nothing may be concluded from an id's absence — in
- * particular not "this role has no holders" and not "everyone required has
+ * particular not "this group has no members" and not "everyone required has
  * answered".
  */
-export interface AggregateHolderLookup {
+export interface AggregateMemberLookup {
   /** Canonical (trim + lowercase), de-duplicated, sorted for comparability. */
-  readonly holders: readonly string[];
+  readonly members: readonly string[];
   /** True iff at least one active source failed to answer. */
   readonly partial: boolean;
   /** Per-source outcome, in registration order. For operator diagnostics. */
-  readonly bySource: readonly { readonly sourceId: string; readonly lookup: HolderLookup }[];
+  readonly bySource: readonly { readonly sourceId: string; readonly lookup: MemberLookup }[];
 }
 
 /**
- * The superset of holder sources the operator allowed. Immutable after boot;
+ * The superset of member sources the operator allowed. Immutable after boot;
  * the admin UI may only activate what is already here.
  *
  * Same two-tier gate as `auth/providerRegistry.ts`, and for a sharper reason: a
- * holder source decides **who may approve**. Registering one silently would let
+ * member source decides **who may approve**. Registering one silently would let
  * an attacker nominate themselves as an approver with no login event to notice.
  */
-export class RoleHolderCatalog {
-  private readonly sources = new Map<string, RoleHolderSource>();
+export class GroupMemberCatalog {
+  private readonly sources = new Map<string, GroupMemberSource>();
 
-  add(source: RoleHolderSource): void {
+  add(source: GroupMemberSource): void {
     if (this.sources.has(source.id)) {
-      throw new Error(`role-holder catalog id collision: ${source.id} already added`);
+      throw new Error(`group-member catalog id collision: ${source.id} already added`);
     }
     this.sources.set(source.id, source);
   }
 
-  get(id: string): RoleHolderSource | undefined {
+  get(id: string): GroupMemberSource | undefined {
     return this.sources.get(id);
   }
 
@@ -124,18 +124,18 @@ export class RoleHolderCatalog {
     return this.sources.has(id);
   }
 
-  list(): RoleHolderSource[] {
+  list(): GroupMemberSource[] {
     return Array.from(this.sources.values());
   }
 }
 
-/** The currently-active holder sources, in registration order. */
-export class RoleHolderRegistry {
-  private readonly sources = new Map<string, RoleHolderSource>();
+/** The currently-active member sources, in registration order. */
+export class GroupMemberRegistry {
+  private readonly sources = new Map<string, GroupMemberSource>();
 
-  register(source: RoleHolderSource): void {
+  register(source: GroupMemberSource): void {
     if (this.sources.has(source.id)) {
-      throw new Error(`role-holder source id collision: ${source.id} already registered`);
+      throw new Error(`group-member source id collision: ${source.id} already registered`);
     }
     this.sources.set(source.id, source);
   }
@@ -144,7 +144,7 @@ export class RoleHolderRegistry {
    * Activate a catalogued source by id. `false` means "not catalogued" and must
    * be treated as refused — never worked around by constructing the source.
    */
-  activate(catalog: RoleHolderCatalog, id: string): boolean {
+  activate(catalog: GroupMemberCatalog, id: string): boolean {
     const source = catalog.get(id);
     if (!source) return false;
     if (this.sources.has(id)) return true;
@@ -160,7 +160,7 @@ export class RoleHolderRegistry {
     return this.sources.has(id);
   }
 
-  list(): RoleHolderSource[] {
+  list(): GroupMemberSource[] {
     return Array.from(this.sources.values());
   }
 
@@ -169,12 +169,12 @@ export class RoleHolderRegistry {
   }
 
   /**
-   * Union the holders every active source reports for `roleKey`.
+   * Union the members every active source reports for `groupKey`.
    *
-   * Holder ids are canonicalized with the **user** rule (trim + lowercase),
-   * because a holder id IS a user principal — the same rule
+   * Member ids are canonicalized with the **user** rule (trim + lowercase),
+   * because a member id IS a user principal — the same rule
    * `canonicalizePrincipalId` applies before Conductor's case-sensitive `=`
-   * comparisons. Role KEYS keep their case; holder ids do not. Mixing the two
+   * comparisons. Group KEYS keep their case; member ids do not. Mixing the two
    * rules up is a silent routing miss (see `principal.ts`).
    *
    * Sources are queried concurrently, and a throwing source becomes
@@ -182,42 +182,42 @@ export class RoleHolderRegistry {
    * and still sets `partial`, so it cannot disappear quietly.
    *
    * With no active sources the result is `partial: false` and empty: a
-   * deployment that configured nothing has genuinely no holders, which is a
+   * deployment that configured nothing has genuinely no members, which is a
    * complete answer rather than a failed lookup.
    */
-  async resolveHolders(roleKey: string): Promise<AggregateHolderLookup> {
+  async resolveMembers(groupKey: string): Promise<AggregateMemberLookup> {
     const bySource = await Promise.all(
       this.list().map(async (source) => ({
         sourceId: source.id,
-        lookup: await safeHoldersFor(source, roleKey),
+        lookup: await safeMembersFor(source, groupKey),
       })),
     );
 
-    const holders = new Set<string>();
+    const members = new Set<string>();
     let partial = false;
     for (const { lookup } of bySource) {
       if (lookup.outcome === 'unavailable') {
         partial = true;
         continue;
       }
-      for (const holder of lookup.holders) {
-        const canonical = canonicalizePrincipalRef('user', holder);
-        if (canonical.length > 0) holders.add(canonical);
+      for (const member of lookup.members) {
+        const canonical = canonicalizePrincipalRef('user', member);
+        if (canonical.length > 0) members.add(canonical);
       }
     }
 
-    return { holders: [...holders].sort(), partial, bySource };
+    return { members: [...members].sort(), partial, bySource };
   }
 }
 
-async function safeHoldersFor(source: RoleHolderSource, roleKey: string): Promise<HolderLookup> {
+async function safeMembersFor(source: GroupMemberSource, groupKey: string): Promise<MemberLookup> {
   try {
-    return await source.holdersFor(roleKey);
+    return await source.membersFor(groupKey);
   } catch (err) {
     return {
       outcome: 'unavailable',
       code: 'source_error',
-      message: `role-holder source ${source.id} threw: ${err instanceof Error ? err.message : String(err)}`,
+      message: `group-member source ${source.id} threw: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }

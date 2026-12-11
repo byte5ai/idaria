@@ -50,7 +50,7 @@ export type PeopleDirectoryUnavailableCode =
  * A provider's answer to one search. `resolved` with `people: []` is a real
  * answer (nobody matches); `partial: true` means the provider could only read
  * part of its directory (page cap, throttling) so an absence proves nothing.
- * Same "absence is a type" discipline as `roleHolderSource.ts`.
+ * Same "absence is a type" discipline as `groupMemberSource.ts`.
  */
 export type PeopleDirectoryLookup =
   | { readonly outcome: 'resolved'; readonly people: readonly PeopleDirectoryEntry[]; readonly partial: boolean }
