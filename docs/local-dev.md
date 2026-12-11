@@ -96,7 +96,7 @@ Die Daten stehen oben in der Datei (`WORKFORCE`).
 | Jonas | Buchhaltung | Rolle `buchhaltung`, alle Kanäle | wird gefragt, fragt selbst nicht |
 | Lea | Kundenservice | alle, Teams + Telegram | |
 | Paul | Recherche | niemand | nur über Rückfragen erreichbar |
-| Runde | Facilitator | alle, Teams | Archetyp `facilitator` |
+| Runde | Moderator | alle, Teams | Blueprint `moderator` |
 | Otto | IT-Betrieb | Rolle `it`, Teams | deaktiviert |
 
 Die drei Rollen sind Gruppen (ADR 0424): der Seed legt `vertrieb`, `buchhaltung` und `it` über die
@@ -329,7 +329,7 @@ löschen und die Azure-Ressourcen (Ressourcengruppe, App-Registrierung) im Porta
 `idaria-dev scenario --sales` legt das Sales-Funnel-Team an (ADR 0384–0390,
 0421). Es nutzt dasselbe Skript und dieselben Schalter wie das Management-Szenario
 (`--refresh-avatars`, `--only-for`, `--lead-for-everyone`, `--teams`); die Daten stehen im Objekt
-`SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Bauplan für die Anlage auf Azure.
+`SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Ablauf für die Anlage auf Azure.
 
 | Agent | Rolle | Plugins | Erreichbar |
 |---|---|---|---|

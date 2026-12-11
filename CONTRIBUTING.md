@@ -209,8 +209,8 @@ Three rules keep that from turning into a surprise at the end:
 - **Terminology**: [`docs/terminology.md`](docs/terminology.md) is binding
   for code, docs, specs, UI texts, API descriptions, issues, pull requests
   and plugin manifests in this repo and every `idaria-*` sister repo. Use
-  its terms with exactly its meanings (agent, archetype, capability plugin,
-  archetype plugin, skill, channel, management layer, …); retired terms such
+  its terms with exactly its meanings (agent, blueprint, capability plugin,
+  blueprint plugin, skill, channel, management layer, …); retired terms such
   as "orchestrator" as a product concept are not used.
 
 ## Security guidelines

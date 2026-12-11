@@ -135,19 +135,19 @@ Netz für alles, was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe 
 **Agentenmodell (verbindlich):** Wer Agenten, Plugins, Kanäle, Modelle, Routing, Memory,
 Trigger oder Antwortdarstellung anfasst, liest vorher `docs/terminology.md` und die ADRs
 0012–0022 in `docs/adr/` (virtuelle Mitarbeiter, kein Orchestrator-Agent, Plugins nur als
-Lieferform, Archetypen, Model-Gateway, Konsultation, Diskretion, Trigger, Deterministic
-first, native Facilitators). Wer Facilitator-Sitzungen anfasst, liest zusätzlich ADR-0026
+Lieferform, Blueprints, Model-Gateway, Konsultation, Diskretion, Trigger, Deterministic
+first, native Moderatoren). Wer Moderator-Sitzungen anfasst, liest zusätzlich ADR-0026
 (Lesetabelle und Link-Anfrage liegen im Kernel, Sprechererkennung setzt nie Autorschaft). Änderungen zahlen auf diese Konzepte ein; wer eine andere
 Richtung braucht, schreibt ein neues ADR, das das betroffene ablöst, statt dagegen zu bauen.
 
-**Facilitator-Entscheidungen (ADR 0023, #2060/#2066):** Facilitators dürfen Arbeitsmodi als
-Moderationsmethoden haben; Route und Build lehnen für jeden Nicht-`standard`-Archetyp
+**Moderator-Entscheidungen (ADR 0023, #2060/#2066):** Moderatoren dürfen Arbeitsmodi als
+Moderationsmethoden haben; Route und Build lehnen für jeden Nicht-`standard`-Blueprint
 Identitätsersatz ab (`workingModeIdentity.ts`, `services/workingModeContract.ts`), dazu
-Neutralitätsvertrag und `requires_tools`. Einstellungen pro Agent deklariert der Archetyp
-(`archetype.agent_settings`); der Kernel validiert, speichert (`agents.archetype_settings`)
-und gibt sie als `AgentProfile.archetypeSettings` ans Plugin; nicht gesetzt = Instanz-
+Neutralitätsvertrag und `requires_tools`. Einstellungen pro Agent deklariert der Blueprint
+(`blueprint.agent_settings`); der Kernel validiert, speichert (`agents.blueprint_settings`)
+und gibt sie als `AgentProfile.blueprintSettings` ans Plugin; nicht gesetzt = Instanz-
 Einstellung des Plugins. Readiness ist pro Kanal-Identität (`own_identity_channels`), Teams
-wird nur für Teams geprüft. Persönlichkeitsgrenzen bleiben im Kernel (`services/facilitatorContract.ts`).
+wird nur für Teams geprüft. Persönlichkeitsgrenzen bleiben im Kernel (`services/moderatorContract.ts`).
 
 **Kanal-getriggerte Workflows (ADR 0028):** Eine Nachricht an einen Bot startet nur Workflows,
 deren Agent-Schritte alle als der Agent dieses Bots laufen (`ConductorEventRouter` mit
@@ -155,7 +155,7 @@ deren Agent-Schritte alle als der Agent dieses Bots laufen (`ConductorEventRoute
 statt einen Lauf zu starten, den `assertChannelOriginAllows` am Agent-Schritt ohnehin ablehnt.
 Die Schritt-Regel bleibt als zweite Linie.
 
-**Facilitator-Abnahme und Audio (ADR 0029, ADR 0031, #2068):** Die Abnahmematrix für Spec B §9
+**Moderator-Abnahme und Audio (ADR 0029, ADR 0031, #2068):** Die Abnahmematrix für Spec B §9
 (Kriterien 1–64) liegt in `idaria-agent-facilitator` (`docs/acceptance-matrix.md`, geprüft von
 `scripts/check-acceptance-matrix.mjs` in dessen CI). Wer ein Kriterium ändert oder einen
 Kernel-Test aus der Matrix umbenennt, passt die Matrix an. #584 (Audio-Meeting-Source: Sidecar
@@ -171,7 +171,7 @@ Routing-Form aus Spec 2042 §5.3 (`user:discord-user:<id>`, `user:<e-mail>`) und
 Kanal-User (Web-Chat). Wer die Routing-Form im Tool braucht, bildet sie mit
 `channelUserPrincipal` aus `callerUserRef`.
 Eine Audio-Quelle deklariert nur `transcribed_speech` (Vertrag `transcription@1`,
-Capability-Snapshot pro Sitzung, #2077); Facilitator und Engine ändern sich dafür nicht.
+Capability-Snapshot pro Sitzung, #2077); Moderator und Engine ändern sich dafür nicht.
 
 **Execution-Scopes (ADR 0030, #2090):** Der Kernel begrenzt `closing`-Scopes selbst: 30 Tage ab
 dem Ereignis (`eventAt` beim Öffnen, nicht ab dem Öffnen), nur `CLOSING_SCOPE_PURPOSES` (nie

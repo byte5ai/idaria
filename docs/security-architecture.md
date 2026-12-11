@@ -891,7 +891,7 @@ not read).
   `llmProviderPool` are refused to every plugin except `model` plugins and
   the kernel's own bundled system functions (`rawModelServiceAccess`,
   `src/platform/pluginServiceGrants.ts`). Other plugins reach models through
-  `ctx.llm`, in their caller's context; an archetype plugin's `ctx.llm` works
+  `ctx.llm`, in their caller's context; a blueprint plugin's `ctx.llm` works
   only inside an execution scope.
 - **A removed model provider receives no further request** (#1815, #1817,
   ADR-0194). When the registration of a gated model service
@@ -1111,7 +1111,7 @@ still names the caller, but the turn runs as unattended work, its turn scope
 marked `mcpUnattended` as well: no parked MCP sign-in or input request, no
 team-lead consultation, no interactive tools. The writers of
 kernel turn state (router lookups, engine-turn and consultation openers, the
-CLI tool call binder, the CLI profile and the archetype registry) are one-time
+CLI tool call binder, the CLI profile and the blueprint registry) are one-time
 boot handles the kernel takes at load (#2696, #2697); the package index
 exports only their readers, and the model gateway keeps its record of gated
 wrappers in a module `WeakSet` instead of a global symbol.
@@ -1359,7 +1359,7 @@ follow-up). The accessor now decides per call (`decideToolInvoke` in
 |---|---|
 | the plugin's own tool | always |
 | a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
-| runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
+| runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a moderator keeps its stricter rule. The calling plugin's manifest widens nothing here |
 | runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system function | as with no agent |
 | no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
 | no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
@@ -1676,7 +1676,7 @@ Agent A may ask agent B through the harness tool `consult`. The boundary:
   the first await, so parallel calls cannot overrun it; the day budget is counted
   and recorded in one transaction under a transaction-scoped advisory lock), depth 1
   (no consultation starts inside a consultation run), and an **active audience
-  floor** for A's turn. A revoked grant is refused on the next call. Facilitators
+  floor** for A's turn. A revoked grant is refused on the next call. Moderators
   neither hold nor receive grants.
 - **A's request is an agent egress:** it carries A's turn label set and reaches B
   only when B's grants cover every source and the room may know every context;
@@ -1697,7 +1697,7 @@ Agent A may ask agent B through the harness tool `consult`. The boundary:
 - **Available colleagues only (ADR-0382):** in a turn routed for a sender, `consult` lists
   and asks only colleagues available to that sender; a granted colleague the sender may
   not address is refused (`not_available`) before anything about it is looked up. That
-  refusal, a missing or disabled colleague and a facilitator all answer with the same
+  refusal, a missing or disabled colleague and a moderator all answer with the same
   hidden text, so nobody learns from a refusal which colleagues exist. The sender is kept
   by the management layer and, for an addressed turn a channel's own service takes (the
   canvas helper), by the channel dispatcher. Turns without a sender (trigger, routine,
@@ -1859,7 +1859,7 @@ left. The bounds:
 
 `operatorDirectSend@1` (`src/channels/operatorDirectSend/`) lets a plugin's deterministic code
 have an agent write a private message to a person of the directory. It is a separate ground
-from `targetedSend` with `asAgentSlug` (facilitators writing to people of a conversation they
+from `targetedSend` with `asAgentSlug` (moderators writing to people of a conversation they
 moderate); those rules are unchanged.
 
 - **The policy is the boundary.** The plugin declares `permissions.direct_messages` (channel
@@ -2850,7 +2850,7 @@ one agent everything needs a second, explicit yes.
   standard to all plugins" route are gone. The boot seed (`ensureFallbackAgent`)
   stays for routing and holds no plugin. Installing a capability plugin only
   offers it to agents the operator picks, none preselected. The one attach left
-  is the facilitation engine's, which only facilitator agents receive.
+  is the moderation engine's, which only moderator agents receive.
 - **Deterministic reach** (`agents/agentReach.ts`, `GET
   /api/v1/operator/agents/:slug/reach`, the directory list). A connected system
   is an installed capability plugin or an enabled MCP server. An agent reaches
@@ -2882,7 +2882,7 @@ one agent everything needs a second, explicit yes.
   installed retired `agent` package counts too) with
   `400 not_a_capability_plugin`. Never a capability: the agent runtime itself
   (`@idaria/orchestrator`), reference-only plugins, channels, models,
-  archetypes, system functions and templates. Rows that already exist stay.
+  blueprints, system functions and templates. Rows that already exist stay.
 - **Preview draft agents are never addressable** (#2049). A Plugin Builder
   preview runs as an `agents` row with status `draft` under the reserved slug
   prefix `builder-preview-`: the registry never builds it, create refuses the
@@ -5682,7 +5682,7 @@ explicit here so a deployment can reason about them:
   `targetedSend` / `conversationRosters` / `conversationEvents` services are
   deny-by-default like every kernel service, and `conversationEvents` is
   published subscribe-only — emitting membership events (e.g. the
-  Facilitator's `bot_added` handshake trigger) stays a channel-adapter
+  Moderator's `bot_added` handshake trigger) stays a channel-adapter
   privilege on the CoreApi, so a granted agent plugin cannot spoof an
   invitation.
 - **Proactive group posting is conversation-scoped and identity-bound
@@ -5695,11 +5695,11 @@ explicit here so a deployment can reason about them:
   `asOwnIdentity` — is a named `not_permitted` outcome, and without a
   database there are no subscriptions, so the service **fails closed**. The
   earlier scope (an ephemeral attachment, posted through the default bot)
-  was removed with the plugin-era facilitation.
-- **Native facilitators (#2043).** A facilitator is an agent kind that the
+  was removed with the plugin-era moderation.
+- **Native moderators (#2043).** A moderator is an agent kind that the
   kernel keeps impartial by construction. Fixed at creation and never the
   default agent (database triggers, migration 0067). Its only grant is the
-  one installed archetype plugin that delivers the archetype `facilitator`
+  one installed blueprint plugin that delivers the blueprint `moderator`
   (installed only on the operator's explicit confirmation); every
   other plugin, tool or MCP grant, memory, recall and capture, working
   modes, the fast path, agent-to-agent talk and consultation are refused at
@@ -5716,15 +5716,15 @@ explicit here so a deployment can reason about them:
   ownership per channel type, so a second plugin can neither hijack the
   delivery path nor speak through another channel's identity.
 - **Linked session conversations (#2076, #2089, ADR-0026, migration 0107).**
-  A facilitation reads a second conversation (a meeting chat) only after a
+  A moderation reads a second conversation (a meeting chat) only after a
   link request was made INSIDE that conversation: a mention of the
-  facilitator where none of its processes reads is handed to the archetype
+  moderator where none of its processes reads is handed to the blueprint
   plugin as a typed request (author as the platform stated it, text only;
   not stored, no read access) and recorded in `conversation_link_requests`.
   `reserveConversation` takes a session conversation only with such a
   request from exactly that conversation, offered to that process, unused
   and unexpired; it is consumed atomically with the reservation. Whether the
-  author may link (an active home participant who names the facilitation) is
+  author may link (an active home participant who names the moderation) is
   checked by the plugin; the kernel guarantees the "from inside" part. The
   kernel keeps the session state of the reservation and reads by it
   (`scheduled` addressed only, `live`/`confirming` everything, `closed`/
@@ -5938,7 +5938,7 @@ next to the old kernel vault, which the kernel then cannot open.
 
 Postgres has no privilege for `NOTIFY`. Every role that can log in to the
 kernel's database can send on every channel, with any payload of up to 8000
-bytes. Since archetype plugins have database roles of their own
+bytes. Since blueprint plugins have database roles of their own
 (`idaria_plg_<id>_rt`, `idaria_plg_<id>_mig`), a plugin can send on the
 channels the kernel listens on: `agents_changed` (agent registry) and
 `conversation_message_subscriptions_changed` (message subscriptions). Schema
@@ -5973,7 +5973,7 @@ every authorization. The Conductor's triggers (`conductor_await_resolved`,
 Use `ReloadBus` rather than a `LISTEN` of your own.
 
 Tests: `middleware/test/reloadBusNotifyHint.test.ts` (forged, empty and
-oversized payloads, flood), `middleware/test/facilitatorContractGuards.pg.test.ts`
+oversized payloads, flood), `middleware/test/moderatorContractGuards.pg.test.ts`
 ("a forged NOTIFY changes nothing", against a second kernel on a real
 Postgres).
 
@@ -9024,7 +9024,7 @@ purge listed that scope; the window is the uninstall itself.
 
 `conductorEphemeralRuns` lets an agent plugin read back, persist working state
 for, and cancel the ephemeral (agent-generated) conductor runs it created. Added
-after the 2026-10-15 facilitation incident, where a restart wiped the plugin's
+after the 2026-10-15 moderation incident, where a restart wiped the plugin's
 in-memory state while the durable run kept ticking.
 
 **Owner guard lives in the SQL.** `listOwnRuns`, `saveRunState` and
@@ -9058,17 +9058,17 @@ workflow (`markReaped`). A write that races the reap waits on the workflow
 row lock (`FOR SHARE OF w`) and re-checks `reaped_at`; the one interleaving a
 lock cannot close (a write committing after the purge's snapshot) is swept by
 `purgeReapedRunState` on every reaper tick. The FK cascades if a run row is
-ever hard-deleted. The Facilitator's snapshot carries phase, progress, nudge
+ever hard-deleted. The Moderator's snapshot carries phase, progress, nudge
 count, group key and channel type — deliberately no inviter identity.
 
 **Logs.** Caller-controlled text (agentId, cancel reason, error messages) has
 control characters replaced and its length capped before it reaches a log
 line; agentId is limited to 256 characters at the boundary.
 
-**Webhooks and the run context (resolved by #1707).** The facilitation start
+**Webhooks and the run context (resolved by #1707).** The moderation start
 payload includes `conversationId` and an optional `deadline`, and `run.context`
 used to go out in conductor run webhooks like every other context key — every
-subscriber to conductor run events saw the conversation ids of facilitations.
+subscriber to conductor run events saw the conversation ids of moderations.
 Since #1707 (§7d) the context is opt-in per subscription and off by default, so
 a subscription only sees them if an operator deliberately switched that on for
 it.
@@ -9212,7 +9212,7 @@ operator log line of an unavailable guard names the cause and the error.
 
 ## 10za. Execution scopes bound closings and the deadline wait (#2090, ADR-0030)
 
-An archetype plugin's actions are authorized from execution scopes (§0 of spec 2043). Three
+A blueprint plugin's actions are authorized from execution scopes (§0 of spec 2043). Three
 rules are the kernel's, not the plugin's bookkeeping:
 
 - **A closing never moderates.** A `closing` scope authorizes only `CLOSING_SCOPE_PURPOSES`
@@ -9505,7 +9505,7 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   for an hour.
 - **Update.** A version that drops the flag (or the tool) needs the update confirmation on every
   path. Upload and Hub install share the ingest: `removes_conductor_only` with the tools and the
-  agents holding the plugin, confirmed with `confirm_archetype`. Every other path (bundled
+  agents holding the plugin, confirmed with `confirm_blueprint`. Every other path (bundled
   reconcile at boot, an inactive or errored plugin, anything added later) meets the check at the
   activation: the installed entry records the `conductor_only` tools of the version an operator
   last ran or confirmed (`InstalledAgent.conductor_only_tools`), and a version that declares

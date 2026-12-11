@@ -2,7 +2,7 @@
 
 Einmalig pro bestehender Instanz, **vor dem ersten Boot des idaria-Images**, mit **gestopptem Kernel**. Grundlage: [ADR-0362](adr/0362-product-name-is-idaria.md) (harter Schnitt, keine Kompatibilitätsschicht im Kernel). Das Werkzeug ist ein Operator-Skript, kein Boot-Code: [`scripts/rebrand/migrate-instance.mjs`](../scripts/rebrand/migrate-instance.mjs) (Module in `scripts/rebrand/instance/`, Tests in `middleware/test/rebrand/`).
 
-Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwaist liegen und legt `@idaria/<x>` mit Defaults neu an: LLM-Keys, Tokens, Grants, Agent-Bindungen und die Daten des Facilitators wären weg (nicht gelöscht, aber unerreichbar).
+Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwaist liegen und legt `@idaria/<x>` mit Defaults neu an: LLM-Keys, Tokens, Grants, Agent-Bindungen und die Daten des Moderators wären weg (nicht gelöscht, aber unerreichbar).
 
 ## Eigenschaften
 
@@ -36,7 +36,7 @@ Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwai
 
 Zu Beginn druckt das Skript die aufgelösten Pfade und woher sie kommen (Flag, Env oder Default).
 
-Namen leitet das Skript mit den Funktionen des neuen Kernels ab (`sanitizedPluginPrefix`, `archetypeDatabaseNames`, `migrationChecksum`, `listMigrationFiles`, `extractZipToDir` aus `middleware/dist`). Die **alte** Regel für Schema- und Rollennamen (Rollen-Stamm `omadia_plg_`, HMAC-Schlüssel `omadia-identifier` für Namen über 63 Zeichen) ist in `scripts/rebrand/instance/names.mjs` ausgeschrieben, weil sie im Kernel nicht mehr existiert; die Tests prüfen sie gegen Werte des Kernels vor der Umbenennung (Commit `f35435669`).
+Namen leitet das Skript mit den Funktionen des neuen Kernels ab (`sanitizedPluginPrefix`, `blueprintDatabaseNames`, `migrationChecksum`, `listMigrationFiles`, `extractZipToDir` aus `middleware/dist`). Die **alte** Regel für Schema- und Rollennamen (Rollen-Stamm `omadia_plg_`, HMAC-Schlüssel `omadia-identifier` für Namen über 63 Zeichen) ist in `scripts/rebrand/instance/names.mjs` ausgeschrieben, weil sie im Kernel nicht mehr existiert; die Tests prüfen sie gegen Werte des Kernels vor der Umbenennung (Commit `f35435669`).
 
 ## Was migriert wird
 
@@ -50,7 +50,7 @@ Id-Regel: jede `@omadia/<name>` wird `@idaria/<name>`, dazu die `--map`-Paare. E
 | `plugin_id` in `conversation_*`, `execution_scopes` | Id | gleiche Regel |
 | `agents.available_channels`, `agent_consultation_grants.channel_scope` (text[]) | Id je Element | Unit-Test (Spaltenart) |
 | `routines.channel/agent_id/origin_scope/conversation_ref`, `agent_recipient_grants.channel`, `credential_ask_deliveries.channel`, `agent_triggers.delivery_channel/target`, `directory_people.source`, `directory_sync_state.source`, `credentials.owner_ref`, `credential_asks.owner_ref`, `nudge_state`, `nudge_emissions`, `agent_priorities`, `public_mcp_key_bindings`, `conductor_ephemeral_run_state` (`agent_id`) | Id / Token / JSON | gleiche Regeln; nur exakte alte Ids ändern sich |
-| `agent_archetypes.source`, `generated_objects.producer/scope` | Id / Token | gleiche Regel |
+| `agent_blueprints.source`, `generated_objects.producer/scope` | Id / Token | gleiche Regel |
 | `token_usage.source` (`plugin @omadia/x`) | Token | pg-Test |
 | `admin_audit.target/before/after` (nicht verkettet) | Token / JSON | pg-Test |
 | `mcp_call_log.caller_agent`, `server_name` (`omadia-public-mcp` → `idaria-public-mcp`) | Id / exakt | Unit-Test |
@@ -62,12 +62,12 @@ Id-Regel: jede `@omadia/<name>` wird `@idaria/<name>`, dazu die `--map`-Paare. E
 | `discretion_flow_audit.target` (nicht verkettet), `execution_grant_uses.asked_by` | Id | Unit- und pg-Test |
 | `tasks.input`: Schlüssel `__omadia_execution_context` → `__idaria_execution_context` | JSON | pg-Test |
 | `mcp_oauth_clients` mit `registered_via='cimd'` und Client-Id-URL `/.well-known/omadia-mcp-client`: Client, seine Tokens (`mcp_oauth_tokens` gleicher Issuer) und deren Vault-Refs werden **gelöscht**; der Report nennt die Server zum Neu-Autorisieren. Manuelle Clients bleiben. | löschen | pg-Test |
-| Archetyp-Plugin mit eigener Datenbank: Schema `plg_omadia_<x>` → `plg_idaria_<x>`, Rollen `omadia_plg_<x>_rt/_mig` → `idaria_plg_<x>_rt/_mig` (auch für Ids, die bleiben: der Rollen-Stamm änderte sich für **jedes** Plugin), `search_path` der Rollen | umbenennen | pg-Test, danach `createArchetypeDatabase().ensure(<neue id>)` findet Schema und Zeilen |
+| Blueprint-Plugin mit eigener Datenbank: Schema `plg_omadia_<x>` → `plg_idaria_<x>`, Rollen `omadia_plg_<x>_rt/_mig` → `idaria_plg_<x>_rt/_mig` (auch für Ids, die bleiben: der Rollen-Stamm änderte sich für **jedes** Plugin), `search_path` der Rollen | umbenennen | pg-Test, danach `createBlueprintDatabase().ensure(<neue id>)` findet Schema und Zeilen |
 | Objekte `plg_<alt>_*` in `public` und in Plugin-Schemas: Tabellen, Indizes, Sequenzen, Views, Constraints, Trigger, Funktionen, Typen | umbenennen, als Eigentümer (`SET LOCAL ROLE`) | pg-Test |
 | Implizite Namen (Index, Constraint, Sequenz einer umbenannten Tabelle, von Postgres aus Tabelle, Spalten und Label erzeugt): neuer Name nach Postgres' `makeObjectName` aus dem **neuen** Tabellennamen, nicht Präfix-Tausch. Ein 63-Zeichen-Name, der weder implizit noch unter dem alten Präfix ist, stoppt den Lauf mit Objektnamen | Postgres-Regel | pg-Test: Namen gleich einer frischen Installation, auch bei `--map`-Paar mit ungleich langem Präfix und gekürzten Namen |
 | Funktionsrümpfe, die alte Namen nennen (z. B. `plg_omadia_agent_facilitator_events_append_only()`, dessen Rumpf den Tabellennamen in der Fehlermeldung trägt; eine SQL-Funktion, die eine Tabelle liest) | per `pg_get_functiondef` neu angelegt | pg-Test (Trigger feuert mit neuem Namen, SQL-Funktion liest umbenannte Tabelle) |
 | Plugin-Ledger `plg_<x>_migrations`: Checksums aus dem neuen Paket | neu berechnet | pg-Test, danach `runPluginMigrations` ohne Drift |
-| Sweep über alle übrigen Tabellen jedes Schemas (Plugin-Tabellen `plg_*`, die Kernel-Tabellen aus `PLUGIN_OWNED_KERNEL_RELATIONS`, und Tabellen, die ein Plugin ohne Präfix in `public` anlegt, z. B. `notion_pages`, `notion_chunks`, `notion_index_meta` von `@omadia/integration-notion`): Text-Spalten `agent_id`, `plugin_id`, `*_plugin_id`, `channel_type`, deren Wert **exakt** eine alte Id ist (nie Teilstring), z. B. `facilitations.channel_type`, `notion_*.agent_id` (Teil des Primärschlüssels) | Id, als Eigentümer; vorher Kollisionsprüfung über jeden Unique-Index; Tabellen mit `BEFORE UPDATE`-Trigger (append-only) bleiben und werden gemeldet | pg-Test (inkl. Kollision in `notion_index_meta`) |
+| Sweep über alle übrigen Tabellen jedes Schemas (Plugin-Tabellen `plg_*`, die Kernel-Tabellen aus `PLUGIN_OWNED_KERNEL_RELATIONS`, und Tabellen, die ein Plugin ohne Präfix in `public` anlegt, z. B. `notion_pages`, `notion_chunks`, `notion_index_meta` von `@omadia/integration-notion`): Text-Spalten `agent_id`, `plugin_id`, `*_plugin_id`, `channel_type`, deren Wert **exakt** eine alte Id ist (nie Teilstring), z. B. `moderations.channel_type`, `notion_*.agent_id` (Teil des Primärschlüssels) | Id, als Eigentümer; vorher Kollisionsprüfung über jeden Unique-Index; Tabellen mit `BEFORE UPDATE`-Trigger (append-only) bleiben und werden gemeldet | pg-Test (inkl. Kollision in `notion_index_meta`) |
 | `teams_conversation_refs.ref` (Knowledge-Graph 0031): Top-Level-Schlüssel `omadiaTeamAadGroupId` → `idariaTeamAadGroupId`, Wert bleibt (wie `(ref - 'omadiaTeamAadGroupId') \|\| jsonb_build_object('idariaTeamAadGroupId', ref -> 'omadiaTeamAadGroupId')`) | JSON-Schlüssel | Unit- und pg-Test |
 | `installed.json` (Schlüssel, `.id`, Ids in `config`), `builtin-uninstalls.json`, `self-extensions.json` (`byPlugin`) | Schlüssel | Unit-Test |
 | `scratch/_omadia_<x>/` → `_idaria_<x>/` | `rename` | Unit-Test |
@@ -122,16 +122,16 @@ Voraussetzung: `index.json` hat **keinen** Eintrag unter der neuen Id (ein veral
 
 - **Dev-Platform-Jobs auslaufen lassen.** Laufende Job-Container und Fly-Maschinen tragen Labels `ai.omadia.dev.*`, die das umbenannte Plugin nicht mehr erkennt. Keine neuen Jobs starten, bis alle laufenden fertig sind; `dev_jobs.branch` wird nicht umgeschrieben (Owner-Entscheidung: auslaufen lassen statt umschreiben).
 - **Pakete bereitlegen** (umbenannte Plugins mit Ledger), Stand 2026-11-29:
-  - Facilitator: `--plugin-package idaria-agent-facilitator-1.9.0.zip`
+  - Moderator: `--plugin-package idaria-agent-facilitator-1.9.0.zip`
   - Dev Platform: `--plugin-package idaria-dev-platform-0.5.0.zip` (Checksums bleiben gleich, nur der Name der Ledger-Tabelle ändert sich)
   - Channel Teams: `--plugin-package idaria-channel-teams-0.49.0.zip`
 - **Id-Paar** für den Geo-Analysten (alte Id außerhalb des Scopes): `--map de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst`.
 - **Secrets/Env:** Auf Fly tragen nur `OMADIA_UPDATER_TOKEN` und `OMADIA_UPDATER_URL` den alten Namen. Vor dem ersten idaria-Boot `IDARIA_UPDATER_TOKEN` / `IDARIA_UPDATER_URL` mit denselben Werten setzen, die alten nach dem erfolgreichen Boot entfernen (`fly secrets unset`).
-- **Erwartete Logzeile beim ersten Boot:** für jede umbenannte Plugin-Rolle `[archetype-db] <id>: password of <rolle> refused, setting the derived one again`. Das ist die Selbstheilung, kein Fehler.
+- **Erwartete Logzeile beim ersten Boot:** für jede umbenannte Plugin-Rolle `[blueprint-db] <id>: password of <rolle> refused, setting the derived one again`. Das ist die Selbstheilung, kein Fehler.
 
 ## Was auf den beiden Instanzen zu erwarten ist (Erkundung 2026-11-29)
 
-- **Fly** (`odoo-bot-middleware`): drei Ledger mit Zeilen (Facilitator 12, Dev Platform 9, Channel Teams 2 Dateien), deshalb sind die drei `--plugin-package`-Zips **Pflicht**. Keine CIMD-Clients, keine Sandboxes, keine veröffentlichten Apps, keine Dev-Jobs: `--docker` ist auf keiner der beiden Instanzen nötig. 8 Profil-Snapshots werden nicht mehr importierbar. Neon: der User ist Owner mit `CREATEROLE` auf PostgreSQL 17 über einen `-pooler`-Host; der direkte Host heißt gleich ohne `-pooler` (ungetestet).
+- **Fly** (`odoo-bot-middleware`): drei Ledger mit Zeilen (Moderator 12, Dev Platform 9, Channel Teams 2 Dateien), deshalb sind die drei `--plugin-package`-Zips **Pflicht**. Keine CIMD-Clients, keine Sandboxes, keine veröffentlichten Apps, keine Dev-Jobs: `--docker` ist auf keiner der beiden Instanzen nötig. 8 Profil-Snapshots werden nicht mehr importierbar. Neon: der User ist Owner mit `CREATEROLE` auf PostgreSQL 17 über einen `-pooler`-Host; der direkte Host heißt gleich ohne `-pooler` (ungetestet).
 - **Azure-Host**: Kernel v0.195.0, also ein Monat Core-Migrationen hinter `main`. Das Skript läuft **vor** diesem ersten idaria-Boot gegen das **alte** Schema; Tabellen und Spalten, die es dort noch nicht gibt, überspringt es mit einer `[info] db: skipped, not in this schema …`-Zeile (getestet gegen ein Schema nur mit den Core-Migrationen vor 0100, `migrateInstanceOldSchema.pg.test.ts`). Die Boot-Migrationen danach legen sie an.
 
 ## Ablauf Fly (Neon hinter dem Pooler, Volume `/data`)
@@ -201,7 +201,7 @@ Der `--map`-Eintrag gilt nur, wenn die Instanz dieses Plugin hat; der Dry run ze
 
 Rechte: Der Kernel-User braucht `CREATEROLE` und `ADMIN OPTION` auf den Plugin-Rollen (hat er, er hat sie angelegt), `SET` auf die Migrationsrollen (`GRANT … WITH SET TRUE`, ebenfalls vom Kernel gesetzt) und für das Umbenennen eines Schemas `CREATE … WITH GRANT OPTION` auf der Datenbank: Das Skript gibt der Migrationsrolle `CREATE ON DATABASE` nur innerhalb der Transaktion und nimmt es vor dem `COMMIT` zurück. Fehlt eines, nennt der Abbruch das `GRANT`.
 
-Passwörter der umbenannten Rollen: Beim Boot meldet sich der Kernel mit dem aus dem **neuen** Rollennamen abgeleiteten Passwort an. Lehnt der Server ab (`28P01`), setzt `verifyLogin` das Passwort neu (`archetypeDatabase.ts`, `verifyLogin`); `ensureRole` setzt den `search_path`, falls er fehlt (das Skript setzt ihn schon in der Transaktion). Beides prüft der pg-Test: `ensure()` mit der neuen Id meldet sich an und liest die alten Zeilen.
+Passwörter der umbenannten Rollen: Beim Boot meldet sich der Kernel mit dem aus dem **neuen** Rollennamen abgeleiteten Passwort an. Lehnt der Server ab (`28P01`), setzt `verifyLogin` das Passwort neu (`blueprintDatabase.ts`, `verifyLogin`); `ensureRole` setzt den `search_path`, falls er fehlt (das Skript setzt ihn schon in der Transaktion). Beides prüft der pg-Test: `ensure()` mit der neuen Id meldet sich an und liest die alten Zeilen.
 
 ## Ablauf Compose-Host (z. B. Azure-VM)
 

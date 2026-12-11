@@ -123,13 +123,13 @@ diese **Application Permissions**:
 | `AppCatalog.ReadWrite.All` | generiertes Teams-App-Paket in den Tenant-Katalog hochladen / auflösen | `POST /appCatalogs/teamsApps`, `GET /appCatalogs/teamsApps` |
 | `TeamsAppInstallation.ReadWriteForTeam.All` | Katalog-App ins Ziel-Team installieren | `POST /teams/{id}/installedApps` |
 
-**Facilitators (#2043).** Die Readiness-Prüfung und die Consent-Reparatur des
+**Moderatoren (#2043).** Die Readiness-Prüfung und die Consent-Reparatur des
 Teams-Kanals laufen mit derselben Instanz-Registrierung, nicht mit der des
 einzelnen Bots. Sie brauchen zusätzlich:
 
 | Scope | Wofür | Graph-Call |
 |---|---|---|
-| `TeamsAppInstallation.ReadWriteAndConsentForChat.All` | Installation und RSC-Grants des Facilitator-Bots im Chat lesen; Installation auf den vollen Consent-Satz anheben (`repairConsent`) | `GET /chats/{id}/installedApps`, `GET /chats/{id}/permissionGrants`, `POST /chats/{id}/installedApps/{id}/upgrade` |
+| `TeamsAppInstallation.ReadWriteAndConsentForChat.All` | Installation und RSC-Grants des Moderator-Bots im Chat lesen; Installation auf den vollen Consent-Satz anheben (`repairConsent`) | `GET /chats/{id}/installedApps`, `GET /chats/{id}/permissionGrants`, `POST /chats/{id}/installedApps/{id}/upgrade` |
 | `AppCatalog.ReadWrite.All` | den deklarierten RSC-Satz der veröffentlichten App für die Reparatur lesen | `GET /appCatalogs/teamsApps?$expand=appDefinitions` |
 
 Fehlt eine davon, meldet der Kanal `graph_forbidden` (Readiness `ready: false`
@@ -805,7 +805,7 @@ Versionen). Der Bereich „Charakter prägen" bietet:
   `proactivity`, `autonomy`) und 4 erweiterte (`risk_tolerance`, `creativity`, `drama`,
   `philosophy`). Ein Radar-Diagramm zeigt das Profil; ein Klick auf eine Achsen-
   beschriftung springt zum passenden Slider.
-- **Persönlichkeits-Vorlagen** — sechs Archetypen (Customer Service, Sales Dev, Content
+- **Persönlichkeits-Vorlagen** — sechs Blueprints (Customer Service, Sales Dev, Content
   Marketing, Research Analyst, Software Engineer, Team Lead), die das komplette
   12-Achsen-Profil setzen.
 - **Culture-Presets** — sechs Branchen-Overlays (SaaS-Startup, Enterprise-Corporate,
