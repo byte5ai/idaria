@@ -69,6 +69,10 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: "the Claude Code CLI's own tool name on the deny list and the comment about it: a third-party concept",
   },
   {
+    pattern: /^src\/platform\/kernelSqlRelations\.ts$/,
+    reason: 'the old relation name stays protected from plugin SQL while migration 0003 still creates it',
+  },
+  {
     pattern: /^test\/mcpDelegationBackfillMigration\.pg\.test\.ts$/,
     reason: 'asserts the column list of migration 0003 as that file wrote it',
   },

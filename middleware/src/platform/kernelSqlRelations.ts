@@ -33,12 +33,18 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'agent_default_entries_refuse_facilitator',
   'agent_identities',
   'agent_working_modes',
+  // Name of the time before ADR 0460: the file that created it is still in the
+  // series (core 0151 renames the table), so a plugin may not take it.
+  'agent_persona_skills',
   'agent_plugins',
   'agent_priorities',
   'agent_recipient_grants',
   'agent_schedules',
   'agent_selections',
   'agent_helpers',
+  // Name of the time before ADR 0462 (core 0153 renames the table); protected
+  // for the same reason as `agent_persona_skills` above.
+  'agent_subagents',
   'agent_team_members',
   'agent_teams_identities',
   'agent_teams_installs',

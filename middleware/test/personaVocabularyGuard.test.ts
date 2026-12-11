@@ -50,6 +50,7 @@ const ALLOWED: Readonly<Record<string, { readonly lines: number; readonly why: s
   'src/plugins/pluginBoundary.ts': { lines: 2, why: 'refused manifest key of a plugin' },
   'src/plugins/builder/agentSpec.ts': { lines: 2, why: 'retired spec key that stored drafts still carry' },
   'src/plugins/builder/previewChatService.ts': { lines: 1, why: 'names the retired spec keys' },
+  'src/platform/kernelSqlRelations.ts': { lines: 2, why: 'the old relation name stays protected from plugins' },
   // Named rejections of a renamed manifest word.
   'src/plugins/archetypeManifest.ts': { lines: 1, why: 'renamed omission, rejected by name' },
   'src/plugins/agentTemplateManifest.ts': { lines: 1, why: 'renamed template key, rejected by name' },
