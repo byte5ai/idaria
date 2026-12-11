@@ -20,10 +20,10 @@ it end?
 
 - **A — Room access per person, from the roster at the invitation:** fails closed on an
   unreadable roster; needs a reconciliation on every membership event.
-- **B — The room as a whole: whoever is in it may use the agent:** no roster needed, lost:
-  whoever controls the membership (in a group chat every member, guests included) would
+- **B — The room as a whole: whoever is in it may use the agent:** no roster needed, lost
+  because whoever controls the membership (in a group chat every member, guests included) would
   control who reaches the agent and its team.
-- **C — The invitation names the people in the agent's availability:** lost:
+- **C — The invitation names the people in the agent's availability:** lost because
   the people get the agent everywhere and keep it, and a chat changes the administrator's configuration.
 - **D — Leave it:** the admin step the owner decided against, giving more than the room needs.
 
@@ -32,7 +32,7 @@ them; no room-size limit, against a proposed 25; a per-agent switch against invi
 
 ## Decision
 
-Chosen option: **A**: the invitation is a decision about the people the inviter saw, in
+Chosen option: **A**, because the invitation is a decision about the people the inviter saw, in
 that room, and nothing more.
 
 Whoever adds an agent's own bot to a room gives it to the people on that room's complete roster at
@@ -52,7 +52,7 @@ unchanged. Administrators see every room an agent was given to and by whom; ever
 - 🔴 **Bad (accepted residual, owner decision):** Every person who may use an agent may give it to
   a room of any size, a whole team with all its channels included, with everything the agent's team
   reaches, HR data too, without the broad-reach confirmation an administrator gets for the same reach.
-  New is that the others ask their own questions; no per-agent switch against it yet.
+  New is that the others ask their own questions; there is no per-agent switch against it yet.
 - 🔴 **Bad (accepted residual):** Guests and people of another organisation on the roster are
   covered like anyone the inviter saw.
 - 🔴 **Bad (accepted residual):** A person added later by somebody without the agent stops the lead
@@ -73,5 +73,3 @@ The rules that implement this decision: [AGT-3](../areas/agent-model.md#agt-3),
 [WUI-11](../areas/web-ui-agents.md#wui-11), [WUI-15](../areas/web-ui-agents.md#wui-15).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

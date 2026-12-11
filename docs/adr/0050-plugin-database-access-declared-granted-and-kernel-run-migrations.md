@@ -31,7 +31,7 @@ administrator and the replica race is fixed once for all plugins without plugin 
 
 A plugin gets the pool only with three things: it requires `graphPool`, declares a SQL permission
 block in its manifest, and an administrator granted it. A missing piece says whose fix it is: the
-author's or the administrator's. Consent has one administration route, shared with the public-path grant; the
+author's or the administrator's. Consent has one admin route, shared with the public-path grant; the
 administrator's identity comes from the session, never from the request. The plugin's migration ledger
 name is the only plugin string that reaches SQL as an identifier, inside a kernel-owned namespace
 and owned by one plugin. The pool is borrowed: the plugin cannot close it for everyone. The kernel
@@ -61,5 +61,3 @@ before any plugin activates. Bundled plugins pass on a dated ramp.
 The rules that implement this decision: [PLG-41](../areas/plugin-platform-access.md#plg-41), [PLG-42](../areas/plugin-platform-access.md#plg-42), [PLG-43](../areas/plugin-platform-access.md#plg-43), [PLG-44](../areas/plugin-platform-access.md#plg-44).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

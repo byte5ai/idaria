@@ -1,4 +1,4 @@
-# Privacy — rules (cleared fields, receipts, the receipt chain)
+# Privacy — rules (cleared fields, privacy evidence, the evidence chain)
 
 <!-- Part 3 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
@@ -28,7 +28,7 @@ never per turn: a person-model target is `personal` and never sent to a model; a
 with schema only; verdicts are cached 30 days in `privacy_model_verdicts`; a field is `suggested` only on a clean name
 vet and never for scope `-`. Confirm (`POST /api/v1/admin/privacy/field-classification/:id/decision`) appends exactly
 the scoped entry under a per-plugin lock with an audit row (`409` on a stale fingerprint, `404` unknown); a personal field
-needs an explicit override; the receipt lists cleared fields with scope. Bulk accept re-validates each candidate, at most
+needs an explicit override; the privacy evidence lists cleared fields with scope. Bulk accept re-validates each candidate, at most
 500 per call; only the latest batch can be undone (`409 not_latest_batch` / `already_undone`). Auto-approval
 `auto_approve_non_personal` is on by default (only unset or an explicit yes counts): eligible when every relation target
 is in the built-in non-personal catalog, or the verdict is `non-personal` above max(`auto_approve_confidence`, 0.8)
@@ -48,20 +48,20 @@ Tested by: `test/privacyFieldBulk.test.ts` › L5: bulk preview and the page ign
 Tested by: `test/privacyNonPersonalFields1556.test.ts` › the receipt names the scope of a cleared field
 Tested by: `test/privacyFieldAutoApprove.test.ts` › (a) every target known non-personal: eligible without a name vet, also when never seen · (b) a non-personal schema verdict above the threshold with a clean vet is eligible · M3: basis (b) needs a confidence above max(threshold, 0.8) · M3: the threshold parses leniently and is clamped to 0.8–0.99 · M5: basis (b) needs a clean vet over at least 10 values · L1: the switch is ON only unset or for an explicit yes; anything else is OFF · the safeguards override both bases · any earlier decision or an existing entry blocks it · M4: from a person scope only allow-listed targets are auto-approved · a detector near-miss revokes too · caps the approvals per pass and reports the rest as remaining · switch on (default): writes the scoped entries once, decision + one audit row per field as system:auto-classifier · drift revokes exactly its entry with an audit row, and the field is never auto-approved again · H1: an auto-approved field is re-vetted every pass; a name hit revokes it in that same pass · switch off keeps earlier auto-approvals (no mass revoke) · switch off: nothing is written and the field stays a suggestion
 
-## Receipts
+## Privacy evidence
 
-<a id="prv-11"></a>**PRV-11** — The privacy receipt holds types and counts only: tools interned and bypassed; tool errors
+<a id="prv-11"></a>**PRV-11** — The privacy evidence holds types and counts only: tools interned and bypassed; tool errors
 (tool, carrier, outcome, byte count, masked span types); `maskedPromptSpans` and `maskedContextSpans` by type and
 detector, one per distinct value; `verifierEgress` (request count, span types); `operatorClearedFields` with scope;
 `nameDetector: 'failed' | 'unconfigured'`; `identityValuesOnWire` (a notice, never a masking driver). Agent names exempt
-under ADR 0036 are not booked. Only a turn in which the shield acted emits one; a missing receipt never means the turn
-did not happen. One row per request: the receipts of all passes (first run, fact-check re-entries, a pass that threw or
-was cut off) merge into one `turn_receipts` row, owned by the earliest pass with a receipt; on streams it goes out with
-`done` after the fact check, with `receiptId`; a subscription-CLI turn's receipt is drained once and rides its `done`. The
+under ADR 0036 are not booked. Only a turn in which the shield acted emits evidence; missing evidence never means the turn
+did not happen. One row per request: the evidence of all passes (first run, fact-check re-entries, a pass that threw or
+was cut off) merges into one `turn_receipts` row, owned by the earliest pass with evidence; on streams it goes out with
+`done` after the fact check, with `receiptId`; a subscription-CLI turn's evidence is drained once and rides its `done`. The
 store is `PgTurnReceiptStore` behind the service `turnReceiptStore`, Postgres only (the in-memory backend persists
 nothing); it is read through the session-gated `/api/v1/operator/receipts`. Best-effort: a failed write is counted
 (`persistFailures`) and logged, the turn never fails, nothing is retried. Stored-text masking outside a turn books no
-receipt. Accepted: a receipt never written leaves no trace in the chain and no endpoint reports `persistFailures` yet.
+evidence. Accepted: evidence never written leaves no trace in the chain and no endpoint reports `persistFailures` yet.
 *Source: ADR 0093; ADR 0195.*
 Tested by: `test/privacyV4Bypass.test.ts` › keeps every entry PII-free: metadata keys only, never a value · returns undefined when a turn neither intern nor bypassed
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › counts a value of the message once, however many calls carried it · books a recalled / replayed answer as context with mask_user_prompt off · reports unconfigured on a turn that masked free text without C1 · reports a failed C1, also when nothing else was masked · a merged request receipt keeps the worst detector state and the new lists
@@ -75,7 +75,7 @@ Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt befor
 Tested by: `test/orchestrator/cliTurnPrivacy2239.test.ts` › releases the server-rendered answer and finalizes once
 Tested by: none for "stored-text masking books no receipt"
 
-## The receipt chain
+## The evidence chain
 
 <a id="prv-12"></a>**PRV-12** — The chain detects tampering, it does not prevent it: the database admin is the adversary
 and nothing in Postgres is the root of trust. Each `turn_receipts` row stores `entry_hash` = sha256(streamId \n seq \n

@@ -10,7 +10,7 @@
 [ADR-0040](0040-one-graph-read-boundary-per-turn.md) gave every turn one graph read boundary, but a
 plugin that declared a graph, memory, pool or recall service got it raw. A `requires:` line costs
 an upload nothing, and bought reads of every turn, session, process and `/memories` tree of the
-tenant, writes to another plugin's tree, and any SQL on the kernel's pool; with no boundary
+tenant, writes to another plugin's tree, and any SQL on the kernel's pool; with no boundary set
 (jobs, the public MCP endpoint) plugin reads returned all. What does a plugin get, inside and
 outside a turn?
 
@@ -22,7 +22,7 @@ outside a turn?
   integration, Telegram pairings and the fact check.
 - **C — Keep the grants as reviewed capabilities:** lost; a manifest line is no review.
 - For `graphPool`: a kernel-table deny list on the borrowed pool (chosen); own schema and role
-  per plugin (lost for now: a data migration and release in both holder plugins; the
+  per plugin (lost for now: a data migration and release in both holder plugins; stays the
   stronger form); pass through (leaves the read open).
 - For memory trees: declared trees, first user owns (chosen); declared trees only (lost: any
   upload declares another's tree); one tree per plugin id (lost: breaks stored pairings). Ended:
@@ -33,17 +33,17 @@ outside a turn?
 
 ## Decision
 
-Chosen option: **A**, because services follow the graph tool's boundary and no shipped
+Chosen option: **A**, because services then follow the graph tool's boundary and no shipped
 plugin breaks.
 
 Only the bundled graph and memory providers and agent-runtime modules hold raw services; an upload
 claiming their id gets nothing more. Others get bounded forms: turn, session, plan and process
-reads go through the turn's boundary, cross-user methods are kernel-only; with no boundary
+reads go through the turn's boundary, cross-user methods are kernel-only, and with no boundary
 reads fail closed. Outside a turn a plugin gets no tenant read; a need comes with an
-administrator-visible permission and ADR. A plugin reads `core`, the administrator-seeded trees and the
-trees it declares and owns, and writes only its own. Plugins
+administrator-visible permission and an ADR. A plugin reads `core`, the administrator-seeded trees and the
+memory trees it declares and owns, and writes only its own. Plugins
 only publish entity refs; recall services are the boundary implementers'. A non-bundled plugin's
-SQL on its granted `graphPool` may not name a kernel table; unreadable SQL is refused.
+SQL on its granted `graphPool` may not name a kernel table, and unreadable SQL is refused.
 
 ## Consequences
 
@@ -53,20 +53,20 @@ SQL on its granted `graphPool` may not name a kernel table; unreadable SQL is re
   entity lookups drop entities only another chat captured. A plugin job searching turns
   gets an error.
 - 🔴 **Bad (accepted residual):** `provide` stays ungated: on a host with no provider a plugin
-  may register such a service.
-- 🔴 **Bad (accepted residual):** Recall for a plugin first needs a bounded form and ADR.
+  may register such a service itself.
+- 🔴 **Bad (accepted residual):** Recall for a plugin first needs a bounded form and an ADR.
 - 🔴 **Bad (accepted residual):** A plugin column or alias named like a kernel table is refused.
 - 🔴 **Bad (accepted residual):** The pool guard does not contain a hostile in-process upload,
-  which can read the connection string and open a pool; that needs isolation
+  which can read the connection string and open its own pool; that needs isolation
   ([ADR-0017](0017-model-gateway-and-execution-contexts.md)) or own schemas.
 - 🔴 **Bad (accepted residual):** The guard reads names, not meaning: kernel functions no
   migration created, unlisted extension functions running SQL text, and metadata catalog views
   stay reachable.
-- 🔴 **Bad (accepted residual):** Plugin-owned tables and the legacy tree owner are keyed by
+- 🔴 **Bad (accepted residual):** Plugin-owned tables and the legacy tree owner are keyed by a
   plugin id, which is no credential.
 - 🔴 **Bad (accepted residual):** A plugin using an undeclared tree or writing `core` is refused.
 - 🔴 **Bad (accepted residual):** Tree ownership is first come, first served; a tree holding data
-  without a record goes to the first declarer; release means deleting the record manually;
+  without a record goes to the first declarer; release means deleting the record by hand; a
   confirmed ownership is cached until restart.
 
 ## Rules
@@ -81,5 +81,3 @@ The rules that implement this decision: [MEM-6](../areas/memory.md#mem-6),
 [PLG-32](../areas/plugin-platform-services.md#plg-32), [WUI-17](../areas/web-ui-plugins.md#wui-17).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

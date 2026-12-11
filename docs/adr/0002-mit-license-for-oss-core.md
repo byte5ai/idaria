@@ -51,5 +51,3 @@ The rules that implement this decision: [DOC-1](../areas/product-docs.md#doc-1),
 [DOC-20](../areas/product-docs.md#doc-20).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

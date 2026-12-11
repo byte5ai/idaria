@@ -53,7 +53,7 @@ rows written before keep the old action.
 - 🟢 **Good:** Editor, API, column and prompt use the administrator's word, and "a plugin has no
   identity" reads as the rule it is.
 - 🔴 **Bad:** Breaking for every client of the identity, template and workforce routes. Behind an
-  old Operator UI the kernel refuses every identity save; the UI switches in the same release.
+  old idaria Admin the kernel refuses every identity save; the UI switches in the same release.
 - 🔴 **Bad:** An installed plugin whose agent templates carry the old key no longer loads until
   its manifest is corrected.
 - 🔴 **Bad (accepted residual):** No rollback across the migration. An older kernel put back by

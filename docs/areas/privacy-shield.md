@@ -52,7 +52,7 @@ Tested by: `test/docsClaimsGuard.test.ts` › the docs name the results that rea
 
 <a id="prv-7"></a>**PRV-7** — Always, whatever the settings, the shield masks assistant answers a channel replays in
 `priorTurns`, recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
-evidence: C0 identity shapes (e-mail, IBAN, phone, address, id number), the administrator's terms and patterns, and names when
+excerpts: C0 identity shapes (e-mail, IBAN, phone, address, id number), the administrator's terms and patterns, and names when
 the name detector is wired; dates and amounts stay. A job outside a turn opens its own stored-text scope (surrogates
 stable within a run, separate between runs; each call logs `storedTextMask job=… spans=…`). Only with
 `mask_user_prompt` on (default `off`, then byte-identical to before) are the user's message, inlined document text,
@@ -108,7 +108,7 @@ with an audit log; it never blocks a turn. The posture reports `name_detector` a
 ≥ 0.97, person recall ≥ 0.90 on `c0+c1`, precision proxy ≥ 0.85, p95 added latency ≤ 400 ms), and a model bump re-runs
 the six-locale harness; the switch itself is instance-wide. Known deviation: see [#2854](https://github.com/byte5ai/idaria/issues/2854). Per-locale CI floors for
 C0 live in `src/validation/ci-baseline.json` (nl below 0.97 by design). Accepted: without the sidecar no names are masked
-in free text, replays, tool errors or fact-check evidence; the sidecar is a second place handling raw data and costs CPU
+in free text, replays, tool errors or fact-check excerpts; the sidecar is a second place handling raw data and costs CPU
 seconds; the NL BSN is deliberately unpatterned.
 *Source: ADR 0090.*
 Tested by: `test/privacyPromptC1Detector.test.ts` › returns [] without fetching when no URL resolves · POSTs {text, labels, threshold} to <url>/detect · throws on non-200, ok:false, malformed spans, and non-JSON bodies · converts code-point offsets to UTF-16 exactly · throws when the span text does not match its offsets · turn masking (service.maskUserPrompt) goes out as interactive · stored-text masking (memory jobs, skeleton) goes out as background · degrades to C0 (masked, degraded:true) when the sidecar is unreachable

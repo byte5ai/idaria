@@ -51,7 +51,7 @@ carries the data-plane directive; a data tool's input gets surrogates restored (
 result is re-masked and interned through the ambient handle. The stream is restored only up to a cut after which no
 surrogate can be open (the last line break, or whitespace at least 96 characters back whose restored prefix agrees; a
 surrogate is never split); a room that may not see personal fields gets surrogates; `done` is authoritative. The final
-answer is the server render when one ran, restored, persisted restored, checked by the people egress; the receipt rides
+answer is the server render when one ran, restored, persisted restored, checked by the people egress; the privacy evidence rides
 `done`. A CLI helper asked inside a guarded turn is not an operator job: it masks its prompt through the caller's
 handle without restoring, gets the v4 verbs but not `v4_render_answer`, gets surrogates restored in tool inputs and
 results re-masked, and is not spawned when the caller handle cannot mask its prompt. Routine deliveries joined as

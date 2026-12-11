@@ -2,7 +2,7 @@
 
 <!-- Part 1 of the web-ui spec; the parts are web-ui.md, web-ui-chat.md (the web chat), web-ui-agents.md (agents),
 web-ui-plugins.md (plugins, plugin UI host, builder, language) and web-ui-admin.md (workflows, MCP, access, privacy,
-memory and system pages). The operator UI lives in
+memory and system pages). idaria Admin lives in
 `byte5ai/idaria-admin`; its rules bind that repository at the commit `admin-ui.json` pins, and they bind the kernel
 routes the UI uses. UI paths are relative to the idaria-admin root, kernel paths to `middleware/`. -->
 
@@ -10,11 +10,11 @@ routes the UI uses. UI paths are relative to the idaria-admin root, kernel paths
 `src/proxy.ts`, `scripts/runtime/{idaria-server,canvas-ws-proxy}.mjs`, `design/tokens.json`, `src/app/`,
 `src/lib/operator-capabilities.ts`; kernel `admin-ui.json`, `scripts/admin-ui-checkout.mjs`,
 `middleware/src/routes/operatorCapabilities.ts`
-**Decisions:** [ADR-0364](../adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md) the operator UI in its own repository
+**Decisions:** [ADR-0364](../adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md) idaria Admin in its own repository
 
 ## Repository and pin
 
-<a id="wui-1"></a>**WUI-1** — The operator UI source lives in `byte5ai/idaria-admin`; `web-ui/` is not part of this
+<a id="wui-1"></a>**WUI-1** — The idaria Admin source lives in `byte5ai/idaria-admin`; `web-ui/` is not part of this
 repository (`/web-ui/` is gitignored and is only a checkout at the pin). `admin-ui.json` at the repository root names
 the admin repository and one full 40-character commit (`{ "repository": "byte5ai/idaria-admin", "ref": "<sha>" }`):
 the UI this kernel commit ships, and the compatibility statement that the UI's API layer matches this kernel. ADRs whose
@@ -59,7 +59,7 @@ fails on every API call.
 
 ## Design
 
-<a id="wui-4"></a>**WUI-4** — The operator UI theme has one token source of truth in the admin repository:
+<a id="wui-4"></a>**WUI-4** — The idaria Admin theme has one token source of truth in the admin repository:
 `design/tokens.json` generates `src/app/tokens.css` (never edited by hand), with flat role names that components
 consume. Day and night are forced with `data-theme="day|night"` plus `color-scheme`; the light temperature (2700,
 4500, 6500 K, `data-light`) follows the page path. A TypeScript token mirror exists only where CSS variables do not

@@ -179,7 +179,7 @@ Only the scoped read runs in it; model requests and
 graph reads run outside. HR records are read only through `odoo_hr_execute` of `@idaria/agent-odoo-hr`
 registered with `hr.records`, via the registry's checking handler, and only when the checked agent holds the
 tool; `hr.*` and `resource.*` reach the fact check only that way. A refusal, an error text or a shortened result
-is no evidence (the claim stays unverified). The result's scope label joins the pass's labels and the request
+is no excerpt (the claim stays unverified). The result's scope label joins the pass's labels and the request
 (`verificationLabels`), so later passes start with it. `verifier_contradictions` rows resting on a scoped read
 keep only claim id, type and source with a placeholder text. Graph `hr.employee` and `hr.department` nodes
 (name, work e-mail, work phone, position, department) are directory data readable without the scope. The read

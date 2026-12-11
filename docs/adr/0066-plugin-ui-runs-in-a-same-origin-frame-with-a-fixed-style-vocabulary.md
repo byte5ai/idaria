@@ -9,8 +9,8 @@
 
 A plugin ZIP ([ADR-0001](0001-plugin-distribution-via-signed-zip.md)) could ship one hand-written
 HTML file. The first plugin with a real administrator UI needed a compiled app that looks like the
-product, follows its theme and calls its routes with the administrator's session. Rendering unstyled on the administrator's screen is the worst failure.
-Since the administration UI has its own repository and design
+product, follows its theme and calls its own routes with the administrator's session. Rendering unstyled on the administrator's screen is the worst failure.
+Since idaria Admin has its own repository and design
 ([ADR-0364](0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)), a plugin must look
 like whatever shell shows it, a third party's included.
 
@@ -18,19 +18,19 @@ How does a plugin bring a UI, how is it styled, and how far is it trusted?
 
 ## Considered Options
 
-- **A — Bundle in the ZIP, kernel-served, in a sandboxed same-origin frame; only the kernel's class
+- **A — Bundle in the ZIP, served by the kernel, in a sandboxed same-origin frame; only the kernel's class
   vocabulary, whose role variables the host themes.**
 - **B — Hand-written HTML only:** a visible downgrade: no components, no i18n, no theme.
-- **C — Opaque-origin frame, the plugin's API kernel-proxied under permissive CORS:** an allowed `null`
+- **C — Opaque-origin frame, the kernel proxying the plugin's API under permissive CORS:** an allowed `null`
   origin matches every opaque origin, a weaker boundary, plus a proxy. Without a proxy every data call failed.
 - **D — Bundles on a distinct origin:** clean isolation, but a second hostname, TLS and cross-origin
   auth on every install target while plugin server code runs unsandboxed.
 - **E — Module federation or a shell build variant:** not viable with the shell's App Router; a variant
-  keeps the plugin in the kernel build.
+  keeps the plugin in the kernel's build.
 - **F — Plugins serve their own assets:** traversal and content-type decisions in every plugin; styles
   drift from the shell.
-- **G — Kernel sheet alone, from a frozen token copy:** plugin pages looked like another product.
-- **H — Copy the administration UI's tokens into the kernel on every pin bump:** freezes the design between bumps;
+- **G — The kernel's sheet alone, from a frozen token copy:** plugin pages looked like another product.
+- **H — Copy idaria Admin's tokens into the kernel on every pin bump:** freezes the design between bumps;
   a third-party host cannot theme.
 - **I — The host serves the whole sheet:** a host missing one class renders it unstyled.
 
@@ -41,21 +41,21 @@ styled fallback, and is honest about trust: a plugin's server half already runs 
 process, so a same-origin UI gives a malicious author nothing new.
 
 The kernel serves a plugin's `ui/` bundle through one static handler that decides file safety, under a
-strict CSP without inline styles; the shell hosts it at `/plugin-ui/<pluginId>`
+strict content security policy without inline styles; the shell hosts it at `/plugin-ui/<pluginId>`
 in a frame allowing scripts, forms and same origin, no popups. A ZIP holds no CSS; a plugin
-links the kernel-generated sheet, a fixed utility vocabulary; ingest rejects arbitrary Tailwind values,
+links the kernel's generated sheet, a fixed utility vocabulary; ingest rejects arbitrary Tailwind values,
 inline styles and `<h1>` headings in markup. Every rule reads versioned role variables with a kernel
-fallback; the host serves the sheet URL with its theme appended and applies theme, palette and
-locale to the frame. Once plugin server code is sandboxed, a distinct origin is mandatory and
-this decision reopens.
+fallback; the host serves the sheet URL with its own theme appended and applies theme, palette and
+locale to the frame. When plugin server code is sandboxed, a distinct origin becomes mandatory and
+this decision is reopened.
 
 ## Consequences
 
 - 🟢 **Good:** A plugin UI follows the shell's design without a kernel release; nothing renders
   unstyled when a host sets nothing.
-- 🔴 **Bad (accepted residual):** A browser-only compromise of a plugin UI inherits the administrator's same-origin administration surface and can write into the top document.
+- 🔴 **Bad (accepted residual):** A browser-only compromise of a plugin UI inherits the administrator's same-origin admin surface and can write into the top document.
   There is no CSRF layer.
-- 🔴 **Bad (accepted residual):** With scripts and same origin the frame can drop its
+- 🔴 **Bad (accepted residual):** With scripts and same origin together the frame can drop its own
   sandbox attribute.
 - 🔴 **Bad (accepted residual):** The vocabulary is closed; a plugin needing another class waits for a
   kernel release.
@@ -74,5 +74,3 @@ The rules that implement this decision: [BLD-10](../areas/builder.md#bld-10),
 [WUI-21](../areas/web-ui-plugins.md#wui-21).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

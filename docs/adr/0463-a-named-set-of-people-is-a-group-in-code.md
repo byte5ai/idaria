@@ -55,7 +55,7 @@ Conductor group should be one thing is a separate decision.
   other meanings.
 - 🔴 **Bad (accepted residual):** No rollback past the migrations; the upgrade notes ask for a
   database backup first.
-- 🔴 **Bad:** Every consumer switches with the kernel: the Operator UI, channel plugins, plugins
+- 🔴 **Bad:** Every consumer switches with the kernel: idaria Admin, channel plugins, plugins
   that ship Conductor templates, the dev platform.
 - 🔴 **Bad (accepted residual):** Addresses outside the kernel that carry a renamed workflow slug
   stop working.

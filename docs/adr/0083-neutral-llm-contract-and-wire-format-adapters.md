@@ -33,7 +33,7 @@ provider implementation do?
 ## Decision
 
 Chosen option: **A**, because it confines vendor code to a few packages, turns a compatible
-provider into data, and leaves the agent runtime's loop untouched.
+provider into data, and leaves the agent runtime loop untouched.
 
 There are three layers: a neutral contract package, a runtime that imports no vendor SDK, and
 adapter packages that hold the SDKs and the wire mapping. Importing a vendor SDK anywhere else is
@@ -68,5 +68,3 @@ The rules that implement this decision: [MOD-1](../areas/models.md#mod-1),
 [MOD-2](../areas/models.md#mod-2).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

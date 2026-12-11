@@ -55,7 +55,7 @@ Stored data is migrated; audit rows written before keep the old action.
 - 🟢 **Good:** One word in product, API, schema and code; the dead plugin-to-agent path is gone.
 - 🟢 **Good:** A deployment or plugin with an old name learns it at start, activation or upload,
   with the name to use instead.
-- 🔴 **Bad:** Every consumer breaks at once: the Operator UI, every plugin repository, model
+- 🔴 **Bad:** Every consumer breaks at once: idaria Admin, every plugin repository, model
   adapters, the moderator plugin's manifest.
 - 🔴 **Bad (accepted residual):** No rollback across the migration. An older kernel put back by
   the self-updater fails on every graph read; the way back is the database backup taken before

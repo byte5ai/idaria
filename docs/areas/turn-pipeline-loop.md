@@ -26,7 +26,7 @@ ledger of its own. Turn hooks do not fire on a re-entry pass.
 <a id="trn-13"></a>**TRN-13** — Commit on delivery: every pass of a re-enterable request offers its
 session-log row and `onAfterTurn` answer to the ledger instead of writing them; the fact check commits the row
 of the pass it delivers (for a withheld answer, the pass its final verdict was about), once, with the
-entities of every pass and one merged privacy receipt row. The session log stores the raw model answer; the
+entities of every pass and one merged privacy evidence row. The session log stores the raw model answer; the
 AI disclosure is not part of the stored row. A withheld answer does not enter memory: the identity guard
 decides last, outside the turn; rows written inside the turn are reported to its gate
 (`identityGuard/answerRecordGate.ts`); a withheld answer's row loses its text while the user's message

@@ -55,5 +55,3 @@ lives in the vault rather than in plain configuration. Without a database an in-
 The rules that implement this decision: [MEM-1](../areas/memory.md#mem-1).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

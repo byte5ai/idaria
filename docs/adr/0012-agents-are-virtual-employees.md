@@ -73,5 +73,3 @@ consultation ([ADR 0018](0018-consultation-instead-of-delegation.md)).
 The rules that implement this decision: [AGT-1](../areas/agent-model.md#agt-1), [AGT-2](../areas/agent-model.md#agt-2), [AGT-3](../areas/agent-model.md#agt-3), [AGT-4](../areas/agent-model.md#agt-4), [AGT-5](../areas/agent-model.md#agt-5), [AGT-6](../areas/agent-model.md#agt-6), [TRN-35](../areas/turn-pipeline-origin.md#trn-35), [DEP-14](../areas/deployment.md#dep-14).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

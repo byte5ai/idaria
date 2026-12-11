@@ -149,7 +149,7 @@ Miss after the query ran (`tool-error`, `truncated`, `unmappable`, `empty-result
 and the cache is not written): the executed call goes to the agent as `ChatTurnInput.fastLaneCall` (output
 cut at 12,000 characters) and replays as its first tool round (`prefetchedOutput`), not run again: it passes the
 normal dispatch with the handler skipped and its input masked through the turn's prompt map, the run trace lists
-the call, so the fact check counts it as evidence, and a data-free note tells the agent not to repeat it; the CLI
+the call, so the fact check counts it as an excerpt, and a data-free note tells the agent not to repeat it; the CLI
 path gets a data-free hint. An agent-routed turn passes `routeHint` and `planHint`. Learned plans and the
 answer cache store no row data (literal-stripped inputs and examples in one memory file); without a Privacy
 Shield the cache stores nothing. Accepted: one quick model check per message on every non-canvas channel; a
@@ -161,7 +161,7 @@ constants.
 
 <a id="trn-38"></a>**TRN-38** — `ChatTurnInput.toolsOff?: boolean` gives a turn no tool definitions plus the static
 `TOOLS_OFF_DIRECTIVE` in the per-turn hint (the stable system prompt still describes the tools); everything else is the real
-turn (prompt, model, personality, Privacy Shield, fact check, verdict rows and receipts); absent or `false` changes nothing. It is
+turn (prompt, model, personality, Privacy Shield, fact check, verdict rows and privacy evidence); absent or `false` changes nothing. It is
 set only by trusted in-process callers (today the Conductor's draft preview), never from channel input. In such a turn both
 tool loops send `tools: []`, force no consult obligation, skip the file-build retry and the card-router pass and fire no
 `onBeforeTurn`; a tool call the model emits anyway is refused before dispatch (`ToolsOffViolationError`) and fails the turn.

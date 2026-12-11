@@ -51,7 +51,7 @@ tool; `per_tool` → only listed tool names; `IDARIA_PRIVACY_FORCE_GUARDED` exac
 unknown mode is refused on write. An MCP server's `privacyBypass` flag is read live per dispatch through the same
 resolver. The owner decides: a kernel-registered tool follows the plugin that registered it; an ownerless native or
 domain tool (`memory`, `query_dataset`, `mcp.*`) is never bypassed; another agent's domain tool follows that agent; a
-helper's setting covers only its own toolkit tools. A bypassed dispatch is recorded on the turn's receipt (reason
+helper's setting covers only its own toolkit tools. A bypassed dispatch is recorded in the turn's privacy evidence (reason
 `operator_setting`; a throwing record still applies the bypass) and the turn is stored `unprotected`.
 `agents.privacy_profile` (`strict` | `default`) is metadata no runtime path reads (a change is never a rebuild);
 enforcing it needs a new decision and an update of `docs/security-architecture.md` §6d. Accepted: without the clamp
@@ -76,7 +76,7 @@ or the clamp) and has neither its own privacy handle nor a calling turn's is ref
 (logged as clamp or as guard; a throwing shield check counts as active); with a handle it runs masked. Exception: an
 operator job's CLI helper (Builder agent, preview chat) is refused only under the clamp; with only a shield installed
 it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Known deviation:
-see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and the admin UI works, so the shield can be repaired. The
+see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and idaria Admin works, so the shield can be repaired. The
 posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_guarded`, `shield_active`,
 `name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
 intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,

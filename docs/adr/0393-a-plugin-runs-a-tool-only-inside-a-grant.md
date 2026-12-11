@@ -75,5 +75,3 @@ tool and agent registries are bundled-only services.
 The rules that implement this decision: [AGT-132](../areas/agent-model-access.md#agt-132), [AGT-133](../areas/agent-model-access.md#agt-133), [PLG-54](../areas/plugin-platform-tools.md#plg-54), [PLG-55](../areas/plugin-platform-tools.md#plg-55), [PLG-59](../areas/plugin-platform-tools.md#plg-59), [TRN-25](../areas/turn-pipeline-origin.md#trn-25), [TRN-35](../areas/turn-pipeline-origin.md#trn-35), [CON-34](../areas/conductor-actions.md#con-34).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

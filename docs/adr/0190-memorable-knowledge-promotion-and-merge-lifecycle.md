@@ -74,5 +74,3 @@ The rules that implement this decision: [AUT-54](../areas/auth-access.md#aut-54)
 [WUI-35](../areas/web-ui-admin.md#wui-35).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

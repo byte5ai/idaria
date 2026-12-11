@@ -101,7 +101,7 @@ default (level or visible-marker frequency) and stays quiet in the delivered sta
 The field-classification page lives at `/privacy/fields`; it shows a declared field's `declaredBy`
 ([PRV-30](privacy-tools.md#prv-30)), its help says that the identity booster (C0) detects no names, so a released field
 that holds names sends them to the model, and "Release anyway" for a field rated personal asks for an explicit
-confirmation with a warning (identity patterns and `piiFields` stay masked). The operator UI shows the Art. 28 GDPR
+confirmation with a warning (identity patterns and `piiFields` stay masked). idaria Admin shows the Art. 28 GDPR
 third-party disclosure for a provider when `requiresAvvDisclosure ?? true`, and the stronger no-DPA warning when
 `subscriptionNotice`. Known deviation: see [#2940](https://github.com/byte5ai/idaria/issues/2940).
 *Source: ADR 0084; ADR 0089; ADR 0091; ADR 0092; ADR 0430.*

@@ -50,7 +50,7 @@ plugin ids in stored data, `plg_omadia_*` schemas, `omadia_plg_*` roles, renamed
 installed-plugin registry and vault namespaces. It is not permanent kernel compatibility code.
 Database objects of earlier migrations are renamed by one new migration per series that owns
 them (core `0126`, knowledge graph `0041`), because the core series runs before the
-knowledge-graph series at boot. Rows of the receipt chain (`turn_receipts`, checkpoints, stream
+knowledge-graph series at boot. Rows of the evidence chain (`turn_receipts`, checkpoints, stream
 heads, the anchor file) are never rewritten: they are hash-chained and signed, so the old plugin
 ids stay in them as data.
 *Source: ADR 0362.*
@@ -226,7 +226,7 @@ guard tests fail when an old name comes back in `middleware/src`, `middleware/pa
 `middleware/migrations`) outside an allow-list that states each reason: `systemFunctionVocabularyGuard.test.ts`
 (also across a comment line break), `personaVocabularyGuard.test.ts`, `helperVocabularyGuard.test.ts`,
 `groupVocabularyGuard.test.ts`. They do not scan `docs/`: `docs/terminology.md` and the upgrade notes
-name the old words on purpose. The Operator UI and every plugin repository switch in the same release
+name the old words on purpose. idaria Admin and every plugin repository switch in the same release
 (`docs/upgrading.md`).
 *Source: ADR 0459; ADR 0460; ADR 0461; ADR 0462; ADR 0463.*
 

@@ -41,7 +41,7 @@ possessives stay masked, and the administrator's deny-list always wins. A name t
 bears (`humanNames@1`) is never exempt: the human wins. When the roster is unknown (not yet
 loaded, failed to load, service missing), nothing is exempt, and a turn reads the roster once, so
 a change mid-turn cannot unmask what it already masked. Every turn and every background job applies
-the same rule. Exempt names are not booked in the privacy receipt.
+the same rule. Exempt names are not booked in the privacy evidence.
 
 ## Consequences
 
@@ -59,5 +59,3 @@ The rules that implement this decision: [AGT-27](../areas/agent-model.md#agt-27)
 [PRV-11](../areas/privacy-receipts.md#prv-11), [PRV-33](../areas/privacy-runtime.md#prv-33).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

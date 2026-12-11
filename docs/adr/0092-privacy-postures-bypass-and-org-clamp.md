@@ -25,7 +25,7 @@ data to a model make sure nobody does?
 - **B — A global on/off switch for the shield:** simple; lost because one document tool would
   switch masking off for HR data too.
 - **C — No bypass at all:** strongest default; lost because document-shaped sources become
-  unusable and administrators would remove the shield.
+  unusable and administrators would remove the shield instead.
 - **D — Per-agent posture (the agent's privacy profile):** matches how administrators think about
   agents; not built, because it would have to survive the helper boundary and reach the agent's
   runtime configuration.
@@ -35,20 +35,20 @@ data to a model make sure nobody does?
 Chosen option: **A**, because unconfigured plugins stay guarded, a bypass is a recorded act of
 the tool's owner, and one switch gives an organisation a simple guarantee.
 
-Every plugin that contributes tools gets a kernel-provided privacy setting: `guarded`
-(default), `bypass`, or `per_tool` with a list of tool names; an MCP server can be flagged for
-bypass. A tool follows its owner's setting: a tool a plugin registered follows that plugin, a
-helper's setting covers only its tools, and an ownerless built-in tool is never bypassed. A
-bypassed call is recorded on the turn's receipt and the turn stored as unprotected. The org
+Every plugin that contributes tools gets a kernel-provided privacy setting: `guarded` (the
+default), `bypass`, or `per_tool` with a list of tool names; an MCP server can be flagged for
+bypass. A tool follows its own owner's setting: a tool a plugin registered follows that plugin, a
+helper's setting covers only its own tools, and an ownerless built-in tool is never bypassed. A
+bypassed call is recorded on the turn's privacy evidence and the turn is stored as unprotected. The org
 clamp `IDARIA_PRIVACY_FORCE_GUARDED=true` forces every plugin, tool and MCP server to `guarded`
 (MCP results ingested into the knowledge graph included), and the UI shows the setting as locked. With the clamp on, the instance refuses work it cannot
 shield instead of doing it unmasked: removing the last privacy provider, a turn without a running
-provider, the builder preview chat, memory jobs without a shield. It still boots and the administration UI
+provider, the builder preview chat, memory jobs without a shield. It still boots and idaria Admin
 works, so the shield can be repaired. A subscription-CLI turn that must be guarded (an installed
 shield or the clamp) and has no privacy handle is refused before it starts; with a handle it runs
 masked (ADR 0195, part of [ADR-0017](0017-model-gateway-and-execution-contexts.md)). The posture
 is reported to signed-in administrators, not on the public `/health`. The public MCP endpoint applies no
-bypass. The agent's privacy profile is metadata no runtime path reads, and the UI
+bypass. The agent's privacy profile is metadata that no runtime path reads, and the UI
 labels it "not enforced".
 
 ## Consequences
@@ -56,15 +56,15 @@ labels it "not enforced".
 - 🟢 **Good:** An unconfigured plugin is guarded; a bypass is a recorded administrator act.
 - 🟢 **Good:** One switch gives an organisation a guarantee the UI cannot weaken.
 - 🔴 **Bad (accepted residual):** Without the clamp, an instance with no privacy provider masks
-  nothing and runs; the dashboard says so; nothing stops it.
+  nothing and runs; the dashboard says so, but nothing stops it.
 - 🔴 **Bad (accepted residual):** A bypassed tool's returned error text reaches the model as
   returned; only a thrown message is withheld under bypass (ADR 0078).
 - 🔴 **Bad (accepted residual):** On a guarded instance (installed shield or clamp), a
-  subscription-CLI turn without a privacy handle gets no answer.
+  subscription-CLI turn without a privacy handle gets no answer at all.
 - 🔴 **Bad (accepted residual):** Three levels of posture (plugin, tool list, MCP server) must be
   explained to administrators.
 - ⚪ **Neutral:** Enforcing the agent's privacy profile is a new decision that must
-  update the security architecture.
+  also update the security architecture.
 
 ## Rules
 
@@ -73,5 +73,3 @@ The rules that implement this decision: [PRV-3](../areas/privacy.md#prv-3),
 [WUI-34](../areas/web-ui-admin.md#wui-34).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

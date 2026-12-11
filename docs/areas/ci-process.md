@@ -1,4 +1,4 @@
-# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs and worktrees, the CI pipeline, the admin-UI pin, changelog fragments, landing pull requests, SDK checks)
+# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs and worktrees, the CI pipeline, the idaria Admin pin, changelog fragments, landing pull requests, SDK checks)
 
 <!-- Paths are relative to the repository root; `ci` is `.github/workflows/ci.yml`. Repository settings were read
 over the GitHub REST API. -->
@@ -50,7 +50,7 @@ maintainers: ratchet files conflict between parallel branches.
 ## Evals
 
 <a id="cip-4"></a>**CIP-4** — Model behaviour is gated by evals outside the unit suite. The golden set
-(`middleware/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture evidence, fixture Odoo records,
+(`middleware/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture excerpts, fixture Odoo records,
 expected status) through a real `VerifierPipeline` with fixture sources (no Postgres, no live Odoo, no agent runtime); it
 asserts the verdict class and optionally the producing path (`expected.via`) by majority over re-runs, pins the
 fact check's model (`VERIFIER_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
@@ -134,7 +134,7 @@ set of files side by side, so a test that depends on another file's side effects
 not hidden by a shard count; the same holds for a Postgres suite that relied on another suite's migrations.
 *Source: ADR 0375; ADR 0119; ADR 0090.*
 
-## The admin-UI pin
+## The idaria Admin pin
 
 <a id="cip-9"></a>**CIP-9** — A pull request is pin-only when it is a `pull_request` event from this repository with a
 non-empty file list that changes `admin-ui.json` and nothing else except changelog fragments (`docs/changelog.d/*`,

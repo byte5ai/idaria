@@ -47,7 +47,7 @@ Audit rows written before keep the old action.
 
 - 🟢 **Good:** Table, route, edge, omission and type say what the product says.
 - 🟢 **Good:** A plugin author learns from the refusal what to change.
-- 🔴 **Bad:** Breaking for every client of the routes and the graph answer; the Operator UI
+- 🔴 **Bad:** Breaking for every client of the routes and the graph answer; idaria Admin
   switches in the same release.
 - 🔴 **Bad:** An installed blueprint plugin whose manifest names the old value no longer loads;
   its blueprint is then not registered and its agents do not run. The upgrade notes state the

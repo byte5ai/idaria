@@ -53,7 +53,7 @@ defined by tests, and the guard is never called a proof.
 
 ## Consequences
 
-- 🟢 **Good:** The speaker is a structural fact available to every channel, audit and receipt.
+- 🟢 **Good:** The speaker is a structural fact available to every channel, audit and privacy evidence.
 - 🟢 **Good:** One emitter is the single place to enforce disclosure, discretion and decoration
   rules.
 - 🔴 **Bad (accepted residual):** Sentence-wise release adds latency to streamed answers.
@@ -65,5 +65,3 @@ defined by tests, and the guard is never called a proof.
 The rules that implement this decision: [AGT-7](../areas/agent-model.md#agt-7), [AGT-8](../areas/agent-model.md#agt-8), [AGT-9](../areas/agent-model.md#agt-9), [AGT-10](../areas/agent-model.md#agt-10), [AGT-11](../areas/agent-model.md#agt-11), [AGT-69](../areas/agent-model-consultation.md#agt-69), [AGT-71](../areas/agent-model-consultation.md#agt-71), [PRV-34](../areas/privacy-runtime.md#prv-34), [CHN-20](../areas/channels-adapters.md#chn-20).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -37,7 +37,7 @@ versions.
 A removal, rename, new parameter or narrowed type is a major; an addition or widening a minor; a
 declaration snapshot fails CI on any unintended difference. `compat.core` is a range over the
 host's plugin-api version, checked by every install path; a hand-kept list of minimum startable
-versions stops installed plugins the kernel cannot start. Four SDK packages are published, only
+versions also stops installed plugins the kernel cannot start. Four SDK packages are published, only
 by the release workflow, through npm trusted publishing with provenance, once the owner switches it
 on; a published version never changes content. A plugin pins the SDK version equal to its
 `compat.core` floor, still ships as a signed ZIP without `node_modules`
@@ -49,7 +49,7 @@ kernel never installs from npm.
 - 🟢 **Good:** A contract change is a reviewable diff; an incompatible package is refused at the door.
 - 🟢 **Good:** `npm ci` sets up a plugin repository; byte5 holds the scope.
 - 🔴 **Bad (accepted residual):** The contract stays in major 1 only while every change is
-  additive; plugins raise their `compat.core` floor and SDK pin together, by hand, only after
+  additive; plugins raise their `compat.core` floor and SDK pin together, by hand, and only after
   the kernel release with the feature is published.
 - 🔴 **Bad (accepted residual):** The minimum-startable list is hand-kept in the kernel and names
   plugin ids; the Hub index has no yank field.
@@ -65,7 +65,7 @@ kernel never installs from npm.
 - 🔴 **Bad (accepted residual):** The three other packages need the same version discipline; the
   content check enforces a bump, not the right kind.
 - 🔴 **Bad (accepted residual):** Building plugins depends on the public npm registry (running
-  them does not); the CI content check fails without it.
+  them does not); the CI content check fails when it cannot reach it.
 
 ## Rules
 
@@ -75,5 +75,3 @@ The rules that implement this decision: [CIP-13](../areas/ci-process.md#cip-13),
 [PLG-37](../areas/plugin-platform-services.md#plg-37).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

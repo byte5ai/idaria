@@ -116,6 +116,7 @@ is no orchestrator agent.
 | **Instance** | Instanz | One installation of idaria, run by an administrator. | Formerly also "Deployment". | `instance` |
 | **Tenant** | Tenant | The Microsoft Entra tenant people and teams are read from. | Formerly also "Mandant". | `tenant` |
 | **Kernel** | Kernel | The core software of idaria (`byte5ai/idaria`), including the management layer and the agent runtime. | Formerly "Kern", "Middleware" ("Middleware-Log" is the "Kernel-Log"). | `kernel`; open: folder `middleware/` → `kernel/`? |
+| **idaria Admin** | idaria Admin | The web interface in which the administrator runs an instance (`byte5ai/idaria-admin`). In prose always under this name, without an article: "in idaria Admin", "idaria Admin shows …". | Not the administrator (the person), not the kernel. Formerly "operator UI", "admin UI", "Operator-UI", "Admin-UI". | code names stay: the `/operator/` routes, `admin-ui.json` |
 | **Management layer** | Verwaltungsebene | The deterministic part of the kernel below the agents: routing, identity, permissions, discretion, Privacy Shield, memory scoping, scheduling, audit, Conductor. Never answers, never uses a model to choose who answers. | Not an agent. Formerly "orchestrator" in the product sense. | |
 | **Agent runtime** | Agentenlaufzeit | The code that runs one agent's turns. Its package is still named `harness-orchestrator` for historical reasons. | | open: `orchestrator` |
 | **Orchestrator** | (not used) | **Retired as a product term.** Only a code name of the agent runtime package and part of the plugin name `idaria-ui-orchestrator`. Never in UI texts, docs for users or administrators, specs or marketing. idaria has no orchestrator agent. | | |
@@ -123,15 +124,15 @@ is no orchestrator agent.
 | **Conductor** | Conductor | The system function for administrator-designed workflows (triggers, steps, human steps). | Not the management layer as a whole; not a plugin. | |
 | **Privacy Shield** | Privacy Shield | The function that masks personal and classified data before a model sees it and restores it for permitted readers. Its plugin is the "Privacy Shield plugin". | Formerly also "Privacy Guard". | open: `privacy-guard` → `privacy-shield`? |
 | **Fact check** | Faktenprüfung | The check of an answer against excerpts before it goes out. | Formerly "verifier", "Antwort-Verifier". | open: `verifier` → `fact-check`? |
-| **Evidence** | Nachweis | The privacy record of a turn: what was masked and what the model saw. | Not an excerpt, not an acknowledgement. | `privacy evidence` |
-| **Excerpt** | Beleg | A verbatim quote from the knowledge graph that a statement rests on. | Not evidence. | `excerpt` |
+| **Evidence** | Nachweis | The privacy record of a turn: what was masked and what the model saw. Also "privacy evidence"; its hash-chained rows are the "evidence chain". | Not an excerpt, not an acknowledgement. Formerly "privacy receipt", "receipt". | open: `receipt` → `evidence`? |
+| **Excerpt** | Beleg | What the fact check checks a claim against: a verbatim quote from the knowledge graph, or a tool or source result, that a statement rests on. | Not evidence (the privacy record). Formerly also "evidence" in the fact check. | `excerpt`; in the fact check open: `evidence` → `excerpt`? |
 | **Acknowledgement** | Bestätigung | The administrator's explicit yes to a risky tool or an imported skill. | Not an approval (a step in a workflow), not a grant. Formerly "Quittung". | open: `ack`, `receipt` → `acknowledgement`? |
 | **Harness** | Harness | The kernel's deterministic machinery around models: routing, permissions, guards, budgets, scheduling and emission. Used in code and developer docs; in product texts say management layer. | Not an agent, not a model. | |
 | **Audience floor** | Leserkreis-Grenze | The rule that an answer may contain only what every human who can read it is allowed to know; enforced by the management layer. | | |
 | **Model** | Modell | The AI an agent thinks with, chosen by the agent's model policy; delivered by a model plugin. | Not the model context. Formerly also "LLM" ("LLM-Zugang" is the "Modell-Zugang"). | `model` |
 | **Provider** | Provider | The supplier of a model: Anthropic, OpenAI, Mistral. Only that. | Not a plugin that delivers a capability (say "delivers"). Formerly also "Anbieter". | `provider` |
 | **Model context** | Modellkontext | The chat history and inputs a model sees in one agent's turns. | Not a session. | |
-| **Secret** | Secret | Every confidential value the administrator stores. | Formerly also "Geheimnis", "Zugangsdaten", "Credential", "Schlüssel". | `secret` |
+| **Secret** | Secret | A single confidential value the administrator stores in the vault. | Not a credential: "credential" stays for the credential keychain, token sets and id+secret pairs. Formerly also "Geheimnis", "Zugangsdaten", "Schlüssel", and "Credential" for a single stored value. | `secret` |
 | **API key** | API-Key | A secret in the form of a key for an interface. | | `api key` |
 | **Vault** | Vault | The encrypted store for secrets. | Formerly also "Tresor". | `vault` |
 | **Side channel** | Seitenkanal | The path on which data from a system reaches people without passing through a model; the agent coordinates and gets a status. | | |
@@ -252,6 +253,7 @@ One word used to mean several things. Each meaning has its own word now.
 | Manifest kinds `extension`, `system-module`, `provider`, `ui` | `system-function`; `model`; a UI is a part any plugin may bring |
 | Heartbeat | Trigger (hook, wakeup, timer) |
 | Operator, Admin, Betreiber (for the person) | Administrator |
+| Operator UI, admin UI, Operator-UI, Admin-UI | idaria Admin |
 | Benutzer, User (German) | Nutzer or Konto, depending on what is meant |
 | Werkzeug | Tool |
 | Auslöser | Trigger |
@@ -259,7 +261,7 @@ One word used to mean several things. Each meaning has its own word now.
 | Kern, Middleware (as product words) | Kernel |
 | Connector, Konnektor | Integration |
 | Katalog, Hub, Marketplace, Registries (for the store) | Store; Quelle / source ("idaria Hub" is the proper name of the standard source) |
-| Geheimnis, Zugangsdaten, Credential, Schlüssel | Secret, API-Key |
+| Geheimnis, Zugangsdaten, Schlüssel, Credential (for a single stored value) | Secret, API-Key ("credential" stays for the credential keychain, token sets and id+secret pairs) |
 | Tresor | Vault |
 | Memories | Erinnerungen / memory entries |
 | LLM | Modell / model |
@@ -282,13 +284,16 @@ of these words keeps the word it has until the point is closed.
 
 - **English words.** Only the German words are agreed. The English column follows the same
   rule (one word per thing) and is a proposal; the English UI texts have not been counted.
-  English prose that still says "operator" for the administrator is corrected with the UI
-  texts; the specs keep the word until then.
+  Area specs (`docs/areas/`) and ADRs say "administrator" now; only the feature specs under
+  `specs/` (2042, 2043) and the UI texts still say "operator" and are to follow.
 - **Code names marked "open"**: `operator` (administrator), `conversation` (chat),
   `facilitator` / `facilitation` (moderator / moderation), `archetype` (blueprint),
   `orchestrator` (agent runtime), `channel identity` (bot), `registry` /
-  `hub` (source), `privacy-guard`, `verifier`, `ack` / `receipt`, `ask`, `delegation`, the
-  folder `middleware/`. Deferred until the code is due.
+  `hub` (source), `privacy-guard`, `verifier`, `ack` / `receipt` (acknowledgement), `receipt`
+  (evidence), `ask`, `delegation`, the folder `middleware/`. Deferred until the code is due.
+- **"Provider" for a plugin.** Prose still says "provider" for a plugin that delivers a
+  capability, following the code names `provides` / `provider_conflict`. No product word is
+  fixed for it yet.
 - **Standard agent and default agent.** "Standard-Agent" (agent of the built-in blueprint)
   and "Standard-Ansprechpartner" (answers when nobody is addressed) sound almost alike.
 - **The Builder's "Bauplan".** The Agent Builder shows a "Bauplan" (UI key `blueprint`): the

@@ -66,5 +66,3 @@ The rules that implement this decision: [MCP-31](../areas/mcp-public.md#mcp-31),
 [TRN-1](../areas/turn-pipeline.md#trn-1).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

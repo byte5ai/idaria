@@ -68,5 +68,3 @@ The rules that implement this decision: [DSK-2](../areas/desktop.md#dsk-2),
 [DSK-5](../areas/desktop.md#dsk-5), [MEM-41](../areas/memory-stores.md#mem-41).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

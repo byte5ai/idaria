@@ -61,5 +61,3 @@ The rules that implement this decision: [DEP-12](../areas/deployment.md#dep-12),
 [MEM-9](../areas/memory.md#mem-9), [TLS-1](../areas/builtin-tools.md#tls-1).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

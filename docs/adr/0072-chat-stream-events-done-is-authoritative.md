@@ -23,7 +23,7 @@ What may a consumer of the stream rely on?
   degraded `done` instead of `error` after committed tool calls.
 - **B — Deltas are the answer, corrections arrive as further events:** simplest client; lost
   because a withheld or rendered answer cannot be expressed without un-sending text.
-- **C — A new event type per concern** (disclosure, verdict, receipt, provenance): narrow events;
+- **C — A new event type per concern** (disclosure, verdict, privacy evidence, provenance): narrow events;
   lost because every new type is content a holding wrapper must classify, and old NDJSON clients
   see unknown lines.
 
@@ -62,5 +62,3 @@ The rules that implement this decision: [CHN-20](../areas/channels-adapters.md#c
 [TRN-6](../areas/turn-pipeline.md#trn-6).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

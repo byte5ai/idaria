@@ -62,5 +62,3 @@ The rules that implement this decision: [MEM-4](../areas/memory.md#mem-4),
 [MEM-5](../areas/memory.md#mem-5).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

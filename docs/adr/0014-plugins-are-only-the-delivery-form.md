@@ -35,7 +35,7 @@ A plugin has exactly one manifest kind, and the kind says what it delivers: capa
 (`integration`, `tool`, `skill`, granted per agent; installing attaches them to no agent), a
 `channel`, a `model` (also embeddings and transcription, used only through the model gateway), an
 `archetype` (a blueprint; the administrator creates agents of it, [ADR-0015](0015-agent-archetypes-and-archetype-plugins.md)),
-a `system-function` (install needs explicit confirmation) or `agent-template` (presets
+a `system-function` (infrastructure; install needs explicit confirmation) or `agent-template` (presets
 the administrator turns into agents). The old kinds are retired: `agent` becomes a capability plugin,
 optionally with agent templates; `extension` becomes `system-function`, the model plugins `model`, and the kind
 itself is removed: a package that still declares it is refused by name
@@ -48,7 +48,7 @@ Capability plugins hold only technical state (configuration, caches, sync cursor
 chat memory; secrets stay in the vault and agents never see them. Builders are admin
 tools, never agents: the Agent Builder creates agents, never code; the Plugin Builder creates
 capability plugins as code, never agents, personas or kind `agent` or `archetype`; their model steps
-run as operator jobs, and previews are turns of a draft agent in the administration only. Hub categories
+run as operator jobs, and previews are turns of a draft agent in idaria Admin only. Hub categories
 follow the kinds.
 
 ## Consequences
@@ -71,5 +71,5 @@ The rules that implement this decision: [PLG-8](../areas/plugin-platform.md#plg-
 ## Changes
 
 - 2026-12-11, #2978: the kind `extension` is no longer read as another kind; a package that
-  declares it is refused by name (ADR-0458). The kind `system-module` is `system-function` (ADR-0459). Wording follows the glossary (docs/terminology.md;
-  "system function" per ADR-0465); no other change of the decision.
+  declares it is refused by name (ADR-0458). The kind `system-module` is `system-function`
+  (ADR-0459).

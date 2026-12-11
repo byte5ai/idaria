@@ -66,5 +66,3 @@ The rules that implement this decision: [CHN-3](../areas/channels.md#chn-3),
 [CHN-4](../areas/channels.md#chn-4).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

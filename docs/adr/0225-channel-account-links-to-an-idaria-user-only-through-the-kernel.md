@@ -58,5 +58,3 @@ The rules that implement this decision: [AUT-29](../areas/auth-identity.md#aut-2
 [AUT-45](../areas/auth-ownership.md#aut-45), [CHN-21](../areas/channels-adapters.md#chn-21).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

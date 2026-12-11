@@ -69,5 +69,3 @@ The rules that implement this decision: [BLD-1](../areas/builder.md#bld-1),
 [BLD-4](../areas/builder.md#bld-4), [BLD-5](../areas/builder.md#bld-5).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

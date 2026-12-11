@@ -24,7 +24,7 @@ responsible for every agent?
 - **C — Blueprints as configuration presets of a standard agent:** no new concept; lost because a
   preset can be edited away, so impartiality would depend on configuration discipline.
 
-For a blueprint plugin's database, ADR 0166 weighed three ways:
+For a blueprint plugin's database, ADR 0166 weighed three ways to reach the confinement:
 
 - **Opt-in now, the shared pool deprecated for blueprints** until plugin-api 2.0.0 refuses it:
   chosen, because it breaks no live plugin and keeps instances without `CREATEROLE` running.
@@ -35,7 +35,7 @@ For a blueprint plugin's database, ADR 0166 weighed three ways:
 ## Decision
 
 Chosen option: **A**, because new colleague types should ship as plugins while every kernel
-guarantee stays uniform and enforced.
+guarantee stays uniform and enforced by the kernel.
 
 An agent's blueprint (default `standard`) is set at creation and never changes. The kernel keeps a
 registry: `standard` is built in, and blueprint plugins register the others, today the moderator
@@ -50,13 +50,13 @@ plugin needs explicit confirmation; uninstalling it is kernel-guarded and runs t
 procedure, as disabling or deleting one agent does: processes end, scopes, grants and jobs are
 revoked, home chats get a `system` notice, agents are disabled, never converted.
 
-The target for the database is confinement: a blueprint plugin owns its schema with a runtime
+The target for the database is confinement: a blueprint plugin owns its own schema with a runtime
 role and a migration role limited to it, and kernel tables are unreachable. ADR 0166 decided that
 a blueprint plugin requiring the shared pool keeps it under the grant rules of
 [ADR 0050](0050-plugin-database-access-declared-granted-and-kernel-run-migrations.md) until
 plugin-api 2.0.0. The code went further: since plugin-api 1.72.0 no blueprint plugin gets the
 shared pool, whatever it declares or the administrator granted, and no migration path for blueprint
-tables exists. Deviation: [#2792](https://github.com/byte5ai/idaria/issues/2792).
+tables exists. Known deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
 
 ## Consequences
 
@@ -76,5 +76,3 @@ tables exists. Deviation: [#2792](https://github.com/byte5ai/idaria/issues/2792)
 The rules that implement this decision: [AGT-12](../areas/agent-model.md#agt-12), [AGT-13](../areas/agent-model.md#agt-13), [AGT-14](../areas/agent-model.md#agt-14), [AGT-15](../areas/agent-model.md#agt-15), [PLG-23](../areas/plugin-platform-services.md#plg-23), [PLG-24](../areas/plugin-platform-services.md#plg-24), [PLG-25](../areas/plugin-platform-services.md#plg-25).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

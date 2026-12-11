@@ -7,7 +7,7 @@
 ## Context
 
 Plugins could reach models past every kernel control: the global `fetch`, `ctx.llm` calling the
-provider directly, raw model services. System functions built provider pools from their own
+provider directly, raw model services. System functions built their own provider pools from their own
 secret copies, and the subscription CLI runs its own model and tool loop. Unattended work could
 spend without limit and bypass the Privacy Shield, model policy and audit. Runaway protection matters
 more than per-call cost metering.
@@ -19,7 +19,7 @@ How does every model call stay inside a kernel-checked context with a known owne
 - **A — Kernel gateway, secrets only in kernel and model plugins, network sandbox.**
 - **B — Convention plus monitoring:** lost because it detects runaway spend only afterwards and
   guarantees no privacy.
-- **C — Per-plugin API keys with provider-side limits:** lost because it bypasses shield and model
+- **C — Per-plugin API keys with provider-side limits:** lost because it bypasses the shield and model
   policy and spreads secrets across plugins.
 - **D — One central gateway component:** lost to an admission check in every adapter: migration and
   key-precedence risk, no gain at the plugin boundary.
@@ -27,9 +27,9 @@ How does every model call stay inside a kernel-checked context with a known owne
   subscription agents could not answer on guarded instances; running them unmasked, marked
   `unprotected`, would break the shield's promise.
 - **F — Refuse administrator-tool CLI helpers under any shield, or give operator jobs a privacy
-  handle:** lost because the Builder on an API key already ran unmasked, and the shield has no receipt
+  handle:** lost because the Builder on an API key already ran unmasked, and the shield has no evidence
   or restore story for draft code.
-- **G — Secret copies per system function, or a new scope:** lost because copies drift,
+- **G — Secret copies per system function, or a new dedicated scope:** lost because copies drift,
   and a new scope moves every secret at once.
 
 ## Decision
@@ -37,27 +37,27 @@ How does every model call stay inside a kernel-checked context with a known owne
 Chosen option: **A**, because it puts policy, shield, usage attribution and kill switch on every call.
 
 The gateway is an admission check every wire-format adapter makes before sending, plus a gate on
-embedding and transcription. A call without an execution context is refused:
+embedding and transcription services. A call without an execution context is refused:
 agent turn (helpers, capability calls, previews), execution scope (a blueprint plugin's process),
-inbound processing, operator job, maintenance run (only `embed`). Plugins never receive raw model
+inbound processing, operator job, or maintenance run (only `embed`). Plugins never receive raw model
 clients or provider pools and reach models only through `ctx.llm`, masked and restored in a guarded
 turn. Bundled system functions use the kernel's one provider pool; provider keys live in one kernel
-scope, so a rotation reaches every system function; differing copies are set aside, never promoted. A
+scope, so a rotation reaches every function; differing function copies are set aside, never promoted. A
 non-model plugin's network permission excludes every model provider endpoint. The subscription CLI
-(`run_loop`) runs with built-in tools off, only the kernel's loopback tool server, exact tool-set
-check, isolated profile, deadline, idle timeout and kill switch, without a per-call budget; under
-a shield it runs masked through the turn's privacy handle; without one it is refused before
+(`run_loop`) runs with built-in tools off, only the kernel's loopback tool server, an exact tool-set
+check, an isolated profile, deadline, idle timeout and kill switch, without a per-call budget; under
+a shield it runs masked through the turn's privacy handle, and without one it is refused before the
 spawn. Builder and preview chat are operator jobs outside the shield, refused only by the org clamp;
 the workflow builder reports a privacy refusal as "unavailable".
 
 ## Consequences
 
-- 🟢 **Good:** A plugin bug cannot run up model costs or send unmasked data to a provider.
+- 🟢 **Good:** A plugin bug cannot silently run up model costs or send unmasked data to a provider.
 - 🔴 **Bad (accepted residual):** Every model call site must map to a context; no single place reads
   every call, so coverage rests on a call-site test. Plugins calling model APIs directly break.
 - 🔴 **Bad (accepted residual):** Under the shield the CLI stream holds back up to a line or 96
-  characters; the CLI's tool-use events show placeholders; a CLI helper inside a guarded turn
-  sees interned digests of its tools' results and cannot render rows.
+  characters; the CLI's own tool-use events show placeholders; a CLI helper inside a guarded turn
+  sees interned digests of its own tools' results and cannot render rows.
 - 🔴 **Bad (accepted residual):** Operator-job content reaches the model unmasked on a guarded
   instance unless the org clamp is set.
 - 🔴 **Bad (accepted residual):** No dedicated key for background jobs; a function that alone held a
@@ -76,5 +76,3 @@ The rules that implement this decision: [PLG-10](../areas/plugin-platform.md#plg
 [CON-38](../areas/conductor-actions.md#con-38).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

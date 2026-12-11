@@ -62,5 +62,3 @@ The rules that implement this decision: [MCP-29](../areas/mcp-public.md#mcp-29),
 [MCP-30](../areas/mcp-public.md#mcp-30), [MCP-31](../areas/mcp-public.md#mcp-31).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

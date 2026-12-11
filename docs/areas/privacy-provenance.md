@@ -67,20 +67,20 @@ Tested by: none for "no key material in a dataset"
 ## Fact check egress
 
 <a id="prv-15"></a>**PRV-15** — The fact check's model requests run under the turn's privacy view. Before each pass
-the wrapper holds finalize (`markPrivacyFinalizeHeld`); the pass returns without a receipt and hands over a
+the wrapper holds finalize (`markPrivacyFinalizeHeld`); the pass returns without privacy evidence and hands over a
 `PrivacyEgressContinuation`; every handed-over pass is finalized exactly once after the fact check's requests, also on
-errors and abandoned re-entries; a pass that throws or is cut off finalizes itself and keeps its receipt; a streaming
+errors and abandoned re-entries; a pass that throws or is cut off finalizes itself and keeps its evidence; a streaming
 `done` waits for the fact check when a continuation exists. The extractor sees the wire view (prompt and answer as the
 model had them), admitted without masking again; claims come back with placeholders and are restored server-side.
-`projectVerifierText` masks claim, context and evidence through the turn's map regardless of `mask_user_prompt`. Node
-ids never leave the process (snippets are `ev-1`, `ev-2`, …); behind the shield evidence is capped at 3 snippets ×
+`projectVerifierText` masks claim, context and excerpts through the turn's map regardless of `mask_user_prompt`. Node
+ids never leave the process (snippets are `ev-1`, `ev-2`, …); behind the shield excerpts are capped at 3 snippets ×
 1,200 characters. A server-rendered answer's rows (`privacy-render`) and the privacy refusal are never verified; the
 rendered answer's prose is. A contradiction judged on a masked request is `unverified` (`contradiction_unconfirmed`):
 no correction retry, it cannot stop an answer. Fail closed: a blocked mask or projection sends nothing; a shield without
 a handed-back continuation means no verification and `enforce` withholds the answer; a provider without
-`projectVerifierText` blocks every judge request. The correction hint carries no evidence; if the policy would alter it
+`projectVerifierText` blocks every judge request. The correction hint carries no excerpts; if the policy would alter it
 the retry is withheld; a second answer with unresolved placeholders never replaces the first. Fact-check spans are booked
-in `verifierEgress`, one receipt for the turn and its checks. Contradictions stored server-side
+in `verifierEgress`, one evidence row for the turn and its checks. Contradictions stored server-side
 (`verifier_contradictions`) hold restored real values, in the session log's trust zone. Accepted: the judge is weaker on
 masked requests; spelled-out numbers and dates without a year are not compared by value.
 *Source: ADR 0099.*

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); issues #438 and
-  #439 (PR #549), lifecycle, scope catalog and administration audit #1327–#1329 (PR #1425)
+  #439 (PR #549), lifecycle, scope catalog and admin audit #1327–#1329 (PR #1425)
 - **Replaces:** bearer keys implemented inside the `@idaria/channel-api` plugin only
 
 ## Context
@@ -63,5 +63,3 @@ The rules that implement this decision: [AUT-1](../areas/auth.md#aut-1),
 [AUT-2](../areas/auth.md#aut-2), [AUT-3](../areas/auth.md#aut-3), [AUT-4](../areas/auth.md#aut-4).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -140,7 +140,7 @@ Everything under `/app` belongs to `node`: `/app` is handed over while empty, ev
 still reinstalls everything.
 *Source: ADR 0374.*
 
-<a id="dep-10"></a>**DEP-10** — Release CI checks out the operator UI at the commit `admin-ui.json` pins into `./web-ui`
+<a id="dep-10"></a>**DEP-10** — Release CI checks out idaria Admin at the commit `admin-ui.json` pins into `./web-ui`
 and builds `./web-ui/Dockerfile` with the same `IDARIA_VERSION` stamp and the same tags as the kernel image, so the
 UI's `/health` reports the kernel's version; a pinned commit without a `Dockerfile` fails the web-ui leg and is never
 skipped (a tag cut before the split builds its own in-tree `web-ui/`). The image name `ghcr.io/byte5ai/idaria-web-ui`, the

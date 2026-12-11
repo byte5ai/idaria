@@ -54,5 +54,3 @@ The rules that implement this decision: [DEP-13](../areas/deployment.md#dep-13),
 [DEP-14](../areas/deployment.md#dep-14).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

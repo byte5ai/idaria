@@ -65,5 +65,3 @@ The rules that implement this decision: [BLD-8](../areas/builder.md#bld-8),
 [BLD-9](../areas/builder.md#bld-9), [PLG-121](../areas/plugin-platform-services.md#plg-121).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -64,5 +64,3 @@ The rules that implement this decision: [CIP-8](../areas/ci-process.md#cip-8),
 [MEM-14](../areas/memory-context.md#mem-14), [PLG-43](../areas/plugin-platform-access.md#plg-43).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

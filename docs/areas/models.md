@@ -125,7 +125,7 @@ manifest still declares it); two processes sharing a vault can both refresh.
 <a id="mod-9"></a>**MOD-9** — Data-protection posture is descriptor data (`ProviderPolicy`):
 `requiresAvvDisclosure` default true, `euHosted` default false, `subscriptionNotice` default false; a provider
 without a policy is a third-party processor outside the EU with the Art. 28 GDPR disclosure (Anthropic
-included); a consumer subscription sets `subscriptionNotice`. The flags are hints for the administration UI and do
+included); a consumer subscription sets `subscriptionNotice`. The flags are hints for idaria Admin and do
 not change what the provider is sent.
 *Source: ADR 0084.*
 
@@ -157,7 +157,7 @@ loses features until added; `outputFormat` schemas are forwarded unchecked.
 json` per call, prompt on stdin, no tools, streaming or caching; a forced single tool is emulated by a JSON
 schema in the prompt. Loop shape: the CLI owns the loop and reaches idaria's tools only through the loopback
 MCP server. Login is a host capability: `--version` and a read-only auth probe report `loggedIn` as `yes |
-no | unknown` and never trigger a login; `claude auth login --claudeai` runs from the web UI, code on stdin,
+no | unknown` and never trigger a login; `claude auth login --claudeai` runs from idaria Admin, code on stdin,
 one login at a time; only the Claude CLI counts as subscription billing (Codex and Gemini are detected,
 "needs verification"). The CLI is installed on request from the public npm registry into `CLI_TOOLS_DIR`; the
 login lives at `CLAUDE_CONFIG_DIR=/data/claude-cli`; `resolveClaudeCliBin()` picks the runtime install, then

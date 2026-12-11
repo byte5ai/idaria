@@ -24,10 +24,10 @@ What may an agent use, how is that set, and what may run inside one agent's turn
 - **C — Role-based bundles** ("admin", "sales" profiles with broad grants): faster setup; lost
   because bundles drift toward broad access and reach becomes implicit again.
 - **D — A as first decided, where an agent with all-system access may become the instance default
-  after a confirmation, and only kernel tools get gated:** lost (ADR 0366)
+  after a confirmation, and only kernel tools get gated:** the original rule; lost (ADR 0366)
   because a confirmation does not shrink the blast radius: an unaddressed message still reaches
   every system the default holds.
-- **E — Restrict the default agent by convention** (a UI warning): lost because nothing
+- **E — Restrict the default agent by convention** (an idaria Admin warning): lost because nothing
   stops an API call, an import or a forgotten click; the kernel is the only reliable place for a
   security rule.
 
@@ -41,15 +41,15 @@ capability grants and memory scope, capped by the audience's rights; every path 
 it renders under its identity, boundaries and AI disclosure. Nothing is granted by installing; the
 administrator picks agents, including the first one's capabilities at onboarding. Kernel
 tools that write, execute, publish or start later work are kernel capabilities, granted, audited
-and refused like plugin grants; a kernel tool on no list is refused (fail closed). Every
+and refused exactly like plugin grants; a kernel tool on no list is refused (fail closed). Every
 agent's reach (read and write separated) is shown in the UI, and granting all-system access or
 making such an agent a per-user or per-channel default needs a confirmation and is audited. The
-instance default agent, and every surface without its own agent, holds only the fixed base
+instance default agent, and every surface without an agent of its own, holds only the fixed base
 modules: no system outside the instance, no write outside the agent's envelope, no code, no
 publishing, nothing that runs later; the kernel refuses grants to it. Adding a base module changes
 this decision. Helpers, working modes and the
-fast lane run inside the agent's envelope, have no name towards people and show in the
-trace as the agent's work. The audience floor is on by default. Anything that needs another
+fast lane run strictly inside the agent's envelope, have no name towards people and show in the
+trace as the agent's own work. The audience floor is on by default. Anything that needs another
 envelope is a consultation ([ADR 0018](0018-consultation-instead-of-delegation.md)).
 
 ## Consequences
@@ -69,5 +69,3 @@ envelope is a consultation ([ADR 0018](0018-consultation-instead-of-delegation.m
 The rules that implement this decision: [AGT-6](../areas/agent-model.md#agt-6), [AGT-16](../areas/agent-model.md#agt-16), [AGT-17](../areas/agent-model.md#agt-17), [AGT-18](../areas/agent-model.md#agt-18), [AGT-19](../areas/agent-model.md#agt-19), [AGT-20](../areas/agent-model.md#agt-20), [AGT-21](../areas/agent-model.md#agt-21), [AGT-22](../areas/agent-model.md#agt-22), [AGT-23](../areas/agent-model.md#agt-23), [AGT-24](../areas/agent-model.md#agt-24), [AGT-25](../areas/agent-model.md#agt-25), [AGT-26](../areas/agent-model.md#agt-26), [TRN-35](../areas/turn-pipeline-origin.md#trn-35), [WUI-11](../areas/web-ui-agents.md#wui-11).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

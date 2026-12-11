@@ -23,9 +23,9 @@ and who decides that it may?
 - **D — A broker tool every agent has, or no agent path:** the first breaks
   [ADR-0016](0016-least-privilege-and-the-agent-envelope.md); the second defeats the purpose.
 - **E — An agent principal, or no account grant check for service credentials**: anyone talking to the agent would use the credential; the broker would be
-  weakest for agent calls.
+  weakest exactly for agent calls.
 - **F — Serve only `service` credentials** (the original broker): ended, because an approved ask
-  recorded a grant nobody could use. Rolling asks back would give up agents acting with a
+  then recorded a grant nobody could use. Rolling asks back would give up agents acting with a
   person's token under their consent.
 - **G — A personal credential under any grant of the account, or through a separate consumer:** the
   first widens an approval without the owner; the second moves the secret out of the broker.
@@ -57,7 +57,7 @@ declaration. Only the owner, told by a `system` notice, decides an ask.
   one-open-ask lock is per process.
 - 🔴 **Bad (accepted residual):** A grant binds an agent's id, not what the agent is: changed
   instructions or tools act under the approval, within the declaration, until the owner revokes.
-- 🔴 **Bad (accepted residual):** A standing grant's revocation is missed by a request past
+- 🔴 **Bad (accepted residual):** A standing grant's revocation is missed by a request already past
   the grant read; `once` grants have no such window.
 - 🔴 **Bad (accepted residual):** No surface creates credentials yet: a usable personal credential
   needs a rule-following out-of-band insert.
@@ -74,5 +74,3 @@ The rules that implement this decision: [AUT-11](../areas/auth.md#aut-11),
 [AUT-21](../areas/auth-credentials.md#aut-21), [WUI-33](../areas/web-ui-admin.md#wui-33).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

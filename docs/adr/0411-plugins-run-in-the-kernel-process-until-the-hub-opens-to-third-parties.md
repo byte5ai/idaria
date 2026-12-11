@@ -70,5 +70,3 @@ The rules that implement this decision: [PLG-52](../areas/plugin-platform-access
 [AUT-49](../areas/auth-access.md#aut-49), [WUI-17](../areas/web-ui-plugins.md#wui-17).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

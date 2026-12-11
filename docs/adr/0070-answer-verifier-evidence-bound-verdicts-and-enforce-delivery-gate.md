@@ -1,4 +1,4 @@
-# 0070 — The fact check binds verdicts to evidence; `enforce` is a delivery gate that fails closed
+# 0070 — The fact check binds verdicts to excerpts; `enforce` is a delivery gate that fails closed
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; implemented in #1267 (honest states, enforce buffering), #1367
@@ -20,7 +20,7 @@ happens when the fact check itself cannot run?
 
 ## Considered Options
 
-- **A — Evidence-bound verdicts, `shadow` observes, `enforce` gates:** `enforce` holds every answer
+- **A — Excerpt-bound verdicts, `shadow` observes, `enforce` gates:** `enforce` holds every answer
   until the verdict and withholds it on a contradiction or an unavailable fact check.
 - **B — Advisory only:** always deliver and attach a badge; no latency and nothing withheld, but
   lost because a refuted figure reaches the user with a small badge next to it.
@@ -34,7 +34,7 @@ Chosen option: **A**, because its states are honest, it fails closed where it ma
 lets administrators calibrate the fact check before it affects delivery.
 
 What is true now: hard claims are re-checked against the source system and soft claims are judged
-against the evidence; contradictions found without extraction block on every path. A verdict is
+against the excerpts; contradictions found without extraction block on every path. A verdict is
 bound to its claims: `approved` only when nothing was left uncovered and every extracted claim is
 verified, `approved_with_disclaimer` when only part was checked, `skipped` when nothing could be
 checked, `unavailable` when extraction failed; the badge comes from the claims, not the status.
@@ -66,5 +66,3 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 [TRN-4](../areas/turn-pipeline.md#trn-4), [TRN-5](../areas/turn-pipeline.md#trn-5).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

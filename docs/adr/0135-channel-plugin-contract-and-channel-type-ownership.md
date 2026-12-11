@@ -63,5 +63,3 @@ The rules that implement this decision: [CHN-5](../areas/channels.md#chn-5),
 [CHN-6](../areas/channels.md#chn-6), [PLG-48](../areas/plugin-platform-access.md#plg-48).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

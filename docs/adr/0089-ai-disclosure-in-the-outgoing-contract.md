@@ -68,5 +68,3 @@ The rules that implement this decision: [PRV-1](../areas/privacy.md#prv-1),
 [PRV-2](../areas/privacy.md#prv-2), [WUI-34](../areas/web-ui-admin.md#wui-34).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

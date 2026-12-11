@@ -26,7 +26,7 @@ probabilistic detector?
 - **B — On-wire tokenisation with restore:** the model reads the full text with only tokens
   replaced; removed for cause after the three failure modes above.
 - **C — Tool-side annotations only:** each tool declares its personal fields; precise where a tool
-  knows them, but covers only tools that declare them. Kept as an additive layer that can only
+  knows them, but it covers only tools that declare them. Kept as an additive layer that can only
   add masking, not as the boundary.
 
 ## Decision
@@ -35,30 +35,30 @@ Chosen option: **A**, because it is deterministic: no detector decides what cros
 joins and sums do not depend on masking.
 
 The Privacy Shield plugin provides `privacy.redact@1`, and the kernel hands it every tool result of
-a turn, except the fixed list of the agent's infrastructure tools. The raw rows stay in a
+a turn, except the fixed list of the agent's own infrastructure tools. The raw rows stay in a
 store that lives for one turn. The model gets a digest: only fields of a few value types (number,
 boolean, date, enum, id, label) may be clear, free text and unknown types are masked, and identity
 patterns such as e-mail, IBAN or phone can only add masking. Filtering, sorting, grouping,
 aggregating, counting and joining run on the real rows on the server; a derived result is
 classified again. The answer is materialized from the real rows; a rendered table gives the model
-only its shape; the cells go to the user's canvas. There is one implementation: the token
-map, its restore pass and the sidecar are removed, and the boundary has no setting. A result
-whose interning fails never reaches the model; it gets a notice. The boundary covers tool
+only its shape, while the cells go to the user's canvas. There is one implementation: the token
+map, its restore pass and the sidecar are removed, and the boundary itself has no setting. A result
+whose interning fails never reaches the model; it gets a notice instead. The boundary covers tool
 results; masking what the user types is a separate, opt-in mechanism (ADR 0095).
 
 ## Consequences
 
 - 🟢 **Good:** A name a detector would have missed does not reach the model through a guarded
   tool result's digest, because no detector decides it.
-- 🟢 **Good:** Figures in answers come from the rows, not the model's reading of them.
+- 🟢 **Good:** Figures in answers come from the rows, not from the model's reading of them.
 - 🔴 **Bad (accepted residual):** More machinery: a dataset store, a verb API, a materializer and
   extra tool rounds.
 - 🔴 **Bad (accepted residual):** The model cannot read free text in a result; document-shaped
   sources need the administrator bypass ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md)).
-- 🔴 **Bad (accepted residual):** The agent's infrastructure tools (memory, stored processes,
+- 🔴 **Bad (accepted residual):** The agent's own infrastructure tools (memory, stored processes,
   follow-up suggestions, choice prompts, attachment reading, file producers) are exempt by a fixed
   list; each is a place where a result reaches the model as returned.
-- 🔴 **Bad (accepted residual):** The boundary covers a turn's model requests. A plugin's
+- 🔴 **Bad (accepted residual):** The boundary covers a turn's own model requests. A plugin's
   `ctx.llm` request outside a turn goes out as built; inside a guarded turn it is masked through
   the turn's privacy handle. A subscription-CLI turn on a guarded instance runs only with a
   privacy handle and is refused otherwise
@@ -70,5 +70,3 @@ The rules that implement this decision: [PRV-5](../areas/privacy-shield.md#prv-5
 [PRV-6](../areas/privacy-shield.md#prv-6).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

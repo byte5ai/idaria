@@ -27,7 +27,7 @@ the administrator bypass and before interning, and before an exemption (an exemp
 catch an exception return the same notice through `toolErrorFromException`. Both loops set `is_error` from the `Error:`
 prefix (`TOOL_ERROR_PREFIX`; the helper loop also on a failed postcondition); a policy refusal (audience floor,
 dispatch deadline, replay miss) is such a result, not an exception. Every handled error writes a PII-free
-`toolErrors` receipt entry; a failing write never fails the dispatch. With no privacy provider a thrown message flows
+`toolErrors` entry in the privacy evidence; a failing write never fails the dispatch. With no privacy provider a thrown message flows
 raw. Accepted: the model explains thrown errors vaguer; long or record-shaped hints are withheld; without a provider the
 raw behaviour remains; without C1 a name in prose survives redaction; a bypassed tool's returned error and the routine
 template capture read the raw result; a successful result whose data begins with `Error:` is treated as an error. Known deviation: see [#2863](https://github.com/byte5ai/idaria/issues/2863).

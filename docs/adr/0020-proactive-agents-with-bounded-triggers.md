@@ -62,5 +62,3 @@ The rules that implement this decision: [AGT-30](../areas/agent-model.md#agt-30)
 [CON-34](../areas/conductor-actions.md#con-34).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

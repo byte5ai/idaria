@@ -7,7 +7,7 @@
 ## Context
 
 A self-hosted install has to learn that a newer release exists, and issue #432 asked for a way to
-apply it from the admin UI where the administrator wants that. Replacing running containers needs the
+apply it from idaria Admin where the administrator wants that. Replacing running containers needs the
 Docker Engine API, and access to it is equivalent to root on the host, while the kernel runs
 plugin code in-process. No self-host may acquire that capability by accident, a failed update must
 leave a running instance, an update must be an attributable administrator action, and Compose and Fly
@@ -67,5 +67,3 @@ The rules that implement this decision: [DEP-4](../areas/deployment.md#dep-4),
 [DEP-5](../areas/deployment.md#dep-5), [DEP-13](../areas/deployment.md#dep-13).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

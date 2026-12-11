@@ -58,5 +58,3 @@ The rules that implement this decision: [MEM-34](../areas/memory-recall.md#mem-3
 [TRN-2](../areas/turn-pipeline.md#trn-2).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

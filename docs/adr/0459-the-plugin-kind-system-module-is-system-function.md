@@ -49,7 +49,7 @@ migration. The plugin API exports no symbol with the word.
 - 🔴 **Bad (accepted residual):** If the kernel image is rolled back, a plugin already updated to
   the new kind is unknown to the older kernel until its previous version is installed again.
 - 🔴 **Bad:** Breaking for every client that matches the kind or one of the four codes. The
-  Operator UI must ship in the same release; the plugin source, the starter and the plugin
+  idaria Admin must ship in the same release; the plugin source, the starter and the plugin
   repositories follow.
 
 ## Rules

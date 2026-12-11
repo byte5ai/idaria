@@ -71,5 +71,3 @@ The rules that implement this decision: [FAC-1](../areas/facilitators.md#fac-1),
 [FAC-19](../areas/facilitators.md#fac-19), [FAC-26](../areas/facilitators.md#fac-26).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -68,5 +68,3 @@ The rules that implement this decision: [AGT-28](../areas/agent-model.md#agt-28)
 [PRV-34](../areas/privacy-runtime.md#prv-34), [CHN-20](../areas/channels-adapters.md#chn-20).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

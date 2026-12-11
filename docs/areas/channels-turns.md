@@ -63,7 +63,7 @@ typed in the chat goes to the management layer and releases the pin when the sel
 the session's (`mcpUserKey` from the session's OAuth-shaped `sub`/e-mail, the routines principal from `idaria_user_id`;
 never `x-user-id`; unset without a substitute). Its channel type is `web`, backed by its own proactive sender, so a routine
 created in a chat delivers into that chat. Session documents are server-held and merged: a `PUT` keeps server-written
-proactive messages the body lacks and keeps their stored text and receipt (a client can neither drop nor rewrite a
+proactive messages the body lacks and keeps their stored text and privacy evidence (a client can neither drop nor rewrite a
 delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
 `POST …/reset`, which also drops deliveries and stamps `resetAt`. Only web
 chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never

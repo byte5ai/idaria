@@ -9,7 +9,7 @@
 
 Kernel code decided reach (memory, MCP token, credentials, attribution, unattended mark) from the
 turn scope, published to plugins with `run`. A plugin calling `chatAgent@1` could name the turn's
-user and the fast-lane evidence. Kernel turn state sat under global keys; its writers were
+user and the fast-lane excerpt. Kernel turn state sat under global keys; its writers were
 importable exports.
 
 Who answers "which agent, which person, attended or not" where plugins cannot write, and what may a

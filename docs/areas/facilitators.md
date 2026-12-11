@@ -36,7 +36,7 @@ neutrality contract is the last section of every moderator prompt and cannot be 
 instructions or personality: no opinion on content, never votes or weights, names who is missing only
 neutrally, discloses report targets, stops on the group's "stop". Personality axes stay within the
 kernel's bounds (sarcasm ≤ 20, drama ≤ 30, humor ≤ 60, risk tolerance ≤ 60, warmth ≥ 30, mirrored in
-the operator UI); bounds declared by a descriptor are not built, so no plugin loosens them. Administrator
+idaria Admin); bounds declared by a descriptor are not built, so no plugin loosens them. Administrator
 instructions are checked against the neutrality contract at save (`422
 facilitator_contract_violation`).
 *Source: ADR 0022 (OD-F1); ADR 0023 item 4.*
@@ -66,7 +66,7 @@ at setup and stores what it started with; a moderation can still agree its own.
 *Source: ADR 0023 item 2.*
 
 <a id="fac-6"></a>**FAC-6** — The agent list carries `own_identity_channels` (channel types the kernel
-routes an own identity of the agent on). The operator UI calls a moderator ready when the engine is
+routes an own identity of the agent on). idaria Admin calls a moderator ready when the engine is
 usable and attached and it has an own identity on at least one channel, naming those channels; Teams
 provisioning states appear only as the reason when no channel is ready. Readiness in one
 chat stays the engine's start check against the kernel's readiness and `no_identity`

@@ -64,5 +64,3 @@ The rules that implement this decision: [PLG-1](../areas/plugin-platform.md#plg-
 [WUI-17](../areas/web-ui-plugins.md#wui-17).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -44,7 +44,7 @@ A plugin resolves a service only if its manifest declares it (`requires`, `optio
 `provides` while it holds the registration); an undeclared read fails with a message naming the
 manifest field that would grant it. Some names, such as raw model clients and the Privacy Shield's
 field samples, no declaration buys. Only one provider of a capability is active: at boot the older
-install wins and the younger plugin is dropped whole with a named conflict, so a collision
+install wins and the younger plugin is dropped as a whole with a named conflict, so a collision
 costs one plugin, not the boot. Wrapping the current provider (`replace`) is the one sanctioned
 stacking. Several language-model providers coexist only through the model catalogue, outside this
 registry. Undeclared uses found by the audit of 2026-08-20 are grandfathered on a dated, closed
@@ -73,5 +73,3 @@ The rules that implement this decision: [PLG-5](../areas/plugin-platform.md#plg-
 [MOD-16](../areas/models-gateway.md#mod-16).
 
 ## Changes
-
-- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.
