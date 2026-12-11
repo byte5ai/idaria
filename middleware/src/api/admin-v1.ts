@@ -1236,6 +1236,11 @@ export type ActivationErrorCode =
   // runs no such plugin; a newer version of a capability or template kind
   // replaces it.
   | 'kind_retired'
+  // ADR 0460, ADR 0461, ADR 0462 — the installed package's manifest still uses
+  // a name the kernel no longer reads (a removed permission, a renamed
+  // omission or template key), so the package is not loaded. The detail says
+  // what to change; a version with the corrected manifest replaces it.
+  | 'manifest_name_retired'
   // ADR-0423 — the version would stop declaring a tool `conductor_only` (its
   // tool would reach agents) and no operator confirmed that yet.
   | 'update_confirmation_required'

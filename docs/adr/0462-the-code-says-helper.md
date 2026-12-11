@@ -122,9 +122,14 @@ where a package comes in).
 - *Manifest.* A manifest that declares `permissions.subAgents` is rejected: the loader logs
   `manifest rejected: plugin '<id>': 'permissions.subAgents' was removed with plugin-api 2.0.0 …`
   and creates no catalog entry; an upload answers `422 package.retired_permission` with
-  `details.field`. The builder refuses a spec patch that sets the key and a slot that uses the
-  accessor, as before. An archetype manifest that still lists `sub_agent` is rejected by the
-  strict archetype reader as an unknown omission.
+  `details.field`, an install `422 install.retired_permission`. The builder refuses a spec
+  patch that sets the key and a slot that uses the accessor, as before. An archetype manifest
+  that still lists `sub_agent` (in `omits` or as a key of `omission_reasons`) is rejected with
+  a message that names `helper`; upload and install answer `package.retired_manifest_name` /
+  `install.retired_manifest_name`. An installed plugin with either manifest is recorded at
+  boot as `errored` with the activation code `manifest_name_retired` and the same message,
+  and an upload of a corrected version lifts that record and starts the plugin
+  (`src/plugins/retiredManifestNames.ts`, shared with ADR 0460 and ADR 0461).
 
 Each retired name is spelled in exactly one module per package
 (`src/plugins/retiredPluginPermissions.ts`, `src/retiredHelperEnv.ts`,

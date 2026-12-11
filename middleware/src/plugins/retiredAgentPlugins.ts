@@ -1,6 +1,7 @@
 import type { PluginCatalog } from './manifestLoader.js';
 import type { InstalledRegistry } from './installedRegistry.js';
 import { activationErrorCodeOf } from './activationFailure.js';
+import { RetiredManifestNameError, type RetiredManifestName } from './retiredManifestNames.js';
 import { retiredKindInstalledMessage, retiredManifestKind } from './retiredPluginKinds.js';
 
 /**
@@ -45,15 +46,23 @@ export class RetiredPluginKindError extends Error {
  * `kind` is the catalog entry's kind, or, for a plugin without an entry, the
  * retired kind its rejected manifest declares (`PluginCatalog.retiredKindOf`).
  */
-export function noRuntimeError(pluginId: string, kind: string | undefined): Error {
-  return kind === 'agent' || retiredManifestKind(kind) !== undefined
-    ? new RetiredPluginKindError(pluginId, kind)
-    : new Error(`'${pluginId}' is not in the plugin catalog: no package of it was found, so nothing was started`);
+export function noRuntimeError(
+  pluginId: string,
+  kind: string | undefined,
+  retiredName?: RetiredManifestName,
+): Error {
+  if (kind === 'agent' || retiredManifestKind(kind) !== undefined) return new RetiredPluginKindError(pluginId, kind);
+  // ADR 0460/0461/0462 — the package is there, but its manifest was rejected
+  // for a retired name: the error says what to change (`manifest_name_retired`).
+  if (kind === undefined && retiredName) return new RetiredManifestNameError(pluginId, retiredName);
+  return new Error(`'${pluginId}' is not in the plugin catalog: no package of it was found, so nothing was started`);
 }
 
 /**
  * At boot: every installed plugin of a retired kind is recorded as `errored`
- * with `kind_retired`. Never throws, so a registry write that fails for one
+ * with `kind_retired`, and every installed plugin whose package is not loaded
+ * because its manifest still uses a retired name (ADR 0460, ADR 0461,
+ * ADR 0462) as `errored` with `manifest_name_retired`. Never throws, so a registry write that fails for one
  * entry neither crashes the boot nor stops the others. Returns the ids it
  * recorded.
  *
@@ -75,27 +84,37 @@ export function noRuntimeError(pluginId: string, kind: string | undefined): Erro
  */
 export async function blockRetiredAgentPlugins(deps: {
   readonly registry: Pick<InstalledRegistry, 'list' | 'markActivationBlocked'>;
-  readonly catalog: Pick<PluginCatalog, 'get' | 'retiredKindOf'>;
+  readonly catalog: Pick<PluginCatalog, 'get' | 'retiredKindOf'> &
+    Partial<Pick<PluginCatalog, 'retiredManifestNameOf'>>;
   readonly log: (message: string) => void;
 }): Promise<string[]> {
   const blocked: string[] = [];
   for (const entry of deps.registry.list()) {
-    const kind =
-      deps.catalog.get(entry.id)?.plugin.kind === 'agent' ? 'agent' : deps.catalog.retiredKindOf(entry.id)?.kind;
-    if (kind === undefined) continue;
-    const error = new RetiredPluginKindError(entry.id, kind);
+    const loaded = deps.catalog.get(entry.id);
+    const kind = loaded?.plugin.kind === 'agent' ? 'agent' : deps.catalog.retiredKindOf(entry.id)?.kind;
+    // ADR 0460/0461/0462 — a package that is not loaded because its manifest
+    // still uses a retired name is recorded the same way, under its own code
+    // and with what to change, so the store does not show it as running.
+    const retiredName =
+      kind === undefined && loaded === undefined ? deps.catalog.retiredManifestNameOf?.(entry.id) : undefined;
+    if (kind === undefined && retiredName === undefined) continue;
+    const error =
+      kind !== undefined
+        ? new RetiredPluginKindError(entry.id, kind)
+        : new RetiredManifestNameError(entry.id, retiredName as RetiredManifestName);
+    const code = kind !== undefined ? 'kind_retired' : 'manifest_name_retired';
     if (entry.status === 'inactive') {
       deps.log(`[plugins] ${error.message} It is inactive and stays inactive.`);
       continue;
     }
-    if (entry.status === 'errored' && activationErrorCodeOf(entry) !== 'kind_retired') {
+    if (entry.status === 'errored' && activationErrorCodeOf(entry) !== code) {
       deps.log(
         `[plugins] ${error.message} Its earlier block '${activationErrorCodeOf(entry)}' stays as it is.`,
       );
       continue;
     }
     try {
-      await deps.registry.markActivationBlocked(entry.id, { message: error.message, code: 'kind_retired' });
+      await deps.registry.markActivationBlocked(entry.id, { message: error.message, code });
       blocked.push(entry.id);
       deps.log(`[plugins] ${error.message}`);
     } catch (err) {

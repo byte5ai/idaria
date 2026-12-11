@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { ANSWER_VERBOSITY_LEVELS, isArchetypeId, STANDARD_ARCHETYPE } from '@idaria/orchestrator';
 
 import type { PluginKind } from '../api/admin-v1.js';
+import type { RenamedManifestWord } from './archetypeManifest.js';
 import { PersonalityConfigSchema, QualityConfigSchema } from './builder/agentSpec.js';
 
 /** Kinds whose packages may carry templates besides what they deliver:
@@ -38,6 +39,36 @@ const TEMPLATE_CARRYING_KINDS: ReadonlySet<PluginKind> = new Set<PluginKind>([
 const RENAMED_TEMPLATE_KEYS: Readonly<Record<string, string>> = {
   persona: 'personality',
 };
+
+function renamedTemplateKeyIn(entry: unknown, index: number): RenamedManifestWord | undefined {
+  if (entry === null || typeof entry !== 'object') return undefined;
+  for (const [old, current] of Object.entries(RENAMED_TEMPLATE_KEYS)) {
+    if (Object.hasOwn(entry, old)) {
+      const field = `agent_templates[${String(index)}].${old}`;
+      return {
+        field,
+        name: old,
+        renamedTo: current,
+        message: `${field}: the key is called '${current}' since ADR 0461: rename it in the manifest`,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The renamed key a template of an `agent_templates:` list still carries.
+ * Read by {@link readAgentTemplates}, and by the refusals of upload, install
+ * and boot (`retiredManifestNames.ts`).
+ */
+export function renamedTemplateKeyOf(rawTemplates: unknown): RenamedManifestWord | undefined {
+  if (!Array.isArray(rawTemplates)) return undefined;
+  for (const [i, entry] of rawTemplates.entries()) {
+    const renamed = renamedTemplateKeyIn(entry, i);
+    if (renamed) return renamed;
+  }
+  return undefined;
+}
 
 /** More presets than this in one package is a catalog, not a template set. */
 const MAX_TEMPLATES_PER_PLUGIN = 50;
@@ -112,13 +143,8 @@ export function readAgentTemplates(raw: unknown, kind: PluginKind): AgentTemplat
   const templates: AgentTemplate[] = [];
   const seen = new Set<string>();
   for (const [i, entry] of raw.entries()) {
-    if (entry !== null && typeof entry === 'object') {
-      for (const [old, current] of Object.entries(RENAMED_TEMPLATE_KEYS)) {
-        if (Object.hasOwn(entry, old)) {
-          return { error: `agent_templates[${String(i)}].${old}: the key is called '${current}' since ADR 0461: rename it in the manifest` };
-        }
-      }
-    }
+    const renamed = renamedTemplateKeyIn(entry, i);
+    if (renamed) return { error: renamed.message };
     const parsed = AgentTemplateSchema.safeParse(entry);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];

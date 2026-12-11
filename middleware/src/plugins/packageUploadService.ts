@@ -40,8 +40,8 @@ import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
-import { loadManifestFromPath, loadRetiredKindManifest, loadRetiredPermissionOf } from './manifestLoader.js';
-import { retiredPermissionMessage } from './retiredPluginPermissions.js';
+import { loadManifestFromPath, loadRetiredKindManifest, loadRetiredManifestName } from './manifestLoader.js';
+import { retiredManifestNameParams } from './retiredManifestNames.js';
 import { checkPluginBoundary, retiredKindViolation } from './pluginBoundary.js';
 import { isDataOnlyPlugin, pluginRuntimeOf } from './pluginRuntimeOf.js';
 import type { MigrationRunner } from './migrationRunner.js';
@@ -383,10 +383,18 @@ export class PackageUploadService {
           const violation = retiredKindViolation(retired);
           return fail(violation.code, violation.message, { field: violation.field }, { ...violation.params });
         }
-        // ADR 0462 — so is a permission that is gone.
-        const retiredPermission = await loadRetiredPermissionOf(manifestPath);
-        if (retiredPermission) {
-          return fail('package.retired_permission', retiredPermissionMessage(), { field: retiredPermission });
+        // ADR 0460, ADR 0461, ADR 0462 — so is a name that is gone: a removed
+        // permission (`package.retired_permission`), a renamed omission or
+        // template key (`package.retired_manifest_name`). The message says
+        // what to write instead.
+        const retiredName = await loadRetiredManifestName(manifestPath);
+        if (retiredName) {
+          return fail(
+            `package.${retiredName.reason}`,
+            retiredName.message,
+            { field: retiredName.field },
+            retiredManifestNameParams(retiredName),
+          );
         }
         return fail(
           'package.manifest_invalid',
@@ -1190,13 +1198,16 @@ export class PackageUploadService {
     const registry = this.deps.registry;
     if (!registry || this.deps.onPackageReady === undefined) return;
     const entry = registry.get(plugin.id);
-    if (entry?.status !== 'errored' || activationResultOf(entry)?.error_code !== 'kind_retired') return;
+    const code = entry?.status === 'errored' ? activationResultOf(entry)?.error_code : undefined;
+    if (code !== 'kind_retired' && code !== 'manifest_name_retired') return;
     const current = this.deps.catalog.get(plugin.id)?.plugin;
     if (current?.version !== plugin.version || pluginRuntimeOf(current.kind) === 'none') return;
     try {
       await registry.clearActivationError(plugin.id);
       this.log(
-        `[upload] ${plugin.id}: version ${plugin.version} is of kind '${current.kind}', the block of the retired kind is lifted`,
+        code === 'kind_retired'
+          ? `[upload] ${plugin.id}: version ${plugin.version} is of kind '${current.kind}', the block of the retired kind is lifted`
+          : `[upload] ${plugin.id}: the manifest of version ${plugin.version} is read, the block of the retired name is lifted`,
       );
     } catch (err) {
       this.log(

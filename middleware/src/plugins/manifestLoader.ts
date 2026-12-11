@@ -61,6 +61,11 @@ import {
   retiredManifestKind,
   type RetiredKindManifest,
 } from './retiredPluginKinds.js';
+import {
+  retiredManifestNameOf,
+  type RetiredManifestName,
+  type RetiredManifestNamePackage,
+} from './retiredManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /**
@@ -154,6 +159,16 @@ export class PluginCatalog {
   private retired = new Map<string, RetiredKindPackage>();
 
   /**
+   * ADR 0460, ADR 0461, ADR 0462 — packages of the last `load()` whose
+   * manifest was rejected because it still uses a retired name (a removed
+   * permission, a renamed omission or template key). Kept for the same reason
+   * as `retired`: install and the start of an installed plugin name what to
+   * change instead of answering "not in the catalog". Unlike a retired kind
+   * such a package does not block its id. Rebuilt on each `load()`.
+   */
+  private retiredNames = new Map<string, RetiredManifestNamePackage>();
+
+  /**
    * #789 — every id an `origin: 'bundled'` source offered during the last
    * `load()`, INCLUDING ids an installed package went on to shadow.
    *
@@ -193,6 +208,7 @@ export class PluginCatalog {
     const extras = this.options.extraSources?.() ?? [];
     const nextBundled = new Set<string>();
     const nextRetired = new Map<string, RetiredKindPackage>();
+    const nextRetiredNames = new Map<string, RetiredManifestNamePackage>();
     for (const src of extras) {
       const manifestPath = path.join(src.packageRoot, 'manifest.yaml');
       const entry = await loadManifestFromPath(
@@ -209,12 +225,22 @@ export class PluginCatalog {
         // ADR 0458 — a retired kind is recorded, so the refusal names it.
         const retired = await loadRetiredKindPackage(manifestPath);
         if (retired) nextRetired.set(retired.pluginId, retired);
+        // ADR 0460/0461/0462 — so is a retired name, with what to write instead.
+        const retiredName = retired ? null : await loadRetiredManifestNamePackage(manifestPath);
+        if (retiredName) nextRetiredNames.set(retiredName.pluginId, retiredName);
         console.warn(
           retired
             ? `[catalog] skipped ${manifestPath}: ${retiredKindInstalledMessage(retired.pluginId, retired)}`
-            : `[catalog] skipped uploaded manifest at ${manifestPath}: not a recognised schema-v1 manifest`,
+            : retiredName
+              ? `[catalog] skipped ${manifestPath}: plugin '${retiredName.pluginId}' is not loaded: ${retiredName.message}.`
+              : `[catalog] skipped uploaded manifest at ${manifestPath}: not a recognised schema-v1 manifest`,
         );
       }
+    }
+    // A package that loads under the id (another source offers it) answers for
+    // the id; the record is only for an id nothing was loaded for.
+    for (const id of nextRetiredNames.keys()) {
+      if (next.has(id)) nextRetiredNames.delete(id);
     }
     // ADR 0458 — a package of a retired kind blocks its id, whatever else
     // offers it. The runtimes resolve a package by id, the uploaded one first
@@ -237,6 +263,7 @@ export class PluginCatalog {
     this.entries = next;
     this.bundled = nextBundled;
     this.retired = nextRetired;
+    this.retiredNames = nextRetiredNames;
     if (unknownPermissions.length > 0) {
       (this.options.reportUnknownPermissions ?? reportUnknownPermissionKeys)(
         unknownPermissions,
@@ -261,6 +288,14 @@ export class PluginCatalog {
    */
   retiredKindOf(id: string): RetiredKindPackage | undefined {
     return this.retired.get(id);
+  }
+
+  /**
+   * ADR 0460, ADR 0461, ADR 0462 — the retired name the rejected manifest of
+   * the package of `id` uses. Only for an id without an entry.
+   */
+  retiredManifestNameOf(id: string): RetiredManifestNamePackage | undefined {
+    return this.retiredNames.get(id);
   }
 
   /** ADR 0458 — every package of the last `load()` that declares a retired kind. */
@@ -360,6 +395,38 @@ export interface RetiredKindPackage extends RetiredKindManifest {
    * manifest is invalid for another reason too.
    */
   readonly declared?: { readonly plugin: Plugin; readonly manifest: Record<string, unknown> };
+}
+
+/**
+ * ADR 0460, ADR 0461, ADR 0462 — reads a `manifest.yaml` that
+ * {@link loadManifestFromPath} rejected and says whether a retired name is
+ * the reason (a removed permission, a renamed omission or template key).
+ * Returns what the refusal of an upload names.
+ */
+export async function loadRetiredManifestName(absPath: string): Promise<RetiredManifestName | null> {
+  try {
+    const doc: unknown = parseYaml(await fs.readFile(absPath, 'utf-8'));
+    return retiredManifestNameOf(doc) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** {@link loadRetiredManifestName} with the package's id, for the catalog. */
+export async function loadRetiredManifestNamePackage(absPath: string): Promise<RetiredManifestNamePackage | null> {
+  try {
+    const doc: unknown = parseYaml(await fs.readFile(absPath, 'utf-8'));
+    const root = asRecord(doc);
+    const identity = asRecord(root?.['identity']);
+    if (!root || !identity || root['schema_version'] !== '1') return null;
+    const id = asString(identity['id']);
+    const retired = retiredManifestNameOf(root);
+    if (!retired || !id || !isValidPluginId(id)) return null;
+    const version = asString(identity['version']);
+    return { ...retired, pluginId: id, ...(version ? { version } : {}), source_path: absPath };
+  } catch {
+    return null;
+  }
 }
 
 /**

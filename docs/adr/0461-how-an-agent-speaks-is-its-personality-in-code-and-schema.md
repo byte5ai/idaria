@@ -80,7 +80,10 @@ Chosen option: **A**.
      with the old keys is rejected; the generator's prompt asks the model for the new keys.
 5. **Plugin manifest.** An agent template carries `agent_templates[].personality`. A template
    that still carries `persona` rejects the manifest with a message that names the new key
-   (`readAgentTemplates`). The kernel reads no alias and rewrites no manifest on load.
+   (`readAgentTemplates`). The kernel reads no alias and rewrites no manifest on load. Upload,
+   install and boot carry that message to the person, as ADR 0460 point 3 describes
+   (`package.retired_manifest_name`, `install.retired_manifest_name`, activation code
+   `manifest_name_retired`).
 6. **A plugin has no identity.** The refusal codes are `package.identity_declared` (upload)
    and `install.identity_declared` (install). The refused manifest keys are unchanged:
    `persona`, `speaker`, `personality` and `system_prompt`, at the top level and under

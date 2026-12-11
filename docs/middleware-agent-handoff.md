@@ -14646,7 +14646,7 @@ ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wor
   (`webIdentityDelivery` in den Tests).
 - **Alte Eingaben werden benannt abgelehnt, nie still verworfen:** `archetype.omits:
   [persona_skill]` und `agent_templates[].persona` im Manifest (`archetypeManifest.ts`,
-  `agentTemplateManifest.ts`), `persona` im Body von `PUT …/identity`
+  `agentTemplateManifest.ts`; an jeder Tür mit Namen, siehe „Manifest mit altem Namen“ unten), `persona` im Body von `PUT …/identity`
   (`400 identity_field_renamed`; der Schreibweg ersetzt die ganze Identität und würde die
   Persönlichkeit sonst leeren).
 - **Wo das alte Wort bleibt:** als erkanntes Wort in vier Listen (`IDENTITY_KEYS` in
@@ -14814,6 +14814,22 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
   Fehlerklassen, die Manifest-Permission dazu und das reservierte Dienstnamen-Präfix. Ein
   Manifest mit der Permission wird beim Laden mit Namen abgelehnt, ein Upload mit
   `422 package.retired_permission` (`src/plugins/retiredPluginPermissions.ts`).
+- **Manifest mit altem Namen (ADR 0460, 0461, 0462), eine Ablehnung an jeder Tür:**
+  `src/plugins/retiredManifestNames.ts` liest ein vom Loader abgelehntes Manifest noch einmal
+  und nennt Feld, alten Namen und neuen Namen. Erkannt werden `permissions.subAgents`
+  (entfernt), `archetype.omits` / `archetype.omission_reasons` mit `persona_skill` oder
+  `sub_agent` (jetzt `working_mode`, `helper`) und `agent_templates[].persona` (jetzt
+  `personality`). Upload: `422 package.retired_permission` bzw.
+  `package.retired_manifest_name` (`details.field`, `params.field|name|renamed_to`).
+  Install: `422 install.retired_permission` bzw. `install.retired_manifest_name`
+  (`PluginCatalog.retiredManifestNameOf`, `InstallService.assertInstallable`). Boot: Logzeile
+  `[catalog] skipped …: plugin '<id>' is not loaded: …`, und `blockRetiredAgentPlugins`
+  trägt ein installiertes Plugin als `errored` mit dem Aktivierungscode
+  `manifest_name_retired` ein (inaktive bleiben inaktiv, ein anderer Block bleibt). Der
+  Upload einer korrigierten Version hebt den Eintrag auf und startet das Plugin
+  (`PackageUploadService.liftRetiredKindBlock`). Anders als ein Paket eines entfernten Kinds
+  blockiert ein solches Paket seine Id nicht und steht nicht im Store-Katalog. Tests:
+  `test/retiredManifestNames.test.ts`.
 - **Pakete:** `@idaria/plugin-api` 2.0.0, `@idaria/llm-provider-api` 0.2.0 (`ModelRole 'helper'`),
   `@idaria/channel-sdk` 0.5.0 (`RunAgentInvocation.helper`). Alle Built-in-Manifeste, die
   Boilerplates und der Default für ein Manifest ohne `compat.core` stehen auf `">=2.0 <3.0"`.

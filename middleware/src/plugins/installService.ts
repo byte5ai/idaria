@@ -310,6 +310,16 @@ export class InstallService {
           kind: retired.kind,
         });
       }
+      // ADR 0460, ADR 0461, ADR 0462 — so is a package whose manifest still
+      // uses a retired name: the refusal says what to change in it.
+      const retiredName = this.deps.catalog.retiredManifestNameOf?.(pluginId);
+      if (retiredName) {
+        throw new InstallError(`install.${retiredName.reason}`, retiredName.message, 422, {
+          field: retiredName.field,
+          name: retiredName.name,
+          ...(retiredName.renamedTo === undefined ? {} : { renamed_to: retiredName.renamedTo }),
+        });
+      }
       throw new InstallError(
         'store.plugin_not_found',
         `no plugin with id '${pluginId}'`,

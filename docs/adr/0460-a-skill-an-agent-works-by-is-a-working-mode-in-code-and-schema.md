@@ -60,7 +60,14 @@ Chosen option: **A**.
    manifest's `archetype.omits` and `archetype.omission_reasons`, and as `omission` in the
    `409 facilitator_omission` answer. A manifest that still names `persona_skill` is rejected
    with a message that names the new value (`readArchetypeManifest`). The kernel reads no
-   alias and rewrites no manifest on load.
+   alias and rewrites no manifest on load. The message reaches the person at every door
+   (`src/plugins/retiredManifestNames.ts`): an upload answers
+   `422 package.retired_manifest_name`, an install `422 install.retired_manifest_name`, and
+   an installed plugin is recorded at boot as `errored` with the activation code
+   `manifest_name_retired`; each carries the field, the old value and the new one. An upload
+   of a corrected version lifts that record and starts the plugin. Such a package has no
+   store record (unlike a package of a retired kind, ADR 0458): until it is replaced, the
+   kernel log is where an administrator finds it.
 4. **Exports of `@idaria/orchestrator`.** `WorkingModeLinkRow`, `OrchestratorWorkingMode`,
    `workingModesFor`, `GraphIndex.workingModesByAgent`, `ConfigSnapshot.workingModeLinks`,
    `OrchestratorOptions.workingModes`, `BuildOrchestratorConfig.workingModes`, and on

@@ -2925,7 +2925,11 @@ async function main(): Promise<void> {
           // so it is read from what the loader kept of the rejected manifest.
           // The caller records the error's `kind_retired` (another code for a
           // plugin the catalog lacks).
-          throw noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind);
+          throw noRuntimeError(
+            agentId,
+            kind ?? pluginCatalog.retiredKindOf(agentId)?.kind,
+            pluginCatalog.retiredManifestNameOf(agentId),
+          );
       }
     },
     // ADR 0446 — the Teams attachment prefix of its own setup field leaves
@@ -8535,7 +8539,11 @@ async function main(): Promise<void> {
             // Spec 2042 §5.10, ADR 0458 — never reached by an upload (ingest
             // refuses every retired kind); a throw, so the caller records
             // `kind_retired` instead of a successful activation.
-            throw noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind);
+            throw noRuntimeError(
+            agentId,
+            kind ?? pluginCatalog.retiredKindOf(agentId)?.kind,
+            pluginCatalog.retiredManifestNameOf(agentId),
+          );
         }
       },
       log: (msg) => console.log(msg),

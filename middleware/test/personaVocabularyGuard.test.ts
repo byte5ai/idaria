@@ -61,6 +61,7 @@ const ALLOWED: Readonly<Record<string, { readonly lines: number; readonly why: s
   'packages/agent-reference-maximum/INTEGRATION.md': { lines: 1, why: 'lists the refused manifest keys' },
   // Tests that feed the old word in to prove it is refused or ignored.
   'test/personaVocabularyGuard.test.ts': { lines: 40, why: 'this guard' },
+  'test/retiredManifestNames.test.ts': { lines: 10, why: 'old manifest words are refused by name at upload, install and boot' },
   'test/operatorAgentsIdentityRoutes.test.ts': { lines: 3, why: 'old identity field is refused' },
   'test/pluginBoundary.test.ts': { lines: 4, why: 'old manifest key is refused' },
   'test/installService.test.ts': { lines: 1, why: 'old manifest key is refused' },

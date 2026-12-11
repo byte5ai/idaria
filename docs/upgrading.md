@@ -453,12 +453,25 @@ image.
     `PrivacyHelperResultV4Request`; `PrivacyGuardService.subAgentResultV4` → `helperResultV4`.
   - removed: `ctx.subAgent`, `SubAgentAccessor` and its four error classes, and the manifest
     permission `permissions.subAgents`. A manifest that still declares the permission is not
-    loaded (log line `manifest rejected: plugin '<id>': 'permissions.subAgents' was removed …`)
-    and an upload answers `422 package.retired_permission`. Remove the key. **Check your
-    installed plugins for it before you update:** one that declares it disappears from the
-    catalog at the next start until a version without the key is installed.
+    loaded. Remove the key.
   - an archetype plugin lists the omission `helper` instead of `sub_agent` in `archetype.omits`
     and `archetype.omission_reasons` (`@idaria/agent-facilitator` needs the matching release).
+    A manifest that still names `sub_agent` is not loaded either.
+  - **What you see for such a manifest** (the same for the renamed words of ADR 0460 and
+    ADR 0461 below). The message always names the key or value and what to write instead:
+
+    | Where | Answer |
+    |---|---|
+    | upload of the package | `422 package.retired_permission` (the removed permission) or `422 package.retired_manifest_name` (a renamed word), with `details.field` and `params.field`, `params.name`, `params.renamed_to` |
+    | install from the store | `422 install.retired_permission` / `422 install.retired_manifest_name`, the same fields under `details` |
+    | a plugin that is already installed, at every start | the kernel log says `[catalog] skipped <path>: plugin '<id>' is not loaded: …` and `[plugins] '<id>' is installed, but its manifest still uses a name this kernel no longer reads: …`; the plugin is not started and its registry entry is `errored` with the code `manifest_name_retired` and the same message |
+
+    **Check your installed plugins before you update.** An installed plugin with such a
+    manifest does not run after the update and is missing from the store list (the kernel
+    keeps no store record of a package whose manifest it does not read; the kernel log is
+    where you find it). Upload a version with the corrected manifest: it starts in the same
+    step, without a restart, and keeps the stored configuration. A plugin that was inactive
+    stays inactive.
   - `@idaria/llm-provider-api` 0.2.0: the `ModelRole` value `'subagent'` is `'helper'`.
     `@idaria/channel-sdk` 0.5.0 peers on `@idaria/plugin-api ^2.0.0`; the run-trace field
     `RunAgentInvocation.internalHelper` is `helper`.
@@ -627,8 +640,11 @@ names the old words. The kernel accepts no old name as an alias.
   - an archetype plugin with `archetype.omits: [persona_skill]` or a key `persona_skill`
     under `archetype.omission_reasons`: write `working_mode`;
   - a plugin whose `agent_templates[]` entries carry `persona:`: write `personality:`.
-  The kernel log names the word to use (`[catalog] manifest rejected: …`). No plugin shipped
-  with idaria uses either.
+  Upload answers `422 package.retired_manifest_name`, install
+  `422 install.retired_manifest_name`, and a plugin that is already installed is recorded as
+  not started with the code `manifest_name_retired` and named in the kernel log at every
+  start; each names the word and what to write instead (the table in the helper entry above
+  lists the fields and says where to look). No plugin shipped with idaria uses either.
 - **Every agent's system prompt changes once.** The section tag is `<personality>` instead of
   `<persona>`. The kernel recompiles the stored prompts when it starts; nothing has to be
   saved again.

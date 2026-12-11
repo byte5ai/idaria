@@ -69,6 +69,14 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: "the Claude Code CLI's own tool name on the deny list and the comment about it: a third-party concept",
   },
   {
+    pattern: /^src\/plugins\/archetypeManifest\.ts$/,
+    reason: 'the renamed archetype omission, spelled once to reject a manifest that still names it',
+  },
+  {
+    pattern: /^test\/retiredManifestNames\.test\.ts$/,
+    reason: 'feeds manifests with the retired names in to prove upload, install and boot refuse them by name',
+  },
+  {
     pattern: /^src\/platform\/kernelSqlRelations\.ts$/,
     reason: 'the old relation name stays protected from plugin SQL while migration 0003 still creates it',
   },

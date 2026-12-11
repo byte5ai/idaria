@@ -196,7 +196,9 @@ describe('retired agent plugins (S3c)', () => {
     assert.ok(toolBoot > retired, 'before any runtime or capability resolution reads the registry');
     assert.equal(source.includes('DynamicAgentRuntime'), false, 'no agent runtime is wired');
     assert.equal(
-      source.match(/throw noRuntimeError\(agentId, kind \?\? pluginCatalog\.retiredKindOf\(agentId\)\?\.kind\)/g)?.length,
+      source.match(
+        /throw noRuntimeError\(\s*agentId,\s*kind \?\? pluginCatalog\.retiredKindOf\(agentId\)\?\.kind,\s*pluginCatalog\.retiredManifestNameOf\(agentId\),\s*\)/g,
+      )?.length,
       2,
       'install and update refuse to start one, whether the catalog knows the kind or the loader rejected it',
     );

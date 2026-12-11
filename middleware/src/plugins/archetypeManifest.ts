@@ -70,23 +70,58 @@ function readList<T extends string>(
 }
 
 /**
- * ADR 0460 — omission values that were renamed. A manifest that still names
- * the old value is rejected with the new one in the message (a hard cut: the
- * kernel reads no alias and rewrites nothing on load).
+ * ADR 0460, ADR 0462 — omission values that were renamed. A manifest that
+ * still names the old value is rejected with the new one in the message (a
+ * hard cut: the kernel reads no alias and rewrites nothing on load).
  */
-const RENAMED_OMISSIONS: Readonly<Record<string, ArchetypeOmission>> = {
-  persona_skill: 'working_mode',
+const RENAMED_OMISSIONS: Readonly<Record<string, { readonly to: ArchetypeOmission; readonly adr: string }>> = {
+  persona_skill: { to: 'working_mode', adr: 'ADR 0460' },
+  sub_agent: { to: 'helper', adr: 'ADR 0462' },
 };
 
-/** The rejection of a renamed omission named under `field`, if there is one. */
-function renamedOmissionError(names: readonly unknown[], field: string): string | undefined {
+/** A renamed word a manifest still uses: where, which, and what to write. */
+export interface RenamedManifestWord {
+  /** Path in the manifest, as the refusal names it (`archetype.omits`). */
+  readonly field: string;
+  readonly name: string;
+  readonly renamedTo: string;
+  /** Says what to change; the text of the rejection. */
+  readonly message: string;
+}
+
+function renamedOmissionIn(names: readonly unknown[], field: string): RenamedManifestWord | undefined {
   for (const name of names) {
     const current = typeof name === 'string' && Object.hasOwn(RENAMED_OMISSIONS, name) ? RENAMED_OMISSIONS[name] : undefined;
     if (current !== undefined) {
-      return `archetype.${field} names '${String(name)}', which is called '${current}' since ADR 0460: rename it in the manifest`;
+      return {
+        field: `archetype.${field}`,
+        name: String(name),
+        renamedTo: current.to,
+        message: `archetype.${field} names '${String(name)}', which is called '${current.to}' since ${current.adr}: rename it in the manifest`,
+      };
     }
   }
   return undefined;
+}
+
+/**
+ * The renamed omission an `archetype:` block still names, in `omits` or as a
+ * key of `omission_reasons`. Read by {@link readArchetypeManifest}, and by the
+ * refusals of upload, install and boot (`retiredManifestNames.ts`), which
+ * carry the same message to the person who has to change the manifest.
+ */
+export function renamedOmissionOf(rawArchetype: unknown): RenamedManifestWord | undefined {
+  if (!isObject(rawArchetype)) return undefined;
+  const omits = rawArchetype['omits'];
+  const inOmits = Array.isArray(omits) ? renamedOmissionIn(omits, 'omits') : undefined;
+  if (inOmits) return inOmits;
+  const reasons = rawArchetype['omission_reasons'];
+  return isObject(reasons) ? renamedOmissionIn(Object.keys(reasons), 'omission_reasons') : undefined;
+}
+
+/** The rejection of a renamed omission named under `field`, if there is one. */
+function renamedOmissionError(names: readonly unknown[], field: string): string | undefined {
+  return renamedOmissionIn(names, field)?.message;
 }
 
 const MAX_SETTINGS = 20;
