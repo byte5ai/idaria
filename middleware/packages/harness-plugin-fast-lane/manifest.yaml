@@ -3,7 +3,7 @@ schema_version: "1"
 identity:
   id: "@idaria/fast-path"
   name: "Fast lane"
-  version: "0.7.0"
+  version: "0.8.0"
   kind: "system-function"
   domain: "idaria.fast-lane"
   description:

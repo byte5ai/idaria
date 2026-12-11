@@ -52,21 +52,32 @@ const FROZEN: ReadonlyArray<{ readonly name: string; readonly reason: string }> 
 /** Files that may carry the old spelling, each with the reason. A path ending in `/` allows the directory. */
 const ALLOWED: Readonly<Record<string, string>> = {
   // History: applied migration files are never edited.
-  'migrations/': 'core migration series (0096 describes the step from the fast path to the agent fast lane)',
+  'migrations/0096_agent_fast_lane.sql': 'applied migration; it describes the step from the fast path to the agent fast lane',
   'packages/plugin-api/CHANGELOG.md': 'released entries name the feature as it was called then',
   // The cut itself: code and tests that name the retired spelling to refuse or move it.
   'packages/harness-plugin-fast-lane/src/retiredConfigKeys.ts': 'refuses the retired setup keys by name',
   'src/plugins/fastLaneStoredConfig.ts': 'moves the retired setup keys of the stored configuration',
   'src/plugins/blueprintManifest.ts': 'refuses the retired omission value by name',
   'test/fastLaneVocabularyGuard.test.ts': 'this guard',
+  'test/fastLanePackageVersion.test.ts': 'pins that the old exports of the package are gone and that an old consumer stops by name',
 };
 
 /**
- * `fast path` as plain English for an early return. Matched by file name, not
- * by path, so the entry survives when another rename moves a directory.
+ * `fast path` as plain English for an early return. A name that exists once is
+ * matched by file name, so the entry survives when another rename moves a
+ * directory. A name that many files share (`index.ts`, `migrator.ts`,
+ * `agentRuntime.ts`) is matched by its path: by file name it would exempt the
+ * kernel entry point and the fast lane package's own `index.ts` as well.
  */
 const FALSE_FRIENDS: Readonly<Record<string, string>> = {
-  'migrator.ts': 'a migration runner returns early when nothing is pending',
+  'src/auth/migrator.ts': 'a migration runner returns early when nothing is pending',
+  'src/plugins/routines/migrator.ts': 'same',
+  'src/profileSnapshots/migrator.ts': 'same',
+  'src/conductor/migrator.ts': 'same',
+  'src/profileStorage/migrator.ts': 'same',
+  'packages/harness-agent-runtime/src/registry/migrator.ts': 'same',
+  'packages/harness-knowledge-graph-neon/src/migrator.ts': 'same',
+  'packages/harness-memory-postgres/src/migrator.ts': 'same',
   'neonKnowledgeGraph.ts': 'identity lookup that needs no write',
   'inMemoryKnowledgeGraph.ts': 'identity lookup that needs no write',
   'authSetup.ts': 'setup status without a database read',
@@ -77,8 +88,8 @@ const FALSE_FRIENDS: Readonly<Record<string, string>> = {
   'privacyCustomTermsAndIdnum.test.ts': 'detector list without custom terms',
   'memoryNoteSurrogates.ts': 'no surrogate in the text',
   'mcpSourceClient.ts': 'entry found on the first page',
-  'index.ts': 'agent registry reload with an empty plan (packages/harness-agent-runtime/src/registry)',
-  'agentRuntime.ts': 'the hardcoded memory-tool dispatch (issue #474)',
+  'packages/harness-agent-runtime/src/registry/index.ts': 'agent registry reload with an empty plan',
+  'packages/harness-agent-runtime/src/agentRuntime.ts': 'the hardcoded memory-tool dispatch (issue #474)',
   'pluginToolsReadyGate.test.ts': 'tests that dispatch',
   'slice1bUserCluster.test.ts': 'known identity at login',
   'channelIdentityAuthSubject.pg.test.ts': 'known identity at login',
@@ -115,7 +126,7 @@ function withoutFrozen(line: string): string {
 
 function findings(path: string, text: string): string[] {
   const hits: string[] = [];
-  const friend = basename(path) in FALSE_FRIENDS;
+  const friend = path in FALSE_FRIENDS || basename(path) in FALSE_FRIENDS;
   text.split('\n').forEach((raw, index) => {
     const line = withoutFrozen(raw);
     const match = IDENTIFIER.exec(line) ?? (friend ? null : TWO_WORDS.exec(line));
@@ -129,6 +140,15 @@ function read(path: string): string {
 }
 
 describe('glossary — the fast path is spelled fast lane', () => {
+  it('a shared file name is no false friend: the kernel entry point and the package index are checked', () => {
+    const leftover = '// the fast path answers this turn';
+    assert.deepEqual(findings('src/index.ts', leftover), ['src/index.ts:1 fast path']);
+    assert.deepEqual(findings('packages/harness-plugin-fast-lane/src/index.ts', leftover), [
+      'packages/harness-plugin-fast-lane/src/index.ts:1 fast path',
+    ]);
+    assert.deepEqual(findings('packages/harness-agent-runtime/src/registry/index.ts', leftover), []);
+  });
+
   it('no old spelling is left outside the allow-list', () => {
     const hits = scannedFiles()
       .filter((path) => !isAllowed(path))
@@ -151,7 +171,9 @@ describe('glossary — the fast path is spelled fast lane', () => {
       assert.ok(used, `${entry}: no old name inside, remove the entry`);
     }
     for (const name of Object.keys(FALSE_FRIENDS)) {
-      const used = files.some((path) => basename(path) === name && !isAllowed(path) && TWO_WORDS.test(read(path)));
+      const used = files.some(
+        (path) => (name.includes('/') ? path === name : basename(path) === name) && !isAllowed(path) && TWO_WORDS.test(read(path)),
+      );
       assert.ok(used, `${name}: no file of that name says "fast path", remove the entry`);
     }
   });

@@ -46,3 +46,15 @@ No alias. Steps for operators, plugin authors and API clients are in `docs/upgra
   `test/sourceRenameMigration.pg.test.ts` runs `0159` twice against old-shaped rows;
   `test/fastLaneStoredConfig.test.ts` and `test/pluginSourceStoredNames.test.ts` cover the
   moves and the refusals.
+
+**`@idaria/fast-path` is 0.8.0.** The package keeps its name (frozen plugin id) but its
+exports are renamed without an alias (`FAST_PATH_SERVICE` → `FAST_LANE_SERVICE`,
+`createFastPathService`, `parseFastPathTools`, `parseFastPathChannels` → the same with
+`FastLane`), so the version takes the breaking step of a 0.x package. The canvas plugin
+`@idaria/ui-orchestrator` up to 0.8.2 imports the old export as a value; it does not reach
+that import, because it declares `kind: system-module` (installed: `kind_retired`) and
+`compat.core` `>=1.139.0 <2.0` (upload and install refused). The canvas is out of service
+until its current version is installed; `docs/upgrading.md` says so
+(`test/fastLanePackageVersion.test.ts`). The fast lane guard no longer exempts files by a
+shared file name (`index.ts`, `migrator.ts`, `agentRuntime.ts` are matched by path) and names
+the one applied migration it allows.

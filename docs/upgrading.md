@@ -709,6 +709,20 @@ the update does not come up, restore the database backup together with the old i
   manifest that lists the old name in `requires`/`optional_requires` no longer resolves it.
   The privacy jobs are `fast-lane-triage`, `learned-fast-lane-example` and
   `fast-lane-answer-cache`.
+- **The package `@idaria/fast-path` is 0.8.0, and its exports are renamed.** A plugin that
+  imports from the package (it is provided by the kernel, not bundled) finds
+  `FAST_LANE_SERVICE`, `createFastLaneService`, `parseFastLaneTools` and
+  `parseFastLaneChannels` where it found `FAST_PATH_SERVICE`, `createFastPathService`,
+  `parseFastPathTools` and `parseFastPathChannels`; the old exports are gone, with no alias.
+  The canvas plugin `@idaria/ui-orchestrator` imports `FAST_PATH_SERVICE` up to and including
+  0.8.2. That version does not get as far as the import: it declares `kind: system-module`,
+  so the kernel lists it as installed and not started with the code `kind_retired`, and an
+  upload or install of it is refused because its `compat.core` (`>=1.139.0 <2.0`) does not
+  include `@idaria/plugin-api` 2.0.0. **The canvas is out of service from the kernel update
+  until the current `@idaria/ui-orchestrator` is installed**, so install it right after the
+  kernel. A plugin of your own that imports the old names and already declares a current
+  kind and `compat.core` would fail at its import with `does not provide an export named
+  'FAST_PATH_SERVICE'`; rebuild it against 0.8.0 before the update.
 - **Decision-model providers** (`decisionModel@1`, for example `@idaria/decision-jev`) see the
   task ids `fast-lane.gate`, `fast-lane.source`, `fast-lane.direct-plan` and
   `fast-lane.turn-gate`. A provider that keys calibration or logging on the old ids
