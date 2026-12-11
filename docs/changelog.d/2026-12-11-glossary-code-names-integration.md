@@ -35,3 +35,5 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
 - Migration 0154 lets an access-scope binding stored at the 320-character limit keep its
   place after `role:` became `group:` (the column check allows 321; the kernel still writes
   at most 320).
+- Six comments that meant an operator role or a database role say "role" again, and the
+  group guard also catches a negated comparison (`kind !== 'role'`).

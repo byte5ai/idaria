@@ -29,8 +29,8 @@
  *    user id elsewhere). Owner decision 3: anonymise, so jobs, gates and
  *    grants stay for the others and lose the person. GitHub logins
  *    (`sender`, `owner_login`, `account_login`) are no idaria identity.
- *  - `dev_repos.allowed_launchers` (`text[]`): group keys, not people —
- *    dev-platform's `isPermittedLauncher` matches only the caller's group
+ *  - `dev_repos.allowed_launchers` (`text[]`): role keys, not people —
+ *    dev-platform's `isPermittedLauncher` matches only the caller's role
  *    against it (spec §6), never a `sub` or an e-mail. Nothing to match.
  *  - Prose without a person key (D3, named in the preview, never searched):
  *    `dev_jobs.brief`/`error` and `dev_job_gates.answers` go with the

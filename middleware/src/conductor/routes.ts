@@ -146,7 +146,7 @@ export interface ConductorRouterDeps {
   /**
    * #759 — audit sink for group-member changes. Every add/remove of a baton
    * member is a security-relevant event (any operator can make themselves an
-   * approver — a single-group system has no finer permission today), so it
+   * approver — a single-role system has no finer permission today), so it
    * must land in the admin audit trail. Optional so tests and hosts without
    * an audit log keep working; best-effort at the call site (an audit-write
    * failure must not fail the mutation, but it is logged loudly).

@@ -42,7 +42,7 @@ const RULES: readonly Rule[] = [
   { name: 'audit target', pattern: /conductor-role:/ },
   { name: 'slot placeholder', pattern: /slot:role:/ },
   { name: 'principal wire form', pattern: /['"`]role:[A-Za-z0-9<${]/ },
-  { name: 'principal kind', pattern: /(?:\bkind|principalKind|principal_kind|_kind)['"]?\s*[:=]=*\s*['"]role['"]|\(\s*['"]role['"]\s*,/ },
+  { name: 'principal kind', pattern: /(?:\bkind|principalKind|principal_kind|_kind)['"]?\s*(?:[:=]=*|!==?)\s*['"]role['"]|\(\s*['"]role['"]\s*,/ },
   { name: 'route segment', pattern: /['"`/]roles\/(?::key|deny)|\/conductors\/roles|audience-grants\/roles|['"`]\/roles['"`]/ },
 ];
 
@@ -135,12 +135,15 @@ describe('ADR 0463 — the people-group meaning of role is spelled group', () =>
       'await store.grantToRole(key, capability)',
       'target: `conductor-role:${key}`',
       'if (snapshot.hasRole(principal, key)) return true;',
+      "if (principal.kind !== 'role') return [];",
+      "if (row.principal_kind != 'role') continue;",
     ];
     for (const line of old) assert.ok(findings('x.ts', line).length > 0, line);
 
     const friends = [
       "{ role: 'user', content: 'hi' }",
       "if (message.role === 'assistant') continue;",
+      "if (message.role !== 'assistant') continue;",
       "const mine = { holderKind: 'agent_discussion', role: 'home' as const };",
       "SELECT rolname FROM pg_roles WHERE rolname = $1",
       'const role: UserRole = claims.role;',

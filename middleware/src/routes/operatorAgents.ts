@@ -2845,7 +2845,7 @@ export function createOperatorAgentsRouter(
 
   // ── enabled list (chat-picker surface) ──────────────────────────────
   // Phase A — minimal-metadata list of enabled Agents for the chat
-  // picker. Does NOT reveal plugin/binding internals; if a future group
+  // picker. Does NOT reveal plugin/binding internals; if a future role
   // split lands, this endpoint stays available to authenticated
   // operators while `GET /` becomes admin-only.
   router.get('/enabled', async (_req: Request, res: Response) => {

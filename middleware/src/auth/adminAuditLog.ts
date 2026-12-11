@@ -28,7 +28,7 @@ export type AuditAction =
   | 'profile_snapshot.rollback'
   // #759 — Conductor group-member (baton) changes: who may approve is a
   // security decision and belongs in the trail (any operator can assign
-  // themselves — the single-group system has no finer permission today).
+  // themselves — the single-role system has no finer permission today).
   | 'conductor.group_members_change'
   | 'conductor.group_created'
   | 'conductor.group_updated'
@@ -210,7 +210,7 @@ export type AuditAction =
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
   // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
-  // (tables, archetype schema and groups, rows of its kernel tables, memory
+  // (tables, archetype schema and roles, rows of its kernel tables, memory
   // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
   // purge's own transaction (`before` the inventory: names and counts, never
   // row data), so a purge that cannot be recorded deletes nothing; the second
