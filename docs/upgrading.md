@@ -375,7 +375,7 @@ What stays, on purpose: the plugin ids and npm names `@idaria/orchestrator`,
 and the vault scope that holds your provider keys, so nothing you installed or stored under them
 moves.
 
-What you must change before you update:
+What you must change before you update, and what the kernel moves for you:
 
 - **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
   Rename them in your `.env`, compose file, Key Vault or Fly secrets:
@@ -399,13 +399,16 @@ What you must change before you update:
   | `orchestrator_max_tokens` | `max_tokens` |
   | `orchestrator_model_routing` | `model_routing` |
 
-  A stored old key does **not** stop the kernel, and it is not read as the new one. The kernel
-  starts, the agent runtime refuses its activation before it publishes anything, and the plugin
-  is recorded as not started with the code `config_key_retired` and a message that names the key
-  to set. Until then no agent answers (`chat DISABLED — chatAgent@1 not published`); the admin UI
-  and every other route work. An instance whose first boot seeded the plugin from the environment
-  has all three keys stored: set the new keys to the same values and remove the old ones in
-  **Admin → Plugins → Agent runtime → Settings** (or in `installed.json`), then restart.
+  The kernel wrote these keys itself (the first boot seeds them from the environment), so it
+  moves them: before the plugin is activated, a stored old key becomes the new key with the same
+  value, and the old key is removed from `installed.json`. A pinned model, the token budget and
+  per-turn routing that was switched off survive the update. If a value is already stored under
+  the new key, it wins. Nothing reads an old key afterwards: a configuration that is written
+  again under an old key (a script, an old admin UI) does **not** stop the kernel, but the agent
+  runtime refuses its activation before it publishes anything and is recorded as not started
+  with the code `config_key_retired` and a message that names the key to set. Until then no
+  agent answers (`chat DISABLED — chatAgent@1 not published`); the admin UI and every other
+  route work.
 - **Memory seed directory.** The per-agent private memory tree is `/memories/private/<slug>/`
   (was a folder named after the old word). Stored files and their discretion labels are moved by
   migration `0162`. A seed directory (`seed_dir` of `@idaria/memory` or `@idaria/memory-postgres`)

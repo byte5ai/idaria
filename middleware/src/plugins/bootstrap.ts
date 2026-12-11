@@ -14,6 +14,7 @@ import {
   findActiveProviderCollision,
   findCapabilityProvidersInCatalog,
 } from './capabilityResolver.js';
+import { moveRetiredAgentRuntimeConfigKeys } from './agentRuntimeConfigKeys.js';
 import type { InstalledAgent, InstalledRegistry } from './installedRegistry.js';
 import type { PluginCatalog } from './manifestLoader.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -352,6 +353,8 @@ export async function runLegacyBootstrap(deps: BootstrapDeps): Promise<void> {
   await bootstrapKnowledgeGraphFromEnv(deps);
   await bootstrapAgentRuntimeExtrasFromEnv(deps);
   await bootstrapVerifierFromEnv(deps);
+  // Before the plugin is activated: its stored config under the current key names.
+  await moveRetiredAgentRuntimeConfigKeys(deps.registry, deps.log ?? ((m) => console.log(m)));
   await bootstrapAgentRuntimeFromEnv(deps);
   // Canvas plugin makes its own ctx.llm call but has no provider key of its own
   // — mirror the agent runtime's keys into its scope (must run AFTER the

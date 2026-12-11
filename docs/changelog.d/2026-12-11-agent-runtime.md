@@ -13,8 +13,9 @@ in graph properties, routines migration `0015` renames the routine target's prof
 `agentProfile`, and the migrator renames the core ledger before it reads it. The environment
 variables are `AGENT_RUNTIME_MODEL`, `AGENT_RUNTIME_MAX_TOKENS`, `AGENT_RUNTIME_MODEL_ROUTING`
 and `CORE_MIGRATIONS_DIR`; an old name that is still set refuses boot. The plugin's setup keys
-are `model`, `max_tokens` and `model_routing`; a stored old key leaves the plugin not started
-with `config_key_retired`. A memory seed directory with the old per-agent folder is refused by
+are `model`, `max_tokens` and `model_routing`; the keys the first boot had seeded under the old
+names are moved before the plugin is activated, and an old key written afterwards leaves the
+plugin not started with `config_key_retired`. A memory seed directory with the old per-agent folder is refused by
 name. The memory scope is `private:<slug>:*`, the `ModelRole` value is `agent`, run traces
 answer `agentToolCalls`, the routes answer `/mcp-agents`, `agent_not_found` and
 `agent_runtime_failure`. The plugin ids and npm names `@idaria/orchestrator`,
