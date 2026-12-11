@@ -34,6 +34,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   'test/retiredKindPackage.test.ts',
   'test/pluginBoundary.test.ts',
   'test/retiredAgentPlugins.test.ts',
+  // Feeds the manifest of the released canvas plugin, which still declares the former kind, to prove it is stopped.
+  'test/fastLanePackageVersion.test.ts',
   'test/systemFunctionVocabularyGuard.test.ts',
 ]);
 
