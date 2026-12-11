@@ -1,6 +1,6 @@
 /**
  * #2294 — bulk promotion runs the live path's discretion check on every
- * stored turn: a turn that read another conversation is not promoted into a
+ * stored turn: a turn that read another chat is not promoted into a
  * tier whose readers may not know it.
  */
 import assert from 'node:assert/strict';
@@ -37,14 +37,14 @@ function port(labels: Record<string, LabelSet>, audits: DiscretionAuditEntry[] =
 }
 
 describe('#2294 — createBulkPromotionGate', () => {
-  it('lets a turn that read only its own conversation into its own tier', async () => {
+  it('lets a turn that read only its own chat into its own tier', async () => {
     const gate = createBulkPromotionGate(port({ t1: OWN }));
     assert.equal(await gate({ turnId: 't1', owners: ['a', 'b'] }), true);
-    // Agent memory (readers unknown) as live: the own conversation passes.
+    // Agent memory (readers unknown) as live: the own chat passes.
     assert.equal(await gate({ turnId: 't1' }), true);
   });
 
-  it('refuses a turn that read another conversation whose readers the tier does not cover', async () => {
+  it('refuses a turn that read another chat whose readers the tier does not cover', async () => {
     const audits: DiscretionAuditEntry[] = [];
     const gate = createBulkPromotionGate(port({ t2: FOREIGN }, audits));
     assert.equal(await gate({ turnId: 't2', owners: ['a', 'b'], agentSlug: 'desk' }), false);

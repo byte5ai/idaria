@@ -219,7 +219,7 @@ export interface PrivacyReceipt {
   readonly maskedPromptSpans?: readonly PromptMaskedSpanInfo[];
   /**
    * #1541 — PII spans substituted with pseudonyms in text from EARLIER
-   * conversations that the turn's own model calls carried: recalled context
+   * chats that the turn's own model calls carried: recalled context
    * (knowledge-graph recall, the session tail), the answers and user messages
    * a channel replays as chat history. Masked whatever `mask_user_prompt`
    * says (the answers) or under it (replayed user messages), and booked apart
@@ -639,7 +639,7 @@ export interface PrivacyPromptMaskRequest {
   /**
    * #1541 — whose text this is. `message` (the default) is the user's own
    * text of this turn and books into `PrivacyReceipt.maskedPromptSpans`;
-   * `context` is text from earlier conversations (a user message a channel
+   * `context` is text from earlier chats (a user message a channel
    * replays as chat history) and books into `maskedContextSpans`.
    */
   readonly origin?: PrivacyPromptOrigin;
@@ -1032,7 +1032,7 @@ export interface PrivacyShieldService {
    * and, when configured, the C1 detector. Reversible: the spans go through
    * the turn's surrogate map, so `restorePromptPseudonyms` restores them in
    * the answer too. Recorded as the turn's own egress, as text from earlier
-   * conversations (`PrivacyReceipt.maskedContextSpans`, #1541), not under
+   * chats (`PrivacyReceipt.maskedContextSpans`, #1541), not under
    * `verifierEgress`.
    * Failure-closed: never returns `disabled`; `blocked` (a detector failed,
    * or a detected value survived substitution) means the answer must not be

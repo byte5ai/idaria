@@ -265,7 +265,7 @@ describe('#2521 — turn-less calls share no scope', () => {
       createGrantCheckedPublishRollbackHandler({ store, sharing }),
     ]) {
       const result = await handler({ appId: 'todo-app', version: 1 });
-      assert.match(result, /^Error: publish_rollback — refused: this call runs outside a conversation/);
+      assert.match(result, /^Error: publish_rollback — refused: this call runs outside a chat/);
     }
     assert.equal((await store.getPointer('todo-app'))!.currentVersion, 2);
   });
@@ -274,7 +274,7 @@ describe('#2521 — turn-less calls share no scope', () => {
     const backend = new StubBackend();
     const handler = createGrantCheckedPublishHandler({ sandboxBackend: backend, runtime: spyRuntime(), store: new InMemoryPublishStore() });
     const result = await handler(PUBLISH_INPUT);
-    assert.match(result, /^Error: publish — refused: this call runs outside a conversation/);
+    assert.match(result, /^Error: publish — refused: this call runs outside a chat/);
     assert.equal(backend.provisionCalls.length, 0);
   });
 });

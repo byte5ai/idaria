@@ -11,7 +11,7 @@ import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 /**
- * #1578 — the first answer a user receives in a conversation carries the AI
+ * #1578 — the first answer a user receives in a chat carries the AI
  * disclosure line, however many passes the fact check ran: a correction retry
  * of the first turn folds it again. #1582 — subscription-CLI turns carry the
  * line and the structured carrier like API-key turns.
@@ -99,7 +99,7 @@ describe('#1578 — a fact check retry of the first turn keeps the disclosure li
     assert.ok(retry.endsWith(LINE), `retry answer lacks the line: ${retry}`);
   });
 
-  it('still shows the line only on the first turn of the conversation', async () => {
+  it('still shows the line only on the first turn of the chat', async () => {
     const o = agentRuntime();
     await firstPassAndRetry(o, 'conv-1578-b');
     const next = await streamDone(o, { userMessage: 'ok', sessionScope: 'conv-1578-b' });
@@ -178,7 +178,7 @@ describe('#1582 — subscription-CLI turns carry the AI disclosure', () => {
     }
     assert.equal(dones.length, 2);
     assert.equal(dones[0]!.answer, `Paris.\n\n${LINE}`);
-    assert.equal(dones[1]!.answer, 'Paris.', 'only the first turn of the conversation');
+    assert.equal(dones[1]!.answer, 'Paris.', 'only the first turn of the chat');
     assert.ok(dones[0]!.aiDisclosure && dones[1]!.aiDisclosure);
     assert.ok(recorded.every((a) => !a.includes(LINE)), 'the recorded turn stays unmarked');
   });

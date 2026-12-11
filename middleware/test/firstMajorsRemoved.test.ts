@@ -2,7 +2,7 @@
  * #2067 (K6.3, the contract step) — the first majors of the moderator
  * services are no longer provided.
  *
- * `agentTurn`, `conversationMessages` and `conversationSend` each got a second
+ * `agentTurn`, `chatMessages` and `chatSend` each got a second
  * major next to the first (K4). A plugin asks for the second by its versioned
  * name; the bare name means the first major and now answers nothing.
  */
@@ -32,16 +32,16 @@ describe('#2067 the first majors are gone, the second majors and the single-majo
     assert.equal(typeof (serviceRegistry.get('agentTurn@2', ENGINE) as { runTurn?: unknown } | undefined)?.runTurn, 'function');
   });
 
-  it('conversationSend: only `conversationSend@2` is provided; `targetedSend` has one major and stays', () => {
+  it('chatSend: only `chatSend@2` is provided; `targetedSend` has one major and stays', () => {
     const serviceRegistry = new ServiceRegistry();
     publishSendServices({
       serviceRegistry,
       targeted: { sendToPrincipal: () => Promise.reject(new Error('not used')) } as never,
-      conversation: { sendToConversation: () => Promise.reject(new Error('not used')) } as never,
+      chat: { sendToChat: () => Promise.reject(new Error('not used')) } as never,
       scoped: { executionFor: () => undefined, direct: {} as never },
     });
-    assert.equal(serviceRegistry.get('conversationSend', ENGINE), undefined);
-    assert.equal(typeof (serviceRegistry.get('conversationSend@2', ENGINE) as { sendToConversation?: unknown } | undefined)?.sendToConversation, 'function');
+    assert.equal(serviceRegistry.get('chatSend', ENGINE), undefined);
+    assert.equal(typeof (serviceRegistry.get('chatSend@2', ENGINE) as { sendToChat?: unknown } | undefined)?.sendToChat, 'function');
     assert.equal(typeof (serviceRegistry.get('targetedSend', ENGINE) as { sendToPrincipal?: unknown } | undefined)?.sendToPrincipal, 'function');
   });
 });

@@ -1,7 +1,7 @@
 // System notices owed outside a turn (spec 2042 §5.10, INV-7, criterion 37).
 //
 // When an agent goes out of service — disabled, deleted, or its blueprint
-// plugin removed — each affected home conversation gets ONE registered
+// plugin removed — each affected home chat gets ONE registered
 // `system` notice. This is the #2045 seam the end-of-service procedure calls
 // (`agentEndOfService.ts`), made real:
 //
@@ -12,9 +12,9 @@
 //     interrupted the change it guards (the agent is still enabled, the
 //     plugin still installed) and the operator repeats it; that repeat owes
 //     nothing new. A notice already owed for the same agent, kind and
-//     conversation within the dedupe window is not written again. A genuine
+//     chat within the dedupe window is not written again. A genuine
 //     second end of service inside the window finds the first notice still
-//     standing in the conversation.
+//     standing in the chat.
 //   - SENT ONCE. A row is claimed under a lease and marked sent by the worker
 //     that still holds that lease; a sent row is never sent again. A crash
 //     between the platform's accept and the mark can repeat it after the
@@ -42,10 +42,10 @@ export type NoticeSendOutcome =
 export interface SystemNoticeOutboxDeps {
   /** Absent = no database: a notice is logged as owed, nothing is sent. */
   readonly pool: () => Pool | undefined;
-  /** Post `message` into a conversation through the channel's shared bot. */
+  /** Post `message` into a chat through the channel's shared bot. */
   readonly send: (
     channelType: string,
-    conversationId: string,
+    chatId: string,
     message: { readonly text: string; readonly speaker: Speaker },
   ) => Promise<NoticeSendOutcome>;
   /** The instance's language for notices (`de`, `en`, …). */
@@ -77,7 +77,7 @@ interface DueRow {
   /** The lease this worker holds; a settle under another lease changes nothing. */
   lease: string;
   channel_type: string;
-  conversation_id: string;
+  chat_id: string;
   text: string;
   attempts: number;
 }
@@ -106,7 +106,7 @@ export function createSystemNoticeOutbox(deps: SystemNoticeOutboxDeps): SystemNo
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
       const owed = await client.query(
         `SELECT 1 FROM system_notice_outbox
-          WHERE agent_id = $1 AND code = $2 AND channel_type = $3 AND conversation_id = $4
+          WHERE agent_id = $1 AND code = $2 AND channel_type = $3 AND chat_id = $4
             AND created_at > now() - ($5::double precision * interval '1 millisecond')`,
         [notice.agentId, notice.kind, notice.channelType, notice.channelKey, windowMs],
       );
@@ -115,7 +115,7 @@ export function createSystemNoticeOutbox(deps: SystemNoticeOutboxDeps): SystemNo
         return false;
       }
       await client.query(
-        `INSERT INTO system_notice_outbox (code, agent_id, channel_type, conversation_id, process_id, text, locale)
+        `INSERT INTO system_notice_outbox (code, agent_id, channel_type, chat_id, process_id, text, locale)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [notice.kind, notice.agentId, notice.channelType, notice.channelKey, notice.processId ?? null, rendered.text, rendered.locale],
       );
@@ -146,7 +146,7 @@ export function createSystemNoticeOutbox(deps: SystemNoticeOutboxDeps): SystemNo
           SELECT id FROM system_notice_outbox
            WHERE (state = 'pending' AND next_attempt_at <= now()) OR (state = 'sending' AND lease_until < now())
            ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)
-        RETURNING o.id::text, o.lease_until::text AS lease, o.channel_type, o.conversation_id, o.text, o.attempts`,
+        RETURNING o.id::text, o.lease_until::text AS lease, o.channel_type, o.chat_id, o.text, o.attempts`,
       [leaseMs, DRAIN_BATCH],
     );
     return rows;
@@ -176,7 +176,7 @@ export function createSystemNoticeOutbox(deps: SystemNoticeOutboxDeps): SystemNo
       [row.id, row.lease, final ? 'failed' : 'pending', attempts, outcome.reason.slice(0, 500), attempts * RETRY_STEP_MS],
     );
     log(
-      `[system-notice] ${row.channel_type}/${row.conversation_id} not delivered (${outcome.reason})${final ? `; given up after ${String(attempts)} attempts` : '; will retry'}`,
+      `[system-notice] ${row.channel_type}/${row.chat_id} not delivered (${outcome.reason})${final ? `; given up after ${String(attempts)} attempts` : '; will retry'}`,
     );
   }
 
@@ -189,7 +189,7 @@ export function createSystemNoticeOutbox(deps: SystemNoticeOutboxDeps): SystemNo
         for (const row of rows) {
           let outcome: NoticeSendOutcome;
           try {
-            outcome = await deps.send(row.channel_type, row.conversation_id, { text: row.text, speaker: SYSTEM_SPEAKER });
+            outcome = await deps.send(row.channel_type, row.chat_id, { text: row.text, speaker: SYSTEM_SPEAKER });
           } catch (err) {
             outcome = { delivered: false, reason: message(err) };
           }

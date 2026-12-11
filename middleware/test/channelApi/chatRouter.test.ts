@@ -9,7 +9,7 @@ import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog
 import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateLimiter.js';
 import {
   createApiChatRouter,
-  internalConversationId,
+  internalChatId,
 } from '../../packages/harness-channel-api/src/chatRouter.js';
 import { channelKeyOf } from '../../packages/harness-channel-api/src/channelKey.js';
 import { createInProcessClient, type InProcessClient } from '../support/inProcessHttp.js';
@@ -94,7 +94,7 @@ describe('channelApi/chatRouter — wiring (auth, rate limit, audit, NDJSON fram
     const res = await client.fetch(baseUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${created.token}` },
-      body: JSON.stringify({ message: 'ping', conversationId: 'conv-1' }),
+      body: JSON.stringify({ message: 'ping', chatId: 'conv-1' }),
     });
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type') ?? '', /application\/x-ndjson/);
@@ -120,20 +120,20 @@ describe('channelApi/chatRouter — wiring (auth, rate limit, audit, NDJSON fram
     assert.equal(capturedTurns.length, 1);
     assert.equal(capturedTurns[0]?.channelId, '@idaria/channel-api');
     // Namespaced by key identity (cross-key isolation fix) — never the raw
-    // caller-supplied conversationId on its own, and derived via a hash (not
+    // caller-supplied chatId on its own, and derived via a hash (not
     // plain concatenation) so it can't collide after downstream sanitization
-    // (see the `internalConversationId` doc comment).
+    // (see the `internalChatId` doc comment).
     assert.equal(
-      capturedTurns[0]?.conversationId,
-      internalConversationId(created.record.id, 'conv-1'),
+      capturedTurns[0]?.chatId,
+      internalChatId(created.record.id, 'conv-1'),
     );
     // #1106 — routing selector: stable per key, `key:<uuid>`, and DISTINCT
-    // from the per-conversation `conversationId` hash above so an operator can
+    // from the per-chat `chatId` hash above so an operator can
     // bind an agent to this key and every turn with it resolves to that agent.
     assert.equal(capturedTurns[0]?.channelKey, channelKeyOf(created.record.id));
     assert.notEqual(
       capturedTurns[0]?.channelKey,
-      capturedTurns[0]?.conversationId,
+      capturedTurns[0]?.chatId,
       'binding selector must not be the memory-scope hash',
     );
     assert.equal(capturedTurns[0]?.text, 'ping');
@@ -235,8 +235,8 @@ function startTestServer(core: Pick<CoreApi, 'handleTurnStream'>): {
   return { client: createInProcessClient(app), apiKeys, auditLog };
 }
 
-describe('channelApi/chatRouter — cross-key conversationId isolation (finding #1)', () => {
-  it('two different keys sending the identical caller-supplied conversationId never collide on the internal conversationId', async () => {
+describe('channelApi/chatRouter — cross-key chatId isolation (finding #1)', () => {
+  it('two different keys sending the identical caller-supplied chatId never collide on the internal chatId', async () => {
     const capturedTurns: IncomingTurn[] = [];
     const harness = startTestServer({
       async *handleTurnStream(turn) {
@@ -251,45 +251,45 @@ describe('channelApi/chatRouter — cross-key conversationId isolation (finding 
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${keyA.token}` },
-      body: JSON.stringify({ message: 'hi from A', conversationId: 'shared-thread' }),
+      body: JSON.stringify({ message: 'hi from A', chatId: 'shared-thread' }),
     });
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${keyB.token}` },
-      body: JSON.stringify({ message: 'hi from B', conversationId: 'shared-thread' }),
+      body: JSON.stringify({ message: 'hi from B', chatId: 'shared-thread' }),
     });
 
     assert.equal(capturedTurns.length, 2);
     assert.notEqual(
-      capturedTurns[0]?.conversationId,
-      capturedTurns[1]?.conversationId,
-      'identical caller-supplied conversationId must still map to distinct internal scopes per key',
+      capturedTurns[0]?.chatId,
+      capturedTurns[1]?.chatId,
+      'identical caller-supplied chatId must still map to distinct internal scopes per key',
     );
     assert.equal(
-      capturedTurns[0]?.conversationId,
-      internalConversationId(keyA.record.id, 'shared-thread'),
+      capturedTurns[0]?.chatId,
+      internalChatId(keyA.record.id, 'shared-thread'),
     );
     assert.equal(
-      capturedTurns[1]?.conversationId,
-      internalConversationId(keyB.record.id, 'shared-thread'),
+      capturedTurns[1]?.chatId,
+      internalChatId(keyB.record.id, 'shared-thread'),
     );
     // #1826 — each key's turns run in that key's own one-person room, named
-    // by the key, never by the caller-supplied conversationId.
+    // by the key, never by the caller-supplied chatId.
     assert.deepEqual(capturedTurns[0]?.metadata?.['origin'], {
       channelType: 'api',
       scope: { kind: 'personal', userId: channelKeyOf(keyA.record.id) },
-      conversationType: 'direct',
+      chatType: 'direct',
     });
     assert.deepEqual(capturedTurns[1]?.metadata?.['origin'], {
       channelType: 'api',
       scope: { kind: 'personal', userId: channelKeyOf(keyB.record.id) },
-      conversationType: 'direct',
+      chatType: 'direct',
     });
   });
 });
 
 describe('channelApi/chatRouter — stable per-key routing selector (#1106)', () => {
-  it('two turns with different conversationIds but the same key resolve to the same binding, while keeping separate memory scopes', async () => {
+  it('two turns with different chatIds but the same key resolve to the same binding, while keeping separate memory scopes', async () => {
     const capturedTurns: IncomingTurn[] = [];
     const harness = startTestServer({
       async *handleTurnStream(turn) {
@@ -303,38 +303,38 @@ describe('channelApi/chatRouter — stable per-key routing selector (#1106)', ()
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'one', conversationId: 'thread-1' }),
+      body: JSON.stringify({ message: 'one', chatId: 'thread-1' }),
     });
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'two', conversationId: 'thread-2' }),
+      body: JSON.stringify({ message: 'two', chatId: 'thread-2' }),
     });
 
     assert.equal(capturedTurns.length, 2);
     // Same binding selector for both turns → an operator's single binding
-    // covers the whole key, not one conversation.
+    // covers the whole key, not one chat.
     assert.equal(capturedTurns[0]?.channelKey, channelKeyOf(key.record.id));
     assert.equal(capturedTurns[1]?.channelKey, capturedTurns[0]?.channelKey);
-    // ...but separate memory scopes: the conversationId hash still differs.
+    // ...but separate memory scopes: the chatId hash still differs.
     assert.notEqual(
-      capturedTurns[0]?.conversationId,
-      capturedTurns[1]?.conversationId,
-      'distinct conversations must keep distinct memory scopes',
+      capturedTurns[0]?.chatId,
+      capturedTurns[1]?.chatId,
+      'distinct chats must keep distinct memory scopes',
     );
     assert.equal(
-      capturedTurns[0]?.conversationId,
-      internalConversationId(key.record.id, 'thread-1'),
+      capturedTurns[0]?.chatId,
+      internalChatId(key.record.id, 'thread-1'),
     );
     assert.equal(
-      capturedTurns[1]?.conversationId,
-      internalConversationId(key.record.id, 'thread-2'),
+      capturedTurns[1]?.chatId,
+      internalChatId(key.record.id, 'thread-2'),
     );
   });
 });
 
-describe('channelApi/chatRouter — same-key conversationId collision via lossy sanitizeScope (finding #3)', () => {
-  it('two caller-supplied conversationIds differing only in punctuation never collide after sanitizeScope', async () => {
+describe('channelApi/chatRouter — same-key chatId collision via lossy sanitizeScope (finding #3)', () => {
+  it('two caller-supplied chatIds differing only in punctuation never collide after sanitizeScope', async () => {
     const capturedTurns: IncomingTurn[] = [];
     const harness = startTestServer({
       async *handleTurnStream(turn) {
@@ -348,18 +348,18 @@ describe('channelApi/chatRouter — same-key conversationId collision via lossy 
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'hi', conversationId: 'case/a' }),
+      body: JSON.stringify({ message: 'hi', chatId: 'case/a' }),
     });
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'hi', conversationId: 'case?a' }),
+      body: JSON.stringify({ message: 'hi', chatId: 'case?a' }),
     });
 
     assert.equal(capturedTurns.length, 2);
-    const idA = capturedTurns[0]?.conversationId ?? '';
-    const idB = capturedTurns[1]?.conversationId ?? '';
-    // The internal conversationIds themselves must differ...
+    const idA = capturedTurns[0]?.chatId ?? '';
+    const idB = capturedTurns[1]?.chatId ?? '';
+    // The internal chatIds themselves must differ...
     assert.notEqual(idA, idB);
     // ...and, critically, so must the scope SessionLogger actually persists
     // under (`graphScopeFor` applies the real `sanitizeScope`, which lower-
@@ -369,7 +369,7 @@ describe('channelApi/chatRouter — same-key conversationId collision via lossy 
     assert.notEqual(graphScopeFor(undefined, idA), graphScopeFor(undefined, idB));
   });
 
-  it('two long caller-supplied conversationIds differing only past the 80-char sanitizeScope truncation cutoff never collide', async () => {
+  it('two long caller-supplied chatIds differing only past the 80-char sanitizeScope truncation cutoff never collide', async () => {
     const capturedTurns: IncomingTurn[] = [];
     const harness = startTestServer({
       async *handleTurnStream(turn) {
@@ -388,17 +388,17 @@ describe('channelApi/chatRouter — same-key conversationId collision via lossy 
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'hi', conversationId: `${longBase}-tail-one` }),
+      body: JSON.stringify({ message: 'hi', chatId: `${longBase}-tail-one` }),
     });
     await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'hi', conversationId: `${longBase}-tail-two` }),
+      body: JSON.stringify({ message: 'hi', chatId: `${longBase}-tail-two` }),
     });
 
     assert.equal(capturedTurns.length, 2);
-    const idA = capturedTurns[0]?.conversationId ?? '';
-    const idB = capturedTurns[1]?.conversationId ?? '';
+    const idA = capturedTurns[0]?.chatId ?? '';
+    const idB = capturedTurns[1]?.chatId ?? '';
     assert.notEqual(idA, idB);
     assert.notEqual(graphScopeFor(undefined, idA), graphScopeFor(undefined, idB));
   });
@@ -448,7 +448,7 @@ describe('channelApi/chatRouter — request-contract strictness (issue #1109)', 
     const res = await harness.client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${created.token}` },
-      body: JSON.stringify({ message: 'hi', conversationId: 'conv-1' }),
+      body: JSON.stringify({ message: 'hi', chatId: 'conv-1' }),
     });
     assert.equal(res.status, 200);
   });

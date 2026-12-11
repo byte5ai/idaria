@@ -58,7 +58,7 @@ const CHANNEL_INPUT = {
     scope: { kind: 'personal', userId: 'teams-user-1' },
     messageId: 'msg-2',
     replyToMessageId: 'reminder-1',
-    channelConversationId: 'a:conv-1',
+    channelChatId: 'a:conv-1',
   },
 } as unknown as Parameters<typeof uploadTurnFactsOf>[0];
 
@@ -89,7 +89,7 @@ const inScope = <T>(scope: string, fn: () => Promise<T>): Promise<T> =>
 
 const grants = { isToolGranted: () => true, holdsPlugin: () => true };
 
-/** Inside a kernel agent turn whose recorded conversation is `scope`, with that scope. */
+/** Inside a kernel agent turn whose recorded chat is `scope`, with that scope. */
 const inKernelRoom = <T>(scope: string, fn: () => Promise<T>): Promise<T> =>
   openAgentTurn(grants, {
     agentSlug: 'a',
@@ -114,14 +114,14 @@ function spyReader(): { reader: AttachmentReader; reads: string[] } {
 }
 
 describe('ADR-0415 · upload facts of a turn', () => {
-  it('records conversation, sender (channel identity), message, reply and conversation id', () => {
+  it('records chat, sender (channel identity), message, reply and chat id', () => {
     const facts = factsOf(CHANNEL_INPUT);
     assert.ok(facts);
     assert.equal(facts.sessionScope, SCOPE);
     assert.equal(facts.senderPrincipal, 'user:teams-user-1');
     assert.equal(facts.messageId, 'msg-2');
     assert.equal(facts.replyToMessageId, 'reminder-1');
-    assert.equal(facts.channelConversationId, 'a:conv-1');
+    assert.equal(facts.channelChatId, 'a:conv-1');
     assert.match(facts.turnKey, /^[0-9a-f-]{36}$/);
   });
 
@@ -170,7 +170,7 @@ describe('ADR-0415 · binding of a stated upload', () => {
     const reader = audienceGuardedAttachmentReader(spyReader().reader, store);
     const facts = factsOf(CHANNEL_INPUT);
     await openAgentTurn(grants, { agentSlug: 'belegbert', ...(facts ? { uploadTurn: facts } : {}) }).run(() =>
-      inScope(SCOPE, async () => reader.bindToCurrentConversation?.('k1', stated)),
+      inScope(SCOPE, async () => reader.bindToCurrentChat?.('k1', stated)),
     );
     const upload = rows.get('k1')?.upload;
     assert.ok(upload);
@@ -179,16 +179,16 @@ describe('ADR-0415 · binding of a stated upload', () => {
     assert.equal(upload.fileName, 'Beleg.pdf', 'no path, no bidi override');
     assert.equal(upload.mediaType, 'application/pdf');
     assert.equal(upload.sizeBytes, 42);
-    assert.equal(upload.channelConversationId, 'a:conv-1');
+    assert.equal(upload.channelChatId, 'a:conv-1');
   });
 
   it('binds the room alone outside a person turn or for another room', async () => {
     const { store, rows } = memoryBindings();
     const reader = audienceGuardedAttachmentReader(spyReader().reader, store);
-    await inScope(SCOPE, async () => reader.bindToCurrentConversation?.('k-no-turn', stated));
+    await inScope(SCOPE, async () => reader.bindToCurrentChat?.('k-no-turn', stated));
     const facts = factsOf(CHANNEL_INPUT);
     await openAgentTurn(grants, { agentSlug: 'b', ...(facts ? { uploadTurn: facts } : {}) }).run(() =>
-      inScope('personal:someone-else', async () => reader.bindToCurrentConversation?.('k-other-room', stated)),
+      inScope('personal:someone-else', async () => reader.bindToCurrentChat?.('k-other-room', stated)),
     );
     assert.ok(rows.get('k-no-turn'));
     assert.equal(rows.get('k-no-turn')?.upload, undefined);

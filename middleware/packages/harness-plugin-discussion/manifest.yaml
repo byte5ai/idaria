@@ -8,7 +8,7 @@ identity:
   domain: "agent.discussion"
   description:
     en: "Lets this agent open a bounded, visible topic discussion with another agent in the chat it was just addressed in. Each agent posts under its own bot."
-    de: "Lässt diesen Agenten in dem Chat, in dem er gerade angesprochen wurde, eine begrenzte, sichtbare Themenkonversation mit einem anderen Agenten eröffnen. Jeder Agent postet unter seinem eigenen Bot."
+    de: "Lässt diesen Agenten in dem Chat, in dem er gerade angesprochen wurde, eine begrenzte, sichtbare Agentendiskussion mit einem anderen Agenten eröffnen. Jeder Agent postet unter seinem eigenen Bot."
   authors:
     - name: "byte5 GmbH"
       email: "info@idaria.ai"
@@ -47,9 +47,9 @@ setup:
     de: |
       ## Nichts zu konfigurieren
 
-      Gib dieses Plugin jedem Agenten frei, der eine Konversation STARTEN
+      Gib dieses Plugin jedem Agenten frei, der eine Agentendiskussion STARTEN
       können soll. Beide Teilnehmer brauchen zusätzlich einen eigenen
-      provisionierten Teams-Bot — sonst wird die Konversation abgelehnt,
+      provisionierten Teams-Bot — sonst wird die Agentendiskussion abgelehnt,
       statt unter fremdem Namen gepostet zu werden.
 
       Dann im Gruppen-Chat:

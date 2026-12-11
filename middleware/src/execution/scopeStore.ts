@@ -1,5 +1,5 @@
 /**
- * #2090 — durable state of execution scopes, conversation reservations and
+ * #2090 — durable state of execution scopes, chat reservations and
  * the kill switch (migration 0073).
  *
  * Every write that decides something is ONE statement or one transaction
@@ -9,7 +9,7 @@
  */
 
 import type {
-  ConversationReservation,
+  ChatReservation,
   ExecutionActionType,
   ExecutionEmissionType,
   ExecutionPhase,
@@ -17,7 +17,7 @@ import type {
   ExecutionScope,
   ExecutionScopeKind,
   ExecutionTarget,
-  SessionConversationState,
+  LinkedChatState,
 } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
@@ -40,7 +40,7 @@ export interface KillSwitch {
   readonly setAt: string;
 }
 
-export interface ReservationRow extends ConversationReservation {
+export interface ReservationRow extends ChatReservation {
   readonly id: string;
   readonly holderKind: 'blueprint_process' | 'agent_discussion';
   readonly agentId?: string;
@@ -49,7 +49,7 @@ export interface ReservationRow extends ConversationReservation {
 
 /** #2076 — the session a `session` reservation is for, as far as reading goes. */
 export interface ProcessSessionAccess {
-  readonly state: SessionConversationState;
+  readonly state: LinkedChatState;
   /** The reservation was released (the session closed, or the process ended). */
   readonly released: boolean;
 }
@@ -66,14 +66,14 @@ export interface NewScope {
   readonly budgetActions: number;
   readonly budgetModelCalls: number;
   readonly targets: readonly ExecutionTarget[];
-  readonly home?: { readonly channelType: string; readonly conversationId: string };
+  readonly home?: { readonly channelType: string; readonly chatId: string };
 }
 
 export type OpenScopeResult =
   | { readonly ok: true; readonly scope: ScopeRow }
   | {
       readonly ok: false;
-      readonly code: 'scope_exists' | 'scope_order' | 'conversation_busy' | 'target_not_allowed';
+      readonly code: 'scope_exists' | 'scope_order' | 'chat_busy' | 'target_not_allowed';
       readonly message: string;
     };
 
@@ -136,7 +136,7 @@ function toScope(r: ScopeDbRow): ScopeRow {
 export interface ReservationDbRow {
   id: string;
   channel_type: string;
-  conversation_id: string;
+  chat_id: string;
   holder_kind: 'blueprint_process' | 'agent_discussion';
   agent_id: string | null;
   plugin_id: string | null;
@@ -144,19 +144,19 @@ export interface ReservationDbRow {
   role: 'home' | 'session';
   reserved_at: Date;
   released_at: Date | null;
-  session_state: SessionConversationState | null;
+  session_state: LinkedChatState | null;
   session_id: string | null;
 }
 
 export const RESERVATION_COLS =
-  'id, channel_type, conversation_id, holder_kind, agent_id, plugin_id, process_id, role, reserved_at, released_at, ' +
+  'id, channel_type, chat_id, holder_kind, agent_id, plugin_id, process_id, role, reserved_at, released_at, ' +
   'session_state, session_id';
 
 export function toReservation(r: ReservationDbRow): ReservationRow {
   return {
     id: r.id,
     channelType: r.channel_type,
-    conversationId: r.conversation_id,
+    chatId: r.chat_id,
     holderKind: r.holder_kind,
     processId: r.process_id,
     role: r.role,
@@ -230,7 +230,7 @@ export class ExecutionScopeStore {
       if (input.kind === 'configuring' && input.home) {
         const reserved = await insertReservation(client, {
           channelType: input.home.channelType,
-          conversationId: input.home.conversationId,
+          chatId: input.home.chatId,
           holderKind: 'blueprint_process',
           agentId: input.agentId,
           pluginId: input.pluginId,
@@ -240,28 +240,28 @@ export class ExecutionScopeStore {
         if (!reserved) {
           return {
             ok: false,
-            code: 'conversation_busy',
-            message: 'another process (a moderation or an agent discussion) holds this conversation',
+            code: 'chat_busy',
+            message: 'another process (a moderation or an agent discussion) holds this chat',
           };
         }
       }
 
-      // A conversation target must be one this process holds or held.
-      const held = await client.query<{ channel_type: string; conversation_id: string }>(
-        `SELECT channel_type, conversation_id FROM conversation_reservations
+      // A chat target must be one this process holds or held.
+      const held = await client.query<{ channel_type: string; chat_id: string }>(
+        `SELECT channel_type, chat_id FROM chat_reservations
           WHERE plugin_id = $1 AND process_id = $2 AND holder_kind = 'blueprint_process'`,
         [input.pluginId, input.processId],
       );
       const foreign = input.targets.find(
         (t) =>
-          t.kind === 'conversation' &&
-          !held.rows.some((h) => h.channel_type === t.channelType && h.conversation_id === t.conversationId),
+          t.kind === 'chat' &&
+          !held.rows.some((h) => h.channel_type === t.channelType && h.chat_id === t.chatId),
       );
-      if (foreign && foreign.kind === 'conversation') {
+      if (foreign && foreign.kind === 'chat') {
         return {
           ok: false,
           code: 'target_not_allowed',
-          message: `conversation '${foreign.conversationId}' was never reserved by this process`,
+          message: `chat '${foreign.chatId}' was never reserved by this process`,
         };
       }
 
@@ -444,7 +444,7 @@ export class ExecutionScopeStore {
 
   async reserve(input: {
     channelType: string;
-    conversationId: string;
+    chatId: string;
     holderKind: 'blueprint_process' | 'agent_discussion';
     agentId?: string;
     pluginId?: string;
@@ -454,36 +454,36 @@ export class ExecutionScopeStore {
     return this.inTransaction(async (client) => {
       const reservation = await insertReservation(client, input);
       if (reservation) return { ok: true, reservation };
-      return { ok: false, heldBy: await holderOf(client, input.channelType, input.conversationId) };
+      return { ok: false, heldBy: await holderOf(client, input.channelType, input.chatId) };
     });
   }
 
-  async holder(channelType: string, conversationId: string): Promise<ReservationRow | undefined> {
-    return holderOf(this.pool, channelType, conversationId);
+  async holder(channelType: string, chatId: string): Promise<ReservationRow | undefined> {
+    return holderOf(this.pool, channelType, chatId);
   }
 
-  /** Release what `processId` holds in this conversation. Idempotent. */
+  /** Release what `processId` holds in this chat. Idempotent. */
   async release(input: {
     channelType: string;
-    conversationId: string;
+    chatId: string;
     holderKind: 'blueprint_process' | 'agent_discussion';
     pluginId?: string;
     processId?: string;
     reason: string;
   }): Promise<number> {
     const res = await this.pool.query(
-      `UPDATE conversation_reservations SET released_at = now(), release_reason = $6
-        WHERE channel_type = $1 AND conversation_id = $2 AND holder_kind = $3 AND released_at IS NULL
+      `UPDATE chat_reservations SET released_at = now(), release_reason = $6
+        WHERE channel_type = $1 AND chat_id = $2 AND holder_kind = $3 AND released_at IS NULL
           AND ($4::text IS NULL OR plugin_id = $4) AND ($5::text IS NULL OR process_id = $5)`,
-      [input.channelType, input.conversationId, input.holderKind, input.pluginId ?? null, input.processId ?? null, input.reason.slice(0, 200)],
+      [input.channelType, input.chatId, input.holderKind, input.pluginId ?? null, input.processId ?? null, input.reason.slice(0, 200)],
     );
     return res.rowCount ?? 0;
   }
 
-  /** Every conversation that is held right now, oldest first (operator view). */
+  /** Every chat that is held right now, oldest first (operator view). */
   async listHeldReservations(limit: number): Promise<ReservationRow[]> {
     const res = await this.pool.query<ReservationDbRow>(
-      `SELECT ${RESERVATION_COLS} FROM conversation_reservations
+      `SELECT ${RESERVATION_COLS} FROM chat_reservations
         WHERE released_at IS NULL ORDER BY reserved_at, id LIMIT $1`,
       [limit],
     );
@@ -494,7 +494,7 @@ export class ExecutionScopeStore {
    *  reservation, or it was released already. */
   async releaseReservation(id: string, reason: string): Promise<ReservationRow | undefined> {
     const res = await this.pool.query<ReservationDbRow>(
-      `UPDATE conversation_reservations SET released_at = now(), release_reason = $2
+      `UPDATE chat_reservations SET released_at = now(), release_reason = $2
         WHERE id = $1 AND released_at IS NULL RETURNING ${RESERVATION_COLS}`,
       [id, reason.slice(0, 200)],
     );
@@ -503,7 +503,7 @@ export class ExecutionScopeStore {
 
   async listReservationsOfProcess(pluginId: string, processId: string): Promise<ReservationRow[]> {
     const res = await this.pool.query<ReservationDbRow>(
-      `SELECT ${RESERVATION_COLS} FROM conversation_reservations
+      `SELECT ${RESERVATION_COLS} FROM chat_reservations
         WHERE plugin_id = $1 AND process_id = $2 ORDER BY reserved_at, id`,
       [pluginId, processId],
     );
@@ -511,7 +511,7 @@ export class ExecutionScopeStore {
   }
 
   /**
-   * #2089 — what a process may read in a conversation right now: whether it
+   * #2089 — what a process may read in a chat right now: whether it
    * holds the reservation, ever held it, and has an open scope whose
    * deadline has not passed. One statement.
    */
@@ -519,41 +519,41 @@ export class ExecutionScopeStore {
     pluginId: string;
     processId: string;
     channelType: string;
-    conversationId: string;
+    chatId: string;
   }): Promise<{ reserved: boolean; everReserved: boolean; openScope: boolean; session?: ProcessSessionAccess }> {
     const res = await this.pool.query<{
       reserved: boolean;
       ever_reserved: boolean;
       open_scope: boolean;
-      session_state: SessionConversationState | null;
+      session_state: LinkedChatState | null;
       session_released: boolean | null;
     }>(
       `SELECT
-         EXISTS (SELECT 1 FROM conversation_reservations r
+         EXISTS (SELECT 1 FROM chat_reservations r
                   WHERE r.plugin_id = $1 AND r.process_id = $2 AND r.channel_type = $3
-                    AND r.conversation_id = $4 AND r.holder_kind = 'blueprint_process'
+                    AND r.chat_id = $4 AND r.holder_kind = 'blueprint_process'
                     AND r.released_at IS NULL) AS reserved,
-         EXISTS (SELECT 1 FROM conversation_reservations r
+         EXISTS (SELECT 1 FROM chat_reservations r
                   WHERE r.plugin_id = $1 AND r.process_id = $2 AND r.channel_type = $3
-                    AND r.conversation_id = $4 AND r.holder_kind = 'blueprint_process') AS ever_reserved,
+                    AND r.chat_id = $4 AND r.holder_kind = 'blueprint_process') AS ever_reserved,
          EXISTS (SELECT 1 FROM execution_scopes sc
                   WHERE sc.plugin_id = $1 AND sc.process_id = $2 AND sc.state = 'open'
                     AND sc.deadline > now()) AS open_scope,
          s.session_state, CASE WHEN s.present THEN s.released_at IS NOT NULL END AS session_released
        FROM (SELECT 1) one
        LEFT JOIN LATERAL (
-         SELECT true AS present, r.session_state, r.released_at FROM conversation_reservations r
+         SELECT true AS present, r.session_state, r.released_at FROM chat_reservations r
           WHERE r.plugin_id = $1 AND r.process_id = $2 AND r.channel_type = $3
-            AND r.conversation_id = $4 AND r.holder_kind = 'blueprint_process' AND r.role = 'session'
+            AND r.chat_id = $4 AND r.holder_kind = 'blueprint_process' AND r.role = 'session'
           ORDER BY (r.released_at IS NULL) DESC, r.reserved_at DESC LIMIT 1) s ON true`,
-      [input.pluginId, input.processId, input.channelType, input.conversationId],
+      [input.pluginId, input.processId, input.channelType, input.chatId],
     );
     const row = res.rows[0];
     return {
       reserved: row?.reserved === true,
       everReserved: row?.ever_reserved === true,
       openScope: row?.open_scope === true,
-      // #2076 — a linked session conversation: its state decides what is read.
+      // #2076 — a linked session chat: its state decides what is read.
       ...(row && row.session_released !== null
         ? { session: { state: row.session_state ?? 'scheduled', released: row.session_released === true } }
         : {}),
@@ -598,7 +598,7 @@ export class ExecutionScopeStore {
         [value, reason.slice(0, 200)],
       );
       const reservations = await client.query<ReservationDbRow>(
-        `UPDATE conversation_reservations SET released_at = now(), release_reason = $2
+        `UPDATE chat_reservations SET released_at = now(), release_reason = $2
           WHERE ${column} = $1 AND released_at IS NULL AND holder_kind = 'blueprint_process'
           RETURNING ${RESERVATION_COLS}`,
         [value, reason.slice(0, 200)],
@@ -610,7 +610,7 @@ export class ExecutionScopeStore {
   /**
    * End scopes whose deadline passed, and release the reservations of
    * processes that have no open scope left: a plugin that stopped answering
-   * must not hold a conversation forever. The same for an agent discussion
+   * must not hold a chat forever. The same for an agent discussion
    * whose attachment is gone or ran out. A discussion takes its reservation
    * a moment BEFORE it writes its attachment, hence the minute of grace.
    */
@@ -621,13 +621,13 @@ export class ExecutionScopeStore {
           WHERE state = 'open' AND deadline <= now()`,
       );
       const reservations = await client.query(
-        `UPDATE conversation_reservations r SET released_at = now(), release_reason = 'no_open_scope'
+        `UPDATE chat_reservations r SET released_at = now(), release_reason = 'no_open_scope'
           WHERE r.released_at IS NULL AND r.holder_kind = 'blueprint_process'
             AND NOT EXISTS (
               SELECT 1 FROM execution_scopes sc
                WHERE sc.plugin_id = r.plugin_id AND sc.process_id = r.process_id AND sc.state = 'open')`,
       );
-      // An agent discussion holds its conversation only while its attachment
+      // An agent discussion holds its chat only while its attachment
       // is alive (rollout defect D34: reservations of discussions that were
       // not running blocked moderations). The Conductor's table comes from
       // its own migrator and may not exist yet.
@@ -636,12 +636,12 @@ export class ExecutionScopeStore {
       );
       const discussions = conductor.rows[0]?.present
         ? await client.query(
-            `UPDATE conversation_reservations r SET released_at = now(), release_reason = 'no_running_discussion'
+            `UPDATE chat_reservations r SET released_at = now(), release_reason = 'no_running_discussion'
               WHERE r.released_at IS NULL AND r.holder_kind = 'agent_discussion'
                 AND r.reserved_at < now() - interval '1 minute'
                 AND NOT EXISTS (
                   SELECT 1 FROM conductor_ephemeral_attachments a
-                   WHERE a.channel_type = r.channel_type AND a.channel_key = r.conversation_id
+                   WHERE a.channel_type = r.channel_type AND a.channel_key = r.chat_id
                      AND a.expires_at > now())`,
           )
         : { rowCount: 0 };
@@ -748,7 +748,7 @@ async function insertReservation(
   client: Pick<PoolClient, 'query'>,
   input: {
     channelType: string;
-    conversationId: string;
+    chatId: string;
     holderKind: 'blueprint_process' | 'agent_discussion';
     agentId?: string;
     pluginId?: string;
@@ -756,17 +756,17 @@ async function insertReservation(
     role: 'home' | 'session';
   },
 ): Promise<ReservationRow | undefined> {
-  // ON CONFLICT on the partial unique index: a held conversation yields no
+  // ON CONFLICT on the partial unique index: a held chat yields no
   // row instead of an error that would abort the surrounding transaction.
   const res = await client.query<ReservationDbRow>(
-    `INSERT INTO conversation_reservations
-       (channel_type, conversation_id, holder_kind, agent_id, plugin_id, process_id, role)
+    `INSERT INTO chat_reservations
+       (channel_type, chat_id, holder_kind, agent_id, plugin_id, process_id, role)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (channel_type, conversation_id) WHERE released_at IS NULL DO NOTHING
+     ON CONFLICT (channel_type, chat_id) WHERE released_at IS NULL DO NOTHING
      RETURNING ${RESERVATION_COLS}`,
     [
       input.channelType,
-      input.conversationId,
+      input.chatId,
       input.holderKind,
       input.agentId ?? null,
       input.pluginId ?? null,
@@ -780,12 +780,12 @@ async function insertReservation(
 async function holderOf(
   db: Pick<Pool, 'query'>,
   channelType: string,
-  conversationId: string,
+  chatId: string,
 ): Promise<ReservationRow | undefined> {
   const res = await db.query<ReservationDbRow>(
-    `SELECT ${RESERVATION_COLS} FROM conversation_reservations
-      WHERE channel_type = $1 AND conversation_id = $2 AND released_at IS NULL`,
-    [channelType, conversationId],
+    `SELECT ${RESERVATION_COLS} FROM chat_reservations
+      WHERE channel_type = $1 AND chat_id = $2 AND released_at IS NULL`,
+    [channelType, chatId],
   );
   return res.rows[0] ? toReservation(res.rows[0]) : undefined;
 }

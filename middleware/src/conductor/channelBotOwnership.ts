@@ -28,8 +28,8 @@ import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
  *    escalation `identityOwnerFor` exists to stop);
  *  - any other unknown bot key — only the configured default bot falls back.
  *
- * For the default bot, a binding of the run's conversation comes first, as
- * in chat — otherwise a bound conversation would get the fallback's (usually
+ * For the default bot, a binding of the run's chat comes first, as
+ * in chat — otherwise a bound chat would get the fallback's (usually
  * broader) permissions in a workflow while chat answers as the bound agent.
  */
 
@@ -38,16 +38,16 @@ type BotRegistry = Pick<
   'botForChannel' | 'identityOwnerFor' | 'resolveByChannel' | 'botFor' | 'list'
 >;
 
-/** The active agent a `channel_bindings` row binds this conversation to. */
-function conversationBinding(
+/** The active agent a `channel_bindings` row binds this chat to. */
+function chatBinding(
   registry: BotRegistry,
   channelType: string,
-  conversationId: string | undefined,
+  chatId: string | undefined,
 ): string | undefined {
-  if (!conversationId) return undefined;
+  if (!chatId) return undefined;
   return registry
     .list()
-    .find((e) => e.bindings.some((b) => b.channelType === channelType && b.channelKey === conversationId))
+    .find((e) => e.bindings.some((b) => b.channelType === channelType && b.channelKey === chatId))
     ?.agent.slug;
 }
 
@@ -94,9 +94,9 @@ export type AddressedBotResolution =
   | { readonly kind: 'refused'; readonly reason: 'unknown-bot' | 'no-agent' };
 
 /**
- * `conversationId` — the conversation the run came from. For the default bot
+ * `chatId` — the chat the run came from. For the default bot
  * only, its binding comes first, exactly as chat routes it (the Teams plugin
- * tries the conversation, then the bot): in a conversation bound to agent X,
+ * tries the chat, then the bot): in a chat bound to agent X,
  * the default bot answers as X in chat, so a run it starts must not run as
  * the (usually broader) fallback instead. A provisioned bot stays exclusive.
  */
@@ -105,7 +105,7 @@ export function resolveAddressedBot(
   channelType: string,
   rawBotKey: string,
   defaultBotKey: DefaultChannelBotKey | undefined,
-  conversationId?: string,
+  chatId?: string,
 ): AddressedBotResolution {
   const key = channelBotKey(rawBotKey);
   const owned = registry.botForChannel(channelType, key);
@@ -118,8 +118,8 @@ export function resolveAddressedBot(
   if (!configured || channelBotKey(configured) !== key) {
     return { kind: 'refused', reason: 'unknown-bot' };
   }
-  const boundToConversation = conversationBinding(registry, channelType, conversationId);
-  if (boundToConversation) return { kind: 'agent', agentSlug: boundToConversation, via: 'default-bot' };
+  const boundToChat = chatBinding(registry, channelType, chatId);
+  if (boundToChat) return { kind: 'agent', agentSlug: boundToChat, via: 'default-bot' };
   const entry = registry.resolveByChannel(channelType, key);
   return entry
     ? { kind: 'agent', agentSlug: entry.agent.slug, via: 'default-bot' }
@@ -137,13 +137,13 @@ export function speakingIdentityFor(
   agentSlug: string,
   channelType: string,
   defaultBotKey: DefaultChannelBotKey | undefined,
-  conversationId?: string,
+  chatId?: string,
 ): { channelType: string; channelKey: string } | undefined {
   const own = registry.botFor(agentSlug, channelType);
   if (own) return own;
   const configured = defaultBotKey?.(channelType);
   if (!configured) return undefined;
-  const resolved = resolveAddressedBot(registry, channelType, configured, defaultBotKey, conversationId);
+  const resolved = resolveAddressedBot(registry, channelType, configured, defaultBotKey, chatId);
   return resolved.kind === 'agent' && resolved.agentSlug === agentSlug
     ? { channelType, channelKey: channelBotKey(configured) }
     : undefined;
@@ -184,8 +184,8 @@ export function addressedAgentForEvent(
   if (!isChannelEvent(eventId)) return undefined;
   const botKey = addressedBotKey(payload);
   if (botKey === undefined) return undefined;
-  const conversationId =
-    typeof payload['conversationId'] === 'string' ? payload['conversationId'] : undefined;
-  const owner = resolveAddressedBot(registry, 'teams', botKey, defaultBotKey, conversationId);
+  const chatId =
+    typeof payload['chatId'] === 'string' ? payload['chatId'] : undefined;
+  const owner = resolveAddressedBot(registry, 'teams', botKey, defaultBotKey, chatId);
   return owner.kind === 'agent' ? owner.agentSlug : undefined;
 }

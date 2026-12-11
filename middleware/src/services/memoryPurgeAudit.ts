@@ -34,7 +34,7 @@ export interface MemoryPurgeCounts {
   kgDeowned?: number;
   /** #1842 — PalaiaExcerpt nodes deleted with the MemorableKnowledge. */
   kgExcerpts?: number;
-  conversation: number;
+  chat: number;
   /** #1843 — the person's datasets, processes and identity nodes. */
   datasets?: number;
   processes?: number;
@@ -91,7 +91,7 @@ export interface MemoryPurgeCounts {
   pluginEvidenceUnavailable?: true;
   /** Object-store files behind the rows (`teams_attachments`), and how many
    *  stayed (outside the prefix, still referenced, delete failed). A count,
-   *  never the keys: they carry conversation ids. */
+   *  never the keys: they carry chat ids. */
   pluginFiles?: number;
   pluginFilesLeft?: number;
   /** Declared per-person memory paths of plugins (part of `scratch`).
@@ -139,7 +139,7 @@ const SCHEMA_STATEMENTS = [
      ADD COLUMN IF NOT EXISTS actor_email text,
      ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'completed',
      ADD COLUMN IF NOT EXISTS reseed boolean NOT NULL DEFAULT false,
-     ADD COLUMN IF NOT EXISTS conversation_deleted integer NOT NULL DEFAULT 0,
+     ADD COLUMN IF NOT EXISTS chat_history_deleted integer NOT NULL DEFAULT 0,
      ADD COLUMN IF NOT EXISTS planned jsonb,
      ADD COLUMN IF NOT EXISTS error text,
      ADD COLUMN IF NOT EXISTS completed_at timestamptz`,
@@ -173,7 +173,7 @@ export function createMemoryPurgeAuditStore(pool: Pool): MemoryPurgeAuditStore {
         const res = await client.query<{ id: string }>(
           `INSERT INTO memory_purge_audit
              (actor, actor_id, actor_email, axis, selector, reseed, status,
-              scratch_deleted, kg_deleted, conversation_deleted, planned)
+              scratch_deleted, kg_deleted, chat_history_deleted, planned)
            VALUES ($1, $2, $3, $4, $5, $6, 'started', 0, 0, 0, $7)
            RETURNING id`,
           [
@@ -215,7 +215,7 @@ export function createMemoryPurgeAuditStore(pool: Pool): MemoryPurgeAuditStore {
       await pool.query(
         `UPDATE memory_purge_audit
             SET status = $2, scratch_deleted = $3, kg_deleted = $4,
-                conversation_deleted = $5, error = $6, deleted_detail = $7::jsonb,
+                chat_history_deleted = $5, error = $6, deleted_detail = $7::jsonb,
                 completed_at = now()
           WHERE id = $1`,
         [
@@ -223,7 +223,7 @@ export function createMemoryPurgeAuditStore(pool: Pool): MemoryPurgeAuditStore {
           outcome.status,
           outcome.deleted.scratch,
           outcome.deleted.kg,
-          outcome.deleted.conversation,
+          outcome.deleted.chat,
           outcome.error ?? null,
           JSON.stringify(outcome.deleted),
         ],

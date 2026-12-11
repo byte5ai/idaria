@@ -210,7 +210,7 @@ describe('publish tool — ADR-0407 reserved plugin sandbox namespace', () => {
     const store = new InMemoryPublishStore();
     const handler = createPublishHandler({ sandboxBackend: backend, runtime, store });
     const result = await handler(VALID_INPUT);
-    assert.match(result, /^Error: publish — refused: this call runs outside a conversation/);
+    assert.match(result, /^Error: publish — refused: this call runs outside a chat/);
     assert.equal(backend.provisionCalls.length, 0);
     assert.equal(await store.getVersion('todo-app', 1), undefined);
   });

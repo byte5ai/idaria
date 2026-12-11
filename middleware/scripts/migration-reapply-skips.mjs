@@ -23,6 +23,13 @@
  * names `<old>` as a whole word is superseded: it is skipped on re-apply.
  * A new rename only needs its declaration; no list to maintain.
  *
+ * A renamed table is declared the same way:
+ *
+ *   -- renames-table: <old> <new>
+ *
+ * An earlier file that names the old table would re-create it beside the
+ * renamed one (`CREATE TABLE IF NOT EXISTS`), so it is superseded too.
+ *
  *   node scripts/migration-reapply-skips.mjs <migrations-dir>...
  *
  * prints the superseded files, one path per line, as given plus file name.

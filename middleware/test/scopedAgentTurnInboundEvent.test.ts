@@ -1,11 +1,11 @@
 /**
  * Rollout defect D35 — an `agentTurn@2` that answers a stored message.
  *
- * A process reads its conversation through a subscription of its own
- * (`conversationMessages@2`). The turn service looked the inbound event up
+ * A process reads its chat through a subscription of its own
+ * (`chatMessages@2`). The turn service looked the inbound event up
  * only among subscriptions WITHOUT a process, so every such turn of a
  * process-bound engine was refused ("the inbound event is not a stored
- * message of this conversation for this agent"). Nothing tested the two
+ * message of this chat for this agent"). Nothing tested the two
  * services together; this does, with the real hub.
  */
 
@@ -19,18 +19,18 @@ import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.j
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
 import { wrapModeratorAgent } from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
-import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
-import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
+import { ChatMessageHub, type ProcessAccess } from '../src/channels/chatMessages/hub.js';
+import { createProcessChatMessagesService } from '../src/channels/chatMessages/service.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
+import { CHAT, ENGINE, MARA_KEY, messageEvent } from './_helpers/chatMessagesFixture.js';
 import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const OTHER_PLUGIN = '@acme/other-blueprint';
 
 function setup() {
   const access = new Map<string, ProcessAccess>();
-  const hub = new ConversationMessageHub({
-    store: new InMemoryConversationMessageStore(),
+  const hub = new ChatMessageHub({
+    store: new InMemoryChatMessageStore(),
     resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : undefined),
     identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
     isBotPresent: () => Promise.resolve(true),
@@ -79,7 +79,7 @@ function setup() {
     agentSlug: 'mara',
     sessionKey: processId,
     channelType: 'teams',
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     input: 'Option A for me.',
     inboundEventId,
     scopeId: `scope-${processId}`,
@@ -89,8 +89,8 @@ function setup() {
     emission: 'prose',
     budget: { modelCalls: 5 },
   });
-  const processes = (pluginId = ENGINE) => createProcessConversationMessagesService({ hub, callerPluginId: pluginId });
-  const scope = (processId: string) => ({ agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, processId });
+  const processes = (pluginId = ENGINE) => createProcessChatMessagesService({ hub, callerPluginId: pluginId });
+  const scope = (processId: string) => ({ agentSlug: 'mara', channelType: 'teams', chatId: CHAT, processId });
   return { hub, grant, turns, turnService, request, processes, scope };
 }
 
@@ -124,7 +124,7 @@ describe('D35 — agentTurn@2 answers a message a process received through its o
 
     const asF2 = await h.turnService().runTurn(h.request('f2', ofF1.eventId));
     assert.equal(asF2.outcome, 'refused');
-    assert.match((asF2 as { message: string }).message, /not a stored message of this conversation/);
+    assert.match((asF2 as { message: string }).message, /not a stored message of this chat/);
 
     const asOther = await h.turnService(OTHER_PLUGIN).runTurn(h.request('f1', ofF1.eventId));
     assert.equal(asOther.outcome, 'refused');

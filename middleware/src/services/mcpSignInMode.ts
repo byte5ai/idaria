@@ -77,7 +77,7 @@ export function auditIdentity(
  *  borrowing the operator's authority. */
 export function signInBlockedMessage(serverName: string): string {
   return (
-    `🔒 The MCP server "${serverName}" is set to sign in as the user, but this conversation has no ` +
+    `🔒 The MCP server "${serverName}" is set to sign in as the user, but this chat has no ` +
     `mapped user identity, so there is no one to act as. Nothing was sent to the server. ` +
     `Either sign in through a channel that maps your identity, or have an operator switch this ` +
     `server to a shared service identity in the MCP Control Center.`

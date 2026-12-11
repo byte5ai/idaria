@@ -4,7 +4,7 @@ import { canonicalizePrincipalId } from './principalId.js';
 
 /**
  * Maps a user (in Conductor's identity space — the same id used as a group member / await responder,
- * e.g. email / session.sub / channel-native id) to the opaque channel conversation reference needed
+ * e.g. email / session.sub / channel-native id) to the opaque channel chat reference needed
  * to proactively reach them (US5 reminders). Populated per inbound turn from the kernel-side
  * `captureRoutineTurn` hook; read by the await worker when sending a reminder.
  *
@@ -19,22 +19,22 @@ export class ConductorChannelBindingStore {
   constructor(private readonly pool: Pool) {}
 
   /**
-   * Upsert a user's conversation reference for a channel (idempotent per inbound turn).
+   * Upsert a user's chat reference for a channel (idempotent per inbound turn).
    * `scope` is the channel's tenant / workspace id the turn arrived in (Teams: AAD tenant id).
    * Recorded additively (migration 0012) so a scope-aware resolver can distinguish the same
    * email bound through two tenants; it does not change which binding wins today.
    */
-  async upsert(userId: string, channelType: string, conversationRef: unknown, scope?: string): Promise<void> {
+  async upsert(userId: string, channelType: string, chatRef: unknown, scope?: string): Promise<void> {
     const key = canonicalizePrincipalId(userId);
     if (!key || !channelType) return;
     await this.pool.query(
-      `INSERT INTO conductor_channel_bindings (user_id, channel_type, conversation_ref, channel_scope)
+      `INSERT INTO conductor_channel_bindings (user_id, channel_type, chat_ref, channel_scope)
        VALUES ($1, $2, $3::jsonb, $4)
        ON CONFLICT (user_id, channel_type)
-         DO UPDATE SET conversation_ref = EXCLUDED.conversation_ref,
+         DO UPDATE SET chat_ref = EXCLUDED.chat_ref,
                        channel_scope = COALESCE(EXCLUDED.channel_scope, conductor_channel_bindings.channel_scope),
                        updated_at = now()`,
-      [key, channelType, JSON.stringify(conversationRef ?? null), scope?.trim() || null],
+      [key, channelType, JSON.stringify(chatRef ?? null), scope?.trim() || null],
     );
   }
 
@@ -47,16 +47,16 @@ export class ConductorChannelBindingStore {
     return r.rows[0]?.channel_scope ?? null;
   }
 
-  /** The conversation reference to reach `userId` on `channelType`, or null if none is bound. */
+  /** The chat reference to reach `userId` on `channelType`, or null if none is bound. */
   async get(userId: string, channelType: string): Promise<unknown | null> {
-    const r = await this.pool.query<{ conversation_ref: unknown }>(
-      `SELECT conversation_ref FROM conductor_channel_bindings WHERE user_id = $1 AND channel_type = $2`,
+    const r = await this.pool.query<{ chat_ref: unknown }>(
+      `SELECT chat_ref FROM conductor_channel_bindings WHERE user_id = $1 AND channel_type = $2`,
       [canonicalizePrincipalId(userId), channelType],
     );
-    return r.rows[0]?.conversation_ref ?? null;
+    return r.rows[0]?.chat_ref ?? null;
   }
 
-  /** Conversation references for many users on one channel in a single query (reminder fan-out). */
+  /** Chat references for many users on one channel in a single query (reminder fan-out). */
   async getMany(userIds: string[], channelType: string): Promise<Map<string, unknown>> {
     const out = new Map<string, unknown>();
     if (userIds.length === 0) return out;
@@ -64,12 +64,12 @@ export class ConductorChannelBindingStore {
     // the id they already hold (e.g. a group-resolved holder) regardless of its casing.
     const byCanonical = new Map<string, string>();
     for (const id of userIds) byCanonical.set(canonicalizePrincipalId(id), id);
-    const r = await this.pool.query<{ user_id: string; conversation_ref: unknown }>(
-      `SELECT user_id, conversation_ref FROM conductor_channel_bindings
+    const r = await this.pool.query<{ user_id: string; chat_ref: unknown }>(
+      `SELECT user_id, chat_ref FROM conductor_channel_bindings
         WHERE channel_type = $2 AND user_id = ANY($1::text[])`,
       [[...byCanonical.keys()], channelType],
     );
-    for (const row of r.rows) out.set(byCanonical.get(row.user_id) ?? row.user_id, row.conversation_ref);
+    for (const row of r.rows) out.set(byCanonical.get(row.user_id) ?? row.user_id, row.chat_ref);
     return out;
   }
 }

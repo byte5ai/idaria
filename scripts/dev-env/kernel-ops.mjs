@@ -80,7 +80,7 @@ export async function reconfigurePlugin(k, id, config, secrets, log) {
 
 // A plugin that declares `permissions.sql` or public paths gets neither until
 // an operator grants them: without the SQL grant it has no database (Teams
-// then knows no conversation and no one counts as present in a channel),
+// then knows no chat and no one counts as present in a channel),
 // without the path grant its pages answer 404 `public_path.not_granted`.
 // Grants what the manifest declares and is still missing; an install or an
 // upload of a new version does not do that by itself.

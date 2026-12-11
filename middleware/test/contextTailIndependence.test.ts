@@ -5,7 +5,7 @@
  * Before the fix, `CaptureFilteringKnowledgeGraph` skipped the inner
  * `ingestTurn` for any sub-threshold turn, and `ContextRetriever.loadTail`
  * reads exactly those inner turns — so a short message ("ok", "pong") was
- * erased from the model's view of the conversation while the user still saw
+ * erased from the model's view of the chat while the user still saw
  * it in the chat. The two jobs are now split: the session record is always
  * written (`tailOnly`), the knowledge paths (embedding, cross-session recall,
  * promotion) stay gated by significance.
@@ -269,7 +269,7 @@ describe('#1096 tail size is reachable from the plugin store', () => {
   const PKG_ROOT = new URL('../packages/harness-agent-runtime-extras/', import.meta.url);
 
   it('declares context_tail_size in the manifest it reads', async () => {
-    // The tail length decides how much of the running conversation the model
+    // The tail length decides how much of the running chat the model
     // sees at all. A value that only lives in code — the hard-wired 3 this
     // issue is about — is invisible to the operator who has to diagnose
     // "the agent forgot what I said", so the declaration is part of the fix.

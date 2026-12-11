@@ -16,7 +16,7 @@
  *  - the scope belongs to the calling plugin and to an enabled agent of its
  *    blueprint;
  *  - the scope state machine: `configuring` first (it takes the home
- *    conversation's reservation); `active` only out of `configuring`, ending
+ *    chat's reservation); `active` only out of `configuring`, ending
  *    it in the same transaction; a (process, kind, event) exists once, ever,
  *    so an ended scope never re-opens;
  *  - deadline and absolute limit, per kind;
@@ -24,7 +24,7 @@
  *    and MODEL CALLS (every model call of a turn, helper and guard calls
  *    included). Counters are durable;
  *  - the kill switch (instance, agent, process);
- *  - the target of an action is one the scope lists; a conversation target is
+ *  - the target of an action is one the scope lists; a chat target is
  *    one this process holds or held the reservation of.
  *
  * WHAT IT DOES NOT KNOW
@@ -127,7 +127,7 @@ export const CLOSING_SCOPE_PURPOSES: readonly ExecutionPurpose[] = [
 ];
 
 export type ExecutionTarget =
-  | { readonly kind: 'conversation'; readonly channelType: string; readonly conversationId: string }
+  | { readonly kind: 'chat'; readonly channelType: string; readonly chatId: string }
   | {
       readonly kind: 'person';
       readonly channelType: string;
@@ -180,12 +180,12 @@ export type ExecutionRefusalCode =
   | 'phase_mismatch'
   | 'purpose_not_allowed'
   | 'target_not_allowed'
-  | 'conversation_busy'
-  /** #2089 — a session conversation is linked only on a link request made
+  | 'chat_busy'
+  /** #2089 — a session chat is linked only on a link request made
    *  inside it and bound to this process (spec 2043 §5.3, criterion 48). */
   | 'link_not_authorized'
   /** #2076 — a session goes `live` only where the channel can deliver every
-   *  message of its conversation (criterion 60). */
+   *  message of its chat (criterion 60). */
   | 'not_ready'
   /** #2076 — the session-state change is not one of the table's. */
   | 'session_state'
@@ -216,9 +216,9 @@ export interface OpenExecutionScopeRequest {
   readonly deadline?: string;
   readonly budget: ExecutionBudget;
   readonly targets?: readonly ExecutionTarget[];
-  /** `configuring` only, required there: the conversation the process was
+  /** `configuring` only, required there: the chat the process was
    *  started in. Its reservation is taken in the same transaction. */
-  readonly home?: { readonly channelType: string; readonly conversationId: string };
+  readonly home?: { readonly channelType: string; readonly chatId: string };
 }
 
 export interface AuthorizeActionRequest {
@@ -258,10 +258,10 @@ export interface ExecutionAuthorization {
  * | `closed`     | nothing; the reservation is released | only under a `closing` scope |
  * | `cancelled`  | nothing; the reservation is released | only under a `closing` scope |
  */
-export type SessionConversationState = 'scheduled' | 'live' | 'confirming' | 'closed' | 'cancelled';
+export type LinkedChatState = 'scheduled' | 'live' | 'confirming' | 'closed' | 'cancelled';
 
 /** The transitions the kernel accepts. */
-export const SESSION_CONVERSATION_TRANSITIONS: Readonly<Record<SessionConversationState, readonly SessionConversationState[]>> = {
+export const LINKED_CHAT_TRANSITIONS: Readonly<Record<LinkedChatState, readonly LinkedChatState[]>> = {
   scheduled: ['live', 'cancelled'],
   live: ['confirming', 'closed'],
   confirming: ['closed'],
@@ -269,15 +269,15 @@ export const SESSION_CONVERSATION_TRANSITIONS: Readonly<Record<SessionConversati
   cancelled: [],
 };
 
-export interface ConversationReservation {
+export interface ChatReservation {
   readonly channelType: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly processId: string;
   readonly role: 'home' | 'session';
   readonly reservedAt: string;
   readonly releasedAt?: string;
   /** `session` role: the session's state (plugin-api 1.81.0). */
-  readonly sessionState?: SessionConversationState;
+  readonly sessionState?: LinkedChatState;
   /** `session` role: the plugin's id of the session. */
   readonly sessionId?: string;
 }
@@ -293,7 +293,7 @@ export interface ExecutionAuthorizationService {
   /** Report the model calls a turn really made; the rest of its reservation
    *  goes back to the scope. Idempotent. */
   settle(authorizationId: string, used: { modelCalls: number }): Promise<void>;
-  /** Replace the people a scope may address. Conversation targets are kept. */
+  /** Replace the people a scope may address. Chat targets are kept. */
   setPeople(
     scopeId: string,
     people: readonly Extract<ExecutionTarget, { kind: 'person' }>[],
@@ -312,35 +312,35 @@ export interface ExecutionAuthorizationService {
   endScope(scopeId: string, reason: string): Promise<void>;
   /** The scopes of one of the caller's processes, open and ended. */
   listScopes(processId: string): Promise<readonly ExecutionScope[]>;
-  /** Take a further conversation for the process (a linked session
-   *  conversation). Refused with `conversation_busy` when another process or
+  /** Take a further chat for the process (a linked session
+   *  chat). Refused with `chat_busy` when another process or
    *  an agent discussion holds it.
    *
    *  Since plugin-api 1.81.0 (#2089, spec 2043 §5.3) the link must be
-   *  authorized from inside the conversation: `linkRequestId` names a link
-   *  request (`conversationMessages@2.onLinkRequest`) made in exactly this
-   *  conversation and offered for this process; it is consumed in the same
+   *  authorized from inside the chat: `linkRequestId` names a link
+   *  request (`chatMessages@2.onLinkRequest`) made in exactly this
+   *  chat and offered for this process; it is consumed in the same
    *  transaction. Without one, or with one that does not fit, the answer is
    *  `link_not_authorized` and nothing is taken. The reservation starts in
-   *  session state `scheduled`, and the conversation is added to the
+   *  session state `scheduled`, and the chat is added to the
    *  targets of the process's open `configuring` and `active` scopes.
    *  Asked again by the process that holds it: the same reservation. A
-   *  process that lost its own HOME conversation's reservation takes it back
+   *  process that lost its own HOME chat's reservation takes it back
    *  without a link request, unless an operator released it. */
-  reserveConversation(request: {
+  reserveChat(request: {
     agentSlug: string;
     processId: string;
     channelType: string;
-    conversationId: string;
+    chatId: string;
     linkRequestId?: string;
-    /** The plugin's id of the session the conversation is linked for. */
+    /** The plugin's id of the session the chat is linked for. */
     sessionId?: string;
-  }): Promise<{ outcome: 'reserved'; reservation: ConversationReservation } | ExecutionRefusal>;
+  }): Promise<{ outcome: 'reserved'; reservation: ChatReservation } | ExecutionRefusal>;
   /**
-   * #2076 (spec 2043 §5.2, §5.3) — move a linked session conversation to
+   * #2076 (spec 2043 §5.2, §5.3) — move a linked session chat to
    * another session state; the kernel applies the read table at once (the
    * process's message subscription there follows). Only the transitions of
-   * {@link SESSION_CONVERSATION_TRANSITIONS}; the same state again is
+   * {@link LINKED_CHAT_TRANSITIONS}; the same state again is
    * accepted (idempotent). `live` needs the channel's readiness to deliver
    * every message there (`not_ready` with what is missing otherwise; the
    * state stays). `closed` and `cancelled` release the reservation in the
@@ -349,16 +349,16 @@ export interface ExecutionAuthorizationService {
   setSessionState?(request: {
     processId: string;
     channelType: string;
-    conversationId: string;
-    state: SessionConversationState;
+    chatId: string;
+    state: LinkedChatState;
     reason?: string;
-  }): Promise<{ outcome: 'updated'; reservation: ConversationReservation } | ExecutionRefusal>;
+  }): Promise<{ outcome: 'updated'; reservation: ChatReservation } | ExecutionRefusal>;
   /** Release one of the process's reservations. Idempotent. */
-  releaseConversation(request: {
+  releaseChat(request: {
     processId: string;
     channelType: string;
-    conversationId: string;
+    chatId: string;
     reason: string;
   }): Promise<void>;
-  listReservations(processId: string): Promise<readonly ConversationReservation[]>;
+  listReservations(processId: string): Promise<readonly ChatReservation[]>;
 }

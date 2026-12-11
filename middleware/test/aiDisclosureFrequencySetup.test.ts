@@ -21,13 +21,13 @@ describe('AI disclosure frequency posture (#2087)', () => {
   });
 
   it('reports a deviating frequency in the posture, /health and the boot log', () => {
-    const posture = describeAiDisclosurePosture({ level: 'standard', frequency: 'per_conversation' });
-    assert.equal(posture.frequency, 'per_conversation');
+    const posture = describeAiDisclosurePosture({ level: 'standard', frequency: 'per_chat' });
+    assert.equal(posture.frequency, 'per_chat');
     assert.equal(posture.deviates, true);
-    assert.match(formatDisclosureBootWarning(posture) ?? '', /frequency=per_conversation/);
+    assert.match(formatDisclosureBootWarning(posture) ?? '', /frequency=per_chat/);
     const health = buildDisclosureHealth(posture);
     assert.equal(health.deviates, true);
-    assert.equal(health.frequency, 'per_conversation');
+    assert.equal(health.frequency, 'per_chat');
     assert.ok(health.warnings.some((w) => /frequency/.test(w)));
   });
 

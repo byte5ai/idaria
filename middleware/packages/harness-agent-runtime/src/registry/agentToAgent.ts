@@ -1,7 +1,7 @@
 /**
  * #1018 — the agent-to-agent switches (migration 0058).
  *
- * Agent-to-agent conversation is an agent-runtime-internal relay (the
+ * Agent-to-agent chat is an agent-runtime-internal relay (the
  * Conductor `discussion` pattern): no platform delivers one bot's message to
  * another, so the kernel fans turns out itself and each agent posts under its
  * own bot. Being kernel-owned, the relay can also be kernel-GATED — and the

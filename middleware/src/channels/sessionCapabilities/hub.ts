@@ -1,6 +1,6 @@
 // Channel readiness and session capabilities, kernel side (#2043, #2077).
 //
-// What an agent can perceive and do in a conversation is limited by the
+// What an agent can perceive and do in a chat is limited by the
 // channel and its media. Channel plugins declare it (readiness provider,
 // meeting source, pushed snapshots, meeting lifecycle events); this hub is
 // where the kernel asks them and passes pushes on.
@@ -8,10 +8,10 @@
 // Rules:
 //   - A provider RETURNS what is missing. A provider that throws is reported
 //     as an error of the check, never as "ready".
-//   - No meeting source, or one that knows nothing about a conversation, is
+//   - No meeting source, or one that knows nothing about a chat, is
 //     the chat baseline (text in, text out), never "nothing".
 //   - Pushed snapshots and session events reach an engine only for
-//     conversations its agent holds a message subscription for. Nothing is
+//     chats its agent holds a message subscription for. Nothing is
 //     stored; the only memory is a bounded set that removes the duplicates N
 //     bots in one chat produce.
 
@@ -35,7 +35,7 @@ import {
   boundReadinessReport,
   thrownChannelErrorText,
 } from '../channelErrorText.js';
-import type { MessageSubscription } from '../conversationMessages/store.js';
+import type { MessageSubscription } from '../chatMessages/store.js';
 import type { ChannelProviderRegistry } from './providerRegistry.js';
 
 const SESSION_EVENT_KINDS: readonly SessionEventKind[] = [
@@ -53,9 +53,9 @@ export interface SessionCapabilityHubDeps {
   readonly meetingSources: ChannelProviderRegistry<MeetingSourceProvider>;
   /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
-  /** Active message subscriptions for a conversation (any agent). Absent (no
+  /** Active message subscriptions for a chat (any agent). Absent (no
    *  database) = pushes are delivered to nobody. */
-  readonly subscriptionsIn?: (channelType: string, conversationId: string) => readonly MessageSubscription[];
+  readonly subscriptionsIn?: (channelType: string, chatId: string) => readonly MessageSubscription[];
   /** Canonical principal of a channel user. */
   readonly principalOf: (user: { readonly id: string }) => string | undefined;
   readonly now?: () => Date;
@@ -90,7 +90,7 @@ function notReady(code: string, message: string): ChannelReadinessReport {
 export class SessionCapabilityHub {
   private snapshotListeners: Listener<SessionCapabilitySnapshot>[] = [];
   private eventListeners: Listener<SessionEventRecord>[] = [];
-  private kernelObservers: Array<(event: Pick<SessionEventRecord, 'channelType' | 'conversationId' | 'kind'>) => void> = [];
+  private kernelObservers: Array<(event: Pick<SessionEventRecord, 'channelType' | 'chatId' | 'kind'>) => void> = [];
   private readonly seen = new Set<string>();
   private readonly refusalsLogged = new Set<string>();
   private readonly log: (message: string) => void;
@@ -106,18 +106,18 @@ export class SessionCapabilityHub {
   /** `undefined` when the channel type has no readiness provider. */
   async checkIdentity(
     channelType: string,
-    conversationId: string,
+    chatId: string,
     channelKey: string,
   ): Promise<ChannelReadinessReport | undefined> {
     const provider = this.deps.readiness.get(channelType);
     if (!provider) return undefined;
     const source = { channelType, operation: 'readiness check' };
     try {
-      const raw: unknown = await provider.check(conversationId, { asChannelKey: channelKey });
+      const raw: unknown = await provider.check(chatId, { asChannelKey: channelKey });
       // ADR-0406 — bounded once here, for every reader (sessionCapabilities@1,
-      // the scoped readiness check, the conversation-message hub).
+      // the scoped readiness check, the chat-message hub).
       const report = boundReadinessReport(raw, source, this.log);
-      this.logRefusal(channelType, conversationId, channelKey, report);
+      this.logRefusal(channelType, chatId, channelKey, report);
       return report;
     } catch (err) {
       return notReady('graph_error', thrownChannelErrorText(err, source, this.log));
@@ -125,8 +125,8 @@ export class SessionCapabilityHub {
   }
 
   async check(request: ChannelReadinessRequest): Promise<ChannelReadinessReport> {
-    if (!isText(request?.agentSlug, 128) || !isText(request.channelType, 64) || !isText(request.conversationId)) {
-      return notReady('unsupported_conversation', 'agentSlug, channelType and conversationId are required');
+    if (!isText(request?.agentSlug, 128) || !isText(request.channelType, 64) || !isText(request.chatId)) {
+      return notReady('unsupported_chat', 'agentSlug, channelType and chatId are required');
     }
     const identity = this.deps.identityFor(request.agentSlug, request.channelType);
     if (!identity) {
@@ -135,13 +135,13 @@ export class SessionCapabilityHub {
         `agent '${request.agentSlug}' has no identity of its own on '${request.channelType}'`,
       );
     }
-    const report = await this.checkIdentity(request.channelType, request.conversationId, identity.channelKey);
+    const report = await this.checkIdentity(request.channelType, request.chatId, identity.channelKey);
     if (report) return report;
     // No readiness provider: the channel never declared that it can hand
     // over messages that do not mention the bot. That is not "ready" — a
     // subscription there would silence the agent and deliver nothing.
     return notReady(
-      'unsupported_conversation',
+      'unsupported_chat',
       `channel '${request.channelType}' does not declare delivery of all messages (it registered no readiness provider)`,
     );
   }
@@ -149,32 +149,32 @@ export class SessionCapabilityHub {
   /**
    * A refused readiness check says why, once (#2043 D13). The engine turns
    * "not ready" into a sentence for the group; without this line the cause
-   * (at the rollout: a Graph 400 for an id that was not a conversation id)
-   * existed nowhere an operator could read it. Once per conversation and set
+   * (at the rollout: a Graph 400 for an id that was not a chat id)
+   * existed nowhere an operator could read it. Once per chat and set
    * of codes, so a moderator that is asked again does not fill the log.
    */
   private logRefusal(
     channelType: string,
-    conversationId: string,
+    chatId: string,
     channelKey: string,
     report: ChannelReadinessReport,
   ): void {
     if (report.ready) return;
     const missing = report.missing ?? [];
     const codes = missing.map((entry) => entry.code).join(',') || 'not_ready';
-    const key = `${channelType}\n${conversationId}\n${channelKey}\n${codes}`;
+    const key = `${channelType}\n${chatId}\n${channelKey}\n${codes}`;
     if (this.refusalsLogged.has(key)) return;
     if (this.refusalsLogged.size >= MAX_REFUSALS_REMEMBERED) this.refusalsLogged.clear();
     this.refusalsLogged.add(key);
     const detail = missing.map((entry) => `${entry.code}: ${entry.message}`).join('; ') || 'no cause given';
     this.log(
-      `[readiness] ${channelType} conversation '${conversationId}' is not ready for identity '${channelKey}' (${detail})`,
+      `[readiness] ${channelType} chat '${chatId}' is not ready for identity '${channelKey}' (${detail})`,
     );
   }
 
   async repairConsent(request: ChannelReadinessRequest): Promise<ChannelConsentRepairOutcome> {
-    if (!isText(request?.agentSlug, 128) || !isText(request.channelType, 64) || !isText(request.conversationId)) {
-      return { outcome: 'failed', code: 'unsupported_conversation', message: 'agentSlug, channelType and conversationId are required' };
+    if (!isText(request?.agentSlug, 128) || !isText(request.channelType, 64) || !isText(request.chatId)) {
+      return { outcome: 'failed', code: 'unsupported_chat', message: 'agentSlug, channelType and chatId are required' };
     }
     const identity = this.deps.identityFor(request.agentSlug, request.channelType);
     if (!identity) {
@@ -194,7 +194,7 @@ export class SessionCapabilityHub {
     }
     const source = { channelType: request.channelType, operation: 'consent repair' };
     try {
-      const outcome = await provider.repairConsent(request.conversationId, { asChannelKey: identity.channelKey });
+      const outcome = await provider.repairConsent(request.chatId, { asChannelKey: identity.channelKey });
       if (outcome?.outcome !== 'failed') return outcome;
       // ADR-0406 — the plugin's failure text is bounded before anyone reads it.
       const code = boundChannelErrorCode(outcome.code);
@@ -206,10 +206,10 @@ export class SessionCapabilityHub {
 
   // ── capabilities ─────────────────────────────────────────────────────────
 
-  baseline(channelType: string, conversationId: string, sessionRef?: string): SessionCapabilitySnapshot {
+  baseline(channelType: string, chatId: string, sessionRef?: string): SessionCapabilitySnapshot {
     return {
       channelType,
-      conversationId,
+      chatId,
       ...(sessionRef !== undefined ? { sessionRef } : {}),
       modality: 'chat',
       inputs: ['text'],
@@ -221,22 +221,22 @@ export class SessionCapabilityHub {
   async getSnapshot(request: {
     agentSlug: string;
     channelType: string;
-    conversationId: string;
+    chatId: string;
     sessionRef?: string;
   }): Promise<SessionCapabilitySnapshot> {
-    const base = this.baseline(request.channelType, request.conversationId, request.sessionRef);
+    const base = this.baseline(request.channelType, request.chatId, request.sessionRef);
     const provider = this.deps.meetingSources.get(request.channelType);
     if (!provider) return base;
     const identity = this.deps.identityFor(request.agentSlug, request.channelType);
     try {
-      const snapshot = await provider.snapshot(request.conversationId, {
+      const snapshot = await provider.snapshot(request.chatId, {
         ...(identity ? { asChannelKey: identity.channelKey } : {}),
         ...(request.sessionRef !== undefined ? { sessionRef: request.sessionRef } : {}),
       });
       return snapshot ?? base;
     } catch (err) {
       this.log(
-        `[capabilities] ${request.channelType} snapshot for ${request.conversationId} threw: ${err instanceof Error ? err.message : String(err)}`,
+        `[capabilities] ${request.channelType} snapshot for ${request.chatId} threw: ${err instanceof Error ? err.message : String(err)}`,
       );
       return base;
     }
@@ -271,9 +271,9 @@ export class SessionCapabilityHub {
   /**
    * Spec 2042 §5.12 — the kernel's own view of a session's lifecycle (a
    * meeting ended ends its triggers), independent of message subscriptions.
-   * Every valid event, possibly once per bot in the conversation.
+   * Every valid event, possibly once per bot in the chat.
    */
-  observeLifecycle(observer: (event: Pick<SessionEventRecord, 'channelType' | 'conversationId' | 'kind'>) => void): () => void {
+  observeLifecycle(observer: (event: Pick<SessionEventRecord, 'channelType' | 'chatId' | 'kind'>) => void): () => void {
     this.kernelObservers = [...this.kernelObservers, observer];
     return () => {
       this.kernelObservers = this.kernelObservers.filter((o) => o !== observer);
@@ -287,14 +287,14 @@ export class SessionCapabilityHub {
       snapshot === null ||
       typeof snapshot !== 'object' ||
       !isText(snapshot.channelType, 64) ||
-      !isText(snapshot.conversationId) ||
+      !isText(snapshot.chatId) ||
       !Array.isArray(snapshot.inputs) ||
       !Array.isArray(snapshot.outputs)
     ) {
       this.log('[capabilities] dropped an invalid snapshot');
       return;
     }
-    this.deliver(this.snapshotListeners, snapshot.channelType, snapshot.conversationId, snapshot, 'snapshot');
+    this.deliver(this.snapshotListeners, snapshot.channelType, snapshot.chatId, snapshot, 'snapshot');
   }
 
   emitSessionEvent(event: SessionEvent): void {
@@ -302,7 +302,7 @@ export class SessionCapabilityHub {
       event === null ||
       typeof event !== 'object' ||
       !isText(event.channelType, 64) ||
-      !isText(event.conversationId) ||
+      !isText(event.chatId) ||
       !isText(event.sessionRef) ||
       !SESSION_EVENT_KINDS.includes(event.kind) ||
       typeof event.occurredAt !== 'string' ||
@@ -313,12 +313,12 @@ export class SessionCapabilityHub {
     }
     for (const observer of this.kernelObservers) {
       try {
-        observer({ channelType: event.channelType, conversationId: event.conversationId, kind: event.kind });
+        observer({ channelType: event.channelType, chatId: event.chatId, kind: event.kind });
       } catch (err) {
         this.log(`[capabilities] a lifecycle observer threw: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    const subscribers = this.deps.subscriptionsIn?.(event.channelType, event.conversationId) ?? [];
+    const subscribers = this.deps.subscriptionsIn?.(event.channelType, event.chatId) ?? [];
     if (subscribers.length === 0) return; // nobody moderates here
     const participants = (Array.isArray(event.participants) ? event.participants : [])
       .filter((p) => p !== null && typeof p === 'object' && isText(p.id) && isText(p.kind, 64))
@@ -334,7 +334,7 @@ export class SessionCapabilityHub {
       });
     const record: SessionEventRecord = {
       channelType: event.channelType,
-      conversationId: event.conversationId,
+      chatId: event.chatId,
       sessionRef: event.sessionRef,
       kind: event.kind,
       ...(event.kind === 'participant_joined' || event.kind === 'participant_left' ? { participants } : {}),
@@ -343,7 +343,7 @@ export class SessionCapabilityHub {
     // N bots in one chat report the same platform event N times.
     const key = JSON.stringify([
       record.channelType,
-      record.conversationId,
+      record.chatId,
       record.sessionRef,
       record.kind,
       record.occurredAt,
@@ -355,18 +355,18 @@ export class SessionCapabilityHub {
       const oldest = this.seen.values().next().value;
       if (oldest !== undefined) this.seen.delete(oldest);
     }
-    this.deliver(this.eventListeners, record.channelType, record.conversationId, record, 'session event', subscribers);
+    this.deliver(this.eventListeners, record.channelType, record.chatId, record, 'session event', subscribers);
   }
 
   private deliver<T>(
     listeners: readonly Listener<T>[],
     channelType: string,
-    conversationId: string,
+    chatId: string,
     value: T,
     what: string,
     known?: readonly MessageSubscription[],
   ): void {
-    const subscriptions = known ?? this.deps.subscriptionsIn?.(channelType, conversationId) ?? [];
+    const subscriptions = known ?? this.deps.subscriptionsIn?.(channelType, chatId) ?? [];
     for (const listener of listeners) {
       const entitled = subscriptions.some(
         (s) =>

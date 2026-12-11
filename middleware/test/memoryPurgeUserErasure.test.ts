@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { ProcessMemoryService } from '@idaria/plugin-api';
 
-import { seedConversationTurn } from './_helpers/conversationFixture.js';
+import { seedChatHistoryTurn } from './_helpers/chatFixture.js';
 import {
   ALICE,
   codes,
@@ -171,7 +171,7 @@ describe('memory purge, axis "User", as an erasure', () => {
         channelUserId: '4711',
         displayName: 'Tele Gram',
       });
-      await seedConversationTurn(h.kg, {
+      await seedChatHistoryTurn(h.kg, {
         scope: 'fallback::telegram-4711',
         time: '2026-11-01T10:00:00Z',
         userId: 'telegram:4711',
@@ -180,7 +180,7 @@ describe('memory purge, axis "User", as an erasure', () => {
       const res = await preview(h, { axis: 'user', selector: 'telegram~4711' });
       assert.equal(res.status, 200, JSON.stringify(res.body));
       assert.deepEqual(res.body['resolvedUser'], { idariaUserId, via: 'channel_identity' });
-      assert.ok((res.body['conversationCount'] as number) > 0, 'the channel turns are selected');
+      assert.ok((res.body['chatHistoryCount'] as number) > 0, 'the channel turns are selected');
       assert.equal(res.body['identityCount'], 2);
       assert.ok(codes(res.body).includes('user_layers_unsupported'), 'no process store in this harness');
     } finally {

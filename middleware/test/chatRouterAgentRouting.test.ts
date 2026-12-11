@@ -336,7 +336,7 @@ describe('createChatRouter (Phase A)', () => {
     }
   });
 
-  it('10 (#2317): recent routine deliveries go as conversationContextHint, never as extraSystemHint', async () => {
+  it('10 (#2317): recent routine deliveries go as chatContextHint, never as extraSystemHint', async () => {
     let seen: ChatTurnInput | undefined;
     availableAgents.set(SLUG_PUBLIC, {
       chat: (input: ChatTurnInput): Promise<ChatTurnResult> => {
@@ -360,7 +360,7 @@ describe('createChatRouter (Phase A)', () => {
       body: JSON.stringify({ message: 'how many open orders?', sessionId: 'sess-deliv' }),
     });
     assert.equal(res.status, 200);
-    assert.ok(seen?.conversationContextHint?.includes('Morning report'), 'the delivery is context of the turn');
+    assert.ok(seen?.chatContextHint?.includes('Morning report'), 'the delivery is context of the turn');
     assert.equal(seen?.extraSystemHint, undefined, 'and does not take the fast lane away');
   });
 });

@@ -19,7 +19,7 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
  *
  * Carries:
  *   - `turnId`   — stable identifier for EntityRefBus / session-logger
- *                  correlation across concurrent Teams conversations.
+ *                  correlation across concurrent Teams chats.
  *   - `turnDate` — the frozen "today" for this turn, as `YYYY-MM-DD` in
  *                  Europe/Berlin. Set once at turn start and read by every
  *                  `messages.create` site (agent runtime + helpers) so a
@@ -52,17 +52,17 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
 /**
  * The graph read boundary of a turn (see
  * `TurnContextValue.graphReadScope`):
- *  - `conversation` (`enforce-strict`): turns of this graph scope only;
+ *  - `chat` (`enforce-strict`): turns of this graph scope only;
  *    `scope: null` = none.
  *  - `members`: this agent's turns everyone present owns; `audience: null` =
  *    the room is not known, so none.
  *  - `user` (`off`, `enforce`, #2204): this agent's turns the turn's user sent,
- *    plus the turn's own conversation (`ownScope`) in full; `userId: null` =
+ *    plus the turn's own chat (`ownScope`) in full; `userId: null` =
  *    none.
  *  - `nothing`: a turn the restriction cannot reach (context-free) — none.
  */
 export type GraphReadScope =
-  | { readonly kind: 'conversation'; readonly scope: string | null }
+  | { readonly kind: 'chat'; readonly scope: string | null }
   | {
       readonly kind: 'members';
       readonly audience: readonly string[] | null;
@@ -504,7 +504,7 @@ export interface TurnContextValue {
   toolReplayLedger?: ToolReplayLedger;
   /**
    * Spec 2042 §5.11 — the turn's discretion state: the union of the labels of
-   * everything read this turn, the turn's own conversation and its readers.
+   * everything read this turn, the turn's own chat and its readers.
    * Installed once per turn; a mutable box for the same shallow-copy reason
    * as {@link memoryFileRead}. Undefined outside a turn: nothing is labelled
    * and no egress is checked (see `discretion/turnLabels.ts`).
@@ -591,7 +591,7 @@ export interface AgentTurnRecord {
 const TOOL_CALL_TEXT_FIELDS = [
   'agentSlug',
   'channelType',
-  'conversationId',
+  'chatId',
   'inboundEventId',
   'callerPrincipalId',
   'replyToMessageId',
@@ -639,7 +639,7 @@ export interface AgentTurnGraphRead {
   readonly privacyHandle?: PrivacyTurnHandle;
   /** The turn's id. */
   readonly turnId?: string;
-  /** The turn's own conversation (raw session scope). */
+  /** The turn's own chat (raw session scope). */
   readonly sessionScope?: string;
 }
 
@@ -683,14 +683,14 @@ export interface AgentTurnIdentity {
 
 /**
  * ADR-0415 — what the kernel knows about a turn that answers a person in a
- * channel: the conversation, who wrote, and the message. The binding of an
+ * channel: the chat, who wrote, and the message. The binding of an
  * upload records the sender and the turn from here, and `turnUploads@1`
  * compares them with the turn a plugin's call runs in.
  */
 export interface UploadTurnFacts {
-  /** The turn's raw session scope (its conversation, ADR-0178). */
+  /** The turn's raw session scope (its chat, ADR-0178). */
   readonly sessionScope: string;
-  /** Conversation principal of the person the turn answers (ADR-0032). */
+  /** Chat principal of the person the turn answers (ADR-0032). */
   readonly senderPrincipal: string;
   /** Opaque per-turn key: an upload bound with it came with this turn's message. */
   readonly turnKey: string;
@@ -699,11 +699,11 @@ export interface UploadTurnFacts {
   /** Platform id the turn's message replied to, when the channel stated it. */
   readonly replyToMessageId?: string;
   /**
-   * The channel-native conversation id (`TurnOrigin.channelConversationId`).
-   * Message ids are unique per conversation only, so a reply is bound to a
+   * The channel-native chat id (`TurnOrigin.channelChatId`).
+   * Message ids are unique per chat only, so a reply is bound to a
    * sent message by both.
    */
-  readonly channelConversationId?: string;
+  readonly channelChatId?: string;
 }
 
 /** The identity fields of a turn scope, the ones {@link AgentTurnIdentity} answers. */
@@ -748,8 +748,8 @@ export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnI
       ...(typeof upload.replyToMessageId === 'string' && upload.replyToMessageId !== ''
         ? { replyToMessageId: upload.replyToMessageId }
         : {}),
-      ...(typeof upload.channelConversationId === 'string' && upload.channelConversationId !== ''
-        ? { channelConversationId: upload.channelConversationId }
+      ...(typeof upload.channelChatId === 'string' && upload.channelChatId !== ''
+        ? { channelChatId: upload.channelChatId }
         : {}),
     });
   }
@@ -847,7 +847,7 @@ export function currentAgentTurnRecord():
  *
  * A turn binds its memory more than once (the subscription-CLI path binds
  * again to record the turn, after its tools ran). The boundary is the
- * kernel's computation and is replaced; turn id, conversation and privacy
+ * kernel's computation and is replaced; turn id, chat and privacy
  * handle are kept from the first record, and a shield once recorded stays:
  * a later call cannot carry values a plugin put into the scope since.
  */

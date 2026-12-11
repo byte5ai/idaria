@@ -245,7 +245,7 @@ export type {
 // #2043 — kernel-side seams of the moderator runtime. #2697 — the engine-turn
 // opener is a boot handle (`installEngineTurns`) for the kernel's `agentTurn`
 // service only, imported from the module; it is not in the index.
-export { channelConversationId, conversationIdCandidates } from './channelConversationId.js';
+export { channelChatId, chatIdCandidates } from './channelChatId.js';
 export {
   currentEngineTurn,
   moderationNotSetUpText,
@@ -254,7 +254,7 @@ export {
   wrapModeratorAgent,
 } from './moderatorAgent.js';
 export type {
-  EngineDrivenConversationLookup,
+  EngineDrivenChatLookup,
   EngineTurnRunner,
   EngineTurnScope,
   ModeratorRuntimeLookup,
@@ -262,7 +262,7 @@ export type {
   PrivateTurnLookup,
   AddressedTurnLookup,
 } from './moderatorAgent.js';
-export { conversationPrincipal } from './conversationPrincipal.js';
+export { chatPrincipal } from './chatPrincipal.js';
 // #2697 — the binder (`installToolCallContext`) is taken by the CLI runtime
 // when it loads; the index exports the builder and the reader only.
 export {
@@ -1403,8 +1403,8 @@ export {
 
 // #1976 — is this turn one that can carry an upload (channel turn)?
 export { turnMayCarryUploads } from './attachmentToolAvailability.js';
-export { wrapChatAgentWithConversationContext } from './conversationContextAgent.js';
-export type { ConversationContextLookup } from './conversationContextAgent.js';
+export { wrapChatAgentWithChatContext } from './chatContextAgent.js';
+export type { ChatContextLookup } from './chatContextAgent.js';
 // ADR-0433 — an agent can keep uploads from its model: the turn's decision.
 export {
   currentUploadIngest,

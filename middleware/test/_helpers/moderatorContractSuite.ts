@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
-import type { ChatTurnInput, ConversationMessageEvent } from '@idaria/channel-sdk';
+import type { ChatTurnInput, ChatMessageEvent } from '@idaria/channel-sdk';
 import { applyCoreMigrations } from '@idaria/orchestrator';
 
 import {
@@ -22,7 +22,7 @@ import type { FixtureProcess, RecordedSend } from './moderatorKernelTypes.js';
 import { probePgTest } from './pgTestDb.js';
 
 export const CHAT = '19:offsite@thread.v2';
-/** Further group chats: a conversation is reserved for one process at a time. */
+/** Further group chats: a chat is reserved for one process at a time. */
 export const CHAT_2 = '19:budget@thread.v2';
 export const CHAT_3 = '19:roadmap@thread.v2';
 export const ANNA = '5f0c1a2b-0000-4000-8000-00000000a11a';
@@ -35,18 +35,18 @@ export interface ContractContext {
   pool: Pool;
   /** The kernel of the current test; a test may replace it (a restart). */
   k: ModeratorKernel;
-  scope(agentSlug: string, conversationId?: string): { agentSlug: string; channelType: string; conversationId: string };
+  scope(agentSlug: string, chatId?: string): { agentSlug: string; channelType: string; chatId: string };
   /** A platform event as the simulated channel emits it, one second later each call. */
-  event(over: Partial<ConversationMessageEvent>, botKey: string): ConversationMessageEvent;
+  event(over: Partial<ChatMessageEvent>, botKey: string): ChatMessageEvent;
   /** A turn the channel adapter starts for a mention in the group chat. */
-  groupMention(text: string, conversationId?: string): ChatTurnInput;
+  groupMention(text: string, chatId?: string): ChatTurnInput;
   /** A moderator with its own identity, present in the chat. Returns its bot key. */
-  moderator(slug: string, appId: string, conversationId?: string): Promise<string>;
+  moderator(slug: string, appId: string, chatId?: string): Promise<string>;
   /** The engine starts a process for the agent in the chat and subscribes it
    *  to every message there. */
-  moderate(agentSlug: string, conversationId?: string): Promise<FixtureProcess>;
+  moderate(agentSlug: string, chatId?: string): Promise<FixtureProcess>;
   /** Does the identity get every message of the chat (the mention gate is lifted)? */
-  readsAll(botKey: string, conversationId?: string): boolean;
+  readsAll(botKey: string, chatId?: string): boolean;
   /** Wait for something the kernel does on its own (a reconcile after an
    *  access change, a NOTIFY from another kernel). Fails when it never happens. */
   until(what: string, check: () => boolean | Promise<boolean>): Promise<void>;
@@ -75,18 +75,18 @@ export async function contractSuite(
   describe(name, { skip: !reachable }, () => {
     let clock = Date.parse('2026-11-18T09:00:00.000Z');
     const c = {
-      scope: (agentSlug: string, conversationId = CHAT) => ({
+      scope: (agentSlug: string, chatId = CHAT) => ({
         agentSlug,
         channelType: CHANNEL_TYPE,
-        conversationId,
+        chatId,
       }),
-      event(over: Partial<ConversationMessageEvent>, botKey: string): ConversationMessageEvent {
+      event(over: Partial<ChatMessageEvent>, botKey: string): ChatMessageEvent {
         clock += 1000;
         return {
           channelId: CHANNEL_PLUGIN,
           channelType: CHANNEL_TYPE,
-          conversationId: CHAT,
-          conversationType: 'group',
+          chatId: CHAT,
+          chatType: 'group',
           receivedByChannelKey: botKey,
           messageId: 'm1',
           revision: 0,
@@ -97,35 +97,35 @@ export async function contractSuite(
           ...over,
         };
       },
-      groupMention: (text: string, conversationId = CHAT): ChatTurnInput => ({
+      groupMention: (text: string, chatId = CHAT): ChatTurnInput => ({
         userMessage: text,
         userId: ANNA,
         channelIdentity: { channelKind: 'teams' as never, channelUserId: ANNA },
-        sessionScope: `teams-${conversationId}`,
+        sessionScope: `teams-${chatId}`,
         origin: {
           channelType: CHANNEL_TYPE,
-          scope: { kind: 'conversation', conversationId: `teams-${conversationId}` },
+          scope: { kind: 'chat', chatId: `teams-${chatId}` },
           // The platform's own statement; without it the turn is a private one.
-          conversationType: 'group',
+          chatType: 'group',
         },
       }),
-      async moderator(slug: string, appId: string, conversationId = CHAT): Promise<string> {
+      async moderator(slug: string, appId: string, chatId = CHAT): Promise<string> {
         const created = await c.k.api('POST', '/agents', { slug, name: slug, blueprint: 'moderator' });
         assert.equal(created.status, 201, JSON.stringify(created.json));
         const key = await c.k.provisionIdentity(slug, appId);
-        c.k.channel.botAdded(conversationId);
+        c.k.channel.botAdded(chatId);
         return key;
       },
-      async moderate(agentSlug: string, conversationId = CHAT): Promise<FixtureProcess> {
-        const process = await c.k.engine.openProcess(agentSlug, conversationId);
+      async moderate(agentSlug: string, chatId = CHAT): Promise<FixtureProcess> {
+        const process = await c.k.engine.openProcess(agentSlug, chatId);
         assert.deepEqual(await c.k.engine.messages.subscribe(process.scope, { mode: 'all' }), {
           outcome: 'subscribed',
           mode: 'all',
         });
         return process;
       },
-      readsAll: (botKey: string, conversationId = CHAT): boolean =>
-        c.k.channel.core.isAllMessagesSubscribed!(CHANNEL_TYPE, conversationId, botKey),
+      readsAll: (botKey: string, chatId = CHAT): boolean =>
+        c.k.channel.core.isAllMessagesSubscribed!(CHANNEL_TYPE, chatId, botKey),
       async until(what: string, check: () => boolean | Promise<boolean>): Promise<void> {
         for (let i = 0; i < 120; i += 1) {
           if (await check()) return;
@@ -162,7 +162,7 @@ export async function contractSuite(
       await c.pool.query('DELETE FROM system_notice_outbox');
       c.k = await bootModeratorKernel({ pool: c.pool });
       c.k.channel.rosters.set(CHAT, {
-        conversationType: 'group',
+        chatType: 'group',
         partial: false,
         participants: [
           { userRef: { kind: 'teams-aad', id: ANNA, displayName: 'Anna Köhler' } },

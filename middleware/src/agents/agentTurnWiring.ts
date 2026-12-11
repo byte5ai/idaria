@@ -9,7 +9,7 @@ import {
 } from '@idaria/plugin-api';
 import { meterModelCalls } from '@idaria/usage-telemetry';
 
-import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
+import type { ChatMessageHub } from '../channels/chatMessages/hub.js';
 import {
   resolveModerationEngine,
   type ModerationEngineSources,
@@ -27,14 +27,14 @@ export function publishAgentTurnService(deps: {
   getRegistry: () => AgentRuntimeRegistry | undefined;
   /** #2697 — the boot handle that opens engine turns. */
   engineTurns: AgentTurnServiceDeps['engineTurns'];
-  messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
+  messages?: Pick<ChatMessageHub, 'getProcessEventById'>;
   engineSources: () => ModerationEngineSources;
   /** #2090 — the calling plugin's execution authorization, for `agentTurn@2`.
    *  Answers `undefined` without a database. */
   executionFor?: (pluginId: string) => ExecutionAuthorizationService | undefined;
   maxTurnsPerMinute: number;
   language?: () => string | undefined;
-  /** #2048 — the conversation roster as the agent's own identity. */
+  /** #2048 — the chat roster as the agent's own identity. */
   roster?: AgentTurnServiceDeps['roster'];
   /** #2066 — the agent's blueprint settings, for the profile. */
   blueprintSettings?: AgentTurnServiceDeps['blueprintSettings'];

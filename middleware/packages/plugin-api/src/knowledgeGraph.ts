@@ -182,7 +182,7 @@ export interface KnowledgeGraph {
   stats(): Promise<GraphStats>;
   /**
    * Full-text search over past Turn nodes. Used by the context retriever to
-   * surface prior conversations semantically related to the current user
+   * surface prior chats semantically related to the current user
    * message. Results are ordered by relevance-rank first, recency as a
    * tiebreak. Scope + turn filters let callers exclude the ongoing chat/turn
    * so the model doesn't see its own current prompt as "context".
@@ -391,18 +391,18 @@ export interface KnowledgeGraph {
    *  creates a new cluster with a new id. */
   purgeUserIdentity?(idariaUserId: string): Promise<{ deletedNodes: number }>;
   /**
-   * Danger-Zone purge (#1334) — count the conversation-history nodes that
-   * {@link purgeConversationHistory} WOULD delete for the same filter.
+   * Danger-Zone purge (#1334) — count the chat-history nodes that
+   * {@link purgeChatHistory} WOULD delete for the same filter.
    * Read-only. Both methods resolve the selection through ONE shared query,
    * so the preview count is by construction the number the purge removes.
    * Optional (plugin-api 1.32.0): a provider without it makes the Danger-Zone
-   * purge report the conversation history as unsupported, never as purged.
+   * purge report the chat history as unsupported, never as purged.
    */
-  countConversationHistory?(
-    filter: ConversationHistoryPurgeFilter,
+  countChatHistory?(
+    filter: ChatHistoryPurgeFilter,
   ): Promise<{ count: number }>;
   /**
-   * Danger-Zone purge (#1334) — hard-delete the conversation history the
+   * Danger-Zone purge (#1334) — hard-delete the chat history the
    * filter selects, in ONE transaction: `Turn`, `Run`, `AgentInvocation`,
    * `ToolCall`, `Plan` and `PlanStep` nodes of the matching scopes / user,
    * every `Fact` `DERIVED_FROM` a deleted Turn, every `PlanStep` of a deleted
@@ -410,10 +410,10 @@ export interface KnowledgeGraph {
    * with their nodes. `MemorableKnowledge` is NOT touched here — that is
    * {@link purgeMemorableKnowledge}. Shared nodes (User clusters, channel
    * identities, Odoo/Confluence/plugin entities) are never deleted.
-   * Optional together with {@link countConversationHistory}.
+   * Optional together with {@link countChatHistory}.
    */
-  purgeConversationHistory?(
-    filter: ConversationHistoryPurgeFilter,
+  purgeChatHistory?(
+    filter: ChatHistoryPurgeFilter,
   ): Promise<{ deletedNodes: number }>;
   /**
    * Slice 3 — read the ACL audit-log for a single MemorableKnowledge.
@@ -1036,9 +1036,9 @@ export interface MemorableKnowledgeSearchOptions {
    * a row is admitted when its `acl_owners` include every id here (everyone
    * present owns it), or when an operator authored it (`manually_authored` and
    * a `created_by` other than `auto:…` — T3 durable auto-promotion also sets
-   * `manually_authored`, but that row came out of a conversation). `visibility` and
+   * `manually_authored`, but that row came out of a chat). `visibility` and
    * `teamVisibility`/`sharedOnly` do not widen it: a team-visible row that
-   * came out of a conversation belongs to that conversation's people.
+   * came out of a chat belongs to that chat's people.
    * `viewerAgentSlug` still applies. See {@link TurnIngest.owners}.
    */
   audienceOwners?: readonly string[];
@@ -1855,7 +1855,7 @@ export interface MemorableKnowledgePurgeFilter {
    * they own alone is deleted; an entry with other owners stays and only
    * loses them as owner (one `memory_acl_audit` `shrink` row each).
    * #2279: the owner is every id of the person, as for
-   * {@link ConversationHistoryPurgeFilter.userId}: the idaria user id plus
+   * {@link ChatHistoryPurgeFilter.userId}: the idaria user id plus
    * each channel identity's `<kind>:<id>` and AAD object id.
    */
   aclOwner?: string;
@@ -1885,13 +1885,13 @@ export interface MemorableKnowledgePurgeResult {
 }
 
 /**
- * Danger-Zone bulk-purge selector for the conversation history (#1334):
+ * Danger-Zone bulk-purge selector for the chat history (#1334):
  * `Turn` and the nodes derived from it. `tenantId` is always required.
  * `agentSlug` and `userId` are AND-narrowing; omitting both selects the
- * tenant's whole conversation history.
+ * tenant's whole chat history.
  */
-export interface ConversationHistoryPurgeFilter {
-  /** Tenant whose conversation history is in scope. Required. */
+export interface ChatHistoryPurgeFilter {
+  /** Tenant whose chat history is in scope. Required. */
   tenantId: string;
   /** Restrict to nodes whose scope is qualified with this Agent
    *  (`<agentSlug>::…`, see {@link agentScopePrefix}). For `default` the
@@ -1905,29 +1905,29 @@ export interface ConversationHistoryPurgeFilter {
    *  goes only once none of its Turns remain. */
   userId?: string;
   /**
-   * #1753 (ADR-0323, 1.113.0) — restrict to these conversations: unqualified
+   * #1753 (ADR-0323, 1.113.0) — restrict to these chats: unqualified
    * graph scope keys (as `graphScopeFor` builds them without the Agent), each
    * matching its unqualified scope and `<any agent>::<key>`. Used when a web
    * chat or a routine is deleted. An empty array selects nothing.
    */
-  conversationScopes?: readonly string[];
+  chatScopes?: readonly string[];
 }
 
 /**
  * #1753 (ADR-0323) — does a node's `scope` belong to one of the unqualified
- * conversation keys? Keys never contain `:` (both scope-key builders map it
+ * chat keys? Keys never contain `:` (both scope-key builders map it
  * away), so the last `::` separates the Agent from the key.
  */
-export function matchesConversationScope(
+export function matchesChatScope(
   scope: string,
   keys: readonly string[],
 ): boolean {
   return keys.some((key) => scope === key || scope.endsWith(`${AGENT_SCOPE_SEP}${key}`));
 }
 
-/** Node types the conversation-history purge selects directly by scope /
+/** Node types the chat-history purge selects directly by scope /
  *  user. `Fact` and `Session` are added by their relation to these. */
-export const CONVERSATION_HISTORY_NODE_TYPES = [
+export const CHAT_HISTORY_NODE_TYPES = [
   'Turn',
   'Run',
   'AgentInvocation',
@@ -1996,7 +1996,7 @@ export interface TurnIdentityGuardVerdict {
 /**
  * ADR-0390 — a colleague's contribution the turn's agent received on a
  * `consult` of this turn, kept with the turn so a later turn of the same
- * conversation can show it to the agent as the colleague's message.
+ * chat can show it to the agent as the colleague's message.
  */
 export interface TurnColleagueContribution {
   /** Display name of the colleague whose own message it was. */
@@ -2004,7 +2004,7 @@ export interface TurnColleagueContribution {
   /**
    * The wording as this turn's model read it: already masked, never restored.
    * Absent when the model could not read it; the entry then records only that
-   * the colleague answered in the conversation.
+   * the colleague answered in the chat.
    */
   readonly text?: string;
 }
@@ -2046,7 +2046,7 @@ export interface TurnIngest {
   /**
    * #1096 — session-continuity record only. Set by the capture filter for a
    * turn whose significance fell below the capture threshold: the turn is
-   * still part of the conversation, so it MUST remain visible to
+   * still part of the chat, so it MUST remain visible to
    * `getSession()` (and thus to the agent runtime's context tail), but it is
    * NOT knowledge. Backends that honour the flag:
    *   - write no embedding for the turn,
@@ -2102,7 +2102,7 @@ export interface TurnIngest {
    * ADR-0390 — what colleagues contributed to this turn as messages of their
    * own (see {@link TurnColleagueContribution}). Set by the kernel for a turn
    * whose labels it keeps; stored as a Turn property and read back only by
-   * the kernel's context tail of the same conversation (the bounded reads a
+   * the kernel's context tail of the same chat (the bounded reads a
    * plugin gets return a Turn without it). Only written when set, like
    * `owners`. Never part of `assistantAnswer`, of the turn's embedding or of
    * its full-text index: these are not the agent's words.
@@ -2699,10 +2699,10 @@ export interface EntityCapturedTurnsHit {
 // Each Agent (agent runtime) owns a slice of the single-tenant graph. We carry
 // the Agent identity inside the existing free-string `scope` (reusing the
 // `(tenant_id, scope, type)` index — no schema migration) by prefixing the
-// conversation scope with `<agentSlug>::`. Reads then constrain to
+// chat scope with `<agentSlug>::`. Reads then constrain to
 // `scope LIKE '<agentSlug>::%'`, so AgentRuntime A never recalls AgentRuntime
-// B's turns/plans while WITHIN-agent cross-conversation recall still works
-// (the current conversation is dropped via `excludeScope`).
+// B's turns/plans while WITHIN-agent cross-chat recall still works
+// (the current chat is dropped via `excludeScope`).
 //
 // CRITICAL: qualify exactly ONCE, at the agent runtime boundary. `turnNodeId`
 // / `sessionNodeId` derive node ids FROM the scope, so an unqualified scope at
@@ -2727,12 +2727,12 @@ export async function neighborsOfType(
   return out;
 }
 
-/** Separator between the agent slug and the conversation scope. */
+/** Separator between the agent slug and the chat scope. */
 export const AGENT_SCOPE_SEP = '::';
 
-/** Build the graph scope an Agent writes: `<agentSlug>::<conversationScope>`. */
-export function qualifyScope(agentSlug: string, conversationScope: string): string {
-  return `${agentSlug}${AGENT_SCOPE_SEP}${conversationScope}`;
+/** Build the graph scope an Agent writes: `<agentSlug>::<chatScope>`. */
+export function qualifyScope(agentSlug: string, chatScope: string): string {
+  return `${agentSlug}${AGENT_SCOPE_SEP}${chatScope}`;
 }
 
 /** The `LIKE` prefix (`<agentSlug>::`) that selects one Agent's scopes. */

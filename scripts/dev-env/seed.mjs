@@ -172,7 +172,7 @@ async function listRoutines(k) {
 // A web routine delivers into the chat it was created in. `POST /api/chat`
 // does not create that chat document (the UI saves it through the sessions
 // route), and a routine whose chat is missing pauses itself on its first run
-// ("web chat conversation … no longer exists"). So the seed saves the chat
+// ("web chat … no longer exists"). So the seed saves the chat
 // first, the same way the UI does.
 async function ensureSeedChat(k) {
   const path = `/api/chat/sessions/${enc(SEED_CHAT_SESSION)}`;

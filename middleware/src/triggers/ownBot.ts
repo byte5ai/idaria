@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.3 × §5.12 — triggers and an agent's own bot.
  *
- * A proactive delivery goes out through the bot the trigger's conversation
+ * A proactive delivery goes out through the bot the trigger's chat
  * came through. The channel plugin names that bot on the delivery ref
  * (`asChannelKey`, the bot's routing key); the kernel delivers only while the
  * bot is still the agent's, so a bot re-provisioned for another agent never
@@ -38,7 +38,7 @@ export function ownBotRefusal(
   if (viaBot === undefined) return undefined;
   const own = agentSlug ? ownChannelKey?.(agentSlug, channel)?.trim().toLowerCase() : undefined;
   if (own === viaBot) return undefined;
-  return `the bot '${viaBot}' this conversation came through is no longer ${agentSlug ?? 'the agent'}'s own bot`;
+  return `the bot '${viaBot}' this chat came through is no longer ${agentSlug ?? 'the agent'}'s own bot`;
 }
 
 /**

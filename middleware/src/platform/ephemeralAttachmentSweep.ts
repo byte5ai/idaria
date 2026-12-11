@@ -1,15 +1,15 @@
 // Retry + expiry sweep over conductor_ephemeral_attachments (#330 C2a).
 //
-// An ephemeral run (a discussion) binds a conversation for its lifetime. The
+// An ephemeral run (a discussion) binds a chat for its lifetime. The
 // row only disappears after its binding was disposed of, so this sweep
 // retries what a reap-time cleanup missed: expired 'pending' rows are claims
 // that never became a run, expired 'attached' rows are cleanups the reap did
 // not finish. One shared disposal, owned by the caller.
 //
 // This is what remains of the plugin-era agent setup services
-// ('agentProvisioning', 'conversationBindings'): native moderators (#2043)
+// ('agentProvisioning', 'chatBindings'): native moderators (#2043)
 // are created by the operator and bound by their own bot, so no
-// plugin provisions agents or binds conversations any more.
+// plugin provisions agents or binds chats any more.
 
 import type {
   ConductorEphemeralAttachmentsStore,

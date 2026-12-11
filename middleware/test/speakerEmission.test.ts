@@ -399,7 +399,7 @@ describe('every emitter names its speaker (criterion 5)', () => {
     assert.deepEqual(unaccounted, [], 'new emitter(s) without a speaker stamp — add them to EMITTERS with the stamp that covers them');
   });
 
-  it('criterion 5: every proactive post path (say, conversation send, DM, trigger and routine delivery, reminders) is enumerated and carries a speaker', () => {
+  it('criterion 5: every proactive post path (say, chat send, DM, trigger and routine delivery, reminders) is enumerated and carries a speaker', () => {
     const found = kernelSources()
       .filter((file) => POSTS.test(readFileSync(file, 'utf8')))
       .map((file) => path.relative(MIDDLEWARE, file).split(path.sep).join('/'))
@@ -449,14 +449,14 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
   },
   'src/consultation/contributionDelivery.ts': {
     stamp: 'consultation (ADR-0379): the consulted agent’s own bot, never the asking agent’s or a shared one',
-    proof: /sendToConversation\(identity\.conversationId, marked\.message, \{\s*asChannelKey: identity\.channelKey,/,
+    proof: /sendToChat\(identity\.chatId, marked\.message, \{\s*asChannelKey: identity\.channelKey,/,
   },
-  'src/channels/conversationSendService.ts': {
-    stamp: 'conversationSend@1: posted as the requesting agent’s own identity (agentSlug)',
-    proof: /provider\.sendToConversation\(input\.conversationId, marked\.message, \{ asChannelKey \}\)/,
+  'src/channels/chatSendService.ts': {
+    stamp: 'chatSend@1: posted as the requesting agent’s own identity (agentSlug)',
+    proof: /provider\.sendToChat\(input\.chatId, marked\.message, \{ asChannelKey \}\)/,
   },
   'src/channels/scopedSendService.ts': {
-    stamp: 'scoped conversation send: delegates to conversationSendService with the agentSlug',
+    stamp: 'scoped chat send: delegates to chatSendService with the agentSlug',
     proof: /agentSlug: request\.agentSlug/,
   },
   'src/channels/ownBotDirectSend.ts': {
@@ -480,11 +480,11 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
     // #1763 — or the answer the agent's own chat agent already published
     // (subscription CLI), which passed the same emitter inside the bundle.
     stamp: 'routine delivery: publishRoutineAnswer through the agent emitter, or the chat agent\'s published answer',
-    proof: /const published = turn\.published\s*\? \{ value: turn\.published, costUsd: 0 \}\s*: await meterUsageCost\(\(\) => asAgentTurn\(\(\) => publishRoutineAnswer\(agentRuntime, finished\)\)\);[\s\S]{0,400}?await sender\.send\(\{\s*conversationRef: fresh\.conversationRef,\s*message: answer,/,
+    proof: /const published = turn\.published\s*\? \{ value: turn\.published, costUsd: 0 \}\s*: await meterUsageCost\(\(\) => asAgentTurn\(\(\) => publishRoutineAnswer\(agentRuntime, finished\)\)\);[\s\S]{0,400}?await sender\.send\(\{\s*chatRef: fresh\.chatRef,\s*message: answer,/,
   },
   'src/credentials/credentialAskNotices.ts': {
     stamp: 'credential ask notice to the owner and decision post: speaker system (#2319)',
-    proof: /speaker: SYSTEM_SPEAKER,\n\s*\};[\s\S]*speaker: SYSTEM_SPEAKER \};\n\s*await deps\.sendToConversation/,
+    proof: /speaker: SYSTEM_SPEAKER,\n\s*\};[\s\S]*speaker: SYSTEM_SPEAKER \};\n\s*await deps\.sendToChat/,
   },
   'src/conductor/awaitWorker.ts': {
     stamp: 'workflow reminder: speaker system',
@@ -492,11 +492,11 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
   },
   'src/index.ts': {
     stamp: 'routine renewal question: speaker system',
-    proof: /conversationRef: routine\.conversationRef, message: \{ text, speaker: SYSTEM_SPEAKER \}/,
+    proof: /chatRef: routine\.chatRef, message: \{ text, speaker: SYSTEM_SPEAKER \}/,
   },
 };
 
-const POSTS = /\.sendToConversation\(|\.sendToUser\(|\.send\(\s*\{\s*conversationRef/;
+const POSTS = /\.sendToChat\(|\.sendToUser\(|\.send\(\s*\{\s*chatRef/;
 
 function kernelSources(): string[] {
   return [path.join(MIDDLEWARE, 'src'), ...readdirSync(path.join(MIDDLEWARE, 'packages')).map((p) => path.join(MIDDLEWARE, 'packages', p, 'src'))]

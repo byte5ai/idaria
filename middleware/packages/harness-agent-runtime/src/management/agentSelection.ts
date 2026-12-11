@@ -1,7 +1,7 @@
 /**
  * #2055 — the management layer carries out `/agent <name>`, `/agent` and
  * `/agents` (spec 2042 §5.3): it stores the sender's selection for this
- * conversation and answers with a `system` notice. Deterministic, no model.
+ * chat and answers with a `system` notice. Deterministic, no model.
  *
  * Only agents available to the sender in this channel can be selected or are
  * listed; an agent reached only through its own identity (a moderator) is
@@ -67,8 +67,8 @@ export class KernelAgentSelectionService implements AgentSelectionService {
       return notice('agent_directory', { items: this.selectable(context).map((a) => a.displayName) });
     }
     if (command.kind === 'clear') {
-      await this.deps.tables.clearSelection(context.channelType, context.conversationKey, context.principal);
-      this.deps.registry.forgetSelection(context.channelType, context.conversationKey, context.principal);
+      await this.deps.tables.clearSelection(context.channelType, context.chatKey, context.principal);
+      this.deps.registry.forgetSelection(context.channelType, context.chatKey, context.principal);
       return notice('agent_selection_cleared');
     }
 
@@ -88,7 +88,7 @@ export class KernelAgentSelectionService implements AgentSelectionService {
     }
     const row = await this.deps.tables.setSelection({
       channelType: context.channelType,
-      conversationKey: context.conversationKey,
+      chatKey: context.chatKey,
       principal: context.principal,
       agentId: chosen.id,
     });

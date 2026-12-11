@@ -15,14 +15,14 @@ import {
 import type { TranscriptEntry } from '../src/conductor/transcript.js';
 import {
   ConductorDiscussionService,
-  DiscussionConversationBusyError,
+  DiscussionChatBusyError,
   DiscussionInvalidInputError,
   DISCUSSION_PATTERN_ID,
 } from '../src/conductor/discussionService.js';
 import type { EphemeralAttachment } from '../src/conductor/ephemeralAttachmentsStore.js';
 
-// The topic conversation between two agents: pattern, shared transcript, and
-// the service that gives the run its conversation floor.
+// The topic chat between two agents: pattern, shared transcript, and
+// the service that gives the run its chat floor.
 
 const sayStep = (over: Partial<Step> = {}): Step => ({
   id: 'speak-a',
@@ -219,7 +219,7 @@ function serviceHarness(existing?: EphemeralAttachment, identities: Record<strin
       },
     } as never,
     attachments: {
-      getByConversation: async () => existing,
+      getByChat: async () => existing,
       upsertPending: async (input: unknown) => {
         pending.push(input);
         return {} as EphemeralAttachment;
@@ -235,13 +235,13 @@ function serviceHarness(existing?: EphemeralAttachment, identities: Record<strin
 
 const start = {
   channelType: 'teams',
-  conversationId: 'conv-1',
+  chatId: 'conv-1',
   participants: ['hr', 'accounting'],
   topic: 'Wie verbuchen wir Weiterbildungsbudgets?',
 };
 
 describe('ConductorDiscussionService', () => {
-  it('claims the floor, then starts the run with both agents and the conversation in context', async () => {
+  it('claims the floor, then starts the run with both agents and the chat in context', async () => {
     const { service, created, attached, pending } = serviceHarness();
     const handle = await service.start(start);
     assert.equal(handle.runId, 'run-1');
@@ -253,7 +253,7 @@ describe('ConductorDiscussionService', () => {
     };
     assert.equal(input.patternId, DISCUSSION_PATTERN_ID);
     assert.deepEqual(input.slots.channels, { discussion: 'teams' });
-    assert.equal(input.payload.conversationId, 'conv-1');
+    assert.equal(input.payload.chatId, 'conv-1');
     assert.equal(input.payload.topic, start.topic);
     // guidingQuestion defaults to the topic rather than going empty.
     assert.equal(input.payload.guidingQuestion, start.topic);
@@ -265,7 +265,7 @@ describe('ConductorDiscussionService', () => {
     assert.equal(attached.length, 1);
   });
 
-  it('refuses a conversation already attached to another workflow', async () => {
+  it('refuses a chat already attached to another workflow', async () => {
     const { service, created } = serviceHarness({
       id: 'a',
       workflowId: 'wf-other',
@@ -276,7 +276,7 @@ describe('ConductorDiscussionService', () => {
       state: 'attached',
       expiresAt: new Date(),
     });
-    await assert.rejects(() => service.start(start), DiscussionConversationBusyError);
+    await assert.rejects(() => service.start(start), DiscussionChatBusyError);
     assert.deepEqual(created, []);
   });
 
@@ -332,6 +332,6 @@ describe('ConductorDiscussionService', () => {
   it('refuses missing input', async () => {
     const { service } = serviceHarness();
     await assert.rejects(() => service.start({ ...start, topic: '   ' }), DiscussionInvalidInputError);
-    await assert.rejects(() => service.start({ ...start, conversationId: '' }), DiscussionInvalidInputError);
+    await assert.rejects(() => service.start({ ...start, chatId: '' }), DiscussionInvalidInputError);
   });
 });

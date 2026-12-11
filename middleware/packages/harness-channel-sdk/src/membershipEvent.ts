@@ -1,19 +1,19 @@
-// Conversation-membership lifecycle events (#330 B2 seam, shipped with B1):
+// Chat-membership lifecycle events (#330 B2 seam, shipped with B1):
 // "the agent was invited / members changed", emitted by a channel adapter via
-// `core.emitConversationEvent?.(event)`. The Moderator uses `bot_added` (and
+// `core.emitChatEvent?.(event)`. The Moderator uses `bot_added` (and
 // WHO added it) as its explicit, announced entry into a group — nobody is
 // moderated covertly.
 
 import type { ChannelUserRef } from './incoming.js';
-import type { ConversationType } from './conversationRoster.js';
+import type { ChatType } from './chatRoster.js';
 
-interface ConversationEventBase {
+interface ChatEventBase {
   /** The emitting channel plugin's catalog id (e.g. 'de.byte5.channel.teams'). */
   channelId: string;
   /** The `channel_bindings.channel_type` selector, when the adapter knows it. */
   channelType?: string;
-  conversationId: string;
-  conversationType?: ConversationType;
+  chatId: string;
+  chatType?: ChatType;
   /** The members this event is about (added or removed, per kind). */
   members: readonly ChannelUserRef[];
   /** ISO 8601 timestamp of the platform event. */
@@ -22,17 +22,17 @@ interface ConversationEventBase {
   rawEvent?: unknown;
   /**
    * ADR-0386 — the platform container this happened in, when that is wider
-   * than `conversationId` and the platform installs bots per container
-   * (Teams: the group id of the team a channel conversation belongs to).
-   * Absent = the conversation itself.
+   * than `chatId` and the platform installs bots per container
+   * (Teams: the group id of the team a channel chat belongs to).
+   * Absent = the chat itself.
    */
   scopeId?: string;
 }
 
-/** The agent itself was added to the conversation. `addedBy` is best-effort:
+/** The agent itself was added to the chat. `addedBy` is best-effort:
  *  Teams carries it in `conversationUpdate`; channels that cannot resolve the
  *  inviter simply omit it. */
-export interface BotAddedEvent extends ConversationEventBase {
+export interface BotAddedEvent extends ChatEventBase {
   kind: 'bot_added';
   addedBy?: ChannelUserRef;
   /**
@@ -45,7 +45,7 @@ export interface BotAddedEvent extends ConversationEventBase {
   botChannelKey?: string;
 }
 
-export interface MembersAddedEvent extends ConversationEventBase {
+export interface MembersAddedEvent extends ChatEventBase {
   kind: 'members_added';
   /**
    * ADR-0389 item 5 — who added these people, when the channel can say
@@ -57,7 +57,7 @@ export interface MembersAddedEvent extends ConversationEventBase {
   addedBy?: ChannelUserRef;
 }
 
-export interface MembersRemovedEvent extends ConversationEventBase {
+export interface MembersRemovedEvent extends ChatEventBase {
   kind: 'members_removed';
   /**
    * ADR-0386 — the routing keys of the channel's own bots among the removed
@@ -69,15 +69,15 @@ export interface MembersRemovedEvent extends ConversationEventBase {
 }
 
 /** #330 field report round 3 — the agent observed it is ALREADY a member of a
- *  group conversation (an inbound group message is transport-verified proof of
+ *  group chat (an inbound group message is transport-verified proof of
  *  membership; a bot added long ago never gets another `bot_added`). This is
  *  an ELIGIBILITY signal only: consumers may record that a moderation COULD
  *  bind here, but must not eagerly bind or announce anything — the deliberate
  *  entry stays `bot_added`. `addedBy` carries the message's verified sender
  *  (the person engaging the agent), best-effort like on `bot_added`. */
-export interface BotPresentEvent extends ConversationEventBase {
+export interface BotPresentEvent extends ChatEventBase {
   kind: 'bot_present';
   addedBy?: ChannelUserRef;
 }
 
-export type ConversationMembershipEvent = BotAddedEvent | MembersAddedEvent | MembersRemovedEvent | BotPresentEvent;
+export type ChatMembershipEvent = BotAddedEvent | MembersAddedEvent | MembersRemovedEvent | BotPresentEvent;

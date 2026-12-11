@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
@@ -60,6 +61,8 @@ describe('agent credential grants (pg, migration 0125)', { skip: !pgAvailable },
     // Idempotent: the CI schema job applies everything twice.
     await pool.query(migration);
     await pool.query(migration);
+    // The delivery store reads today's column name (core 0161).
+    await applyChatRename(pool);
     grants = new PostgresAgentCredentialGrantStore(pool);
     deliveries = new PostgresCredentialAskDeliveryStore(pool);
   });
@@ -103,7 +106,7 @@ describe('agent credential grants (pg, migration 0125)', { skip: !pgAvailable },
     const denied = await insertId(`INSERT INTO credential_asks (status) VALUES ('denied') RETURNING id`);
     const expired = await insertId(`INSERT INTO credential_asks (ask_expires_at) VALUES (now() - interval '1 minute') RETURNING id`);
     for (const askId of [open, denied, expired]) {
-      await deliveries.put({ askId, agentId: agent, channel: 'web', conversationRef: {} });
+      await deliveries.put({ askId, agentId: agent, channel: 'web', chatRef: {} });
     }
     assert.equal(await deliveries.purgeStale(new Date()), 2);
     assert.ok(await deliveries.take(open));
@@ -124,10 +127,10 @@ describe('agent credential grants (pg, migration 0125)', { skip: !pgAvailable },
   it('hands an ask delivery out exactly once', async () => {
     const agent = await insertId(`INSERT INTO agents (slug) VALUES ('clara') RETURNING id`);
     const ask = await insertId('INSERT INTO credential_asks DEFAULT VALUES RETURNING id');
-    await deliveries.put({ askId: ask, agentId: agent, channel: 'telegram', conversationRef: { chatId: '42' } });
+    await deliveries.put({ askId: ask, agentId: agent, channel: 'telegram', chatRef: { chatId: '42' } });
     const [a, b] = await Promise.all([deliveries.take(ask), deliveries.take(ask)]);
     const taken = [a, b].filter((d) => d !== undefined);
     assert.equal(taken.length, 1);
-    assert.deepEqual(taken[0], { askId: ask, agentId: agent, channel: 'telegram', conversationRef: { chatId: '42' } });
+    assert.deepEqual(taken[0], { askId: ask, agentId: agent, channel: 'telegram', chatRef: { chatId: '42' } });
   });
 });

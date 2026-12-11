@@ -24,8 +24,8 @@ import { currentTurnIsShielded } from './turnProtection.js';
  * node type, the same ones the recall legs and the graph tool apply:
  *
  *  - Turn / Session: readable through the boundary's session read (agent,
- *    user or audience, exact conversation). Outside the turn's own
- *    conversation a tail-only turn, and under a shield an `unprotected` one,
+ *    user or audience, exact chat). Outside the turn's own
+ *    chat a tail-only turn, and under a shield an `unprotected` one,
  *    stays out, as in recall (#1096, #1507).
  *  - MemorableKnowledge: `members` — everyone present owns it, or operator-
  *    authored, of this agent; `enforce-strict` — the shared tier only;
@@ -48,7 +48,7 @@ export interface GraphNodeViewer {
   readonly teamVisibility?: boolean;
   /** Ids the caller already admitted through its own ACL (recall hits). */
   readonly trusted?: ReadonlySet<string>;
-  /** The turn's own conversation (graph scope): its tail reads in full. */
+  /** The turn's own chat (graph scope): its tail reads in full. */
   readonly ownScope?: string;
   /** The turn runs under a Privacy Shield. */
   readonly shielded?: boolean;
@@ -60,7 +60,7 @@ const ENTITY_TYPES = new Set(['OdooEntity', 'ConfluencePage', 'PluginEntity']);
 
 function toolViewFor(bound: GraphReadScope): KnowledgeGraphToolView {
   switch (bound.kind) {
-    case 'conversation':
+    case 'chat':
       return { restrictToScope: bound.scope };
     case 'members':
       return { audienceOwners: bound.audience, agentScopePrefix: bound.agentScopePrefix };
@@ -72,7 +72,7 @@ function toolViewFor(bound: GraphReadScope): KnowledgeGraphToolView {
 }
 
 /**
- * ADR-0044 — the session read a boundary allows: which conversation scopes it
+ * ADR-0044 — the session read a boundary allows: which chat scopes it
  * admits and how a session there is read (agent, user, audience). The same
  * access the graph tool and the node filter use, for a plugin's bounded
  * `knowledgeGraph@1` service.
@@ -128,7 +128,7 @@ export function graphNodeFilter(
     switch (bound.kind) {
       case 'nothing':
         return false;
-      case 'conversation':
+      case 'chat':
         return shared;
       case 'members': {
         if (!bound.audience || !agentOk) return false;
@@ -200,7 +200,7 @@ export async function visibleNeighbors(
  * A `kg_graph` / `kg_insert` walk cut to what the viewer may see. The walk
  * follows only admitted nodes from its roots, so it never reaches a node
  * through one the viewer may not see (another person's User node, a turn of
- * another conversation). The roots are the caller's own recall hits and stay.
+ * another chat). The roots are the caller's own recall hits and stay.
  */
 export async function boundKgWalk(
   payload: KgWalkPayload,
@@ -234,7 +234,7 @@ export async function boundKgWalk(
  * The viewer of the current turn, or undefined outside a turn whose graph
  * boundary is set (background jobs, activation): those reads stay as they are.
  *
- * #2551 / ADR-0409 — boundary, agent, person, own conversation and shield come
+ * #2551 / ADR-0409 — boundary, agent, person, own chat and shield come
  * from the kernel's record of the agent turn (`kernelGraphReadView`), not from
  * the turn scope a plugin can run code under. The scope may add a shield.
  */

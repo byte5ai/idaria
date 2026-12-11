@@ -3,7 +3,7 @@
  *
  * Cross-agent leak regression: two Agents share one single-tenant graph;
  * recall must NOT surface another Agent's turns. Scope is agent-qualified
- * (`<agentSlug>::<conversation>`); reads constrain to the asking Agent's
+ * (`<agentSlug>::<chat>`); reads constrain to the asking Agent's
  * prefix. Legacy unqualified rows fall through to the `default::` Agent
  * (zero-migration dual-clause).
  */

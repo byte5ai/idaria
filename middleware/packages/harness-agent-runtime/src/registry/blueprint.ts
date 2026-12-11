@@ -42,7 +42,7 @@ export type BlueprintOmission = (typeof BLUEPRINT_OMISSIONS)[number];
  * What a blueprint ADDS to the agent model: kernel services its plugin may
  * use for agents of the blueprint, and for nobody else. The kernel gives a
  * service only when the descriptor lists it.
- *  - `conversation_messages`: every human message of a conversation the
+ *  - `chat_messages`: every human message of a chat the
  *    agent moderates, with platform-stated authorship;
  *  - `agent_turn`: model turns of the agent, run by the kernel for the plugin;
  *  - `own_bot_send`: posts and direct messages as the agent's own
@@ -50,7 +50,7 @@ export type BlueprintOmission = (typeof BLUEPRINT_OMISSIONS)[number];
  *  - `session_capabilities`: what a live session's channel can do.
  */
 export const BLUEPRINT_ADDITIONS = [
-  'conversation_messages',
+  'chat_messages',
   'agent_turn',
   'own_bot_send',
   'session_capabilities',

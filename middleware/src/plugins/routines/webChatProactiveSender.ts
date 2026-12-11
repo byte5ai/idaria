@@ -47,16 +47,16 @@ export const WEB_ROUTINE_CHANNEL = 'web';
  * under a debug `scope` or without a saved chat — such a routine has nowhere
  * to deliver and is refused at create time.
  */
-export interface WebChatConversationRef {
+export interface WebChatRef {
   kind: 'http-chat';
   sessionScope: string;
   sessionId?: string;
 }
 
-export function webChatConversationRef(
+export function webChatRef(
   sessionScope: string,
   sessionId?: string,
-): WebChatConversationRef {
+): WebChatRef {
   return {
     kind: 'http-chat',
     sessionScope,
@@ -70,20 +70,20 @@ const NO_STORE_ERROR = 'web chat is not configured (no chat session store)';
 export const WEB_CHAT_DELETED_PAUSE =
   'paused: the web chat it delivers into was deleted; delete the routine or create it again from an existing chat';
 
-export const WEB_CHAT_NO_CONVERSATION_ERROR =
-  'this routine was requested outside a saved web chat, so there is no conversation ' +
+export const WEB_CHAT_NOT_SAVED_ERROR =
+  'this routine was requested outside a saved web chat, so there is no chat ' +
   'to deliver it into; start it from a chat tab';
 
 /** The target chat id of a web routine, or a thrown explanation why there is none.
  *  #1767 — a refusal written for the model, so `manage_routine` passes it on. */
 function targetSessionId(ref: unknown): string {
   if (typeof ref !== 'object' || ref === null) {
-    throw new ToolRefusalError(WEB_CHAT_NO_CONVERSATION_ERROR);
+    throw new ToolRefusalError(WEB_CHAT_NOT_SAVED_ERROR);
   }
   const r = ref as Record<string, unknown>;
   const sessionId = r['sessionId'];
   if (r['kind'] !== 'http-chat' || typeof sessionId !== 'string' || !isValidSessionId(sessionId)) {
-    throw new ToolRefusalError(WEB_CHAT_NO_CONVERSATION_ERROR);
+    throw new ToolRefusalError(WEB_CHAT_NOT_SAVED_ERROR);
   }
   return sessionId;
 }
@@ -103,7 +103,7 @@ export interface WebChatProactiveSenderOptions {
 }
 
 function goneError(sessionId: string): ProactiveTargetGoneError {
-  return new ProactiveTargetGoneError(`web chat conversation '${sessionId}' no longer exists`);
+  return new ProactiveTargetGoneError(`web chat '${sessionId}' no longer exists`);
 }
 
 /**
@@ -128,7 +128,7 @@ export function createWebChatProactiveSender(
   const now = opts.now ?? (() => Date.now());
   return {
     channel: WEB_ROUTINE_CHANNEL,
-    validateConversationRef(ref: unknown): void {
+    validateChatRef(ref: unknown): void {
       targetSessionId(ref);
     },
     async checkDeliverable(ref: unknown): Promise<void> {
@@ -139,8 +139,8 @@ export function createWebChatProactiveSender(
       if (!store) throw new Error(NO_STORE_ERROR);
       if (!(await store.get(sessionId))) throw goneError(sessionId);
     },
-    async send({ conversationRef, message, routine, accessScoped }): Promise<void> {
-      const sessionId = targetSessionId(conversationRef);
+    async send({ chatRef, message, routine, accessScoped }): Promise<void> {
+      const sessionId = targetSessionId(chatRef);
       // Checked before the store lookup and the empty-text throw: a quiet run
       // must neither post the literal sentinel into the chat nor fail.
       if (isNoReply(message)) {

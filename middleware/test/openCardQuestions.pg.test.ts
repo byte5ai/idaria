@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { QuestionCard } from '@idaria/plugin-api';
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { PgOpenCardQuestionStore } from '../src/channels/openCardQuestions.js';
@@ -47,6 +48,8 @@ describe('open card questions (pg, migration 0101)', { skip: !pgAvailable }, () 
     const sql = await readFile(MIGRATION, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    // The store reads today's column name (core 0161).
+    await applyChatRename(pool);
     store = new PgOpenCardQuestionStore(pool);
   });
 
@@ -56,8 +59,8 @@ describe('open card questions (pg, migration 0101)', { skip: !pgAvailable }, () 
   });
 
   it('keeps a question and reads it back, as card or as poll', async () => {
-    await store.register({ channelType: 'telegram', conversationId: 'chat-1', messageId: 'm1', agentSlug: 'mara', card, expiresAt: inAnHour() });
-    await store.register({ channelType: 'telegram', conversationId: 'chat-1', messageId: 'm2', agentSlug: 'mara', card: { ...card, cardId: 'poll-1' }, asPoll: true, expiresAt: inAnHour() });
+    await store.register({ channelType: 'telegram', chatId: 'chat-1', messageId: 'm1', agentSlug: 'mara', card, expiresAt: inAnHour() });
+    await store.register({ channelType: 'telegram', chatId: 'chat-1', messageId: 'm2', agentSlug: 'mara', card: { ...card, cardId: 'poll-1' }, asPoll: true, expiresAt: inAnHour() });
     const open = await store.listOpen('telegram', 'chat-1', new Date());
     assert.deepEqual(open.map((q) => q.messageId).sort(), ['m1', 'm2']);
     assert.equal(open.find((q) => q.messageId === 'm1')?.card.cardId, 'c-1');
@@ -65,14 +68,14 @@ describe('open card questions (pg, migration 0101)', { skip: !pgAvailable }, () 
     assert.equal(open.find((q) => q.messageId === 'm2')?.asPoll, true);
   });
 
-  it('separates conversations and channels', async () => {
+  it('separates chats and channels', async () => {
     assert.deepEqual(await store.listOpen('telegram', 'chat-2', new Date()), []);
     assert.deepEqual(await store.listOpen('slack', 'chat-1', new Date()), []);
   });
 
   it('registering the same message again replaces the question', async () => {
-    await store.register({ channelType: 'telegram', conversationId: 'chat-3', messageId: 'm1', agentSlug: 'mara', card, expiresAt: inAnHour() });
-    await store.register({ channelType: 'telegram', conversationId: 'chat-3', messageId: 'm1', agentSlug: 'nora', card: { ...card, cardId: 'c-2' }, expiresAt: inAnHour() });
+    await store.register({ channelType: 'telegram', chatId: 'chat-3', messageId: 'm1', agentSlug: 'mara', card, expiresAt: inAnHour() });
+    await store.register({ channelType: 'telegram', chatId: 'chat-3', messageId: 'm1', agentSlug: 'nora', card: { ...card, cardId: 'c-2' }, expiresAt: inAnHour() });
     const open = await store.listOpen('telegram', 'chat-3', new Date());
     assert.equal(open.length, 1);
     assert.equal(open[0]?.card.cardId, 'c-2');
@@ -80,10 +83,10 @@ describe('open card questions (pg, migration 0101)', { skip: !pgAvailable }, () 
   });
 
   it('a closed question is not open, and the next registration prunes it', async () => {
-    await store.register({ channelType: 'telegram', conversationId: 'chat-4', messageId: 'old', agentSlug: 'mara', card, expiresAt: new Date(Date.now() - 1000) });
+    await store.register({ channelType: 'telegram', chatId: 'chat-4', messageId: 'old', agentSlug: 'mara', card, expiresAt: new Date(Date.now() - 1000) });
     assert.deepEqual(await store.listOpen('telegram', 'chat-4', new Date()), []);
-    await store.register({ channelType: 'telegram', conversationId: 'chat-5', messageId: 'new', agentSlug: 'mara', card, expiresAt: inAnHour() });
-    const rows = await pool.query(`SELECT 1 FROM open_card_questions WHERE conversation_id = 'chat-4'`);
+    await store.register({ channelType: 'telegram', chatId: 'chat-5', messageId: 'new', agentSlug: 'mara', card, expiresAt: inAnHour() });
+    const rows = await pool.query(`SELECT 1 FROM open_card_questions WHERE chat_id = 'chat-4'`);
     assert.equal(rows.rowCount, 0);
   });
 });

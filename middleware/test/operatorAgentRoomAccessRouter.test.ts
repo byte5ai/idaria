@@ -25,7 +25,7 @@ const management = { id: 'id-management', slug: 'management' } as AgentRow;
 
 const ROOM: RoomAccessRoomView = {
   channelType: 'teams',
-  conversationId: CHAT,
+  chatId: CHAT,
   scopeId: null,
   addedBy: 'user:marta@example.org',
   roomAccess: {
@@ -40,7 +40,7 @@ const ROOM: RoomAccessRoomView = {
 
 const row = (principal: string, how: RoomAccessRow['how'], givenBy: string): RoomAccessRow => ({
   channelType: 'teams',
-  conversationId: CHAT,
+  chatId: CHAT,
   scopeId: null,
   agentId: 'id-management',
   principal,
@@ -89,7 +89,7 @@ describe('operator room access routes (ADR-0389 item 10)', () => {
           row('user:bob@example.org', 'invited', 'user:marta@example.org'),
           row('user:carl@example.org', 'operator', 'user:olga@example.org'),
           // The same person through the binding of another room the bot is not in.
-          { ...row('user:bob@example.org', 'bound', 'user:peter@example.org'), conversationId: BOUND_CHAT },
+          { ...row('user:bob@example.org', 'bound', 'user:peter@example.org'), chatId: BOUND_CHAT },
         ],
         // Peter drew the binding and has lost the agent since: that access rests.
         giverHolds: (_agentId, _type, principal) => principal !== 'user:peter@example.org',
@@ -113,7 +113,7 @@ describe('operator room access routes (ADR-0389 item 10)', () => {
     const body = (await res.json()) as { rooms: Array<Record<string, unknown>> };
     assert.deepEqual(body.rooms[0], {
       channel_type: 'teams',
-      conversation_id: CHAT,
+      chat_id: CHAT,
       scope_id: null,
       bot_present: true,
       sources: ['invitation'],
@@ -151,7 +151,7 @@ describe('operator room access routes (ADR-0389 item 10)', () => {
     // A room the agent has only through a binding is listed too.
     assert.deepEqual(body.rooms[1], {
       channel_type: 'teams',
-      conversation_id: BOUND_CHAT,
+      chat_id: BOUND_CHAT,
       scope_id: null,
       bot_present: false,
       sources: ['binding'],
@@ -176,10 +176,10 @@ describe('operator room access routes (ADR-0389 item 10)', () => {
     const path = `/agents/management/room-access/teams/${encodeURIComponent(BOUND_CHAT)}`;
     const del = await fetch(`${base}${path}`, { method: 'DELETE' });
     assert.equal(del.status, 200);
-    assert.equal(revoked.at(-1)?.conversationId, BOUND_CHAT);
+    assert.equal(revoked.at(-1)?.chatId, BOUND_CHAT);
     const res = await fetch(`${base}${path}/refresh`, { method: 'POST' });
     assert.equal(res.status, 200);
-    assert.equal(redrawn.at(-1)?.conversationId, BOUND_CHAT, 'the binding is drawn again');
+    assert.equal(redrawn.at(-1)?.chatId, BOUND_CHAT, 'the binding is drawn again');
     assert.equal(((await res.json()) as { covered_count: number }).covered_count, 4);
   });
 
@@ -193,7 +193,7 @@ describe('operator room access routes (ADR-0389 item 10)', () => {
     const res = await fetch(`${base}${roomPath}`, { method: 'DELETE' });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true, ended: 1 });
-    assert.deepEqual(revoked.at(-1), { channelType: 'teams', conversationId: CHAT, scopeId: undefined });
+    assert.deepEqual(revoked.at(-1), { channelType: 'teams', chatId: CHAT, scopeId: undefined });
   });
 
   it('POST refresh covers the roster of now with the signed-in operator as giver', async () => {

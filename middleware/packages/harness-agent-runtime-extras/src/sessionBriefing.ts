@@ -190,8 +190,8 @@ export function createSessionBriefingService(
                 // recall under a shield, so it inherits the flag.
                 unprotected: summarised.some((t) => t.unprotected),
                 // #2582 / ADR-0428 — a summary of a turn kept for its
-                // conversation only (the agent's automatic memory was off, or
-                // the capture filter dropped it as knowledge) is conversation
+                // chat only (the agent's automatic memory was off, or
+                // the capture filter dropped it as knowledge) is chat
                 // only too: no cross-session recall, never promoted.
                 ...(summarised.some((t) => t.tailOnly) ? { tailOnly: true } : {}),
               });

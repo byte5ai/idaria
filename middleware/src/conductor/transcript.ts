@@ -6,7 +6,7 @@
 // here, and the next speaker's prompt interpolates `{{ctx.transcriptText}}`.
 //
 // Executor-owned, like `steps` and `stepAttempts`: a caller-seeded transcript
-// would let a caller fabricate a conversation that never happened, so both keys
+// would let a caller fabricate a chat that never happened, so both keys
 // are stripped from every start payload. The reserved set and the filter live in
 // `runContext.ts`; the gate is `startRun`/`previewRun` (#1702).
 
@@ -35,7 +35,7 @@ function asObject(value: JsonValue | undefined): JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {};
 }
 
-/** Strip fenced ```json verdict blocks — they are guard fuel, not conversation.
+/** Strip fenced ```json verdict blocks — they are guard fuel, not chat.
  *  Leaving them in would make the next speaker answer the machine, not the peer. */
 function speakableText(result: JsonValue): string {
   const text = asObject(result)['text'];
@@ -57,7 +57,7 @@ export function renderTranscript(entries: readonly TranscriptEntry[]): string {
 /**
  * Append one `say` step's utterance to the run transcript. A step without
  * `say` contributes nothing — a workflow's internal agent steps must not leak
- * into a conversation's shared memory.
+ * into a chat's shared memory.
  *
  * Appended even when delivery FAILED (`said: false`): the dialogue's continuity
  * lives here, not in the chat. If a Teams hiccup dropped one turn, the peers
@@ -88,7 +88,7 @@ export function appendTranscript(
 /**
  * Hand the floor to the next participant.
  *
- * A conversation whose cast lives in `ctx.participants` rotates after every
+ * A chat whose cast lives in `ctx.participants` rotates after every
  * utterance, so ONE `say` step serves any number of voices — two, three, five —
  * instead of the graph needing a step per participant and the pattern a slot
  * per participant. `ctx.speaker` is what the step's `{{ctx.speaker}}` agentId

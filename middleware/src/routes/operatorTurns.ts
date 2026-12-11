@@ -4,7 +4,7 @@
 //
 // `running` are the turns in flight in THIS process, `recent` the ones that
 // ended within `linger_ms` (so a reader polling every few seconds also sees a
-// short turn). Per turn: the agent, the channel type and conversation id it
+// short turn). Per turn: the agent, the channel type and chat id it
 // came through, what started it (`origin`, ADR 0376), the asking agent and
 // the asking turn of a consultation, and the tools it is waiting for, each
 // with the plugin that owns it. Never message text, tool input or output, a
@@ -55,7 +55,7 @@ function turnDto(deps: OperatorTurnsDeps, turn: LiveTurn): Record<string, unknow
     id: turn.id,
     agent_slug: turn.agentSlug,
     channel_type: turn.channelType ?? null,
-    conversation_id: turn.conversationId ?? null,
+    chat_id: turn.chatId ?? null,
     asked_by: turn.askedBy ?? null,
     asked_by_turn: turn.askedByTurn ?? null,
     origin: originDto(turn.origin),

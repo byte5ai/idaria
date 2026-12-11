@@ -1,21 +1,21 @@
 // Agent-dialogue utterance delivery — the effect behind `Step.say`.
 //
 // WHY THIS EXISTS. Two agent bots in one Teams group chat cannot hold a topic
-// conversation on their own, for three independent reasons:
+// chat on their own, for three independent reasons:
 //   1. Microsoft Teams does not deliver a bot's message to another bot, so
 //      agent A's post never becomes an inbound activity for agent B.
 //   2. A Conductor agent step's answer stays in the run context; nothing ever
-//      publishes it into the conversation.
-//   3. `conversationSendService.isPermitted` scopes proactive group posting to
-//      the agent that OWNS the conversation's ephemeral attachment — and
-//      `conductor_ephemeral_attachments` is UNIQUE per conversation, so a
+//      publishes it into the chat.
+//   3. `chatSendService.isPermitted` scopes proactive group posting to
+//      the agent that OWNS the chat's ephemeral attachment — and
+//      `conductor_ephemeral_attachments` is UNIQUE per chat, so a
 //      second speaker is structurally refused.
 // The dialogue is therefore relayed server-side: the Conductor runs the turns,
 // the transcript lives in the run context, and this service projects each turn
 // into the chat.
 //
 // AUTHORITY. This is not a bypass of the agent-ownership check — it replaces it
-// with a STRICTER, run-derived one: the target conversation's attachment must
+// with a STRICTER, run-derived one: the target chat's attachment must
 // belong to THIS run's workflow. Every participant of this run may speak;
 // nobody else may. A `pending` attachment (no workflow yet) is accepted because
 // `createEphemeralRun` creates and starts the run atomically — the first `say`
@@ -24,7 +24,7 @@
 import type { TargetedDeliveryOutcome } from '@idaria/channel-sdk';
 
 import { boundChannelErrorText, thrownChannelErrorText } from '../channels/channelErrorText.js';
-import type { ConversationSendRegistry } from '../channels/conversationSendRegistry.js';
+import type { ChatSendRegistry } from '../channels/chatSendRegistry.js';
 import type { EphemeralAttachment } from './ephemeralAttachmentsStore.js';
 
 /** Hard cap on one utterance. Teams truncates far above this; the cap is about
@@ -33,14 +33,14 @@ export const SAY_TEXT_MAX_CHARS = 4000;
 
 /**
  * Resolves the bot an agent speaks as — its OWN, or the
- * configured default bot when that routes to this agent in this conversation
+ * configured default bot when that routes to this agent in this chat
  * (`channelBotOwnership.speakingIdentityFor`). Absent (no registry) means no
  * agent can be shown to own an identity, and every say is refused.
  */
 export type AgentBotResolver = (
   agentSlug: string,
   channelType: string,
-  conversationId?: string,
+  chatId?: string,
 ) => { channelKey: string } | undefined;
 
 export interface ConductorSayInput {
@@ -54,7 +54,7 @@ export interface ConductorSayInput {
    *  in the text would be a second claim about the same thing. */
   speaker: string;
   channelType: string;
-  conversationId: string;
+  chatId: string;
   text: string;
   /**
    * ADR-0018 — the cast of a discussion run (`ctx.participants`). When set,
@@ -72,7 +72,7 @@ export type ConductorSayOutcome =
       /** Machine-readable cause, mirrored into the step result so a graph can see it. */
       reason:
         | 'no_workflow'
-        | 'no_conversation'
+        | 'no_chat'
         | 'empty_text'
         | 'no_attachment'
         | 'foreign_workflow'
@@ -81,7 +81,7 @@ export type ConductorSayOutcome =
         | 'peer_disabled'
         | 'not_granted'
         | 'channel_error'
-        /** ADR 0438 — the run's labels may not reach this conversation's readers. */
+        /** ADR 0438 — the run's labels may not reach this chat's readers. */
         | 'discretion';
       message: string;
     };
@@ -94,8 +94,8 @@ export type ConductorSayOutcome =
 export const TYPING_REFRESH_MS = 5_000;
 
 export interface ConductorSayDeps {
-  attachments: { getByConversation(channelType: string, channelKey: string): Promise<EphemeralAttachment | undefined> };
-  providers: Pick<ConversationSendRegistry, 'get'>;
+  attachments: { getByChat(channelType: string, channelKey: string): Promise<EphemeralAttachment | undefined> };
+  providers: Pick<ChatSendRegistry, 'get'>;
   /** Resolves the bot the speaking agent IS. Absent = nobody can be shown to
    *  own an identity, so nothing is posted. */
   identityFor?: AgentBotResolver;
@@ -106,7 +106,7 @@ export interface ConductorSayDeps {
    * here, the flip bites at the agent's very next turn. Absent = no gate
    * (no store wired), which is the pre-W1 behaviour.
    */
-  peerGate?: (channelType: string, conversationId: string, agentSlug: string) => Promise<boolean>;
+  peerGate?: (channelType: string, chatId: string, agentSlug: string) => Promise<boolean>;
   /** ADR-0018 — the same mutual-grant check the discussion start makes,
    *  re-evaluated per utterance of a discussion. Absent = no check. */
   mutualGrant?: (agentSlugA: string, agentSlugB: string, channelType: string) => Promise<boolean>;
@@ -115,7 +115,7 @@ export interface ConductorSayDeps {
 
 /** Strip every fenced ```json block. An agent step's machine verdict is for the
  *  transition guards — a wall of JSON in a human chat is noise, and re-posting
- *  it invites the next speaker to treat it as conversation content. */
+ *  it invites the next speaker to treat it as chat content. */
 export function stripFencedJson(text: string): string {
   return text.replace(/```json\s*\n[\s\S]*?```/g, '').trim();
 }
@@ -175,18 +175,18 @@ export class ConductorSayService {
    * nothing. The one thing it does honour is IDENTITY: the dots appear next to
    * the agent that is actually working.
    */
-  startTyping(input: Pick<ConductorSayInput, 'agentSlug' | 'channelType' | 'conversationId'>): () => void {
-    const conversationId = typeof input.conversationId === 'string' ? input.conversationId.trim() : '';
-    if (conversationId.length === 0) return () => undefined;
+  startTyping(input: Pick<ConductorSayInput, 'agentSlug' | 'channelType' | 'chatId'>): () => void {
+    const chatId = typeof input.chatId === 'string' ? input.chatId.trim() : '';
+    if (chatId.length === 0) return () => undefined;
 
     const provider = this.deps.providers.get(input.channelType);
     if (!provider?.sendTyping) return () => undefined;
 
-    const identity = this.deps.identityFor?.(input.agentSlug, input.channelType, input.conversationId);
+    const identity = this.deps.identityFor?.(input.agentSlug, input.channelType, input.chatId);
     if (!identity) return () => undefined;
 
     const tick = (): void => {
-      void provider.sendTyping?.(conversationId, { asChannelKey: identity.channelKey }).catch(() => undefined);
+      void provider.sendTyping?.(chatId, { asChannelKey: identity.channelKey }).catch(() => undefined);
     };
     tick();
     const handle = setInterval(tick, TYPING_REFRESH_MS);
@@ -196,7 +196,7 @@ export class ConductorSayService {
   }
 
   /**
-   * Publish one agent utterance into the run's bound conversation.
+   * Publish one agent utterance into the run's bound chat.
    *
    * NEVER throws: a run must not die because a chat was unreachable. Every
    * failure is a named outcome the caller mirrors into the step result
@@ -217,12 +217,12 @@ export class ConductorSayService {
       };
     }
 
-    const conversationId = typeof input.conversationId === 'string' ? input.conversationId.trim() : '';
-    if (conversationId.length === 0) {
+    const chatId = typeof input.chatId === 'string' ? input.chatId.trim() : '';
+    if (chatId.length === 0) {
       return {
         said: false,
-        reason: 'no_conversation',
-        message: 'run context carries no conversationId — a say step needs a bound conversation',
+        reason: 'no_chat',
+        message: 'run context carries no chatId — a say step needs a bound chat',
       };
     }
 
@@ -232,10 +232,10 @@ export class ConductorSayService {
     }
 
     const attachment = await this.deps.attachments
-      .getByConversation(input.channelType, conversationId)
+      .getByChat(input.channelType, chatId)
       .catch((err: unknown) => {
         this.deps.log?.(
-          `[conductor] say authority lookup failed for ${input.channelType}/${conversationId}: ${err instanceof Error ? err.message : String(err)}`,
+          `[conductor] say authority lookup failed for ${input.channelType}/${chatId}: ${err instanceof Error ? err.message : String(err)}`,
         );
         return undefined;
       });
@@ -245,14 +245,14 @@ export class ConductorSayService {
       return {
         said: false,
         reason: 'no_attachment',
-        message: `no ephemeral attachment binds ${input.channelType}/${conversationId} — this run holds no floor there`,
+        message: `no ephemeral attachment binds ${input.channelType}/${chatId} — this run holds no floor there`,
       };
     }
     if (attachment.workflowId !== null && attachment.workflowId !== workflowId) {
       return {
         said: false,
         reason: 'foreign_workflow',
-        message: `${input.channelType}/${conversationId} is bound to another workflow — refusing to speak into a foreign moderation`,
+        message: `${input.channelType}/${chatId} is bound to another workflow — refusing to speak into a foreign moderation`,
       };
     }
 
@@ -261,7 +261,7 @@ export class ConductorSayService {
       return {
         said: false,
         reason: 'no_provider',
-        message: `no conversation-send provider registered for channel type '${input.channelType}'`,
+        message: `no chat-send provider registered for channel type '${input.channelType}'`,
       };
     }
 
@@ -272,7 +272,7 @@ export class ConductorSayService {
     // avatar, and nobody in the chat can tell. Prefixing the text with a name
     // is not a fix — it is a second, weaker claim next to the sender the chat
     // actually shows. So a missing identity is a refusal, not a degradation.
-    const identity = this.deps.identityFor?.(input.agentSlug, input.channelType, input.conversationId);
+    const identity = this.deps.identityFor?.(input.agentSlug, input.channelType, input.chatId);
     if (!identity) {
       return {
         said: false,
@@ -286,15 +286,15 @@ export class ConductorSayService {
     // not enabled — a different fix than "provision a bot".
     if (
       this.deps.peerGate &&
-      !(await this.deps.peerGate(input.channelType, conversationId, input.agentSlug))
+      !(await this.deps.peerGate(input.channelType, chatId, input.agentSlug))
     ) {
       this.deps.log?.(
-        `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${conversationId} refused: agent-to-agent disabled (run ${input.runId})`,
+        `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${chatId} refused: agent-to-agent disabled (run ${input.runId})`,
       );
       return {
         said: false,
         reason: 'peer_disabled',
-        message: `agent '${input.agentSlug}' is not enabled for agent-to-agent conversation in ${input.channelType}/${conversationId} — an operator switched it off for the agent or for this chat`,
+        message: `agent '${input.agentSlug}' is not enabled for agent-to-agent chat in ${input.channelType}/${chatId} — an operator switched it off for the agent or for this chat`,
       };
     }
 
@@ -302,7 +302,7 @@ export class ConductorSayService {
     const ungranted = await this.firstUngrantedPartner(input);
     if (ungranted !== undefined) {
       this.deps.log?.(
-        `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${conversationId} refused: no mutual consultation grant with '${ungranted}' (run ${input.runId})`,
+        `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${chatId} refused: no mutual consultation grant with '${ungranted}' (run ${input.runId})`,
       );
       return {
         said: false,
@@ -313,8 +313,8 @@ export class ConductorSayService {
 
     let outcome: TargetedDeliveryOutcome;
     try {
-      outcome = await provider.sendToConversation(
-        conversationId,
+      outcome = await provider.sendToChat(
+        chatId,
         { text: formatUtterance(text) },
         { asChannelKey: identity.channelKey },
       );
@@ -329,7 +329,7 @@ export class ConductorSayService {
     }
     if (outcome.outcome !== 'delivered') {
       this.deps.log?.(
-        `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${conversationId} undelivered (${outcome.code}): ${outcome.message}`,
+        `[conductor] say by '${input.agentSlug}' into ${input.channelType}/${chatId} undelivered (${outcome.code}): ${outcome.message}`,
       );
       // ADR-0406 — the plugin's sentence is bounded before the run reads it.
       const message = boundChannelErrorText(
@@ -341,7 +341,7 @@ export class ConductorSayService {
       return { said: false, reason: 'channel_error', message };
     }
     this.deps.log?.(
-      `[conductor] say by '${input.agentSlug}' delivered into ${input.channelType}/${conversationId} as ${identity.channelKey} (run ${input.runId})`,
+      `[conductor] say by '${input.agentSlug}' delivered into ${input.channelType}/${chatId} as ${identity.channelKey} (run ${input.runId})`,
     );
     return { said: true };
   }

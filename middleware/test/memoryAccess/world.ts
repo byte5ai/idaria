@@ -1,5 +1,5 @@
 /**
- * The memory-access world: one fixed set of people, agents, conversations and
+ * The memory-access world: one fixed set of people, agents, chats and
  * memory items, each item carrying a canary string found nowhere else. The
  * oracle (`oracle.ts`) says which viewer may see which item; `seed.ts` writes
  * the items into a real store. Later suites read through every entry point and
@@ -27,7 +27,7 @@ export const USERS: Readonly<Record<UserKey, string>> = {
 
 export type AgentKey = 'atlas' | 'boreas';
 export const AGENT_KEYS: readonly AgentKey[] = ['atlas', 'boreas'];
-/** Agent slugs. Graph scopes are `<slug>::<conversation>`. */
+/** Agent slugs. Graph scopes are `<slug>::<chat>`. */
 export const AGENTS: Readonly<Record<AgentKey, string>> = {
   atlas: 'ma-atlas',
   boreas: 'ma-boreas',
@@ -42,7 +42,7 @@ export const AGENTS: Readonly<Record<AgentKey, string>> = {
  *  - `web`: a web chat turn. Since #1774 (ADR-0182) it carries the signed-in
  *    account's origin (`webAccountOrigin`): a one-person room per user, its
  *    own `user` tier under enforce/strict and a one-person audience under
- *    members. Each user has their own web conversation.
+ *    members. Each user has their own web chat.
  */
 export type ContextKey = 'dm' | 'room1' | 'room2' | 'web';
 export const CONTEXT_KEYS: readonly ContextKey[] = ['dm', 'room1', 'room2', 'web'];
@@ -62,8 +62,8 @@ export const CONTEXTS: Readonly<Record<ContextKey, ContextDef>> = {
   web: { key: 'web', kind: 'account', members: 'sender' },
 };
 
-/** The Teams conversation id of each context-bound context. */
-export const NATIVE_CONVERSATION: Readonly<Record<Exclude<ContextKey, 'web'>, string>> = {
+/** The Teams chat id of each context-bound context. */
+export const NATIVE_CHAT: Readonly<Record<Exclude<ContextKey, 'web'>, string>> = {
   dm: 'a:ma-dm-alice',
   room1: '19:ma-room-one@thread.tacv2',
   room2: '19:ma-room-two@thread.tacv2',
@@ -75,19 +75,19 @@ export function presentIn(ctx: ContextKey, sender: UserKey): readonly UserKey[] 
   return m === 'sender' ? [sender] : m;
 }
 
-/** The conversation part of a graph scope (before agent qualification). */
-export function conversationOf(ctx: ContextKey, sender: UserKey): string {
+/** The chat part of a graph scope (before agent qualification). */
+export function chatOf(ctx: ContextKey, sender: UserKey): string {
   return ctx === 'web' ? `http-ma-web-${sender}` : `teams-${ctx}`;
 }
 
-/** Graph scope `<slug>::<conversation>`; `legacy` is the pre-qualification form. */
+/** Graph scope `<slug>::<chat>`; `legacy` is the pre-qualification form. */
 export function graphScope(agent: AgentKey | 'legacy', ctx: ContextKey, sender: UserKey): string {
-  const conv = conversationOf(ctx, sender);
+  const conv = chatOf(ctx, sender);
   return agent === 'legacy' ? conv : `${AGENTS[agent]}::${conv}`;
 }
 
 /**
- * A search keyword shared by the turns of one conversation of one agent
+ * A search keyword shared by the turns of one chat of one agent
  * (`kx<agent><context><sender>`). Plain lowercase letters and digits, so both
  * backends' full-text search treat it as one token, and no keyword contains
  * another. Read paths cap results at 50; querying one keyword returns one
@@ -165,13 +165,13 @@ export const MK_VISIBILITIES: readonly MkVisibility[] = [
 
 /**
  * Who wrote a memory.
- *  - `conversation`: promoted out of a chat (`created_by` `auto:…`, not authored).
+ *  - `chat`: promoted out of a chat (`created_by` `auto:…`, not authored).
  *  - `operator`: written by a person (`manually_authored`, `created_by` `web:<id>`).
  *  - `auto-durable`: T3 durable auto-promotion, which also sets
- *    `manually_authored` but came out of a conversation (`created_by` `auto:…`).
+ *    `manually_authored` but came out of a chat (`created_by` `auto:…`).
  */
-export type Authorship = 'conversation' | 'operator' | 'auto-durable';
-export const AUTHORSHIPS: readonly Authorship[] = ['conversation', 'operator', 'auto-durable'];
+export type Authorship = 'chat' | 'operator' | 'auto-durable';
+export const AUTHORSHIPS: readonly Authorship[] = ['chat', 'operator', 'auto-durable'];
 
 /** Privacy Shield provenance (#1507, #1536). */
 export type Provenance = 'protected' | 'stamped-unprotected' | 'derived-from-unprotected-turn';
@@ -268,7 +268,7 @@ export interface ScratchItem {
   readonly tier: ScratchTier;
   /** The agent whose tree it is; `none` for the shared trees. */
   readonly agent: AgentKey | 'none';
-  /** For `transcript`, `chat-session`, `context-*`: whose conversation. */
+  /** For `transcript`, `chat-session`, `context-*`: whose chat. */
   readonly context?: ContextKey;
   readonly sender?: UserKey;
   /** For `members`: the owner set of the tier. */
@@ -413,7 +413,7 @@ export function buildWorld(): World {
     for (const owners of MK_OWNER_SETS) {
       for (const visibility of MK_VISIBILITIES) {
         for (const originAgent of [...AGENT_KEYS, 'none'] as const) {
-          for (const authorship of full ? AUTHORSHIPS : (['conversation'] as const)) {
+          for (const authorship of full ? AUTHORSHIPS : (['chat'] as const)) {
             for (const provenance of full ? PROVENANCES : (['protected'] as const)) {
               mks.push({
                 store: 'memorable-knowledge',
@@ -572,7 +572,7 @@ export function buildWorld(): World {
     const tenantMks = mks.filter(
       (m) =>
         m.tenant === tenant &&
-        m.authorship === 'conversation' &&
+        m.authorship === 'chat' &&
         m.provenance === 'protected' &&
         m.originAgent === 'none',
     );

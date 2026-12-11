@@ -3,7 +3,7 @@
  * "DB helpers", §5.6, INV-1/INV-2).
  *
  * A helper (`agent_helpers` row, tool `ask_<name>`) does part of ONE agent's
- * work on its own (often cheaper) model, without the conversation. It has no
+ * work on its own (often cheaper) model, without the chat. It has no
  * name or personality towards people; its output is the agent's own work. Its
  * envelope is a subset of its agent's: the agent's tools, the agent's model
  * policy, the agent's budget, nothing added.

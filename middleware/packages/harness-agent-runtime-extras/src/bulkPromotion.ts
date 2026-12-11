@@ -106,7 +106,7 @@ interface PromoteCandidate {
  * preview counts and the promote query (`t` = the Turn row, `$1` = tenant).
  */
 const PROMOTABLE_TURN_SQL = `
-            -- #1096 — tail-only Turns are conversation, not knowledge.
+            -- #1096 — tail-only Turns are chat, not knowledge.
             COALESCE((t.properties->>'tailOnly')::boolean, FALSE) = FALSE
             -- ADR-0190 (#1819) — an entry derived from it was deleted,
             -- discarded or merged away, or the turn proved unpromotable.
@@ -123,7 +123,7 @@ const HAS_PROMOTED_MK_SQL = `EXISTS (
                 AND mk.type = 'MemorableKnowledge'
             )`;
 
-/** The Agent a qualified turn scope (`<agentSlug>::<conversation>`) names. */
+/** The Agent a qualified turn scope (`<agentSlug>::<chat>`) names. */
 export function agentOfTurnScope(scope: string | null): string | undefined {
   if (!scope) return undefined;
   const at = scope.indexOf(AGENT_SCOPE_SEP);
@@ -356,7 +356,7 @@ export function createBulkPromotionService(
         // #2294 — the live path's discretion check, before any LLM call.
         if (!(await mayPromote(options, row))) {
           tally.skipped++;
-          log(`[discretion] bulk promotion of turn ${row.external_id} skipped: the turn carries another conversation's knowledge`);
+          log(`[discretion] bulk promotion of turn ${row.external_id} skipped: the turn carries another chat's knowledge`);
           // Retired, or every later run would pick the same high-significance
           // turns first and spend its whole promote limit on them.
           await retireTurnFromPromotion(deps.pool, deps.tenantId, row.external_id, 'discretion');

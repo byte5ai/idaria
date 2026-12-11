@@ -2,7 +2,7 @@
  * #1346 / #1086 — tools that need something only some channels put on the
  * turn are offered only where they can work.
  *
- *   - `discussion_start` / `discussion_partners` need a conversation the turn
+ *   - `discussion_start` / `discussion_partners` need a chat the turn
  *     can name plus the bot that received it (today: a Teams chat). The web
  *     chat installs `{ kind: 'http-chat', … }` and `CoreApi.handleTurnStream`
  *     installs `{ kind: 'channel', … }`; neither can host a discussion, and the
@@ -16,7 +16,7 @@ import { strict as assert } from 'node:assert';
 import {
   ambientTurnFrom,
   createDiscussionsCapability,
-  DiscussionNoConversationError,
+  DiscussionNoChatError,
 } from '../src/conductor/discussionHere.js';
 import {
   activate,
@@ -34,15 +34,15 @@ const HR_BOT = '28:aaaaaaaa-1111-2222-3333-444444444444';
 /** The three context shapes the kernel's producers install today. */
 const teamsContext = {
   channel: 'teams',
-  conversationRef: { conversation: { id: '19:chat@thread.v2' }, bot: { id: HR_BOT } },
+  chatRef: { conversation: { id: '19:chat@thread.v2' }, bot: { id: HR_BOT } },
 };
 const webChatContext = {
   channel: 'web',
-  conversationRef: { kind: 'http-chat', sessionScope: 'chat-tab-1', sessionId: 's-1' },
+  chatRef: { kind: 'http-chat', sessionScope: 'chat-tab-1', sessionId: 's-1' },
 };
 const coreApiContext = {
   channel: 'api',
-  conversationRef: { kind: 'channel', channelId: '@idaria/channel-api', conversationId: 'c-1' },
+  chatRef: { kind: 'channel', channelId: '@idaria/channel-api', chatId: 'c-1' },
 };
 
 function capabilityFor(context: unknown) {
@@ -74,7 +74,7 @@ describe('#1346 — conductorDiscussions.availableHere', () => {
   it('is false when the receiving bot belongs to no agent', () => {
     const foreignBot = {
       ...teamsContext,
-      conversationRef: { ...teamsContext.conversationRef, bot: { id: '28:someone-else' } },
+      chatRef: { ...teamsContext.chatRef, bot: { id: '28:someone-else' } },
     };
     assert.equal(capabilityFor(foreignBot).availableHere(), false);
   });
@@ -83,7 +83,7 @@ describe('#1346 — conductorDiscussions.availableHere', () => {
     await assert.rejects(
       () => capabilityFor(webChatContext).partnersHere(),
       (err: unknown) => {
-        assert.ok(err instanceof DiscussionNoConversationError);
+        assert.ok(err instanceof DiscussionNoChatError);
         assert.match(err.message, /not available in this chat/);
         assert.match(err.message, /Microsoft Teams/);
         assert.doesNotMatch(err.message, /did not come from one/);
@@ -146,7 +146,7 @@ describe('#1086 — manage_routine is offered only on a turn with a routines pri
     tenant: 'default',
     userId: 'u-1',
     channel: 'web',
-    conversationRef: webChatContext.conversationRef,
+    chatRef: webChatContext.chatRef,
     canTargetOthers: false,
   };
 

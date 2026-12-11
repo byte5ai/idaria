@@ -18,7 +18,7 @@ export const FIELD_MASK_PLACEHOLDER = '[masked]';
 const FIELD_WITHHELD_NOTICE_DE =
   'Einige Angaben bleiben hier maskiert, weil nicht alle in dieser Unterhaltung sie sehen dürfen.';
 const FIELD_WITHHELD_NOTICE_EN =
-  'Some details stay masked here because not everyone in this conversation may see them.';
+  'Some details stay masked here because not everyone in this chat may see them.';
 
 /** The note under an answer whose masked values were not restored for the room. */
 export const FIELD_WITHHELD_NOTICE = `${FIELD_WITHHELD_NOTICE_DE} / ${FIELD_WITHHELD_NOTICE_EN}`;

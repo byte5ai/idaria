@@ -116,6 +116,9 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'conductor_workflow_incidents',
   'conductor_workflow_versions',
   'conductor_workflows',
+  // Wave R3 — the former names of the chat relations (core 0161, knowledge-graph
+  // 0043). The applied migrations still create them before the rename, so they
+  // stay closed to plugin SQL.
   'conversation_link_requests',
   'conversation_message_events',
   'conversation_message_subscriptions',
@@ -124,6 +127,17 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'conversation_agent_presence',
   'conversation_team_invites',
   'conversation_room_access',
+  'notify_conversation_message_subscriptions_changed',
+  'observed_conversation_invites',
+  'teams_conversation_refs',
+  'chat_link_requests',
+  'chat_message_events',
+  'chat_message_subscriptions',
+  'chat_process_messages',
+  'chat_reservations',
+  'chat_agent_presence',
+  'chat_team_invites',
+  'chat_room_access',
   'credential_ask_deliveries',
   'credential_asks',
   'credential_grants',
@@ -179,10 +193,10 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'multi_orchestrator_settings',
   'notify_agents_changed',
   'notify_consultation_grants_changed',
-  'notify_conversation_message_subscriptions_changed',
+  'notify_chat_message_subscriptions_changed',
   'nudge_emissions',
   'nudge_state',
-  'observed_conversation_invites',
+  'observed_chat_invites',
   'open_card_questions',
   'operator_direct_sends',
   'platform_settings',
@@ -231,7 +245,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   // channel-teams' tables, created by core migrations 0009/0010 and the
   // attachment store. Owned by `@idaria/channel-teams`, see below.
   'teams_attachments',
-  'teams_conversation_refs',
+  'teams_chat_refs',
   'token_usage',
   'turn_receipts',
   // ADR-0415 — reads and releases through `turnUploads@1`.
@@ -257,7 +271,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
  * the residual ADR-0255 accepts until packages are signed.
  */
 export const PLUGIN_OWNED_KERNEL_RELATIONS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
-  '@idaria/channel-teams': new Set(['teams_attachments', 'teams_conversation_refs']),
+  '@idaria/channel-teams': new Set(['teams_attachments', 'teams_chat_refs']),
   '@idaria/dev-platform': new Set([
     'dev_github_app_installations',
     'dev_github_apps',

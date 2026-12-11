@@ -49,7 +49,7 @@ describe('#2088 blueprintUpdateReasons', () => {
   it('a change of what the kernel enforces, in any of the lists or the id', () => {
     for (const changed of [
       { ...DESCRIPTOR, omits: ['memory'] },
-      { ...DESCRIPTOR, adds: ['agent_turn', 'conversation_messages'] },
+      { ...DESCRIPTOR, adds: ['agent_turn', 'chat_messages'] },
       { ...DESCRIPTOR, requires: [] },
       { ...DESCRIPTOR, id: 'mediator' },
     ]) {

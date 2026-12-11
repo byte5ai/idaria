@@ -322,7 +322,7 @@ describe('CaptureFilteringKnowledgeGraph', () => {
       assistantAnswer: 'np',
       entityRefs: [],
     });
-    // #1096 — the conversation is recorded even when the turn is not worth
+    // #1096 — the chat is recorded even when the turn is not worth
     // remembering: the session tail is the model's only in-session memory.
     assert.equal(innerCalls, 1, 'inner.ingestTurn must be called');
     assert.equal(lastIngest?.tailOnly, true, 'flagged as a tail-only record');

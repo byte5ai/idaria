@@ -39,7 +39,7 @@ function agentRuntimeOver(graph: InMemoryKnowledgeGraph, responses: Parameters<t
 
 const GROUP_ORIGIN = {
   channelType: 'teams',
-  scope: { kind: 'conversation' as const, conversationId: '19:group@thread.v2' },
+  scope: { kind: 'chat' as const, chatId: '19:group@thread.v2' },
 };
 
 describe('a Teams turn files its run trace under the sender’s canonical cluster', () => {

@@ -56,7 +56,7 @@ const pluginInvokedIn = new AsyncLocalStorage<{ readonly turn: object | null | u
  * Runs `fn` as a tool handler a plugin started through `ctx.tools.invoke`.
  * Inside it {@link kernelTurnRecord} answers none for the turn the call was
  * made in: the turn's model did not dispatch this call, so the handler must
- * not read "this turn, this caller, this conversation" as a statement about
+ * not read "this turn, this caller, this chat" as a statement about
  * its own call. A turn that starts inside `fn` answers for itself.
  */
 export function runAsPluginInvokedHandler<T>(fn: () => T): T {
@@ -123,7 +123,7 @@ export interface KernelGraphReadView {
   readonly shielded: boolean;
   /** The agent and person of the turn ({@link kernelTurnIdentity}'s record). */
   readonly identity: AgentTurnIdentity | undefined;
-  /** The turn's id and own conversation, as the kernel bound them. */
+  /** The turn's id and own chat, as the kernel bound them. */
   readonly turnId?: string;
   readonly sessionScope?: string;
   /** The turn's privacy handle, as the kernel recorded it. */

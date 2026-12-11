@@ -20,17 +20,17 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
-import { buildToolCallContext, conversationPrincipal } from '@idaria/orchestrator';
+import { buildToolCallContext, chatPrincipal } from '@idaria/orchestrator';
 
-import { principalOfChannelUser } from '../src/channels/conversationMessages/wiring.js';
+import { principalOfChannelUser } from '../src/channels/chatMessages/wiring.js';
 
 function turn(channelType: string, origin: Record<string, unknown>, extra: Record<string, unknown> = {}): ChatTurnInput {
   return {
     userMessage: 'start a vote',
     origin: {
       channelType,
-      scope: { kind: 'conversation', conversationId: 'c-1' },
-      conversationType: 'group',
+      scope: { kind: 'chat', chatId: 'c-1' },
+      chatType: 'group',
       ...origin,
     },
     ...extra,
@@ -53,7 +53,7 @@ describe('K1 — the caller of a tool call is the same principal as the author o
       );
       const context = buildToolCallContext('nora-test', input);
       // One helper for both paths: the caller and the author of a message.
-      assert.equal(principalOfChannelUser({ id: c.id }), conversationPrincipal(c.id));
+      assert.equal(principalOfChannelUser({ id: c.id }), chatPrincipal(c.id));
       assert.equal(context.callerPrincipalId, principalOfChannelUser({ id: c.id }));
       assert.equal(context.callerPrincipalId, `user:${c.id.toLowerCase()}`);
     });

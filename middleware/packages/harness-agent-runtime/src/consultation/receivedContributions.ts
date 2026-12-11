@@ -2,7 +2,7 @@
  * ADR-0390 — what colleagues contributed to a turn, kept with the turn.
  *
  * A consulted colleague answers as itself (ADR-0379): its message stands in
- * the conversation next to the asking agent's, and the asking agent's stored
+ * the chat next to the asking agent's, and the asking agent's stored
  * turn held neither the message nor the fact that it exists. In the next
  * round the agent could not tell what its colleague had already delivered.
  *
@@ -12,7 +12,7 @@
  * when the model could not read it. Nothing is restored and nothing is taken
  * from the colleague's side. The list is written with the turn's row
  * (`TurnRecordWriter`) and shown again by the context tail of the same
- * conversation, as the colleague's message and never as the agent's words.
+ * chat, as the colleague's message and never as the agent's words.
  */
 
 import type { TurnColleagueContribution } from '@idaria/plugin-api';
@@ -86,6 +86,6 @@ export function shownContributionsReference(
   const parts = [...included]
     .sort((a, b) => (a.turnId < b.turnId ? 1 : a.turnId > b.turnId ? -1 : 0))
     .flatMap((hit) => hit.colleagueContributions ?? [])
-    .flatMap((c) => (c.text !== undefined ? [`Earlier message of ${c.speaker} in this conversation:\n${c.text}`] : []));
+    .flatMap((c) => (c.text !== undefined ? [`Earlier message of ${c.speaker} in this chat:\n${c.text}`] : []));
   return parts.length > 0 ? parts.join('\n\n') : undefined;
 }

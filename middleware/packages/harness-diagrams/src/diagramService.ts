@@ -56,7 +56,7 @@ export interface DiagramServiceOptions {
   onPersisted?: (key: string) => Promise<void>;
   /**
    * ADR-0178 — may the current turn read this brand-asset key? An upload is
-   * readable only in the conversation it was sent in. Absent (an older
+   * readable only in the chat it was sent in. Absent (an older
    * kernel without the check) = no brand asset is read.
    */
   isKeyReadableHere?: (storageKey: string) => Promise<boolean>;
@@ -174,7 +174,7 @@ export class DiagramService {
     const readable = (await this.options.isKeyReadableHere?.(storageKey)) === true;
     if (!readable) {
       throw new Error(
-        'Brand asset not available in this conversation: the logo file must be uploaded in this chat. ' +
+        'Brand asset not available in this chat: the logo file must be uploaded in this chat. ' +
           'Ask the user to send the logo here, or render the diagram without it.',
       );
     }

@@ -23,9 +23,9 @@ function harness(opts?: {
   refs?: Map<string, unknown>;
 }): {
   service: ReturnType<typeof createTargetedDeliveryService>;
-  sent: Array<{ principalId: string; conversationRef?: unknown }>;
+  sent: Array<{ principalId: string; chatRef?: unknown }>;
 } {
-  const sent: Array<{ principalId: string; conversationRef?: unknown }> = [];
+  const sent: Array<{ principalId: string; chatRef?: unknown }> = [];
   const providers = new TargetedSendRegistry();
   if (!opts?.noProvider) {
     const provider: TargetedSendProvider = {
@@ -33,7 +33,7 @@ function harness(opts?: {
       sendToUser: async (target) => {
         sent.push(target);
         if (opts?.unreachableFor?.includes(target.principalId)) {
-          return { outcome: 'unreachable', code: 'no_binding', message: 'no 1:1 conversation known' };
+          return { outcome: 'unreachable', code: 'no_binding', message: 'no 1:1 chat known' };
         }
         return { outcome: 'delivered' };
       },
@@ -51,7 +51,7 @@ function harness(opts?: {
             return opts?.members ?? lookup([]);
           },
         }),
-    ...(opts?.refs ? { lookupConversationRefs: async () => opts.refs! } : {}),
+    ...(opts?.refs ? { lookupChatRefs: async () => opts.refs! } : {}),
   });
   return { service, sent };
 }
@@ -86,11 +86,11 @@ describe('targeted delivery — user principal', () => {
     assert.deepEqual(report.diagnostics, []);
   });
 
-  it('passes the cached conversationRef through when the kernel has one', async () => {
+  it('passes the cached chatRef through when the kernel has one', async () => {
     const refs = new Map<string, unknown>([['jane@co.com', { convId: 'c-1' }]]);
     const { service, sent } = harness({ refs });
     await service.sendToPrincipal({ channelType: 'teams', principal: 'user:jane@co.com', message: { text: 'hi' } });
-    assert.deepEqual(sent[0]!.conversationRef, { convId: 'c-1' });
+    assert.deepEqual(sent[0]!.chatRef, { convId: 'c-1' });
   });
 
   it("reports 'invalid_principal' for garbage — no throw", async () => {

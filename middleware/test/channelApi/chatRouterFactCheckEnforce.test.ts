@@ -65,7 +65,7 @@ async function enforcedWire(verdict: FactCheckVerdict): Promise<Record<string, u
       rateLimiter: createRateLimiter(),
       core: {
         handleTurnStream(turn: IncomingTurn) {
-          return service.chatStream({ userMessage: turn.text, sessionScope: turn.conversationId });
+          return service.chatStream({ userMessage: turn.text, sessionScope: turn.chatId });
         },
       },
     }),
@@ -75,7 +75,7 @@ async function enforcedWire(verdict: FactCheckVerdict): Promise<Record<string, u
   const res = await client.fetch('/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${created.token}` },
-    body: JSON.stringify({ message: 'Wie hoch war der Umsatz?', conversationId: 'conv-enforce' }),
+    body: JSON.stringify({ message: 'Wie hoch war der Umsatz?', chatId: 'conv-enforce' }),
   });
   assert.equal(res.status, 200);
   const body = await res.text();

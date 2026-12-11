@@ -131,7 +131,7 @@ export const BOUNDARY_PRESETS: readonly BoundaryPreset[] = [
     category: 'communication',
     labelKey: 'presetNoCompetitor',
     prompt:
-      'You must NEVER discuss, compare, or comment on competitor products or services. If asked, politely redirect the conversation to your own offerings.',
+      'You must NEVER discuss, compare, or comment on competitor products or services. If asked, politely redirect the chat to your own offerings.',
   },
 ];
 

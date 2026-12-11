@@ -34,7 +34,7 @@ function makeWorker(opts: {
   responded?: string[];
   noSender?: boolean;
 }) {
-  const sent: Array<{ conversationRef: unknown; text: string; approval?: ApprovalReminder }> = [];
+  const sent: Array<{ chatRef: unknown; text: string; approval?: ApprovalReminder }> = [];
   const openClaims: string[] = [];
   const reminderClaims: string[] = [];
   const unreachableCalls: Array<{ id: string; unreachable: boolean }> = [];
@@ -59,8 +59,8 @@ function makeWorker(opts: {
     },
   } as unknown as ConductorChannelBindingStore;
   const sender: ProactiveSenderLike = {
-    async send({ conversationRef, message, approval }) {
-      sent.push({ conversationRef, text: message.text, ...(approval ? { approval } : {}) });
+    async send({ chatRef, message, approval }) {
+      sent.push({ chatRef, text: message.text, ...(approval ? { approval } : {}) });
     },
   };
   const worker = new ConductorAwaitWorker({
@@ -151,7 +151,7 @@ describe('ConductorAwaitWorker — open notice (#2569)', () => {
       responded: ['alice'],
     });
     await worker.tick();
-    assert.deepEqual(sent.map((s) => s.conversationRef), [{ conv: 'B' }]);
+    assert.deepEqual(sent.map((s) => s.chatRef), [{ conv: 'B' }]);
   });
 });
 

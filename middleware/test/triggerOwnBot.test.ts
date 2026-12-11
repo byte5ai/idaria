@@ -1,6 +1,6 @@
 /**
  * Spec 2042 §5.3 × §5.12 — triggers and routines deliver through the bot the
- * conversation came through, and an agent's own bot never feeds its hooks.
+ * chat came through, and an agent's own bot never feeds its hooks.
  */
 
 import { strict as assert } from 'node:assert';
@@ -38,8 +38,8 @@ describe('isOwnBotAuthor', () => {
 
 describe('asChannelKeyOf', () => {
   it('reads the bot a delivery ref names, normalised; none for the shared bot', () => {
-    assert.equal(asChannelKeyOf({ kind: 'channel', conversationId: '42', asChannelKey: ' Slack-Bot:U0ABC ' }), 'slack-bot:u0abc');
-    assert.equal(asChannelKeyOf({ kind: 'channel', conversationId: '42' }), undefined);
+    assert.equal(asChannelKeyOf({ kind: 'channel', chatId: '42', asChannelKey: ' Slack-Bot:U0ABC ' }), 'slack-bot:u0abc');
+    assert.equal(asChannelKeyOf({ kind: 'channel', chatId: '42' }), undefined);
     assert.equal(asChannelKeyOf({ asChannelKey: '' }), undefined);
     assert.equal(asChannelKeyOf('42'), undefined);
   });
@@ -51,7 +51,7 @@ function trigger(deliveryRef: unknown): Trigger {
     agentId: 'id-mira',
     agentSlug: 'mira',
     origin: 'agent',
-    contextKind: 'conversation',
+    contextKind: 'chat',
     contextId: 'telegram:42',
     liveContext: false,
     deliveryChannel: 'telegram',
@@ -60,12 +60,12 @@ function trigger(deliveryRef: unknown): Trigger {
 }
 
 function gateWith(ownKey: string | undefined) {
-  const sent: Array<{ conversationRef: unknown; message: SemanticAnswer }> = [];
+  const sent: Array<{ chatRef: unknown; message: SemanticAnswer }> = [];
   const registry = new InMemoryProactiveSenderRegistry();
   const sender: ProactiveSender = {
     channel: 'telegram',
     async send(opts) {
-      sent.push({ conversationRef: opts.conversationRef, message: opts.message as SemanticAnswer });
+      sent.push({ chatRef: opts.chatRef, message: opts.message as SemanticAnswer });
     },
   };
   registry.register(sender);
@@ -79,13 +79,13 @@ function gateWith(ownKey: string | undefined) {
 }
 
 describe('proactive gate and an own bot', () => {
-  const viaMira = { kind: 'channel', channelId: '@idaria/channel-telegram', conversationId: '42', asChannelKey: MIRA_BOT };
+  const viaMira = { kind: 'channel', channelId: '@idaria/channel-telegram', chatId: '42', asChannelKey: MIRA_BOT };
 
   it("delivers through the agent's own bot while it is still the agent's", async () => {
     const { gate, sent } = gateWith(MIRA_BOT);
     const outcome = await gate.send(trigger(viaMira), { text: 'Reminder', speaker: SPEAKER } as SemanticAnswer);
     assert.deepEqual(outcome, { delivered: true });
-    assert.deepEqual(sent[0]?.conversationRef, viaMira);
+    assert.deepEqual(sent[0]?.chatRef, viaMira);
     assert.equal(sent[0]?.message.speaker?.kind, 'agent');
   });
 
@@ -104,9 +104,9 @@ describe('proactive gate and an own bot', () => {
     assert.deepEqual(await gate.sendWindow(trigger(viaMira), new Date()), { ok: false, drop: 'bot_no_longer_agents' });
   });
 
-  it('a conversation of the shared bot is delivered as before', async () => {
+  it('a chat of the shared bot is delivered as before', async () => {
     const { gate, sent } = gateWith(undefined);
-    const outcome = await gate.send(trigger({ kind: 'channel', conversationId: '42' }), { text: 'Reminder' } as SemanticAnswer);
+    const outcome = await gate.send(trigger({ kind: 'channel', chatId: '42' }), { text: 'Reminder' } as SemanticAnswer);
     assert.deepEqual(outcome, { delivered: true });
     assert.equal(sent.length, 1);
   });
@@ -116,7 +116,7 @@ describe('routines integration for channels without tenants', () => {
   it('a turn with conductorBinding false opens the scope but binds nothing for reminders', async () => {
     const captured: unknown[] = [];
     const integ = createRoutinesIntegration({} as RoutinesHandle, (info) => captured.push(info));
-    const run = integ.beginRoutineTurn({ userId: 'u-1', channel: 'telegram', conversationRef: { conversationId: '-100777' }, conductorBinding: false });
+    const run = integ.beginRoutineTurn({ userId: 'u-1', channel: 'telegram', chatRef: { chatId: '-100777' }, conductorBinding: false });
     assert.equal(await run(async () => routineTurnContext.current()?.userId), 'u-1');
     assert.deepEqual(captured, []);
   });
@@ -140,14 +140,14 @@ describe('routines integration for channels without tenants', () => {
     integ.publishProactiveSend('telegram', async (_ref, message) => {
       seen.push(message);
     });
-    await senderRegistry.get('telegram')!.send({ conversationRef: {}, message: { text: 'hi', speaker: SPEAKER } as never });
+    await senderRegistry.get('telegram')!.send({ chatRef: {}, message: { text: 'hi', speaker: SPEAKER } as never });
     assert.deepEqual(seen, [{ text: 'hi', speaker: SPEAKER }]);
   });
 
   it('files a turn without a tenant under the deployment tenant', async () => {
     const captured: Array<string | undefined> = [];
     const integ = createRoutinesIntegration({} as RoutinesHandle, (info) => captured.push(info.tenant), 'tenant-x');
-    const run = integ.beginRoutineTurn({ userId: 'u-1', channel: 'telegram', conversationRef: { kind: 'channel', conversationId: '42' } });
+    const run = integ.beginRoutineTurn({ userId: 'u-1', channel: 'telegram', chatRef: { kind: 'channel', chatId: '42' } });
     const tenant = await run(async () => routineTurnContext.current()?.tenant);
     assert.equal(tenant, 'tenant-x');
     assert.deepEqual(captured, ['tenant-x']);
@@ -161,7 +161,7 @@ describe('hooks and an own bot', () => {
       agentId: 'id-mira',
       agentSlug: 'mira',
       origin: 'agent',
-      contextKind: 'conversation',
+      contextKind: 'chat',
       contextId: 'telegram:42',
       deliveryChannel: 'telegram',
       deliveryRef: hookRef,
@@ -177,20 +177,20 @@ describe('hooks and an own bot', () => {
       eventSources: () => [],
     } as never);
     return service.onEvent(
-      'conversation.message.created',
-      { channelType: 'telegram', conversationId: '42', messageId: 'm1', authorId: '42', receivedByChannelKey },
+      'chat.message.created',
+      { channelType: 'telegram', chatId: '42', messageId: 'm1', authorId: '42', receivedByChannelKey },
       'telegram:42:m1',
     );
   }
 
   it("a hook set on an agent's own bot hears only what that bot received (a Telegram DM has one chat id for every bot)", async () => {
-    const viaMira = { kind: 'channel', conversationId: '42', asChannelKey: MIRA_BOT };
+    const viaMira = { kind: 'channel', chatId: '42', asChannelKey: MIRA_BOT };
     assert.equal(await heard(viaMira, MIRA_BOT), 1);
     assert.equal(await heard(viaMira, 'tg:7000000002'), 0);
     assert.equal(await heard(viaMira, 'tg:999'), 0);
   });
 
-  it('a hook of the shared bot hears the conversation as before', async () => {
-    assert.equal(await heard({ kind: 'channel', conversationId: '42' }, 'tg:999'), 1);
+  it('a hook of the shared bot hears the chat as before', async () => {
+    assert.equal(await heard({ kind: 'channel', chatId: '42' }, 'tg:999'), 1);
   });
 });

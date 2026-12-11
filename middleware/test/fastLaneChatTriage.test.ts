@@ -7,7 +7,7 @@
  *     misses are reasoned; the prompt is masked through the privacy shield's
  *     stored-text scope and skipped under the force-shielded policy; the
  *     channel filter; the shared learned store feeds the triage and books
- *     executions; the previous query of a conversation rides along;
+ *     executions; the previous query of a chat rides along;
  *   - wrapper (harness-agent-runtime): a hit streams text_delta + done, is
  *     recorded through the session logger and never calls the inner agent;
  *     an agent decision passes the route as `routeHint`; commands,
@@ -249,7 +249,7 @@ describe('fast-lane chat triage — service', () => {
     assert.equal(parseFastLaneChannels(' Teams , web ')('teams'), true);
   });
 
-  it('follow-up: the previous query of the conversation rides in the next prompt', async () => {
+  it('follow-up: the previous query of the chat rides in the next prompt', async () => {
     const h = serviceHarness();
     await h.triage('Geburtstage im Januar', { sessionKey: 'sess-1' });
     await h.triage('und im Februar?', { sessionKey: 'sess-1' });
@@ -260,7 +260,7 @@ describe('fast-lane chat triage — service', () => {
     assert.ok(!h.prompts[0]?.content.includes('PREVIOUS QUERY'));
     assert.ok(h.prompts[2]?.content.startsWith('PREVIOUS QUERY: user asked "Geburtstage im Januar" → {"tool":"odoo_query"'));
     assert.equal(h.prompts[3]?.content, h.prompts[2]?.content, 'router and planner share the message');
-    assert.ok(!h.prompts[4]?.content.includes('PREVIOUS QUERY'), 'never across conversations');
+    assert.ok(!h.prompts[4]?.content.includes('PREVIOUS QUERY'), 'never across chats');
   });
 
   it('shared store: active learned plans are offered and their executions booked', async () => {

@@ -350,7 +350,7 @@ function guardedByParent(
  * is therefore not part of the text; the tool name is enough to call it.
  *
  * Stays on a single line for that reason, and states the delegation contract —
- * the helper starts from an empty conversation and answers exactly once, so
+ * the helper starts from an empty chat and answers exactly once, so
  * a question that leans on context the parent has will come back wrong.
  *
  * The skill description is operator- or import-supplied text that lands in
@@ -369,7 +369,7 @@ export function helperToolDescription(
     ...(scope ? [`Handles: ${scope}`] : []),
     'Its answer is your own work: use it in your reply without naming, quoting or' +
       ' crediting the helper.',
-    'It sees none of this conversation and cannot ask follow-up questions, so' +
+    'It sees none of this chat and cannot ask follow-up questions, so' +
       ' send one self-contained question and expect a single answer back.',
   ].join(' ');
 }

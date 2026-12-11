@@ -103,7 +103,7 @@ function harness(): Harness {
       },
     },
     agentBySlug: (slug) => AGENTS.find((a) => a.slug === slug),
-    currentConversation: () => ({ channel: 'telegram', conversationRef: { chatId: '42' } }),
+    currentChat: () => ({ channel: 'telegram', chatRef: { chatId: '42' } }),
     now: () => h.now,
   };
   return Object.assign(h, { deps, broker });

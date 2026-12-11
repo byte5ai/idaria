@@ -1059,7 +1059,7 @@ describe('#2707: a name the kernel publishes is the kernel\'s to provide and rep
   const impl = { kernel: true };
   // Published by the kernel after plugins activate; free while they do
   // (`conductorAwaitResolver` as its second major since ADR 0446).
-  const LATE = ['mcp', 'conductorAwaitResolver', 'conversationContext', 'routinesIntegration', 'turnReceiptStore'];
+  const LATE = ['mcp', 'conductorAwaitResolver', 'chatContext', 'routinesIntegration', 'turnReceiptStore'];
 
   it('an installed plugin cannot claim one before the kernel publishes it, whatever it declares', () => {
     for (const name of LATE) {

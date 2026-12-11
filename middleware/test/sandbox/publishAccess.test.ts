@@ -176,13 +176,13 @@ describe('checkPublishAccess — a real grant permits the SHARED direction too',
 });
 
 describe('checkPublishAccess — non-personal scopes cannot hold a share grant (fail closed)', () => {
-  it('a conversation-scoped caller (no resolvable Principal) is denied even with a matching grant on file', async () => {
+  it('a chat-scoped caller (no resolvable Principal) is denied even with a matching grant on file', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
     const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
       { store, grants, groups },
-      { appId: 'todo-app', callerScopeKey: 'conversation::abc123', capability: 'write' },
+      { appId: 'todo-app', callerScopeKey: 'chat::abc123', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'principal_unresolvable' });
   });

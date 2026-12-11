@@ -84,7 +84,7 @@ describe('#2319 · ask notices', () => {
         sent.push(`${channelType}|${principal}|${message.speaker.kind}`);
         return channelType === 'telegram';
       },
-      sendToConversation: async () => undefined,
+      sendToChat: async () => undefined,
     });
     assert.equal(await notices.notifyOwner(sampleAsk(), { credentialName: 'x', agentName: 'Clara' }), true);
     assert.deepEqual(sent, ['telegram|user:telegram:9|system']);
@@ -96,12 +96,12 @@ describe('#2319 · ask notices', () => {
         throw new Error('kg down');
       },
       sendToUser: async () => true,
-      sendToConversation: async () => {
+      sendToChat: async () => {
         throw new Error('gone');
       },
     });
     assert.equal(await notices.notifyOwner(sampleAsk(), { credentialName: 'x', agentName: 'Clara' }), false);
-    await notices.deliverDecision(sampleAsk({ status: 'approved' }), { channel: 'web', conversationRef: {} }, { credentialName: 'x', agentName: 'Clara' });
+    await notices.deliverDecision(sampleAsk({ status: 'approved' }), { channel: 'web', chatRef: {} }, { credentialName: 'x', agentName: 'Clara' });
   });
 
   it('word the decision plainly', () => {
@@ -252,13 +252,13 @@ describe('#2319 · wireCredentialBroker', () => {
       },
       agentBySlug: (slug) => (slug === agent.slug ? agent : undefined),
       agentById: (id) => (id === agent.id ? agent : undefined),
-      currentConversation: () => undefined,
+      currentChat: () => undefined,
       getConfigStore: () => undefined,
       notices: {
         language: () => 'en',
         ownerChannels: async () => [],
         sendToUser: async () => false,
-        sendToConversation: async (channel, _ref, message) => {
+        sendToChat: async (channel, _ref, message) => {
           posted.push(`${channel}|${message.text}`);
         },
       },
@@ -272,7 +272,7 @@ describe('#2319 · wireCredentialBroker', () => {
     await wiring.grants.put(agent.id, svc.id, 'op');
     assert.deepEqual(await wiring.reachOf(agent.id), [{ credentialId: svc.id, name: 'github', kind: 'service', host: 'api.github.com' }]);
 
-    await wiring.deliveries.put({ askId: 'ask-9', agentId: agent.id, channel: 'web', conversationRef: { sessionId: 's1' } });
+    await wiring.deliveries.put({ askId: 'ask-9', agentId: agent.id, channel: 'web', chatRef: { sessionId: 's1' } });
     const decided = sampleAsk({ id: 'ask-9', credentialId: svc.id, status: 'approved' });
     await wiring.onAskResolved(decided);
     await wiring.onAskResolved(decided);

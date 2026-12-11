@@ -94,7 +94,7 @@ export type { MemoryAxes, MemoryAxis } from '@idaria/channel-sdk';
  * `'members'` (member-scoped memory) quarantines a context turn exactly like
  * `'enforce-strict'` here: no agent tier, no transcript trees. What it adds is
  * outside the memory tree: graph recall and `query_knowledge_graph` follow the
- * owner rule (everyone present owns the knowledge) instead of one conversation.
+ * owner rule (everyone present owns the knowledge) instead of one chat.
  */
 export type ContextMemoryEnforcement = 'enforce' | 'enforce-strict' | 'members';
 
@@ -240,9 +240,9 @@ export function effectiveMemoryScope(
   // `enforce-strict` narrows further to `ro:core-notes`: the shared notes and
   // `_*` trees stay readable, the transcript trees (`sessions`,
   // `chat-sessions`) do not. Every session transcript lands in one flat tree,
-  // keyed by conversation and not by context or even agent (decision A3a), so
-  // `ro:core` let a Telegram turn read a Teams conversation word for word —
-  // the opposite of what strict promises. The turn's own conversation still
+  // keyed by chat and not by context or even agent (decision A3a), so
+  // `ro:core` let a Telegram turn read a Teams chat word for word —
+  // the opposite of what strict promises. The turn's own chat still
   // reaches the model through recall, which strict restricts to it.
   return strict
     ? ['ro:core-notes', ...patterns]
@@ -270,7 +270,7 @@ const CORE_PREFIXES = [
   '/memories/chat-sessions/',
 ];
 
-/** `core` without the conversation transcripts — the `enforce-strict` grant. */
+/** `core` without the chat transcripts — the `enforce-strict` grant. */
 const CORE_NOTES_PREFIXES = ['/memories/core/'];
 
 /**
@@ -296,7 +296,7 @@ const CORE_NOTES_PREFIXES = ['/memories/core/'];
  * root store at boot or by a re-seed purge.
  *
  * `/memories/sessions/` and `/memories/chat-sessions/`: every agent's
- * conversation transcripts in one flat tree (decision A3a). The same plain
+ * chat transcripts in one flat tree (decision A3a). The same plain
  * `core` grant let one context-free turn `delete /memories/sessions` and wipe
  * the transcripts of every agent, or rename a forged file into it. They are
  * written by the kernel only — `SessionLogger` and `ChatSessionStore` get the

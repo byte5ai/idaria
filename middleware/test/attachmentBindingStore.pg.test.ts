@@ -23,6 +23,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { PostgresAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
@@ -56,6 +57,8 @@ describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
     await pool.query(SCHEMA);
     // ADR-0415 — the store writes the upload facts of migration 0148.
     await pool.query(readFileSync(new URL('../migrations/0148_turn_uploads.sql', import.meta.url), 'utf8'));
+    // The store reads today's column name (core 0161).
+    await applyChatRename(pool);
     store = new PostgresAttachmentBindingStore(pool);
   });
 
@@ -71,18 +74,18 @@ describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
   });
 
   it('records the minting room and reads it back', async () => {
-    await store.bindIfAbsent(key, { scopeKind: 'conversation', scopeRef: 'teams::conv-A' });
+    await store.bindIfAbsent(key, { scopeKind: 'chat', scopeRef: 'teams::conv-A' });
     assert.deepEqual(await store.get(key), {
-      scopeKind: 'conversation',
+      scopeKind: 'chat',
       scopeRef: 'teams::conv-A',
     });
   });
 
   it('does NOT overwrite an existing binding', async () => {
     // The security clause. An UPSERT here would hand the handle to conv-B.
-    await store.bindIfAbsent(key, { scopeKind: 'conversation', scopeRef: 'teams::conv-B' });
+    await store.bindIfAbsent(key, { scopeKind: 'chat', scopeRef: 'teams::conv-B' });
     assert.deepEqual(await store.get(key), {
-      scopeKind: 'conversation',
+      scopeKind: 'chat',
       scopeRef: 'teams::conv-A',
     });
   });
@@ -92,9 +95,9 @@ describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
     // a 23505, and exactly one room ends up owning the handle.
     const raced = `att/${mark}/raced.pdf`;
     await Promise.all([
-      store.bindIfAbsent(raced, { scopeKind: 'conversation', scopeRef: 'room-1' }),
-      store.bindIfAbsent(raced, { scopeKind: 'conversation', scopeRef: 'room-2' }),
-      store.bindIfAbsent(raced, { scopeKind: 'conversation', scopeRef: 'room-3' }),
+      store.bindIfAbsent(raced, { scopeKind: 'chat', scopeRef: 'room-1' }),
+      store.bindIfAbsent(raced, { scopeKind: 'chat', scopeRef: 'room-2' }),
+      store.bindIfAbsent(raced, { scopeKind: 'chat', scopeRef: 'room-3' }),
     ]);
     const winner = await store.get(raced);
     assert.ok(winner);
@@ -131,7 +134,7 @@ describe('#1960 migration 0114 drops bindings of generated outputs', { skip: !pg
   it('removes Office and Diagrams rows and keeps uploads', async () => {
     for (const key of [officeKey, diagramKey, uploadKey]) {
       await pool.query(
-        `INSERT INTO attachment_scope_bindings (storage_key, scope_kind, scope_ref) VALUES ($1, 'conversation', 'x')`,
+        `INSERT INTO attachment_scope_bindings (storage_key, scope_kind, scope_ref) VALUES ($1, 'chat', 'x')`,
         [key],
       );
     }

@@ -6,10 +6,10 @@
  * the Teams card chip) follow it.
  *
  * - `channel_default` (the default until OD-5 is settled): today's behaviour,
- *   the text line on the first answer of a conversation scope, channel chips
+ *   the text line on the first answer of a chat scope, channel chips
  *   on every answer.
  * - `per_answer`: every visible marker on every answer.
- * - `per_conversation`: the first answer of an agent in a conversation, again
+ * - `per_chat`: the first answer of an agent in a chat, again
  *   when a different agent speaks, and after a pause.
  *
  * Fail-safe direction as everywhere in the disclosure code: any doubt (no
@@ -19,14 +19,14 @@
 export const AI_DISCLOSURE_FREQUENCIES = [
   'channel_default',
   'per_answer',
-  'per_conversation',
+  'per_chat',
 ] as const;
 
 export type AiDisclosureFrequency = (typeof AI_DISCLOSURE_FREQUENCIES)[number];
 
 export const DEFAULT_AI_DISCLOSURE_FREQUENCY: AiDisclosureFrequency = 'channel_default';
 
-/** Pause after which `per_conversation` shows the marker again. */
+/** Pause after which `per_chat` shows the marker again. */
 export const DEFAULT_DISCLOSURE_PAUSE_MINUTES = 60;
 
 export function isAiDisclosureFrequency(value: unknown): value is AiDisclosureFrequency {
@@ -44,7 +44,7 @@ export interface DisclosureMarkers {
   readonly chip: boolean;
 }
 
-/** What `per_conversation` remembers about the last answer of a scope. */
+/** What `per_chat` remembers about the last answer of a scope. */
 export interface DisclosureMarkerState {
   readonly agentId: string | undefined;
   /** Epoch ms of the last answer in the scope. */
@@ -72,7 +72,7 @@ export interface DecideDisclosureMarkersInput {
   /** Whether this is the first answer of the scope (today's text-line rule). */
   readonly firstTurnOfScope: boolean;
   readonly scope: string | undefined;
-  /** The speaking agent, for `per_conversation`. */
+  /** The speaking agent, for `per_chat`. */
   readonly agentId: string | undefined;
   readonly now: number;
   readonly pauseMinutes?: number;
@@ -82,7 +82,7 @@ export interface DecideDisclosureMarkersInput {
 const ALL_MARKERS: DisclosureMarkers = Object.freeze({ textLine: true, chip: true });
 const NO_MARKERS: DisclosureMarkers = Object.freeze({ textLine: false, chip: false });
 
-function perConversationDue(input: DecideDisclosureMarkersInput): boolean {
+function perChatDue(input: DecideDisclosureMarkersInput): boolean {
   const { scope, store } = input;
   if (scope === undefined || store === undefined) return true;
   try {
@@ -107,7 +107,7 @@ export function decideDisclosureMarkers(input: DecideDisclosureMarkersInput): Di
       return input.firstTurnOfScope ? ALL_MARKERS : Object.freeze({ textLine: false, chip: true });
     case 'per_answer':
       return ALL_MARKERS;
-    case 'per_conversation':
-      return perConversationDue(input) ? ALL_MARKERS : NO_MARKERS;
+    case 'per_chat':
+      return perChatDue(input) ? ALL_MARKERS : NO_MARKERS;
   }
 }

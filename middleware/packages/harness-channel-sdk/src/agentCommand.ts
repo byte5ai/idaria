@@ -3,9 +3,9 @@
  *
  * In a channel without one identity per agent, a user picks an agent with a
  * command the management layer stores as their selection for this
- * conversation, confirmed by a short `system` notice:
+ * chat, confirmed by a short `system` notice:
  *
- *   /agent Mira     select Mira for me in this conversation
+ *   /agent Mira     select Mira for me in this chat
  *   /agent          clear my selection (the binding or default applies again)
  *   /agents         list the agents available to me here
  *
@@ -37,8 +37,8 @@ export function parseAgentCommand(text: string): AgentCommand | undefined {
 
 export interface AgentSelectionContext {
   readonly channelType: string;
-  /** The conversation the selection is for. */
-  readonly conversationKey: string;
+  /** The chat the selection is for. */
+  readonly chatKey: string;
   /** The sender, `user:<id>`. */
   readonly principal: string;
   /** Locale for the notice text (`de`, `en`). */

@@ -40,7 +40,7 @@
  * --------------------------------------------------
  * Teams threads minted before the `v2` split all end `@thread.skype`; the
  * split later gave channels `@thread.tacv2` and group chats `@thread.v2`, and
- * older conversations kept the original suffix. The tenant chat listing
+ * older chats kept the original suffix. The tenant chat listing
  * (`GET /me/chats`, behind the target picker) returns them with
  * `chatType: 'group'` and a member roster — Graph itself calling them chats —
  * and this module used to answer `'unrecognised'` for exactly those ids. The
@@ -103,7 +103,7 @@ export type TeamsTargetClassification =
   | (ClassificationBase & { readonly kind: 'unrecognised' });
 
 /**
- * Conversation-id suffixes, as Teams spells them. Matched case-insensitively
+ * Chat-id suffixes, as Teams spells them. Matched case-insensitively
  * because the casing varies between the client, the Graph payloads and the
  * places an operator copies from, and none of that variation is meaningful.
  *
@@ -117,8 +117,8 @@ const GROUP_CHAT_SUFFIX = /@thread\.v2$/i;
 const LEGACY_GROUP_CHAT_SUFFIX = /@thread\.skype$/i;
 const ONE_ON_ONE_SUFFIX = /@unq\.gbl\.spaces$/i;
 
-/** Every conversation id Teams hands out starts with the `19:` prefix. */
-const CONVERSATION_PREFIX = /^19:.+/;
+/** Every chat id Teams hands out starts with the `19:` prefix. */
+const TEAMS_THREAD_ID_PREFIX = /^19:.+/;
 
 /** A hyphenated GUID in the canonical 8-4-4-4-12 form. */
 const DASHED_GUID = /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
@@ -153,13 +153,13 @@ export function classifyTeamsInstallTarget(value: string): TeamsTargetClassifica
   const id = value.trim();
   if (id === '') return { kind: 'unrecognised', id };
 
-  if (CONVERSATION_PREFIX.test(id)) {
+  if (TEAMS_THREAD_ID_PREFIX.test(id)) {
     if (CHANNEL_SUFFIX.test(id)) return { kind: 'channel', id };
     if (GROUP_CHAT_SUFFIX.test(id)) return { kind: 'group-chat', id };
     if (LEGACY_GROUP_CHAT_SUFFIX.test(id)) return { kind: 'group-chat', id };
     if (ONE_ON_ONE_SUFFIX.test(id)) return { kind: 'one-on-one-chat', id };
     // A `19:` id with a suffix we do not know is NOT quietly treated as a
-    // chat: Teams has more conversation kinds than this module handles, and
+    // chat: Teams has more chat kinds than this module handles, and
     // installing into the wrong one is a real action with a real audience.
     return { kind: 'unrecognised', id };
   }

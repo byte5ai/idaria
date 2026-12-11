@@ -9,8 +9,8 @@ import { parseSessionScope } from '../packages/harness-channel-sdk/src/scopeId.j
 /**
  * Session transcripts under `enforce-strict`.
  *
- * `SessionLogger` writes every conversation's transcript into one flat tree,
- * `/memories/sessions/<scope>/<day>.md`, keyed by conversation and not by
+ * `SessionLogger` writes every chat's transcript into one flat tree,
+ * `/memories/sessions/<scope>/<day>.md`, keyed by chat and not by
  * context or agent. A context turn in strict mode could still read all of it
  * through the `memory` tool, because strict granted `ro:core` and `core`
  * includes the transcript trees. Strict now grants `ro:core-notes`: the shared
@@ -38,7 +38,7 @@ async function bound(mode: ContextMemoryMode): Promise<{
 }
 
 describe('session transcripts and enforce-strict', () => {
-  it('a strict context turn cannot read or list another conversation’s transcript', async () => {
+  it('a strict context turn cannot read or list another chat’s transcript', async () => {
     const { view } = await bound('enforce-strict');
     assert.doesNotMatch(await view(TRANSCRIPT), /4,2 Mio/);
     assert.doesNotMatch(await view('/memories/sessions'), /conv-kranich/);

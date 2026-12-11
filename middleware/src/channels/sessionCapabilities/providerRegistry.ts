@@ -1,7 +1,7 @@
 // One provider per channel type, owned by the channel plugin that registered
-// it (#2043). The same lifecycle as `ConversationRosterRegistry`, for the same
+// it (#2043). The same lifecycle as `ChatRosterRegistry`, for the same
 // reasons: the first registrant owns the channel type (a hijacked readiness
-// check would declare a conversation ready that is not), re-registering your
+// check would declare a chat ready that is not), re-registering your
 // own provider is allowed, and a channel's deactivation drops exactly its own
 // contributions. Used for readiness providers and meeting sources.
 

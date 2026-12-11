@@ -121,7 +121,7 @@ describe('backfillGraph keeps tail-only turns tail-only (#2612)', () => {
     assert.equal(await hits('narwhal'), 0, 'a scoped turn is not recalled after the backfill');
   });
 
-  it('the conversation keeps all three turns as its tail, all tail-only, with no entity', async () => {
+  it('the chat keeps all three turns as its tail, all tail-only, with no entity', async () => {
     const { restored } = await loggedAndReplayed();
     const view = await restored.getSession('conv-a');
     assert.ok(view);
@@ -169,7 +169,7 @@ for (const agentSlug of [undefined, 'default'] as const) {
       await store.writeFile(path, markdown.split('<!-- tail-only -->\n').join(''));
       assert.ok(!(await store.readFile(path)).includes('<!-- tail-only -->'));
 
-      // A second conversation the graph lost (only in the transcript).
+      // A second chat the graph lost (only in the transcript).
       const transcriptOnly = new SessionLogger(store, new InMemoryKnowledgeGraph());
       await transcriptOnly.log({
         scope: 'conv-lost',
@@ -235,7 +235,7 @@ describe('backfillGraph keeps restored turns out of recall (#2724)', () => {
       assistantAnswer: 'the ibis budget is approved',
       entityRefs: [{ system: 'odoo', model: 'res.partner', id: 5, displayName: 'Partner 5', op: 'read' }],
     });
-    // A conversation only the transcript still holds.
+    // A chat only the transcript still holds.
     const lost = new SessionLogger(store, new InMemoryKnowledgeGraph());
     await lost.log({
       scope: 'conv-gone',

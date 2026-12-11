@@ -17,8 +17,8 @@ import {
  */
 const EVERY_KIND: readonly ScopeId[] = [
   { kind: 'personal', userId: 'u1' },
-  { kind: 'conversation', conversationId: 'c1' },
-  { kind: 'conversation', channelId: 'teams', conversationId: 'c1' },
+  { kind: 'chat', chatId: 'c1' },
+  { kind: 'chat', channelId: 'teams', chatId: 'c1' },
   { kind: 'group', groupRef: 'g1' },
   { kind: 'org', orgId: 'o1' },
   { kind: 'system', origin: 'routine', id: 'r1' },
@@ -53,7 +53,7 @@ describe('#575 parseSessionScope — the values the tree actually produces', () 
 
   it("classifies 'teams-unknown' as unscoped/shared — it has a LIVE producer", () => {
     // omadia-byte5-plugins channel-teams/src/teamsBot.ts:440-441 —
-    // `conversation?.id ?? 'unknown'` + `teams-${conversationId}`.
+    // `conversation?.id ?? 'unknown'` + `teams-${chatId}`.
     assert.deepEqual(parseSessionScope('teams-unknown'), {
       kind: 'unscoped',
       reason: 'shared',
@@ -91,11 +91,11 @@ describe('#575 parseSessionScope — the values the tree actually produces', () 
     assert.equal(scope.kind === 'system' && scope.id, 'slug:uuid');
   });
 
-  it('splits the CoreApi `channelId::conversationId` form on the FIRST separator', () => {
+  it('splits the CoreApi `channelId::chatId` form on the FIRST separator', () => {
     assert.deepEqual(parseSessionScope('teams::conv::with::colons'), {
-      kind: 'conversation',
+      kind: 'chat',
       channelId: 'teams',
-      conversationId: 'conv::with::colons',
+      chatId: 'conv::with::colons',
     });
   });
 
@@ -105,7 +105,7 @@ describe('#575 parseSessionScope — the values the tree actually produces', () 
     // D7 migrates the PRODUCERS; the adapter stays conservative.
     for (const raw of ['teams-19:abc@thread.tacv2', 'telegram:12345', 'my-chat-tab', 'http-cli']) {
       const scope = parseSessionScope(raw);
-      assert.deepEqual(scope, { kind: 'conversation', conversationId: raw }, `raw=${raw}`);
+      assert.deepEqual(scope, { kind: 'chat', chatId: raw }, `raw=${raw}`);
     }
   });
 
@@ -224,7 +224,7 @@ describe('#575 D3 — scopeGraphKey is injective where sanitizeScope was not', (
   it('does NOT let a scope spelled like a produced key land in that partition (#2277)', () => {
     // Every key the digest branch emits is itself graph-safe. A web chat may
     // name its own sessionId ([A-Za-z0-9_-]{1,80}), so a passthrough of that
-    // shape would pick another conversation's partition.
+    // shape would pick another chat's partition.
     for (const raw of ['teams:19:abc@thread', 'conductor:run1:step2', '///', 'x'.repeat(90)]) {
       const key = scopeGraphKey(raw);
       assert.notEqual(scopeGraphKey(key), key, `raw=${raw} key=${key}`);

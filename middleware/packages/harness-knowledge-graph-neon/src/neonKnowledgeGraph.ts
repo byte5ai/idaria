@@ -6,8 +6,8 @@ import {
   agentInvocationNodeId,
   agentScopePrefix,
   authSubjectProps,
-  CONVERSATION_HISTORY_NODE_TYPES,
-  type ConversationHistoryPurgeFilter,
+  CHAT_HISTORY_NODE_TYPES,
+  type ChatHistoryPurgeFilter,
   channelIdentityNodeId,
   parseChannelIdentityNodeId,
   type UserChannelIdentity,
@@ -463,7 +463,7 @@ function mkProtectedSql(alias: string, tenantParam: string): string {
  * object id (a Teams turn stores it as `user_id`, Teams auto-promotion as
  * memory owner) and the identity's `<kind>:<id>` (a Telegram, Slack, … turn
  * stores it as `user_id`). `tenant` and `user` are placeholders; no rows when
- * `user` is NULL. The conversation purge and the memory purge both use it, so
+ * `user` is NULL. The chat purge and the memory purge both use it, so
  * the two halves of a user purge agree on who the person is.
  */
 function personIdsSql(tenant: string, user: string): string {
@@ -1972,7 +1972,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
           AND p.type = 'Plan'
           AND ($2::text IS NULL OR p.user_id = $2)
           -- Per-agent isolation: Plan.scope is the qualified
-          -- agentSlug::conversation (top-level column). Restrict to the
+          -- agentSlug::chat (top-level column). Restrict to the
           -- active Agent; the 'default::' branch keeps legacy plans reachable.
           AND ($5::text IS NULL
             OR p.scope LIKE $5 || '%'
@@ -2150,7 +2150,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         AND ($2::text IS NULL OR user_id = $2)
         AND ($4::text IS NULL OR scope <> $4)
         AND ($5::text[] IS NULL OR external_id <> ALL($5::text[]))
-        -- #1096 — tail-only turns are conversation, not knowledge: the
+        -- #1096 — tail-only turns are chat, not knowledge: the
         -- session tail reads them, cross-session recall must not.
         AND COALESCE((properties->>'tailOnly')::boolean, FALSE) = FALSE
         -- Per-agent isolation: when a prefix is given, restrict to the
@@ -3692,8 +3692,8 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   }
 
   /**
-   * #1334 — the ONE selection both {@link countConversationHistory} and
-   * {@link purgeConversationHistory} run, as a CTE ending in `selection(id)`.
+   * #1334 — the ONE selection both {@link countChatHistory} and
+   * {@link purgeChatHistory} run, as a CTE ending in `selection(id)`.
    * Sharing the text is what makes the preview count the number the purge
    * deletes. Params: `$1` tenant, `$2` agent scope prefix (nullable), `$3`
    * user id (nullable), `$4` the directly-selected node types.
@@ -3701,7 +3701,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
    *   - `user_ids` — the idaria user id plus the AAD object ids of its channel
    *                  identities: a Teams Turn / Session stores the AAD id in
    *                  user_id, its Run the idaria id
-   *   - `roots`    — conversation nodes of the matching scope / user; a Turn
+   *   - `roots`    — chat nodes of the matching scope / user; a Turn
    *                  also matches by its BELONGS_TO edge to the user cluster
    *   - `steps`    — PlanSteps of a selected Plan (a step may carry no user)
    *   - `facts`    — Facts derived ONLY from selected Turns; a Fact that a
@@ -3709,14 +3709,14 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
    *   - `sessions` — a Session goes once none of its Turns survive; on the
    *                  user axis only a Session that user had a part in
    */
-  private conversationHistorySelection(filter: ConversationHistoryPurgeFilter): {
+  private chatHistorySelection(filter: ChatHistoryPurgeFilter): {
     cte: string;
     params: unknown[];
   } {
     if (filter.tenantId !== this.tenantId) {
       throw Object.assign(new Error('tenant_mismatch'), { code: 'tenant_mismatch' });
     }
-    // #1753 (ADR-0323) — $5: unqualified conversation keys; a node matches
+    // #1753 (ADR-0323) — $5: unqualified chat keys; a node matches
     // its bare key or `<any agent>::<key>` (keys hold no ':').
     const scopeMatches = (alias: string): string =>
       `($2::text IS NULL
@@ -3831,16 +3831,16 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         this.tenantId,
         filter.agentSlug !== undefined ? agentScopePrefix(filter.agentSlug) : null,
         filter.userId ?? null,
-        [...CONVERSATION_HISTORY_NODE_TYPES],
-        filter.conversationScopes !== undefined ? [...filter.conversationScopes] : null,
+        [...CHAT_HISTORY_NODE_TYPES],
+        filter.chatScopes !== undefined ? [...filter.chatScopes] : null,
       ],
     };
   }
 
-  async countConversationHistory(
-    filter: ConversationHistoryPurgeFilter,
+  async countChatHistory(
+    filter: ChatHistoryPurgeFilter,
   ): Promise<{ count: number }> {
-    const { cte, params } = this.conversationHistorySelection(filter);
+    const { cte, params } = this.chatHistorySelection(filter);
     const res = await this.pool.query<{ count: string }>(
       `${cte} SELECT COUNT(*)::text AS count FROM selection`,
       params,
@@ -3848,10 +3848,10 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     return { count: Number(res.rows[0]?.count ?? '0') };
   }
 
-  async purgeConversationHistory(
-    filter: ConversationHistoryPurgeFilter,
+  async purgeChatHistory(
+    filter: ChatHistoryPurgeFilter,
   ): Promise<{ deletedNodes: number }> {
-    const { cte, params } = this.conversationHistorySelection(filter);
+    const { cte, params } = this.chatHistorySelection(filter);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -4223,7 +4223,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
           ($9::jsonb IS NOT NULL
             -- An operator-authored row, not an auto-promoted durable one: T3
             -- durable auto-promotion also sets manually_authored, and that row
-            -- came out of a conversation (created_by 'auto:…').
+            -- came out of a chat (created_by 'auto:…').
             AND (properties->'acl_owners' @> $9::jsonb
               OR (manually_authored = true AND COALESCE(properties->>'created_by', '') NOT LIKE 'auto:%'))
             AND (

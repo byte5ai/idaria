@@ -34,7 +34,7 @@ function makeRoutine(id: string): Routine {
     cron: '*/30 * * * *',
     prompt: 'Hi.',
     channel: 'teams',
-    conversationRef: {},
+    chatRef: {},
     status: 'active',
     timeoutMs: 600_000,
     createdAt: now,

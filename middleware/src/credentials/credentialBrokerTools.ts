@@ -90,7 +90,7 @@ export const credentialRequestToolSpec: NativeToolSpec = {
 export const credentialAskToolSpec: NativeToolSpec = {
   name: CREDENTIAL_ASK_TOOL_NAME,
   description:
-    'Ask the owner of a personal credential you were granted for permission to use it for the person you work for. The owner gets a notice and decides; you get "pending" now, and the decision is posted to this conversation later. Do not ask again while an ask is pending. State the purpose plainly; the owner reads it. An approval holds for this person through you only, and only for the service the credential declares; once approved, use credential_request.',
+    'Ask the owner of a personal credential you were granted for permission to use it for the person you work for. The owner gets a notice and decides; you get "pending" now, and the decision is posted to this chat later. Do not ask again while an ask is pending. State the purpose plainly; the owner reads it. An approval holds for this person through you only, and only for the service the credential declares; once approved, use credential_request.',
   input_schema: {
     type: 'object',
     properties: {
@@ -121,8 +121,8 @@ export interface CredentialBrokerToolDeps {
   readonly deliveries: Pick<CredentialAskDeliveryStore, 'put'>;
   readonly notices: Pick<CredentialAskNotices, 'notifyOwner'>;
   readonly agentBySlug: (slug: string) => CredentialBrokerAgent | undefined;
-  /** The asking conversation as the channel's reply handle (`routineTurnContext`). */
-  readonly currentConversation: () => { readonly channel: string; readonly conversationRef: unknown } | undefined;
+  /** The asking chat as the channel's reply handle (`routineTurnContext`). */
+  readonly currentChat: () => { readonly channel: string; readonly chatRef: unknown } | undefined;
   readonly now?: () => Date;
   readonly log?: (message: string) => void;
 }
@@ -177,7 +177,7 @@ function openCall(deps: CredentialBrokerToolDeps, rawInput: unknown): CallFrame 
   const input = isRecord(rawInput) ? rawInput : {};
   const named = IDENTITY_FIELDS.find((field) => input[field] !== undefined);
   if (named) {
-    return refuse('identity_from_turn', `\`${named}\` is not accepted: who is calling, and through which agent, comes from the conversation, never from the input.`);
+    return refuse('identity_from_turn', `\`${named}\` is not accepted: who is calling, and through which agent, comes from the chat, never from the input.`);
   }
   // #2507 — the account the kernel established for the turn.
   const accountUserId = kernelTurnIdentity()?.accountUserId;
@@ -360,7 +360,7 @@ function pendingText(ask: CredentialAsk, ownerNotified: boolean, deliversHere: b
     note: [
       ownerNotified ? 'The owner was notified.' : 'The owner will see the ask in their inbox.',
       deliversHere
-        ? 'Their decision will be posted to this conversation.'
+        ? 'Their decision will be posted to this chat.'
         : 'Their decision cannot be posted here; the user should ask again later.',
       'Tell the user it is pending; do not use the credential before then. Once approved, use credential_request.',
     ].join(' '),
@@ -422,12 +422,12 @@ export function createCredentialAskHandler(deps: CredentialBrokerToolDeps): Hand
               }
             : {}),
         });
-        const conversation = deps.currentConversation();
-        if (conversation) {
-          await deps.deliveries.put({ askId: ask.id, agentId: frame.agent.id, ...conversation });
+        const chat = deps.currentChat();
+        if (chat) {
+          await deps.deliveries.put({ askId: ask.id, agentId: frame.agent.id, ...chat });
         }
         const notified = await deps.notices.notifyOwner(ask, { credentialName: credential.name, agentName: frame.agent.name });
-        return pendingText(ask, notified, conversation !== undefined);
+        return pendingText(ask, notified, chat !== undefined);
       });
     } catch (err) {
       if (err instanceof CredentialAskRejectedError) {

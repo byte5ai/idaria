@@ -133,9 +133,9 @@ export function roster(people: readonly Person[], complete = true): ChatParticip
   return Object.assign(async () => Promise.resolve(list), complete ? { completeRoster: true } : {});
 }
 
-export const teamsGroup = (conversationId: string): TurnOrigin => ({
+export const teamsGroup = (chatId: string): TurnOrigin => ({
   channelType: 'teams',
-  scope: parseSessionScope(`msteams::${conversationId}`),
+  scope: parseSessionScope(`msteams::${chatId}`),
   container: { kind: 'team', id: 'team-alpha' },
 });
 export const teamsDm = (person: Person): TurnOrigin => ({
@@ -169,7 +169,7 @@ export function world(mode: ContextMemoryMode = 'members'): World {
         provider: model.provider(),
         model: 'test',
         // ADR-0428 — the agent's automatic memory switch is on: its turns are
-        // knowledge, recallable across conversations.
+        // knowledge, recallable across chats.
         memoryExtractionAllowed: () => Promise.resolve(true),
         maxTokens: 1024,
         maxToolIterations: 4,

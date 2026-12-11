@@ -33,7 +33,7 @@ describe('routineTarget — isColdStartTarget', () => {
     assert.equal(isColdStartTarget(target), true);
   });
 
-  it('rejects a plain Bot Framework conversation reference (warm path)', () => {
+  it('rejects a plain Bot Framework chat reference (warm path)', () => {
     // The legacy/warm value has no `kind: 'coldStart'` discriminator and
     // MUST be treated as an already-resolved reference.
     const warm = { conversation: { id: '19:abc@thread.skype' }, serviceUrl: 'x' };

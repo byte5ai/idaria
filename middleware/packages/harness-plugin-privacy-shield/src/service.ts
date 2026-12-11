@@ -178,7 +178,7 @@ interface V4ReceiptAccum {
    *  distinct value. Keyed by the value's surrogate (server-side state,
    *  dropped with the turn); the receipt gets the PII-free records only. */
   readonly promptSpans: Map<string, PromptMaskedSpanInfo>;
-  /** #1541 — spans masked in text from earlier conversations, one per
+  /** #1541 — spans masked in text from earlier chats, one per
    *  distinct value not already booked as the user's own. */
   readonly contextSpans: Map<string, PromptMaskedSpanInfo>;
   /** #1562 — free text of this turn went through the detectors. */

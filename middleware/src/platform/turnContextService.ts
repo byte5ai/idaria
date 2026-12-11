@@ -34,12 +34,12 @@ export function turnContextFacade(): TurnContextService {
       // No id, no turn: the tool call is answered wherever the turn id is.
       if (call === undefined || agentSlug === undefined || nonEmpty(record?.turnId) === undefined) return undefined;
       const channelType = nonEmpty(call.channelType);
-      const conversationId = nonEmpty(call.conversationId);
+      const chatId = nonEmpty(call.chatId);
       const callerPrincipalId = nonEmpty(call.callerPrincipalId);
       const copy: TurnContextToolCall = {
         agentSlug,
         ...(channelType !== undefined ? { channelType } : {}),
-        ...(conversationId !== undefined ? { conversationId } : {}),
+        ...(chatId !== undefined ? { chatId } : {}),
         ...(callerPrincipalId !== undefined ? { callerPrincipalId } : {}),
       };
       return Object.freeze(copy);

@@ -17,7 +17,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { ConversationSendProvider, TargetedMessage } from '@idaria/channel-sdk';
+import type { ChatSendProvider, TargetedMessage } from '@idaria/channel-sdk';
 import type { LlmProvider } from '@idaria/llm-provider';
 import { InMemoryNudgeRegistry, type EntityRefBus, type KnowledgeGraph, type MemoryStore } from '@idaria/plugin-api';
 
@@ -25,13 +25,13 @@ import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/bui
 import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
-import { ConversationMessageHub } from '../src/channels/conversationMessages/hub.js';
-import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
-import { createConversationSendService } from '../src/channels/conversationSendService.js';
+import { ChatMessageHub } from '../src/channels/chatMessages/hub.js';
+import { createProcessChatMessagesService } from '../src/channels/chatMessages/service.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
+import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
 import { InMemoryOpenCardQuestionStore } from '../src/channels/openCardQuestions.js';
-import { ENGINE, FULL_ACCESS, messageEvent } from './_helpers/conversationMessagesFixture.js';
+import { ENGINE, FULL_ACCESS, messageEvent } from './_helpers/chatMessagesFixture.js';
 
 const MIRA_ID = '00000000-0000-4000-8000-00000000a7a1';
 const MIRA_BOT = 'tg:7000000001';
@@ -95,24 +95,24 @@ async function setup() {
   const registry = await registryWithMiraBot();
   const identityFor = (slug: string, channelType: string) => registry.botFor(slug, channelType);
   const openQuestions = new InMemoryOpenCardQuestionStore();
-  const posted: Array<{ conversationId: string; message: TargetedMessage; asChannelKey?: string }> = [];
-  const telegram: ConversationSendProvider = {
+  const posted: Array<{ chatId: string; message: TargetedMessage; asChannelKey?: string }> = [];
+  const telegram: ChatSendProvider = {
     channelType: 'telegram',
     supports: { asChannelKey: true },
-    sendToConversation: (conversationId, message, opts) => {
-      posted.push({ conversationId, message, ...(opts?.asChannelKey ? { asChannelKey: opts.asChannelKey } : {}) });
-      return Promise.resolve({ outcome: 'delivered', messageId: '4711', conversationId });
+    sendToChat: (chatId, message, opts) => {
+      posted.push({ chatId, message, ...(opts?.asChannelKey ? { asChannelKey: opts.asChannelKey } : {}) });
+      return Promise.resolve({ outcome: 'delivered', messageId: '4711', chatId });
     },
   };
-  const providers = new ConversationSendRegistry();
+  const providers = new ChatSendRegistry();
   providers.register('@idaria/channel-telegram', telegram);
-  const send = createConversationSendService({
+  const send = createChatSendService({
     providers,
     ownBot: { identityFor } as never,
     openQuestions,
   });
-  const hub = new ConversationMessageHub({
-    store: new InMemoryConversationMessageStore(),
+  const hub = new ChatMessageHub({
+    store: new InMemoryChatMessageStore(),
     typedReplies: { store: openQuestions },
     resolveAgent: (slug) => (slug === 'mira' ? { id: MIRA_ID, slug, blueprint: 'moderator' } : undefined),
     identityFor,
@@ -121,8 +121,8 @@ async function setup() {
     processAccess: () => Promise.resolve(FULL_ACCESS),
     groundFor: () => Promise.resolve(undefined),
   });
-  const service = createProcessConversationMessagesService({ hub, callerPluginId: ENGINE });
-  const scope = { agentSlug: 'mira', channelType: 'telegram', conversationId: GROUP, processId: 'f1' };
+  const service = createProcessChatMessagesService({ hub, callerPluginId: ENGINE });
+  const scope = { agentSlug: 'mira', channelType: 'telegram', chatId: GROUP, processId: 'f1' };
   return { registry, send, hub, service, scope, posted, openQuestions };
 }
 
@@ -130,7 +130,7 @@ const reply = (receivedBy: string, messageId: string) =>
   messageEvent({
     channelId: '@idaria/channel-telegram',
     channelType: 'telegram',
-    conversationId: GROUP,
+    chatId: GROUP,
     receivedByChannelKey: receivedBy,
     messageId,
     text: '2',
@@ -147,11 +147,11 @@ describe("a poll on an agent's own Telegram bot, answered in plain text (criteri
 
   it('the poll goes out as numbered text through exactly the agent’s bot and stays open', async () => {
     const h = await setup();
-    const outcome = await h.send.sendToConversation(
+    const outcome = await h.send.sendToChat(
       {
         agentSlug: 'mira',
         channelType: 'telegram',
-        conversationId: GROUP,
+        chatId: GROUP,
         message: { text: 'Mittag?', poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } },
       } as never,
       { subscriptions: [] } as never,
@@ -168,11 +168,11 @@ describe("a poll on an agent's own Telegram bot, answered in plain text (criteri
 
   it('a typed "2" received by the agent’s bot is the card_answer, and the channel starts no turn', async () => {
     const h = await setup();
-    await h.send.sendToConversation(
+    await h.send.sendToChat(
       {
         agentSlug: 'mira',
         channelType: 'telegram',
-        conversationId: GROUP,
+        chatId: GROUP,
         message: { text: 'Mittag?', poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } },
       } as never,
       { subscriptions: [] } as never,
@@ -188,11 +188,11 @@ describe("a poll on an agent's own Telegram bot, answered in plain text (criteri
 
   it('the same reply through the shared bot is not the agent’s answer', async () => {
     const h = await setup();
-    await h.send.sendToConversation(
+    await h.send.sendToChat(
       {
         agentSlug: 'mira',
         channelType: 'telegram',
-        conversationId: GROUP,
+        chatId: GROUP,
         message: { text: 'Mittag?', poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } },
       } as never,
       { subscriptions: [] } as never,

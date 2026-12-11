@@ -145,7 +145,7 @@ test('the delegation tool description carries the skill description + contract',
     without,
     'Helper of this agent, not a colleague: hand it a focused part of your' +
       ' own work. Its answer is your own work: use it in your reply without naming,' +
-      ' quoting or crediting the helper. It sees none of this conversation and cannot' +
+      ' quoting or crediting the helper. It sees none of this chat and cannot' +
       ' ask follow-up questions, so send one self-contained question and expect a' +
       ' single answer back.',
   );

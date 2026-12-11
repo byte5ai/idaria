@@ -48,7 +48,7 @@ function fakeGraph(counts: { history?: Record<string, number>; mk?: Record<strin
       counts.fails
         ? Promise.reject(new Error('graph down'))
         : Promise.resolve({ count: counts.mk?.[filter.originAgent ?? ''] ?? 0 }),
-    countConversationHistory: (filter: { agentSlug?: string }) =>
+    countChatHistory: (filter: { agentSlug?: string }) =>
       counts.fails
         ? Promise.reject(new Error('graph down'))
         : Promise.resolve({ count: counts.history?.[filter.agentSlug ?? ''] ?? 0 }),

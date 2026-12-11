@@ -1,14 +1,14 @@
 /**
- * A `system` notice the kernel owes a conversation outside an inbound turn
+ * A `system` notice the kernel owes a chat outside an inbound turn
  * (spec 2042 INV-7, §5.10): when an agent's service ends (disabled, deleted,
- * blueprint plugin removed), each affected home conversation is told. Never
+ * blueprint plugin removed), each affected home chat is told. Never
  * attributed to an agent. Inbound turns get their notice from routing
  * directly (`ResolveResult.notice`).
  */
 export interface SystemNoticeRequest {
   readonly kind: 'agent_deleted' | 'agent_disabled' | 'blueprint_plugin_removed';
   readonly channelType: string;
-  /** The conversation (channel key or channel-native conversation id). */
+  /** The chat (channel key or channel-native chat id). */
   readonly channelKey: string;
   readonly agentId: string;
   /** The name the agent wore, for the sentence. */

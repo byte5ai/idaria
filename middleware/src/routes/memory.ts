@@ -185,7 +185,7 @@ async function readableSourceTurns(
   return { kept, dropped, ...(originAgent ? { originAgent } : {}) };
 }
 
-/** The agent slug of a qualified graph scope (`<slug>::<conversation>`). */
+/** The agent slug of a qualified graph scope (`<slug>::<chat>`). */
 function agentOfScope(scope: unknown): string | undefined {
   if (typeof scope !== 'string') return undefined;
   const at = scope.indexOf(AGENT_SCOPE_SEP);

@@ -47,10 +47,10 @@ function binder(cacheCap?: number): MemoryBinder {
   });
 }
 
-function channel(conversationId: string, teamId?: string): TurnOrigin {
+function channel(chatId: string, teamId?: string): TurnOrigin {
   return {
     channelType: 'teams',
-    scope: { kind: 'conversation', channelId: 'msteams', conversationId },
+    scope: { kind: 'chat', channelId: 'msteams', chatId },
     ...(teamId ? { container: { kind: 'team' as const, id: teamId } } : {}),
   };
 }
@@ -130,9 +130,9 @@ test('a non-positive cap falls back to the default rather than disabling the cac
 });
 
 test('the cache key does not collide across agents, axes or context keys', () => {
-  const conversation = memoryAxesForOrigin(channel('19:chan-a@thread.tacv2', 'team-a'));
-  const otherConversation = memoryAxesForOrigin(channel('19:chan-b@thread.tacv2', 'team-a'));
-  const sameConversationOtherTeam = memoryAxesForOrigin(
+  const chat = memoryAxesForOrigin(channel('19:chan-a@thread.tacv2', 'team-a'));
+  const otherChat = memoryAxesForOrigin(channel('19:chan-b@thread.tacv2', 'team-a'));
+  const sameChatOtherTeam = memoryAxesForOrigin(
     channel('19:chan-a@thread.tacv2', 'team-b'),
   );
   const personal = memoryAxesForOrigin({
@@ -142,19 +142,19 @@ test('the cache key does not collide across agents, axes or context keys', () =>
   const contextFree = memoryAxesForOrigin(undefined);
 
   const keys = [
-    memoryBindingCacheKey(AGENT, conversation, 'enforce'),
-    memoryBindingCacheKey(AGENT, otherConversation, 'enforce'),
-    memoryBindingCacheKey(AGENT, sameConversationOtherTeam, 'enforce'),
+    memoryBindingCacheKey(AGENT, chat, 'enforce'),
+    memoryBindingCacheKey(AGENT, otherChat, 'enforce'),
+    memoryBindingCacheKey(AGENT, sameChatOtherTeam, 'enforce'),
     memoryBindingCacheKey(AGENT, personal, 'enforce'),
     memoryBindingCacheKey(AGENT, contextFree, 'enforce'),
     // Same axes, different agent — the agent slug is part of the key.
-    memoryBindingCacheKey('other-bot', conversation, 'enforce'),
+    memoryBindingCacheKey('other-bot', chat, 'enforce'),
     memoryBindingCacheKey('other-bot', contextFree, 'enforce'),
     // Same axes, different MODE. 'enforce' and 'enforce-strict' compile
     // DIFFERENT scopes from one axes object, so sharing a cache entry between
     // them would hand a strict-mode turn a stack that reads the agent tier.
-    memoryBindingCacheKey(AGENT, conversation, 'enforce-strict'),
-    memoryBindingCacheKey(AGENT, conversation, 'off'),
+    memoryBindingCacheKey(AGENT, chat, 'enforce-strict'),
+    memoryBindingCacheKey(AGENT, chat, 'off'),
   ];
 
   assert.equal(new Set(keys).size, keys.length, `keys collided: ${keys.join('\n')}`);

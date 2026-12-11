@@ -70,12 +70,12 @@ describe('routing after a restart (pg)', { skip: !pgAvailable }, () => {
       ids[slug] = row.id;
     }
     await before.createChannelBinding(ids.a, GROUP);
-    await before.routing.setSelection({ channelType: GROUP.channelType, conversationKey: GROUP.channelKey, principal: U, agentId: ids.b });
-    await before.routing.setSelection({ channelType: GROUP.channelType, conversationKey: GROUP.channelKey, principal: V, agentId: ids.c });
+    await before.routing.setSelection({ channelType: GROUP.channelType, chatKey: GROUP.channelKey, principal: U, agentId: ids.b });
+    await before.routing.setSelection({ channelType: GROUP.channelType, chatKey: GROUP.channelKey, principal: V, agentId: ids.c });
     // U's own default agent is B (criterion 39: B never takes A's place).
     await before.routing.upsertDefaultEntry({ principal: U, channelType: null, agentId: ids.b });
     // A stored selection of A in U's Slack DM (criterion 39, "the same for the selection").
-    await before.routing.setSelection({ channelType: 'slack', conversationKey: 'D-ursula', principal: U, agentId: ids.a });
+    await before.routing.setSelection({ channelType: 'slack', chatKey: 'D-ursula', principal: U, agentId: ids.a });
   });
 
   after(async () => {
@@ -112,7 +112,7 @@ describe('routing after a restart (pg)', { skip: !pgAvailable }, () => {
     const store = new ConfigStore(pool);
     await store.removeChannelBinding(GROUP.channelType, GROUP.channelKey);
     await store.createChannelBinding(ids.c, GROUP);
-    await store.routing.setSelection({ channelType: 'slack', conversationKey: 'D-ursula', principal: U, agentId: ids.c });
+    await store.routing.setSelection({ channelType: 'slack', chatKey: 'D-ursula', principal: U, agentId: ids.c });
 
     assert.equal(slugOf(await restartedRoute({ ...GROUP, principal: W })), 'c');
     assert.equal(slugOf(await restartedRoute({ channelType: 'slack', channelKey: 'D-ursula', principal: U })), 'c');

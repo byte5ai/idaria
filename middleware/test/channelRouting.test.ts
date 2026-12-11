@@ -14,7 +14,7 @@ import {
 
 /**
  * US7 — `resolveChatAgentForChannel` is the per-turn seam direct-agent channels
- * (Teams, Telegram) call so each conversation reaches the Agent the operator
+ * (Teams, Telegram) call so each chat reaches the Agent the operator
  * bound to its (channelType, channelKey) instead of the shared singleton.
  */
 

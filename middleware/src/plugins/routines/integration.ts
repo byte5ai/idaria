@@ -32,7 +32,7 @@ export function createRoutinesIntegration(
   handle: RoutinesHandle,
   /** Optional per-turn observer — the kernel uses it to persist a Conductor channel binding for
    *  reminders, without coupling routines to Conductor. Best-effort: failures must not break a turn. */
-  onTurnCaptured?: (info: { userId: string; principalRef?: string; channel: string; conversationRef: unknown; tenant?: string }) => void,
+  onTurnCaptured?: (info: { userId: string; principalRef?: string; channel: string; chatRef: unknown; tenant?: string }) => void,
   /** Where a turn without a tenant is filed (Telegram, Discord, Slack): the
    *  deployment tenant, as for the web chat. */
   deploymentTenant = 'default',
@@ -46,7 +46,7 @@ export function createRoutinesIntegration(
       tenant: tenantOf(info),
       userId: info.userId,
       channel: info.channel,
-      conversationRef: info.conversationRef,
+      chatRef: info.chatRef,
       canTargetOthers: info.canTargetOthers ?? false,
     };
   }
@@ -56,7 +56,7 @@ export function createRoutinesIntegration(
     // A group or an agent's own bot is not where the person is reminded.
     if (info.conductorBinding === false) return;
     try {
-      onTurnCaptured?.({ userId: info.userId, principalRef: info.principalRef, channel: info.channel, conversationRef: info.conversationRef, tenant: tenantOf(info) });
+      onTurnCaptured?.({ userId: info.userId, principalRef: info.principalRef, channel: info.channel, chatRef: info.chatRef, tenant: tenantOf(info) });
     } catch {
       // never let a binding-capture error break the inbound turn
     }
@@ -90,8 +90,8 @@ export function createRoutinesIntegration(
       return (fn) => routineTurnContext.run(ctx, fn);
     },
 
-    async updateRoutineConversationRef(routineId, conversationRef) {
-      await handle.runner.updateConversationRef(routineId, conversationRef);
+    async updateRoutineChatRef(routineId, chatRef) {
+      await handle.runner.updateChatRef(routineId, chatRef);
     },
 
     publishProactiveSend(channel, send) {

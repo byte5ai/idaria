@@ -117,8 +117,8 @@ describe('createHaikuSessionSummaryGenerator', () => {
     assert.ok(/Decisions/.test(call.system));
     assert.ok(/Outputs/.test(call.system));
     assert.ok(/Open tasks/.test(call.system));
-    // #1219 — the summary follows the conversation's language, no numeric caps.
-    assert.ok(/language the conversation was held in/.test(call.system));
+    // #1219 — the summary follows the chat's language, no numeric caps.
+    assert.ok(/language the chat was held in/.test(call.system));
     assert.doesNotMatch(call.system, /German|max \d|\d+ chars/i);
   });
 

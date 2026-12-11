@@ -26,11 +26,11 @@ export function channelKeyOf(keyId: string): string {
 export function apiKeyOrigin(keyId: string): {
   readonly channelType: 'api';
   readonly scope: { readonly kind: 'personal'; readonly userId: string };
-  readonly conversationType: 'direct';
+  readonly chatType: 'direct';
 } {
   return {
     channelType: 'api',
     scope: { kind: 'personal', userId: channelKeyOf(keyId) },
-    conversationType: 'direct',
+    chatType: 'direct',
   };
 }

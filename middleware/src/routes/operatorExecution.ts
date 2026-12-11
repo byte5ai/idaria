@@ -8,21 +8,21 @@
 //                               id is used by more than one agent
 //   DELETE /kill-switches/:id   clear one
 //   POST   /discussions/:workflowId/stop   stop a running agent discussion
-//   POST   /reservations/:id/release       release one held conversation
+//   POST   /reservations/:id/release       release one held chat
 //
 // A set switch refuses every authorization in its reach (the instance, one
 // agent, one process of an agent). It ends nothing: clearing it lets the
 // scopes continue within their own deadlines and budgets.
 //
-// Reservations (rollout defect D34): every conversation that is held right
-// now is listed, whoever holds it, so nothing can block a conversation unseen.
-// Releasing one frees the conversation for the next process; it ends no
+// Reservations (rollout defect D34): every chat that is held right
+// now is listed, whoever holds it, so nothing can block a chat unseen.
+// Releasing one frees the chat for the next process; it ends no
 // process and no discussion, and a process that read every message there is
 // turned down to the messages that address its agent.
 //
 // Agent discussions (#2067) are Conductor runs agents started themselves, not
 // execution scopes: `GET /` lists them next to the scopes, and their stop is
-// final — the run is cancelled and its conversation released.
+// final — the run is cancelled and its chat released.
 
 import { Router, type Request, type Response } from 'express';
 
@@ -90,7 +90,7 @@ function reservationDto(r: ReservationRow, slugs: ReadonlyMap<string, string>) {
   return {
     id: r.id,
     channel_type: r.channelType,
-    conversation_id: r.conversationId,
+    chat_id: r.chatId,
     holder_kind: r.holderKind,
     agent_slug: r.agentId ? (slugs.get(r.agentId) ?? null) : null,
     plugin_id: r.pluginId ?? null,
@@ -107,8 +107,8 @@ function discussionDto(d: RunningDiscussion) {
     opened_by: d.openedBy,
     participants: d.participants,
     topic: d.topic,
-    conversation: d.conversation
-      ? { channel_type: d.conversation.channelType, conversation_id: d.conversation.conversationId }
+    chat: d.chat
+      ? { channel_type: d.chat.channelType, chat_id: d.chat.chatId }
       : null,
     status: d.status,
     started_at: d.startedAt,
@@ -149,7 +149,7 @@ function scopeDto(scope: ScopeRow, switches: readonly KillSwitch[]) {
     deadline_wait: scope.deadlineWait,
     budget: { actions: scope.budget.actions, model_calls: scope.budget.modelCalls },
     used: { actions: scope.used.actions, model_calls: scope.used.modelCalls },
-    conversations: scope.targets.filter((t) => t.kind === 'conversation').length,
+    chats: scope.targets.filter((t) => t.kind === 'chat').length,
     people: scope.targets.filter((t) => t.kind === 'person').length,
     opened_at: scope.openedAt,
     stopped: switches.some((k) => reaches(k, scope)),
@@ -318,7 +318,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
           target: `reservation:${released.id}`,
           before: {
             channel_type: released.channelType,
-            conversation_id: released.conversationId,
+            chat_id: released.chatId,
             holder_kind: released.holderKind,
             process_id: released.processId,
           },

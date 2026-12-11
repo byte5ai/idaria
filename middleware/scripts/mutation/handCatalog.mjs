@@ -74,7 +74,7 @@ export const MUTANTS = [
   { id: 'GV01', layer: 'graph view', set: 'both', what: 'user turn: memory owner check dropped', file: VIEW, find: '(agentOk && owners.some((o) => viewer.viewerIds.includes(o))) ||', replace: 'agentOk ||' },
   { id: 'GV02', layer: 'graph view', set: 'both', what: 'user turn: memory origin-agent check dropped', file: VIEW, find: '(agentOk && owners.some(', replace: '(owners.some(' },
   { id: 'GV03', layer: 'graph view', set: 'both', what: 'team-visible memory shown without teamVisibility', file: VIEW, find: '(viewer.teamVisibility === true && shared)', replace: 'shared' },
-  { id: 'GV04', layer: 'graph view', set: 'both', what: 'conversation turn: every memory visible', file: VIEW, find: "case 'conversation':\n        return shared;", replace: "case 'conversation':\n        return true;" },
+  { id: 'GV04', layer: 'graph view', set: 'both', what: 'chat turn: every memory visible', file: VIEW, find: "case 'chat':\n        return shared;", replace: "case 'chat':\n        return true;" },
   { id: 'GV05', layer: 'graph view', set: 'both', what: 'members turn: room owners check dropped', file: VIEW, find: 'return ownersCoverAudience(owners, canonicalOwners(bound.audience)) || operator;', replace: 'return true;' },
   { id: 'GV06', layer: 'graph view', set: 'both', what: 'shielded turn: unprotected turns shown', file: VIEW, find: "if (viewer.shielded === true && node.props['unprotected'] === true) return false;", replace: '' },
   { id: 'GV07', layer: 'graph view', set: 'both', what: 'turn visible without being in a readable session', file: VIEW, find: 'return (await visibleTurns(scope))?.has(node.id) ?? false;', replace: 'return true;' },
@@ -94,7 +94,7 @@ export const MUTANTS = [
   { id: 'PB01', layer: 'plugin boundary', set: 'both', what: 'plugin memory store reads private trees', file: BOUND, find: "if (PRIVATE_TREES.has(lower)) return 'none';", replace: "if (PRIVATE_TREES.has(lower)) return 'read';" },
   { id: 'PB02', layer: 'plugin boundary', set: 'both', what: 'plugin turn search: user filter dropped', file: BOUND, find: 'options: { ...options, agentScopePrefix: bound.agentScopePrefix, userId: bound.userId },', replace: 'options: { ...options, agentScopePrefix: bound.agentScopePrefix },' },
   { id: 'PB03', layer: 'plugin boundary', set: 'both', what: 'plugin turn search: room audience dropped', file: BOUND, find: 'options: { ...options, agentScopePrefix: bound.agentScopePrefix, audienceOwners: bound.audience },', replace: 'options: { ...options, agentScopePrefix: bound.agentScopePrefix },' },
-  { id: 'PB04', layer: 'plugin boundary', set: 'both', what: 'plugin turn search: conversation scope not enforced', file: BOUND, find: 'scopeAllowed: (scope) => scope === only };', replace: 'scopeAllowed: () => true };' },
+  { id: 'PB04', layer: 'plugin boundary', set: 'both', what: 'plugin turn search: chat scope not enforced', file: BOUND, find: 'scopeAllowed: (scope) => scope === only };', replace: 'scopeAllowed: () => true };' },
 
   // ── REST routes ─────────────────────────────────────────────────────────
   { id: 'RT01', layer: 'REST routes', what: 'GET /api/v1/memory/:id reads without the viewer', file: 'src/routes/memory.ts', nth: 0, find: 'deps.graph.getMemorableKnowledge(id, sessionUserId)', replace: 'deps.graph.getMemorableKnowledge(id)' },

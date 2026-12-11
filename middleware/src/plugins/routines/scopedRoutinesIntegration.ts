@@ -54,7 +54,7 @@ type Log = (message: string) => void;
 function snapshotTurn(info: RoutineTurnInput): RoutineTurnInput {
   const source = (info ?? {}) as unknown as Record<string, unknown>;
   const copy: Record<string, unknown> = {};
-  for (const key of ['tenant', 'userId', 'channel', 'conversationRef', 'conductorBinding', 'principalRef', 'canTargetOthers']) {
+  for (const key of ['tenant', 'userId', 'channel', 'chatRef', 'conductorBinding', 'principalRef', 'canTargetOthers']) {
     const value = source[key];
     if (value !== undefined) copy[key] = value;
   }
@@ -119,9 +119,9 @@ export function routinesIntegrationFor(
       if (!holds(turn.channel)) throw refuse('beginRoutineTurn', turn.channel);
       return integration.beginRoutineTurn(turn);
     },
-    async updateRoutineConversationRef(routineId, conversationRef) {
-      await assertRoutineHeld('updateRoutineConversationRef', routineId);
-      await integration.updateRoutineConversationRef(routineId, conversationRef);
+    async updateRoutineChatRef(routineId, chatRef) {
+      await assertRoutineHeld('updateRoutineChatRef', routineId);
+      await integration.updateRoutineChatRef(routineId, chatRef);
     },
     publishProactiveSend(channel, send) {
       if (!holds(channel)) throw refuse('publishProactiveSend', channel);

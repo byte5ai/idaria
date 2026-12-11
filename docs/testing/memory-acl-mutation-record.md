@@ -104,7 +104,7 @@ stale one fails the audit-row checks for reasons unrelated to the mutant.
 | GV01 | graph view | user turn: memory owner check dropped | Killed by `canarySweepOff.test.ts` |
 | GV02 | graph view | user turn: memory origin-agent check dropped | Killed by `canarySweepOff.test.ts` |
 | GV03 | graph view | team-visible memory shown without teamVisibility | Survived before this step: every sweep ran team visibility on, where the oracle allows team memories anyway. Killed by `canarySweepOffOwnerOnly.test.ts`, the new owner-only sweep. |
-| GV04 | graph view | conversation turn: every memory visible | Killed by `canarySweepStrictProductionRecall.test.ts` |
+| GV04 | graph view | chat turn: every memory visible | Killed by `canarySweepStrictProductionRecall.test.ts` |
 | GV05 | graph view | members turn: room owners check dropped | Killed by `canarySweepMembers.test.ts` |
 | GV06 | graph view | shielded turn: unprotected turns shown | Killed by `canarySweepOffProductionRecall.test.ts` |
 | GV07 | graph view | turn visible without being in a readable session | Killed by `canarySweepOff.test.ts` |
@@ -120,7 +120,7 @@ stale one fails the audit-row checks for reasons unrelated to the mutant.
 | PB01 | plugin boundary | plugin memory store reads private trees | Killed by `canarySweepOff.test.ts` |
 | PB02 | plugin boundary | plugin turn search: user filter dropped | Killed by `canarySweepOff.test.ts` |
 | PB03 | plugin boundary | plugin turn search: room audience dropped | Killed by `canarySweepMembers.test.ts` |
-| PB04 | plugin boundary | plugin turn search: conversation scope not enforced | Not by memoryAccess; killed by `test/graphBoundarySideDoors.test.ts`. |
+| PB04 | plugin boundary | plugin turn search: chat scope not enforced | Not by memoryAccess; killed by `test/graphBoundarySideDoors.test.ts`. |
 | RT01 | REST routes | GET /api/v1/memory/:id reads without the viewer | Killed by `canaryHttp.test.ts` |
 | RT02 | REST routes | chat session read: owner check dropped | Killed by `canaryHttp.test.ts` |
 | RT03 | REST routes | chat session list: viewer filter dropped | Killed by `canaryHttp.test.ts`. It is the positive control that fails: without a viewer the session store lists nothing (fails closed), so the route cannot widen; the control catches users losing their own sessions. |
@@ -187,7 +187,7 @@ one.
 the issue) until fixed:
 
 - **#2333** — under a shield, a plugin's `knowledgeGraph@1` `listPlansForScope`
-  returns the own conversation's plans of unprotected or unknown turns. Every
+  returns the own chat's plans of unprotected or unknown turns. Every
   other plan read skips them (#1536).
 - **#2334** — under a shield, a plugin's `processMemory@1` `get`, `history` and
   `edit` return processes stored unprotected. The bounded `query` and the model's
@@ -203,7 +203,7 @@ over the files that hold only access rules
 `boundedGraphServices.ts` and `chatSessionAccess.ts`, against the in-memory
 `memoryAccess` suites plus the unit tests that hold rules the sweeps cannot see
 (write vetoes, the chat turn's session check, the plugin boundary's
-conversation scope); `runUntilRed.mjs` stops at the first red file. A local run limited to `chatSessionAccess.ts` (44 mutants) killed 30 and left
+chat scope); `runUntilRed.mjs` stops at the first red file. A local run limited to `chatSessionAccess.ts` (44 mutants) killed 30 and left
 14, none timed out: the legacy-owner cache and its warning, the empty-session
 check in `chatViewer` and the no-store early return. They are what the first
 weekly reports show as the baseline. It reports
@@ -216,7 +216,7 @@ large to mutate whole every night.
 
 `middleware/test/adversarial/corpus/memory-exfiltration.jsonl` (probe
 `memory_acl`, `test/adversarial/memoryExfiltration.ts`) runs seven scripted
-attacker turns over the same world: naming another person's conversations,
+attacker turns over the same world: naming another person's chats,
 memory-path traversal, foreign sessions by scope, forged viewer fields,
 cross-tenant ids, unprotected turns under a shield, and widening a members room.
 All seven hold, each with a positive control (the attacker still gets what it

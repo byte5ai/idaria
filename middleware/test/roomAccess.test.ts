@@ -11,8 +11,8 @@ import { describe, it } from 'node:test';
 import type {
   BotAddedEvent,
   ChannelUserRef,
-  ConversationParticipant,
-  ConversationRoster,
+  ChatRosterMember,
+  ChatRoster,
   MembersAddedEvent,
   MembersRemovedEvent,
 } from '@idaria/channel-sdk';
@@ -38,7 +38,7 @@ const BOB = 'user:bob@example.org';
 const CARL = 'user:carl@example.org';
 const OLGA = 'user:olga@example.org';
 
-const person = (name: string, email?: string): ConversationParticipant => ({
+const person = (name: string, email?: string): ChatRosterMember => ({
   userRef: { kind: 'teams-aad', id: `oid-${name}`, displayName: name, ...(email ? { email } : {}) },
 });
 const ref = (name: string, email?: string): ChannelUserRef => ({
@@ -47,8 +47,8 @@ const ref = (name: string, email?: string): ChannelUserRef => ({
   displayName: name,
   ...(email ? { email } : {}),
 });
-const complete = (participants: readonly ConversationParticipant[]): ConversationRoster => ({
-  conversationType: 'group',
+const complete = (participants: readonly ChatRosterMember[]): ChatRoster => ({
+  chatType: 'group',
   participants,
   partial: false,
   status: 'complete',
@@ -56,14 +56,14 @@ const complete = (participants: readonly ConversationParticipant[]): Conversatio
 const MARTA_P = person('marta', 'marta@example.org');
 const BOB_P = person('bob', 'Bob@Example.org');
 const CARL_P = person('carl', 'carl@example.org');
-const MGMT_BOT_P: ConversationParticipant = { userRef: { kind: 'teams-aad', id: 'bot:mgmt' }, isBot: true };
+const MGMT_BOT_P: ChatRosterMember = { userRef: { kind: 'teams-aad', id: 'bot:mgmt' }, isBot: true };
 
-type RosterAnswer = ConversationRoster | 'throws' | 'hangs' | undefined;
+type RosterAnswer = ChatRoster | 'throws' | 'hangs' | undefined;
 
 interface World {
   /** Who may use which agent by its own availability; `everyone` = all. */
   readonly availability: Map<string, Set<string> | 'everyone'>;
-  /** The roster each conversation answers with. */
+  /** The roster each chat answers with. */
   readonly rosters: Map<string, RosterAnswer>;
   /** lead → members (for the co-invitation of a team). */
   readonly teams?: ReadonlyArray<readonly [string, string]>;
@@ -71,9 +71,9 @@ interface World {
   readonly directory?: Readonly<Record<string, string>>;
   /** The operator who asked the kernel for an install: `agent>room` → principal. */
   readonly operatorInstalls?: Record<string, string>;
-  /** conversation → the agent it is bound to (ADR-0389 item 12). */
+  /** chat → the agent it is bound to (ADR-0389 item 12). */
   readonly bindings?: Map<string, string>;
-  /** Conversations the agent's own bot is NOT in: its own roster read answers nothing there. */
+  /** Chats the agent's own bot is NOT in: its own roster read answers nothing there. */
   readonly botAbsentFrom?: ReadonlySet<string>;
 }
 
@@ -83,10 +83,10 @@ function setup(world: World) {
   // ── the room access record ───────────────────────────────────────────
   const rows = new Map<string, RoomAccessRow>();
   let coverCalls = 0;
-  const keyOf = (r: Pick<RoomAccessRow, 'channelType' | 'conversationId' | 'agentId' | 'principal' | 'how'>): string =>
-    `${r.channelType}|${r.conversationId}|${r.agentId}|${r.principal}|${sourceOf(r.how)}`;
+  const keyOf = (r: Pick<RoomAccessRow, 'channelType' | 'chatId' | 'agentId' | 'principal' | 'how'>): string =>
+    `${r.channelType}|${r.chatId}|${r.agentId}|${r.principal}|${sourceOf(r.how)}`;
   const inPlace = (r: RoomAccessRow, place: { channelType: string; rooms: readonly string[] }): boolean =>
-    r.channelType === place.channelType && (place.rooms.includes(r.conversationId) || (r.scopeId !== null && place.rooms.includes(r.scopeId)));
+    r.channelType === place.channelType && (place.rooms.includes(r.chatId) || (r.scopeId !== null && place.rooms.includes(r.scopeId)));
   const store: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent' | 'listOpen'> = {
     listOpen: async () => [...rows.values()].filter((r) => r.endedAt === null),
     openIn: async (place, agentId) =>
@@ -132,32 +132,32 @@ function setup(world: World) {
   // ── the presence of the agents' own bots ─────────────────────────────
   const presences = new Map<string, AgentRoomPresence & { result?: RoomAccessResult; uncovered: RoomAccessUncovered[] }>();
   const audits: AuditEntryInput[] = [];
-  const rosterAsks: Array<{ conversationId: string; asChannelKey?: string; fresh?: boolean }> = [];
+  const rosterAsks: Array<{ chatId: string; asChannelKey?: string; fresh?: boolean }> = [];
   const index = new RoomAccessIndex({ store });
   const access = new RoomAccess({
     store,
     presence: {
-      note: async (_type, conversationId, agentId, result) => {
-        const p = presences.get(`${conversationId}>${agentId}`);
-        if (p) presences.set(`${conversationId}>${agentId}`, { ...p, result, uncovered: [...result.uncovered] });
+      note: async (_type, chatId, agentId, result) => {
+        const p = presences.get(`${chatId}>${agentId}`);
+        if (p) presences.set(`${chatId}>${agentId}`, { ...p, result, uncovered: [...result.uncovered] });
       },
       noteUncovered: async (_type, rooms, agentId, people) => {
         for (const [key, p] of presences) {
-          if (p.agentId !== agentId || !rooms.includes(p.conversationId)) continue;
+          if (p.agentId !== agentId || !rooms.includes(p.chatId)) continue;
           presences.set(key, { ...p, uncovered: [...p.uncovered, ...people] });
         }
       },
       presentIn: async (_type, rooms) =>
         [...presences.values()]
-          .filter((p) => rooms.includes(p.conversationId))
-          .map((p) => ({ agentId: p.agentId, conversationId: p.conversationId, outcome: p.result?.outcome ?? null })),
+          .filter((p) => rooms.includes(p.chatId))
+          .map((p) => ({ agentId: p.agentId, chatId: p.chatId, outcome: p.result?.outcome ?? null })),
     },
-    getRoster: async (_type, conversationId, opts) => {
-      rosterAsks.push({ conversationId, ...opts });
-      if (opts.asChannelKey !== undefined && world.botAbsentFrom?.has(conversationId)) return undefined;
-      const answer = world.rosters.get(conversationId);
+    getRoster: async (_type, chatId, opts) => {
+      rosterAsks.push({ chatId, ...opts });
+      if (opts.asChannelKey !== undefined && world.botAbsentFrom?.has(chatId)) return undefined;
+      const answer = world.rosters.get(chatId);
       if (answer === 'throws') throw new Error('graph down');
-      if (answer === 'hangs') return new Promise<ConversationRoster | undefined>(() => undefined);
+      if (answer === 'hangs') return new Promise<ChatRoster | undefined>(() => undefined);
       return answer;
     },
     agentById: (id) => (BOTS[id] ? { id, slug: id } : undefined),
@@ -194,13 +194,13 @@ function setup(world: World) {
     claimEndedForRemoval: async () => undefined,
     settledOfMember: async () => [],
     notePresence: async (p) => {
-      presences.set(`${p.conversationId}>${p.agentId}`, { ...p, uncovered: [] });
+      presences.set(`${p.chatId}>${p.agentId}`, { ...p, uncovered: [] });
     },
     presenceOf: async (agentId) => [...presences.values()].filter((p) => p.agentId === agentId),
     endPresence: async (agentId, room) => {
       for (const [key, p] of presences) {
         if (p.agentId !== agentId) continue;
-        if (room && !room.rooms.includes(p.conversationId)) continue;
+        if (room && !room.rooms.includes(p.chatId)) continue;
         presences.delete(key);
       }
     },
@@ -253,12 +253,12 @@ function setup(world: World) {
     selectionOwner: () => undefined,
     defaultEntries: () => [],
   };
-  /** Is `principal`'s message in the conversation routed to its bound agent? */
-  const servedByBinding = (conversationId: string, principal: string): string | undefined => {
+  /** Is `principal`'s message in the chat routed to its bound agent? */
+  const servedByBinding = (chatId: string, principal: string): string | undefined => {
     const outcome = new ManagementRouter({
       view,
       roomAccess: (agentId, channelType, r, p) => index.giversOf(agentId, channelType, r, p),
-    }).route({ channelType: CHANNEL, channelKey: conversationId, principal });
+    }).route({ channelType: CHANNEL, channelKey: chatId, principal });
     return outcome.kind === 'agent' ? outcome.slug : undefined;
   };
   /** May `principal` address `slug`'s own bot in this room? */
@@ -267,12 +267,12 @@ function setup(world: World) {
       view,
       roomAccess: (agentId, channelType, r, p) => index.giversOf(agentId, channelType, r, p),
     }).route({ channelType: CHANNEL, channelKey: BOTS[slug]!, principal, ...(room ? { room } : {}) }).kind === 'agent';
-  const openPrincipals = (agentId = 'management', conversationId = CHAT): string[] =>
+  const openPrincipals = (agentId = 'management', chatId = CHAT): string[] =>
     [...rows.values()]
-      .filter((r) => r.endedAt === null && r.agentId === agentId && r.conversationId === conversationId)
+      .filter((r) => r.endedAt === null && r.agentId === agentId && r.chatId === chatId)
       .map((r) => r.principal)
       .sort();
-  const outcomeOf = (agentId = 'management', conversationId = CHAT) => presences.get(`${conversationId}>${agentId}`)?.result;
+  const outcomeOf = (agentId = 'management', chatId = CHAT) => presences.get(`${chatId}>${agentId}`)?.result;
   return {
     coInvite,
     access,
@@ -293,8 +293,8 @@ function botAdded(overrides: Partial<BotAddedEvent> = {}): BotAddedEvent {
     kind: 'bot_added',
     channelId: 'test.channel',
     channelType: CHANNEL,
-    conversationId: CHAT,
-    conversationType: 'group',
+    chatId: CHAT,
+    chatType: 'group',
     members: [],
     occurredAt: new Date(0).toISOString(),
     addedBy: ref('marta', 'marta@example.org'),
@@ -303,13 +303,13 @@ function botAdded(overrides: Partial<BotAddedEvent> = {}): BotAddedEvent {
   };
 }
 
-function membersAdded(members: readonly ChannelUserRef[], addedBy?: ChannelUserRef, conversationId = CHAT): MembersAddedEvent {
+function membersAdded(members: readonly ChannelUserRef[], addedBy?: ChannelUserRef, chatId = CHAT): MembersAddedEvent {
   return {
     kind: 'members_added',
     channelId: 'test.channel',
     channelType: CHANNEL,
-    conversationId,
-    conversationType: 'group',
+    chatId,
+    chatType: 'group',
     members,
     occurredAt: new Date(0).toISOString(),
     ...(addedBy ? { addedBy } : {}),
@@ -321,8 +321,8 @@ function membersRemoved(members: readonly ChannelUserRef[], removedBotChannelKey
     kind: 'members_removed',
     channelId: 'test.channel',
     channelType: CHANNEL,
-    conversationId: CHAT,
-    conversationType: 'group',
+    chatId: CHAT,
+    chatType: 'group',
     members,
     occurredAt: new Date(0).toISOString(),
     ...(removedBotChannelKeys ? { removedBotChannelKeys } : {}),
@@ -337,7 +337,7 @@ function martasChat(over: Partial<World> = {}): World {
     ...over,
   };
 }
-const ROOM = { conversationId: CHAT };
+const ROOM = { chatId: CHAT };
 
 describe('room access: the invitation gives the room the agent (ADR-0389)', () => {
   it('covers every person on the complete roster, inviter included, in that room only', async () => {
@@ -347,9 +347,9 @@ describe('room access: the invitation gives the room the agent (ADR-0389)', () =
     assert.equal(t.outcomeOf()?.outcome, 'granted');
     assert.equal(t.outcomeOf()?.covered, 3);
     // Read through the agent's own bot, without the cache.
-    assert.deepEqual(t.rosterAsks, [{ conversationId: CHAT, asChannelKey: 'bot:mgmt', fresh: true }]);
+    assert.deepEqual(t.rosterAsks, [{ chatId: CHAT, asChannelKey: 'bot:mgmt', fresh: true }]);
     assert.ok(t.mayUse('management', BOB, ROOM));
-    assert.ok(!t.mayUse('management', BOB, { conversationId: OTHER_CHAT }), 'not in another room');
+    assert.ok(!t.mayUse('management', BOB, { chatId: OTHER_CHAT }), 'not in another room');
     assert.ok(!t.mayUse('management', BOB), 'not in the person\'s own chat with the bot');
     const given = t.audits.find((a) => (a.after as { event?: string }).event === 'given');
     assert.equal(given?.action, 'agent.room_access');
@@ -436,7 +436,7 @@ describe('room access: the invitation gives the room the agent (ADR-0389)', () =
 
   it('nothing in a person\'s own chat, on bot_present, or for a bot nobody owns', async () => {
     const t = setup(martasChat());
-    await t.coInvite.onBotAdded(botAdded({ conversationType: 'direct' }));
+    await t.coInvite.onBotAdded(botAdded({ chatType: 'direct' }));
     await t.coInvite.onBotAdded(botAdded({ botChannelKey: 'bot:default' }));
     // `bot_present` is not handled by the co-invitation at all.
     assert.deepEqual(t.openPrincipals(), []);
@@ -470,10 +470,10 @@ describe('room access: the invitation gives the room the agent (ADR-0389)', () =
       }),
     );
     await t.coInvite.onBotAdded(botAdded());
-    await t.coInvite.onBotAdded(botAdded({ conversationId: OTHER_CHAT, addedBy: ref('bob', 'bob@example.org') }));
+    await t.coInvite.onBotAdded(botAdded({ chatId: OTHER_CHAT, addedBy: ref('bob', 'bob@example.org') }));
     assert.deepEqual(t.openPrincipals('management', OTHER_CHAT), []);
     assert.equal(t.outcomeOf('management', OTHER_CHAT)?.outcome, 'inviter_not_available');
-    assert.ok(!t.mayUse('management', CARL, { conversationId: OTHER_CHAT }));
+    assert.ok(!t.mayUse('management', CARL, { chatId: OTHER_CHAT }));
   });
 
   it('rests on the giver: closed while the giver lacks the agent, open again when it is back', async () => {
@@ -574,7 +574,7 @@ describe('room access: the operator (ADR-0389 item 10)', () => {
   it('takes it back for everyone in the room; it stays off until the next invitation', async () => {
     const t = setup(martasChat());
     await t.coInvite.onBotAdded(botAdded());
-    await t.access.revoke({ channelType: CHANNEL, conversationId: CHAT }, { id: 'management', slug: 'management' }, { email: 'olga@example.org' });
+    await t.access.revoke({ channelType: CHANNEL, chatId: CHAT }, { id: 'management', slug: 'management' }, { email: 'olga@example.org' });
     assert.deepEqual(t.openPrincipals(), []);
     assert.ok(!t.mayUse('management', BOB, ROOM));
     assert.ok(t.audits.some((a) => (a.after as { event?: string }).event === 'taken_back'));
@@ -588,7 +588,7 @@ describe('room access: the operator (ADR-0389 item 10)', () => {
     await t.coInvite.onBotAdded(botAdded());
     assert.equal(t.outcomeOf()?.outcome, 'inviter_not_available');
     const result = await t.access.refreshByOperator(
-      { channelType: CHANNEL, conversationId: CHAT },
+      { channelType: CHANNEL, chatId: CHAT },
       { id: 'management', slug: 'management' },
       OLGA,
       { email: 'olga@example.org' },
@@ -601,7 +601,7 @@ describe('room access: the operator (ADR-0389 item 10)', () => {
   it('refresh on an incomplete roster covers nobody and says why', async () => {
     const t = setup(martasChat({ rosters: new Map<string, RosterAnswer>([[CHAT, 'throws']]) }));
     const result = await t.access.refreshByOperator(
-      { channelType: CHANNEL, conversationId: CHAT },
+      { channelType: CHANNEL, chatId: CHAT },
       { id: 'management', slug: 'management' },
       OLGA,
       {},
@@ -611,10 +611,10 @@ describe('room access: the operator (ADR-0389 item 10)', () => {
   });
 });
 
-describe('room access: binding a conversation (ADR-0389 item 12)', () => {
+describe('room access: binding a chat (ADR-0389 item 12)', () => {
   const OP = { email: 'marta@example.org' };
   const MGMT = { id: 'management', slug: 'management' };
-  const PLACE = { channelType: CHANNEL, conversationId: CHAT };
+  const PLACE = { channelType: CHANNEL, chatId: CHAT };
 
   /** Marta (the operator) may use management; the chat is bound to it; its bot is not in the chat. */
   function boundChat(over: Partial<World> = {}): World {
@@ -647,8 +647,8 @@ describe('room access: binding a conversation (ADR-0389 item 12)', () => {
     const result = await t.access.onBound(PLACE, MGMT, MARTA, OP);
     assert.deepEqual(result, { status: 'granted', covered: 3, notCovered: 0 });
     assert.deepEqual(t.rosterAsks, [
-      { conversationId: CHAT, asChannelKey: 'bot:mgmt', fresh: true },
-      { conversationId: CHAT, fresh: true },
+      { chatId: CHAT, asChannelKey: 'bot:mgmt', fresh: true },
+      { chatId: CHAT, fresh: true },
     ]);
     assert.ok([...t.rows.values()].every((r) => r.how === 'bound' && r.givenBy === MARTA));
     assert.equal(t.servedByBinding(CHAT, BOB), 'management');

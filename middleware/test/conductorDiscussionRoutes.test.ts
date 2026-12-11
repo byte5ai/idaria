@@ -10,12 +10,12 @@ import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import {
   DiscussionAgentHasNoIdentityError,
-  DiscussionConversationBusyError,
+  DiscussionChatBusyError,
   DiscussionInvalidInputError,
 } from '../src/conductor/discussionService.js';
 
 // `POST /discussions` — the operator's start button for an agent topic
-// conversation. Same in-process express harness as the other router tests.
+// chat. Same in-process express harness as the other router tests.
 
 const servers: Server[] = [];
 
@@ -64,7 +64,7 @@ const handle = {
   expiresAt: new Date(0).toISOString(),
 };
 const body = {
-  conversationId: 'conv-1',
+  chatId: 'conv-1',
   agentA: 'hr',
   agentB: 'accounting',
   topic: 'Weiterbildungsbudgets',
@@ -91,7 +91,7 @@ describe('POST /discussions', () => {
     });
     assert.equal(res.status, 201);
     assert.deepEqual(await res.json(), handle);
-    // channelType defaults to teams — the only channel with a conversation-send provider today.
+    // channelType defaults to teams — the only channel with a chat-send provider today.
     assert.equal((starts[0] as { channelType: string }).channelType, 'teams');
   });
 
@@ -133,9 +133,9 @@ describe('POST /discussions', () => {
     assert.equal(payload.agentSlug, 'accounting');
   });
 
-  it('answers 409 when the conversation already hosts another workflow', async () => {
+  it('answers 409 when the chat already hosts another workflow', async () => {
     const { baseUrl } = await startApp(() => {
-      throw new DiscussionConversationBusyError('wf-other');
+      throw new DiscussionChatBusyError('wf-other');
     });
     const res = await fetch(`${baseUrl}/discussions`, {
       method: 'POST',
@@ -143,7 +143,7 @@ describe('POST /discussions', () => {
       body: JSON.stringify(body),
     });
     assert.equal(res.status, 409);
-    assert.equal(((await res.json()) as { code?: string }).code, 'conductor.discussion_conversation_busy');
+    assert.equal(((await res.json()) as { code?: string }).code, 'conductor.discussion_chat_busy');
   });
 
   it('answers 400 when a kernel guardrail refuses the ephemeral run', async () => {

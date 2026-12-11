@@ -220,7 +220,7 @@ describe('ADR-0433 · gap 3: a routine’s direct runTurn', () => {
 describe('ADR-0433 · gap 4: render_diagram’s key check', () => {
   it('an off turn reads no upload by key, also a live binding of its own room', async () => {
     const bindings: AttachmentBindingStore = {
-      get: () => Promise.resolve({ scopeKind: 'conversation', scopeRef: 'teams-conv-1' } as never),
+      get: () => Promise.resolve({ scopeKind: 'chat', scopeRef: 'teams-conv-1' } as never),
       bindIfAbsent: () => Promise.resolve(),
     };
     const check = createAttachmentKeyCheck(bindings);

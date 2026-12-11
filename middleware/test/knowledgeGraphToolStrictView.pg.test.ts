@@ -15,7 +15,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 // The `enforce-strict` view of `query_knowledge_graph` against the production
 // backend. The in-memory twin is covered by `knowledgeGraphToolStrictView.test.ts`;
 // here the search pre-filter is SQL (`scope LIKE $prefix || '%'`), so the two
-// things worth proving on Postgres are that the own conversation is found and
+// things worth proving on Postgres are that the own chat is found and
 // that a scope merely STARTING with the own one is not.
 //
 // Skips (loudly) without a reachable pgvector Postgres — see issue #572.
@@ -65,7 +65,7 @@ describe('KnowledgeGraphTool — enforce-strict view on Neon', () => {
   const tool = (): KnowledgeGraphTool =>
     new KnowledgeGraphTool(new NeonKnowledgeGraph({ pool: pool!, tenantId: TENANT }));
 
-  it('search_turns returns the own conversation only', async (t) => {
+  it('search_turns returns the own chat only', async (t) => {
     if (!reachable) return t.skip('no pg');
     const out = JSON.parse(
       await tool().handle({ query: 'search_turns', text: 'Kranich' }, { restrictToScope: OWN }),
@@ -74,7 +74,7 @@ describe('KnowledgeGraphTool — enforce-strict view on Neon', () => {
     assert.ok(!out.hits.some((h) => h.userMessage.includes('4,2 Mio')));
   });
 
-  it('CONTROL: without a view the search reaches the other conversation', async (t) => {
+  it('CONTROL: without a view the search reaches the other chat', async (t) => {
     if (!reachable) return t.skip('no pg');
     const out = JSON.parse(await tool().handle({ query: 'search_turns', text: 'Kranich' })) as {
       hits: Array<{ scope: string }>;
@@ -82,7 +82,7 @@ describe('KnowledgeGraphTool — enforce-strict view on Neon', () => {
     assert.ok(out.hits.some((h) => h.scope === OTHER));
   });
 
-  it('list_sessions and session_summary stay inside the own conversation', async (t) => {
+  it('list_sessions and session_summary stay inside the own chat', async (t) => {
     if (!reachable) return t.skip('no pg');
     const sessions = JSON.parse(
       await tool().handle({ query: 'list_sessions' }, { restrictToScope: OWN }),

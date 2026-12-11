@@ -7,7 +7,7 @@
  * other route is the agent itself: when the user asks how it knows, the agent
  * needs the details of its previous answer. This wrapper is the kernel's
  * caller of `buildAnswerDetails`: it records the details of each answer the
- * user actually received, per conversation, and hands them to the agent's
+ * user actually received, per chat, and hands them to the agent's
  * next turn as a harness note in `extraSystemHint`.
  *
  * Privacy: the note is the `answerDetailsText` projection plus the turn id —
@@ -34,11 +34,11 @@ import { SYSTEM_SPEAKER } from '@idaria/plugin-api';
 
 import { isAnswerWithheldText } from './discretion/disclosure.js';
 
-/** Conversations whose last answer details are kept per agent (LRU). */
-const DEFAULT_MAX_CONVERSATIONS = 1000;
+/** Chats whose last answer details are kept per agent (LRU). */
+const DEFAULT_MAX_CHATS = 1000;
 
 const NOTE_HEADER =
-  'Harness record of your previous answer in this conversation (not your words). ' +
+  'Harness record of your previous answer in this chat (not your words). ' +
   'Use it only when the user asks how you know, where it came from or whether it was checked; ' +
   'say it in your own words, never add it as a footer to other answers.';
 
@@ -55,11 +55,11 @@ export function answerDetailsNote(answer: SemanticAnswer): string {
   return `${NOTE_HEADER}\n${lines.map((l) => `- ${l}`).join('\n')}`;
 }
 
-/** Bounded per-conversation memory of the last answer's note. */
+/** Bounded per-chat memory of the last answer's note. */
 export class AnswerDetailsMemory {
   private readonly notes = new Map<string, string>();
 
-  constructor(private readonly maxConversations = DEFAULT_MAX_CONVERSATIONS) {}
+  constructor(private readonly maxChats = DEFAULT_MAX_CHATS) {}
 
   get(scope: string): string | undefined {
     return this.notes.get(scope);
@@ -77,7 +77,7 @@ export class AnswerDetailsMemory {
     // withheld line), is not the agent's: nothing of it is recalled.
     if (answer.speaker?.kind === 'system' || answer.systemNotice || isAnswerWithheldText(answer.text)) return;
     this.notes.set(scope, answerDetailsNote(answer));
-    if (this.notes.size > this.maxConversations) {
+    if (this.notes.size > this.maxChats) {
       const oldest = this.notes.keys().next().value;
       if (oldest !== undefined) this.notes.delete(oldest);
     }

@@ -318,8 +318,8 @@ describe('moderator assistance refusal', () => {
     userMessage: 'Mara, please run a vote on the offsite date.',
     origin: {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: '19:abc@thread.v2' },
-      conversationType: 'group',
+      scope: { kind: 'chat', chatId: '19:abc@thread.v2' },
+      chatType: 'group',
     },
   };
 
@@ -349,14 +349,14 @@ describe('moderator assistance refusal', () => {
     assert.equal(turns.length, 0);
   });
 
-  it('a conversation scope alone is not a group: the platform has to say so', async () => {
+  it('a chat scope alone is not a group: the platform has to say so', async () => {
     const { agent, turns } = inner();
     const wrapped = wrapModeratorAgent(agent, { agentSlug: 'mara', isEngineUsable: () => true });
     for (const origin of [
       // What a 1:1 looks like on most channels, and a personal Teams chat
       // whose user id was blank.
-      { channelType: 'telegram', scope: { kind: 'conversation', conversationId: '@x::4711' } },
-      { channelType: 'teams', scope: { kind: 'conversation', conversationId: 'teams-a:1' }, conversationType: 'direct' },
+      { channelType: 'telegram', scope: { kind: 'chat', chatId: '@x::4711' } },
+      { channelType: 'teams', scope: { kind: 'chat', chatId: 'teams-a:1' }, chatType: 'direct' },
     ] as ChatTurnInput['origin'][]) {
       const answer = await wrapped.chat({ userMessage: 'help me', ...(origin ? { origin } : {}) });
       assert.match(answer.text, /moderator, not an assistant/);
@@ -403,7 +403,7 @@ describe('moderator assistance refusal', () => {
   });
 });
 
-describe('moderator: no kernel turn where the engine drives the conversation', () => {
+describe('moderator: no kernel turn where the engine drives the chat', () => {
   it('suppresses a channel turn (even a mention) once the engine holds the subscription', async () => {
     const turns: ChatTurnInput[] = [];
     const agent: ChatAgent = {
@@ -420,16 +420,16 @@ describe('moderator: no kernel turn where the engine drives the conversation', (
     const wrapped = wrapModeratorAgent(agent, {
       agentSlug: 'mara',
       isEngineUsable: () => true,
-      isEngineDriven: (slug, channelType, conversationId) => {
-        asked.push(`${slug}|${channelType}|${conversationId}`);
-        return conversationId === '19:offsite@thread.v2';
+      isEngineDriven: (slug, channelType, chatId) => {
+        asked.push(`${slug}|${channelType}|${chatId}`);
+        return chatId === '19:offsite@thread.v2';
       },
     });
     // Teams folds its prefix into the session scope; the subscription is
     // keyed by the channel-native id.
-    const mention = (conversationId: string): ChatTurnInput => ({
+    const mention = (chatId: string): ChatTurnInput => ({
       userMessage: '@Mara my vote: A > C > B',
-      origin: { channelType: 'teams', scope: { kind: 'conversation', conversationId }, conversationType: 'group' },
+      origin: { channelType: 'teams', scope: { kind: 'chat', chatId }, chatType: 'group' },
     });
     for (const id of ['19:offsite@thread.v2', 'teams-19:offsite@thread.v2', '@idaria/channel-teams::19:offsite@thread.v2']) {
       assert.equal((await wrapped.chat(mention(id))).text, '', `no second answer for ${id}`);
@@ -463,7 +463,7 @@ describe('moderator: no kernel turn where the engine drives the conversation', (
     );
     const answer = await wrapped.chat({
       userMessage: 'hi',
-      origin: { channelType: 'teams', scope: { kind: 'conversation', conversationId: 'c' }, conversationType: 'group' },
+      origin: { channelType: 'teams', scope: { kind: 'chat', chatId: 'c' }, chatType: 'group' },
     });
     assert.equal(answer.text, 'model answer');
   });

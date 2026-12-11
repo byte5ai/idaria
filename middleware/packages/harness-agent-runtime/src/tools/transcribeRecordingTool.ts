@@ -128,7 +128,7 @@ export interface TranscribeRecordingToolDeps {
   /**
    * #2582 / ADR-0428 — the turn's agent's automatic memory switch. Not `true`
    * (or absent, or rejecting) → the transcript turns are written tail-only:
-   * kept for the conversation, not recalled in other conversations.
+   * kept for the chat, not recalled in other chats.
    */
   readonly rememberTurns?: (agentSlug: string | undefined) => Promise<boolean>;
 }
@@ -138,7 +138,7 @@ export class TranscribeRecordingTool {
 
   async handle(input: unknown): Promise<string> {
     // ADR-0433 — an agent that keeps files from its model transcribes none,
-    // also a recording that is not an upload of this conversation.
+    // also a recording that is not an upload of this chat.
     if (uploadsWithheldFromModel()) return UPLOADS_WITHHELD_TOOL_ANSWER;
     const parsed = TranscribeRecordingInputSchema.safeParse(input);
     if (!parsed.success) {

@@ -63,7 +63,7 @@ export interface ConsultRequest {
    * not receive.
    */
   readonly personMessage?: string;
-  /** Discretion: what A's turn has read so far, its conversation and readers. */
+  /** Discretion: what A's turn has read so far, its chat and readers. */
   readonly labels: LabelSet;
   readonly contextKey?: string;
   readonly readers: Readers;
@@ -207,7 +207,7 @@ function describe(targets: readonly ConsultTarget[]): string {
     'never present it as your own and never write the contribution id to the ' +
     'user. Add only what the user still needs from you; only when nothing ' +
     'the user asked for is left for you to add, answer exactly NO_REPLY. It works only where the ' +
-    'colleague has an identity of its own in this conversation; otherwise the ' +
+    'colleague has an identity of its own in this chat; otherwise the ' +
     'call is refused with the reason, which you explain to the user in one ' +
     'sentence of your own ("I could not ask a colleague about this here"), ' +
     'without saying what the colleague would have answered. When the ' +

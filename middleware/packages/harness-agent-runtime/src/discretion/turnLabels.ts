@@ -22,7 +22,7 @@ import { scopeEgressFor } from '../toolAccessScope.js';
 export interface DiscretionTurnState {
   /** Grows during the turn; never shrinks. */
   labels: LabelSet;
-  /** The turn's own conversation context key, if the turn has one. */
+  /** The turn's own chat context key, if the turn has one. */
   readonly contextKey?: string;
   /**
    * Who reads this turn's answer; `unknown` when the room is not known.
@@ -46,7 +46,7 @@ export interface DiscretionTurnState {
   /**
    * ADR-0431 — labels the turn's egress checks do not see but everything the
    * turn stores keeps (a writing team member's run: the context labels of
-   * other conversations its lead had recalled). Never shrinks the stored set.
+   * other chats its lead had recalled). Never shrinks the stored set.
    */
   readonly keptLabels?: LabelSet;
 }
@@ -88,8 +88,8 @@ export function currentTurnLabels(): LabelSet {
 }
 
 /**
- * The full label set of a turn: everything it read plus its own conversation
- * label with the room's readers (a person's message carries "the conversation
+ * The full label set of a turn: everything it read plus its own chat
+ * label with the room's readers (a person's message carries "the chat
  * context and its members"). Resolved lazily because the room needs lookups.
  */
 export async function resolvedTurnLabels(state: DiscretionTurnState | undefined): Promise<LabelSet> {
@@ -112,9 +112,9 @@ export async function labelsToKeep(state: DiscretionTurnState | undefined): Prom
 
 /**
  * The people-egress verdict for a turn's answer: may every reader of the
- * turn's conversation know everything the turn read? Undefined when there is
+ * turn's chat know everything the turn read? Undefined when there is
  * nothing to decide (no labelled turn, nothing read). The turn's own
- * conversation label always passes back to it, so it is not added here.
+ * chat label always passes back to it, so it is not added here.
  */
 export async function peopleEgressDecision(
   state: DiscretionTurnState | undefined,

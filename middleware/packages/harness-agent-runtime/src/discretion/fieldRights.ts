@@ -156,7 +156,7 @@ export function fieldClassList(allowance: FieldClassAllowance): string[] {
 /**
  * The field rights of a turn: its audience floor when it has one, else the
  * rights stored with the trigger whose firing it is (a firing has no room of
- * its own, it posts into the creating conversation), else not enforced.
+ * its own, it posts into the creating chat), else not enforced.
  */
 export function fieldClassesForTurn(
   floor: AudienceFloorProvider | undefined,

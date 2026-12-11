@@ -125,7 +125,7 @@ describe('channelApi/chatRouter — real agent runtime + real privacy-shield', (
           handleTurnStream(turn: IncomingTurn) {
             return agentRuntime.chatStream({
               userMessage: turn.text,
-              sessionScope: turn.conversationId,
+              sessionScope: turn.chatId,
             });
           },
         },
@@ -142,7 +142,7 @@ describe('channelApi/chatRouter — real agent runtime + real privacy-shield', (
       headers: { 'content-type': 'application/json', authorization: `Bearer ${created.token}` },
       body: JSON.stringify({
         message: `Bitte schreibe an ${RAW_EMAIL} wegen des Vertrags.`,
-        conversationId: 'privacy-conv-1',
+        chatId: 'privacy-conv-1',
       }),
     });
     assert.equal(res.status, 200);

@@ -843,22 +843,22 @@ export type NativeTextToolHandler = (
  * Where a tool call comes from (#2043). Passed by the kernel as the handler's
  * second argument; absent on kernels that predate it and for calls outside a
  * turn. Every field is kernel-stated, never model-supplied, so a handler can
- * key state on the conversation without trusting a tool argument.
+ * key state on the chat without trusting a tool argument.
  */
 export interface NativeToolCallContext {
   /** Slug of the agent whose turn dispatched the tool. */
   readonly agentSlug?: string;
   readonly channelType?: string;
-  /** Channel-native conversation the turn runs in. */
-  readonly conversationId?: string;
-  /** Stored inbound event the turn answers ('conversationMessages@1'). */
+  /** Channel-native chat the turn runs in. */
+  readonly chatId?: string;
+  /** Stored inbound event the turn answers ('chatMessages@1'). */
   readonly inboundEventId?: string;
   /** Canonical principal of the person the turn answers ('user:<id>', the
    *  lower-cased channel user id; the same value as
-   *  `ConversationMessageRecord.author.principalId`). */
+   *  `ChatMessageRecord.author.principalId`). */
   readonly callerPrincipalId?: string;
   /** The caller in the channel's own namespace, as the platform stated it
-   *  (the same `kind` / `id` as `ConversationMessageRecord.author` and roster
+   *  (the same `kind` / `id` as `ChatMessageRecord.author` and roster
    *  participants). Absent when the turn has no channel user. */
   readonly callerUserRef?: {
     readonly kind: string;
@@ -1024,7 +1024,7 @@ export interface ToolRegistrationOptions {
    * reached (the model's tool loop, `ctx.tools.invoke`, the tool servers, a
    * workflow step, a helper), and checks first whom the call is for:
    *
-   *  - work a person's message started: every reader of that conversation
+   *  - work a person's message started: every reader of that chat
    *    must hold the scope, asked again on every call; readers the kernel
    *    cannot establish are a refusal;
    *  - an unattended run (a routine, a trigger firing by time, a workflow
@@ -1090,7 +1090,7 @@ export interface ToolRegistrationOptions {
    * hides the tool (spec AND `promptDoc`) for that turn. On `registerHandler`
    * it gates the `promptDoc` only: the wire spec of a handler-only tool is
    * the kernel's to emit. Use it for a tool
-   * that only some channels can serve — e.g. one that needs a conversation the
+   * that only some channels can serve — e.g. one that needs a chat the
    * turn cannot name — so the model is never offered a call that can only
    * fail. A throw counts as `false`. Absent ⇒ always offered.
    *
@@ -2211,7 +2211,7 @@ export interface LlmCompleteRequest {
   readonly model: string;
   /** Optional system prompt. Forwarded verbatim to Anthropic. */
   readonly system?: string;
-  /** Conversation messages. Plain strings only in v1 — content blocks
+  /** Chat messages. Plain strings only in v1 — content blocks
    *  (image, document) are a v2 add-on. */
   readonly messages: ReadonlyArray<{
     readonly role: 'user' | 'assistant';
@@ -2465,9 +2465,9 @@ export class RawModelServiceRefusedError extends Error {
  *    processes, or writes plans or processes, and no turn boundary is set
  *    (activation, jobs, routes, a webhook). Plugins do this only inside a
  *    turn.
- *  - `out-of-scope`: a plan write outside the turn's own conversation (a plan
+ *  - `out-of-scope`: a plan write outside the turn's own chat (a plan
  *    read there answers as missing), a plan call in a turn without a
- *    conversation scope, a plan write on a plan that reads as missing where
+ *    chat scope, a plan write on a plan that reads as missing where
  *    the method has to read it first (under a Privacy Shield, or `deletePlan`
  *    of an unknown plan), or a process write the turn may not make (another
  *    agent's scope, or a context-bound turn).
@@ -2494,7 +2494,7 @@ export class GraphServiceRefusedError extends Error {
       reason === 'kernel-only'
         ? `plugin '${pluginId}' called ${capability}.${method}: only the kernel's own modules call it (ADR-0044)`
         : reason === 'out-of-scope'
-          ? `plugin '${pluginId}' called ${capability}.${method} outside the turn's own conversation or agent (ADR-0044)`
+          ? `plugin '${pluginId}' called ${capability}.${method} outside the turn's own chat or agent (ADR-0044)`
           : `plugin '${pluginId}' called ${capability}.${method} outside a turn: plugins read turns, sessions, ` +
             'plans and processes only inside a turn, within its graph read boundary (ADR-0044)',
     );

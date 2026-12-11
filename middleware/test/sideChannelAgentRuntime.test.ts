@@ -132,9 +132,9 @@ function narrowGroupTurn(): { agentRuntime: AgentRuntime; input: ChatTurnInput; 
     userId: 'a',
     origin: {
       channelType: 'telegram',
-      scope: { kind: 'conversation', conversationId: 'group-1' },
-      conversationType: 'group',
-      channelConversationId: 'group-1',
+      scope: { kind: 'chat', chatId: 'group-1' },
+      chatType: 'group',
+      channelChatId: 'group-1',
     },
   } as ChatTurnInput;
   return { agentRuntime, input, participants };

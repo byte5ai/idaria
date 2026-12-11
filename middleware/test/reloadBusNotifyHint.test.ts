@@ -90,7 +90,7 @@ describe('ReloadBus: a notification is a hint', () => {
   it('a notification on another channel is not a hint for this bus', async () => {
     const f = await listening(0);
     try {
-      f.notify('x', 'conversation_message_subscriptions_changed');
+      f.notify('x', 'chat_message_subscriptions_changed');
       await sleep(10);
       assert.deepEqual(f.reloadArgs, []);
       assert.deepEqual(f.debugged, []);

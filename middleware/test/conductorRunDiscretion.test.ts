@@ -18,7 +18,7 @@ import {
 import {
   AUDIT_ONLY_MARKER,
   channelEventLabels,
-  conversationContextKeyOf,
+  chatContextKeyOf,
   growRunLabels,
   holdsUnreadable,
   readRunLabels,
@@ -99,8 +99,8 @@ describe('run labels — stored form (ADR 0438 §6)', () => {
     assert.deepEqual(stricter.labels, [{ kind: 'source', system: 'personio', restricted: true }]);
   });
 
-  it('labels a channel event with the conversation key and readers; without a conversation it is unreadable', () => {
-    assert.equal(conversationContextKeyOf('teams', 'conv-1'), 'teams:conv-1');
+  it('labels a channel event with the chat key and readers; without a chat it is unreadable', () => {
+    assert.equal(chatContextKeyOf('teams', 'conv-1'), 'teams:conv-1');
     const labelled = channelEventLabels('teams', 'conv-1', readersOf([BEN, ANNA]));
     assert.deepEqual(labelled.labels, [{ kind: 'context', key: 'teams:conv-1', readers: readersOf([ANNA, BEN]) }]);
     assert.ok(holdsUnreadable(channelEventLabels('teams', undefined, readersOf([ANNA]))));

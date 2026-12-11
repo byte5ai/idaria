@@ -87,7 +87,7 @@ NOT an on-wire token map (deleted for cause by #119/#126/#153).
 - **Transparency:** masked spans surface (type + detector only, PII-free)
   on the turn's `PrivacyReceipt`, one per distinct value (#1541):
   `maskedPromptSpans` for the user's own text of the turn,
-  `maskedContextSpans` for text from earlier conversations (replayed user
+  `maskedContextSpans` for text from earlier chats (replayed user
   messages, recalled context, replayed answers). `nameDetector` reports C1 as
   `active`, `unconfigured` or `failed` (#1562); `nameDetectorStatus()` probes
   the sidecar's `/health` for the operator's privacy posture.

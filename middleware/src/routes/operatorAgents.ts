@@ -121,7 +121,7 @@ import type { DelegatedTokenSet } from '../platform/teamsDelegatedSignIn.js';
 import type { RuntimeReadinessCause } from '../platform/pluginLlmReadiness.js';
 import type { BotPresenceStore } from '../conductor/botPresenceStore.js';
 import type { ChannelDirectoryRegistry } from '../channels/channelDirectoryRegistry.js';
-import type { ConversationRosterRegistry } from '../channels/rosterRegistry.js';
+import type { ChatRosterRegistry } from '../channels/rosterRegistry.js';
 import {
   loadTeamsTargetChats,
   loadTeamsTargetTeams,
@@ -132,7 +132,7 @@ import {
 } from '../services/teamsTargetDirectoryCache.js';
 import {
   recentTeamsTargets,
-  type RecentTeamsConversationSource,
+  type RecentBotChatSource,
 } from '../services/teamsRecentTargets.js';
 import {
   resetTeamsIdentity,
@@ -691,10 +691,10 @@ export interface OperatorTeamsIdentityDeps {
    * {@link supportsTeamUninstall}.
    */
   readonly getProvisioner?: () => TeamsProvisionerAccessor | undefined;
-  /** #2043 D8 — the conversations the instance's bots already hold a
+  /** #2043 D8 — the chats the instance's bots already hold a
    *  reference in, newest first: the target picker's default list. Optional
    *  (no database, tests): the picker then has search and the id field. */
-  readonly recentConversations?: RecentTeamsConversationSource;
+  readonly recentChats?: RecentBotChatSource;
   /** Vault ref under which the bot's app password is held — surfaced by the
    *  status endpoint INSTEAD of the secret itself. Defaults to
    *  {@link defaultTeamsBotSecretRef} (the connector's deterministic ref).
@@ -992,7 +992,7 @@ async function projectProvisioningEvents(
 
 /** One target an agent's Teams app is known to be installed in. */
 export interface InstalledTeamProjection {
-  /** Teams team (group) id, or a chat conversation id — see `target_kind`. */
+  /** Teams team (group) id, or a group-chat id — see `target_kind`. */
   readonly team_id: string;
   /**
    * WHICH KIND of target `team_id` addresses (migration 0054). Sent so the
@@ -1922,7 +1922,7 @@ export interface OperatorAgentsRouterOptions {
    * about to be deleted. Absent = no team is coupled to a room.
    */
   teamCoupling?: Pick<TeamCoInvite, 'agentLeftRoom' | 'agentLeavesService'> | undefined;
-  /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
+  /** ADR-0389 item 12 — a binding gives the people of the chat the agent there. */
   roomAccess?: () => BindingRoomAccess | undefined;
   /**
    * ADR-0384 — a deleted agent's team edges went with it. Same hook as the
@@ -2026,7 +2026,7 @@ export interface OperatorAgentsRouterOptions {
   readonly getReadinessCause?: () => Promise<RuntimeReadinessCause>;
   /**
    * #1018 — where this agent's bot can actually be heard (kernel table
-   * `teams_conversation_refs`, graph migration 0031). `GET /:slug/peer-channels`
+   * `teams_chat_refs`, graph migration 0031). `GET /:slug/peer-channels`
    * lists those chats as the ONLY candidates for enabling agent-to-agent talk:
    * a chat the bot holds no reference to would be accepted and then never
    * used, so it is not offered. Optional: without it the list carries no
@@ -2037,13 +2037,13 @@ export interface OperatorAgentsRouterOptions {
    * How a candidate chat gets a NAME instead of its id. Two sources, both
    * owned by the channel plugin: the channel-key directory (group-chat topic
    * via Graph, or the "A, B, +n" label the Teams plugin derives from the
-   * roster) and the live conversation roster (participant display names,
+   * roster) and the live chat roster (participant display names,
    * backed by the persisted reference — so it answers right after a
    * restart, when the in-memory directory is still empty). Optional: without
    * either the picker shows the id.
    */
   readonly getChannelDirectory?: () => ChannelDirectoryRegistry | undefined;
-  readonly getConversationRosters?: () => ConversationRosterRegistry | undefined;
+  readonly getChatRosters?: () => ChatRosterRegistry | undefined;
 }
 
 /** One chat the agent's own bot is present in — a candidate for enabling. */
@@ -2083,7 +2083,7 @@ export function chatLabelFromMembers(members: readonly string[]): string | null 
 
 interface ChatNameSources {
   readonly directory?: ChannelDirectoryRegistry;
-  readonly rosters?: ConversationRosterRegistry;
+  readonly rosters?: ChatRosterRegistry;
 }
 
 /**
@@ -2098,11 +2098,11 @@ interface ChatNameSources {
 async function resolveChatName(
   sources: ChatNameSources,
   channelType: string,
-  conversationId: string,
+  chatId: string,
   directoryEntries: ReadonlyMap<string, { label: string; members?: readonly string[] }>,
   asChannelKey: string,
 ): Promise<{ label: string | null; members: readonly string[] }> {
-  const fromDirectory = directoryEntries.get(`${channelType}|${conversationId}`);
+  const fromDirectory = directoryEntries.get(`${channelType}|${chatId}`);
   if (fromDirectory) {
     return {
       label: fromDirectory.label,
@@ -2111,7 +2111,7 @@ async function resolveChatName(
   }
   // Read as the agent's own bot (#2043): it is the one that is in this chat;
   // the channel's default bot usually is not, and would name nobody.
-  const roster = await sources.rosters?.getRoster(channelType, conversationId, { asChannelKey });
+  const roster = await sources.rosters?.getRoster(channelType, chatId, { asChannelKey });
   const members = (roster?.participants ?? [])
     .filter((p) => !p.isBot)
     .map((p) => p.userRef.displayName?.trim() ?? '')
@@ -2138,7 +2138,7 @@ async function loadDirectoryEntries(
 /**
  * #1018 — the chats an operator may pick for agent-to-agent talk. Derived,
  * never typed: the agent's own provisioned bots and the
- * conversations each holds a reference in. A chat missing here is a chat the
+ * chats each holds a reference in. A chat missing here is a chat the
  * bot was never added to, and enabling it would change nothing — so the
  * picker does not offer it. Personal (1:1) chats are skipped: a discussion
  * needs a second bot, and a personal chat never has one.
@@ -2158,9 +2158,9 @@ async function listPeerChatCandidates(
   for (const identity of identities) {
     const appId = TEAMS_BOT_KEY.exec(identity.channelKey)?.[1]?.toLowerCase();
     if (identity.channelType !== 'teams' || !appId) continue;
-    for (const conv of await directory.conversationsOf(appId)) {
-      if (conv.teamsType === 'personal' || seen.has(conv.conversationId)) continue;
-      seen.add(conv.conversationId);
+    for (const conv of await directory.chatsOf(appId)) {
+      if (conv.teamsType === 'personal' || seen.has(conv.chatId)) continue;
+      seen.add(conv.chatId);
       const partners: { slug: string; name: string }[] = [];
       for (const other of conv.botAppIds) {
         if (other === appId) continue;
@@ -2173,13 +2173,13 @@ async function listPeerChatCandidates(
       const named = await resolveChatName(
         names,
         identity.channelType,
-        conv.conversationId,
+        conv.chatId,
         directoryEntries,
         identity.channelKey,
       );
       available.push({
         channelType: identity.channelType,
-        channelKey: conv.conversationId,
+        channelKey: conv.chatId,
         label: conv.name ?? named.label,
         kind: conv.teamsType,
         members: named.members,
@@ -2226,19 +2226,19 @@ function endOfServiceDto(report: EndOfServiceReport) {
     processes: report.processes.map((p) => ({
       process_id: p.processId,
       channel_type: p.channelType,
-      conversation_id: p.conversationId,
+      chat_id: p.chatId,
       outcome: p.outcome,
       ...(p.reportPosted !== undefined ? { report_posted: p.reportPosted } : {}),
       ...(p.detail !== undefined ? { detail: p.detail } : {}),
     })),
     subscriptions_ended: report.subscriptionsEnded.map((s) => ({
       channel_type: s.channelType,
-      conversation_id: s.conversationId,
+      chat_id: s.chatId,
     })),
     execution_scopes_ended: report.scopesEnded,
     reservations_released: report.reservationsReleased.map((r) => ({
       channel_type: r.channelType,
-      conversation_id: r.conversationId,
+      chat_id: r.chatId,
     })),
     system_notices_owed: report.noticesOwed,
     routines_paused: report.routinesPaused,
@@ -2298,7 +2298,7 @@ export function createOperatorAgentsRouter(
     res.status(409).json({
       error: 'slug_state_remains',
       slug,
-      message: `data of an earlier agent "${slug}" remains (memory, conversation history or MCP key bindings); purge it under Danger Zone → memory purge, axis "agent", selector "${slug}", and remove its MCP key bindings, or choose another slug`,
+      message: `data of an earlier agent "${slug}" remains (memory, chat history or MCP key bindings); purge it under Danger Zone → memory purge, axis "agent", selector "${slug}", and remove its MCP key bindings, or choose another slug`,
       remaining: {
         memory_trees: remaining.memoryTrees,
         mcp_bindings: remaining.mcpBindings,
@@ -3121,7 +3121,7 @@ export function createOperatorAgentsRouter(
         return;
       }
       // #2055 — any agent may be disabled, a default agent too: its
-      // conversations get a `system` notice naming it (INV-7), never another
+      // chats get a `system` notice naming it (INV-7), never another
       // agent's answer.
       if (body.status === 'enabled' && existing.status !== 'enabled' && refuseErroredBlueprintPlugin(res, blueprintOf(existing))) {
         return;
@@ -3796,7 +3796,7 @@ export function createOperatorAgentsRouter(
         live.store.listAgentChannelPolicies(agent.id),
         listPeerChatCandidates(live, agent.id, options.getPeerChatDirectory?.(), {
           directory: options.getChannelDirectory?.(),
-          rosters: options.getConversationRosters?.(),
+          rosters: options.getChatRosters?.(),
         }),
       ]);
       res.json({
@@ -4841,7 +4841,7 @@ export function createOperatorAgentsRouter(
    * per-agent manual upload unnecessary. This endpoint exists for the cases
    * that are always left over: a tenant whose policy forbids programmatic
    * catalog writes, an admin who wants to inspect the manifest before it goes
-   * live, a support conversation. Offering it does not make it the documented
+   * live, a support chat. Offering it does not make it the documented
    * route, and the UI is deliberately explicit about that.
    *
    * AVAILABLE WHENEVER IT IS BUILDABLE, not only after a failure. The package
@@ -5365,7 +5365,7 @@ export function createOperatorAgentsRouter(
       const canTeam = supportsTeamUninstall(provisioner);
       // The chat direction is a DIFFERENT connector method, and until now this
       // route ignored it: a chat install was torn down by handing its
-      // `19:…@thread.v2` conversation id to `uninstallFromTeam`, which
+      // `19:…@thread.v2` chat id to `uninstallFromTeam`, which
       // addresses `/teams/{id}/installedApps`. Graph answers that with a 400
       // and the operator is left with an install no button can remove.
       const canChat = supportsChatUninstall(provisioner);

@@ -25,7 +25,7 @@ const suites = [
     .map((f) => `test/memoryAccess/${f}`),
   // Unit tests that hold rules of these files the sweeps cannot see: write
   // vetoes (the sweep's memory store is read-only), the chat turn's session
-  // check and the plugin boundary's conversation scope (hand record: MS02,
+  // check and the plugin boundary's chat scope (hand record: MS02,
   // MS04, RT04, PB04).
   'test/scopedMemoryStore.contexts.test.ts',
   'test/memoryContextIsolation.test.ts',

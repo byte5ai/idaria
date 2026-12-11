@@ -46,19 +46,19 @@ describe('originators of unattended runs (pg, 0147 + routines 0014)', { skip: !p
 
   it('stores a routine originator and reads one written before the column as none', async () => {
     const store = new RoutineStore({ pool, log: () => undefined });
-    const base = { tenant: 't', userId: 'u1', cron: '0 9 * * *', prompt: 'p', channel: 'teams', conversationRef: { id: 'c' } };
+    const base = { tenant: 't', userId: 'u1', cron: '0 9 * * *', prompt: 'p', channel: 'teams', chatRef: { id: 'c' } };
     const withOne = await store.create({ ...base, name: 'With', originator: { accountUserId: ACCOUNT, principal: 'user:a@example.com' } });
     const without = await store.create({ ...base, name: 'Without' });
     assert.deepEqual(withOne.originator, { accountUserId: ACCOUNT, principal: 'user:a@example.com' });
     assert.equal(without.originator, null);
   });
 
-  it('keeps a run that delivered scoped data out of the conversation context (ADR-0279)', async () => {
+  it('keeps a run that delivered scoped data out of the chat context (ADR-0279)', async () => {
     const store = new RoutineStore({ pool, log: () => undefined });
     const runs = new RoutineRunsStore({ pool, log: () => undefined });
     const routine = await store.create({
       tenant: 't', userId: 'u1', name: 'Absences', cron: '0 9 * * *', prompt: 'p', channel: 'teams',
-      conversationRef: { id: 'c' }, agentSlug: 'hr', originScope: 'teams-19:hr',
+      chatRef: { id: 'c' }, agentSlug: 'hr', originScope: 'teams-19:hr',
     });
     const at = new Date();
     const base = { routineId: routine.id, tenant: 't', userId: 'u1', trigger: 'cron' as const, startedAt: at, finishedAt: at, status: 'ok' as const, prompt: 'p' };

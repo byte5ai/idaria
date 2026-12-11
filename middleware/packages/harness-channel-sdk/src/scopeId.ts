@@ -54,13 +54,13 @@ export const SYSTEM_SCOPE_ORIGINS: readonly SystemScopeOrigin[] = Object.freeze(
 ]);
 
 /**
- * Scope strings that are NOT per-conversation — several unrelated callers land
+ * Scope strings that are NOT per-chat — several unrelated callers land
  * in each. Measured producers:
  *
  *  - `'http-default'`  — `middleware/src/routes/chat.ts:54`, for any caller that
  *    sends neither `scope` nor `sessionId`.
  *  - `'teams-unknown'` — the Teams channel plugin (`channel-teams/src/teamsBot.ts:440-441`),
- *    `conversation?.id ?? 'unknown'` folded into `` `teams-${conversationId}` ``.
+ *    `conversation?.id ?? 'unknown'` folded into `` `teams-${chatId}` ``.
  *  - `'unknown'`       — no observed producer in either repository, retained
  *    because it costs nothing and its absence is not provable across every
  *    deployment's plugin set.
@@ -81,8 +81,8 @@ export type UnscopedReason =
 export type ScopeId =
   | { readonly kind: 'personal'; readonly userId: string }
   | {
-      readonly kind: 'conversation';
-      readonly conversationId: string;
+      readonly kind: 'chat';
+      readonly chatId: string;
       /** Present only when the producer stated it. See `parseSessionScope`. */
       readonly channelId?: string;
     }
@@ -96,8 +96,8 @@ export type ScopeId =
       readonly token?: string;
     };
 
-/** The `channelId::conversationId` separator used by `channels/coreApi.ts:80`. */
-const CONVERSATION_SEPARATOR = '::';
+/** The `channelId::chatId` separator used by `channels/coreApi.ts:80`. */
+const CHAT_SEPARATOR = '::';
 
 /**
  * Classify a raw `sessionScope` string.
@@ -106,17 +106,17 @@ const CONVERSATION_SEPARATOR = '::';
  * classifies every value the tree actually produces while `formatSessionScope`
  * round-trips it byte-identically — introducing the type must not move a single
  * scope string, because moving one would move its graph partition and orphan
- * that conversation's memory.
+ * that chat's memory.
  *
  * That contract is why it stays deliberately conservative on two shapes it
  * *could* decode further:
  *
- *  - `` `teams-${conversationId}` `` — splitting on `-` is unsafe (a chat-tab id
+ *  - `` `teams-${chatId}` `` — splitting on `-` is unsafe (a chat-tab id
  *    may contain dashes, and `http-…` would be misread as channel `http`).
  *  - `` `telegram:${chat.id}` `` — decoding it would re-emit `telegram::<id>`,
  *    a different string and therefore a different partition.
  *
- * Both stay opaque `conversation` scopes here. **D7 migrates the producers** to
+ * Both stay opaque `chat` scopes here. **D7 migrates the producers** to
  * emit the canonical form; that is the correct place to fix the spelling,
  * because the producer knows its own channel id and the adapter can only guess.
  */
@@ -145,16 +145,16 @@ export function parseSessionScope(raw: string | undefined): ScopeId {
     return { kind: 'org', orgId: trimmed.slice('org:'.length) };
   }
 
-  const separatorAt = trimmed.indexOf(CONVERSATION_SEPARATOR);
+  const separatorAt = trimmed.indexOf(CHAT_SEPARATOR);
   if (separatorAt > 0) {
     const channelId = trimmed.slice(0, separatorAt);
-    const conversationId = trimmed.slice(separatorAt + CONVERSATION_SEPARATOR.length);
+    const chatId = trimmed.slice(separatorAt + CHAT_SEPARATOR.length);
     // An empty half is not a channel-qualified scope — keep it opaque so it
     // still round-trips rather than becoming a half-decoded pair.
-    if (conversationId.length > 0) return { kind: 'conversation', channelId, conversationId };
+    if (chatId.length > 0) return { kind: 'chat', channelId, chatId };
   }
 
-  return { kind: 'conversation', conversationId: trimmed };
+  return { kind: 'chat', chatId: trimmed };
 }
 
 /**
@@ -171,17 +171,17 @@ export function formatSessionScope(scope: ScopeId): string {
       return `org:${scope.orgId}`;
     case 'system':
       return `${scope.origin}:${scope.id}`;
-    case 'conversation':
+    case 'chat':
       return scope.channelId === undefined
-        ? scope.conversationId
-        : `${scope.channelId}${CONVERSATION_SEPARATOR}${scope.conversationId}`;
+        ? scope.chatId
+        : `${scope.channelId}${CHAT_SEPARATOR}${scope.chatId}`;
     case 'unscoped':
       return scope.token ?? '';
   }
 }
 
 /**
- * Whether a scope identifies an audience that can hold per-conversation state.
+ * Whether a scope identifies an audience that can hold per-chat state.
  * `false` for machine scopes (no human present) and for both unscoped reasons.
  */
 export function isAddressableScope(scope: ScopeId): boolean {
@@ -191,24 +191,24 @@ export function isAddressableScope(scope: ScopeId): boolean {
 /**
  * #575 D7 — derive a channel turn's scope, refusing to land it in a SHARED one.
  *
- * A channel adapter builds its scope from the conversation id its platform
+ * A channel adapter builds its scope from the chat id its platform
  * supplies. When that id is missing, the natural `?? 'unknown'` fallback
  * produces a literal that EVERY such turn shares — measured live in
  * the Teams channel plugin (`channel-teams/src/teamsBot.ts:440-441`), where a Teams
- * activity without a conversation id yields `teams-unknown`. That single bucket
- * then keys conversation history and the knowledge-graph partition for every
+ * activity without a chat id yields `teams-unknown`. That single bucket
+ * then keys chat history and the knowledge-graph partition for every
  * unrelated caller who hits the same gap: the `'http-default'` hole again, in a
  * second place.
  *
  * This helper is the one decision point for that gap:
  *
- *  - A scope that resolves to a real conversation is returned **untouched**, so
+ *  - A scope that resolves to a real chat is returned **untouched**, so
  *    the wire form does not move and no existing partition is orphaned.
  *  - A scope that resolves to `unscoped` — absent OR any known shared token —
  *    is replaced by a scope unique to this turn. Two callers who both hit the
  *    gap get two scopes, which is the entire point.
  *  - Anything else (a machine scope arriving at a channel ingress — a routing
- *    bug) is returned as-is rather than laundered into a conversation.
+ *    bug) is returned as-is rather than laundered into a chat.
  *
  * Because the decision is driven by `parseSessionScope`, a shared token added
  * to `SHARED_SCOPE_TOKENS` later is handled here automatically; no channel
@@ -219,7 +219,7 @@ export function isAddressableScope(scope: ScopeId): boolean {
  * the same scope. When the platform offers nothing to key on, a random id is
  * used — isolation is preserved, continuity genuinely is not recoverable.
  */
-export function unsharedConversationScope(args: {
+export function unsharedChatScope(args: {
   readonly scope: string | undefined;
   readonly uniqueSuffix?: string | undefined;
 }): ScopeId {
@@ -230,7 +230,7 @@ export function unsharedConversationScope(args: {
     args.uniqueSuffix !== undefined && args.uniqueSuffix.trim().length > 0
       ? args.uniqueSuffix.trim()
       : randomUUID();
-  return { kind: 'conversation', conversationId: `unresolved-${suffix}` };
+  return { kind: 'chat', chatId: `unresolved-${suffix}` };
 }
 
 /** Legacy graph-key constraints, preserved verbatim from `sessionLogger.ts`. */
@@ -272,7 +272,7 @@ const UNSCOPED_GRAPH_KEY = 'unscoped';
  *    chat-tab ids all take this path — unless the scope is spelled like a key
  *    this function produces (ends in `-<16 hex>`) or is `'unscoped'`. Passing
  *    those through would let a caller who names their own scope (a web chat's
- *    `sessionId`) choose another conversation's partition (#2277).
+ *    `sessionId`) choose another chat's partition (#2277).
  *  - Anything else keeps a readable sanitized stem and gains a digest of the
  *    RAW string, which is what makes the mapping injective.
  *
@@ -282,7 +282,7 @@ const UNSCOPED_GRAPH_KEY = 'unscoped';
  *
  * **Migration:** for any scope that was lossy — which is every `teams-<conv>`,
  * `telegram:<id>`, `routine:<id>`, `conductor:<run>:<step>` and every
- * `channelId::conversationId` — this returns a DIFFERENT key than
+ * `channelId::chatId` — this returns a DIFFERENT key than
  * `sanitizeScope` did, so its existing graph partition is orphaned. That is why
  * the caller gates it behind an explicit opt-in rather than switching
  * deployments over silently.
@@ -338,7 +338,7 @@ const CONTEXT_KEY_EMPTY_STEM = 'id';
  * already-safe id spelled `x-61d6ea9c6d461bda` is carried through verbatim by
  * the passthrough branch and is ALSO what the digest branch emits for the
  * unsafe id `X!` (sha256('X!').slice(0,16) === '61d6ea9c6d461bda'). A caller
- * who can name their own conversation id could then pre-image another
+ * who can name their own chat id could then pre-image another
  * context's key and land in its memory tree. Forcing every raw id of this
  * shape down the digest branch makes the two output spaces disjoint, so the
  * segment function is injective wherever sha256-16 is collision-free.
@@ -376,7 +376,7 @@ function safeContextSegment(raw: string): string {
  *
  * Why a digest at all: the old `sanitizeScope` collapse is not injective, and
  * that stops being a recall nuisance the moment the key is a SECURITY boundary.
- * A Teams conversation id is `19:abc@thread.tacv2` — it carries `:` and `@`, so
+ * A Teams chat id is `19:abc@thread.tacv2` — it carries `:` and `@`, so
  * plain sanitizing maps it onto the same key as the literal `19-abc-thread-tacv2`
  * and onto every sibling that differs only in punctuation. Two teams that must
  * not see each other's notes would then share one memory tree while every

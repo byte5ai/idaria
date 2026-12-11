@@ -155,7 +155,7 @@ describe('ConductorRunExecutor.startRun — reserved keys cannot be seeded (#170
     assert.deepEqual(Object.keys(finalSteps).sort(), ['a', 'out']);
   });
 
-  it('a seeded transcript cannot fabricate a conversation', async () => {
+  it('a seeded transcript cannot fabricate a chat', async () => {
     const { executor, created } = makeHarness();
     await executor.startRun({
       slug: 'p09-in',

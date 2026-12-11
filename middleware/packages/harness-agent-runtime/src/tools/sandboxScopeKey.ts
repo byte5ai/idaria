@@ -45,6 +45,6 @@ export function resolveSandboxScopeKey(): SandboxScopeResolution {
 /** Why a call got no scope, as the end of a tool's refusal text. */
 export function sandboxScopeRefusalText(reason: SandboxScopeRefusal): string {
   return reason === 'reserved_scope'
-    ? 'this conversation has no sandbox of its own (its scope is reserved)'
-    : 'this call runs outside a conversation and the kernel stated no sandbox for it';
+    ? 'this chat has no sandbox of its own (its scope is reserved)'
+    : 'this call runs outside a chat and the kernel stated no sandbox for it';
 }

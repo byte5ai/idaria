@@ -4,8 +4,8 @@
  * A channel without buttons shows a `choice`, `topic` or `slots` element as
  * numbered text ({@link renderPlainAnswer}). The person types "2": that is the
  * second option, not the character "2" for the agent's model. The channel
- * remembers the element it just showed per conversation
- * ({@link PendingInteractiveStore}); the next message of that conversation is
+ * remembers the element it just showed per chat
+ * ({@link PendingInteractiveStore}); the next message of that chat is
  * resolved here, deterministically and without a model, to the text a button
  * click would have echoed. A message that fits no option stays what it was.
  */
@@ -70,43 +70,43 @@ export interface PendingInteractive {
   readonly shownAt: number;
 }
 
-/** What a channel keeps per conversation. Process-local by default. */
+/** What a channel keeps per chat. Process-local by default. */
 export interface PendingInteractiveStore {
-  get(conversationKey: string): PendingInteractive | undefined;
-  set(conversationKey: string, pending: PendingInteractive): void;
-  clear(conversationKey: string): void;
+  get(chatKey: string): PendingInteractive | undefined;
+  set(chatKey: string, pending: PendingInteractive): void;
+  clear(chatKey: string): void;
 }
 
 /** A shown element stops being a question after this long. */
 export const PENDING_INTERACTIVE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export class InMemoryPendingInteractiveStore implements PendingInteractiveStore {
-  readonly #byConversation = new Map<string, PendingInteractive>();
-  get(conversationKey: string): PendingInteractive | undefined {
-    return this.#byConversation.get(conversationKey);
+  readonly #byChat = new Map<string, PendingInteractive>();
+  get(chatKey: string): PendingInteractive | undefined {
+    return this.#byChat.get(chatKey);
   }
-  set(conversationKey: string, pending: PendingInteractive): void {
+  set(chatKey: string, pending: PendingInteractive): void {
     const now = Date.now();
-    for (const [key, held] of this.#byConversation) {
-      if (now - held.shownAt > PENDING_INTERACTIVE_TTL_MS) this.#byConversation.delete(key);
+    for (const [key, held] of this.#byChat) {
+      if (now - held.shownAt > PENDING_INTERACTIVE_TTL_MS) this.#byChat.delete(key);
     }
-    this.#byConversation.set(conversationKey, pending);
+    this.#byChat.set(chatKey, pending);
   }
-  clear(conversationKey: string): void {
-    this.#byConversation.delete(conversationKey);
+  clear(chatKey: string): void {
+    this.#byChat.delete(chatKey);
   }
 }
 
 /** Remember the element a plain answer just showed (or forget the last one when it showed none). */
 export function rememberInteractive(
   store: PendingInteractiveStore,
-  conversationKey: string,
+  chatKey: string,
   interactive: OutgoingInteractive | undefined,
   now: number = Date.now(),
 ): void {
   try {
-    if (interactive && isChoosableInteractive(interactive)) store.set(conversationKey, { interactive, shownAt: now });
-    else store.clear(conversationKey);
+    if (interactive && isChoosableInteractive(interactive)) store.set(chatKey, { interactive, shownAt: now });
+    else store.clear(chatKey);
   } catch {
     // A store that fails only means a typed reply stays an ordinary message.
   }
@@ -115,19 +115,19 @@ export function rememberInteractive(
 /**
  * The message the agent should receive for a person's reply: the value of the
  * option they picked when it answers the element last shown in this
- * conversation, else the reply unchanged. The element is spent either way
- * (a picked option is an answer; anything else moves the conversation on).
+ * chat, else the reply unchanged. The element is spent either way
+ * (a picked option is an answer; anything else moves the chat on).
  */
 export function resolveTypedInteractiveReply(
   store: PendingInteractiveStore,
-  conversationKey: string,
+  chatKey: string,
   reply: string,
   now: number = Date.now(),
 ): { readonly text: string; readonly resolved: boolean } {
   let pending: PendingInteractive | undefined;
   try {
-    pending = store.get(conversationKey);
-    if (pending) store.clear(conversationKey);
+    pending = store.get(chatKey);
+    if (pending) store.clear(chatKey);
   } catch {
     pending = undefined;
   }

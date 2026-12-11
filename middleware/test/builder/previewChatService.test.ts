@@ -310,7 +310,7 @@ describe('PreviewChatService', () => {
       );
 
       const q = fake.records[0]?.questions[0] ?? '';
-      assert.ok(q.includes('<conversation-history>'));
+      assert.ok(q.includes('<chat-history>'));
       assert.ok(q.includes('gib mir Wetter Berlin'));
       assert.ok(q.includes('12 °C, leicht bewölkt'));
       assert.ok(q.includes('<current-user-message>'));

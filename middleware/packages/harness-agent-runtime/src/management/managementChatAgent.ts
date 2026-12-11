@@ -30,7 +30,7 @@ const routedSendersFor = installRoutedSenders('management');
 
 export interface ManagementTurnContext {
   readonly channelType: string;
-  readonly conversationKey: string;
+  readonly chatKey: string;
   readonly principal?: string;
   readonly locale?: string;
   readonly selection?: AgentSelectionService;
@@ -77,7 +77,7 @@ async function commandNotice(text: string, context: ManagementTurnContext): Prom
   }
   return context.selection.handle(command, {
     channelType: context.channelType,
-    conversationKey: context.conversationKey,
+    chatKey: context.chatKey,
     principal: context.principal ?? 'user:anonymous',
     ...(context.locale ? { locale: context.locale } : {}),
   });

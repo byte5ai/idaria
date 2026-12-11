@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { Pool } from 'pg';
 import type {
-  ConversationHistoryPurgeFilter,
+  ChatHistoryPurgeFilter,
   KnowledgeGraph,
   MemorableKnowledgePurgeFilter,
   MemoryStore,
@@ -69,9 +69,9 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   - scratch (`MemoryStore`) — the targets `resolvePurgeTargets` returns,
  *     including the per-context trees under `/memories/contexts`
  *   - Knowledge-Graph `MemorableKnowledge` — `count/purgeMemorableKnowledge`
- *   - Knowledge-Graph conversation history (#1334) — Turns, Sessions, Runs,
+ *   - Knowledge-Graph chat history (#1334) — Turns, Sessions, Runs,
  *     agent invocations, tool calls, plans and the Facts derived from the
- *     turns — `count/purgeConversationHistory`
+ *     turns — `count/purgeChatHistory`
  *   - ADR 0426, `user` axis only, FIRST — plugin data: the declared person
  *     tables of every plugin (installed or not) and the kernel's own
  *     declarations for the plugin-owned kernel tables, in one transaction;
@@ -205,7 +205,7 @@ export interface PurgeWarning {
 interface PurgePlan {
   scratchTargets: string[];
   mkFilter: MemorableKnowledgePurgeFilter | null;
-  conversationFilter: ConversationHistoryPurgeFilter | null;
+  chatFilter: ChatHistoryPurgeFilter | null;
   reseedEntries: string[];
   /** #1840/#1843 — the person a `user` selector names, when it names one. */
   user: ResolvedPurgeUser | null;
@@ -226,7 +226,7 @@ interface PurgePlan {
  * that scoping yet, and a fabricated filter would delete the wrong rows.
  *
  * For `user` the selector is the idaria user id, as an MK `aclOwner` and as
- * the conversation nodes' `user_id`; the graph widens both to the person's
+ * the chat nodes' `user_id`; the graph widens both to the person's
  * channel ids (AAD object id, `<kind>:<id>`, #2279). The scratch half
  * reads the same selector as a context key unless it is a user id, which is
  * why {@link userAxisWarning} reports a half that matched nothing.
@@ -236,14 +236,14 @@ function kgFilters(
   selector: string,
   tenantId: string,
   actorIdariaUserId?: string,
-): Pick<PurgePlan, 'mkFilter' | 'conversationFilter'> {
+): Pick<PurgePlan, 'mkFilter' | 'chatFilter'> {
   switch (axis) {
     case 'all':
-      return { mkFilter: { tenantId }, conversationFilter: { tenantId } };
+      return { mkFilter: { tenantId }, chatFilter: { tenantId } };
     case 'agent':
       return {
         mkFilter: { tenantId, originAgent: selector },
-        conversationFilter: { tenantId, agentSlug: selector },
+        chatFilter: { tenantId, agentSlug: selector },
       };
     case 'user':
       // #1842 — `aclOwner` erases the owner: shared entries are de-owned.
@@ -253,11 +253,11 @@ function kgFilters(
           aclOwner: selector,
           ...(actorIdariaUserId ? { actorIdariaUserId } : {}),
         },
-        conversationFilter: { tenantId, userId: selector },
+        chatFilter: { tenantId, userId: selector },
       };
     case 'team':
     case 'channel':
-      return { mkFilter: null, conversationFilter: null };
+      return { mkFilter: null, chatFilter: null };
   }
 }
 
@@ -476,15 +476,15 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     return plan.user !== null;
   }
 
-  /** The KG's conversation-history primitives, when its provider has both. */
+  /** The KG's chat-history primitives, when its provider has both. */
   function historyPrimitives(): Required<
-    Pick<KnowledgeGraph, 'countConversationHistory' | 'purgeConversationHistory'>
+    Pick<KnowledgeGraph, 'countChatHistory' | 'purgeChatHistory'>
   > | null {
     const kg = deps.knowledgeGraph;
-    if (!kg?.countConversationHistory || !kg.purgeConversationHistory) return null;
+    if (!kg?.countChatHistory || !kg.purgeChatHistory) return null;
     return {
-      countConversationHistory: kg.countConversationHistory.bind(kg),
-      purgeConversationHistory: kg.purgeConversationHistory.bind(kg),
+      countChatHistory: kg.countChatHistory.bind(kg),
+      purgeChatHistory: kg.purgeChatHistory.bind(kg),
     };
   }
 
@@ -497,9 +497,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       kg: mk?.count ?? 0,
       kgDeowned: mk?.deowned ?? 0,
       kgExcerpts: mk?.excerpts ?? 0,
-      conversation:
-        history && plan.conversationFilter
-          ? (await history.countConversationHistory(plan.conversationFilter)).count
+      chat:
+        history && plan.chatFilter
+          ? (await history.countChatHistory(plan.chatFilter)).count
           : 0,
       ...(erasesUserData(plan)
         ? await countUserData(userDataDeps(), plan.user.idariaUserId)
@@ -538,9 +538,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       deleted.kgDeowned = mk.deownedNodes ?? 0;
       deleted.kgExcerpts = mk.deletedExcerpts ?? 0;
     }
-    if (history && plan.conversationFilter) {
-      deleted.conversation = (
-        await history.purgeConversationHistory(plan.conversationFilter)
+    if (history && plan.chatFilter) {
+      deleted.chat = (
+        await history.purgeChatHistory(plan.chatFilter)
       ).deletedNodes;
     }
     // #1986 — before the identity step; the records are keyed by the raw id.
@@ -612,7 +612,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     if (axis === 'user') {
       const graphSide =
         counts.kg +
-        counts.conversation +
+        counts.chat +
         (counts.kgDeowned ?? 0) +
         (counts.datasets ?? 0) +
         (counts.processes ?? 0) +
@@ -644,7 +644,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         kgCount: counts.kg,
         kgDeownedCount: counts.kgDeowned ?? 0,
         kgExcerptCount: counts.kgExcerpts ?? 0,
-        conversationCount: counts.conversation,
+        chatHistoryCount: counts.chat,
         datasetCount: counts.datasets ?? 0,
         processCount: counts.processes ?? 0,
         identityCount: counts.identity ?? 0,
@@ -776,7 +776,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       kg: 0,
       kgDeowned: 0,
       kgExcerpts: 0,
-      conversation: 0,
+      chat: 0,
       datasets: 0,
       processes: 0,
       identity: 0,
@@ -843,7 +843,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       kgDeleted: deleted.kg,
       kgDeowned: deleted.kgDeowned ?? 0,
       kgExcerptsDeleted: deleted.kgExcerpts ?? 0,
-      conversationDeleted: deleted.conversation,
+      chatHistoryDeleted: deleted.chat,
       datasetsDeleted: deleted.datasets ?? 0,
       processesDeleted: deleted.processes ?? 0,
       identityDeleted: deleted.identity ?? 0,

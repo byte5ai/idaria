@@ -326,7 +326,7 @@ describe('ADR-0428 session-briefing summaries of tail-only turns are tail-only',
     return summary.turn.props['tailOnly'];
   }
 
-  it('a summary of a turn written with automatic memory off stays in its conversation', async () => {
+  it('a summary of a turn written with automatic memory off stays in its chat', async () => {
     assert.equal(await summaryTailOnly(true), true);
   });
 
@@ -341,7 +341,7 @@ describe('#1507 a plugin turn search follows the turn shield', () => {
       {
         turnId: 't',
         turnDate: '2026-10-28',
-        graphReadScope: { value: { kind: 'conversation', scope: 'agent-x::s' } },
+        graphReadScope: { value: { kind: 'chat', scope: 'agent-x::s' } },
         ...(shielded
           ? {
               privacyHandle: createPrivacyTurnHandle({

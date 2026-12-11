@@ -25,7 +25,7 @@ import type {
   AclMutationOptions,
   ChannelIdentityIngest,
   MemorableKnowledgePurgeFilter,
-  ConversationHistoryPurgeFilter,
+  ChatHistoryPurgeFilter,
   CreateInconsistencyInput,
   CreateExcerptMergeCandidateInput,
   CreateMergeCandidateInput,
@@ -114,11 +114,11 @@ export class MergeTriggeringKnowledgeGraph implements KnowledgeGraph {
   readonly countDatasets?: (opts: { ownerIdariaUserId: string }) => Promise<number>;
   // #1334 — optional on the contract: forwarded only when the inner graph has
   // them, so the purge route can tell an unsupported provider from an empty one.
-  readonly countConversationHistory?: (
-    filter: ConversationHistoryPurgeFilter,
+  readonly countChatHistory?: (
+    filter: ChatHistoryPurgeFilter,
   ) => Promise<{ count: number }>;
-  readonly purgeConversationHistory?: (
-    filter: ConversationHistoryPurgeFilter,
+  readonly purgeChatHistory?: (
+    filter: ChatHistoryPurgeFilter,
   ) => Promise<{ deletedNodes: number }>;
   // ADR-0185 — the operator view of owner-less memory, forwarded the same way.
   readonly listOwnerlessMemorableKnowledge?: KnowledgeGraph['listOwnerlessMemorableKnowledge'];
@@ -137,10 +137,10 @@ export class MergeTriggeringKnowledgeGraph implements KnowledgeGraph {
     this.log = opts.log ?? ((msg: string): void => { console.error(msg); });
     const innerCount = opts.inner.countDatasets?.bind(opts.inner);
     if (innerCount) this.countDatasets = innerCount;
-    const innerCountHistory = opts.inner.countConversationHistory?.bind(opts.inner);
-    if (innerCountHistory) this.countConversationHistory = innerCountHistory;
-    const innerPurgeHistory = opts.inner.purgeConversationHistory?.bind(opts.inner);
-    if (innerPurgeHistory) this.purgeConversationHistory = innerPurgeHistory;
+    const innerCountHistory = opts.inner.countChatHistory?.bind(opts.inner);
+    if (innerCountHistory) this.countChatHistory = innerCountHistory;
+    const innerPurgeHistory = opts.inner.purgeChatHistory?.bind(opts.inner);
+    if (innerPurgeHistory) this.purgeChatHistory = innerPurgeHistory;
     const innerListOwnerless = opts.inner.listOwnerlessMemorableKnowledge?.bind(opts.inner);
     if (innerListOwnerless) this.listOwnerlessMemorableKnowledge = innerListOwnerless;
     const innerDeleteOwnerless = opts.inner.deleteOwnerlessMemory?.bind(opts.inner);

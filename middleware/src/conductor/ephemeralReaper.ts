@@ -20,7 +20,7 @@ export class ConductorEphemeralReaper {
     private readonly deps: {
       store: ConductorEphemeralStore;
       /** #330 C2a — dispose of the workflow's ephemeral attachments (auto-bind,
-       *  per-conversation group) BEFORE the definition is reaped. Failures are
+       *  per-chat group) BEFORE the definition is reaped. Failures are
        *  logged and do not block the reap: a leftover binding is caught by the
        *  next tick / the pending-expiry sweep, while a never-reaped workflow
        *  would grow forever. */

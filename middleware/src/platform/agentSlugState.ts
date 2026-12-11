@@ -53,7 +53,7 @@ export interface AgentSlugStateDeps {
   readonly mcpBindings?: () => Pick<PublicMcpKeyBindingAdminStore, 'list' | 'remove'> | undefined;
   /** The RAW graph (kernel-only counts). Absent = no graph to check. */
   readonly knowledgeGraph?: () =>
-    | Pick<KnowledgeGraph, 'countMemorableKnowledge' | 'countConversationHistory'>
+    | Pick<KnowledgeGraph, 'countMemorableKnowledge' | 'countChatHistory'>
     | undefined;
   readonly tenantId: string;
   readonly log?: (message: string) => void;
@@ -79,7 +79,7 @@ export interface SlugStateRetirement {
 export interface RemainingSlugState {
   readonly memoryTrees: readonly string[];
   readonly mcpBindings: readonly string[];
-  /** Conversation-history nodes in the scopes `<slug>::…`. */
+  /** Chat-history nodes in the scopes `<slug>::…`. */
   readonly graphHistory: number;
   /** Curated memory (`MemorableKnowledge`) with `origin_agent = <slug>`. */
   readonly memorableKnowledge: number;
@@ -164,8 +164,8 @@ export function createAgentSlugState(deps: AgentSlugStateDeps): AgentSlugState {
     if (!graph) return { graphHistory: 0, memorableKnowledge: 0 };
     const [mk, history] = await Promise.all([
       graph.countMemorableKnowledge({ tenantId: deps.tenantId, originAgent: slug }),
-      graph.countConversationHistory
-        ? graph.countConversationHistory({ tenantId: deps.tenantId, agentSlug: slug })
+      graph.countChatHistory
+        ? graph.countChatHistory({ tenantId: deps.tenantId, agentSlug: slug })
         : Promise.resolve({ count: 0 }),
     ]);
     return { graphHistory: history.count, memorableKnowledge: mk.count };

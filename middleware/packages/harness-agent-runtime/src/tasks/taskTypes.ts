@@ -202,7 +202,7 @@ export class TaskLeaseLostError extends Error {
 }
 
 // ---------------------------------------------------------------------------
-// Card payload — what streams into the conversation.
+// Card payload — what streams into the chat.
 // ---------------------------------------------------------------------------
 
 /**

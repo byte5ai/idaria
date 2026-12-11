@@ -6,7 +6,7 @@ import { before, describe, it } from 'node:test';
 
 import { PREVIEW_TOKEN_TTL_MS } from '../src/routes/memoryPurge.js';
 import type { MemoryPurgeAuditStore } from '../src/services/memoryPurgeAudit.js';
-import { seedConversationTurn, seedTeamsIdentity } from './_helpers/conversationFixture.js';
+import { seedChatHistoryTurn, seedTeamsIdentity } from './_helpers/chatFixture.js';
 import {
   ADMIN_SESSION,
   TEAM_SELECTOR,
@@ -26,7 +26,7 @@ import {
  * (`createMemoryPurgeRouter`, mounted in prod at
  * `/api/v1/admin/memory/purge`). Drives the REAL router end-to-end over an
  * express `listen(0)` server with a real `InMemoryMemoryStore` (scratch), a
- * real `InMemoryKnowledgeGraph` (MemorableKnowledge + conversation history).
+ * real `InMemoryKnowledgeGraph` (MemorableKnowledge + chat history).
  * The `memory_purge_audit` row on real Postgres is checked in
  * `memoryPurgeRoute.pg.test.ts`; the harness is `_helpers/memoryPurgeHarness.ts`.
  *
@@ -37,7 +37,7 @@ import {
 
 describe('memory-purge router (HTTP, end-to-end)', () => {
   describe('agent axis', () => {
-    it('preview counts the agent trees, its MemorableKnowledge and its conversation history', async () => {
+    it('preview counts the agent trees, its MemorableKnowledge and its chat history', async () => {
       const h = await makeHarness();
       try {
         const res = await preview(h, { axis: 'agent', selector: 'a' });
@@ -46,7 +46,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal(res.body['scratchCount'], 2);
         assert.equal(res.body['kgCount'], 1);
         // Two turns of agent a, 8 nodes each, plus their shared Session.
-        assert.equal(res.body['conversationCount'], 17);
+        assert.equal(res.body['chatHistoryCount'], 17);
         assert.equal(typeof res.body['previewToken'], 'string');
         assert.equal(await h.store.fileExists('/memories/private/a/x.md'), true);
       } finally {
@@ -63,7 +63,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
 
         assert.equal(await turnCount(h.kg, 'a::teams::group'), 0, "a's turns are gone");
         assert.equal(await turnCount(h.kg, 'b::web::chat'), 1, "b's turns survive");
-        assert.equal((await h.kg.countConversationHistory({ tenantId: 'default' })).count, 9);
+        assert.equal((await h.kg.countChatHistory({ tenantId: 'default' })).count, 9);
         assert.equal(await h.store.directoryExists('/memories/contexts/a'), false);
         assert.equal(await h.store.fileExists(`/memories/contexts/b/team/${TEAM_KEY}/n.md`), true);
         assert.equal(await h.store.fileExists('/memories/private/b/y.md'), true);
@@ -72,7 +72,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal((await h.kg.countMemorableKnowledge({ tenantId: 'default', originAgent: 'a' })).count, 0);
 
         const again = await preview(h, { axis: 'all' });
-        assert.equal(again.body['conversationCount'], 9, 'the remaining history is still counted');
+        assert.equal(again.body['chatHistoryCount'], 9, 'the remaining history is still counted');
       } finally {
         await h.close();
       }
@@ -87,7 +87,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assertPreviewMatches(r.preview, r.body);
         // Bob's two turns (8 nodes each) + the b session he alone spoke in.
-        assert.equal(r.body['conversationDeleted'], 17);
+        assert.equal(r.body['chatHistoryDeleted'], 17);
         assert.equal(r.body['kgDeleted'], 1);
 
         assert.equal(await turnCount(h.kg, 'a::teams::group'), 1, "Alice's turn and the group session stay");
@@ -102,7 +102,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
       try {
         const aad = '3c9d6a10-aaaa-4bbb-8ccc-0000000ca401';
         const carol = await seedTeamsIdentity(h.kg, aad);
-        await seedConversationTurn(h.kg, {
+        await seedChatHistoryTurn(h.kg, {
           scope: 'a::teams::dm-carol',
           time: '2026-10-02T09:00:00Z',
           userId: aad,
@@ -112,7 +112,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         const r = await previewAndPurge(h, { axis: 'user', selector: carol });
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assertPreviewMatches(r.preview, r.body);
-        assert.equal(r.body['conversationDeleted'], 9);
+        assert.equal(r.body['chatHistoryDeleted'], 9);
         assert.equal(await turnCount(h.kg, 'a::teams::dm-carol'), 0);
         assert.equal(await turnCount(h.kg, 'a::teams::group'), 2);
       } finally {
@@ -127,7 +127,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assert.equal(r.body['scratchDeleted'], 1);
         assert.equal(r.body['kgDeleted'], 0);
-        assert.equal(r.body['conversationDeleted'], 0);
+        assert.equal(r.body['chatHistoryDeleted'], 0);
         assert.deepEqual(codes(r.preview), ['user_axis_scratch_only', 'audit_unavailable']);
         assert.equal(await h.store.fileExists('/memories/contexts/a/user/teams~u-1/n.md'), false);
       } finally {
@@ -158,7 +158,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal(res.status, 200, JSON.stringify(res.body));
         assert.equal(res.body['scratchCount'], 2, 'one tree per agent');
         assert.equal(res.body['kgCount'], 0);
-        assert.equal(res.body['conversationCount'], 0);
+        assert.equal(res.body['chatHistoryCount'], 0);
         assert.deepEqual(res.body['warnings'], [
           { code: 'kg_not_modelled', params: { axis: 'team' } },
           { code: 'audit_unavailable' },
@@ -187,14 +187,14 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
   });
 
   describe('everything axis', () => {
-    it('removes scratch, MemorableKnowledge and all conversation history; protected entries stay', async () => {
+    it('removes scratch, MemorableKnowledge and all chat history; protected entries stay', async () => {
       const h = await makeHarness();
       try {
         const r = await previewAndPurge(h, { axis: 'all' });
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assertPreviewMatches(r.preview, r.body);
-        assert.equal(r.body['conversationDeleted'], 26);
-        assert.equal((await h.kg.countConversationHistory({ tenantId: 'default' })).count, 0);
+        assert.equal(r.body['chatHistoryDeleted'], 26);
+        assert.equal((await h.kg.countChatHistory({ tenantId: 'default' })).count, 0);
         assert.equal(await h.store.fileExists('/memories/private/a/x.md'), false);
         assert.equal(await h.store.directoryExists('/memories/contexts'), false);
         for (const kept of ['_rules/r.md', 'chat-sessions/u1/tabs.json', 'sessions/scope-1/log.md', 'ui-prefs/u1.json']) {
@@ -395,11 +395,11 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
             axis: 'agent',
             selector: 'a',
             reseed: false,
-            planned: { scratch: 2, kg: 1, conversation: 17, kgDeowned: 0, kgExcerpts: 0, datasets: 0, processes: 0, identity: 0, generatedFiles: 0, reseedEntries: [] },
+            planned: { scratch: 2, kg: 1, chat: 17, kgDeowned: 0, kgExcerpts: 0, datasets: 0, processes: 0, identity: 0, generatedFiles: 0, reseedEntries: [] },
           },
         ]);
         assert.deepEqual(outcomes, [
-          { id: 'audit-1', outcome: { status: 'completed', deleted: { scratch: 2, kg: 1, conversation: 17, kgDeowned: 0, kgExcerpts: 0, datasets: 0, processes: 0, identity: 0, generatedFiles: 0 } } },
+          { id: 'audit-1', outcome: { status: 'completed', deleted: { scratch: 2, kg: 1, chat: 17, kgDeowned: 0, kgExcerpts: 0, datasets: 0, processes: 0, identity: 0, generatedFiles: 0 } } },
         ]);
 
         failOutcome = true;
@@ -418,11 +418,11 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
       try {
         // A third-party provider that predates plugin-api 1.32.0.
         const kg = h.kg as unknown as Record<string, unknown>;
-        kg['countConversationHistory'] = undefined;
-        kg['purgeConversationHistory'] = undefined;
+        kg['countChatHistory'] = undefined;
+        kg['purgeChatHistory'] = undefined;
         const res = await preview(h, { axis: 'agent', selector: 'a' });
         assert.equal(res.status, 200, JSON.stringify(res.body));
-        assert.equal(res.body['conversationCount'], 0);
+        assert.equal(res.body['chatHistoryCount'], 0);
         assert.deepEqual(codes(res.body), ['kg_history_unsupported', 'audit_unavailable']);
       } finally {
         await h.close();
@@ -440,7 +440,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
       };
       const h = await makeHarness({ auditStore });
       try {
-        (h.kg as unknown as Record<string, unknown>)['purgeConversationHistory'] = () =>
+        (h.kg as unknown as Record<string, unknown>)['purgeChatHistory'] = () =>
           Promise.reject(Object.assign(new Error('connection reset'), { code: 'ECONNRESET' }));
         const r = await previewAndPurge(h, { axis: 'agent', selector: 'a' });
         assert.equal(r.status, 500, JSON.stringify(r.body));
@@ -449,7 +449,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.deepEqual(outcomes, [
           {
             status: 'failed',
-            deleted: { scratch: 2, kg: 1, conversation: 0, kgDeowned: 0, kgExcerpts: 0, datasets: 0, processes: 0, identity: 0, generatedFiles: 0 },
+            deleted: { scratch: 2, kg: 1, chat: 0, kgDeowned: 0, kgExcerpts: 0, datasets: 0, processes: 0, identity: 0, generatedFiles: 0 },
             error: 'connection reset',
           },
         ]);

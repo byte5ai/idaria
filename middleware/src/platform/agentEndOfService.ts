@@ -7,17 +7,17 @@
 //   1. THE PLUGIN ENDS ITS PROCESSES, while the agent is still enabled and
 //      the plugin still installed. The processes of a blueprint (for a
 //      moderator: moderations) are the plugin's; it closes each one
-//      properly, which includes telling the conversation in the agent's own
+//      properly, which includes telling the chat in the agent's own
 //      voice that the process is over. That is the agent ending its own
 //      work, not a `system` notice.
 //   2. THE KERNEL ENDS EVERY MESSAGE SUBSCRIPTION of the agent itself,
 //      whatever step 1 answered. From here nothing is delivered for the
 //      agent, so a process the plugin failed to close cannot go on.
-//   3. THE `system` NOTICE each affected home conversation is owed for an
+//   3. THE `system` NOTICE each affected home chat is owed for an
 //      agent that goes away: written to the outbox before the change happens
 //      and posted once through the channel's shared bot, speaker `system`
 //      (`systemNoticeOutbox.ts`). Nothing is posted under the agent's bot.
-//   4. THE AUDIT says what happened to which agent and conversation.
+//   4. THE AUDIT says what happened to which agent and chat.
 //
 // Then the caller changes the status, writes the tombstone or unloads the
 // plugin. The procedure never throws: a step that fails is in the report and
@@ -41,7 +41,7 @@ export interface EndOfServiceAgent extends BlueprintBearer {
 
 export interface EndedSubscription {
   readonly channelType: string;
-  readonly conversationId: string;
+  readonly chatId: string;
 }
 
 export type ProcessEndOutcome =
@@ -64,10 +64,10 @@ export interface EndOfServiceReport {
   readonly processes: readonly BlueprintProcessEnded[];
   readonly subscriptionsEnded: readonly EndedSubscription[];
   /** #2090 — execution scopes the kernel ended (none can authorize an action
-   *  any more) and conversations whose reservation it released. */
+   *  any more) and chats whose reservation it released. */
   readonly scopesEnded: number;
   readonly reservationsReleased: readonly EndedSubscription[];
-  /** `system` notices owed (one per affected conversation), handed to the outbox. */
+  /** `system` notices owed (one per affected chat), handed to the outbox. */
   readonly noticesOwed: number;
   /** #1744 — the agent's active routines, paused (none of them could run). */
   readonly routinesPaused: number;
@@ -79,7 +79,7 @@ export interface AgentEndOfServiceDeps {
   /** Absent = no message store (no database): nothing to end. */
   readonly endSubscriptionsOf?: (agentSlug: string, reason: string) => Promise<readonly EndedSubscription[]>;
   /**
-   * #2090 — end every execution scope and release every conversation
+   * #2090 — end every execution scope and release every chat
    * reservation of the agent. Runs after the plugin ended its processes (its
    * closing words still needed a scope) and whatever the plugin answered.
    * Absent = no database.
@@ -94,7 +94,7 @@ export interface AgentEndOfServiceDeps {
    */
   readonly pauseRoutinesOf?: (agent: EndOfServiceAgent, reason: AgentEndOfServiceReason) => Promise<number>;
   readonly audit?: (entry: AuditEntryInput) => Promise<void>;
-  /** Called once per conversation that is owed a notice (the outbox). */
+  /** Called once per chat that is owed a notice (the outbox). */
   readonly emitSystemNotice: (notice: SystemNoticeRequest) => void | Promise<void>;
   /** How long the plugin gets to end its processes. Default 20 s. */
   readonly processTimeoutMs?: number;
@@ -121,7 +121,7 @@ function isProcess(value: unknown): value is BlueprintProcessEnded {
   return (
     typeof p['processId'] === 'string' &&
     typeof p['channelType'] === 'string' &&
-    typeof p['conversationId'] === 'string' &&
+    typeof p['chatId'] === 'string' &&
     (p['outcome'] === 'aborted' || p['outcome'] === 'failed')
   );
 }
@@ -133,7 +133,7 @@ function readProcesses(value: unknown): BlueprintProcessEnded[] {
   return list.filter(isProcess).slice(0, 200).map((p) => ({
     processId: p.processId.slice(0, 128),
     channelType: p.channelType.slice(0, 64),
-    conversationId: p.conversationId.slice(0, 512),
+    chatId: p.chatId.slice(0, 512),
     outcome: p.outcome,
     ...(typeof p.reportPosted === 'boolean' ? { reportPosted: p.reportPosted } : {}),
     ...(typeof p.detail === 'string' && p.detail.length > 0 ? { detail: p.detail.slice(0, 500) } : {}),
@@ -193,7 +193,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
         subscriptionsEnded =
           (await deps.endSubscriptionsOf?.(agent.slug, REASON_TEXT[reason]))?.map((s) => ({
             channelType: s.channelType,
-            conversationId: s.conversationId,
+            chatId: s.chatId,
           })) ?? [];
       } catch (err) {
         log(
@@ -209,7 +209,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
         reservationsReleased =
           revoked?.reservationsReleased.map((r) => ({
             channelType: r.channelType,
-            conversationId: r.conversationId,
+            chatId: r.chatId,
           })) ?? [];
       } catch (err) {
         log(
@@ -226,29 +226,29 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
         );
       }
 
-      // One notice per conversation that loses the agent: where a process
+      // One notice per chat that loses the agent: where a process
       // ended, where the agent was receiving messages, and where it held the
       // reservation.
-      const conversations = new Map<string, { channelType: string; conversationId: string; processId?: string }>();
-      for (const s of subscriptionsEnded) conversations.set(`${s.channelType}\n${s.conversationId}`, s);
-      for (const r of reservationsReleased) conversations.set(`${r.channelType}\n${r.conversationId}`, r);
+      const chats = new Map<string, { channelType: string; chatId: string; processId?: string }>();
+      for (const s of subscriptionsEnded) chats.set(`${s.channelType}\n${s.chatId}`, s);
+      for (const r of reservationsReleased) chats.set(`${r.channelType}\n${r.chatId}`, r);
       for (const p of processes.processes) {
-        conversations.set(`${p.channelType}\n${p.conversationId}`, {
+        chats.set(`${p.channelType}\n${p.chatId}`, {
           channelType: p.channelType,
-          conversationId: p.conversationId,
+          chatId: p.chatId,
           processId: p.processId,
         });
       }
-      for (const conversation of conversations.values()) {
+      for (const chat of chats.values()) {
         try {
           await deps.emitSystemNotice({
             kind: NOTICE_KIND[reason],
-            channelType: conversation.channelType,
-            channelKey: conversation.conversationId,
+            channelType: chat.channelType,
+            channelKey: chat.chatId,
             agentId: agent.id,
             agentName: agent.name,
             agentSlug: agent.slug,
-            ...(conversation.processId !== undefined ? { processId: conversation.processId } : {}),
+            ...(chat.processId !== undefined ? { processId: chat.processId } : {}),
           });
         } catch {
           // The seam must not stop an end of service.
@@ -265,7 +265,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
         subscriptionsEnded,
         scopesEnded,
         reservationsReleased,
-        noticesOwed: conversations.size,
+        noticesOwed: chats.size,
         routinesPaused,
       };
       try {

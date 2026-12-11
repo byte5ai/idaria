@@ -204,7 +204,7 @@ export class ConductorWorkflowCompletionRouter {
     const version = await this.deps.workflowStore.getVersion(run.workflowVersionId);
     const workflow = version ? await this.deps.workflowStore.getById(version.workflowId) : null;
     if (!version || !workflow) return null;
-    // Ephemeral workflows belong to the conversation that started them: never a source.
+    // Ephemeral workflows belong to the chat that started them: never a source.
     if (workflow.origin === 'ephemeral') return null;
     const position = this.positionOf(run);
     if (!position) {

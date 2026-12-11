@@ -3,14 +3,14 @@
  *
  * A proactive message goes to the context its trigger was created in, or to
  * an explicit target an operator allowed for that agent: a recipient grant.
- * The grant names the conversation (channel + id) and carries the channel's
- * conversation reference the message is sent through, so neither the agent
+ * The grant names the chat (channel + id) and carries the channel's
+ * chat reference the message is sent through, so neither the agent
  * nor its model ever supplies a delivery handle.
  *
  * A grant is checked at creation (the trigger is refused without one) and
  * again at every send (a revoked grant delivers nothing). The discretion of
  * the target's readers is checked at send time, with the roster of that
- * moment (`conversationReaders.ts`), never with a snapshot.
+ * moment (`chatReaders.ts`), never with a snapshot.
  */
 
 import { createHash } from 'node:crypto';
@@ -23,7 +23,7 @@ export interface RecipientGrant {
   readonly id: string;
   readonly agentId: string;
   readonly channel: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly deliveryRef: unknown;
   readonly label: string | null;
   readonly grantedBy: string;
@@ -33,7 +33,7 @@ export interface RecipientGrant {
 export interface NewRecipientGrant {
   readonly agentId: string;
   readonly channel: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly deliveryRef: unknown;
   readonly label: string | null;
   readonly grantedBy: string;
@@ -42,15 +42,15 @@ export interface NewRecipientGrant {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * A conversation id from a channel's opaque conversation reference.
+ * A chat id from a channel's opaque chat reference.
  *
  * A Bot Framework reference (Teams) carries `conversation.id` AND a top-level
- * `channelId: 'msteams'` naming the platform, not the conversation: the
+ * `channelId: 'msteams'` naming the platform, not the chat: the
  * nested id wins over `channelId`, or every Teams chat would be "msteams".
  */
-export function conversationIdOf(ref: unknown): string {
+export function chatIdOf(ref: unknown): string {
   if (isRecord(ref)) {
-    for (const key of ['conversationId', 'sessionId', 'chatId']) {
+    for (const key of ['chatId', 'sessionId']) {
       const v = ref[key];
       if (typeof v === 'string' && v.length > 0) return v;
     }
@@ -64,22 +64,22 @@ export function conversationIdOf(ref: unknown): string {
   return `ref-${createHash('sha256').update(JSON.stringify(ref ?? null)).digest('hex').slice(0, 24)}`;
 }
 
-/** The conversation an explicit target names, or undefined for a person target. */
-export function targetConversation(target: TriggerTarget): { readonly channel: string; readonly conversationId: string } | undefined {
-  if (target.kind !== 'conversation') return undefined;
-  return { channel: target.channel, conversationId: conversationIdOf(target.ref) };
+/** The chat an explicit target names, or undefined for a person target. */
+export function targetChat(target: TriggerTarget): { readonly channel: string; readonly chatId: string } | undefined {
+  if (target.kind !== 'chat') return undefined;
+  return { channel: target.channel, chatId: chatIdOf(target.ref) };
 }
 
 /** Where a trigger's messages go: its explicit target, else its own context. */
 export interface DeliveryAddress {
   readonly channel: string | null;
   readonly ref: unknown;
-  /** The explicit target's conversation, when there is one. */
-  readonly target?: { readonly channel: string; readonly conversationId: string };
+  /** The explicit target's chat, when there is one. */
+  readonly target?: { readonly channel: string; readonly chatId: string };
 }
 
 export function deliveryAddressOf(trigger: Pick<Trigger, 'target' | 'deliveryChannel' | 'deliveryRef'>): DeliveryAddress {
-  const target = trigger.target ? targetConversation(trigger.target) : undefined;
+  const target = trigger.target ? targetChat(trigger.target) : undefined;
   if (trigger.target && target) return { channel: target.channel, ref: trigger.target.ref, target };
   return { channel: trigger.deliveryChannel, ref: trigger.deliveryRef };
 }
@@ -88,7 +88,7 @@ interface GrantRow {
   id: string;
   agent_id: string;
   channel: string;
-  conversation_id: string;
+  chat_id: string;
   delivery_ref: unknown;
   label: string | null;
   granted_by: string;
@@ -99,14 +99,14 @@ const toGrant = (r: GrantRow): RecipientGrant => ({
   id: r.id,
   agentId: r.agent_id,
   channel: r.channel,
-  conversationId: r.conversation_id,
+  chatId: r.chat_id,
   deliveryRef: r.delivery_ref,
   label: r.label,
   grantedBy: r.granted_by,
   grantedAt: r.granted_at,
 });
 
-const COLUMNS = 'id, agent_id, channel, conversation_id, delivery_ref, label, granted_by, granted_at';
+const COLUMNS = 'id, agent_id, channel, chat_id, delivery_ref, label, granted_by, granted_at';
 
 export class RecipientGrantStore {
   constructor(private readonly pool: Pool) {}
@@ -123,10 +123,10 @@ export class RecipientGrantStore {
     return rows[0] ? toGrant(rows[0]) : undefined;
   }
 
-  async find(agentId: string, channel: string, conversationId: string): Promise<RecipientGrant | undefined> {
+  async find(agentId: string, channel: string, chatId: string): Promise<RecipientGrant | undefined> {
     const { rows } = await this.pool.query<GrantRow>(
-      `SELECT ${COLUMNS} FROM agent_recipient_grants WHERE agent_id = $1 AND channel = $2 AND conversation_id = $3`,
-      [agentId, channel, conversationId],
+      `SELECT ${COLUMNS} FROM agent_recipient_grants WHERE agent_id = $1 AND channel = $2 AND chat_id = $3`,
+      [agentId, channel, chatId],
     );
     return rows[0] ? toGrant(rows[0]) : undefined;
   }
@@ -134,13 +134,13 @@ export class RecipientGrantStore {
   /** Grant (or re-grant with a new reference and label). */
   async grant(input: NewRecipientGrant): Promise<RecipientGrant> {
     const { rows } = await this.pool.query<GrantRow>(
-      `INSERT INTO agent_recipient_grants (agent_id, channel, conversation_id, delivery_ref, label, granted_by)
+      `INSERT INTO agent_recipient_grants (agent_id, channel, chat_id, delivery_ref, label, granted_by)
        VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-       ON CONFLICT (agent_id, channel, conversation_id) DO UPDATE SET
+       ON CONFLICT (agent_id, channel, chat_id) DO UPDATE SET
          delivery_ref = EXCLUDED.delivery_ref, label = EXCLUDED.label,
          granted_by = EXCLUDED.granted_by, granted_at = now()
        RETURNING ${COLUMNS}`,
-      [input.agentId, input.channel, input.conversationId, JSON.stringify(input.deliveryRef), input.label, input.grantedBy],
+      [input.agentId, input.channel, input.chatId, JSON.stringify(input.deliveryRef), input.label, input.grantedBy],
     );
     return toGrant(rows[0] as GrantRow);
   }
@@ -152,8 +152,8 @@ export class RecipientGrantStore {
 
   /** Whether `agentId` may send to `target` right now. Person targets have no grant kind: never. */
   async allows(agentId: string, target: TriggerTarget): Promise<boolean> {
-    const conv = targetConversation(target);
+    const conv = targetChat(target);
     if (!conv) return false;
-    return (await this.find(agentId, conv.channel, conv.conversationId)) !== undefined;
+    return (await this.find(agentId, conv.channel, conv.chatId)) !== undefined;
   }
 }

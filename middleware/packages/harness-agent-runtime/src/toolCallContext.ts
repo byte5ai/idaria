@@ -2,9 +2,9 @@
  * #2043 — where a tool call comes from (`NativeToolCallContext`).
  *
  * A plugin's tool handler gets, as its second argument, the agent, channel,
- * conversation, inbound event and caller of the turn that dispatched it.
+ * chat, inbound event and caller of the turn that dispatched it.
  * Every field is stated by the kernel from the turn itself. None of it comes
- * from a tool argument, so a handler can key its state on the conversation
+ * from a tool argument, so a handler can key its state on the chat
  * without trusting what a model wrote.
  *
  * Two tool loops, two carriers. The in-process loop reads it from the
@@ -21,8 +21,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { formatPrincipal, type ChatTurnInput } from '@idaria/channel-sdk';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 
-import { channelConversationId } from './channelConversationId.js';
-import { conversationPrincipal } from './conversationPrincipal.js';
+import { channelChatId } from './channelChatId.js';
+import { chatPrincipal } from './chatPrincipal.js';
 import { currentEngineTurn } from './moderatorAgent.js';
 import { kernelRecordAgreesWith, kernelTurnRecord } from './kernelTurnIdentity.js';
 import type { HeldWriter } from './bootHandles.js';
@@ -61,7 +61,7 @@ export function currentToolCallContext(): NativeToolCallContext | undefined {
 }
 
 /**
- * The caller as the conversation layer names people: `user:<channel user id>`,
+ * The caller as the chat layer names people: `user:<channel user id>`,
  * the same value as a stored message's `author.principalId`
  * (`principalOfChannelUser`) and a roster participant's key (ADR 0032).
  *
@@ -78,21 +78,21 @@ function principalOf(input: ChatTurnInput): string | undefined {
   const channelUserId =
     (typeof speakerId === 'string' && speakerId.trim() !== '' ? speakerId : undefined) ??
     input.channelIdentity?.channelUserId;
-  const fromChannel = conversationPrincipal(channelUserId);
+  const fromChannel = chatPrincipal(channelUserId);
   if (fromChannel) return fromChannel;
   const stated = input.origin?.principal;
   if (stated?.kind === 'user') return formatPrincipal(stated);
-  return conversationPrincipal(input.userId);
+  return chatPrincipal(input.userId);
 }
 
 /**
  * Build the context of one turn. An engine-run turn (`agentTurn`) states the
- * conversation, the inbound event and the caller itself; those win over what
+ * chat, the inbound event and the caller itself; those win over what
  * the turn input implies.
  */
 export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): NativeToolCallContext {
   const engine = currentEngineTurn()?.toolContext ?? {};
-  const conversationId = engine.conversationId ?? channelConversationId(input);
+  const chatId = engine.chatId ?? channelChatId(input);
   const channelType = engine.channelType ?? input.origin?.channelType;
   const callerPrincipalId = engine.callerPrincipalId ?? principalOf(input);
   // Who spoke, in the channel's terms: what an engine turn states, else what
@@ -119,7 +119,7 @@ export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): N
   return {
     agentSlug,
     ...(channelType !== undefined ? { channelType } : {}),
-    ...(conversationId !== undefined ? { conversationId } : {}),
+    ...(chatId !== undefined ? { chatId } : {}),
     ...(engine.inboundEventId !== undefined ? { inboundEventId: engine.inboundEventId } : {}),
     ...(callerPrincipalId !== undefined ? { callerPrincipalId } : {}),
     ...(callerUserRef !== undefined ? { callerUserRef } : {}),

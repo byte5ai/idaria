@@ -19,7 +19,7 @@ import { describe, it } from 'node:test';
 
 import type { EmbeddingClient } from '@idaria/embeddings';
 import type {
-  ConversationTurn,
+  ChatHistoryTurn,
   GraphNode,
   KnowledgeGraph,
   PrivacyShieldService,
@@ -372,7 +372,7 @@ const ambiguousEmbeddings = {
   embed: async (text: string) => (text.startsWith('NEU') ? [1, 0, 0] : [1, 2, 0]),
 } as unknown as EmbeddingClient;
 
-const HISTORY: readonly ConversationTurn[] = [
+const HISTORY: readonly ChatHistoryTurn[] = [
   { userMessage: `Wer ist ${NAME}?`, assistantAnswer: `Sie ist erreichbar unter ${MAIL}.`, at: 1 },
 ];
 

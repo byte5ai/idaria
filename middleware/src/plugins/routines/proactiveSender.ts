@@ -24,25 +24,25 @@ export interface ProactiveSender {
 
   /**
    * #1071 — optional create-time check of the delivery handle. Throws with a
-   * user-facing reason when `conversationRef` could never be delivered to, so
+   * user-facing reason when `chatRef` could never be delivered to, so
    * `createRoutine` refuses the routine up front instead of it failing on
    * every cron fire. Senders that accept any handle omit it.
    */
-  validateConversationRef?(conversationRef: unknown): void;
+  validateChatRef?(chatRef: unknown): void;
 
   /**
    * #1071 — optional per-fire pre-flight, run BEFORE the agent turn. Throws
-   * `ProactiveTargetGoneError` when the conversation behind
-   * `conversationRef` no longer exists (e.g. the web chat was deleted): the
+   * `ProactiveTargetGoneError` when the chat behind
+   * `chatRef` no longer exists (e.g. the web chat was deleted): the
    * runner then pauses the routine instead of spending a full agent turn on
    * every cron fire for output nobody can receive. Any other throw fails the
    * run like a `send` error. Senders that cannot tell omit it.
    */
-  checkDeliverable?(conversationRef: unknown): Promise<void>;
+  checkDeliverable?(chatRef: unknown): Promise<void>;
 
   /**
-   * Deliver `message` to the conversation captured in `conversationRef`.
-   * Throws on non-recoverable errors (auth expired, conversation deleted,
+   * Deliver `message` to the chat captured in `chatRef`.
+   * Throws on non-recoverable errors (auth expired, chat deleted,
    * bot uninstalled). The runner records the failure on the routine's
    * `last_run_error` and keeps the routine active — channels typically
    * recover when the user next interacts. The one exception is
@@ -50,7 +50,7 @@ export interface ProactiveSender {
    * runner pauses the routine.
    */
   send(opts: {
-    conversationRef: unknown;
+    chatRef: unknown;
     message: SemanticAnswer;
     /**
      * Routine-trigger metadata. Channel adapters that render a richer UI

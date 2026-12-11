@@ -9,7 +9,7 @@ import type { EntityRef } from './entityRef.js';
  *
  * Correlation: every `publish` tags the ref with the active turnId from
  * `getCurrentTurnId()`. `beginCollection(turnId)` filters for exact matches,
- * so concurrent turns (e.g. two Teams conversations) don't cross-contaminate.
+ * so concurrent turns (e.g. two Teams chats) don't cross-contaminate.
  * Refs published outside any turn context are dropped — they have no home.
  *
  * S+8 sub-commit 2a: the turn-id getter is dependency-injected (was a direct

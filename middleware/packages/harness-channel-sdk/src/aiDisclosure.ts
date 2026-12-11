@@ -78,7 +78,7 @@ export interface AiDisclosure {
    * Absent on a disclosure that was resolved before the answer was decided.
    */
   readonly frequency?: AiDisclosureFrequency;
-  /** #2087 — pause (minutes) the `per_conversation` frequency was configured with. */
+  /** #2087 — pause (minutes) the `per_chat` frequency was configured with. */
   readonly pauseMinutes?: number;
   /**
    * #2087 — which VISIBLE markers are due on this answer. Channels render
@@ -104,7 +104,7 @@ export interface AiDisclosurePolicy {
   readonly locale?: string;
   /** #2087 — how often the visible markers appear; absent → `channel_default`. */
   readonly frequency?: AiDisclosureFrequency;
-  /** #2087 — pause (minutes) after which `per_conversation` shows the marker again. */
+  /** #2087 — pause (minutes) after which `per_chat` shows the marker again. */
   readonly pauseMinutes?: number;
 }
 
@@ -120,7 +120,7 @@ export const DEFAULT_AI_DISCLOSURE_POLICY: AiDisclosurePolicy = Object.freeze({
 });
 
 /**
- * Records which conversation scopes have already been shown the folded
+ * Records which chat scopes have already been shown the folded
  * disclosure, so it is folded into `text` only on the FIRST turn of a scope
  * (the structured field still rides every turn). Deliberately tiny — the kernel
  * wires a concrete instance in #644.
@@ -141,7 +141,7 @@ export interface DisclosureSeenStore {
  * Process-local {@link DisclosureSeenStore}. A restart clears it — which is the
  * fail-safe direction: the next turn per scope folds again rather than skipping
  * the marking. Mirrors the in-memory store pattern channel-sdk already ships
- * (InMemoryConversationHistoryStore).
+ * (InMemoryChatHistoryStore).
  */
 export class InMemoryDisclosureSeenStore implements DisclosureSeenStore {
   readonly #seen = new Set<string>();
@@ -212,7 +212,7 @@ export interface ApplyAiDisclosureContext {
   readonly disclosure?: AiDisclosure;
   /** Per-turn locale; absent → the policy locale, then `'de'`. */
   readonly locale?: string;
-  /** Conversation scope for the first-turn fold decision. */
+  /** Chat scope for the first-turn fold decision. */
   readonly scope?: string;
   /** Seen-store backing the first-turn fold decision. */
   readonly seen?: DisclosureSeenStore;
@@ -220,17 +220,17 @@ export interface ApplyAiDisclosureContext {
   readonly assistantName?: string;
   /** #2087 — frequency override; absent → the policy's, then `channel_default`. */
   readonly frequency?: AiDisclosureFrequency;
-  /** #2087 — the speaking agent, for `per_conversation`. */
+  /** #2087 — the speaking agent, for `per_chat`. */
   readonly agentId?: string;
-  /** #2087 — pause for `per_conversation`; absent → the policy's, then 60. */
+  /** #2087 — pause for `per_chat`; absent → the policy's, then 60. */
   readonly pauseMinutes?: number;
-  /** #2087 — backing store for `per_conversation`. */
+  /** #2087 — backing store for `per_chat`. */
   readonly markerStore?: DisclosureMarkerStore;
   /**
-   * #2087 — the conversation key `per_conversation` remembers its last speaker
+   * #2087 — the chat key `per_chat` remembers its last speaker
    * under. It must NOT contain the speaking agent: "again when another agent
    * speaks" compares with the previous speaker, so every agent of the
-   * conversation has to read and write the same entry. Absent → `scope`.
+   * chat has to read and write the same entry. Absent → `scope`.
    */
   readonly markerScope?: string;
   /** #2087 — clock, epoch ms. Tests inject it. */

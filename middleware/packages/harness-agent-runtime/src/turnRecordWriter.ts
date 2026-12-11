@@ -45,7 +45,7 @@ export interface TurnRecordWriterDeps {
   /**
    * #2582 / ADR-0428 — the agent's automatic memory switch. Asked when a row
    * is written (off → the turn is written tail-only: kept for the
-   * conversation, not as knowledge) and right before each fact extraction
+   * chat, not as knowledge) and right before each fact extraction
    * (after the identity guard kept the answer, before the extraction model
    * sees anything). Absent → both as off (fail closed).
    */
@@ -119,7 +119,7 @@ export class TurnRecordWriter {
           ? { ...entry, ...receivedContributionsField(received) }
           : entry;
       const kept = this.deps.beforeTurnWritten ? await this.deps.beforeTurnWritten(row, discretion) : row;
-      // ADR-0428 — with automatic memory off the turn is the conversation's,
+      // ADR-0428 — with automatic memory off the turn is the chat's,
       // not knowledge: no cross-session recall, never promoted later.
       // ADR 0424 §10 — a turn that read a scoped tool is the same: decided
       // from the discretion state of THIS turn, passed in, and no fact
@@ -241,7 +241,7 @@ export class TurnRecordWriter {
   ): void {
     const extractor = this.deps.factExtractor;
     if (!extractor || turnId === undefined || facts === undefined) return;
-    // A row written tail-only is the conversation's: nothing is learned from it.
+    // A row written tail-only is the chat's: nothing is learned from it.
     if (this.#tailOnlyTurns.delete(turnId)) return;
     const allowed = settledGate(this.deps.memoryExtractionAllowed);
     // The switch is read when the extraction would start, not when the turn

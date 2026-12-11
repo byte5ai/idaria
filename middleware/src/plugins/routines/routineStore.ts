@@ -17,7 +17,7 @@ export interface Routine {
   cron: string;
   prompt: string;
   channel: string;
-  conversationRef: unknown;
+  chatRef: unknown;
   status: RoutineStatus;
   timeoutMs: number;
   createdAt: Date;
@@ -65,7 +65,7 @@ export interface CreateRoutineInput {
   cron: string;
   prompt: string;
   channel: string;
-  conversationRef: unknown;
+  chatRef: unknown;
   timeoutMs?: number;
   /** Phase C — optional output template (see Routine.outputTemplate). */
   outputTemplate?: RoutineOutputTemplate | null;
@@ -80,13 +80,13 @@ export interface CreateRoutineInput {
   /** ADR 0424 — see Routine.originator. */
   originator?: RunOriginator | null;
   /**
-   * #2316 (ADR-0279) — the session scope of the conversation the routine was
+   * #2316 (ADR-0279) — the session scope of the chat the routine was
    * created in; channel turns there see its recent deliveries. Write-only.
    */
   originScope?: string | null;
 }
 
-/** #2316 — one delivered run, as conversation context of a channel chat. */
+/** #2316 — one delivered run, as chat context of a channel chat. */
 export interface ChannelDelivery {
   routineName: string;
   deliveredAt: number;
@@ -135,7 +135,7 @@ interface RoutineRow {
   cron: string;
   prompt: string;
   channel: string;
-  conversation_ref: unknown;
+  chat_ref: unknown;
   status: RoutineStatus;
   timeout_ms: number;
   created_at: Date;
@@ -162,7 +162,7 @@ interface RoutineRow {
 }
 
 const SELECT_COLUMNS = `
-  id, tenant, user_id, name, cron, prompt, channel, conversation_ref,
+  id, tenant, user_id, name, cron, prompt, channel, chat_ref,
   status, timeout_ms, created_at, updated_at,
   last_run_at, last_run_status, last_run_error,
   output_template, agent_slug, until, renewal_asked_at, timezone, agent_id, mcp_user_key,
@@ -192,7 +192,7 @@ function rowToRoutine(row: RoutineRow): Routine {
     cron: row.cron,
     prompt: row.prompt,
     channel: row.channel,
-    conversationRef: row.conversation_ref,
+    chatRef: row.chat_ref,
     status: row.status,
     timeoutMs: row.timeout_ms,
     createdAt: row.created_at,
@@ -246,10 +246,10 @@ export class RoutineStore {
 
   /**
    * #2316 (ADR-0279) — the delivered runs (status `ok`, with an answer) of
-   * routines created in the conversation `originScope`, newest first, started
+   * routines created in the chat `originScope`, newest first, started
    * after `since`, of the routines bound to `agentSlug` only: another agent
    * in the same chat does not get output produced under this agent's grants.
-   * Whoever owns the routine: a delivery was posted into that conversation
+   * Whoever owns the routine: a delivery was posted into that chat
    * for all its members to read.
    */
   async recentDeliveriesForScope(
@@ -285,7 +285,7 @@ export class RoutineStore {
       const result = await this.pool.query<RoutineRow>(
         `INSERT INTO routines
            (tenant, user_id, name, cron, prompt, channel,
-            conversation_ref, timeout_ms, output_template, agent_slug, timezone, agent_id, mcp_user_key,
+            chat_ref, timeout_ms, output_template, agent_slug, timezone, agent_id, mcp_user_key,
             origin_scope, originator)
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, $15::jsonb)
          RETURNING ${SELECT_COLUMNS}`,
@@ -296,7 +296,7 @@ export class RoutineStore {
           input.cron,
           input.prompt,
           input.channel,
-          JSON.stringify(input.conversationRef ?? {}),
+          JSON.stringify(input.chatRef ?? {}),
           input.timeoutMs ?? 600_000,
           input.outputTemplate !== undefined && input.outputTemplate !== null
             ? JSON.stringify(input.outputTemplate)
@@ -445,26 +445,26 @@ export class RoutineStore {
   }
 
   /**
-   * Replace the stored delivery handle (`conversation_ref`) on a routine.
+   * Replace the stored delivery handle (`chat_ref`) on a routine.
    *
    * Used by the cold-start proactive path: a channel sender resolves a
-   * `ColdStartTarget` into a live, channel-native conversation reference on
+   * `ColdStartTarget` into a live, channel-native chat reference on
    * first delivery and persists it here so subsequent runs deliver via the
    * warm path without re-installing / re-opening a chat. Does not touch the
    * JobScheduler — the delivery handle has no bearing on cron firing.
    * Returns the updated routine, or null if `id` was not found.
    */
-  async updateConversationRef(
+  async updateChatRef(
     id: string,
-    conversationRef: unknown,
+    chatRef: unknown,
   ): Promise<Routine | null> {
     const result = await this.pool.query<RoutineRow>(
       `UPDATE routines
-          SET conversation_ref = $2::jsonb,
+          SET chat_ref = $2::jsonb,
               updated_at        = now()
         WHERE id = $1
         RETURNING ${SELECT_COLUMNS}`,
-      [id, JSON.stringify(conversationRef ?? {})],
+      [id, JSON.stringify(chatRef ?? {})],
     );
     const row = result.rows[0];
     return row ? rowToRoutine(row) : null;
@@ -565,7 +565,7 @@ export class RoutineStore {
   async listActiveForWebChat(sessionId: string): Promise<Routine[]> {
     const result = await this.pool.query<RoutineRow>(
       `SELECT ${SELECT_COLUMNS} FROM routines
-        WHERE status = 'active' AND channel = 'web' AND conversation_ref->>'sessionId' = $1
+        WHERE status = 'active' AND channel = 'web' AND chat_ref->>'sessionId' = $1
         ORDER BY created_at`,
       [sessionId],
     );

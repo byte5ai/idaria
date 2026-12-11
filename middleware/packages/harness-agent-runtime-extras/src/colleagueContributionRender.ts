@@ -3,7 +3,7 @@
  *
  * A consulted colleague answers as itself (ADR-0379). The asking agent's
  * stored turn keeps what its model received of that message; the tail of the
- * same conversation shows it again under the turn it belongs to, as the
+ * same chat shows it again under the turn it belongs to, as the
  * colleague's message: named, apart from the `Assistent:` line, and framed as
  * data. Every line of the wording is indented, so it can open neither a turn
  * entry nor a heading of the context block.

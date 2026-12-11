@@ -5,7 +5,7 @@
  * log, 0148 upload facts) in a schema of its own:
  *  - only the sender's live uploads of the same room;
  *  - handed over in this turn, in answer to a message this plugin sent
- *    through the turn's agent (same channel conversation), or in the window;
+ *    through the turn's agent (same channel chat), or in the window;
  *  - nothing bound before the plugin's assignment, nothing released, nothing
  *    past a retention;
  *  - the binding written with its facts on first sighting only;
@@ -24,6 +24,7 @@ import type { AttachmentUploadFacts } from '@idaria/orchestrator';
 
 import { PostgresAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
 import { PostgresTurnUploadStore, type ReachQuery } from '../src/turnUploads/store.js';
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -63,6 +64,8 @@ before(async () => {
     // Applied twice, like the schema CI gate does.
     if (file.startsWith('0148')) await pool.query(sql);
   }
+  // The store reads today's column names (core 0161).
+  await applyChatRename(pool);
 });
 
 after(async () => {
@@ -94,7 +97,7 @@ function facts(overrides: Partial<AttachmentUploadFacts> = {}): AttachmentUpload
     senderPrincipal: SENDER,
     turnKey: 'turn-now',
     messageId: 'msg-now',
-    channelConversationId: CONV,
+    channelChatId: CONV,
     fileName: 'beleg.pdf',
     mediaType: 'application/pdf',
     sizeBytes: 10,
@@ -112,7 +115,7 @@ function query(overrides: Partial<ReachQuery> = {}): ReachQuery {
     senderPrincipal: SENDER,
     turnKey: 'turn-now',
     messageId: 'msg-now',
-    channelConversationId: CONV,
+    channelChatId: CONV,
     windowStart: null,
     readRetentionCutoff: new Date(now - 14 * DAY_MS),
     boundRetentionCutoff: null,
@@ -155,12 +158,12 @@ describe('ADR-0415 · reach query (real PG)', () => {
   it('reads an earlier upload that answered a message this plugin delivered through this agent', async (t) => {
     if (!pool) return t.skip('no test database');
     const store = new PostgresTurnUploadStore(pool);
-    const send = async (pluginId: string, agentSlug: string, messageId: string, conversationId: string, outcome = 'delivered', dryRun = false) =>
+    const send = async (pluginId: string, agentSlug: string, messageId: string, chatId: string, outcome = 'delivered', dryRun = false) =>
       pool!.query(
         `INSERT INTO operator_direct_sends (plugin_id, agent_slug, channel_type, person_id, outcome, message_id,
-                                            conversation_id, idempotency_key_hash, request_hash, dry_run, key_held)
+                                            chat_id, idempotency_key_hash, request_hash, dry_run, key_held)
          VALUES ($1, $2, 'teams', $3, $4, $5, $6, $7, 'r', $8, true)`,
-        [pluginId, agentSlug, randomUUID(), outcome, messageId, conversationId, randomUUID(), dryRun],
+        [pluginId, agentSlug, randomUUID(), outcome, messageId, chatId, randomUUID(), dryRun],
       );
     await send(PLUGIN, AGENT, 'reminder-1', CONV);
     await send('@acme/other', AGENT, 'reminder-other-plugin', CONV);
@@ -173,7 +176,7 @@ describe('ADR-0415 · reach query (real PG)', () => {
     await bind('k-other-plugin', facts({ ...earlier, replyToMessageId: 'reminder-other-plugin' }));
     await bind('k-other-agent', facts({ ...earlier, replyToMessageId: 'reminder-other-agent' }));
     await bind('k-dry', facts({ ...earlier, replyToMessageId: 'reminder-dry' }));
-    // Message ids repeat across conversations: the same id in another chat binds nothing.
+    // Message ids repeat across chats: the same id in another chat binds nothing.
     await bind('k-same-id-other-conv', facts({ ...earlier, replyToMessageId: 'reminder-elsewhere' }));
     await bind('k-no-reply', facts(earlier));
     const rows = await store.listReadable(query(), 50);

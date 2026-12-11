@@ -22,8 +22,8 @@ export interface AgentTurnRequest {
   /** Stable session key; turns with the same key share history. */
   sessionKey: string;
   channelType: string;
-  conversationId: string;
-  /** The stored inbound event this turn answers ('conversationMessages@1').
+  chatId: string;
+  /** The stored inbound event this turn answers ('chatMessages@1').
    *  Absent for a turn the engine starts itself (timer, timebox end). */
   inboundEventId?: string;
   /** The turn's input text. */

@@ -173,14 +173,14 @@ export async function labelToolRead(
 /** The refusal text the model gets for a memory write that would carry too much. */
 export function memoryRefusal(): string {
   return (
-    'Error: memory was not changed. This turn holds information from another conversation ' +
+    'Error: memory was not changed. This turn holds information from another chat ' +
     'that not everyone who can read this memory may know (discretion). Do not try to store it in other words.'
   );
 }
 
 /**
  * Spec 2042 §5.11 "Memory write" — may what this turn has read be written
- * into a memory tier read by `readers`? The turn's own conversation always
+ * into a memory tier read by `readers`? The turn's own chat always
  * passes into its own tiers; knowledge from elsewhere passes only when every
  * reader of the tier may know it. Returns the refusal, or undefined.
  * Outside a labelled turn: undefined.
@@ -239,7 +239,7 @@ export async function labelSubjectWithTurn(
  * Spec 2042 §5.11 — reusing written subjects (recalled turns, memorables,
  * processes) adds the labels they kept to the active turn. A lookup failure
  * fails closed: the turn gets a label nobody is known to be allowed to read,
- * so nothing of it can flow outside this conversation. Never throws.
+ * so nothing of it can flow outside this chat. Never throws.
  * Returns the union of what was added (empty when nothing was, or on failure).
  */
 export async function labelTurnWithSubjects(

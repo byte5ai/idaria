@@ -8,7 +8,7 @@
  * "@bot_username" for Telegram, …).
  *
  * Each channel-kind plugin owns this knowledge: it knows its own bot
- * registration, its installed-app conversation references, its
+ * registration, its installed-app chat references, its
  * Telegram-bot-token-derived username, etc. A plugin contributes a
  * `ChannelKeyDirectory` during activate(); the kernel's
  * `ChannelDirectoryRegistry` aggregates them and exposes the union to the
@@ -27,7 +27,7 @@
 export interface ChannelKeyEntry {
   /** The opaque key stored in `channel_bindings.channel_key`. Stable across
    *  registrations. Format is channel-specific:
-   *   - Teams: `28:<bot-app-id>:<service-url-token>` or the conversation id
+   *   - Teams: `28:<bot-app-id>:<service-url-token>` or the chat id
    *   - Telegram: `@bot_username` or the numeric chat id
    *   - Email: the bot-inbox address
    *
@@ -41,16 +41,16 @@ export interface ChannelKeyEntry {
    *  bare "Production Bot"). */
   readonly label: string;
   /** Free-form context shown beside the label — environment, tenant
-   *  hint, conversation name. Optional. */
+   *  hint, chat name. Optional. */
   readonly hint?: string;
-  /** Display names of the conversation's members, resolved by the plugin
+  /** Display names of the chat's members, resolved by the plugin
    *  (e.g. via Graph for Teams). Capped by the plugin (recommended: 8) —
    *  `memberCount` carries the uncapped total. These are data, not UI
    *  copy: the dashboard composes the visible sentence from its own
    *  message catalog. Optional — omitted when the plugin cannot resolve
-   *  members (missing permissions, non-conversation entries). */
+   *  members (missing permissions, non-chat entries). */
   readonly members?: readonly string[];
-  /** Total number of members in the conversation, including those not
+  /** Total number of members in the chat, including those not
    *  listed in `members` because of the cap. Optional. */
   readonly memberCount?: number;
 }

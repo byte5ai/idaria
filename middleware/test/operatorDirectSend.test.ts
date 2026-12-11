@@ -12,8 +12,8 @@ import { describe, it } from 'node:test';
 import type { TargetedDeliveryOutcome, TargetedMessage, TargetedSendProvider } from '@idaria/channel-sdk';
 import { InMemoryDisclosureSeenStore } from '@idaria/channel-sdk';
 
-import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
-import { createConversationSendService } from '../src/channels/conversationSendService.js';
+import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
 import type { DirectMessageGrantStore } from '../src/channels/operatorDirectSend/grantStore.js';
 import type { DirectMessagePolicy } from '../src/channels/operatorDirectSend/policy.js';
 import {
@@ -49,7 +49,7 @@ interface StoredRow extends NewSendRow {
   id: string;
   decidedAt: Date;
   messageId?: string;
-  conversationId?: string;
+  chatId?: string;
 }
 
 class MemorySendLog implements SendLogStore {
@@ -67,7 +67,7 @@ class MemorySendLog implements SendLogStore {
           code: row.code ?? null,
           requestHash: row.requestHash,
           messageId: row.messageId ?? null,
-          conversationId: row.conversationId ?? null,
+          chatId: row.chatId ?? null,
           decidedAt: row.decidedAt,
         }
       : undefined;
@@ -186,7 +186,7 @@ function harness(
       supports: options.supports ?? { asChannelKey: true },
       sendToUser: async (target, message, opts) => {
         sent.push({ target, message, opts });
-        return options.providerAnswer ? options.providerAnswer() : { outcome: 'delivered', messageId: `m-${String(sent.length)}`, conversationId: 'c-anna' };
+        return options.providerAnswer ? options.providerAnswer() : { outcome: 'delivered', messageId: `m-${String(sent.length)}`, chatId: 'c-anna' };
       },
   });
   const people: Record<string, DirectSendPerson> = {
@@ -623,31 +623,31 @@ describe('operatorDirectSend@1 · review follow-ups (#2590)', () => {
     ]);
   });
 
-  it('opens no other way to write: the conversation it went into still refuses a conversationSend', async () => {
+  it('opens no other way to write: the chat it went into still refuses a chatSend', async () => {
     const h = harness();
     const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(request());
     assert.equal(outcome.outcome, 'delivered');
-    assert.deepEqual(Object.keys(outcome).sort(), ['conversationId', 'deliveredAt', 'messageId', 'outcome', 'replayed']);
+    assert.deepEqual(Object.keys(outcome).sort(), ['chatId', 'deliveredAt', 'messageId', 'outcome', 'replayed']);
     const posted: string[] = [];
-    const conversations = new ConversationSendRegistry();
-    conversations.register('@test/teams', {
+    const chats = new ChatSendRegistry();
+    chats.register('@test/teams', {
       channelType: 'teams',
       supports: { asChannelKey: true },
-      sendToConversation: (conversationId, message) => {
-        posted.push(`${conversationId}:${message.text}`);
+      sendToChat: (chatId, message) => {
+        posted.push(`${chatId}:${message.text}`);
         return Promise.resolve({ outcome: 'delivered' });
       },
     });
-    const conversationSend = createConversationSendService({
-      providers: conversations,
+    const chatSend = createChatSendService({
+      providers: chats,
       ownBot: { identityFor: () => ({ channelKey: 'bot-belegbert' }) },
       log: () => undefined,
     });
     // A direct send leaves no execution scope and no subscription behind, so
-    // a later post into the same conversation has no ground to stand on.
-    const conversationId = outcome.outcome === 'delivered' ? (outcome.conversationId ?? '') : '';
-    const followUp = await conversationSend.sendToConversation(
-      { agentSlug: 'belegbert', channelType: 'teams', conversationId, message: { text: 'Noch etwas' } },
+    // a later post into the same chat has no ground to stand on.
+    const chatId = outcome.outcome === 'delivered' ? (outcome.chatId ?? '') : '';
+    const followUp = await chatSend.sendToChat(
+      { agentSlug: 'belegbert', channelType: 'teams', chatId, message: { text: 'Noch etwas' } },
       undefined as never,
     );
     assert.equal(followUp.outcome === 'unreachable' ? followUp.code : '', 'not_permitted');

@@ -1,8 +1,8 @@
 // Co-invitation of an agent's team (ADR-0386).
 //
 // An agent may lead a team of other agents (ADR-0384). When a person adds the
-// lead's bot to a conversation, the kernel asks the channel to bring each
-// member's own bot into the same conversation. Whether that is possible is a
+// lead's bot to a chat, the kernel asks the channel to bring each
+// member's own bot into the same chat. Whether that is possible is a
 // property of the platform, so it is an optional capability of the channel
 // plugin: `core.registerCoInviteProvider?.(channelId, provider)`.
 //
@@ -20,18 +20,18 @@
 // provider.
 
 import type { ChannelUserRef } from './incoming.js';
-import type { ConversationType } from './conversationRoster.js';
+import type { ChatType } from './chatRoster.js';
 
 export interface CoInviteRequest {
-  readonly conversationId: string;
-  readonly conversationType?: ConversationType;
-  /** The lead's bot, already in the conversation. Same string as `asChannelKey`. */
+  readonly chatId: string;
+  readonly chatType?: ChatType;
+  /** The lead's bot, already in the chat. Same string as `asChannelKey`. */
   readonly leadChannelKey: string;
   /** The member's bot to bring in. Same string as `asChannelKey`. */
   readonly memberChannelKey: string;
   /**
    * The container the lead was added to when it is wider than the
-   * conversation (`BotAddedEvent.scopeId`; Teams: the team's group id).
+   * chat (`BotAddedEvent.scopeId`; Teams: the team's group id).
    */
   readonly scopeId?: string;
   /** The person who added the lead, when the channel reported one. */
@@ -49,7 +49,7 @@ export type CoInviteRemovalRequest = Omit<CoInviteRequest, 'leadChannelKey' | 'a
 
 /** What the platform did. Returned, never thrown. */
 export type CoInviteOutcome =
-  /** The member's bot is now in the conversation. */
+  /** The member's bot is now in the chat. */
   | { readonly status: 'invited' }
   /** It was there before the request. */
   | { readonly status: 'already_present' }
@@ -78,11 +78,11 @@ export type CoInviteRemoval =
       readonly retryable?: boolean;
     };
 
-export interface ConversationCoInviteProvider {
+export interface ChatCoInviteProvider {
   /** The channel type this provider serves (`slack`, `teams`). */
   readonly channelType: string;
   /**
-   * Bring the bot `memberChannelKey` into the conversation the bot
+   * Bring the bot `memberChannelKey` into the chat the bot
    * `leadChannelKey` is in. Idempotent: a bot that is already a member is
    * `already_present`.
    */

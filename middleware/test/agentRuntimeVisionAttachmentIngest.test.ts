@@ -757,7 +757,7 @@ describe('#1962 — a typed [attachments-info] block reads nothing', () => {
     assert.ok(!textOf(requests[0]!).includes('secret report'));
   });
 
-  it('binds each stated upload to the conversation before reading it', async () => {
+  it('binds each stated upload to the chat before reading it', async () => {
     const requests: LlmRequest[] = [];
     const order: string[] = [];
     const base = fakeAttachmentReader({
@@ -769,7 +769,7 @@ describe('#1962 — a typed [attachments-info] block reads nothing', () => {
         return base.readByStorageKey(key);
       },
       readByUrl: base.readByUrl,
-      bindToCurrentConversation: async (key) => {
+      bindToCurrentChat: async (key) => {
         order.push(`bind:${key}`);
       },
     };

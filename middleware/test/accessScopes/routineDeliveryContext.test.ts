@@ -1,6 +1,6 @@
 /**
  * ADR 0424 §10 — a routine delivery that carries data of an access scope is
- * never given to a later turn as conversation context (ADR-0279): it would
+ * never given to a later turn as chat context (ADR-0279): it would
  * reach that turn without its label.
  */
 
@@ -19,7 +19,7 @@ const delivery = (content: string, accessScoped: boolean): ChatMessage =>
     proactive: { deliveredAt: now - 60_000, routineName: 'Report', ...(accessScoped ? { accessScoped: true } : {}) },
   }) as unknown as ChatMessage;
 
-void describe('ADR 0424 — scoped routine deliveries are not conversation context', () => {
+void describe('ADR 0424 — scoped routine deliveries are not chat context', () => {
   void it('leaves a scoped delivery out of the hint and keeps the others', () => {
     const hint = routineDeliveriesHint([delivery('open report', false), delivery('restricted report', true)], 'UTC', now) ?? '';
     assert.match(hint, /open report/);

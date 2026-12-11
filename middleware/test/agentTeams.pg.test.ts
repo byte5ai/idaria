@@ -2,7 +2,7 @@
  * ADR-0384 / ADR-0386 — agent teams against a real Postgres: migration 0130
  * applies twice, the store holds "several leads, no cycle" (migration 0132), a
  * deleted agent has no team, the `team` revision is claimed on the lead, and
- * the co-invitation record keeps one row per (conversation, lead, member).
+ * the co-invitation record keeps one row per (chat, lead, member).
  *
  * Applies the ACTUAL migration on a minimal `agents` table in its own schema;
  * skips cleanly when no test Postgres is reachable.
@@ -17,6 +17,7 @@ import { Pool } from 'pg';
 
 import { AgentConfigRevisionConflictError as StoreRevisionConflictError } from '@idaria/orchestrator';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
@@ -62,6 +63,8 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The stores read today's table and column names (core 0161).
+    await applyChatRename(pool);
     teams = new AgentTeamStore(pool);
     config = new ConfigStore(pool);
   });
@@ -207,7 +210,7 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
     await teams.addMember(id('management'), id('hr'), 'op');
     await teams.recordInvite({
       channelType: 'slack',
-      conversationId: 'C1',
+      chatId: 'C1',
       leadAgentId: id('management'),
       memberAgentId: id('hr'),
       status: 'invited',
@@ -265,10 +268,10 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
     assert.equal(await team('management'), 1);
   });
 
-  it('keeps one co-invitation record per conversation, lead and member', async () => {
+  it('keeps one co-invitation record per chat, lead and member', async () => {
     const base = {
       channelType: 'slack',
-      conversationId: 'C1',
+      chatId: 'C1',
       leadAgentId: id('management'),
       memberAgentId: id('hr'),
       inviteUrl: null,
@@ -291,11 +294,11 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
     assert.equal((await teams.invitesOfLead(id('hr'))).length, 0);
     await assert.rejects(
       pool.query(
-        `INSERT INTO conversation_team_invites (channel_type, conversation_id, lead_agent_id, member_agent_id, status)
+        `INSERT INTO chat_team_invites (channel_type, chat_id, lead_agent_id, member_agent_id, status)
          VALUES ('slack', 'C9', $1, $2, 'smuggled')`,
         [id('management'), id('hr')],
       ),
-      /conversation_team_invites_status_check/,
+      /chat_team_invites_status_check/,
     );
   });
 
@@ -303,7 +306,7 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
     const invite = (member: string, overrides: Record<string, unknown> = {}) =>
       teams.recordInvite({
         channelType: 'teams',
-        conversationId: '19:general@thread.tacv2',
+        chatId: '19:general@thread.tacv2',
         scopeId: 'team-1',
         leadAgentId: id('management'),
         memberAgentId: id(member),
@@ -336,14 +339,14 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       assert.deepEqual(await teams.listCoupledRooms(), []);
     });
 
-    it('ends by the scope or the conversation the event named, for the lead or the member', async () => {
+    it('ends by the scope or the chat the event named, for the lead or the member', async () => {
       await teams.addMember(id('management'), id('hr'), 'op');
       await teams.addMember(id('management'), id('accounting'), 'op');
       await invite('hr');
       await invite('accounting', { status: 'already_present', broughtByKernel: false });
       assert.deepEqual(await teams.endInRoom('teams', ['another-team'], id('management'), 'lead', 'member'), []);
       assert.deepEqual(await teams.endInRoom('slack', ['team-1'], id('management'), 'lead', 'member'), []);
-      // The member leaves, named by the conversation.
+      // The member leaves, named by the chat.
       const one = await teams.endInRoom('teams', ['19:general@thread.tacv2'], id('accounting'), 'lead', 'member');
       assert.deepEqual(one.map((r) => [r.memberAgentId, r.status, r.detail]), [[id('accounting'), 'ended', 'member']]);
       // The lead leaves, named by the scope from another channel of the team.
@@ -359,9 +362,9 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
     });
 
     it('keeps the rooms an agent\'s own bot is in, until it leaves or is deleted (migration 0133)', async () => {
-      const room = { channelType: 'teams', conversationId: '19:general@thread.tacv2', scopeId: 'team-1', agentId: id('management') };
+      const room = { channelType: 'teams', chatId: '19:general@thread.tacv2', scopeId: 'team-1', agentId: id('management') };
       await teams.notePresence({ ...room, addedBy: 'user:marta@example.org' });
-      await teams.notePresence({ ...room, conversationId: 'C1', scopeId: null, channelType: 'slack', addedBy: null });
+      await teams.notePresence({ ...room, chatId: 'C1', scopeId: null, channelType: 'slack', addedBy: null });
       assert.deepEqual(
         (await teams.presenceOf(id('management'))).map((p) => [p.channelType, p.scopeId, p.addedBy]).sort(),
         [['slack', null, null], ['teams', 'team-1', 'user:marta@example.org']].sort(),
@@ -407,7 +410,7 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       assert.equal(pending?.memberAgentId, id('hr'));
       assert.equal(pending?.removalPending, true);
       // The first attempt's time stays; an old mark is no longer swept.
-      await pool.query(`UPDATE conversation_team_invites SET removal_pending_since = now() - interval '2 days'`);
+      await pool.query(`UPDATE chat_team_invites SET removal_pending_since = now() - interval '2 days'`);
       await teams.noteOnInvite(ended!, 'lead; could not be taken out: still not listed', true);
       assert.deepEqual(await teams.pendingRemovals(24 * 60 * 60_000), []);
       assert.equal((await teams.invitesOfLead(id('management')))[0]?.removalPending, true, 'still shown');
@@ -462,7 +465,7 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       assert.equal(freshOut?.broughtByKernel, false);
       // An old failed request is no open request: not marked.
       await invite('hr', { status: 'failed', broughtByKernel: false });
-      await pool.query(`UPDATE conversation_team_invites SET updated_at = now() - interval '1 day' WHERE member_agent_id = $1`, [id('hr')]);
+      await pool.query(`UPDATE chat_team_invites SET updated_at = now() - interval '1 day' WHERE member_agent_id = $1`, [id('hr')]);
       const [old] = await teams.endOfPair(id('management'), id('hr'), 'left');
       assert.equal(old?.detail, 'left');
     });
@@ -472,7 +475,7 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       await teams.addMember(id('accounting'), id('hr'), 'op');
       await invite('hr');
       await invite('hr', { leadAgentId: id('accounting'), status: 'already_present', broughtByKernel: false });
-      await invite('hr', { leadAgentId: id('accounting'), conversationId: 'C9', scopeId: null, status: 'needs_human' });
+      await invite('hr', { leadAgentId: id('accounting'), chatId: 'C9', scopeId: null, status: 'needs_human' });
       const settled = await teams.settledOfMember('teams', id('hr'));
       assert.deepEqual(
         settled.map((r) => [r.leadAgentId, r.status]).sort(),

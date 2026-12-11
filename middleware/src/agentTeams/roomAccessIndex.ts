@@ -2,7 +2,7 @@
  * ADR-0389 item 9 — the one index routing reads room access through.
  *
  * Routing is synchronous and asks on every turn, so the open rows of
- * `conversation_room_access` are held in memory: reloaded after every change
+ * `chat_room_access` are held in memory: reloaded after every change
  * the kernel makes itself and every 30 seconds for changes made by another
  * instance, and emptied when a read fails (fail closed: nobody is let in on
  * stale data). The index answers who gave a person the agent in a room; the
@@ -13,13 +13,13 @@ import type { RoomAccessRow, RoomAccessStore } from './roomAccessStore.js';
 import { indexLoadFailure } from './storeNotReady.js';
 
 export interface RoomAccessRoom {
-  readonly conversationId?: string;
+  readonly chatId?: string;
   readonly scopeId?: string;
 }
 
 /**
  * Who gave a person the agent in a room. `givenBy` absent: the operator gave
- * it, it rests on nobody. `boundTo`: given by binding this conversation; it
+ * it, it rests on nobody. `boundTo`: given by binding this chat; it
  * counts only while the binding still names the agent (ADR-0389 item 12).
  */
 export interface RoomAccessGiver {
@@ -56,9 +56,9 @@ export class RoomAccessIndex {
     return `${channelType}::${room}::${agentId}::${normalizeRoomPrincipal(principal)}`;
   }
 
-  /** The room of a row: the container when the channel named one, else the conversation. */
-  static roomOf(row: Pick<RoomAccessRow, 'scopeId' | 'conversationId'>): string {
-    return row.scopeId ?? row.conversationId;
+  /** The room of a row: the container when the channel named one, else the chat. */
+  static roomOf(row: Pick<RoomAccessRow, 'scopeId' | 'chatId'>): string {
+    return row.scopeId ?? row.chatId;
   }
 
   /** Reload from the store. On failure the index is emptied. */
@@ -71,7 +71,7 @@ export class RoomAccessIndex {
           row.how === 'operator'
             ? {}
             : row.how === 'bound'
-              ? { givenBy: row.givenBy, boundTo: row.conversationId }
+              ? { givenBy: row.givenBy, boundTo: row.chatId }
               : { givenBy: row.givenBy };
         next.set(key, [...(next.get(key) ?? []), giver]);
       }
@@ -124,7 +124,7 @@ export class RoomAccessIndex {
   giversOf(agentId: string, channelType: string, room: RoomAccessRoom, principal: string): readonly RoomAccessGiver[] {
     const givers: RoomAccessGiver[] = [];
     const seen = new Set<string>();
-    for (const id of [room.scopeId, room.conversationId]) {
+    for (const id of [room.scopeId, room.chatId]) {
       if (id === undefined || id === '' || seen.has(id)) continue;
       seen.add(id);
       givers.push(...(this.byPerson.get(RoomAccessIndex.key(channelType, id, agentId, principal)) ?? []));

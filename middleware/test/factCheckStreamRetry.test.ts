@@ -66,7 +66,7 @@ describe('FactCheckService.chatStream — enforce retries a contradiction over f
       'the retry’s model saw the first run’s tool result',
     );
     const terminal = doneOf(events);
-    // #1578 — the retry of the conversation's first turn is the answer the
+    // #1578 — the retry of the chat's first turn is the answer the
     // user receives, so it carries the AI disclosure line the first pass folded.
     assert.equal(terminal?.answer, `${CORRECTED}\n\nDiese Antwort wurde von einem KI-System erzeugt.`);
     assert.equal(terminal?.factCheck?.badge, 'corrected');

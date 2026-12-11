@@ -21,6 +21,7 @@
  */
 import { renamedTemplateKeyOf } from './agentTemplateManifest.js';
 import { renamedBlueprintBlockOf, renamedBlueprintIdOf, renamedOmissionOf } from './blueprintManifest.js';
+import { renamedChatNameOf } from './retiredChatManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /** The last segment of the refusal code (`package.<reason>`, `install.<reason>`). */
@@ -76,6 +77,8 @@ export function retiredManifestNameOf(manifest: unknown): RetiredManifestName | 
   }
   const templateKey = renamedTemplateKeyOf(doc['agent_templates']);
   if (templateKey) return { reason: 'retired_manifest_name', ...templateKey };
+  const chatName = renamedChatNameOf(doc);
+  if (chatName) return { reason: 'retired_manifest_name', ...chatName };
   return undefined;
 }
 

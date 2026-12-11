@@ -26,13 +26,13 @@ import {
   type TargetedMessage,
 } from '@idaria/channel-sdk';
 
-import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
-import { createConversationSendService } from '../src/channels/conversationSendService.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
+import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
 import { markOwnBotMessage } from '../src/channels/ownBotSend.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
-import { CONVERSATION, ENGINE, hubFixture, MARA_KEY, processOf, readAll } from './_helpers/conversationMessagesFixture.js';
+import { CHAT, ENGINE, hubFixture, MARA_KEY, processOf, readAll } from './_helpers/chatMessagesFixture.js';
 
 const LINE = 'Diese Antwort wurde von Mara, einem KI-System, erzeugt.';
 const ANNA = 'aad-anna';
@@ -62,7 +62,7 @@ describe('own-bot sends: the AI marking', () => {
   let outcome: TargetedDeliveryOutcome;
   let posted: TargetedMessage[];
   let level: AiDisclosure | undefined;
-  let post: (text: string, conversationId?: string) => Promise<TargetedDeliveryOutcome>;
+  let post: (text: string, chatId?: string) => Promise<TargetedDeliveryOutcome>;
   let dm: (text: string) => Promise<unknown>;
 
   beforeEach(async () => {
@@ -70,14 +70,14 @@ describe('own-bot sends: the AI marking', () => {
     outcome = { outcome: 'delivered', messageId: 'm1' };
     posted = [];
     level = disclosure();
-    const f = hubFixture(new InMemoryConversationMessageStore());
+    const f = hubFixture(new InMemoryChatMessageStore());
     await readAll(f, 'mara');
     const ownBot = {
       identityFor: (slug: string) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
       subscriptions: f.hub,
       getRoster: () =>
         Promise.resolve({
-          conversationType: 'group' as const,
+          chatType: 'group' as const,
           partial: false,
           participants: [{ userRef: { kind: 'teams-aad' as const, id: ANNA, displayName: 'Anna' } }],
         }),
@@ -86,13 +86,13 @@ describe('own-bot sends: the AI marking', () => {
         seen: new InMemoryDisclosureSeenStore(),
       },
     };
-    const conversations = new ConversationSendRegistry();
-    conversations.register('@idaria/channel-teams', {
+    const chats = new ChatSendRegistry();
+    chats.register('@idaria/channel-teams', {
       channelType: 'teams',
       get supports() {
         return supports;
       },
-      sendToConversation: (_id, message) => {
+      sendToChat: (_id, message) => {
         posted.push(message);
         return Promise.resolve(outcome);
       },
@@ -108,16 +108,16 @@ describe('own-bot sends: the AI marking', () => {
         return Promise.resolve(outcome);
       },
     });
-    const conversationSend = createConversationSendService({ providers: conversations, ownBot });
+    const chatSend = createChatSendService({ providers: chats, ownBot });
     const targetedSend = createTargetedDeliveryService({
       providers: users,
-      lookupConversationRefs: () => Promise.resolve(new Map()),
+      lookupChatRefs: () => Promise.resolve(new Map()),
       ownBot,
     });
-    post = (text, conversationId = CONVERSATION) =>
-      conversationSend.sendToConversation(
-        { agentSlug: 'mara', channelType: 'teams', conversationId, message: { text } },
-        // What `conversationSend@2` hands in once the scope authorized the post.
+    post = (text, chatId = CHAT) =>
+      chatSend.sendToChat(
+        { agentSlug: 'mara', channelType: 'teams', chatId, message: { text } },
+        // What `chatSend@2` hands in once the scope authorized the post.
         { subscriptions: f.hub.subscriptionsOfProcess(ENGINE, processOf('mara').processId, 'mara') },
       );
     dm = (text) =>
@@ -135,13 +135,13 @@ describe('own-bot sends: the AI marking', () => {
     assert.deepEqual(posted.map((m) => m.text), ['Willkommen.', 'Die Abstimmung ist offen.', 'Ein Schritt ist noch offen.']);
   });
 
-  it('a channel without a label gets the instance sentence on the first post of a conversation, once', async () => {
+  it('a channel without a label gets the instance sentence on the first post of a chat, once', async () => {
     await post('Willkommen.');
     await post('Die Abstimmung ist offen.');
     assert.deepEqual(posted.map((m) => m.text), [`Willkommen.\n\n${LINE}`, 'Die Abstimmung ist offen.']);
   });
 
-  it('a direct message is its own conversation: marked once as well', async () => {
+  it('a direct message is its own chat: marked once as well', async () => {
     await post('Willkommen.');
     await dm('Ein Schritt ist noch offen.');
     await dm('Erinnerung.');
@@ -176,7 +176,7 @@ describe('own-bot sends: the AI marking', () => {
         },
         seen: new InMemoryDisclosureSeenStore(),
       },
-      { agentSlug: 'mara', channelType: 'teams', target: CONVERSATION },
+      { agentSlug: 'mara', channelType: 'teams', target: CHAT },
       { text: 'Hi.' },
       { asChannelKey: true },
     );

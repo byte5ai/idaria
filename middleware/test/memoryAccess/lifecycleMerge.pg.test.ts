@@ -43,7 +43,7 @@ describe('memory lifecycle invariants on Neon: auto-merge (memory-ACL plan step 
         `SELECT count(*) AS c FROM graph_nodes WHERE tenant_id = $1 AND type = 'MemorableKnowledge'`,
         [n.tenants.main],
       )).rows[0]!.c);
-    const sources = mks.filter((x) => x.authorship === 'conversation' && x.provenance === 'protected');
+    const sources = mks.filter((x) => x.authorship === 'chat' && x.provenance === 'protected');
     // ADR-0190: only a machine-made copy with the same text is retired; the
     // world's group mates differ in their canary and stay open pairs. Give
     // each source such a copy (same owners, visibility and agent, same axis).

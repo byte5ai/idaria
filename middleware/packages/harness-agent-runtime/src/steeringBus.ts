@@ -10,7 +10,7 @@
  *      live the message is buffered; otherwise the caller is told no turn is
  *      live (HTTP 409) so it can fall back to sending a normal new turn.
  *   3. At the top of every iteration the loop calls {@link SteeringBus.drain}
- *      and folds any buffered messages into the conversation before the next
+ *      and folds any buffered messages into the chat before the next
  *      model call.
  *
  * Single-process by design: the agent runtime loop and the HTTP route share one

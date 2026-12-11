@@ -7,7 +7,7 @@
  * status only: row count, columns, refusal. The rows never reach a model.
  *
  * Discretion labels (INV-9) are not known yet (#2079, S5): until they are,
- * the read runs in the conversation the turn belongs to and nowhere else,
+ * the read runs in the chat the turn belongs to and nowhere else,
  * like any tool the model dispatches there.
  */
 
@@ -61,7 +61,7 @@ export function createDeliverDataHandler(deps: DeliverDataDeps): (input: unknown
     // Spec 2042 criterion 18 — the rows reach the room unmasked, so only a room
     // where every member may know personal fields gets them.
     if (await personalFieldsWithheld()) {
-      return 'Error: (field_rights) not everyone in this conversation may see personal data, so no table was delivered. Tell the user plainly; the person who asked can get it in a direct chat.';
+      return 'Error: (field_rights) not everyone in this chat may see personal data, so no table was delivered. Tell the user plainly; the person who asked can get it in a direct chat.';
     }
     const result = await deps.dataActions.run(agentSlug, action);
     if (!result.ok) return `Error: (data_action_failed) ${result.error}`;

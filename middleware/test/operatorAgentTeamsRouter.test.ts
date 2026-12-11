@@ -560,7 +560,7 @@ describe('operator teams router (ADR-0384)', () => {
     teams.invites = [
       {
         channelType: 'slack',
-        conversationId: 'C1',
+        chatId: 'C1',
         scopeId: null,
         broughtByKernel: false,
         leadAgentId: 'id-management',
@@ -577,7 +577,7 @@ describe('operator teams router (ADR-0384)', () => {
     assert.deepEqual(body['invitations'], [
       {
         channel_type: 'slack',
-        conversation_id: 'C1',
+        chat_id: 'C1',
         lead: 'management',
         member: 'hr',
         scope_id: null,

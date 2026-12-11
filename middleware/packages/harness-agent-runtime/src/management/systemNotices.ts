@@ -56,7 +56,7 @@ const TEMPLATES: Record<SystemNoticeCode, Record<NoticeLocale, Template>> = {
   },
   agent_selection_cleared: {
     de: () => 'Deine Agentenauswahl für dieses Gespräch ist aufgehoben.',
-    en: () => 'Your agent choice for this conversation was cleared.',
+    en: () => 'Your agent choice for this chat was cleared.',
   },
   agent_directory: {
     de: (_a, items) =>

@@ -14,7 +14,7 @@ import type { AgentTeamStore, TeamInviteRecord } from './agentTeamStore.js';
 import { indexLoadFailure } from './storeNotReady.js';
 
 export interface RoomRef {
-  readonly conversationId?: string;
+  readonly chatId?: string;
   readonly scopeId?: string;
 }
 
@@ -42,9 +42,9 @@ export class CoupledRooms {
     return `${channelType}::${room}::${memberAgentId}`;
   }
 
-  /** The room of a record: the container when the platform named one, else the conversation. */
-  static roomOf(record: Pick<TeamInviteRecord, 'scopeId' | 'conversationId'>): string {
-    return record.scopeId ?? record.conversationId;
+  /** The room of a record: the container when the platform named one, else the chat. */
+  static roomOf(record: Pick<TeamInviteRecord, 'scopeId' | 'chatId'>): string {
+    return record.scopeId ?? record.chatId;
   }
 
   /** Reload from the store. On failure the index is emptied: nobody is let in on stale data. */
@@ -108,7 +108,7 @@ export class CoupledRooms {
   /** The leads `memberAgentId` came along with into this room; empty = not a coupled room for it. */
   leadsOf(channelType: string, room: RoomRef, memberAgentId: string): readonly string[] {
     const leads = new Set<string>();
-    for (const id of [room.scopeId, room.conversationId]) {
+    for (const id of [room.scopeId, room.chatId]) {
       if (id === undefined || id === '') continue;
       for (const lead of this.byMember.get(CoupledRooms.key(channelType, id, memberAgentId)) ?? []) leads.add(lead);
     }

@@ -65,7 +65,7 @@ const boardReaders = readersOf(['u-board']);
 const boardChat: DiscretionLabel = { kind: 'context', key: BOARD_DM, readers: boardReaders };
 const ledgerDirect: DiscretionLabel = { kind: 'source', system: LEDGER, restricted: true };
 const ledgerViaTeam: DiscretionLabel = { ...ledgerDirect, viaTeam: true };
-/** What the lead's note keeps: the conversation, the member's source, the base module. */
+/** What the lead's note keeps: the chat, the member's source, the base module. */
 const remembered = unionLabels([boardChat, ledgerViaTeam, { kind: 'source', system: MEMORY, restricted: false }]);
 const NOTE = '/memories/contexts/management/observations/2026-q4.md';
 const FIGURES = 'Q4: 68 open invoices.';
@@ -313,7 +313,7 @@ describe('ADR-0387 item 9: remembered team figures live as long as their basis',
     assertReused(await reuseNote(org));
   });
 
-  it('another person does not get them, basis or not: the conversation label still decides', async () => {
+  it('another person does not get them, basis or not: the chat label still decides', async () => {
     const org = organisation();
     const out = await reuseNote(org, { contextKey: 'teams:dm-other', readers: readersOf(['u-other']) });
     assert.match(out.view, /68 open invoices/, 'the lead may read its note');
@@ -389,7 +389,7 @@ describe('ADR-0387 item 9: recall leaves out what lost its basis', () => {
     assert.equal(asked.length, 1, 'asked once, with everything the legs found');
     assert.ok(asked[0]!.includes(teamTurn));
     assert.doesNotMatch(guarded.text, /68/);
-    assert.match(guarded.text, /Thursday/, 'the rest of the conversation stays');
+    assert.match(guarded.text, /Thursday/, 'the rest of the chat stays');
     assert.ok(!guarded.included.some((hit) => hit.turnId === teamTurn));
     assert.deepEqual(guarded.excluded.filter((e) => e.reason === 'withheld'), [{ turnId: teamTurn, reason: 'withheld' }]);
   });

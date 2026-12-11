@@ -224,7 +224,7 @@ const scopedRuns = new WeakSet<CallAudience>();
 
 /**
  * Whether work done for `audience` brought scoped data into what it
- * delivers. A routine run that did is not reused as conversation context
+ * delivers. A routine run that did is not reused as chat context
  * (ADR-0279): the delivery would be read again without its label.
  */
 export function carriedScopedData(audience: CallAudience): boolean {

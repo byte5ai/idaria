@@ -65,10 +65,10 @@ function recordingProvider(seen: LlmRequest[]): LlmProvider {
 }
 
 const TOOL = 'turn_bound_tool';
-const DOC = 'turn_bound_tool — only works where the turn names a conversation.';
+const DOC = 'turn_bound_tool — only works where the turn names a chat.';
 
 /** Stands in for a per-turn store such as `routineTurnContext`. */
-const turnStore = new AsyncLocalStorage<{ conversation: string }>();
+const turnStore = new AsyncLocalStorage<{ chat: string }>();
 
 function registryWith(isAvailable?: () => boolean): NativeToolRegistry {
   const registry = new NativeToolRegistry();
@@ -76,7 +76,7 @@ function registryWith(isAvailable?: () => boolean): NativeToolRegistry {
     handler: async () => 'ok',
     spec: {
       name: TOOL,
-      description: 'needs a conversation',
+      description: 'needs a chat',
       input_schema: { type: 'object', properties: {} },
     },
     promptDoc: DOC,
@@ -86,7 +86,7 @@ function registryWith(isAvailable?: () => boolean): NativeToolRegistry {
   return registry;
 }
 
-const offeredWhenTurnHasConversation = (): boolean => turnStore.getStore() !== undefined;
+const offeredWhenTurnHasChat = (): boolean => turnStore.getStore() !== undefined;
 
 async function runTurn(registry: NativeToolRegistry, inTurn: boolean): Promise<LlmRequest> {
   const seen: LlmRequest[] = [];
@@ -103,7 +103,7 @@ async function runTurn(registry: NativeToolRegistry, inTurn: boolean): Promise<L
       // drain
     }
   };
-  if (inTurn) await turnStore.run({ conversation: 'c-1' }, drain);
+  if (inTurn) await turnStore.run({ chat: 'c-1' }, drain);
   else await drain();
   const request = seen[0];
   assert.ok(request, 'provider received no request');
@@ -113,7 +113,7 @@ async function runTurn(registry: NativeToolRegistry, inTurn: boolean): Promise<L
 const advertises = (request: LlmRequest): boolean =>
   (request.tools ?? []).some((tool) => tool.name === TOOL);
 const describes = (request: LlmRequest): boolean =>
-  JSON.stringify(request.system ?? '').includes('only works where the turn names a conversation');
+  JSON.stringify(request.system ?? '').includes('only works where the turn names a chat');
 
 describe('#1346 — isOfferedThisTurn', () => {
   it('offers a registration without a predicate', () => {
@@ -139,13 +139,13 @@ describe('#1346 — isOfferedThisTurn', () => {
 
 describe('#1346 — the agent runtime hides a tool its predicate rules out', () => {
   it('hides spec AND prompt doc on a turn that cannot serve it', async () => {
-    const request = await runTurn(registryWith(offeredWhenTurnHasConversation), false);
+    const request = await runTurn(registryWith(offeredWhenTurnHasChat), false);
     assert.equal(advertises(request), false, 'the tool must not be in tools[]');
     assert.equal(describes(request), false, 'the promptDoc must not reach the system prompt');
   });
 
   it('offers spec AND prompt doc on a turn that can — evaluated inside the turn scope', async () => {
-    const request = await runTurn(registryWith(offeredWhenTurnHasConversation), true);
+    const request = await runTurn(registryWith(offeredWhenTurnHasChat), true);
     assert.equal(advertises(request), true);
     assert.equal(describes(request), true);
   });
@@ -164,12 +164,12 @@ describe('#1346 — the loopback / public-MCP list honours the predicate too', (
       .map((spec) => spec.name);
 
   it('hides the tool outside a turn that can serve it', () => {
-    assert.deepEqual(listed(registryWith(offeredWhenTurnHasConversation)), []);
+    assert.deepEqual(listed(registryWith(offeredWhenTurnHasChat)), []);
   });
 
   it('lists it inside one', () => {
-    const names = turnStore.run({ conversation: 'c-1' }, () =>
-      listed(registryWith(offeredWhenTurnHasConversation)),
+    const names = turnStore.run({ chat: 'c-1' }, () =>
+      listed(registryWith(offeredWhenTurnHasChat)),
     );
     assert.deepEqual(names, [TOOL]);
   });

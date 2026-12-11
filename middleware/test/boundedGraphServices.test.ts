@@ -40,7 +40,7 @@ function inTurn<T>(bound: GraphReadScope | undefined, fn: () => Promise<T>, extr
 }
 
 const USER_BOUND: GraphReadScope = { kind: 'user', userId: 'u-a', agentScopePrefix: ATLAS, ownScope: null };
-const STRICT_BOUND: GraphReadScope = { kind: 'conversation', scope: `${ATLAS}room` };
+const STRICT_BOUND: GraphReadScope = { kind: 'chat', scope: `${ATLAS}room` };
 
 function node(id: string, type: string, props: Record<string, unknown> = {}): GraphNode {
   return { id, type, props } as GraphNode;
@@ -192,7 +192,7 @@ describe('ADR-0044 · bounded knowledgeGraph@1', () => {
     assert.deepEqual(calls, ['ingestEntities', 'ingestFacts']);
   });
 
-  it('enforce-strict: an entity another conversation captured stays out; synced master data stays in', async () => {
+  it('enforce-strict: an entity another chat captured stays out; synced master data stays in', async () => {
     const { kg, calls } = fakeGraph();
     const bounded = boundKnowledgeGraph(kg, PLUGIN);
     const hits = await inTurn(STRICT_BOUND, () => bounded.findEntities({ model: 'res.partner' }));
@@ -222,7 +222,7 @@ describe('ADR-0044 · bounded knowledgeGraph@1', () => {
     assert.deepEqual(hits.map((n) => n.id), ['e-synced']);
   });
 
-  it('lists the plans of the turn’s own conversation only, and none in a context-bound turn', async () => {
+  it('lists the plans of the turn’s own chat only, and none in a context-bound turn', async () => {
     const bounded = boundKnowledgeGraph(fakeGraph().kg, PLUGIN);
     const own = await inTurn(USER_BOUND, () => bounded.listPlansForScope('atlas::web-1'), { sessionScope: 'web-1' });
     const other = await inTurn(USER_BOUND, () => bounded.listPlansForScope('atlas::web-2'), { sessionScope: 'web-1' });
@@ -268,7 +268,7 @@ describe('ADR-0167 · kernel node namespaces are never an entity system', () => 
   });
 });
 
-describe('ADR-0044 · bounded plans: the turn’s own conversation only', () => {
+describe('ADR-0044 · bounded plans: the turn’s own chat only', () => {
   const own = <T>(fn: () => Promise<T>): Promise<T> => inTurn(STRICT_BOUND, fn, { sessionScope: 'web-1' });
 
   it('reads and changes the turn’s own plans', async () => {
@@ -280,7 +280,7 @@ describe('ADR-0044 · bounded plans: the turn’s own conversation only', () => 
     assert.ok(calls.includes('setPlanStepStatus') && calls.includes('ingestPlan'));
   });
 
-  it('another conversation’s plan reads as missing and is never written', async () => {
+  it('another chat’s plan reads as missing and is never written', async () => {
     const { kg, calls } = fakeGraph();
     const bounded = boundKnowledgeGraph(kg, PLUGIN);
     assert.equal(await own(() => bounded.getPlan('plan:other')), null);
@@ -305,7 +305,7 @@ describe('#2333 · bounded plans under a Privacy Shield', () => {
     inTurn(USER_BOUND, fn, { sessionScope: 'web-1', turnId: 't-now', privacyHandle: {} });
   const plain = <T>(fn: () => Promise<T>): Promise<T> => inTurn(USER_BOUND, fn, { sessionScope: 'web-1', turnId: 't-now' });
 
-  /** Own-conversation plans of a protected, an unprotected, an unknown and the current turn. */
+  /** Own-chat plans of a protected, an unprotected, an unknown and the current turn. */
   function planGraph(): KnowledgeGraph {
     const plans: GraphNode[] = [
       node('plan:t-ok', 'Plan', { scope: SCOPE, planId: 't-ok', turnId: 't-ok' }),
@@ -334,7 +334,7 @@ describe('#2333 · bounded plans under a Privacy Shield', () => {
     const ids = (await shielded(() => bounded.listPlansForScope(SCOPE))).map((p) => p.id);
     assert.deepEqual(ids, ['plan:t-ok', 'plan:t-now']);
     const open = (await plain(() => bounded.listPlansForScope(SCOPE))).map((p) => p.id);
-    assert.equal(open.length, 4, 'without a shield the own conversation stays whole');
+    assert.equal(open.length, 4, 'without a shield the own chat stays whole');
   });
 
   it('reads a plan of an unprotected or unknown turn by id as missing', async () => {

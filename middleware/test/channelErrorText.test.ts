@@ -7,7 +7,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { ConversationRoster, ConversationRosterProvider, PeopleDirectoryProvider } from '@idaria/channel-sdk';
+import type { ChatRoster, ChatRosterProvider, PeopleDirectoryProvider } from '@idaria/channel-sdk';
 
 import {
   CHANNEL_ERROR_TEXT_MAX,
@@ -17,11 +17,11 @@ import {
   thrownChannelErrorText,
 } from '../src/channels/channelErrorText.js';
 import { PeopleDirectoryRegistry } from '../src/channels/peopleDirectoryRegistry.js';
-import { ConversationRosterRegistry } from '../src/channels/rosterRegistry.js';
+import { ChatRosterRegistry } from '../src/channels/rosterRegistry.js';
 import { createRoutinesIntegration } from '../src/plugins/routines/integration.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 
-const SOURCE = { channelType: 'teams', operation: 'conversation send' };
+const SOURCE = { channelType: 'teams', operation: 'chat send' };
 const MARKER = 'sk-MARKER-4711';
 
 describe('channel error text bound (ADR-0406)', () => {
@@ -47,7 +47,7 @@ describe('channel error text bound (ADR-0406)', () => {
     assert.equal(out, 'the channel reported platform_error');
     assert.equal(lines.length, 1);
     assert.ok(!lines[0]!.includes(MARKER));
-    assert.match(lines[0]!, /teams.*conversation send.*platform_error/);
+    assert.match(lines[0]!, /teams.*chat send.*platform_error/);
     assert.equal(
       boundChannelErrorText(`Error: boom ${MARKER}\n    at send (/app/dist/send.js:10:5)`, 'x', SOURCE),
       'the channel reported x',
@@ -100,24 +100,24 @@ describe('channel error text bound (ADR-0406)', () => {
     const lines: string[] = [];
     const out = thrownChannelErrorText(new Error(`ECONNRESET ${MARKER}`), SOURCE, (line) => lines.push(line));
     assert.ok(!out.includes(MARKER));
-    assert.match(out, /the 'teams' channel plugin failed \(conversation send\)/);
+    assert.match(out, /the 'teams' channel plugin failed \(chat send\)/);
     assert.ok(lines[0]!.includes(MARKER), 'the server log keeps the original');
   });
 
   it('the roster registry bounds statusDetail and statusCode for every reader', async () => {
-    const registry = new ConversationRosterRegistry();
-    let next: ConversationRoster = {
+    const registry = new ChatRosterRegistry();
+    let next: ChatRoster = {
       participants: [],
       status: 'unknown',
       statusCode: 'forbidden',
       statusDetail: `{"error":"Authorization_RequestDenied","token":"${MARKER}"}`,
-    } as unknown as ConversationRoster;
-    const provider = { channelType: 'teams', getRoster: async () => next } as unknown as ConversationRosterProvider;
+    } as unknown as ChatRoster;
+    const provider = { channelType: 'teams', getRoster: async () => next } as unknown as ChatRosterProvider;
     registry.register('teams-plugin', provider);
     const roster = await registry.getRoster('teams', 'c1');
     assert.equal(roster?.statusDetail, 'the channel reported forbidden');
     assert.equal(roster?.statusCode, 'forbidden');
-    next = { participants: [], status: 'partial', statusDetail: 'paged read stopped at 500 (HTTP 429)' } as unknown as ConversationRoster;
+    next = { participants: [], status: 'partial', statusDetail: 'paged read stopped at 500 (HTTP 429)' } as unknown as ChatRoster;
     assert.equal((await registry.getRoster('teams', 'c1'))?.statusDetail, 'paged read stopped at 500 (HTTP 429)');
   });
 
@@ -148,7 +148,7 @@ describe('channel error text bound (ADR-0406)', () => {
     const sender = senderRegistry.get('teams');
     assert.ok(sender);
     await assert.rejects(
-      () => sender.send({ conversationRef: {}, message: { text: 'hi' } as never }),
+      () => sender.send({ chatRef: {}, message: { text: 'hi' } as never }),
       (err: unknown) =>
         err instanceof Error && !err.message.includes(MARKER) && /the 'teams' channel plugin failed \(proactive send\)/.test(err.message),
     );

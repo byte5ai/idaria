@@ -33,7 +33,7 @@ const TABLES = [
   'agent_schedules',
   'agent_channel_policies',
   'channel_bindings',
-  'conversation_message_subscriptions',
+  'chat_message_subscriptions',
   'agent_teams_identities',
   // #2055 — the management layer's tables (migrations 0081–0083).
   'agent_default_entries',
@@ -61,7 +61,7 @@ const FILTERED = [/ofLiveAgent\(/, /liveAgentRow\(/, /LIVE_AGENT/];
  */
 const DELIBERATE: Record<string, string> = {
   'packages/harness-agent-runtime/src/registry/configStore.ts::channel_bindings::ORDER BY channel_type, channel_key':
-    'a conversation bound to a deleted agent must be seen as bound: routing refuses it instead of handing it to the default agent',
+    'a chat bound to a deleted agent must be seen as bound: routing refuses it instead of handing it to the default agent',
   'packages/harness-agent-runtime/src/registry/configStore.ts::channel_bindings::channel_type = $1':
     'a binding is addressed by its channel key; one that points to a deleted agent is refused by routing',
   'packages/harness-agent-runtime/src/registry/configStore.ts::agent_teams_identities::app_id IS NOT NULL':
@@ -72,13 +72,13 @@ const DELIBERATE: Record<string, string> = {
     'the list of tombstones itself, with the name each one wore',
   'packages/harness-agent-runtime/src/registry/tombstones.ts::agents::deleted_at':
     'the tombstone condition itself',
-  'src/channels/conversationMessages/pgStore.ts::conversation_message_subscriptions::channel_type = $1':
-    'a subscription is addressed by conversation and identity; it was ended when its agent was deleted',
+  'src/channels/chatMessages/pgStore.ts::chat_message_subscriptions::channel_type = $1':
+    'a subscription is addressed by chat and identity; it was ended when its agent was deleted',
   'packages/harness-agent-runtime/src/registry/routingTables.ts::agent_default_entries::ORDER BY principal NULLS LAST':
     'a default-agent entry that names a deleted agent keeps naming it: the message gets "<name> was deleted", never another agent (#2055, spec 2042 §5.10)',
-  'packages/harness-agent-runtime/src/registry/routingTables.ts::agent_selections::conversation_key, principal, agent_id, selected_at':
+  'packages/harness-agent-runtime/src/registry/routingTables.ts::agent_selections::chat_key, principal, agent_id, selected_at':
     'a selection that names a deleted agent keeps naming it until the user chooses again: "<name> was deleted", never another agent (#2055)',
-  'src/channels/conversationMessages/pgStore.ts::conversation_message_subscriptions::ended_at IS NOT NULL':
+  'src/channels/chatMessages/pgStore.ts::chat_message_subscriptions::ended_at IS NOT NULL':
     'the purge of ended subscriptions, whoever they belonged to',
 };
 

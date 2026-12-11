@@ -75,7 +75,7 @@ export async function activate(ctx: PluginContext): Promise<DiagramsPluginHandle
   const krokiBaseUrl = ctx.config.require<string>('kroki_base_url');
   // #2338 / ADR-0299 — a renderer inside the instance is no integration
   // egress: the tool declares `none`. Any other endpoint keeps the
-  // write-like check (a turn with another conversation's label is refused).
+  // write-like check (a turn with another chat's label is refused).
   const krokiInternal = isInternalKrokiEndpoint(krokiBaseUrl, configFlag(ctx.config.get<unknown>('kroki_internal')));
   const publicBaseUrl = ctx.config.require<string>('public_base_url');
   const tigrisBucket = ctx.config.require<string>('tigris_bucket');
@@ -114,7 +114,7 @@ export async function activate(ctx: PluginContext): Promise<DiagramsPluginHandle
     log: (msg) => ctx.log(msg),
     ...(generated ? { onPersisted: (key: string) => generated.record(PRODUCER_ID, key) } : {}),
     // ADR-0178 — a brand asset is read only when it is an upload of this
-    // conversation; the kernel's check, resolved per call (fail closed).
+    // chat; the kernel's check, resolved per call (fail closed).
     isKeyReadableHere: async (storageKey: string) =>
       (await ctx.services.get<AttachmentKeyCheck>(ATTACHMENT_KEY_CHECK_SERVICE)?.isReadableHere(storageKey)) === true,
     uploadsWithheld: () =>

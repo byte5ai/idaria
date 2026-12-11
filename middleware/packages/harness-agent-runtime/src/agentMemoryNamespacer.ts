@@ -75,7 +75,7 @@ const MODEL_DENIED_SEGMENTS = new Set(['chat-sessions']);
  * so a `view` there handed the model names and e-mail addresses the shield
  * masked during the turn itself, from any chat. Masking the text on the way
  * out would only catch detector-visible spans, so the tree is refused instead;
- * earlier conversations reach the model through recall, which masks and skips
+ * earlier chats reach the model through recall, which masks and skips
  * `unprotected` turns. Without a shield nothing is masked anyway, and the
  * transcripts stay readable.
  */
@@ -106,9 +106,9 @@ export class MemoryPathDenied extends Error {
     super(
       reason === 'privacy-shield'
         ? `The path ${path} is not available to the memory tool while the Privacy Shield is active. ` +
-            'Earlier conversations reach you through the recalled context instead.'
+            'Earlier chats reach you through the recalled context instead.'
         : reason === 'unprotected-note'
-          ? `The note ${path} was written in a conversation without the Privacy Shield and is not ` +
+          ? `The note ${path} was written in a chat without the Privacy Shield and is not ` +
               'available while the Privacy Shield is active. Do not retry it or change it; keep new notes in a file of their own.'
           : `The path ${path} is not available to the memory tool.`,
     );

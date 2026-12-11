@@ -1,5 +1,5 @@
 // Per-channel targeted-send providers (#330 B3). Same shape and rationale as
-// ConversationRosterRegistry: one provider per channelType (a channel type is
+// ChatRosterRegistry: one provider per channelType (a channel type is
 // owned by exactly one plugin), owner-tracked so deactivation drops exactly
 // that channel's contribution.
 

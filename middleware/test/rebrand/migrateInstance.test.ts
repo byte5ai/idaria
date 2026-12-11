@@ -213,7 +213,7 @@ describe('rebrand database names (old rule vs the kernel rule)', () => {
     assert.equal(implicitTarget('plg_de_byte5_agent_geo_analyst_custom', table, renamed, [col]), undefined, 'an explicit name is not implicit');
   });
 
-  it('moves a top-level JSON key and keeps its value (teams_conversation_refs)', () => {
+  it('moves a top-level JSON key and keeps its value (teams_chat_refs)', () => {
     const rule = { name: 'ref', kind: 'jsonKey' as const, from: 'omadiaTeamAadGroupId', to: 'idariaTeamAadGroupId' };
     assert.equal(transformValue(rule, '{"a":1,"omadiaTeamAadGroupId":"g"}', ctx()), '{"a":1,"idariaTeamAadGroupId":"g"}');
     assert.equal(transformValue(rule, '{"a":{"omadiaTeamAadGroupId":"g"}}', ctx()), '{"a":{"omadiaTeamAadGroupId":"g"}}', 'only top level');

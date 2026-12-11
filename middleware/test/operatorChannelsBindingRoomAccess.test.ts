@@ -1,5 +1,5 @@
 /**
- * ADR-0389 item 12 — drawing a binding gives the people of the conversation
+ * ADR-0389 item 12 — drawing a binding gives the people of the chat
  * the agent there, given by the signed-in operator. The binding is written
  * whatever the room access answers; the answer carries what it came to
  * (`roomAccess`, additive). Removing or re-pointing it ends the binding's
@@ -31,11 +31,11 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
 
   const roomAccess: BindingRoomAccess = {
     onBound: async (place, agent, operator) => {
-      calls.push(`bound ${place.conversationId} ${agent.slug} by ${operator ?? '-'}`);
+      calls.push(`bound ${place.chatId} ${agent.slug} by ${operator ?? '-'}`);
       return answer;
     },
-    onUnbound: async (_type, conversationId, agentId) => {
-      calls.push(`unbound ${conversationId} ${agentId}`);
+    onUnbound: async (_type, chatId, agentId) => {
+      calls.push(`unbound ${chatId} ${agentId}`);
     },
   };
 

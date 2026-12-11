@@ -134,7 +134,7 @@ export function answerDetailsText(
     );
   }
   if (details.memoryUsed) {
-    lines.push(de ? 'Frühere Gespräche flossen mit ein.' : 'Earlier conversations were taken into account.');
+    lines.push(de ? 'Frühere Gespräche flossen mit ein.' : 'Earlier chats were taken into account.');
   }
   return lines.length > 0 ? lines.join('\n') : undefined;
 }

@@ -3,8 +3,8 @@
  * kernel's record of the turn (`AgentTurnIdentity.uploadTurn`).
  *
  * `turnUploads@1` hands a plugin the bytes of a file only inside such a turn,
- * and only a file the same person sent into the same conversation. The kernel
- * therefore takes, where it opens the turn, the conversation, the sender and
+ * and only a file the same person sent into the same chat. The kernel
+ * therefore takes, where it opens the turn, the chat, the sender and
  * the message from values it established itself, and the binding of each
  * stated upload records them.
  *
@@ -15,7 +15,7 @@
  *  - a turn without a channel identity: that is the one the dispatcher mints
  *    from the adapter's authenticated user (`channelDispatcher.ts`); a
  *    web-chat or HTTP turn has none;
- *  - a turn whose conversation is not addressable (ADR-0178);
+ *  - a turn whose chat is not addressable (ADR-0178);
  *  - a turn the kernel did not attest for this room and channel user: a
  *    plugin that is not the turn's channel states turns with the
  *    attestation cleared (`attestedChannelTurn.ts`).
@@ -28,7 +28,7 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
 import { matchesAttestedChannelTurn } from './attestedChannelTurn.js';
 import { bindingForRawScope } from './attachmentBinding.js';
 import { currentConsultation } from './consultation/consultationScope.js';
-import { conversationPrincipal } from './conversationPrincipal.js';
+import { chatPrincipal } from './chatPrincipal.js';
 import { currentEngineTurn } from './moderatorAgent.js';
 import type { UploadTurnFacts } from './turnContext.js';
 
@@ -50,20 +50,20 @@ export function uploadTurnFactsOf(
   // Only a turn the kernel attested for this room and channel user: the
   // dispatcher's, or a channel plugin's own channel (`attestedChannelTurn.ts`).
   if (!matchesAttestedChannelTurn(input)) return undefined;
-  const senderPrincipal = conversationPrincipal(nonEmpty(input.channelIdentity?.channelUserId));
+  const senderPrincipal = chatPrincipal(nonEmpty(input.channelIdentity?.channelUserId));
   if (senderPrincipal === undefined) return undefined;
   const sessionScope = nonEmpty(input.sessionScope);
   if (sessionScope === undefined || bindingForRawScope(sessionScope) === undefined) return undefined;
   const messageId = nonEmpty(input.origin.messageId);
   const replyToMessageId = nonEmpty(input.origin.replyToMessageId);
-  const channelConversationId = nonEmpty(input.origin.channelConversationId);
+  const channelChatId = nonEmpty(input.origin.channelChatId);
   return {
     sessionScope,
     senderPrincipal,
     turnKey: randomUUID(),
     ...(messageId !== undefined ? { messageId } : {}),
     ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
-    ...(channelConversationId !== undefined ? { channelConversationId } : {}),
+    ...(channelChatId !== undefined ? { channelChatId } : {}),
   };
 }
 

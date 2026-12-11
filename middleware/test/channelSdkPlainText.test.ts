@@ -25,11 +25,11 @@ const mira: AgentSpeaker = { kind: 'agent', agentId: 'a-mira', slug: 'mira', dis
 const jonas: AgentSpeaker = { kind: 'agent', agentId: 'a-jonas', slug: 'jonas', displayName: 'Jonas' };
 
 function plain(answer: SemanticAnswer, history = new InMemorySpeakerHistoryStore(), native = false) {
-  return renderPlainAnswer(answer, { nativeIdentity: native, conversationKey: 'c1', speakerHistory: history });
+  return renderPlainAnswer(answer, { nativeIdentity: native, chatKey: 'c1', speakerHistory: history });
 }
 
 describe('speaker name line (INV-4)', () => {
-  it('never shows a name line in a one-agent conversation', () => {
+  it('never shows a name line in a one-agent chat', () => {
     const history = new InMemorySpeakerHistoryStore();
     assert.equal(plain({ text: 'Hallo', speaker: mira }, history), 'Hallo');
     assert.equal(plain({ text: 'Noch eins', speaker: mira }, history), 'Noch eins');
@@ -206,7 +206,7 @@ describe('criterion 30: every question kind and interactive element has a plain-
 });
 
 describe('AI disclosure frequency (#2087)', () => {
-  const run = (frequency: 'channel_default' | 'per_answer' | 'per_conversation', n: number, agentIds: string[] = []) => {
+  const run = (frequency: 'channel_default' | 'per_answer' | 'per_chat', n: number, agentIds: string[] = []) => {
     const seen = new InMemoryDisclosureSeenStore();
     const markerStore = new InMemoryDisclosureMarkerStore();
     let now = 1_000_000;
@@ -227,20 +227,20 @@ describe('AI disclosure frequency (#2087)', () => {
     assert.deepEqual(run('per_answer', 3).map((x) => x.folded), [true, true, true]);
   });
 
-  it('per_conversation marks the first answer, a speaker change and a pause', () => {
-    const r = run('per_conversation', 4, ['a', 'a', 'b', 'b']);
+  it('per_chat marks the first answer, a speaker change and a pause', () => {
+    const r = run('per_chat', 4, ['a', 'a', 'b', 'b']);
     assert.deepEqual(r.map((x) => x.folded), [true, false, true, false]);
     // the pause: 61 minutes later the same agent is marked again
     const seen = new InMemoryDisclosureSeenStore();
     const markerStore = new InMemoryDisclosureMarkerStore();
-    const ctx = { scope: 's', seen, markerStore, frequency: 'per_conversation' as const, agentId: 'a' };
+    const ctx = { scope: 's', seen, markerStore, frequency: 'per_chat' as const, agentId: 'a' };
     assert.equal(applyAiDisclosure('x', { ...ctx, now: 0 }).text !== 'x', true);
     assert.equal(applyAiDisclosure('x', { ...ctx, now: 30 * 60_000 }).text !== 'x', false);
     assert.equal(applyAiDisclosure('x', { ...ctx, now: 100 * 60_000 }).text !== 'x', true);
   });
 
   it('keeps the structured field on every answer in every mode', () => {
-    for (const f of ['channel_default', 'per_answer', 'per_conversation'] as const) {
+    for (const f of ['channel_default', 'per_answer', 'per_chat'] as const) {
       assert.ok(run(f, 3).every((x) => x.field), f);
     }
   });
@@ -296,7 +296,7 @@ describe('criterion 30: a typed reply to an answer element becomes the chosen va
     const pendingInteractives = new InMemoryPendingInteractiveStore();
     renderPlainAnswer(
       { text: 'Antwort.', speaker: mira, interactive },
-      { nativeIdentity: true, conversationKey: 'c1', speakerHistory: new InMemorySpeakerHistoryStore(), pendingInteractives },
+      { nativeIdentity: true, chatKey: 'c1', speakerHistory: new InMemorySpeakerHistoryStore(), pendingInteractives },
     );
     return pendingInteractives;
   }
@@ -325,7 +325,7 @@ describe('criterion 30: a typed reply to an answer element becomes the chosen va
     const store = shown(choice);
     renderPlainAnswer(
       { text: 'x', speaker: { kind: 'system' }, systemNotice: { code: 'agent_selected', text: 'Hinweis.', locale: 'de' } },
-      { nativeIdentity: true, conversationKey: 'c1', speakerHistory: new InMemorySpeakerHistoryStore(), pendingInteractives: store },
+      { nativeIdentity: true, chatKey: 'c1', speakerHistory: new InMemorySpeakerHistoryStore(), pendingInteractives: store },
     );
     assert.deepEqual(resolveTypedInteractiveReply(store, 'c1', '2'), { text: 'variante-b', resolved: true });
   });
@@ -336,12 +336,12 @@ describe('criterion 30: a typed reply to an answer element becomes the chosen va
     assert.deepEqual(resolveTypedInteractiveReply(store, 'c1', '2'), { text: '2', resolved: false });
   });
 
-  it('criterion 30: a "2" in another conversation, after a later plain answer, or after a day is just a "2"', () => {
+  it('criterion 30: a "2" in another chat, after a later plain answer, or after a day is just a "2"', () => {
     assert.equal(resolveTypedInteractiveReply(shown(choice), 'other', '2').resolved, false);
     const store = shown(choice);
     renderPlainAnswer(
       { text: 'Nur Text.', speaker: mira },
-      { nativeIdentity: true, conversationKey: 'c1', speakerHistory: new InMemorySpeakerHistoryStore(), pendingInteractives: store },
+      { nativeIdentity: true, chatKey: 'c1', speakerHistory: new InMemorySpeakerHistoryStore(), pendingInteractives: store },
     );
     assert.equal(resolveTypedInteractiveReply(store, 'c1', '2').resolved, false);
     assert.equal(resolveTypedInteractiveReply(shown(choice), 'c1', '2', Date.now() + 25 * 3600_000).resolved, false);

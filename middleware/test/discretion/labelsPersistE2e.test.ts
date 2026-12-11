@@ -270,9 +270,9 @@ describe('labels persist through a summary (criterion 27)', () => {
         userId: 's1',
         origin: {
           channelType: 'teams',
-          scope: { kind: 'conversation', conversationId: 'sales' },
-          conversationType: 'group',
-          channelConversationId: 'sales',
+          scope: { kind: 'chat', chatId: 'sales' },
+          chatType: 'group',
+          channelChatId: 'sales',
         },
       } as ChatTurnInput),
     );

@@ -5,10 +5,10 @@
  * it out of service. Before the change takes effect: the blueprint plugin
  * ends its processes (while agent and plugin are still there, so it can
  * close them in the agent's own voice), the kernel ends every message
- * subscription whatever the plugin answered, each affected conversation is
+ * subscription whatever the plugin answered, each affected chat is
  * handed one `system` notice (the outbox posts it through the shared bot,
  * `systemNoticeOutbox.ts`; nothing under the agent's bot), and the audit says
- * what happened to which agent and conversation. A delete then keeps a
+ * what happened to which agent and chat. A delete then keeps a
  * tombstone.
  */
 
@@ -32,8 +32,8 @@ import { signedInAs } from './_helpers/requestIdentity.js';
 const ENGINE = '@idaria/agent-facilitator';
 const MARA = { id: 'id-mara', slug: 'mara', name: 'Mara', blueprint: 'moderator', status: 'enabled' };
 const HR = { id: 'id-hr', slug: 'hr', name: 'HR', blueprint: 'standard', status: 'enabled' };
-const HOME = { channelType: 'teams', conversationId: '19:offsite@thread.v2' };
-const SESSION = { channelType: 'teams', conversationId: '19:meeting_session@thread.v2' };
+const HOME = { channelType: 'teams', chatId: '19:offsite@thread.v2' };
+const SESSION = { channelType: 'teams', chatId: '19:meeting_session@thread.v2' };
 const ACTOR = { email: 'marcel@example.test' };
 
 function setup(
@@ -43,7 +43,7 @@ function setup(
   const audits: AuditEntryInput[] = [];
   const notices: SystemNoticeRequest[] = [];
   const logs: string[] = [];
-  let subscriptions = [HOME, { channelType: 'teams', conversationId: '19:other@thread.v2' }];
+  let subscriptions = [HOME, { channelType: 'teams', chatId: '19:other@thread.v2' }];
   const defaultProcesses: BlueprintProcessesService = {
     endProcessesOfAgent: (request) => {
       order.push(`plugin.endProcessesOfAgent(${request.agentSlug}, ${request.reason})`);
@@ -101,7 +101,7 @@ describe('end of service: the procedure', () => {
       [report.processOutcome, report.processes.length, report.subscriptionsEnded.length, report.noticesOwed],
       ['ended', 1, 2, 2],
     );
-    // The notice for the conversation whose process ended names the process.
+    // The notice for the chat whose process ended names the process.
     assert.deepEqual(h.notices[0], {
       kind: 'agent_disabled',
       channelType: 'teams',
@@ -113,7 +113,7 @@ describe('end of service: the procedure', () => {
     });
   });
 
-  it('#2090: the kernel revokes scopes and reservations after the plugin spoke, and a released conversation is owed a notice', async () => {
+  it('#2090: the kernel revokes scopes and reservations after the plugin spoke, and a released chat is owed a notice', async () => {
     const h = setup({ revoke: 'works' });
     const report = await h.endOfService.run(MARA, 'agent_deleted', ACTOR);
     assert.deepEqual(h.order.slice(0, 3), [
@@ -124,8 +124,8 @@ describe('end of service: the procedure', () => {
     assert.equal(report.scopesEnded, 3);
     assert.deepEqual(report.reservationsReleased, [HOME, SESSION]);
     // Offsite (process, subscription, reservation: once), the other
-    // subscription, and the session conversation that was only reserved.
-    assert.deepEqual(h.notices.map((n) => n.channelKey).sort(), [HOME.conversationId, '19:other@thread.v2', SESSION.conversationId].sort());
+    // subscription, and the session chat that was only reserved.
+    assert.deepEqual(h.notices.map((n) => n.channelKey).sort(), [HOME.chatId, '19:other@thread.v2', SESSION.chatId].sort());
     const after = h.audits[0]?.after as Record<string, unknown>;
     assert.equal(after['execution_scopes_ended'], 3);
     assert.deepEqual(after['reservations_released'], [HOME, SESSION]);
@@ -140,7 +140,7 @@ describe('end of service: the procedure', () => {
     assert.equal(h.audits.length, 1);
   });
 
-  it('the audit says what happened to which agent and conversation', async () => {
+  it('the audit says what happened to which agent and chat', async () => {
     const h = setup();
     await h.endOfService.run(MARA, 'agent_deleted', ACTOR);
     assert.deepEqual(h.audits, [
@@ -157,7 +157,7 @@ describe('end of service: the procedure', () => {
           processes: [
             { processId: 'fac-7', ...HOME, outcome: 'aborted', reportPosted: true, detail: 'vote open, 2 of 4 ballots' },
           ],
-          subscriptions_ended: [HOME, { channelType: 'teams', conversationId: '19:other@thread.v2' }],
+          subscriptions_ended: [HOME, { channelType: 'teams', chatId: '19:other@thread.v2' }],
           execution_scopes_ended: 0,
           reservations_released: [],
           system_notices_owed: 2,
@@ -237,7 +237,7 @@ describe('end of service: the procedure', () => {
     assert.equal(report.processes[0]?.detail?.length, 500);
   });
 
-  it('criterion 37: each conversation gets one notice request naming the agent, and the procedure waits for it to be kept', async () => {
+  it('criterion 37: each chat gets one notice request naming the agent, and the procedure waits for it to be kept', async () => {
     const kept: string[] = [];
     const endOfService = createAgentEndOfService({
       processesFor: () => undefined,
@@ -249,8 +249,8 @@ describe('end of service: the procedure', () => {
     });
     const report = await endOfService.run(MARA, 'blueprint_plugin_removed', ACTOR);
     assert.deepEqual(kept, [
-      `blueprint_plugin_removed:mara:Mara:${HOME.conversationId}`,
-      `blueprint_plugin_removed:mara:Mara:${SESSION.conversationId}`,
+      `blueprint_plugin_removed:mara:Mara:${HOME.chatId}`,
+      `blueprint_plugin_removed:mara:Mara:${SESSION.chatId}`,
     ]);
     assert.equal(report.noticesOwed, 2);
   });
@@ -508,11 +508,11 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
       reason: 'agent_disabled',
       process_outcome: 'ended',
       processes: [
-        { process_id: 'fac-7', channel_type: 'teams', conversation_id: '19:offsite@thread.v2', outcome: 'aborted', report_posted: true },
+        { process_id: 'fac-7', channel_type: 'teams', chat_id: '19:offsite@thread.v2', outcome: 'aborted', report_posted: true },
       ],
-      subscriptions_ended: [{ channel_type: 'teams', conversation_id: '19:offsite@thread.v2' }],
+      subscriptions_ended: [{ channel_type: 'teams', chat_id: '19:offsite@thread.v2' }],
       execution_scopes_ended: 2,
-      reservations_released: [{ channel_type: 'teams', conversation_id: '19:offsite@thread.v2' }],
+      reservations_released: [{ channel_type: 'teams', chat_id: '19:offsite@thread.v2' }],
       system_notices_owed: 1,
     });
     assert.deepEqual(audits[0]?.before, { status: 'enabled' });
@@ -554,7 +554,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
   });
 
   it('#2055: the default agent is disabled and deleted like any other, with its end of service', async () => {
-    // There is no fallback agent to protect: its conversations get a notice
+    // There is no fallback agent to protect: its chats get a notice
     // naming it (INV-7), never another agent's answer.
     assert.equal((await call('PATCH', '/hr', { status: 'disabled' })).status, 200);
     assert.equal((await call('DELETE', '/hr')).status, 200);

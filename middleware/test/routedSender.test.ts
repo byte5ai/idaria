@@ -28,7 +28,7 @@ it('a routed turn knows its sender in every step', async () => {
   } as unknown as ChatAgent;
   const agent = managementChatAgent(inner, {
     channelType: 'teams',
-    conversationKey: '19:chat',
+    chatKey: '19:chat',
     principal: 'user:anna@example.com',
   });
   const input = { userMessage: 'Hallo' };

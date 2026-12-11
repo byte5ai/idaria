@@ -2,15 +2,15 @@ import type { RequestHandler, Router } from 'express';
 
 import type { IncomingTurn, ChannelUserRef, PlatformIdentity } from './incoming.js';
 import type { ChatStreamEvent } from './streamEvent.js';
-import type { ConversationRosterProvider } from './conversationRoster.js';
+import type { ChatRosterProvider } from './chatRoster.js';
 import type { PeopleDirectoryProvider } from './peopleDirectory.js';
 import type { DirectorySource } from './directorySource.js';
-import type { ConversationMembershipEvent } from './membershipEvent.js';
+import type { ChatMembershipEvent } from './membershipEvent.js';
 import type { TargetedSendProvider } from './targetedSend.js';
-import type { ConversationSendProvider } from './conversationSend.js';
+import type { ChatSendProvider } from './chatSend.js';
 import type { AgentIdentityProvider, DefaultChannelKeyProvider } from './agentIdentity.js';
-import type { ConversationCoInviteProvider } from './coInvite.js';
-import type { ConversationMessageEvent } from './conversationMessage.js';
+import type { ChatCoInviteProvider } from './coInvite.js';
+import type { ChatMessageEvent } from './chatMessage.js';
 import type { AttachmentReadResult } from './outgoing.js';
 import type { ChannelIdentityLinks } from './channelIdentityLinks.js';
 import type {
@@ -214,7 +214,7 @@ export interface CoreApi {
    * Same active-flag lifecycle as routes: the kernel drops the provider when
    * the channel deactivates.
    */
-  registerRosterProvider?(channelId: string, provider: ConversationRosterProvider): void;
+  registerRosterProvider?(channelId: string, provider: ChatRosterProvider): void;
 
   /**
    * Register the channel's people-directory capability (Conductor human-step
@@ -246,19 +246,19 @@ export interface CoreApi {
   registerTargetedSendProvider?(channelId: string, provider: TargetedSendProvider): void;
 
   /**
-   * Emit a conversation-membership event (#330 B2): the agent was invited,
+   * Emit a chat-membership event (#330 B2): the agent was invited,
    * members joined/left. Optional — feature-detect. Fire-and-forget from the
    * adapter's perspective; the kernel fans it out to subscribers (e.g. a
    * Moderator waiting for its `bot_added` handshake trigger).
    */
-  emitConversationEvent?(event: ConversationMembershipEvent): void;
+  emitChatEvent?(event: ChatMembershipEvent): void;
 
   /**
-   * Register the channel's conversation-addressed proactive-send capability
+   * Register the channel's chat-addressed proactive-send capability
    * (#330 C3b — group nudges). Optional — same feature-detect + deactivate
    * lifecycle as {@link registerTargetedSendProvider}.
    */
-  registerConversationSendProvider?(channelId: string, provider: ConversationSendProvider): void;
+  registerChatSendProvider?(channelId: string, provider: ChatSendProvider): void;
 
   /**
    * Register the channel's per-agent bots (spec 2042 §5.3): the plugin can run
@@ -277,45 +277,45 @@ export interface CoreApi {
   registerDefaultChannelKeyProvider?(channelId: string, provider: DefaultChannelKeyProvider): void;
 
   /**
-   * ADR-0386 — the channel can bring an agent's bot into a conversation
+   * ADR-0386 — the channel can bring an agent's bot into a chat
    * another of its bots is in (co-invitation of a team). Optional — same
    * feature-detect + deactivate lifecycle as {@link registerRosterProvider};
-   * one provider per channel type. See {@link ConversationCoInviteProvider}.
+   * one provider per channel type. See {@link ChatCoInviteProvider}.
    */
-  registerCoInviteProvider?(channelId: string, provider: ConversationCoInviteProvider): void;
+  registerCoInviteProvider?(channelId: string, provider: ChatCoInviteProvider): void;
 
   /**
-   * Emit an inbound conversation message (#2043): every human message, edit,
-   * deletion, reaction and card answer in a conversation an agent moderates.
+   * Emit an inbound chat message (#2043): every human message, edit,
+   * deletion, reaction and card answer in a chat an agent moderates.
    * Optional — feature-detect. Fire-and-forget; the kernel stores the event
    * only when the receiving identity holds a subscription for the
-   * conversation and drops it otherwise, so an adapter may emit without
+   * chat and drops it otherwise, so an adapter may emit without
    * asking first.
    */
-  emitConversationMessage?(event: ConversationMessageEvent): void;
+  emitChatMessage?(event: ChatMessageEvent): void;
 
   /**
-   * #2086 — `emitConversationMessage` for an adapter that must know what
+   * #2086 — `emitChatMessage` for an adapter that must know what
    * became of the message. `answeredCard` is `true` when the kernel took it as
    * the typed answer to an open question (a card or poll it posted as plain
    * text) and stored it as a `card_answer`: the adapter then starts NO turn
    * for the message, or the agent would also answer "2". Resolves when the
    * kernel has decided; never rejects. Optional — feature-detect; absent, use
-   * `emitConversationMessage` and start the turn as before.
+   * `emitChatMessage` and start the turn as before.
    */
-  reportConversationMessage?(event: ConversationMessageEvent): Promise<{ answeredCard: boolean }>;
+  reportChatMessage?(event: ChatMessageEvent): Promise<{ answeredCard: boolean }>;
 
   /**
-   * Does the identity `channelKey` receive EVERY message of this conversation
+   * Does the identity `channelKey` receive EVERY message of this chat
    * (#2043)? Synchronous and kernel-cached, because the adapter asks it on
    * the hot path to decide whether its mention gate applies. `false` for
    * anything not positively subscribed. Optional — feature-detect; absent
    * means the mention gate always applies.
    */
-  isAllMessagesSubscribed?(channelType: string, conversationId: string, channelKey: string): boolean;
+  isAllMessagesSubscribed?(channelType: string, chatId: string, channelKey: string): boolean;
 
   /**
-   * #2089 — what the identity `channelKey` is handed of this conversation:
+   * #2089 — what the identity `channelKey` is handed of this chat:
    * `all` (every human message, the mention gate is lifted), `addressed`
    * (emit a message that mentions the bot, replies to one of its messages or
    * answers one of its cards, with `addressedToBot` set for a mention; the
@@ -323,7 +323,7 @@ export interface CoreApi {
    * kernel-cached like `isAllMessagesSubscribed`, which stays `true` exactly
    * for `all`. Optional — feature-detect.
    */
-  conversationDelivery?(channelType: string, conversationId: string, channelKey: string): 'all' | 'addressed' | 'none';
+  chatDelivery?(channelType: string, chatId: string, channelKey: string): 'all' | 'addressed' | 'none';
 
   /**
    * Register the channel's readiness check (#2043): installed, may read all

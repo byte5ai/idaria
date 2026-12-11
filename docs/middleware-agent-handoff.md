@@ -1,7 +1,7 @@
 # Middleware, Agent & Memory — Handoff
 
 Starting point for a fresh session. This document is self-contained; the
-previous conversation is not carried over.
+previous chat is not carried over.
 
 **Sprachkonvention:** Prosa auf Deutsch (byte5-Arbeitssprache), Code-
 Identifier und Tool/API-Namen auf Englisch. Scope dieser Session:
@@ -336,10 +336,10 @@ src/
   (ADR-0431):** Hält das Mitglied ein Plugin, dessen Manifest ein Tool mit `side_effects: write`
   erklärt (`DiscretionStore.pluginMayWrite`, Basis-Module zählen nicht), startet es in der
   Team-Rückfrage mit der Formulierung der Leitung, aber ohne die Kontext-Labels anderer
-  Gespräche, die die Leitung erinnert hat (`currentConversationOnly`); Quellen- und
+  Gespräche, die die Leitung erinnert hat (`currentChatOnly`); Quellen- und
   Klassifizierungs-Labels bleiben, die Eingangsprüfung liest vorher den vollen Satz. Was es
   speichert, behält die weggelassenen Labels (`keptLabels`, `labelsToKeep`). Audit-Zeile mit
-  `write_member_current_conversation`. So geht „Person fragt die Leitung, das CRM-Mitglied
+  `write_member_current_chat`. So geht „Person fragt die Leitung, das CRM-Mitglied
   schreibt nach Bestätigung“ (ADR-0421 Regel 4). Für jede Rückfrage gilt:
   Die Plugins hinter den Basis-Modulen (`memory` …) zählen als von beiden Agenten gehalten
   (`baseModuleSystems`), sonst sperrt ein `memory`-Aufruf der Leitung jede spätere Rückfrage.
@@ -403,9 +403,9 @@ src/
   `src/agentTeams/teamCoInvite.ts` je direktem Mitglied: darf die einladende Person die
   **Leitung** nutzen (dieselbe Regel wie beim Routing; die eigene Verfügbarkeit des Mitglieds
   zählt nicht, Owner-Entscheidung 2026-12-04), ist das Mitglied aktiv, eigener Bot auf dem Kanal, Kanal-Fähigkeit
-  `core.registerCoInviteProvider?.(channelId, provider)` (`ConversationCoInviteProvider`,
+  `core.registerCoInviteProvider?.(channelId, provider)` (`ChatCoInviteProvider`,
   `packages/harness-channel-sdk/src/coInvite.ts`). Ergebnis je Mitglied in
-  `conversation_team_invites` (`invited`, `already_present`, `needs_human`, `no_own_bot`,
+  `chat_team_invites` (`invited`, `already_present`, `needs_human`, `no_own_bot`,
   `not_available`, `unsupported`, `failed`), lesbar über
   `GET /api/v1/operator/agents/:slug/team/invitations`; Audit `agent.team_invite` (Akteur
   `system:team-invite`). Eine Ebene, kein Ersatz-Bot, kein Entfernen durch den Kernel. Für
@@ -434,7 +434,7 @@ src/
   Moments den Agenten **in diesem Raum** nutzen. `TeamCoInvite.onBotAdded` reicht den Einladenden
   an `src/agentTeams/roomAccess.ts` weiter; der liest den Roster über den eigenen Bot ohne Cache
   (`getRoster(…, { asChannelKey, fresh: true })`, Schranke `ROOM_ACCESS_ROSTER_TIMEOUT_MS` = 15 s)
-  und schreibt eine Zeile je Person in `conversation_room_access` (ein Batch-Insert, keine
+  und schreibt eine Zeile je Person in `chat_room_access` (ein Batch-Insert, keine
   Größengrenze, Owner-Entscheidung). Unbekannter Einladender, nicht verfügbarer Einladender,
   `partial`/`unknown`/kein Roster/Fehler/Zeitüberschreitung: niemand, Ergebnis
   (`granted`, `inviter_unknown`, `inviter_not_available`, `roster_unavailable`) mit Zahlen und den
@@ -452,13 +452,13 @@ src/
   entfernt ihn oder der Agent wird gelöscht: Ende für alle. Audit `agent.room_access`
   (Akteur `system:room-access` oder Operator). Routen (`src/routes/operatorAgentRoomAccess.ts`):
   `GET /api/v1/operator/agents/:slug/room-access` (Räume, letzte Einladung, abgedeckt mit
-  Geber/Art, nicht abgedeckt), `DELETE …/room-access/:channelType/:conversationId` (für alle im
-  Raum zurücknehmen), `POST …/room-access/:channelType/:conversationId/refresh` (Roster jetzt,
+  Geber/Art, nicht abgedeckt), `DELETE …/room-access/:channelType/:chatId` (für alle im
+  Raum zurücknehmen), `POST …/room-access/:channelType/:chatId/refresh` (Roster jetzt,
   Operator als Geber; 409 mit `roster_unavailable`, wenn unvollständig).
-- **Raum-Zugriff durch Bindung (ADR-0389 Punkt 12):** Wer eine Konversation an einen Agenten
+- **Raum-Zugriff durch Bindung (ADR-0389 Punkt 12):** Wer einen Chat an einen Agenten
   bindet (`PUT /api/v1/operator/channels/binding`, `PUT /operator/agents/:slug/bindings`, die
   Kante `channel_bind` im Agent-Builder; die Linie Raum → Agent im Belegschafts-Canvas), gibt den
-  Personen auf dem vollständigen Roster dieser Konversation den Agenten dort: Geber ist der
+  Personen auf dem vollständigen Roster dieses Chats den Agenten dort: Geber ist der
   angemeldete Operator (`requestPrincipal`), nur wenn er den Agenten über die eigene
   Verfügbarkeit nutzen darf; Art `bound`, Quelle `binding` (Schlüssel der Tabelle enthält die
   Quelle, dieselbe Person kann über Einladung und Bindung abgedeckt sein). Roster über den
@@ -483,11 +483,11 @@ src/
   kennt kein Team: Ist der adressierte Agent für den Absender nicht verfügbar, stellt er eine
   installierte Frage (`setTeamRoomAccess`, beantwortet aus `src/agentTeams/coupledRooms.ts`)
   und prüft die genannten Leitungen wie jedes Routing-Ziel. Der Kanal nennt den Raum im
-  Routing-Kontext (`ChannelRouteContext.conversationId`/`scopeId`). Greift es nicht, bleibt es
+  Routing-Kontext (`ChannelRouteContext.chatId`/`scopeId`). Greift es nicht, bleibt es
   beim `system`-Hinweis `agent_not_available`. Verlässt der Bot der Leitung den Raum
   (`MembersRemovedEvent.removedBotChannelKeys`), werden die Zeilen `ended`, die Ausnahme endet,
   und der Kernel nimmt die Bots wieder heraus, die er selbst geholt hat (`brought_by_kernel`,
-  `ConversationCoInviteProvider.remove`; Teams: wie `DELETE …/agents/:slug/teams/:teamId`).
+  `ChatCoInviteProvider.remove`; Teams: wie `DELETE …/agents/:slug/teams/:teamId`).
   Dieselbe Abwicklung (`TeamCoInvite.settleEnded`) lösen die Wege aus, die kein Kanal meldet:
   `DELETE …/agents/:slug/teams/:teamId` (`agentLeftRoom`; Teams meldet ein Entfernen über Graph
   nicht), `DELETE …/team/members/:member` (`memberLeftTeam`, in allen Räumen) und das Löschen
@@ -496,7 +496,7 @@ src/
   Umgekehrt holt `PUT …/team/members/:member` ein neues Mitglied in die Räume nach, in denen
   die Leitung selbst gekoppelt ist (`memberJoinedTeam`): einladende Person ist, wer die Leitung
   dort hinzugefügt hat (`invited_by` im Protokoll) und sie weiter nutzen darf, sonst
-  `not_available` mit Grund. Die Räume eines Agenten hält `conversation_agent_presence`
+  `not_available` mit Grund. Die Räume eines Agenten hält `chat_agent_presence`
   (Migration 0133) fest, auch wenn er noch kein Mitglied hat; die Zeile endet, wenn der Bot den
   Raum verlässt oder der Agent gelöscht wird. Einziger Leser ist dieses Nachholen: aus der
   Zeile entsteht keine Ausnahme und keine Erreichbarkeit. Persönliche Chats sind kein Raum: keine
@@ -608,12 +608,12 @@ src/
   antwortet nur bei `exclusive`; sonst eine `system`-Notice, nie ein anderer Agent.
   Telegram: Gruppenaktivierung pro Bot, DM-Pairing geteilt (das Pairing sagt, welcher
   Telegram-Nutzer welche Person ist; das ist keine Eigenschaft eines Bots).
-- **Welche Wege über den eigenen Bot gehen:** Conversation-Send, Targeted Send, der
+- **Welche Wege über den eigenen Bot gehen:** Chat-Send, Targeted Send, der
   Say-Service, Roster und Karten-Updates (alle über `botFor` /
   `asChannelKey`) und **Trigger- und Routine-Zustellungen**:
   - Die Kanal-Plugins öffnen bei jedem Turn den Routinen-Kontext
     (`routinesIntegration.beginRoutineTurn`, ohne `tenant` → Deployment-Tenant) mit
-    dem Delivery-Ref `{ kind: 'channel', channelId, conversationId, asChannelKey? }`;
+    dem Delivery-Ref `{ kind: 'channel', channelId, chatId, asChannelKey? }`;
     `asChannelKey` ist der Bot-Key, wenn der Turn über den eigenen Bot kam. Erst damit
     bekommt der Agent dort Trigger-Tools und `manage_routine`.
   - Sie registrieren `publishProactiveSend(<typ>, …)` und posten über genau den Bot
@@ -644,7 +644,7 @@ src/
   geschlossenem Stream; ein laufender Eintrag älter als 60 Minuten fällt beim Lesen heraus.
 - **Route:** `GET /api/v1/operator/turns` (`routes/operatorTurns.ts`, `requireAuth`) liefert
   `running`, `recent` (beendet innerhalb `linger_ms` = 15 s), `linger_ms`, `generated_at`. Je Turn:
-  `id`, `agent_slug`, `channel_type` (Routing-Typ, Web-Chat = `web`), `conversation_id`,
+  `id`, `agent_slug`, `channel_type` (Routing-Typ, Web-Chat = `web`), `chat_id`,
   `asked_by`, `asked_by_turn`, `origin`, `started_at`, `ended_at`, `tools[]` (`name`,
   `plugin_id`, `started_at`), `tools_used[]` (`name`, `plugin_id`).
 - **Herkunft (ADR 0376):** `origin` ist `{ kind, ref }` oder `null`. `kind` ist `channel`, `web`,
@@ -657,7 +657,7 @@ src/
   Turns erbt die Angabe nicht. `asked_by_turn` ist die Live-ID des fragenden Turns; der Broker
   liest sie mit `currentLiveTurnId()` und legt sie auf den Konsultations-Scope (`askedByTurn`).
 - **Nur Metadaten:** kein Nachrichtentext, keine Tool-Eingaben oder -Ausgaben, keine User-ID. Die
-  `conversation_id` ist die des Kanals (wie im Kanal-Routing). Tools stammen beim Stream aus dessen
+  `chat_id` ist die des Kanals (wie im Kanal-Routing). Tools stammen beim Stream aus dessen
   Ereignissen. Ein Turn ohne Stream (`chat()`: Teams, Telegram, Routinen, Trigger, Konsultationen,
   Workflow-Schritte) meldet sie selbst (ADR 0371): die Tool-Schleife der Agentenlaufzeit über
   `trackLiveTurnTool`, die `claude-cli`-Runtime über `noteLiveTurnEvent`. Gelistet wird nur, was
@@ -819,17 +819,17 @@ Tools werden für Agenten ohne Tool-Grants nicht hydriert.
 - **Nutzer heute:**
   - `discussion_start` / `discussion_partners` — angeboten nur, wenn
     `conductorDiscussions.availableHere()` true ist: der Turn nennt eine
-    Konversation **und** den empfangenden Bot eines Agents (heute nur Teams).
+    Chat **und** den empfangenden Bot eines Agents (heute nur Teams).
     Web-Chat (`{ kind: 'http-chat' }`) und `CoreApi`-Kanäle
     (`{ kind: 'channel' }`) können keine Diskussion tragen. Ohne Capability
     (kein Postgres) bleiben die Tools sichtbar und sagen "nicht auf diesem
-    Deployment". `DiscussionNoConversationError` sagt jetzt, dass Diskussionen
+    Deployment". `DiscussionNoChatError` sagt jetzt, dass Diskussionen
     in diesem Chat nicht verfügbar sind (Teams-Gruppenchat nötig), statt dem
     Aufruf die Schuld zu geben.
   - `manage_routine` — angeboten nur mit Routines-Principal
     (`isManageRoutineOffered`: Web-Chat, jeder `CoreApi.handleTurnStream`-Kanal,
     Teams). Adapter, die `chatAgent` direkt rufen (Telegram, Slack, Discord,
-    WhatsApp, Stand 2026-10), liefern weder Kanal noch Konversation; der Kernel
+    WhatsApp, Stand 2026-10), liefern weder Kanal noch Chat; der Kernel
     kann für sie keinen ehrlichen Principal bauen — auf demselben Weg laufen
     auch interne Turns (Routine-Runs, Conductor). Dort ist das Tool jetzt
     unsichtbar statt bei jeder Aktion zu scheitern.
@@ -1215,7 +1215,7 @@ Zustellung gewinnt) mit Link `${PUBLIC_BASE_URL}/admin/credentials/asks?ask=<id>
 Kein erreichbarer Kanal → Log, das Ask wartet in der Inbox. Approve/Deny über
 `/api/v1/admin/credential-asks` ruft `onResolved` → `credential_ask_deliveries` wird genau
 einmal gelesen und gelöscht → Entscheidung als `system` über den `ProactiveSender` des Kanals in
-die anfragende Konversation. Abgelaufene Asks melden nichts zurück; ihre Zustell-Zeilen räumt ein
+den anfragenden Chat. Abgelaufene Asks melden nichts zurück; ihre Zustell-Zeilen räumt ein
 stündlicher Sweep weg.
 
 **Personal-Credentials (#2383, ADR-0394).** Der Broker bedient jedes Credential mit
@@ -1238,7 +1238,7 @@ schreibt ihn auf den Grant und widerruft im selben Schritt einen früheren Grant
 Person, dasselbe Credential und denselben Agenten (ein Grant pro Paarung). Askable heißt nutzbar: ein Ask gegen ein Credential ohne
 Besitzer-Deklaration wird abgelehnt (`no_egress_declaration`, `declaration_not_by_owner`), der
 Owner wird nicht gefragt; die Genehmigung prüft dasselbe erneut und schließt ein Ask ohne Agent
-als `expired` (Route: 409, keine Rückmeldung in die anfragende Konversation). Antworten tragen
+als `expired` (Route: 409, keine Rückmeldung in den anfragenden Chat). Antworten tragen
 `agent_id` (Ask-Body zusätzlich `agent_name`; Grant-DTO von
 `/api/v1/admin/credentials/:id/grants`). Das Audit `credential.broker_use` trägt `agentId` und
 `grantId`. `markGrantConsumed` lehnt einen inzwischen widerrufenen oder abgelaufenen Grant ab.
@@ -2243,8 +2243,8 @@ PR-11s `CoreApi.registerWebSocket` aufsetzend. Drei neue Module im Package
      `channelId`, `userRef` (`kind: 'custom'`, `id = session.subject`), `text`,
      optional `target`/`viewState`/`viewStateTruncated`, `tenantId` aus
      `ctx.services.get('graphTenantId')` (sonst Core-Default `'default'`).
-     **`conversationId = `${session.subject}::${canvasSessionId}``** — der
-     Core-Scope ist `${channelId}::${conversationId}` und **nicht** user-gescopet,
+     **`chatId = `${session.subject}::${canvasSessionId}``** — der
+     Core-Scope ist `${channelId}::${chatId}` und **nicht** user-gescopet,
      darum wird die client-gelieferte `canvasSessionId` unter dem
      authentifizierten Subject genamespacet (sonst Cross-User-Canvas-Zugriff,
      Codex-Blocker). Der rohe `canvasSessionId` bleibt in `metadata` + im Ack.
@@ -3211,10 +3211,10 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   extend to other flows" — weitere Flows sind Folge-Issues).
 - **Request-Contract (issue #1109):** der Body wird strikt validiert. Das
   Zod-Schema ist `.strict()` — unbekannte Felder (`stream`, `userId`, `locale`,
-  ein `conversationID`-Casing-Typo) werden **nicht** stillschweigend gestrippt,
+  ein `chatID`-Casing-Typo) werden **nicht** stillschweigend gestrippt,
   sondern mit `400 invalid_request` abgelehnt; die Response trägt ein
   Top-Level-`message`, das die abgelehnten Feldnamen nennt. Nur `message` +
-  `conversationId` sind akzeptiert. Das hält den Weg offen, später ein echtes
+  `chatId` sind akzeptiert. Das hält den Weg offen, später ein echtes
   `stream`/`locale`-Feld zu ergänzen, ohne bereits-ignorierte Caller zu brechen.
   Zusätzlich: ein Request ohne `Content-Type: application/json` wird vom
   globalen `express.json` nie geparst (`req.body` bliebe `undefined`); der Router
@@ -3234,18 +3234,18 @@ Muster), Auth/Rate-Limit/Revoke/Audit-Wiring (`chatRouter.test.ts`), Key-CRUD
 #### Agent-Bindung pro API-Key (issue #1106)
 
 Bis #1106 landete **jeder** API-Turn beim Fallback-Agent-runtime: der Channel
-setzte keinen `channelKey`, also fiel `coreApi.ts` auf `turn.conversationId`
-zurück — und das ist der pro-Conversation-`internalConversationId`-Hash, für
-jede Conversation anders. Ein Operator konnte den Public-API-Channel weder in
+setzte keinen `channelKey`, also fiel `coreApi.ts` auf `turn.chatId`
+zurück — und das ist der pro-Chat-`internalChatId`-Hash, für
+jeder Chat anders. Ein Operator konnte den Public-API-Channel weder in
 `/operator/channels` sehen noch binden. **Direction A** (aus dem Issue) macht
 den API-Key zur Bindungs-Einheit:
 
 - **Router setzt einen stabilen, nie caller-kontrollierten `channelKey`**
   (`chatRouter.ts`): `IncomingTurn.channelKey = key:<keyId>`. Getrennt vom
-  `conversationId` — der bleibt der Hash (der Memory-Scope, absichtlich pro
+  `chatId` — der bleibt der Hash (der Memory-Scope, absichtlich pro
   Thread verschieden). So löst der Dispatcher (`channelDispatcher.ts`,
   US7-Pfad) die Bindung über `(channelType, channelKey)` auf: zwei Turns
-  desselben Keys mit unterschiedlichen `conversationId` treffen **dieselbe**
+  desselben Keys mit unterschiedlichen `chatId` treffen **dieselbe**
   Bindung, behalten aber **getrennte** Memory-Scopes.
 - **Format single-sourced** in `channelKey.ts` (`channelKeyOf(keyId)`,
   `CHANNEL_KEY_PREFIX`): derselbe String ist `channelKey`, `userRef.id` und der
@@ -4146,7 +4146,7 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 `channelEventLabels`, Klasse `RunDiscretion`).
 
 **Herkunft.** Kanal-Event: Kontext-Label der Unterhaltung mit deren Lesern
-(`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
+(`eventRouter.ts`, Dep `chatLabelReaders`). Agent-gestarteter Lauf: Labels des
 Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
 `POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
 (Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-agent-runtime/src/discretion/workflowStepTurn.ts`);
@@ -4181,7 +4181,7 @@ Purge legt vorher den SHA-256 der Id in `conductor_label_reader_purges` ab (30 T
 ein laufender Schritt seine Ergänzung filtert.
 
 Verdrahtung: `wireConductor({ runDiscretion: { port, grantedSystemsOf, fieldClassesOf,
-conversationLabelReaders, agentEgressMode } })` in `src/index.ts`. Sicherheitsseite:
+chatLabelReaders, agentEgressMode } })` in `src/index.ts`. Sicherheitsseite:
 `docs/security-architecture.md` §10zk.
 
 ### Conductor-Workflow-Delete (PR #836)
@@ -4502,11 +4502,11 @@ Beide Richtungen beantwortet **ein** Modul, `src/conductor/channelBotOwnership.t
 - `resolveAddressedBot`: provisionierte Identität (`agent_teams_identities`)
   zuerst; gehört der Bot einem nicht aktiven Agenten → verweigert
   (`identity-unavailable`, nie der Fallback); der **ausdrücklich konfigurierte
-  Standard-Bot** → wie im Chat zuerst die Bindung der Konversation des Laufs,
+  Standard-Bot** → wie im Chat zuerst die Bindung des Chats des Laufs,
   dann die des Bots, dann Plattform-Fallback (`resolveByChannel`); jeder andere unbekannte Bot → verweigert. Schlüssel
   werden wie gespeichert kleingeschrieben verglichen (`28:<appId>`).
 - `speakingIdentityFor`: eigene Identität, sonst der Standard-Bot — nur für
-  genau den Agenten, auf den er in dieser Konversation auflöst.
+  genau den Agenten, auf den er in diesem Chat auflöst.
 
 Der Standard-Bot kommt aus `wireConductor({ defaultChannelBotKey })` =
 `defaultChannelBotKeyFrom([agentIdentities, defaultChannelKeys])`
@@ -4595,14 +4595,14 @@ weg, die ein Write im Race mit dem Reap hinterlassen hat. Der Service ist per
 kernel-bekannten Plugin-Id entsprechen, sonst leere Liste / `saved:false` /
 `not_found` + Log; der Kernel selbst bekommt den ungebundenen Service. Security:
 `docs/security-architecture.md` §10r. Pattern `moderation` ist jetzt
-**v5**: moderate/report/abort-report reichen `{{ctx.conversationId}}` als
-`conversationId`-Argument an die Moderation-Tools durch (leer → Argument
+**v5**: moderate/report/abort-report reichen `{{ctx.chatId}}` als
+`chatId`-Argument an die Moderation-Tools durch (leer → Argument
 weglassen), moderate zeigt `{{ctx.deadline}}`; Step-IDs unverändert (laufende
 Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 
 **Boot-Order-Regel für Plugins:** Agent-Plugins aktivieren in `src/index.ts`
 (`dynamicAgentRuntime.activateAllInstalled()`) VOR der Conductor-Verdrahtung —
-`conductorEphemeralRuns` und `conversationBindings` werden erst später im
+`conductorEphemeralRuns` und `chatBindings` werden erst später im
 `if (graphPool)`-Block provided. Ein Plugin darf Kernel-Services daher nicht
 nur in `activate()` auflösen; Rehydrierung muss lazy beim ersten Tool-Call
 passieren (Moderator 0.6.0: `Hydrator.ensure()`).
@@ -4650,7 +4650,7 @@ Ein Graph-Feld kann Werte des LAUFS einsetzen. Vier Felder tun das, und sie teil
 
 Der Gedankenstrich gilt nur für das Feld, das ein MENSCH liest: eine Freigabe darf
 niemals `{{ctx.employeeName}}` zeigen. Die anderen drei bleiben leer, jedes aus
-eigenem Grund — ein Prompt, weil das Muster `discussion` auf „THE CONVERSATION SO FAR
+eigenem Grund — ein Prompt, weil das Muster `discussion` auf „THE CHAT SO FAR
 (empty if you are opening)" verzweigt; ein Ref, weil nur der leere Slug einen
 Agent-Schritt sauber ablehnen lässt („the run context does not name a speaker"); ein
 Action-Input, weil ein Gedankenstrich sonst nach außen gePOSTet wird. Substitution ist
@@ -4673,22 +4673,22 @@ sind beliebige Strings, die gebündelten Templates nutzen Kebab-IDs). Disjunkt z
 `slot:text:<key>`-Tokens der Templates (`textSlots.ts`): ein `:` ist kein Pfadzeichen,
 Text-Slots werden einmal beim Instanziieren ersetzt, diese Tokens pro Lauf.
 
-### Group-Conversation-Primitives im Channel-SDK (#330 Workstream B1)
+### Group-Chat-Primitives im Channel-SDK (#330 Workstream B1)
 
 Strikt additive SDK-Erweiterung (Teams 0.12.7 / Telegram 0.2.0 laufen
-unverändert): `IncomingTurn.conversationType` (`'direct'|'group'`, absent =
-unknown → wie direct behandelt, Helper `isGroupConversation`),
-`ConversationRoster` (+`partial`-Lower-Bound-Semantik wie
-`groupMemberSource.ts`), typisierte `ConversationMembershipEvent`s
+unverändert): `IncomingTurn.chatType` (`'direct'|'group'`, absent =
+unknown → wie direct behandelt, Helper `isGroupChat`),
+`ChatRoster` (+`partial`-Lower-Bound-Semantik wie
+`groupMemberSource.ts`), typisierte `ChatMembershipEvent`s
 (`bot_added` inkl. `addedBy` — der Moderator-Handshake-Trigger,
 `members_added`/`members_removed`) und `TargetedSendProvider` (liefert immer
 nur an EINEN bereits aufgelösten User).
 
 Drei neue **optionale** `CoreApi`-Methoden nach dem
 `registerWebSocket`-Feature-Detect-Muster: `registerRosterProvider`,
-`registerTargetedSendProvider`, `emitConversationEvent` — nur definiert, wenn
+`registerTargetedSendProvider`, `emitChatEvent` — nur definiert, wenn
 der Kernel die jeweilige Registry verdrahtet hat
-(`src/channels/{rosterRegistry,targetedSendRegistry,conversationEventHub}.ts`);
+(`src/channels/{rosterRegistry,targetedSendRegistry,chatEventHub}.ts`);
 `channelRegistry.deactivate` räumt die Beiträge des Channels ab.
 
 **Principal-Auflösung ist Kernel-Sache** (`targetedDeliveryService.ts`,
@@ -4701,12 +4701,12 @@ per-Member-Diagnostic; nie silent drop, nie Throw. Ohne Postgres degradieren
 group-Sends zu `group_resolution_unavailable`, user-Sends funktionieren.
 Gruppen-Auflösung nutzt eine zweite `buildGroupMemberRegistry`-Instanz über
 `conductorWiring.groupStore` (TODO #330: Conductor exponiert seine Registry),
-Conversation-Refs kommen aus `conductorWiring.channelBindingStore.getMany`.
+Chat-Refs kommen aus `conductorWiring.channelBindingStore.getMany`.
 
 `@idaria/plugin-api` **1.7.0**: `TARGETED_SEND_SERVICE_NAME` + Shapes
 (plugin-api-eigen, da Dependency-Richtung sdk→plugin-api) — Workstream C
-(Moderator) konsumiert das. Tests: `test/conversationRoster.test.ts`,
-`test/conversationEventHub.test.ts`, `test/targetedDelivery.test.ts`,
+(Moderator) konsumiert das. Tests: `test/chatRoster.test.ts`,
+`test/chatEventHub.test.ts`, `test/targetedDelivery.test.ts`,
 `test/coreApiOptionalCapabilities.test.ts`.
 
 ### Natürliche Antworten: Dekorations-Registry, Details, Disclosure-Frequenz, Pace (#2086, #2087, Spec 2042 §5.14)
@@ -4715,14 +4715,14 @@ Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Ko
 
 - **Dekorations-Registry** (`decorations.ts`): jede Zeile, jeder Chip, Footer, jede Reaction, jeder Button oder jede Karte über oder unter einer Antwort ist einmal mit Begründung (`legal` oder `next_action`) und den rendernden Kanälen deklariert. Kanäle schicken Dekorationen durch `admitDecorations(channelType, …)`; Undeklariertes, Entferntes (`REMOVED_DECORATIONS`: Faktenprüfungs-Badge, System-Data-Chip, „Konsultiert"-Footer, „Direkte Antwort von", „Kürzer/Mehr Details", Direct-Line-Buttons, 👀) und Kanal-Fremdes wird verworfen. `test/decorationRegistry.test.ts` pinnt die Id-Liste der Registry: Eine neue Dekoration braucht Registry-Eintrag, Begründung und bewusste Anpassung der erwarteten Liste im Test (Review). Dass ein Kanal nur durch `admitDecorations` rendert, prüft der Kanal in seinem eigenen Repo (die Plugin-Tests von Teams, Slack, Discord und iMessage tun es); der Kernel erzwingt es nicht.
 - **Details** (`answerDetails.ts`): `buildAnswerDetails(answer)` ist die eine Projektion von Verifikation, Beiträgen, Systemdaten-Herkunft, Privacy-Zählern und Speicher-Nutzung; `answerDetailsText` die Klartextform (für Kanäle ohne eingeklapptes Element und für „woher weißt du das?"). Nichts davon gehört in den Nachrichtentext.
-- **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-agent-runtime/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Faktenprüfungs-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
+- **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-agent-runtime/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Chat auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Faktenprüfungs-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
 - **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-agent-runtime/src/summaryBoundaryGuard.ts` prüft im Fast-Lane-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
 - **Klartext-Renderer** (`plainAnswer.ts`, `speakerLine.ts`, `questionCardText.ts`): Kanäle ohne Rich-Elemente rendern über `renderPlainAnswer`. Namenszeile nur wo INV-4 sie verlangt (Kanal ohne eigene Identität und mehr als ein Agent oder erster Beitrag nach Sprecherwechsel), Beiträge anderer Agenten als „Mira: …", `system`-Notices als eigener Text, Karten als nummerierter Text. `renderCardAsText`/`parseCardReply` machen Umfragen, Zustimmung und Auswahl über Klartext nutzbar (Kanalparität, Kriterium 30).
-- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Agent-runtime-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Faktenprüfungs-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
+- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Agent-runtime-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Chat, Kanal-Chips bei jeder Antwort), `per_answer`, `per_chat` (erste Antwort eines Agenten im Chat, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Faktenprüfungs-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
 - **Pace** (`pace.ts`): `runPacedTurn` gibt jedem Kanal dasselbe Zeitverhalten: Typing-Indikator ab Start, genau eine Bestätigung nach `ackThresholdMs` (Template, kein Modell), und `deliverAsFollowUp`, wenn die Arbeit das Antwortfenster des Kanals überschreitet. Kein Fortschritts-Chatter.
 
-- **Getippte Antwort auf ein Antwort-Element** (`typedInteractiveReply.ts`, Kriterium 30): Ein Kanal, der `choice`/`topic`/`slots` als nummerierten Text zeigt, übergibt `renderPlainAnswer` einen `PendingInteractiveStore` (`pendingInteractives`) und löst die nächste Nachricht der Konversation mit `resolveTypedInteractiveReply(store, conversationKey, text)` auf: die getippte „2" wird zum Wert der Option (bei `slots` zur Buchungsnachricht des Klicks), alles andere bleibt Nachricht; das Element ist nach der nächsten Nachricht verbraucht (TTL 24 h). Der Schlüssel ist, was der Kanal übergibt: in Mehrpersonen-Konversationen nimmt es die nächste Nachricht von irgendwem (wie eine Karte), ein Kanal, der das enger will, nimmt die Person in den Schlüssel.
-- **Karten und Polls als Text, getippte Antworten als `card_answer`** (`src/channels/openCardQuestions.ts`, Migration 0101 `open_card_questions`, `conversationSendService.ts`, Hub `asTypedAnswer`): Ein Kanal deklariert nur, was er nativ zeigt. Eine Karte (genau eine Frage; `assignment` nur mit Kandidatenliste oder `allowVolunteer`) oder ein Poll, den er nicht zeigt, schickt `sendToConversation` selbst als nummerierten Text (`renderCardAsText`), registriert die offene Frage mit der von der Plattform gemeldeten Nachrichten-Id (`delivered.cardMessageId`) und schließt sie mit der Karte (`closesAt`, sonst nach 24 h). Der Hub macht aus einer `created`-Nachricht, die auf diese Nachricht antwortet (`replyToMessageId`) oder die den Bot anspricht, während genau eine Frage offen ist (nie bei Freitext), per `parseCardReply` ein typisiertes `card_answer` (`answererVerified: true`, Autor = der Absender; Polls als `{ optionId }`), das statt der Nachricht gespeichert wird. Was nicht passt, bleibt eine normale Nachricht. `capabilities(channelType)` meldet mit dem Store jeden Kanal als fähig zu Polls und Ein-Fragen-Karten. Ein Kanal, der für dieselbe Nachricht einen eigenen Turn startet, fragt vorher `core.reportConversationMessage(event)` (statt `emitConversationMessage`): `answeredCard: true` heißt, der Kernel hat sie als Antwort verbraucht, der Kanal startet keinen Turn (sonst antwortet der Agent zusätzlich auf „2“). Der Scoped-CoreApi stempelt und prüft den Kanal wie bei `emitConversationMessage`. Kanal-Plugins brauchen dafür nur `created`-Events mit `replyToMessageId` und `addressedToBot` und die richtige `messageId` beim Senden; eigene Karten-Antwort-Logik entfällt. Wirksam ist das, wo der Hub einen Abonnenten kennt (Identität des Agenten im Kanal: heute Teams, mit S7 weitere).
+- **Getippte Antwort auf ein Antwort-Element** (`typedInteractiveReply.ts`, Kriterium 30): Ein Kanal, der `choice`/`topic`/`slots` als nummerierten Text zeigt, übergibt `renderPlainAnswer` einen `PendingInteractiveStore` (`pendingInteractives`) und löst die nächste Nachricht des Chats mit `resolveTypedInteractiveReply(store, chatKey, text)` auf: die getippte „2" wird zum Wert der Option (bei `slots` zur Buchungsnachricht des Klicks), alles andere bleibt Nachricht; das Element ist nach der nächsten Nachricht verbraucht (TTL 24 h). Der Schlüssel ist, was der Kanal übergibt: in Mehrpersonen-Chats nimmt es die nächste Nachricht von irgendwem (wie eine Karte), ein Kanal, der das enger will, nimmt die Person in den Schlüssel.
+- **Karten und Polls als Text, getippte Antworten als `card_answer`** (`src/channels/openCardQuestions.ts`, Migration 0101 `open_card_questions`, `chatSendService.ts`, Hub `asTypedAnswer`): Ein Kanal deklariert nur, was er nativ zeigt. Eine Karte (genau eine Frage; `assignment` nur mit Kandidatenliste oder `allowVolunteer`) oder ein Poll, den er nicht zeigt, schickt `sendToChat` selbst als nummerierten Text (`renderCardAsText`), registriert die offene Frage mit der von der Plattform gemeldeten Nachrichten-Id (`delivered.cardMessageId`) und schließt sie mit der Karte (`closesAt`, sonst nach 24 h). Der Hub macht aus einer `created`-Nachricht, die auf diese Nachricht antwortet (`replyToMessageId`) oder die den Bot anspricht, während genau eine Frage offen ist (nie bei Freitext), per `parseCardReply` ein typisiertes `card_answer` (`answererVerified: true`, Autor = der Absender; Polls als `{ optionId }`), das statt der Nachricht gespeichert wird. Was nicht passt, bleibt eine normale Nachricht. `capabilities(channelType)` meldet mit dem Store jeden Kanal als fähig zu Polls und Ein-Fragen-Karten. Ein Kanal, der für dieselbe Nachricht einen eigenen Turn startet, fragt vorher `core.reportChatMessage(event)` (statt `emitChatMessage`): `answeredCard: true` heißt, der Kernel hat sie als Antwort verbraucht, der Kanal startet keinen Turn (sonst antwortet der Agent zusätzlich auf „2“). Der Scoped-CoreApi stempelt und prüft den Kanal wie bei `emitChatMessage`. Kanal-Plugins brauchen dafür nur `created`-Events mit `replyToMessageId` und `addressedToBot` und die richtige `messageId` beim Senden; eigene Karten-Antwort-Logik entfällt. Wirksam ist das, wo der Hub einen Abonnenten kennt (Identität des Agenten im Kanal: heute Teams, mit S7 weitere).
 - **Routing eines Kanals** (S1-Kontrakt, `channelRouting.ts`, `principal.ts`): pro Turn `resolveChannelRoute(ctx, type, key, { principal, locale })` (volles Ergebnis: `decision` `bound|reject`, `notice`, `speaker`, `chatAgent`) oder `resolveChatAgentForChannel` (nur der ChatAgent). Der Text geht unverändert an `chatAgent`: `/agent <Name>`, `/agent` (leer löscht die Auswahl) und `/agents` (Liste) fängt der Resolver-ChatAgent ab, kein Kanal parst sie. Bei `reject` antwortet dieser ChatAgent mit der `system`-Notice; ein Kanal postet sie als `system`, nie als Agent. Principal ausschließlich über `channelUserPrincipal(userRef)` bzw. `turnPrincipal(userRef, origin.principal)` (`user:<email>`, wenn der Kanal sie verifiziert hat, sonst `user:<kind>:<id>`). Der `speaker` kommt vorab im Ergebnis: Die Pace-Bestätigung geht in den Worten des Agenten unter seinem Namen raus. Ohne Speaker an einer Agentenantwort posten die Kanalplugins fail-closed nichts, sondern eine `system`-Notice.
 - **Gruppen-Audience**: `CHANNEL_KIND_BY_ORIGIN` (`resolveTurnOwnerIdentity.ts`) kennt `slack`, `discord`, `whatsapp`, `imessage`, `CONTEXT_MEMORY_CHANNEL_TYPES` (`turnOrigin.ts`) ebenso; `ChannelKind` (plugin-api, additiv) und die Neon-`CHANNEL_KINDS` führen `discord`, `whatsapp`, `imessage`. Ohne Kind bleibt die Audience einer Gruppe `unknown` und es gibt kein Gruppengedächtnis.
 - **Canvas pro Agent** (#2059, `channelDispatcher.ts`): Ein Turn mit `metadata.agentId` geht über `channelResolver.resolveAgent(agentId, { channelType, channelKey }, { principal, locale })` an die Hülle genau dieses Agenten, ohne Modell davor. Unbekannt oder nicht verfügbar: der Resolver-ChatAgent antwortet mit der `system`-Notice; ohne `resolveAgent` im Resolver endet der Turn mit einem Fehler. Nie ein anderer Agent.
@@ -4733,7 +4733,7 @@ Kanal-Plugin-Leitfaden (Kurzfassung): Text = was ein Kollege sagt; Sprecher übe
 ### Zero-Touch-Moderator-Setup (#330 C2a)
 
 > **Abgelöst durch native Moderatoren (#2043, 2026-11-18).** Die Services
-> `agentProvisioning`, `conversationBindings` und `conductorRoleAssignments`
+> `agentProvisioning`, `chatBindings` und `conductorRoleAssignments`
 > sowie `src/platform/agentSetupService.ts` und
 > `src/conductor/scopedRoleAssignments.ts` sind entfernt. Geblieben ist nur
 > der Retry-/Ablauf-Sweep über `conductor_ephemeral_attachments`
@@ -4751,12 +4751,12 @@ das Gate, kein Katalogeintrag):
   mutiert. `configStore`/`agentRuntimeRegistry` werden **lazy pro Call**
   aufgelöst (das Agent-runtime-Plugin published sie erst bei seiner eigenen
   Aktivierung).
-- **`conversationBindings`**: `bind()` nur für Conversations, für die der
+- **`chatBindings`**: `bind()` nur für Chats, für die der
   Kernel selbst ein Gruppen-`bot_added` beobachtet hat
-  (`src/platform/observedConversationInvites.ts` — subscribed DIREKT am
-  ConversationEventHub, vor jedem Plugin; Key channelType::conversationId,
+  (`src/platform/observedChatInvites.ts` — subscribed DIREKT am
+  ChatEventHub, vor jedem Plugin; Key channelType::chatId,
   TTL 24h). Der Index **überlebt Restarts** (#330 follow-up): Write-through in
-  `observed_conversation_invites` (Migration `0048`, Core-Serie;
+  `observed_chat_invites` (Migration `0048`, Core-Serie;
   `src/platform/observedInvitePersistence.ts`) — Map bleibt der Hot Path,
   Writes fire-and-forget (log-only), Boot-Hydration TTL-gefiltert, auf
   MAX_ENTRIES gecappt, Key aus den Tabellen-SPALTEN (JSONB≠Spalten ⇒ Row wird
@@ -4764,7 +4764,7 @@ das Gate, kein Katalogeintrag):
   Re-Invite-Verhalten, nie Boot-Abbruch). Live-Events vor der Hydration
   gewinnen. Achtung: zwei Instanzen auf EINER DATABASE_URL teilen sich den
   Index (Annahme: eine Deployment == eine DB).
-  Fremd-gebundene Conversations: Refusal via `channel_bindings`-PK.
+  Fremd-gebundene Chats: Refusal via `channel_bindings`-PK.
   `unbind()` ist gleich hart geguarded: nur eigene Ephemeral-Attachment-Rows
   — Operator-Bindings sind von dieser Fläche aus unerreichbar, und ein
   vorbestehendes Operator-Binding wird NIE in den Ephemeral-Lifecycle
@@ -4793,7 +4793,7 @@ configStore/agentRuntimeRegistry published sind), bleibt die Row stehen und
 der **Attachment-Sweep** räumt sie nach Ablauf ab — expired `pending`
 (Invite ohne Moderation) UND expired `attached` (verpasstes
 Reap-Cleanup). Tests: `test/agentSetupService.test.ts`,
-`test/observedConversationInvites.test.ts`,
+`test/observedChatInvites.test.ts`,
 `test/conductorScopedRoleAssignments.test.ts`,
 `test/conductorEphemeralAttachments.test.ts`.
 ### Transcription-Capability + Recording-Ingestion (#584 WS T+I)
@@ -4859,7 +4859,7 @@ beenden kann, hängen sie am Abschnitt „Laufende Prozesse“ der Agenten-Seite
 - **`GET /api/v1/operator/execution`** liefert zusätzlich `discussions[]`
   (jeder nicht gereapte ephemere Workflow: `workflow_id`, `slug`,
   `opened_by` = `created_by_agent`, `participants` und `topic` aus dem
-  Run-Context, `conversation` aus der Attachment-Zeile mit Fallback auf den
+  Run-Context, `chat` aus der Attachment-Zeile mit Fallback auf den
   Run-Context, `status`, `started_at`, `stop_requested_at`, `expires_at`,
   `incomplete`) und `discussions_failed`. Schlägt nur die
   Diskussions-Abfrage fehl, bleiben Scopes und Kill-Switches sichtbar und
@@ -4869,7 +4869,7 @@ beenden kann, hängen sie am Abschnitt „Laufende Prozesse“ der Agenten-Seite
 - **`POST /api/v1/operator/execution/discussions/:workflowId/stop`** cancelt
   die aktiven Runs (#759-Semantik) und entsorgt den Workflow über denselben
   Pfad wie der Reaper (`disposeEphemeralWorkflow` in `src/conductor/index.ts`;
-  Binding und Konversations-Reservierung gehen mit). Schlägt EIN Cancel
+  Binding und Chat-Reservierung gehen mit). Schlägt EIN Cancel
   fehl, wird nichts entsorgt (502 `execution.discussion_stop_failed`):
   `reaped_at` auf einem lebenden Run würde ihn aus genau dieser Liste
   verstecken. Unbekannt oder nicht ephemer ⇒ 404
@@ -4914,10 +4914,10 @@ gemountet werden und deshalb über eine Ref lesen). Web-UI:
 `test/conductorDiscussionAdmin.test.ts`, `test/executionKernelSeams.test.ts`,
 `ExecutionControl.test.tsx`.
 
-### Timer-Steps + DoD-Loops + conversationSend (#330 C3)
+### Timer-Steps + DoD-Loops + chatSend (#330 C3)
 
 > **Teilweise abgelöst (#2043).** Das Pattern `moderation.json` ist
-> entfernt, `conversationSend` postet nur noch als eigene Identität des Agents
+> entfernt, `chatSend` postet nur noch als eigene Identität des Agents
 > (Berechtigung: Message-Subscription). Timer-Steps und DoD-Loops des
 > Conductors bleiben. Der Text unten beschreibt den früheren Stand.
 
@@ -4947,11 +4947,11 @@ wird in der Web-UI an genau einer Stelle gerendert, in der Inbox-Zeile
 im Issue alternativ vorgeschlagene read-only-Zeile („läuft bis …") ist damit
 nicht gebaut; wer die Deadline im Operator-Blick braucht, baut sie in die
 Run-Liste, nicht in die Inbox.
-Neuer Service **`conversationSend`** (deny-by-default; SDK-Seam
-`registerConversationSendProvider`, Kernel `src/channels/
-conversationSend{Registry,Service}.ts`, plugin-api 1.8.0) — Gruppen-Nudges,
+Neuer Service **`chatSend`** (deny-by-default; SDK-Seam
+`registerChatSendProvider`, Kernel `src/channels/
+chatSend{Registry,Service}.ts`, plugin-api 1.8.0) — Gruppen-Nudges,
 Gegenstück zu targetedSend. Tests: `test/conductorTimerStep.test.ts`,
-`test/conversationSendService.test.ts`.
+`test/chatSendService.test.ts`.
 
 ### Runtime-Readiness-Cause + Embedding-Status (Beta-Runde 4, #1000 / #1003)
 
@@ -5243,7 +5243,7 @@ Hintergrund: auf den Modellen, auf die `class:frontier` auflöst
 (`claude-opus-5-5`, `claude-fable-5-1`), ist Thinking **immer an**, und die
 kurzen Notizen zwischen zwei Tool-Calls kommen als `thinking`-Blöcke. Die
 Signatur eines solchen Blocks ist an das Modell **und** an den
-Conversation-Prefix gebunden, der ihn erzeugt hat. Vorher verwarf der Adapter
+Chat-Prefix gebunden, der ihn erzeugt hat. Vorher verwarf der Adapter
 die Blöcke, und der Seam mappte sie auf leeren Text — jede Tool-Loop-Iteration
 schickte den Assistant-Turn also ohne sein Reasoning zurück.
 
@@ -6257,7 +6257,7 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Trigger `trigger` (`agent_triggers.originator`, Migration 0147; `on_event`
   ohne Urheber), Conductor `workflow` (Urheber `published_by`, gesetzt beim
   Publish) bzw. kanal-ausgelöst = Leser des Gesprächs je Aufruf über das
-  Roster (`accessScopes/conversationReaders.ts`), Public-MCP gibt den
+  Roster (`accessScopes/chatReaders.ts`), Public-MCP gibt den
   API-Key-Lauf selbst an (`publicMcpServer.ts`, Urheber = der geprüfte Key). Ohne
   Datensatz: `unattributed`. Authority und angegebener Lauf sind modulprivat
   (kein globaler Schlüssel). Jeder Trigger-Erzeuger nennt den Urheber
@@ -6411,7 +6411,7 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
   beim Anlegen (`Error: (discretion)`). Routinen laufen in `runOnce` als Turn
   des ausführenden Agenten (Gateway-Kontext), auch bei „Jetzt ausführen“.
   Beim Senden liest `kernelExecutors.ts` die Leser des Raums frisch aus dem
-  Kanal-Roster (`conversationReaders.ts`, Kriterium 24): für ein explizites
+  Kanal-Roster (`chatReaders.ts`, Kriterium 24): für ein explizites
   Ziel immer (unbekannt = zurückgehalten), für den eigenen Raum des Triggers,
   wo der Kanal ihn vollständig kennt (sonst der Schnappschuss vom Anlegen).
   Der Roster wird mit dem geteilten Bot gelesen: ein Raum, den nur der eigene
@@ -6419,15 +6419,15 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
 - **Explizite Ziele (Kriterium 24, Migration 0108):** Ein Operator gibt einem
   Agenten Zielkonversationen frei (`agent_recipient_grants`,
   `recipientGrants.ts`; `PUT/GET/DELETE /api/v1/operator/triggers/recipient-grants`,
-  Body `{ agent_id, channel, conversation_id, delivery_ref?, label? }`,
+  Body `{ agent_id, channel, chat_id, delivery_ref?, label? }`,
   auditiert als `trigger.recipient_grant[_revoke]`). Ohne `delivery_ref` nimmt
   der Kernel für Teams die Referenz des geteilten Bots aus
-  `teams_conversation_refs` (`bot_app_id = ''`), sonst `{ conversationId }`.
+  `teams_chat_refs` (`bot_app_id = ''`), sonst `{ chatId }`.
   Der Agent nennt ein Ziel nur per Grant-Id (`target` an `on_event`/`wake_at`/
   `wake_every`, Liste in `list_triggers` → `targets`); eine vom Modell gebaute
   Referenz wird abgelehnt. Der Grant wird beim Anlegen, vor jedem Firing und
   beim Senden geprüft; gesendet wird über seine aktuelle Referenz. Ruhezeiten
-  und Rate-Limit gelten für das Ziel. `conversationIdOf` nimmt bei einer
+  und Rate-Limit gelten für das Ziel. `chatIdOf` nimmt bei einer
   Bot-Framework-Referenz `conversation.id` vor `channelId` (`msteams`).
 - **Proaktives Gate** (`proactiveGate.ts`, Migration 0094): Zustellung in den
   Kontext, in dem der Trigger entstand, oder an ein freigegebenes Ziel;
@@ -6465,13 +6465,13 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
 ### System-Notices außerhalb eines Turns (Spec 2042 §5.10, Kriterium 37)
 
 Geht ein Agent außer Dienst (deaktiviert, gelöscht, Blueprint-Plugin
-deinstalliert), bekommt jede betroffene Home-Konversation genau eine
+deinstalliert), bekommt jeder betroffene Home-Chat genau eine
 registrierte `system`-Notice (`agent_disabled`, `agent_deleted`,
 `blueprint_plugin_removed`), lokalisiert nach `ai_disclosure_locale`.
 `platform/systemNoticeOutbox.ts` schreibt sie vor der Änderung in
-`system_notice_outbox` (Migration 0109; Dedupe pro Agent, Art und Konversation
+`system_notice_outbox` (Migration 0109; Dedupe pro Agent, Art und Chat
 für 24 h unter einem Xact-Advisory-Lock) und sendet über
-`conversationSendRegistry` mit dem geteilten Bot (nie als eigener Bot des
+`chatSendRegistry` mit dem geteilten Bot (nie als eigener Bot des
 Agenten). Zustellung: Claim mit Lease (`FOR UPDATE SKIP LOCKED`), Abschluss nur
 durch den Lease-Halter, verlorene Lease zählt als Versuch, nach 5 Versuchen
 `failed`; ein Kanal, der noch nicht oben ist, verschiebt ohne Versuch. Der
@@ -6787,7 +6787,7 @@ Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test
 - **Attachments (#1960/#1962, ADR-0178).** `ChatTurnInput.storedAttachments`
   (`StoredTurnAttachment`, channel-sdk 0.3.16) ist die einzige Quelle für Storage-Keys; der
   `[attachments-info]`-Parser ist entfernt. Ingest bindet jeden Key an den Raum des Turns
-  (`AttachmentReader.bindToCurrentConversation`), Lesen braucht eine Bindung an den aktuellen
+  (`AttachmentReader.bindToCurrentChat`), Lesen braucht eine Bindung an den aktuellen
   Raum. Store `attachmentBindings` immer publiziert (Postgres, sonst In-Memory). CLI-Agents
   tragen `sessionScope` in den Loopback-Scope und binden ebenso. Migration `0114` löscht
   Bindungen für Office-/Diagram-Keys. Teams setzt das Feld ab dem Release nach 0.45.1.
@@ -7056,7 +7056,7 @@ den Knowledge-Graph brauchen wir die strukturierten IDs aber permanent.
   inkompatibel mit Async-Generators (kann nicht um `yield` herum), daher
   `enterWith`. Scope endet mit dem HTTP-Request-Resource-Lifecycle.
 - **Filter per turnId** schützt gegen Cross-Contamination bei parallelen
-  Teams-Konversationen.
+  Teams-Chats.
 
 ### Entity-Extraktoren
 
@@ -7364,7 +7364,7 @@ Users sofort (`users.session_version`, §3 „Serverseitiger Sitzungs-Widerruf�
 
 | Variable | Wirkung |
 |---|---|
-| `AUDIENCE_FLOOR_ENABLED` | Default **`true`** seit #2048 (Spec 2042 G15). Ein Raum darf einen Agenten nur tun lassen, was **jede** anwesende Person darf (Egress-, Recall- und Attachment-Guard in `audienceFloorGuard.ts`). Installiert auf beiden Turn-Pfaden (`runTurn` und `chatStream`; der Streaming-Pfad hatte vorher gar keinen Floor). Raumart aus `audienceRoomFor`: Web/Desktop/CLI/API und 1:1-Kanalturns = nur der Turn-Owner; Gruppen = Teilnehmerliste des Kanals (Agenten-Bots zählen nicht); Turns ohne Kanal und ohne Owner (Schedules, Conductor-Steps) = kein Floor. Fail-closed: Kanal ohne Teilnehmerliste in Gruppen (heute Slack, Discord, WhatsApp, iMessage) oder eine nicht auflösbare Person ⇒ jedes Tool wird mit Begründung verweigert. Moderator-Turns (`agentTurn@2`) lesen die Teilnehmerliste der Konversation als eigene Identität des Agenten. `false` schaltet alle Guards ab; Rückfragen zwischen Agenten (#2047) brauchen den Floor. |
+| `AUDIENCE_FLOOR_ENABLED` | Default **`true`** seit #2048 (Spec 2042 G15). Ein Raum darf einen Agenten nur tun lassen, was **jede** anwesende Person darf (Egress-, Recall- und Attachment-Guard in `audienceFloorGuard.ts`). Installiert auf beiden Turn-Pfaden (`runTurn` und `chatStream`; der Streaming-Pfad hatte vorher gar keinen Floor). Raumart aus `audienceRoomFor`: Web/Desktop/CLI/API und 1:1-Kanalturns = nur der Turn-Owner; Gruppen = Teilnehmerliste des Kanals (Agenten-Bots zählen nicht); Turns ohne Kanal und ohne Owner (Schedules, Conductor-Steps) = kein Floor. Fail-closed: Kanal ohne Teilnehmerliste in Gruppen (heute Slack, Discord, WhatsApp, iMessage) oder eine nicht auflösbare Person ⇒ jedes Tool wird mit Begründung verweigert. Moderator-Turns (`agentTurn@2`) lesen die Teilnehmerliste des Chats als eigene Identität des Agenten. `false` schaltet alle Guards ab; Rückfragen zwischen Agenten (#2047) brauchen den Floor. |
 | `AUDIENCE_BASELINE_GRANTS` | `member` (Default): jede aufgelöste Person hält `tool:*` (jedes Tool, das der Agent selbst hat), `memory:recall`, `memory:recall:cross_scope`, `attachment:read`, `privacy:field:personal` (Feldrecht: maskierte Personendaten sehen; fehlt es einem Mitglied, bleibt im ganzen Raum maskiert, Spec 2042 Kriterien 3c/18) (`MemberBaselineGrantStore`); Verbote pro Person/Rolle über `/api/v1/admin/audience-grants/{direct,roles}/deny` schlagen die Basis. Läuft auch ohne Postgres (dann nur Basis). `none`: strikte #575-Lesart, nur explizite Grants; braucht Postgres, sonst Boot-Abbruch. |
 
 ### Request-Trust-Boundary (#1310, security-architecture §10o)
@@ -8351,11 +8351,11 @@ Text zurück (`looksExceptionShaped` aus ADR 0078, dazu URL, Bearer-Credential, 
 `boundChannelErrorCode` lässt nur snake_case mit höchstens einem Namensraum (`graph.forbidden`)
 durch, sonst `channel_error`; `unreachable` wird nur aus Code und Satz neu gebaut,
 `boundReadinessReport` normalisiert Readiness-Berichte. Wirft ein Provider, zitiert der Kernel nie (`thrownChannelErrorText`):
-eigener Satz an den Aufrufer, Original ins Server-Log. Grenzen: `conversationSendService`
+eigener Satz an den Aufrufer, Original ins Server-Log. Grenzen: `chatSendService`
 (Send, Card-Update, Reaction), `targetedDeliveryService`, `ownBotDirectSend`,
 `conductor/sayService`, `rosterRegistry.getRoster` (einmal für alle Leser),
 `peopleDirectoryRegistry`, `sessionCapabilities/hub` (`checkIdentity`, `repairConsent`; einmal für
-`sessionCapabilities@1`, den Scoped-Readiness-Check und den Conversation-Message-Hub),
+`sessionCapabilities@1`, den Scoped-Readiness-Check und den Chat-Message-Hub),
 `scopedSendService.checkReadiness`, `agentTeams/teamCoInvite`, `agentTeams/roomAccess`,
 `platform/agentBotService`. Eigene Timeouts des Kernels bleiben lesbar. Offen: die
 Role-Source-Aggregation im channel-sdk (`safeRolesFor`) zitiert einen Throw noch; die Kanal-Plugins
@@ -8950,9 +8950,9 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 - **Team und Mit-Einladung (ADR-0384, ADR-0386) — Reste:** Der Kernel steht (Beziehung,
   Routen, `botChannelKey`, `registerCoInviteProvider`, Protokoll je Mitglied). Offen:
   (1) Kanal-Plugins: `botChannelKey` im `bot_added`-Ereignis und ein
-  `ConversationCoInviteProvider` je Plugin — Teams braucht nur `botChannelKey` und `scopeId`
+  `ChatCoInviteProvider` je Plugin — Teams braucht nur `botChannelKey` und `scopeId`
   (Team-Id) im Ereignis, den Provider stellt der Kernel; Slack
-  (`conversations.join` als Mitglieds-App, sonst `conversations.invite`), Discord und Telegram
+  (`chats.join` als Mitglieds-App, sonst `chats.invite`), Discord und Telegram
   (`needs_human` mit Einladungslink); bis dahin lädt kein Kanal mit. (2) Operator-UI in
   `idaria-admin`: Team-Kante im Organigramm, Mitglieder am Agenten pflegen, Protokoll der
   Mit-Einladungen mit Link bei `needs_human`. (3) Kein vom Operator ausgelöster zweiter Versuch
@@ -10181,7 +10181,7 @@ Bewusst akzeptiert, Security-Eintrag in `docs/security-architecture.md` §3a:
   `/api/chat/sessions` und Chat-Turns/Steer mit fremder `sessionId` antworten 404. Eine
   Routine entsteht damit nur im eigenen Chat und stellt nur dorthin zu. Alt-Chats ohne Owner
   gehören dem einzigen Konto der Instanz, sonst niemandem (versteckt, nicht gelöscht).
-- **`validateConversationRef` prüft Existenz.** Heute nur die Syntax der `sessionId`
+- **`validateChatRef` prüft Existenz.** Heute nur die Syntax der `sessionId`
   (ein gelöschter Chat fällt erst beim ersten Fire auf — dann aber vor dem Agent-Turn,
   und die Routine wird pausiert).
 - **`checkDeliverable` liest "Datei fehlt" als "Chat gelöscht"** und pausiert die Routine.
@@ -10984,20 +10984,20 @@ Sobald wir mehrere Teams-Tenants bedienen, muss `tenantId` aus der Teams-Activit
 in `TurnContextValue` fließen — analog `turnId`. `DiagramService` liest dann
 `turnContext.currentTenantId()` statt `config.GRAPH_TENANT_ID`.
 
-### Phase 13 — Cross-Channel Conversation Memory
+### Phase 13 — Cross-Channel Chat Memory
 
-Durable, user-scoped Conversation-Memory über Channel-Grenzen hinweg.
+Durable, user-scoped Chat-Memory über Channel-Grenzen hinweg.
 Treiber: idaria-ui-Agent-runtime deklariert `requires:
-crossChannelConversationMemory@1`. Use-Case ist die "S-Bahn → Büro"-
+crossChannelChatMemory@1`. Use-Case ist die "S-Bahn → Büro"-
 Continuity (Telegram unterwegs → Desktop-App im Büro nahtlos weiter).
 
 Spec liegt als RFC unter [docs/cross-channel-memory.md](cross-channel-memory.md).
 Kurzfassung:
 
 - Zwei neue Capabilities: `platformIdentity@1` (ChannelUserRef → stabile
-  userId) und `crossChannelConversationMemory@1` (append-only durable
-  Conversation-Log pro userId, channel-agnostisch). Service-Registry-Keys
-  sind bare names (`platformIdentity`, `crossChannelConversationMemory`),
+  userId) und `crossChannelChatMemory@1` (append-only durable
+  Chat-Log pro userId, channel-agnostisch). Service-Registry-Keys
+  sind bare names (`platformIdentity`, `crossChannelChatMemory`),
   Capability-Refs mit `@major` nur im Manifest.
 - Vier Plugins als Provider, je Neon + Inmemory-Sibling pro Capability;
   Mutual-Exclusion pro Capability — Operator wählt Neon für Prod,
@@ -11009,12 +11009,12 @@ Kurzfassung:
   bei `email_verified=true`. Race-Sicherheit per `UNIQUE`-Index +
   `INSERT ... ON CONFLICT`. Shared-Mailbox, Recycled-Email und
   Email-Rename sind als Edge-Cases im RFC dokumentiert.
-- Backward-compat: `ConversationHistoryStore` aus `harness-channel-sdk`
-  bleibt unverändert. Neuer `DurableConversationHistoryStore`-Adapter
+- Backward-compat: `ChatHistoryStore` aus `harness-channel-sdk`
+  bleibt unverändert. Neuer `DurableChatHistoryStore`-Adapter
   fungiert als Bridge zur Capability; Channel-Plugins opten pro PR ein.
   Fehlt die Capability (CI / Dev), fällt der Adapter auf das bisherige
-  `InMemoryConversationHistoryStore`-Verhalten zurück. Type-Bridge
-  zwischen den zwei `ConversationTurn`-Shapes im SDK ist in §7.2 des
+  `InMemoryChatHistoryStore`-Verhalten zurück. Type-Bridge
+  zwischen den zwei `ChatHistoryTurn`-Shapes im SDK ist in §7.2 des
   RFC spezifiziert.
 - `TurnContextValue` bekommt drei additive optionale Felder
   (`tenantId?`, `originatorUserRef?`, `originatorUserId?`) — landet in
@@ -11400,7 +11400,7 @@ Turn hätte sie alle gelöscht. Geschrieben werden sie nur vom Kernel: `SessionL
 **einzige** Sanitizer: `${channelType}~${safeKey(nativeId)}`. Jeder `<ctxKey>` in der
 Grammatik, jeder physische Pfad, jeder Purge-Selector und die Promote-Route gehen da durch.
 Ein Ad-hoc-`replace(/[^a-z0-9]/g,'-')` irgendwo anders reisst das Loch wieder auf, das
-`scopeGraphKey` geschlossen hat: eine Teams-Conversation-Id ist `19:abc@thread.tacv2`, und
+`scopeGraphKey` geschlossen hat: eine Teams-Chat-Id ist `19:abc@thread.tacv2`, und
 plain sanitisiert kollidiert sie mit dem Literal `19-abc-thread-tacv2`.
 
 Zwei Eigenschaften sind sicherheitstragend:
@@ -11408,7 +11408,7 @@ Zwei Eigenschaften sind sicherheitstragend:
 - **Injektiv.** Ein bereits verlustfreier Id (`/^[a-z0-9_-]{1,64}$/`) geht byte-identisch
   durch, alles andere bekommt Stem + 64-Bit-sha256-Digest des ROHEN Strings. Die beiden
   Ausgaberäume sind **disjunkt** — ein Id, der wie ein Digest aussieht (`…-<16 hex>`), wird
-  selbst gehasht. Ohne das könnte jemand, der seine eigene Conversation-Id benennen kann,
+  selbst gehasht. Ohne das könnte jemand, der seine eigene Chat-Id benennen kann,
   den Key eines gehashten Kontexts vorbilden und in dessen Baum landen.
 - **`~` liegt ausserhalb des Safe-Alphabets** → die Zerlegung ist eindeutig und ein Key kann
   nie ein `:` tragen, das das `team:<key>:*`-Format bräche.
@@ -11417,7 +11417,7 @@ Zwei Eigenschaften sind sicherheitstragend:
 injektive JSON-Tupel-Kodierung der strukturellen Scope-Teile. Die Wire-Form ist nur über der
 Teilmenge injektiv, die `parseSessionScope` emittiert — und Adapter bauen Scopes direkt.
 Sonst teilen sich `{kind:'group',groupRef:'x'}` und
-`{kind:'conversation',conversationId:'group:x'}` ein Tier.
+`{kind:'chat',chatId:'group:x'}` ein Tier.
 
 ### Effective Scope (statisch ∩ dynamisch)
 
@@ -11429,15 +11429,15 @@ scope = axes.isContextFree
 ```
 
 **`enforce-strict` jenseits des Memory-Baums (2026-10-06).** Der Binder partitioniert nur
-den Memory-Baum. Ein E2E-Test auf `b137610d` zeigte, dass eine frühere Teams-Konversation
+den Memory-Baum. Ein E2E-Test auf `b137610d` zeigte, dass ein früherer Teams-Chat
 denselben Agenten trotzdem in einem Telegram-Turn erreichte, auf drei Wegen. Seitdem gilt
 für einen kontextgebundenen Turn eines Agenten in `enforce-strict`:
 
 - **Transkripte:** `ro:core-notes` statt `ro:core`. `/memories/core/` und `_*` bleiben
   lesbar, `/memories/sessions/` und `/memories/chat-sessions/` nicht. Der Grund: Jedes
-  Protokoll liegt in einem flachen Baum je Konversation (A3a), ohne Kontext- oder Agent-Bezug.
+  Protokoll liegt in einem flachen Baum je Chat (A3a), ohne Kontext- oder Agent-Bezug.
 - **Graph-Recall:** `bindTurnMemory` setzt `TurnMemoryBinding.isolation`.
-  `retrievePriorContext` beschränkt den Recall darüber auf die eigene Konversation, mit
+  `retrievePriorContext` beschränkt den Recall darüber auf den eigenen Chat, mit
   derselben `restrictToScope`-Mechanik wie die Audience-Floor-Einschränkung (#575).
   Ohne `sessionScope` gibt es keinen Recall.
 - **`query_knowledge_graph`:** `KnowledgeGraphTool.handle(input, { restrictToScope })`
@@ -11448,12 +11448,12 @@ für einen kontextgebundenen Turn eines Agenten in `enforce-strict`:
 - Ein `forOrigin`, das wirft, liefert bei einem Strict-Agenten mit `origin` trotzdem die
   Isolation. Der Fallback darf dort nicht breiter sein.
 
-**Offen (Folgearbeit):** Owner-basiertes Teilen innerhalb eines Kontexts über Konversationen
+**Offen (Folgearbeit):** Owner-basiertes Teilen innerhalb eines Kontexts über Chats
 hinweg (z. B. teamweit) braucht einen Kontext-Key auf Turn- und Session-Knoten. Den gibt es
-nicht; strict schränkt deshalb auf die Konversation ein, also enger als die Partition.
+nicht; strict schränkt deshalb auf den Chat ein, also enger als die Partition.
 `enforce` und `off` teilen den Recall weiter agentweit über die eigenen Chats des Users.
 `query_knowledge_graph` und die Plugin-Turn-Suche sehen dort seit #2204 nur Turns dieses
-Agenten, die der User geschickt hat, plus die eigene Konversation ganz
+Agenten, die der User geschickt hat, plus den eigenen Chat ganz
 (`GraphReadScope` `user`); der registrierte CLI-Handler sieht in jedem Modus nichts. Kanäle im Repo
 (Web, API, Canvas) senden kein `origin`, und Teams/Telegram senden es erst mit dem
 SDK-Release, das in ihren Repos aussteht. Der Claude-CLI-Pfad nutzt den Binder nicht.
@@ -11589,10 +11589,10 @@ weiterhin gegen den **getippten** Selector, nie gegen den abgeleiteten `ctxKey`.
 
 Seit #1333–#1336 (2026-10-16): Preview und Delete teilen **einen** Plan (`planPurge` in
 `routes/memoryPurge.ts`), die Preview zählt also exakt, was gelöscht wird. Der KG-Teil umfasst
-neben `MemorableKnowledge` den **Gesprächsverlauf** (`KnowledgeGraph.count/purgeConversationHistory?`,
+neben `MemorableKnowledge` den **Gesprächsverlauf** (`KnowledgeGraph.count/purgeChatHistory?`,
 plugin-api 1.32.0: Turn, Session, Run, AgentInvocation, ToolCall, Plan, PlanStep, abgeleitete
 Facts; Agent-Achse über den Scope-Präfix `<slug>::`, User-Achse über `user_id` = idaria-User-Id).
-Response-Felder: `scratchCount|kgCount|conversationCount`, `reseedEntries`, `warnings[{code,params}]`
+Response-Felder: `scratchCount|kgCount|chatHistoryCount`, `reseedEntries`, `warnings[{code,params}]`
 (keine fertigen englischen Sätze mehr), `previewToken`. `DELETE` verlangt den `previewToken`
 derselben Auswahl (sonst `409 preview_required`), nimmt den Actor über `auditActorFromRequest` (C07) und schreibt die
 `memory_purge_audit`-Zeile plus eine `memory.purge`-Zeile in `admin_audit` **vor** dem Löschen (Fehler → `500 audit_write_failed`, nichts gelöscht).
@@ -11651,7 +11651,7 @@ Ziel eine Zeile, die zuletzt aktivierte Version gewinnt, eine nicht mehr deklari
 ihre letzte Deklaration mit `withdrawn_since`; die Zeilen überleben den Uninstall, nur der
 Plugin-Daten-Purge aus ADR 0425 löscht sie). `platform/kernelPersonData.ts` deklariert die
 plugin-eigenen Kernel-Tabellen selbst: `teams_attachments` (löschen nach AAD-Id des Absenders,
-Dateien über `storage_key`), `teams_conversation_refs` (löschen, `ref.user.aadObjectId`) und die
+Dateien über `storage_key`), `teams_chat_refs` (löschen, `ref.user.aadObjectId`) und die
 Akteur-Spalten der `dev_*`-Tabellen (anonymisieren).
 
 Verknüpfung mit ADR 0425 (K5): Eine gespeicherte Deklaration ist Evidenz (e) der Zuordnung
@@ -12323,10 +12323,10 @@ durch den Web-Sender unten.
     `titleUnsynced` ist (Catch-up-PUT) — sonst hätte eine Zustellung, die die
     Server-Kopie neuer macht, die gescheiterte Umbenennung still zurückgedreht. Ohne das
     Flag gewinnt der Server-Titel (Umbenennung auf anderem Gerät).
-- **Delivery-Handle:** `conversationRef = { kind: 'http-chat', sessionScope, sessionId? }`.
+- **Delivery-Handle:** `chatRef = { kind: 'http-chat', sessionScope, sessionId? }`.
   `sessionId` wird serverseitig nur gesetzt, wenn die `sessionId` des Requests wirklich der
   Scope des Turns ist (nicht unter Debug-`scope`, nicht bei `http-default`). Fehlt sie,
-  lehnt `createRoutine` schon beim Anlegen ab (`ProactiveSender.validateConversationRef`,
+  lehnt `createRoutine` schon beim Anlegen ab (`ProactiveSender.validateChatRef`,
   optionaler Hook im middleware-internen Interface, nicht in `@idaria/plugin-api`). Alte
   `web`-Zeilen kann es nicht geben — `create` scheiterte dort immer.
 - **PUT merged statt überschreibt.** Die Web-UI PUTtet nach jedem Turn das *ganze*
@@ -12406,12 +12406,12 @@ durch den Web-Sender unten.
   und Mirror desselben Turns ihn als `srv-u`/`srv-a` doppelt speichern.
 - **Gelöschter Chat wird nicht wiederbelebt — und kostet keinen Agent-Turn.** Der optionale
   Sender-Hook `checkDeliverable` läuft im Runner **vor** dem Agent-Turn und wirft
-  `ProactiveTargetGoneError` (*"web chat conversation '<id>' no longer exists"*); dasselbe,
+  `ProactiveTargetGoneError` (*"web chat '<id>' no longer exists"*); dasselbe,
   wenn der Chat während des Turns verschwindet (`send`). Der Runner pausiert die Routine
   dann (unscoped, System-Aktion), meldet sie beim Scheduler ab und schreibt nach
   `last_run_error` *"…; the routine was paused — if the chat still exists in your browser,
   open it and resume the routine; otherwise delete the routine and create it again from an
-  existing conversation"* (ein nur serverseitig fehlender Chat wird beim Laden im Browser
+  existing chat"* (ein nur serverseitig fehlender Chat wird beim Laden im Browser
   wieder gespeichert). "Jetzt" auf die pausierte Routine nennt beide Wege
   (`routines.actions.triggerNotActive`). Ein fehlender Store (LLM-Key noch nicht gesetzt) ist dagegen ein
   normaler Fehler; die Routine bleibt aktiv. Ein Fire auf eine nicht mehr aktive Routine
@@ -12447,14 +12447,14 @@ durch den Web-Sender unten.
 **Follow-up (erledigt mit #1762, ADR-0180 — Chats gehören dem anlegenden Konto):** Chat-Sessions hatten keinen Per-User-Owner — `GET /api/chat/sessions` listete
 alle Sessions jedem angemeldeten User, `PUT` nimmt jede Id, und ein Turn mit fremder
 `sessionId` spiegelt schon heute in diesen Chat. #1071 **erweitert** diese Fläche leicht:
-die `conversationRef.sessionId` stammt aus dem Request-Body des Erstellers, also kann
+die `chatRef.sessionId` stammt aus dem Request-Body des Erstellers, also kann
 User A eine Routine anlegen, die *wiederkehrend* und mit Server-Badge in den Chat von
 User B schreibt; B sieht die Routine nicht und kann sie weder pausieren noch löschen
 (Routinen sind owner-gescoped). Das ist nicht Teil von #1071 und bleibt als Follow-up
 offen (§13, *Web-Routine-Zustellung*; Security-Eintrag in `docs/security-architecture.md`
 §3a); nötig ist Per-User-Ownership
 der Chat-Sessions (Owner beim Anlegen stempeln, `GET`/`PUT`/`DELETE` und
-`validateConversationRef` darauf prüfen). Weiterer offener Punkt: `validateConversationRef`
+`validateChatRef` darauf prüfen). Weiterer offener Punkt: `validateChatRef`
 prüft nur die Syntax der `sessionId`, nicht ob der Chat existiert.
 
 ### Der Principal für *jeden* Kanal: Producer in `CoreApi` (#1086)
@@ -12521,11 +12521,11 @@ laufen.
 
 Zwei Grenzen, die bewusst offen bleiben:
 
-- **Der generische `conversationRef`.** Der Kern kennt die Wire-Shape eines Kanals nicht
-  und legt darum `{kind:'channel', channelId, conversationId}` ab. Ein `ProactiveSender`,
-  der so einen Ref bekommt, muss über `conversationId` zustellen; ein Adapter mit echtem
+- **Der generische `chatRef`.** Der Kern kennt die Wire-Shape eines Kanals nicht
+  und legt darum `{kind:'channel', channelId, chatId}` ab. Ein `ProactiveSender`,
+  der so einen Ref bekommt, muss über `chatId` zustellen; ein Adapter mit echtem
   Handle installiert weiter seinen eigenen Kontext (Teams) oder hebt einen gespeicherten
-  Ref per `updateRoutineConversationRef` an. Heute betrifft das keinen ausgelieferten
+  Ref per `updateRoutineChatRef` an. Heute betrifft das keinen ausgelieferten
   Sender: die beiden In-Tree-Kanäle registrieren keinen, Teams bringt seinen eigenen Ref
   mit. Dieser Ref landet jetzt auch in der Conductor-Channel-Bindung — ein Plugin, das
   einen `ProactiveSender` registriert, aber `captureRoutineTurn` nie ruft, wird also zum
@@ -13479,7 +13479,7 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
   Plugins (kein Owner oder kein Grant-Set = verweigert).
 - **Assistenz-Verweigerung:** `moderatorAgent.ts` umschließt den
   `ChatAgent`. Ein Turn erreicht das Modell nur aus einer Gruppenkonversation
-  (`origin.scope.kind` `conversation`/`group`, dort bittet jemand um eine
+  (`origin.scope.kind` `chat`/`group`, dort bittet jemand um eine
   Moderation) oder als Engine-Turn (`runAsEngineTurn`). Alles andere (1:1,
   Web-Chat, API, Workflow-Step, unbekannte Herkunft) bekommt eine feste,
   freundliche Absage ohne Modellaufruf.
@@ -13507,7 +13507,7 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
   (`ConfigStore.listBots`). Die web-ui nennt einen Moderator
   bereit, sobald er auf irgendeinem Kanal eine eigene Identität hat und die
   Engine angebunden ist; Teams wird nur für Teams geprüft. Die Bereitschaft
-  in einer Konversation prüft die Engine beim Start.
+  in einem Chat prüft die Engine beim Start.
 
 ### Neutralitätsvertrag (Spec §2.4)
 
@@ -13523,25 +13523,25 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
   `422 moderator_contract_violation` mit `issues[]`. Der Katalog ist eine
   Hilfe beim Speichern, nicht die Durchsetzung: die leistet der Block.
 
-### Authentifizierte eingehende Nachrichten (`conversationMessages@2`)
+### Authentifizierte eingehende Nachrichten (`chatMessages@2`)
 
-Code: `middleware/src/channels/conversationMessages/` (`store.ts` Regeln und
+Code: `middleware/src/channels/chatMessages/` (`store.ts` Regeln und
 In-Memory-Store, `pgStore.ts`, `hub.ts`, `service.ts`, `purgeJob.ts`,
 `wiring.ts`). Migration `0068_conversation_messages`. Nur mit Postgres; ohne
 Datenbank sind beide CoreApi-Methoden nicht definiert und das Mention-Gate
 der Adapter gilt immer.
 
-- **Kanal-Seite:** `CoreApi.emitConversationMessage(event)` speichert nur,
+- **Kanal-Seite:** `CoreApi.emitChatMessage(event)` speichert nur,
   wenn die empfangende Identität (`receivedByChannelKey`) eine Subscription
-  für die Konversation hält, sonst wird verworfen. Bei N Bots in einem Chat
+  für den Chat hält, sonst wird verworfen. Bei N Bots in einem Chat
   kommt also nur die Kopie der abonnierten Identität in den Store.
-  `CoreApi.isAllMessagesSubscribed(type, conversation, channelKey)` ist ein
+  `CoreApi.isAllMessagesSubscribed(type, chat, channelKey)` ist ein
   synchroner Map-Lookup, wirft nie; Channel-Keys werden auf beiden Seiten
   kleingeschrieben.
 - **Subscribe** lehnt ab mit `not_moderator`, `no_identity` (eigene
   Bot, nie der Default-Bot), `not_present` (Teams: Bot hat eine
-  Conversation-Reference im Chat, `botPresenceStore`; sonst der Invite-Index
-  `observedConversationInvites`), `not_ready` (Readiness-Provider des Kanals,
+  Chat-Reference im Chat, `botPresenceStore`; sonst der Invite-Index
+  `observedChatInvites`), `not_ready` (Readiness-Provider des Kanals,
   falls vorhanden; die fehlenden Codes stehen in der Message), `unavailable`.
   Nur das Engine-Plugin (Blueprint-Plugin für `moderator`) wird bedient und
   nur für eigene Subscriptions.
@@ -13555,7 +13555,7 @@ der Adapter gilt immer.
   beziehen, und sind keine Revision der Nachricht.
 - **Idempotenz:** `dedupe_key` pro Plattform-Event; eine erneut zugestellte
   Nachricht ist kein zweiter Datensatz.
-- **Lesen:** `getEvent` liefert `undefined` für fremde Konversationen und für
+- **Lesen:** `getEvent` liefert `undefined` für fremde Chats und für
   Nachrichten vor der Subscription (eine neue Subscription ist eine neue Zeile
   und sieht nichts von der vorigen). `listSince({after})` liefert strikt nach
   dem Cursor in Speicherreihenfolge, `nextCursor` nur wenn es eine weitere
@@ -13566,32 +13566,32 @@ der Adapter gilt immer.
 - **Aufbewahrung:** Die Frist beginnt erst mit dem Ende der Subscription
   (der Prozess hat keinen offenen Execution Scope mehr, oder der Agent geht
   außer Dienst; ein `unsubscribe` gibt es nicht)
-  (`CONVERSATION_MESSAGES_GRACE_MS`). Das Höchstalter je Event
-  (`CONVERSATION_MESSAGES_MAX_AGE_DAYS`) gilt erst danach: von einem laufenden
+  (`CHAT_MESSAGES_GRACE_MS`). Das Höchstalter je Event
+  (`CHAT_MESSAGES_MAX_AGE_DAYS`) gilt erst danach: von einem laufenden
   Prozess wird nichts nach Alter gelöscht. Der Purge-Tick lädt auch den
   Subscription-Cache neu (mehrere Maschinen).
 - **Kein zweiter Turn:** Hält die Engine die Subscription, unterdrückt der
-  Kernel den vom Kanal gestarteten Turn dieses Agents in dieser Konversation
-  (`moderatorAgent.ts`, Service `moderatorConversations@1`): leere Antwort,
+  Kernel den vom Kanal gestarteten Turn dieses Agents in diesem Chat
+  (`moderatorAgent.ts`, Service `moderatorChats@1`): leere Antwort,
   kein Modellaufruf. Der Adapter sollte den Turn dort gar nicht starten.
-- **Verknüpfte Sitzungs-Konversationen (#2076, #2089, ADR-0026, Migration
+- **Verknüpfte Sitzungs-Chats (#2076, #2089, ADR-0026, Migration
   `0107_session_conversations`):** Eine Sitzung kann in einer eigenen
-  Konversation laufen (Meeting-Chat). Verknüpft wird nur auf eine
-  Link-Anfrage, die IN dieser Konversation gestellt wurde: eine Erwähnung des
-  Moderatoren in einer Konversation, die kein Prozess des Agents liest, geht
+  Chat laufen (Meeting-Chat). Verknüpft wird nur auf eine
+  Link-Anfrage, die IN diesem Chat gestellt wurde: eine Erwähnung des
+  Moderatoren in einem Chat, den kein Prozess des Agents liest, geht
   über `LinkRequestRouter` (`src/channels/linkRequestRouter.ts`, aufgerufen
   aus `moderatorRuntimeService.addressedTurn`) als typisiertes
   `LinkRequest` an `onLinkRequest` des Blueprint-Plugins, ohne gespeichert zu
-  werden und ohne Leserecht; die Anfrage liegt in `conversation_link_requests`.
-  `reserveConversation({ linkRequestId })` nimmt die Reservierung (Rolle
+  werden und ohne Leserecht; die Anfrage liegt in `chat_link_requests`.
+  `reserveChat({ linkRequestId })` nimmt die Reservierung (Rolle
   `session`, Zustand `scheduled`) und verbraucht die Anfrage in einer
-  Transaktion (`src/execution/sessionConversationStore.ts`); ohne passende
+  Transaktion (`src/execution/linkedChatStore.ts`); ohne passende
   Anfrage `link_not_authorized`. `setSessionState` bewegt den Zustand
   (`scheduled → live → confirming → closed`, `scheduled → cancelled`); `live`
   nur mit Readiness für alle Nachrichten (`not_ready`), `closed`/`cancelled`
   geben die Reservierung frei. Der Hub liest nach der Tabelle
   (`sessionReadTable.ts`: `scheduled` addressed, `live`/`confirming` all,
-  sonst nichts, Abo endet); senden in eine freigegebene Sitzungs-Konversation
+  sonst nichts, Abo endet); senden in einen freigegebenen Sitzungs-Chat
   nur aus einem `closing`-Scope, in `confirming` nur Konsens/Status/Stop.
   Überholte Revisionen tragen auf jedem Lesepfad `superseded` und
   `latestRevision` (`supersededMarks.ts`).
@@ -13602,7 +13602,7 @@ der Adapter gilt immer.
 ### Senden als eigene Identität
 
 Code: `middleware/src/channels/ownBotSend.ts` (gemeinsame Regeln),
-`conversationSendService.ts` (die Zustellung hinter `conversationSend@2`;
+`chatSendService.ts` (die Zustellung hinter `chatSend@2`;
 ein Aufruf ohne den Grund, den eine Autorisierung hinterlässt, postet nichts),
 `scopedSendService.ts` (die Autorisierung aus dem Execution Scope),
 `ownBotDirectSend.ts` (`targetedSend` mit `asAgentSlug`),
@@ -13613,10 +13613,10 @@ Kernel weiß, welches Plugin ruft).
   also nur die eigene. Ohne eigene Identität: `no_identity`. Es gibt keinen
   Rückfall auf den Default-Bot, auch nicht mit Ephemeral-Attachment.
 - **Berechtigung:** Ein Gruppenpost wird aus einem Execution Scope des
-  Prozesses autorisiert (`conversationSend@2`; die Konversation muss ein Ziel
+  Prozesses autorisiert (`chatSend@2`; der Chat muss ein Ziel
   des Scopes sein), nicht mehr durch eine Message-Subscription. Eine DM über
   `targetedSend` (`asAgentSlug`) geht an eine Person, die in irgendeiner
-  Konversation vorkommt, die ein Prozess des rufenden Plugins für diesen Agent
+  Chat vorkommt, den ein Prozess des rufenden Plugins für diesen Agent
   abonniert hat: Roster des Kanals oder Autor einer gespeicherten Nachricht.
   Sonst `not_permitted`. Gruppen-Principals sind für Eigen-Identitäts-DMs
   ungültig.
@@ -13636,7 +13636,7 @@ Kernel weiß, welches Plugin ruft).
 ### Tool-Call-Kontext und `agentTurn@2`
 
 - **`NativeToolCallContext`** (zweites Argument jedes Plugin-Tool-Handlers):
-  `agentSlug`, `channelType`, `conversationId` (kanal-nativ, ohne
+  `agentSlug`, `channelType`, `chatId` (kanal-nativ, ohne
   Session-Scope-Präfix), `inboundEventId`, `callerPrincipalId`
   (`user:<id kleingeschrieben>`), `callerUserRef` (`kind`/`id` wie
   `record.author`). Alles vom Kernel gesetzt, nie aus Tool-Argumenten.
@@ -13679,7 +13679,7 @@ Pushes hängen an Message-Subscriptions.
 - **`channelReadiness.check`** fragt den Provider mit der eigenen Identität
   des Agents. Ohne Identität `no_identity`; ohne Provider `ready: true` mit
   `verified: false`; ein werfender Provider wird `graph_error`, nie „ready“.
-  Der Report entscheidet auch `conversationMessages.subscribe` (`not_ready`).
+  Der Report entscheidet auch `chatMessages.subscribe` (`not_ready`).
   Codes: siehe `ChannelReadinessCode` in plugin-api.
 - **`channelReadiness.repairConsent`** reicht an den Provider durch
   (`upgraded` | `not_needed` | `failed` mit Code, z. B. `graph_forbidden`);
@@ -13690,7 +13690,7 @@ Pushes hängen an Message-Subscriptions.
 - **Pushes:** `CoreApi.emitSessionCapabilities(snapshot)` und
   `CoreApi.emitSessionEvent(event)` (`session_started`, `session_ended`,
   `participant_joined`, `participant_left`). Zustellung über `onChange` /
-  `onSessionEvent` nur an die Engine, deren Agent die Konversation abonniert
+  `onSessionEvent` nur an die Engine, deren Agent den Chat abonniert
   hat; Teilnehmer tragen `principalId`; Duplikate mehrerer Bots werden über ein
   begrenztes In-Memory-Set entfernt; gespeichert wird nichts.
 - **Teams-App-Paket:** Version `1.<TEMPLATE_REVISION>.<Identity-Revision>`
@@ -13706,7 +13706,7 @@ Pushes hängen an Message-Subscriptions.
   einen Moderator (`binding-to-moderator`). Er antwortet nur über seinen
   eigenen Bot.
 - **Send-Provider deklarieren, was sie können:**
-  `supports: { asChannelKey, mentions, poll }` auf `ConversationSendProvider`
+  `supports: { asChannelKey, mentions, poll }` auf `ChatSendProvider`
   und `TargetedSendProvider`. Ohne `asChannelKey: true` sendet der Kernel
   nichts als eigene Identität (`no_identity`), ohne `poll` keinen Poll
   (`channel_error`), ohne `mentions` geht der Text ohne Mentions raus. Ein
@@ -13719,15 +13719,15 @@ Pushes hängen an Message-Subscriptions.
   abonniert hat, ist nicht aktiv, Agent deaktiviert oder gelöscht, eigene
   Identität weg, oder der Prozess hat keinen offenen Execution Scope mehr
   (bei einem Uninstall werden die Scopes des Plugins widerrufen). Erst nach dem Boot scharf (`enableReconcile`), danach alle
-  `CONVERSATION_MESSAGES_RECONCILE_INTERVAL_MS` und bei Install/Uninstall.
+  `CHAT_MESSAGES_RECONCILE_INTERVAL_MS` und bei Install/Uninstall.
   Eine per Cascade verschwundene Zeile schließt das Gate beim nächsten Event.
 - **Mehrere Maschinen:** NOTIFY-Trigger auf der Subscription-Tabelle,
-  `ReloadBus` mit Kanal `conversation_message_subscriptions_changed`
-  (`CONVERSATION_MESSAGES_LISTEN`). `refresh`, `subscribeProcess` und das
+  `ReloadBus` mit Kanal `chat_message_subscriptions_changed`
+  (`CHAT_MESSAGES_LISTEN`). `refresh`, `subscribeProcess` und das
   Beenden einer Subscription laufen über einen gemeinsamen Mutex im Hub.
 - **Ein NOTIFY ist nur ein Hinweis.** Postgres kennt kein Recht für NOTIFY:
   jede Rolle mit Login (auch die Datenbank-Rolle eines Blueprint-Plugins) kann
-  auf `agents_changed` und `conversation_message_subscriptions_changed` mit
+  auf `agents_changed` und `chat_message_subscriptions_changed` mit
   beliebigem Payload senden. `ReloadBus` ist der einzige Listener des Kernels;
   er liest den Payload nie, loggt ihn nie (nur die Größe über `debug`) und
   liest den Zustand über `reload` aus den Tabellen. Notifications lösen
@@ -13742,8 +13742,8 @@ Pushes hängen an Message-Subscriptions.
   `moderatorRuntimeService.ts` beantwortet dem
   AgentRuntime `isEngineUsable`; ohne nutzbare Engine sagt ein erwähnter
   Moderator fest „nicht eingerichtet“, ohne Modellaufruf.
-- **Gruppen-Turn nur mit positiver Aussage:** `TurnOrigin.conversationType:
-  'group'` (channel-sdk, additiv). Ein `conversation`-Scope allein gilt als
+- **Gruppen-Turn nur mit positiver Aussage:** `TurnOrigin.chatType:
+  'group'` (channel-sdk, additiv). Ein `chat`-Scope allein gilt als
   privat. **Der Kanal-Adapter muss das Feld setzen.**
 - **Readiness-, Repair- und Capability-Services** nur für einen Moderator,
   der an die rufende Engine gebunden ist; Pushes werden bei Zustellung geprüft.
@@ -13758,10 +13758,10 @@ Pushes hängen an Message-Subscriptions.
 
 - `conductor/patterns/moderation.json` (ein Plugin der alten Generation
   bekommt für `patternId: 'moderation'` „unknown pattern“).
-- Plugin-Services `agentProvisioning`, `conversationBindings`,
+- Plugin-Services `agentProvisioning`, `chatBindings`,
   `conductorRoleAssignments`; Module `agentSetupService.ts`,
   `scopedRoleAssignments.ts`.
-- Der Ephemeral-Attachment-Scope von `conversationSend` (Default-Bot).
+- Der Ephemeral-Attachment-Scope von `chatSend` (Default-Bot).
 - **Später entfernt (K5):** die Admin-Lens samt `ModerationsPanel`. Sicht
   und Stopp für laufende Diskussionen liegen jetzt unter „Laufende Prozesse“
   (siehe „Laufende Agenten-Diskussionen“ oben).
@@ -13973,7 +13973,7 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   `kernelSqlRelations.ts`, wirft es `SqlTableRefusedError`. Ebenso für `$$`, `DO`,
   `CREATE FUNCTION`, SQL-Text-Funktionen und fremde `plg_`-Namen. Listener, `options`
   und `_`-Interna des Pools sind verborgen. Eigentum an Kernel-Tabellen:
-  channel-teams (`teams_conversation_refs`, `teams_attachments`), dev-platform
+  channel-teams (`teams_chat_refs`, `teams_attachments`), dev-platform
   (`dev_*`). **Neue Kernel-Tabelle → eine Zeile in `kernelSqlRelations.ts`**;
   `test/kernelSqlRelations.test.ts` sagt, welche fehlt.
 - **`memoryStore@1` (ADR-0256, #2232):** Ein Plugin liest `core` und `_*` und ändert
@@ -14062,7 +14062,7 @@ Leserkreis, Offenlegungsstufe).
 - **Nur mit eigener Identität (ADR-0379):** `src/consultation/contributionDelivery.ts`
   entscheidet vor B's Lauf, ob B im Gespräch verbunden ist: Web-Chat eines angemeldeten
   Kontos (Identität) oder Gruppengespräch mit B's **eigenem** Bot (`botFor`, nie der
-  Default-Bot; Teams: `teams_conversation_refs`, sonst Roster als B's Bot). Sonst Ablehnung
+  Default-Bot; Teams: `teams_chat_refs`, sonst Roster als B's Bot). Sonst Ablehnung
   `not_connected` mit Grund und Ausweg für den Menschen. Im Messenger postet der Kernel B's
   Antwort sofort über B's Bot; `SemanticAnswer.contributions` trägt nur noch Web-Beiträge
   (die UI zeigt sie als B's eigene Nachricht; `routes/chatSessions.ts` speichert sie mit) und
@@ -14096,7 +14096,7 @@ Leserkreis, Offenlegungsstufe).
 - **Eingänge:** jedes Tool-Ergebnis labelt sein System (`restricted`, wenn der
   Operator es so deklariert; `classification:personal` bei Privacy-Bypass); Recall
   übernimmt die persistierten Labels der zurückgerufenen Turns; der eigene
-  Gesprächskontext (Schlüssel `<channelType>:<conversation>`, Leser = Raum; ohne
+  Gesprächskontext (Schlüssel `<channelType>:<chat>`, Leser = Raum; ohne
   Origin, also Web-Chat/API: `owner:<userId>`, Leser = nur der Owner) kommt beim
   Auflösen dazu; Beiträge bringen B's Labels mit.
 - **Ausgänge:**
@@ -14377,9 +14377,9 @@ Entscheidung: [ADR 0244](adr/REDIRECTS.md#0244).
   Platz für ein `budget_per_firing_usd` im Trigger-Gesamtbudget und im Agent-/Instanz-Monat. Nur
   lesend; die Kosten bucht weiter `bookManualSpend` danach. Fehler der Prüfung → Lauf startet.
 - **Graph-Verlauf gelöschter Chats/Routinen (#1753, ADR-0323, Welle 7):** Chat-Löschen und
-  Routine-Löschen rufen `purgeConversationRecords` (`src/plugins/routines/sessionTranscripts.ts`):
-  erst die Markdown-Transkripte, dann `KnowledgeGraph.purgeConversationHistory({ tenantId,
-  conversationScopes: graphScopeKeysFor(scope) })` — Turns, Runs, Tool-Calls, Pläne, nur daraus
+  Routine-Löschen rufen `purgeChatRecords` (`src/plugins/routines/sessionTranscripts.ts`):
+  erst die Markdown-Transkripte, dann `KnowledgeGraph.purgeChatHistory({ tenantId,
+  chatScopes: graphScopeKeysFor(scope) })` — Turns, Runs, Tool-Calls, Pläne, nur daraus
   abgeleitete Facts und die Session, unter jedem Agenten (`<slug>::<key>` und unqualifiziert).
   Beim Chat-Löschen zusätzlich `userId` = `idaria_user_id` des Löschenden (Chat-IDs wählt der
   Client; ein kollidierender Key trifft so nie fremde Turns); ohne diese Id bleibt der Graph.
@@ -14403,15 +14403,15 @@ Entscheidung: [ADR 0244](adr/REDIRECTS.md#0244).
   `GET /:slug/config-revisions` liefert alle Zähler. Web-UI
   sendet es aus den vier Detail-Panels.
 - **Zustellungs-Kontext als eigenes Feld (#2317, ADR-0278, channel-sdk 0.3.20):**
-  `ChatTurnInput.conversationContextHint` trägt den Block aus `routineDeliveriesHint`; kein
+  `ChatTurnInput.chatContextHint` trägt den Block aus `routineDeliveriesHint`; kein
   Fast-Lane-Pass-Through-Grund; maskiert wie `extraSystemHint`, aber bei Block/Fehler fällt nur
-  der Block aus dem Turn (`wireConversationContextHint`, CLI `maskContextOrDrop`).
+  der Block aus dem Turn (`wireChatContextHint`, CLI `maskContextOrDrop`).
 - **Zustellungs-Kontext in Kanal-Chats (#2316, ADR-0279, Routines-Migration 0013):**
   `routines.origin_scope` = Session-Scope des anlegenden Kanal-Turns (`manage_routine` create);
-  Kernel-Service `conversationContext@1` (`createChannelDeliveryContext`, boundary-only) liest
+  Kernel-Service `chatContext@1` (`createChannelDeliveryContext`, boundary-only) liest
   die gelieferten Läufe der Routinen des Turn-Agenten (`RoutineStore.recentDeliveriesForScope`,
   24 h, max. 3; ein anderer Agent im selben Chat sieht sie nicht);
-  `wrapChatAgentWithConversationContext` (vor der Fast Lane) füllt `conversationContextHint`.
+  `wrapChatAgentWithChatContext` (vor der Fast Lane) füllt `chatContextHint`.
   Keine Plugin-Änderung nötig.
 - **Trigger-Zone (#2339, ADR-0297):** Ein Agent-Trigger ohne eigene `timezone` bekommt die
   Zone des Users aus dem Turn (`userTimeZone`), sonst `PROACTIVE_TIMEZONE`
@@ -15002,3 +15002,61 @@ Tabelle alt → neu stehen in `docs/upgrading.md`.
   `byte5ai/idaria-admin` (Routen und Felder, im selben Release per Pin-Bump),
   `idaria-agent-facilitator` (Manifest-Wörter, `asOwnBot`, `own_bot_channels`), Kanal-Plugins
   (`pendingClarifyingQuestion`), Hub-Katalog (`recommended_sign_in_mode`).
+
+## Chat statt Conversation im Code (Welle R3, 2026-12-11)
+
+Der Code benutzt das Glossar-Wort: der Ort, an dem Menschen und Agenten schreiben, ist ein
+**Chat** (`chat`). Das frühere Wort gibt es in `middleware/src`, `middleware/packages` und
+`middleware/test` nicht mehr; `test/chatVocabularyGuard.test.ts` schlägt fehl, wenn es
+zurückkommt. Die Allow-List des Guards nennt jede Ausnahme mit Grund.
+
+- **Schema:** Core-Migration `0161_conversation_to_chat.sql` (neun Tabellen `chat_…` und
+  `observed_chat_invites`, Spalten `chat_id`, `chat_key`, `chat_ref`, `channel_chat_id`,
+  `memory_purge_audit.chat_history_deleted`, Constraints, Indizes, Sequenz, Trigger
+  `chat_message_subscriptions_notify` mit NOTIFY-Kanal `chat_message_subscriptions_changed`;
+  Werte: Trigger-Kontext und -Ziel `chat`, die drei Kernel-Events `chat.*`, Pfade
+  `ctx.chatId` / `event.chatId`, Ziele von Execution-Scopes und -Autorisierungen, die eigenen
+  Zustell-Referenzen des Kernels, offene Kartenfragen, `ai_disclosure_frequency: per_chat`).
+  KG-Serie `0043_conversation_to_chat.sql` (`teams_chat_refs`, `teams_attachments.chat_id`),
+  Conductor `0024_conversation_to_chat.sql` (`conductor_channel_bindings.chat_ref`,
+  Lauf-Kontext, gespeicherte Graphen), Routinen `0015_conversation_to_chat.sql`
+  (`routines.chat_ref`). `PgChatMessageStore` nennt zwei Namen als String
+  (`chat_message_events_revision_uq`, `chat_message_events_transcript_revision_uq`). Audit-Zeilen behalten
+  ihre alten Strings. `src/platform/kernelSqlRelations.ts` schützt alte und neue
+  Tabellennamen vor Plugin-SQL.
+- **Eingefrorene Namen:** `CHAT_SCOPE_MEMORY_KEY_KIND` in
+  `packages/harness-channel-sdk/src/turnOrigin.ts` ist der erste Teil des gehashten Tupels
+  eines Chat-Scopes und behält seinen Wert, sonst fände kein bestehender Memory-Baum mehr
+  seinen Key (`test/chatScopeMemoryKeyFrozen.test.ts`). Fremde Wire-Namen bleiben: die
+  Schlüssel einer Bot-Framework-Referenz (`conversation.id`, `conversationType`,
+  `ConversationReference`, `continueConversationAsync`, `conversationUpdate`,
+  `/v3/conversations`), die Event-Typen der OpenAI-Realtime-API
+  (`packages/transcription-adapter-openai`) und das CLI-Tool `EndConversation`.
+- **Namenskollisionen:** Verlaufseintrag `ChatHistoryTurn`, Roster-Eintrag
+  `ChatRosterMember`, verknüpfter Sitzungs-Chat `LinkedChat…` (`linkedChatStore.ts`),
+  `BotPresenceChat`, `RecentBotChat`, `webChatRef`, `WEB_CHAT_NOT_SAVED_ERROR`,
+  `TEAMS_THREAD_ID_PREFIX`, `chatHistoryCount` / `chatHistoryDeleted`.
+- **Dienste:** `chatMessages@2`, `chatSend@2`, `chatRosters`, `chatEvents`, `chatContext@1`,
+  `facilitatorChats@1`; Blueprint-Zusatz `chat_messages`. Ein Manifest mit altem Namen wird
+  an jeder Tür mit Namen abgelehnt (`src/plugins/retiredChatManifestNames.ts`, eingehängt in
+  `retiredManifestNames.ts` und `manifestLoader.ts`).
+- **ENV (§10):** `CHAT_MESSAGES_GRACE_MS`, `CHAT_MESSAGES_MAX_AGE_DAYS`,
+  `CHAT_MESSAGES_PURGE_INTERVAL_MS`, `CHAT_MESSAGES_LISTEN`,
+  `CHAT_MESSAGES_RECONCILE_INTERVAL_MS`. Ein alter Name lässt `loadConfig` scheitern
+  (`src/retiredChatEnv.ts`).
+- **Konfiguration:** `ai_disclosure_frequency: per_chat`. Ein gespeicherter alter Wert wird
+  beim Boot verschoben (`src/plugins/chatStoredConfig.ts`, direkt nach
+  `installedRegistry.load()`), pro Agent in Migration 0161.
+- **Schema-CI:** `scripts/migration-reapply-skips.mjs` kennt `-- renames-table: <alt> <neu>`;
+  frühere Dateien, die eine umbenannte Tabelle anlegen oder ändern, fallen aus dem zweiten
+  Apply-Lauf. pg-Tests mit Teil-Schema wenden die Umbenennung über
+  `test/_helpers/chatRenamedSql.ts` an.
+- **Tests:** `test/chatVocabularyGuard.test.ts`, `test/chatRetiredNames.test.ts`,
+  `test/chatRenameMigration.pg.test.ts`, `test/chatScopeMemoryKeyFrozen.test.ts`,
+  `test/migrationReapplySkips.test.ts`.
+- **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Felder `chatId` / `chat_id` /
+  `chatRef`, Pfadparameter der Raum-Zugriffs-Routen, Codes `chat_busy`,
+  `conductor.discussion_chat_busy`, `triggers.chat_unknown`, Wert `per_chat`,
+  `chatHistoryCount`), die Kanal-Plugins (Teams liest `teams_chat_refs`; Dienstnamen,
+  umbenannte Typen), `idaria-agent-facilitator` (Dienste, `chat_messages`,
+  `candidates: 'chat_members'`). Upgrade-Hinweis: `docs/upgrading.md`.

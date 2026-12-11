@@ -72,13 +72,13 @@ const toHrBot = (principal: string | undefined, room?: RouteRequest['room']): Ro
 });
 const served = (outcome: RouteOutcome): string | undefined => (outcome.kind === 'agent' ? outcome.slug : undefined);
 const refused = (outcome: RouteOutcome): string | undefined => (outcome.kind === 'notice' ? outcome.code : undefined);
-const IN_TEAM = { conversationId: '19:channel@thread.tacv2', scopeId: TEAM };
+const IN_TEAM = { chatId: '19:channel@thread.tacv2', scopeId: TEAM };
 
 describe('the coupled room (ADR-0386)', () => {
   it('in the room, who may use the lead may address the member directly', () => {
     assert.equal(served(route(toHrBot(MARTA, IN_TEAM))), 'hr');
-    // Any channel of the team is the room: another conversation, the same scope.
-    assert.equal(served(route(toHrBot(MARTA, { conversationId: '19:other@thread.tacv2', scopeId: TEAM }))), 'hr');
+    // Any channel of the team is the room: another chat, the same scope.
+    assert.equal(served(route(toHrBot(MARTA, { chatId: '19:other@thread.tacv2', scopeId: TEAM }))), 'hr');
   });
 
   it('who may not use the lead is refused, with the ordinary notice', () => {
@@ -90,7 +90,7 @@ describe('the coupled room (ADR-0386)', () => {
 
   it('outside the room the member\'s own availability decides', () => {
     // A one-to-one chat with the member's bot, another team, no room stated.
-    for (const room of [{ conversationId: 'a:1on1' }, { conversationId: '19:x@thread.tacv2', scopeId: 'another-team' }, undefined]) {
+    for (const room of [{ chatId: 'a:1on1' }, { chatId: '19:x@thread.tacv2', scopeId: 'another-team' }, undefined]) {
       assert.equal(refused(route(toHrBot(MARTA, room))), 'agent_not_available', JSON.stringify(room));
     }
     // Another channel type with the same ids.
@@ -100,7 +100,7 @@ describe('the coupled room (ADR-0386)', () => {
     );
     // The web chat: an explicit address, no room of a lead.
     assert.equal(
-      refused(route({ channelType: 'web', channelKey: 'web-conversation', explicitSlug: 'hr', principal: MARTA })),
+      refused(route({ channelType: 'web', channelKey: 'web-chat', explicitSlug: 'hr', principal: MARTA })),
       'agent_not_available',
     );
   });
@@ -140,9 +140,9 @@ describe('the coupled room (ADR-0386)', () => {
     );
   });
 
-  it('an explicit address in a conversation uses that conversation as the room', () => {
+  it('an explicit address in a chat uses that chat as the room', () => {
     const inChat: TeamRoomAccess = (agentId, _type, room) =>
-      agentId === 'id-hr' && room.conversationId === 'chat-1' ? ['id-management'] : [];
+      agentId === 'id-hr' && room.chatId === 'chat-1' ? ['id-management'] : [];
     const request = { channelType: 'teams', channelKey: 'chat-1', explicitSlug: 'hr' };
     assert.equal(served(route({ ...request, principal: MARTA }, inChat)), 'hr');
     assert.equal(refused(route({ ...request, principal: BOB }, inChat)), 'agent_not_available');
@@ -166,7 +166,7 @@ describe('the index of coupled rooms', () => {
   function record(overrides: Partial<TeamInviteRecord>): TeamInviteRecord {
     return {
       channelType: 'teams',
-      conversationId: '19:general@thread.tacv2',
+      chatId: '19:general@thread.tacv2',
       scopeId: TEAM,
       leadAgentId: 'id-management',
       memberAgentId: 'id-hr',
@@ -181,21 +181,21 @@ describe('the index of coupled rooms', () => {
     };
   }
 
-  it('answers by the scope where the platform named one, else by the conversation', async () => {
+  it('answers by the scope where the platform named one, else by the chat', async () => {
     const rooms = new CoupledRooms({
       store: {
         listCoupledRooms: async () => [
           record({}),
-          record({ channelType: 'slack', conversationId: 'C1', scopeId: null, memberAgentId: 'id-accounting' }),
+          record({ channelType: 'slack', chatId: 'C1', scopeId: null, memberAgentId: 'id-accounting' }),
         ],
       },
     });
     await rooms.refresh();
-    assert.deepEqual(rooms.leadsOf('teams', { scopeId: TEAM, conversationId: '19:other@thread.tacv2' }, 'id-hr'), ['id-management']);
-    assert.deepEqual(rooms.leadsOf('teams', { conversationId: '19:general@thread.tacv2' }, 'id-hr'), [], 'the conversation of a team is not the room');
+    assert.deepEqual(rooms.leadsOf('teams', { scopeId: TEAM, chatId: '19:other@thread.tacv2' }, 'id-hr'), ['id-management']);
+    assert.deepEqual(rooms.leadsOf('teams', { chatId: '19:general@thread.tacv2' }, 'id-hr'), [], 'the chat of a team is not the room');
     assert.deepEqual(rooms.leadsOf('teams', { scopeId: 'another-team' }, 'id-hr'), []);
     assert.deepEqual(rooms.leadsOf('teams', { scopeId: TEAM }, 'id-accounting'), []);
-    assert.deepEqual(rooms.leadsOf('slack', { conversationId: 'C1' }, 'id-accounting'), ['id-management']);
+    assert.deepEqual(rooms.leadsOf('slack', { chatId: 'C1' }, 'id-accounting'), ['id-management']);
     assert.deepEqual(rooms.leadsOf('slack', {}, 'id-accounting'), []);
   });
 

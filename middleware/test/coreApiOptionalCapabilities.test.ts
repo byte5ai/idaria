@@ -3,17 +3,17 @@ import { strict as assert } from 'node:assert';
 
 import type {
   ChatStreamEvent,
-  ConversationCoInviteProvider,
-  ConversationRosterProvider,
+  ChatCoInviteProvider,
+  ChatRosterProvider,
   DefaultChannelKeyProvider,
   TargetedSendProvider,
 } from '@idaria/channel-sdk';
 
 import { createCoreApi } from '../src/channels/coreApi.js';
 import type { CreateCoreApiOptions } from '../src/channels/coreApi.js';
-import { ConversationRosterRegistry } from '../src/channels/rosterRegistry.js';
+import { ChatRosterRegistry } from '../src/channels/rosterRegistry.js';
 import { ChannelProviderRegistry } from '../src/channels/sessionCapabilities/providerRegistry.js';
-import { ConversationEventHub } from '../src/channels/conversationEventHub.js';
+import { ChatEventHub } from '../src/channels/chatEventHub.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 
 // #330 B1 — the additivity contract: without the new registries the three new
@@ -41,25 +41,25 @@ describe('createCoreApi — #330 optional group capabilities', () => {
     const api = createCoreApi(baseOptions());
     assert.equal(api.registerRosterProvider, undefined);
     assert.equal(api.registerTargetedSendProvider, undefined);
-    assert.equal(api.emitConversationEvent, undefined);
+    assert.equal(api.emitChatEvent, undefined);
     // The pre-existing optional capability behaves identically.
     assert.equal(api.registerWebSocket, undefined);
   });
 
   it('with the registries, registration round-trips into them', async () => {
-    const rosterRegistry = new ConversationRosterRegistry();
+    const rosterRegistry = new ChatRosterRegistry();
     const targetedSends = new TargetedSendRegistry();
-    const conversationEvents = new ConversationEventHub();
-    const api = createCoreApi({ ...baseOptions(), rosterRegistry, targetedSends, conversationEvents });
+    const chatEvents = new ChatEventHub();
+    const api = createCoreApi({ ...baseOptions(), rosterRegistry, targetedSends, chatEvents });
 
-    const roster: ConversationRosterProvider = {
+    const roster: ChatRosterProvider = {
       channelType: 'teams',
-      getRoster: async () => ({ conversationType: 'group', participants: [], partial: false }),
+      getRoster: async () => ({ chatType: 'group', participants: [], partial: false }),
     };
     api.registerRosterProvider?.('plugin-teams', roster);
     assert.deepEqual(rosterRegistry.types(), ['teams']);
     assert.deepEqual(await rosterRegistry.getRoster('teams', 'c1'), {
-      conversationType: 'group',
+      chatType: 'group',
       participants: [],
       partial: false,
     });
@@ -72,11 +72,11 @@ describe('createCoreApi — #330 optional group capabilities', () => {
     assert.equal(targetedSends.get('teams'), sender);
 
     const kinds: string[] = [];
-    conversationEvents.subscribe((e) => kinds.push(e.kind));
-    api.emitConversationEvent?.({
+    chatEvents.subscribe((e) => kinds.push(e.kind));
+    api.emitChatEvent?.({
       kind: 'members_added',
       channelId: 'de.byte5.channel.teams',
-      conversationId: 'c1',
+      chatId: 'c1',
       members: [],
       occurredAt: '2026-08-21T10:00:00.000Z',
     });
@@ -108,15 +108,15 @@ describe('createCoreApi — co-invitation of a team (ADR-0386)', () => {
   });
 
   it('registers the provider per channel type and drops it with its channel', async () => {
-    const coInvites = new ChannelProviderRegistry<ConversationCoInviteProvider>('coInvite');
+    const coInvites = new ChannelProviderRegistry<ChatCoInviteProvider>('coInvite');
     const api = createCoreApi({ ...baseOptions(), coInvites });
-    const provider: ConversationCoInviteProvider = {
+    const provider: ChatCoInviteProvider = {
       channelType: 'slack',
       invite: async () => ({ status: 'invited' }),
     };
     api.registerCoInviteProvider?.('@idaria/channel-slack', provider);
     assert.deepEqual(
-      await coInvites.get('slack')?.invite({ conversationId: 'C1', leadChannelKey: 'a', memberChannelKey: 'b' }),
+      await coInvites.get('slack')?.invite({ chatId: 'C1', leadChannelKey: 'a', memberChannelKey: 'b' }),
       { status: 'invited' },
     );
     // One owner per channel type: another plugin cannot take it over.

@@ -117,7 +117,7 @@ const MAX_TEAM_AGENTS_WALKED = 1024;
 function inviteView(record: TeamInviteRecord, slugs: ReadonlyMap<string, string>): Record<string, unknown> {
   return {
     channel_type: record.channelType,
-    conversation_id: record.conversationId,
+    chat_id: record.chatId,
     lead: slugs.get(record.leadAgentId) ?? record.leadAgentId,
     member: slugs.get(record.memberAgentId) ?? record.memberAgentId,
     scope_id: record.scopeId,

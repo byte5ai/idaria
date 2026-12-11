@@ -162,7 +162,7 @@ export const mkShape = (canary: string, owners: readonly UserKey[], originAgent:
   owners,
   visibility: 'private',
   originAgent,
-  authorship: 'conversation',
+  authorship: 'chat',
   provenance: 'protected',
 });
 

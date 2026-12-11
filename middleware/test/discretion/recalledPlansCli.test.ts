@@ -87,9 +87,9 @@ function groupTurn(members: string[]) {
       userId: members[0],
       origin: {
         channelType: 'teams',
-        scope: { kind: 'conversation', conversationId: 'team' },
-        conversationType: 'group',
-        channelConversationId: 'team',
+        scope: { kind: 'chat', chatId: 'team' },
+        chatType: 'group',
+        channelChatId: 'team',
       },
     } as ChatTurnInput,
     participants,

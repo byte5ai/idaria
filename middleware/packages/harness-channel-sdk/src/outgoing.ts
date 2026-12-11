@@ -133,12 +133,12 @@ export interface SemanticAnswer {
 
   /**
    * True when persisted memory could actually have CHANGED this answer —
-   * topical recall (an entity / FTS hit from outside the live conversation
+   * topical recall (an entity / FTS hit from outside the live chat
    * window), a cross-session plan / process / insight, or a successful read of
    * a memory file. Connectors use it to gate memory-bypass affordances (Teams'
    * "🔄 Fresh Check" button).
    *
-   * The verbatim tail of the running conversation and the read-convention's
+   * The verbatim tail of the running chat and the read-convention's
    * `/memories` directory listing do NOT set it: they occur on nearly every
    * turn and a memory-free re-run would not change the answer on either.
    * Absent/false therefore means the affordance should not be offered.

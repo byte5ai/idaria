@@ -7,7 +7,7 @@
  * `BotRow`. What is pinned here:
  *
  *   - a turn through agent X's bot goes to X, exclusively, whatever the group
- *     conversation is bound to and whatever the sender selected;
+ *     chat is bound to and whatever the sender selected;
  *   - two agent bots and the shared bot in one Telegram group stay apart;
  *   - `/agent` sent to an own bot answers whose bot it is and stores nothing;
  *   - the bot of a deleted agent is refused, never answered by someone else;
@@ -132,7 +132,7 @@ test("a group binding or a sender's selection never takes an agent's own bot", a
     snapshot({
       channelBindings: [{ channelType: 'telegram', channelKey: GROUP, agentId: OTTO_ID, createdAt: new Date(0) }],
       selections: [
-        { channelType: 'telegram', conversationKey: MIRA_BOT, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },
+        { channelType: 'telegram', chatKey: MIRA_BOT, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },
       ],
     }),
   );
@@ -149,7 +149,7 @@ test('without an own bot the shared bot keeps the selection and default path', a
   const resolver = await resolverFor(
     snapshot({
       selections: [
-        { channelType: 'telegram', conversationKey: GROUP, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },
+        { channelType: 'telegram', chatKey: GROUP, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },
       ],
     }),
   );
@@ -213,7 +213,7 @@ function teamsSnapshot(): ConfigSnapshot {
     bots: [{ channelType: 'teams', channelKey: MONA_BOT, agentId: MONA_ID }],
     // A selection someone stored in Mona's personal bot chat before S7.
     selections: [
-      { channelType: 'teams', conversationKey: PERSONAL_CHAT, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },
+      { channelType: 'teams', chatKey: PERSONAL_CHAT, principal: SENDER, agentId: OTTO_ID, selectedAt: new Date(0) },
     ],
   };
 }

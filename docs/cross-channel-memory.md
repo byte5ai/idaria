@@ -1,13 +1,13 @@
-# Cross-Channel Conversation Memory
+# Cross-Channel Chat Memory
 
 | | |
 |---|---|
 | **Status** | Proposed |
-| **Capabilities (manifest refs)** | `platformIdentity@1`, `crossChannelConversationMemory@1` |
-| **Service-registry keys (runtime)** | `platformIdentity`, `crossChannelConversationMemory` |
-| **Plugins (provider candidates)** | `@idaria/platform-identity-neon`, `@idaria/platform-identity-inmemory`, `@idaria/cross-channel-conversation-memory-neon`, `@idaria/cross-channel-conversation-memory-inmemory` |
+| **Capabilities (manifest refs)** | `platformIdentity@1`, `crossChannelChatMemory@1` |
+| **Service-registry keys (runtime)** | `platformIdentity`, `crossChannelChatMemory` |
+| **Plugins (provider candidates)** | `@idaria/platform-identity-neon`, `@idaria/platform-identity-inmemory`, `@idaria/cross-channel-chat-memory-neon`, `@idaria/cross-channel-chat-memory-inmemory` |
 | **Owners** | idaria-middleware (providers); idaria-ui Tier-2 agent runtime (first consumer); channel-plugin maintainers (write path) |
-| **Depends on** | `plugin-api` PluginContext / capability resolver, `harness-channel-sdk` `ConversationHistoryStore` contract, `harness-plugin-privacy-shield` (soft), `harness-agent-runtime` `TurnContextValue` extension (specified in §10) |
+| **Depends on** | `plugin-api` PluginContext / capability resolver, `harness-channel-sdk` `ChatHistoryStore` contract, `harness-plugin-privacy-shield` (soft), `harness-agent-runtime` `TurnContextValue` extension (specified in §10) |
 
 ## 1. Context & Motivation
 
@@ -15,21 +15,21 @@
 then opens the idaria-ui desktop app at the office. The Tier-2
 agent runtime in idaria-ui materializes the prior context across channels
 for seamless continuity. idaria-ui CONCEPT.md v0.7 declares a hard
-`requires: ['chatAgent@1', 'memoryStore@1', 'crossChannelConversationMemory@1']`
+`requires: ['chatAgent@1', 'memoryStore@1', 'crossChannelChatMemory@1']`
 and treats cross-channel memory as an idaria-core responsibility.
 
 **Today's state in idaria main.**
 
-- `ConversationHistoryStore` (`middleware/packages/harness-channel-sdk/src/stores.ts:29`):
+- `ChatHistoryStore` (`middleware/packages/harness-channel-sdk/src/stores.ts:29`):
   `get(scope)`, `append(scope, turn)`, optional `clear(scope)`. The
-  canonical `ConversationTurn` is `{ userMessage, assistantAnswer, timestampMs? }`
+  canonical `ChatHistoryTurn` is `{ userMessage, assistantAnswer, timestampMs? }`
   (`stores.ts:15`).
-- `InMemoryConversationHistoryStore`
-  (`middleware/packages/harness-channel-sdk/src/inMemoryConversationHistory.ts:59`):
+- `InMemoryChatHistoryStore`
+  (`middleware/packages/harness-channel-sdk/src/inMemoryChatHistory.ts:59`):
   10 turns per scope, 2h TTL, 500 scopes LRU, in-process volatile,
   not concurrency-safe across processes. Does **not** formally implement
-  `ConversationHistoryStore` and defines its own internal
-  `ConversationTurn` with required `at: number` (pre-existing tech-debt
+  `ChatHistoryStore` and defines its own internal
+  `ChatHistoryTurn` with required `at: number` (pre-existing tech-debt
   noted in §7.2).
 - `ChannelUserRef` (`incoming.ts`): `{ kind, id, displayName?, email? }`
   with closed-union `kind`. `PlatformIdentity` is platform-local
@@ -80,7 +80,7 @@ The RFC introduces **two capabilities**, deliberately separated:
 
 - `platformIdentity@1` — resolves `ChannelUserRef → stable userId`,
   manages identity merges, handles GDPR forget.
-- `crossChannelConversationMemory@1` — append-only durable conversation
+- `crossChannelChatMemory@1` — append-only durable chat
   log keyed by `(tenantId, userId, channel, createdAt)`. Requires
   `platformIdentity@1`.
 
@@ -89,8 +89,8 @@ mirroring `@idaria/knowledge-graph-neon` /
 `@idaria/knowledge-graph-inmemory`:
 
 - `@idaria/platform-identity-neon` + `@idaria/platform-identity-inmemory`
-- `@idaria/cross-channel-conversation-memory-neon` +
-  `@idaria/cross-channel-conversation-memory-inmemory`
+- `@idaria/cross-channel-chat-memory-neon` +
+  `@idaria/cross-channel-chat-memory-inmemory`
 
 The kernel allows only **one** provider per capability
 (`ServicesAccessor.provide` throws on duplicate; `pluginContext.ts:323-325`).
@@ -99,7 +99,7 @@ Operators pick Neon for production, in-memory for CI / smoke / local-dev.
 ### 3.1 In-memory sibling semantics (operational reality)
 
 - Process-local, not concurrency-safe across processes (same caveat as
-  `InMemoryConversationHistoryStore`).
+  `InMemoryChatHistoryStore`).
 - All state lost on restart.
 - **Not supported for multi-pod deployments** — cross-pod continuity is
   impossible without a shared store.
@@ -250,7 +250,7 @@ invoking the agent runtime. The channel adapter then makes the resolved
 `userRef` and `userId` available to downstream code via the
 `TurnContextValue` extension specified in §10.
 
-## 5. Storage backend (Neon variant) — `crossChannelConversationMemory@1`
+## 5. Storage backend (Neon variant) — `crossChannelChatMemory@1`
 
 Postgres only, no pgvector for v1. Connection pool, migrations, tenant
 binding mirror `@idaria/knowledge-graph-neon` precisely.
@@ -260,7 +260,7 @@ binding mirror `@idaria/knowledge-graph-neon` precisely.
 - Pool: `createNeonPool(await ctx.secrets.get('database_url'))`
   (`harness-knowledge-graph-neon/src/plugin.ts:117,138`).
 - Migrations: file-based `.sql` under
-  `middleware/packages/harness-cross-channel-conversation-memory-neon/src/migrations/`,
+  `middleware/packages/harness-cross-channel-chat-memory-neon/src/migrations/`,
   tracked in a `_ccm_migrations` table, applied in a transaction.
 - If `database_url` is missing the plugin publishes **no** capability
   and `activate()` returns a no-op handle, mirroring the KG plugin's
@@ -406,28 +406,28 @@ adapter drains the local buffer into the durable outbox.
 The adapter emits `ccm_outbox_local_dropped_total` per dropped entry
 so operators can alert on extended outages.
 
-## 6. Capability API — `crossChannelConversationMemory@1`
+## 6. Capability API — `crossChannelChatMemory@1`
 
 ```ts
 // Constants
-export const CROSS_CHANNEL_CONVERSATION_MEMORY_SERVICE =
-  'crossChannelConversationMemory';
-export const CROSS_CHANNEL_CONVERSATION_MEMORY_CAPABILITY =
-  'crossChannelConversationMemory@1';
+export const CROSS_CHANNEL_CHAT_MEMORY_SERVICE =
+  'crossChannelChatMemory';
+export const CROSS_CHANNEL_CHAT_MEMORY_CAPABILITY =
+  'crossChannelChatMemory@1';
 
-// The canonical ConversationTurn is the one in
+// The canonical ChatHistoryTurn is the one in
 // harness-channel-sdk/src/stores.ts:15 — { userMessage; assistantAnswer; timestampMs? }.
-// The internal type in inMemoryConversationHistory.ts is legacy tech-debt
+// The internal type in inMemoryChatHistory.ts is legacy tech-debt
 // (§7.2) and is NOT the contract this capability speaks.
 
-export interface CrossChannelConversationMemoryCapability {
+export interface CrossChannelChatMemoryCapability {
   appendTurn(args: {
     tenantId: string;
     userId: string;             // resolved upstream via platformIdentity@1
     channelKind: string;
     channelScope: string;
     canvasSessionId?: string;
-    turn: ConversationTurn;     // canonical: stores.ts shape
+    turn: ChatHistoryTurn;     // canonical: stores.ts shape
     toolCalls?: unknown;
     metadata?: Record<string, unknown>;
   }): Promise<{ messageId: string }>;
@@ -444,12 +444,12 @@ export interface CrossChannelConversationMemoryCapability {
     },
   ): Promise<CrossChannelTurn[]>;
 
-  // Compat shim for today's ConversationHistoryStore.get() callers.
+  // Compat shim for today's ChatHistoryStore.get() callers.
   getByChannelScope(
     tenantId: string,
     channelScope: string,
     limit: number,
-  ): Promise<ConversationTurn[]>;
+  ): Promise<ChatHistoryTurn[]>;
 
   forgetByUser(
     tenantId: string,
@@ -476,7 +476,7 @@ export class CcmAppendError extends Error {
   readonly clientMessageId: string;   // always set; idempotency key
 }
 
-export interface CrossChannelTurn extends ConversationTurn {
+export interface CrossChannelTurn extends ChatHistoryTurn {
   id: string;
   channelKind: string;
   channelScope: string;
@@ -490,31 +490,31 @@ export interface CrossChannelTurn extends ConversationTurn {
 
 Service-registry contract:
 
-- Manifest declares `provides: ["crossChannelConversationMemory@1"]`.
+- Manifest declares `provides: ["crossChannelChatMemory@1"]`.
 - Plugin code calls
-  `ctx.services.provide(CROSS_CHANNEL_CONVERSATION_MEMORY_SERVICE, impl)`.
+  `ctx.services.provide(CROSS_CHANNEL_CHAT_MEMORY_SERVICE, impl)`.
 - Consumers call
-  `ctx.services.get<CrossChannelConversationMemoryCapability>(CROSS_CHANNEL_CONVERSATION_MEMORY_SERVICE)`.
+  `ctx.services.get<CrossChannelChatMemoryCapability>(CROSS_CHANNEL_CHAT_MEMORY_SERVICE)`.
 
-### Relation to `ConversationHistoryStore`
+### Relation to `ChatHistoryStore`
 
-The `ConversationHistoryStore` interface (`stores.ts:29`) stays
+The `ChatHistoryStore` interface (`stores.ts:29`) stays
 unchanged. The new capability is **durable backing**.
-`InMemoryConversationHistoryStore` stays alive as a per-channel hot
+`InMemoryChatHistoryStore` stays alive as a per-channel hot
 cache — the 10-turn read path stays fast and offline-tolerant. The
-bridge is the new `DurableConversationHistoryStore` adapter (§7).
+bridge is the new `DurableChatHistoryStore` adapter (§7).
 
 ## 7. Write path & adapter
 
 ### 7.1 Adapter overview
 
-`DurableConversationHistoryStore` in
-`middleware/packages/harness-channel-sdk/src/durableConversationHistory.ts`
-implements `ConversationHistoryStore` from `stores.ts` cleanly and fans
+`DurableChatHistoryStore` in
+`middleware/packages/harness-channel-sdk/src/durableChatHistory.ts`
+implements `ChatHistoryStore` from `stores.ts` cleanly and fans
 out:
 
 - `append(scope, turn)`:
-  1. delegate to an inner `InMemoryConversationHistoryStore` (ring-buffer
+  1. delegate to an inner `InMemoryChatHistoryStore` (ring-buffer
      semantics, unchanged) after the type bridge below,
   2. enqueue a `appendTurn` call to the capability with the userId /
      tenantId resolved from `turnContext.current()` (§10).
@@ -526,13 +526,13 @@ out:
 Latency stays on the in-memory path. Durable write is best-effort; the
 hot turn never blocks on the capability call.
 
-### 7.2 Type bridge — the two `ConversationTurn`s
+### 7.2 Type bridge — the two `ChatHistoryTurn`s
 
-The SDK has two `ConversationTurn` types today (pre-existing tech-debt,
+The SDK has two `ChatHistoryTurn` types today (pre-existing tech-debt,
 predates this RFC):
 
 - `stores.ts:15` — public contract, `timestampMs?` optional.
-- `inMemoryConversationHistory.ts:23` — internal, `at: number` required.
+- `inMemoryChatHistory.ts:23` — internal, `at: number` required.
 
 The adapter implements the **`stores.ts` contract**, accepting
 `{ userMessage, assistantAnswer, timestampMs? }`. When delegating to the
@@ -551,10 +551,10 @@ types, but is out of scope here.
 ### 7.3 Capability discovery & graceful degradation
 
 The adapter calls
-`ctx.services.get<CrossChannelConversationMemoryCapability>(CROSS_CHANNEL_CONVERSATION_MEMORY_SERVICE)`
+`ctx.services.get<CrossChannelChatMemoryCapability>(CROSS_CHANNEL_CHAT_MEMORY_SERVICE)`
 at construction. If the capability is not registered (CI / dev / Neon
 plugin absent), the adapter behaves identically to
-`InMemoryConversationHistoryStore`. No breaking change.
+`InMemoryChatHistoryStore`. No breaking change.
 
 ### 7.4 Failure handling — structured error taxonomy
 
@@ -587,8 +587,8 @@ per failure with the `code` label. v1 metrics surface is plugin-internal
 
 Each of `harness-channel-teams`, `harness-channel-slack`,
 `harness-channel-telegram`, `harness-channel-web-chat` replaces its
-`new InMemoryConversationHistoryStore()` call site with
-`new DurableConversationHistoryStore(...)` in its own PR. Channel teams
+`new InMemoryChatHistoryStore()` call site with
+`new DurableChatHistoryStore(...)` in its own PR. Channel teams
 review independently. Roll-back is per-channel.
 
 ## 8. Privacy & redaction
@@ -696,7 +696,7 @@ Audit rows are themselves subject to retention:
 
 ```
 forgetUser(tenantId, userId)         // on platformIdentity@1
-  → forgetByUser(tenantId, userId)   // on crossChannelConversationMemory@1
+  → forgetByUser(tenantId, userId)   // on crossChannelChatMemory@1
 ```
 
 Both run in a single application-level transaction in the destination
@@ -708,11 +708,11 @@ DB:
 4. Insert audit row (`op='forget_user'`)
 
 The channel plugins' in-memory hot caches
-(`InMemoryConversationHistoryStore`) are **not** purged automatically —
+(`InMemoryChatHistoryStore`) are **not** purged automatically —
 they are scope-keyed, not user-keyed, and they naturally expire within
 2 hours of inactivity. For strict-compliance tenants, the adapter
 exposes `clearHotCacheForUser(userId)` (a new optional method on
-`DurableConversationHistoryStore`) that walks its inner store and drops
+`DurableChatHistoryStore`) that walks its inner store and drops
 buckets whose recent turns contain the target user. v1 ships the method
 but does not invoke it from `forgetUser` automatically; the tenant
 admin tool decides.
@@ -730,7 +730,7 @@ limitation; tenants requiring strict erasure must enable
 ### 9.1 Primary
 
 **idaria-ui Tier-2 agent runtime** — reads `getRecentByUser` at
-turn-start, writes through `DurableConversationHistoryStore` after each
+turn-start, writes through `DurableChatHistoryStore` after each
 turn. Mechanics in §10.
 
 ### 9.2 Plausible next consumers (no commitment in v1)
@@ -748,7 +748,7 @@ turn. Mechanics in §10.
 - `QualityGuard` has no cross-channel signal need.
 
 Consumers discover the capability via
-`ctx.services.get<CrossChannelConversationMemoryCapability>(CROSS_CHANNEL_CONVERSATION_MEMORY_SERVICE)`.
+`ctx.services.get<CrossChannelChatMemoryCapability>(CROSS_CHANNEL_CHAT_MEMORY_SERVICE)`.
 Absence degrades gracefully — empty arrays, no error.
 
 ## 10. Primary consumer mechanics — idaria-ui Tier-2 agent runtime
@@ -796,12 +796,12 @@ retroactively — no duplicate work.
 turn-start
   ├─ channel adapter (already populated):
   │     turnContext.run({ ...prev, tenantId, originatorUserRef, originatorUserId }, ...)
-  ├─ READ : crossChannelConversationMemory.getRecentByUser(tenantId, userId, {...})
+  ├─ READ : crossChannelChatMemory.getRecentByUser(tenantId, userId, {...})
   ├─ build prompt   (system + cross-channel summary block + current session turns + user message)
   ├─ chatAgent.invoke(prompt)
-  ├─ WRITE: DurableConversationHistoryStore.append(scope, turn)
+  ├─ WRITE: DurableChatHistoryStore.append(scope, turn)
   │            → reads tenantId, originatorUserId from turnContext
-  │            → calls crossChannelConversationMemory.appendTurn(...)
+  │            → calls crossChannelChatMemory.appendTurn(...)
 turn-end
 ```
 
@@ -869,7 +869,7 @@ await durableStore.append(scope, { userMessage, assistantAnswer, timestampMs });
 
 The adapter reads `tenantId` and `originatorUserId` from
 `turnContext.current()` and calls
-`crossChannelConversationMemory.appendTurn({ tenantId, userId, channelKind, channelScope, turn, ... })`.
+`crossChannelChatMemory.appendTurn({ tenantId, userId, channelKind, channelScope, turn, ... })`.
 The agent runtime never blocks on this.
 
 ### 10.6 Relevance strategy
@@ -1016,26 +1016,26 @@ migrates.
 
 ## 14. Plugin manifests
 
-### 14.1 `@idaria/cross-channel-conversation-memory-neon` (sketch)
+### 14.1 `@idaria/cross-channel-chat-memory-neon` (sketch)
 
 ```yaml
 schema_version: "1"
 identity:
-  id: "@idaria/cross-channel-conversation-memory-neon"
-  name: "Cross-Channel Conversation Memory (Neon Postgres)"
+  id: "@idaria/cross-channel-chat-memory-neon"
+  name: "Cross-Channel Chat Memory (Neon Postgres)"
   version: "0.1.0"
   kind: "system-function"
-  domain: "core.conversation-memory"
-  description: "Durable per-user conversation log across channels. Neon
-    Postgres backend. Provides crossChannelConversationMemory@1.
+  domain: "core.chat-memory"
+  description: "Durable per-user chat log across channels. Neon
+    Postgres backend. Provides crossChannelChatMemory@1.
     Requires platformIdentity@1. Mutual exclusion with
-    @idaria/cross-channel-conversation-memory-inmemory."
+    @idaria/cross-channel-chat-memory-inmemory."
 compat:
   core: ">=2.0 <3.0"
   node: ">=20"
 lifecycle: { entry: "dist/plugin.js" }
 provides:
-  - "crossChannelConversationMemory@1"
+  - "crossChannelChatMemory@1"
 requires:
   - "platformIdentity@1"
 setup:
@@ -1079,15 +1079,15 @@ operator must therefore install upstream providers first.
 
 | # | PR title (conventional commit) | Adds / changes | Deploy-prerequisite |
 |---|---|---|---|
-| **1** | `docs(rfc): cross-channel conversation memory + platform identity` | This RFC, `middleware-agent-handoff.md` Phase 13 entry, CHANGELOG | — |
+| **1** | `docs(rfc): cross-channel chat memory + platform identity` | This RFC, `middleware-agent-handoff.md` Phase 13 entry, CHANGELOG | — |
 | 2 | `feat(harness-platform-identity-*): provide platformIdentity@1 (neon + inmemory)` | Two new packages, migrations (`_pi_migrations`, `platform_identities`), full impl | — |
-| 3 | `feat(harness-cross-channel-conversation-memory-*): provide crossChannelConversationMemory@1 (neon + inmemory)` | Two new packages, migrations (`_ccm_migrations`, `cross_channel_messages`, `ccm_user_quotas`, `ccm_outbox`, `ccm_audit_events`), full impl, `ccm-gc` + `ccm-outbox` jobs | PR 2 deployed first |
-| 4 | `feat(harness-channel-sdk): DurableConversationHistoryStore adapter + TurnContextValue extension` | New `durableConversationHistory.ts`; `TurnContextValue` gains `tenantId?`, `originatorUserRef?`, `originatorUserId?` (additive, optional fields) | PR 3 deployed if durable mode used |
-| 5 | `feat(harness-channel-teams): opt into DurableConversationHistoryStore` | Swap store construction; populate `TurnContextValue` extensions at ingress | PR 4 deployed |
-| 6 | `feat(harness-channel-slack): opt into DurableConversationHistoryStore` | " | PR 4 deployed |
-| 7 | `feat(harness-channel-telegram): opt into DurableConversationHistoryStore` | " | PR 4 deployed |
-| 8 | `feat(harness-channel-web-chat): opt into DurableConversationHistoryStore` | " | PR 4 deployed |
-| 9 | `feat(agent runtime): consume crossChannelConversationMemory@1` *(in idaria-ui repo)* | Read-at-turn-start, summary block, write via adapter | PRs 3+4 deployed |
+| 3 | `feat(harness-cross-channel-chat-memory-*): provide crossChannelChatMemory@1 (neon + inmemory)` | Two new packages, migrations (`_ccm_migrations`, `cross_channel_messages`, `ccm_user_quotas`, `ccm_outbox`, `ccm_audit_events`), full impl, `ccm-gc` + `ccm-outbox` jobs | PR 2 deployed first |
+| 4 | `feat(harness-channel-sdk): DurableChatHistoryStore adapter + TurnContextValue extension` | New `durableChatHistory.ts`; `TurnContextValue` gains `tenantId?`, `originatorUserRef?`, `originatorUserId?` (additive, optional fields) | PR 3 deployed if durable mode used |
+| 5 | `feat(harness-channel-teams): opt into DurableChatHistoryStore` | Swap store construction; populate `TurnContextValue` extensions at ingress | PR 4 deployed |
+| 6 | `feat(harness-channel-slack): opt into DurableChatHistoryStore` | " | PR 4 deployed |
+| 7 | `feat(harness-channel-telegram): opt into DurableChatHistoryStore` | " | PR 4 deployed |
+| 8 | `feat(harness-channel-web-chat): opt into DurableChatHistoryStore` | " | PR 4 deployed |
+| 9 | `feat(agent runtime): consume crossChannelChatMemory@1` *(in idaria-ui repo)* | Read-at-turn-start, summary block, write via adapter | PRs 3+4 deployed |
 
 PR 1 is **docs-only** and lands first to lock the contract for Codex
 review. End-to-end verification of the capability happens at PR 3
@@ -1130,5 +1130,5 @@ the exact filename and one-line purpose.
 - **Multi-tenant per plugin instance** — today single-tenant per
   activate, matching KG; multi-tenant would need per-call enforcement
   and is a separate decision.
-- **Unify the two SDK `ConversationTurn` types** — pre-existing
+- **Unify the two SDK `ChatHistoryTurn` types** — pre-existing
   tech-debt (§7.2). Cleanup-only PR, no consumer impact.

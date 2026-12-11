@@ -82,7 +82,7 @@ export interface StepMeta {
   triggerOrigin?: WorkflowTriggerOrigin | null;
   /**
    * The run's workflow id. A `say` step's floor is derived from it: the target
-   * conversation's ephemeral attachment must belong to THIS workflow. Optional
+   * chat's ephemeral attachment must belong to THIS workflow. Optional
    * for the same back-compat reason as the fields above — preview runs and
    * tests have no workflow row, and a say there simply finds no floor.
    */

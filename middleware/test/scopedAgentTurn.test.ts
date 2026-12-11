@@ -140,7 +140,7 @@ const REQUEST: ScopedAgentTurnRequest = {
   agentSlug: 'mara',
   sessionKey: 'fac-7',
   channelType: 'teams',
-  conversationId: '19:offsite@thread.v2',
+  chatId: '19:offsite@thread.v2',
   input: 'Summarise where we are.',
   scopeId: SCOPE_ID,
   processId: 'fac-7',
@@ -277,7 +277,7 @@ describe('#2090 agentTurn@2', () => {
 
   it('passes the stated target on to the authorization', async () => {
     const h = harness();
-    const target = { kind: 'conversation' as const, channelType: 'teams', conversationId: '19:offsite@thread.v2' };
+    const target = { kind: 'chat' as const, channelType: 'teams', chatId: '19:offsite@thread.v2' };
     await h.service.runTurn({ ...REQUEST, target });
     assert.deepEqual(h.authorized[0]?.target, target);
   });

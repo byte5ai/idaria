@@ -1,8 +1,8 @@
 // What the agent runtime asks the kernel about a moderator at turn time
-// (#2043), published as `moderatorConversations`:
+// (#2043), published as `moderatorChats`:
 //
 //   isEngineDriven  the engine holds the agent's message subscription for the
-//                   conversation, so it drives every turn there and a
+//                   chat, so it drives every turn there and a
 //                   channel-started turn is suppressed;
 //   isEngineUsable  a moderation can actually be run for this agent. If
 //                   not, a moderator says that moderation is not set up
@@ -16,7 +16,7 @@
 
 import type { ModeratorRuntimeLookup, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
-import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
+import type { ChatMessageHub } from '../channels/chatMessages/hub.js';
 import type { OwnBotPostLog } from '../channels/ownBotPostLog.js';
 import type { AddressedMessageRouter } from '../channels/addressedMessageRouter.js';
 import type { LinkRequestRouter } from '../channels/linkRequestRouter.js';
@@ -27,7 +27,7 @@ import {
 } from './moderatorGuard.js';
 
 /** Service name; the agent runtime plugin declares it under `optional_requires`. */
-export const MODERATOR_CONVERSATIONS_SERVICE = 'moderatorConversations';
+export const MODERATOR_CHATS_SERVICE = 'moderatorChats';
 
 export type EngineUnusableReason =
   | 'none'
@@ -81,17 +81,17 @@ export function engineUsability(sources: ModerationEngineSources, reported: unkn
 
 export function createModeratorRuntimeLookup(deps: {
   getRegistry: () => AgentRuntimeRegistry | undefined;
-  getMessages: () => Pick<ConversationMessageHub, 'readsEverything'> | undefined;
+  getMessages: () => Pick<ChatMessageHub, 'readsEverything'> | undefined;
   engineSources: () => ModerationEngineSources;
   /** The state object the engine plugin publishes, or `undefined`. */
   reportedEngineState: () => unknown;
-  /** Counts own-bot posts per agent and conversation. */
+  /** Counts own-bot posts per agent and chat. */
   ownPosts?: OwnBotPostLog;
   /** #2089 — private messages of participants; absent without a database. */
   getPrivateMessages?: () => Pick<PrivateMessageRouter, 'route'> | undefined;
   /** #2089 — who answers a message that addresses the agent in follow-up. */
   getAddressedMessages?: () => Pick<AddressedMessageRouter, 'route'> | undefined;
-  /** #2089 — a link request in a conversation no process of the agent reads. */
+  /** #2089 — a link request in a chat no process of the agent reads. */
   getLinkRequests?: () => Pick<LinkRequestRouter, 'route'> | undefined;
 }): ModeratorRuntimeLookup {
   return {
@@ -105,7 +105,7 @@ export function createModeratorRuntimeLookup(deps: {
     addressedTurn: async (agentSlug, message) => {
       if ((await deps.getAddressedMessages?.()?.route({ agentSlug, ...message })) === true) return true;
       // #2089 — not a message for a listening process: maybe a request to
-      // link this conversation as a session conversation (spec 2043 §5.3).
+      // link this chat as a session chat (spec 2043 §5.3).
       const agent = deps.getRegistry()?.get(agentSlug)?.agent;
       const router = deps.getLinkRequests?.();
       if (!agent || !router) return false;
@@ -114,11 +114,11 @@ export function createModeratorRuntimeLookup(deps: {
       return taken.answer !== undefined ? { answer: taken.answer } : true;
     },
     ...(deps.ownPosts ? { ownPostCount: deps.ownPosts.count } : {}),
-    isEngineDriven: (agentSlug, channelType, conversationId) =>
+    isEngineDriven: (agentSlug, channelType, chatId) =>
       // #2089 — a subscription of either major that reads every message. A
       // process that only gets ADDRESSED messages (its follow-up) does not
-      // drive the conversation: the moderator's ordinary turn still runs.
-      deps.getMessages()?.readsEverything({ agentSlug, channelType, conversationId }) === true,
+      // drive the chat: the moderator's ordinary turn still runs.
+      deps.getMessages()?.readsEverything({ agentSlug, channelType, chatId }) === true,
     isEngineUsable: (agentSlug) => {
       const usability = engineUsability(deps.engineSources(), deps.reportedEngineState());
       if (!usability.usable) return false;

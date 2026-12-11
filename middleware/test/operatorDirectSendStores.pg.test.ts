@@ -19,6 +19,7 @@ import { createOperatorDirectSendService } from '../src/channels/operatorDirectS
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import type { DirectMessagePolicy } from '../src/channels/operatorDirectSend/policy.js';
 import { PostgresSendLogStore, type NewSendRow } from '../src/channels/operatorDirectSend/sendLog.js';
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -69,6 +70,8 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
     const sql = await readFile(MIGRATION, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    // The send log reads today's column name (core 0161).
+    await applyChatRename(pool);
     grants = new PostgresDirectMessageGrantStore(pool);
     log = new PostgresSendLogStore(pool);
   });
@@ -129,11 +132,11 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
     const again = await log.withPluginLock('@t/settle', (tx) =>
       tx.insert(row({ pluginId: '@t/settle', idempotencyKeyHash: key, outcome: 'sending', keyHeld: true })),
     );
-    await log.settle(again, { outcome: 'delivered', messageId: 'm-1', conversationId: 'c-1', keyHeld: true });
+    await log.settle(again, { outcome: 'delivered', messageId: 'm-1', chatId: 'c-1', keyHeld: true });
     const held = await log.findHeld('@t/settle', key);
     assert.equal(held?.outcome, 'delivered');
     assert.equal(held?.messageId, 'm-1');
-    assert.equal(held?.conversationId, 'c-1');
+    assert.equal(held?.chatId, 'c-1');
   });
 
   it('marks a stale reservation outcome_unknown and keeps its key', async () => {

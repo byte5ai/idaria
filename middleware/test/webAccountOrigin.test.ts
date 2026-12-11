@@ -26,7 +26,7 @@ describe('#1774 — web account origin', () => {
     assert.deepEqual(webAccountOrigin(ANNA), {
       channelType: 'http',
       scope: { kind: 'personal', userId: ANNA },
-      conversationType: 'direct',
+      chatType: 'direct',
     });
   });
 

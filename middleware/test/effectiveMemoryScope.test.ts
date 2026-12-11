@@ -175,7 +175,7 @@ test('core stays READABLE in every branch, but writable only context-free', () =
   assert.ok(effectiveMemoryScope('public', contextFreeAxes()).includes('core'));
   assert.ok(effectiveMemoryScope('public', channelAxes('teams~c1')).includes('ro:core'));
   // enforce-strict keeps the shared NOTES readable but not the transcripts:
-  // every conversation's transcript sits in one flat tree, so reading it from
+  // every chat's transcript sits in one flat tree, so reading it from
   // a context turn crossed the very boundary strict exists to hold.
   assert.ok(
     effectiveMemoryScope('public', channelAxes('teams~c1'), {

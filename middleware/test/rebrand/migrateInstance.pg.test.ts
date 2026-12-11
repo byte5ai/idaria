@@ -82,7 +82,7 @@ const q = (s: string): string => `"${s}"`;
 function migrationFile(fold: string): string {
   return `CREATE TABLE IF NOT EXISTS plg_${fold}_things (id serial PRIMARY KEY, label text NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS plg_${fold}_events (id bigserial PRIMARY KEY, kind text NOT NULL CONSTRAINT plg_${fold}_events_kind_check CHECK (kind <> ''), channel_type text);
-CREATE TABLE IF NOT EXISTS plg_${fold}_moderations (id serial PRIMARY KEY, channel_type text NOT NULL, conversation_id text NOT NULL, UNIQUE (channel_type, conversation_id));
+CREATE TABLE IF NOT EXISTS plg_${fold}_moderations (id serial PRIMARY KEY, channel_type text NOT NULL, chat_id text NOT NULL, UNIQUE (channel_type, chat_id));
 CREATE OR REPLACE FUNCTION plg_${fold}_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'plg_${fold}_events is append-only';
@@ -165,7 +165,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
       await c.query(`INSERT INTO plg_${fold}_migrations (filename, checksum) VALUES ('0001_init.sql', $1)`, [sha(migrationFile(fold))]);
       await c.query(`INSERT INTO plg_${fold}_things (label) VALUES ('kept-1'), ('kept-2')`);
       await c.query(`INSERT INTO plg_${fold}_events (kind, channel_type) VALUES ('created', '@omadia/channel-teams')`);
-      await c.query(`INSERT INTO plg_${fold}_moderations (channel_type, conversation_id) VALUES ('@omadia/channel-teams', 'c1'), ('slack', 'c2')`);
+      await c.query(`INSERT INTO plg_${fold}_moderations (channel_type, chat_id) VALUES ('@omadia/channel-teams', 'c1'), ('slack', 'c2')`);
       await c.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON plg_${fold}_migrations FROM ${q(rt)}`);
       await c.query('RESET ROLE');
       await c.query('COMMIT');
@@ -248,7 +248,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
        INSERT INTO notion_pages VALUES ('@omadia/integration-notion', 'p1', 'about @omadia/integration-notion');
        INSERT INTO notion_chunks VALUES ('@omadia/integration-notion', 'p1', 0, 'b');
        INSERT INTO notion_index_meta VALUES ('@omadia/integration-notion', 't');
-       INSERT INTO teams_conversation_refs (conversation_id, bot_app_id, ref) VALUES
+       INSERT INTO teams_chat_refs (chat_id, bot_app_id, ref) VALUES
          ('19:c1', 'bot', '{"conversation":{"id":"19:c1"},"omadiaTeamAadGroupId":"g-1"}');
        INSERT INTO mcp_oauth_tokens (server_id, user_key, access_token_ref, refresh_token_ref, issuer) VALUES
          ('${server}', 'u1', 'token/crm/u1/access', 'token/crm/u1/refresh', 'https://as.example');`,
@@ -447,7 +447,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     assert.equal(count.rows[0]?.n, '2', 'the function body names the renamed table');
     await assert.rejects(() => handle.sql.query(`UPDATE plg_${ARCH_FOLD_NEW}_events SET kind = 'x'`), new RegExp(`plg_${ARCH_FOLD_NEW}_events is append-only`));
     // Plugin-owned rows: id columns rewritten; the append-only log is left and reported.
-    const fac = await handle.sql.query<{ channel_type: string }>(`SELECT channel_type FROM plg_${ARCH_FOLD_NEW}_moderations ORDER BY conversation_id`);
+    const fac = await handle.sql.query<{ channel_type: string }>(`SELECT channel_type FROM plg_${ARCH_FOLD_NEW}_moderations ORDER BY chat_id`);
     assert.deepEqual(fac.rows, [{ channel_type: '@idaria/channel-teams' }, { channel_type: 'slack' }]);
     const ev = await handle.sql.query<{ channel_type: string }>(`SELECT channel_type FROM plg_${ARCH_FOLD_NEW}_events`);
     assert.deepEqual(ev.rows, [{ channel_type: '@omadia/channel-teams' }]);
@@ -476,7 +476,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     assert.deepEqual((await admin.query(`SELECT agent_id FROM notion_chunks`)).rows, [{ agent_id: '@idaria/integration-notion' }]);
     assert.deepEqual((await admin.query(`SELECT agent_id FROM notion_index_meta`)).rows, [{ agent_id: '@idaria/integration-notion' }]);
     assert.deepEqual(await one(`SELECT scope_key, sandbox_ref FROM sandbox_registry`), { scope_key: '@idaria/channel-api::c1', sandbox_ref: 'idaria-sbx-abc' });
-    assert.deepEqual(await one(`SELECT ref FROM teams_conversation_refs`), { ref: { conversation: { id: '19:c1' }, idariaTeamAadGroupId: 'g-1' } });
+    assert.deepEqual(await one(`SELECT ref FROM teams_chat_refs`), { ref: { conversation: { id: '19:c1' }, idariaTeamAadGroupId: 'g-1' } });
 
     // Object names equal those of a fresh install of the renamed plugin, also where the
     // folded prefixes differ in length and Postgres cut the implicit names (geo).

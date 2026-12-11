@@ -123,7 +123,7 @@ describe('memory-access oracle', () => {
       owners: ['alice'],
       visibility: 'private',
       originAgent: 'none',
-      authorship: 'conversation',
+      authorship: 'chat',
       provenance: 'protected',
     });
     assert.equal(expected(alice, 'off', privAlice).allowed, true, 'owner sees own private MK');
@@ -137,7 +137,7 @@ describe('memory-access oracle', () => {
       owners: ['alice'],
       visibility: 'private',
       originAgent: 'boreas',
-      authorship: 'conversation',
+      authorship: 'chat',
       provenance: 'protected',
     });
     assert.equal(
@@ -150,7 +150,7 @@ describe('memory-access oracle', () => {
       owners: ['bob', 'carol'],
       visibility: 'team',
       originAgent: 'boreas',
-      authorship: 'conversation',
+      authorship: 'chat',
       provenance: 'protected',
     });
     assert.equal(
@@ -166,7 +166,7 @@ describe('memory-access oracle', () => {
       owners: ['alice', 'bob'],
       visibility: 'private',
       originAgent: 'atlas',
-      authorship: 'conversation',
+      authorship: 'chat',
       provenance: 'protected',
     });
     assert.equal(expected(room1Alice, 'members', both).allowed, true);
@@ -209,7 +209,7 @@ describe('memory-access oracle', () => {
       owners: ['alice'],
       visibility: 'private',
       originAgent: 'none',
-      authorship: 'conversation',
+      authorship: 'chat',
       provenance: 'stamped-unprotected',
     });
     assert.equal(expected(alice, 'off', stamped).allowed, true);

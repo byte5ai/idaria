@@ -12,7 +12,7 @@
 //   PUT    /recipient-profiles    { recipient_key, timezone?, quiet_from?, quiet_to?, max_per_hour? }
 //   GET    /recipient-grants      ?agent_id= — the explicit targets operators
 //                                  allowed for agents' proactive messages
-//   PUT    /recipient-grants      { agent_id, channel, conversation_id, delivery_ref?, label? }
+//   PUT    /recipient-grants      { agent_id, channel, chat_id, delivery_ref?, label? }
 //   DELETE /recipient-grants/:id  take a grant back: its triggers deliver nothing
 //
 // The kill switch that stops all triggers at once is the execution kill
@@ -23,7 +23,7 @@ import { Router, type Request, type Response } from 'express';
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import { signedInEmail } from '../auth/signedInUser.js';
 import type { RecipientProfileStore } from '../triggers/proactiveGate.js';
-import { conversationIdOf, type RecipientGrant, type RecipientGrantStore } from '../triggers/recipientGrants.js';
+import { chatIdOf, type RecipientGrant, type RecipientGrantStore } from '../triggers/recipientGrants.js';
 import type { TriggerService } from '../triggers/triggerService.js';
 import { spendMonth, type TriggerStore } from '../triggers/triggerStore.js';
 import { triggerSummary } from '../triggers/triggerTools.js';
@@ -45,11 +45,11 @@ export interface OperatorTriggersDeps {
       }
     | undefined;
   /**
-   * The channel's conversation reference for a conversation the instance
+   * The channel's chat reference for a chat the instance
    * already knows (a bot was added there or wrote there), for a grant that
    * names no `delivery_ref`. Undefined = not known.
    */
-  readonly knownConversationRef?: (channel: string, conversationId: string) => Promise<unknown>;
+  readonly knownChatRef?: (channel: string, chatId: string) => Promise<unknown>;
   readonly audit?: (entry: AuditEntryInput) => Promise<void>;
   /** Plugin background jobs and their recovery state (`JobScheduler.list`). */
   readonly jobs?: () => readonly JobStatus[];
@@ -256,18 +256,18 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
     try {
       const deliveryRef =
         parsed.deliveryRef ??
-        (await deps.knownConversationRef?.(parsed.channel, parsed.conversationId)) ??
-        (parsed.channel === 'teams' ? undefined : { conversationId: parsed.conversationId });
+        (await deps.knownChatRef?.(parsed.channel, parsed.chatId)) ??
+        (parsed.channel === 'teams' ? undefined : { chatId: parsed.chatId });
       if (deliveryRef === undefined) {
         res.status(422).json({
-          code: 'triggers.conversation_unknown',
-          message: 'no conversation reference is known for that conversation: add the bot there first, or pass delivery_ref',
+          code: 'triggers.chat_unknown',
+          message: 'no chat reference is known for that chat: add the bot there first, or pass delivery_ref',
         });
         return;
       }
-      // The target is found again by the conversation its reference names.
-      if (conversationIdOf(deliveryRef) !== parsed.conversationId) {
-        res.status(400).json({ code: 'triggers.invalid_grant', message: 'delivery_ref names another conversation than conversation_id' });
+      // The target is found again by the chat its reference names.
+      if (chatIdOf(deliveryRef) !== parsed.chatId) {
+        res.status(400).json({ code: 'triggers.invalid_grant', message: 'delivery_ref names another chat than chat_id' });
         return;
       }
       const grant = await t.grants.grant({ ...parsed, deliveryRef, grantedBy: operator });
@@ -308,14 +308,14 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
 }
 
 const CHANNEL = /^[a-z][a-z0-9_-]{0,63}$/;
-const MAX_CONVERSATION_ID = 512;
+const MAX_CHAT_ID = 512;
 const MAX_LABEL = 200;
 const MAX_REF_BYTES = 8_192;
 
 interface GrantBody {
   readonly agentId: string;
   readonly channel: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly deliveryRef: Record<string, unknown> | undefined;
   readonly label: string | null;
 }
@@ -325,17 +325,17 @@ function parseGrantBody(raw: unknown): GrantBody | string {
   const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const agentId = body['agent_id'];
   const channel = body['channel'];
-  const conversationId = typeof body['conversation_id'] === 'string' ? body['conversation_id'].trim() : '';
+  const chatId = typeof body['chat_id'] === 'string' ? body['chat_id'].trim() : '';
   const ref = body['delivery_ref'];
   const label = body['label'];
   if (typeof agentId !== 'string' || !UUID.test(agentId)) return 'agent_id must be an agent id';
   if (typeof channel !== 'string' || !CHANNEL.test(channel)) return 'channel must be a channel type like teams';
-  if (conversationId === '' || conversationId.length > MAX_CONVERSATION_ID) return 'conversation_id is required';
+  if (chatId === '' || chatId.length > MAX_CHAT_ID) return 'chat_id is required';
   if (ref !== undefined && ref !== null) {
     // A Teams reference carries the `serviceUrl` the shared bot posts to with
-    // its bearer token: it comes only from the bot's own conversation
+    // its bearer token: it comes only from the bot's own chat
     // references, never from a request body.
-    if (channel === 'teams') return 'for teams, omit delivery_ref: the reference is taken from the conversation the bot is in';
+    if (channel === 'teams') return 'for teams, omit delivery_ref: the reference is taken from the chat the bot is in';
     if (typeof ref !== 'object' || Array.isArray(ref)) return 'delivery_ref must be an object';
     if (JSON.stringify(ref).length > MAX_REF_BYTES) return 'delivery_ref is too large';
   }
@@ -345,7 +345,7 @@ function parseGrantBody(raw: unknown): GrantBody | string {
   return {
     agentId,
     channel,
-    conversationId,
+    chatId,
     deliveryRef: ref && typeof ref === 'object' ? (ref as Record<string, unknown>) : undefined,
     label: typeof label === 'string' && label.trim() !== '' ? label.trim() : null,
   };
@@ -357,7 +357,7 @@ function grantView(g: RecipientGrant): Record<string, unknown> {
     id: g.id,
     agentId: g.agentId,
     channel: g.channel,
-    conversationId: g.conversationId,
+    chatId: g.chatId,
     label: g.label,
     grantedBy: g.grantedBy,
     grantedAt: g.grantedAt.toISOString(),

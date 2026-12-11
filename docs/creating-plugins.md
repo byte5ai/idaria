@@ -298,7 +298,7 @@ blueprint:
           working_mode, fast_lane, agent_to_agent, consultation, helper,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
-  adds: [conversation_messages, agent_turn, own_bot_send,
+  adds: [chat_messages, agent_turn, own_bot_send,
          session_capabilities]     # Kern-Dienste nur für Agenten des Blueprints
   requires: [own_bot]
   role_contract: |                 # schließt die Identität jedes Agenten ab
@@ -530,7 +530,7 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
   `not_kernel_attachment` die URL nehmen; scheitert beides, dem Nutzer eine
   sichtbare „Datei konnte nicht zugestellt werden“-Notiz senden.
 
-**Inbound → Turn.** `IncomingTurn = { channelId, conversationId, userRef:{ kind,
+**Inbound → Turn.** `IncomingTurn = { channelId, chatId, userRef:{ kind,
 id, displayName? }, text, attachments?, metadata?, rawEvent? }`. `userRef.kind`
 ist ein geschlossener Union — WhatsApp = `'whatsapp-phone'`, Telegram =
 `'telegram-chat'`, Teams = `'teams-aad'`, Slack/Discord/`custom`. `isNoReply()`

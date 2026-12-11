@@ -231,7 +231,7 @@ describe('createChannelDispatcher', () => {
       resolveBinding: (channelType, channelKey) =>
         managementChatAgent(
           undefined,
-          { channelType, conversationKey: channelKey },
+          { channelType, chatKey: channelKey },
           buildSystemNotice('agent_disabled', {
             agent: { slug: 'hr', displayName: 'HR', agentId: 'a-hr' },
             locale: 'en',

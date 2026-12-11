@@ -1,6 +1,6 @@
 /**
  * #2316 (ADR-0279) — a channel chat's recent routine deliveries reach its
- * turns as `conversationContextHint`: the kernel lookup by session scope and
+ * turns as `chatContextHint`: the kernel lookup by session scope and
  * the decorator that fills the field when the caller set none.
  */
 import { strict as assert } from 'node:assert';
@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
 
-import { wrapChatAgentWithConversationContext } from '../packages/harness-agent-runtime/src/conversationContextAgent.js';
+import { wrapChatAgentWithChatContext } from '../packages/harness-agent-runtime/src/chatContextAgent.js';
 import {
   createChannelDeliveryContext,
   DELIVERY_CONTEXT_WINDOW_MS,
@@ -55,7 +55,7 @@ describe('createChannelDeliveryContext (#2316)', () => {
   });
 });
 
-describe('wrapChatAgentWithConversationContext (#2316)', () => {
+describe('wrapChatAgentWithChatContext (#2316)', () => {
   const seen: ChatTurnInput[] = [];
   const inner: ChatAgent = {
     chat: (input) => {
@@ -71,18 +71,18 @@ describe('wrapChatAgentWithConversationContext (#2316)', () => {
 
   it('fills the field from the lookup, keeps a caller\'s own and survives a failing lookup', async () => {
     const logs: string[] = [];
-    const agent = wrapChatAgentWithConversationContext(
+    const agent = wrapChatAgentWithChatContext(
       inner,
       'erika',
       (scope, slug) => (scope === 'boom' ? Promise.reject(new Error('db down')) : Promise.resolve(`ctx of ${scope} for ${slug}`)),
       (m) => logs.push(m),
     );
     await agent.chat({ userMessage: 'hi', sessionScope: 'teams-1' });
-    assert.equal(seen.at(-1)?.conversationContextHint, 'ctx of teams-1 for erika');
-    await agent.chat({ userMessage: 'hi', sessionScope: 'teams-1', conversationContextHint: 'own' });
-    assert.equal(seen.at(-1)?.conversationContextHint, 'own');
+    assert.equal(seen.at(-1)?.chatContextHint, 'ctx of teams-1 for erika');
+    await agent.chat({ userMessage: 'hi', sessionScope: 'teams-1', chatContextHint: 'own' });
+    assert.equal(seen.at(-1)?.chatContextHint, 'own');
     for await (const _ of agent.chatStream({ userMessage: 'hi', sessionScope: 'boom' })) void _;
-    assert.equal(seen.at(-1)?.conversationContextHint, undefined);
+    assert.equal(seen.at(-1)?.chatContextHint, undefined);
     assert.equal(logs.length, 1);
     assert.equal(agent.holdsContentUntilVerdict, true);
   });

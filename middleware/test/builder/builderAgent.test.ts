@@ -420,7 +420,7 @@ describe('BuilderAgent.runTurn', () => {
     assert.ok(captured, 'expected ask() to receive a question');
     const q = captured ?? '';
     assert.ok(
-      q.includes('<conversation-history>'),
+      q.includes('<chat-history>'),
       `expected history wrapper, got: ${q.slice(0, 200)}`,
     );
     assert.ok(q.includes('Build a Meetup-RSVP agent.'));
@@ -1082,7 +1082,7 @@ describe('composeContextualMessage', () => {
     assert.equal(composeContextualMessage([], 'hi'), 'hi');
   });
 
-  it('wraps prior turns in <conversation-history> with role + index', () => {
+  it('wraps prior turns in <chat-history> with role + index', () => {
     const out = composeContextualMessage(
       [
         { role: 'user', content: 'first', timestamp: 1 },
@@ -1090,10 +1090,10 @@ describe('composeContextualMessage', () => {
       ],
       'now',
     );
-    assert.match(out, /<conversation-history>/);
+    assert.match(out, /<chat-history>/);
     assert.match(out, /<turn n="1" role="user">\nfirst\n<\/turn>/);
     assert.match(out, /<turn n="2" role="assistant">\nreply\n<\/turn>/);
-    assert.match(out, /<\/conversation-history>/);
+    assert.match(out, /<\/chat-history>/);
     assert.match(out, /<current-user-message>\nnow\n<\/current-user-message>/);
   });
 });

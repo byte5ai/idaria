@@ -28,7 +28,7 @@ const grants = (): AgentTurnGrants => ({ isToolGranted: () => true, holdsPlugin:
 const KERNEL_BOUND: GraphReadScope = { kind: 'user', userId: 'u-anna', agentScopePrefix: 'atlas::', ownScope: 'atlas::web-1' };
 const FORGED_BOUND: GraphReadScope = { kind: 'user', userId: 'u-boss', agentScopePrefix: 'hr::', ownScope: null };
 
-/** A scope a plugin made up: another agent, another person, another conversation, no shield. */
+/** A scope a plugin made up: another agent, another person, another chat, no shield. */
 const forgedScope = (): TurnContextValue => ({
   turnId: 'forged',
   turnDate: '2026-12-07',
@@ -151,7 +151,7 @@ describe('#2551 · graph read boundary from the kernel’s agent turn', () => {
     await inAtlasTurn(() => turnContext.run(forgedScope(), async () => assert.equal(currentTurnIsShielded(), false)));
   });
 
-  it('a later binding keeps the first turn id, conversation and handle; a shield once recorded stays', () => {
+  it('a later binding keeps the first turn id, chat and handle; a shield once recorded stays', () => {
     const own = grants();
     const handle = { hasBypassed: () => false } as unknown as NonNullable<TurnContextValue['privacyHandle']>;
     openAgentTurn(own, { agentSlug: 'atlas' }).run(() => {

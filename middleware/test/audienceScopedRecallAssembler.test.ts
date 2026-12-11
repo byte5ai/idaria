@@ -1,10 +1,10 @@
 /**
- * #575 — `restrictToScope` actually drops the cross-conversation hits.
+ * #575 — `restrictToScope` actually drops the cross-chat hits.
  *
  * The guard half (`crossScopeRecallRefused`) lives in
  * `audienceScopedRecall.test.ts`. This is the half that has to do the work: a
  * decision nobody applies is worth nothing, and here the failure would be
- * invisible — the prompt would simply still contain another conversation's
+ * invisible — the prompt would simply still contain another chat's
  * turns, and nothing would look broken.
  *
  * Two things are asserted, and the second is the one a plausible
@@ -56,7 +56,7 @@ function graphWith(hits: TurnSearchHit[]): KnowledgeGraph {
   } as unknown as KnowledgeGraph;
 }
 
-describe('#575 restrictToScope drops hits from other conversations', () => {
+describe('#575 restrictToScope drops hits from other chats', () => {
   const hits = [
     ftsHit(HERE, '2026-08-01T08:00:00Z', 'budget for this room', 0.9),
     ftsHit(ELSEWHERE, '2026-08-02T08:00:00Z', 'salary discussion', 0.95),
@@ -65,7 +65,7 @@ describe('#575 restrictToScope drops hits from other conversations', () => {
 
   it('without the restriction, the foreign hit is included', async () => {
     // The baseline this feature changes — and the leak it closes: the
-    // highest-ranked hit belongs to another conversation.
+    // highest-ranked hit belongs to another chat.
     const result = await new ContextRetriever(graphWith(hits)).assembleForBudget({
       userMessage: 'budget',
       agentId: 'agent-test',
@@ -82,7 +82,7 @@ describe('#575 restrictToScope drops hits from other conversations', () => {
     assert.ok(result.text.includes('salary discussion'));
   });
 
-  it('with the restriction, only this conversation survives', async () => {
+  it('with the restriction, only this chat survives', async () => {
     const result = await new ContextRetriever(graphWith(hits)).assembleForBudget({
       userMessage: 'budget',
       agentId: 'agent-test',
@@ -93,7 +93,7 @@ describe('#575 restrictToScope drops hits from other conversations', () => {
     const foreign = turnNodeId(ELSEWHERE, '2026-08-02T08:00:00Z');
     assert.ok(
       !result.included.some((h) => h.turnId === foreign),
-      'no hit from another conversation may survive',
+      'no hit from another chat may survive',
     );
     assert.ok(result.included.length > 0, 'and recall is NARROWED, not lost');
   });

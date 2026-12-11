@@ -9,7 +9,7 @@ export interface IncomingTurn {
   /** e.g. `"de.byte5.channel.teams"` */
   channelId: string;
   /** channel-specific thread/chat id */
-  conversationId: string;
+  chatId: string;
   /**
    * Routing selector — the `channel_bindings.channel_type` this turn belongs
    * to (e.g. `"teams"`, `"telegram"`). Additive (US7 per-binding routing): a
@@ -22,21 +22,21 @@ export interface IncomingTurn {
   channelType?: string;
   /**
    * Routing selector — the `channel_bindings.channel_key` for this turn. The
-   * opaque per-binding key the operator bound to an Agent (Teams conversation
+   * opaque per-binding key the operator bound to an Agent (Teams chat
    * id, Telegram chat id / `@bot_username`, …). Additive: when absent the core
-   * falls back to `conversationId`. Paired with {@link channelType} to look up
+   * falls back to `chatId`. Paired with {@link channelType} to look up
    * the bound Agent via the platform `channelResolver`.
    */
   channelKey?: string;
   /** channel-native user ref */
   userRef: ChannelUserRef;
   /**
-   * Whether this turn arrived in a group conversation or a 1:1 (#330 B1).
+   * Whether this turn arrived in a group chat or a 1:1 (#330 B1).
    * Additive: classic adapters never set it; absent = unknown, and consumers
    * treat unknown as 'direct' — no group semantics without a positive
-   * statement (see `isGroupConversation`).
+   * statement (see `isGroupChat`).
    */
-  conversationType?: 'direct' | 'group';
+  chatType?: 'direct' | 'group';
   /** user's message as plain text (mentions resolved, markup stripped) */
   text: string;
   attachments?: IncomingAttachment[];

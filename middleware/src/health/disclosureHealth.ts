@@ -62,7 +62,7 @@ export interface AiDisclosurePostureStatus {
   readonly assistantNameConfigured: boolean;
   readonly operatorNoteConfigured: boolean;
   /** #2087 — how often the visible markers appear; absent on an older publisher. */
-  readonly frequency?: 'channel_default' | 'per_answer' | 'per_conversation';
+  readonly frequency?: 'channel_default' | 'per_answer' | 'per_chat';
 }
 
 /** The `/health` projection. */
@@ -83,7 +83,7 @@ export interface DisclosureHealth {
    *  un-overridden channel is not a surprise worth reporting. */
   inertOverrides: string[];
   /** #2087 — how often the visible markers appear (`channel_default` = today). */
-  frequency: 'channel_default' | 'per_answer' | 'per_conversation';
+  frequency: 'channel_default' | 'per_answer' | 'per_chat';
   /** Operator-facing notes, empty at the delivered state. */
   warnings: string[];
 }

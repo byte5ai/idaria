@@ -79,7 +79,7 @@ export type EmissionType = (typeof EMISSION_TYPES)[number];
  * - `blueprint_plugin_removed`: the plugin that delivers the agent's
  *   blueprint was uninstalled; the agent is disabled and its running
  *   processes ended without their closing documents (spec §5.10). Posted
- *   once in each affected home conversation.
+ *   once in each affected home chat.
  * - `model_unavailable`: the agent's model policy pins a primary whose
  *   provider cannot be used now (no key, removed) and allows no fallback
  *   (`fallback: 'none'`), so the turn fails instead of silently running on

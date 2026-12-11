@@ -60,7 +60,7 @@ export interface CredentialBrokerWiringDeps {
   ) => () => void;
   readonly agentBySlug: (slug: string) => CredentialBrokerAgent | undefined;
   readonly agentById: (id: string) => CredentialBrokerAgent | undefined;
-  readonly currentConversation: () => { readonly channel: string; readonly conversationRef: unknown } | undefined;
+  readonly currentChat: () => { readonly channel: string; readonly chatRef: unknown } | undefined;
   readonly getConfigStore: () => Pick<ConfigStore, 'getAgentBySlug'> | undefined;
   readonly notices: Omit<CredentialAskNoticeDeps, 'log'>;
   readonly recordAudit: (entry: AuditEntryInput) => Promise<void>;
@@ -73,7 +73,7 @@ export interface CredentialBrokerWiring {
   readonly deliveries: CredentialAskDeliveryStore;
   /** Mount under `/api/v1/operator` behind `requireAuth`. */
   readonly operatorRouter: Router;
-  /** The asks route's `onResolved`: posts the decision to the asking conversation. */
+  /** The asks route's `onResolved`: posts the decision to the asking chat. */
   onAskResolved(ask: CredentialAsk): Promise<void>;
   /** ADR-0290 — the agent's granted credentials and their declared hosts, for its reach. */
   reachOf(agentId: string): Promise<readonly AgentCredentialReach[]>;
@@ -173,7 +173,7 @@ export function wireCredentialBroker(deps: CredentialBrokerWiringDeps): Credenti
     deliveries,
     notices,
     agentBySlug: deps.agentBySlug,
-    currentConversation: deps.currentConversation,
+    currentChat: deps.currentChat,
     log: deps.log,
   };
   const isAvailable = (): boolean => credentialToolsOffered(toolDeps);
@@ -192,7 +192,7 @@ export function wireCredentialBroker(deps: CredentialBrokerWiringDeps): Credenti
     }),
   ];
 
-  // A delivery row holds a conversation reference; once its ask can no longer
+  // A delivery row holds a chat reference; once its ask can no longer
   // be decided (expired, cancelled, resolved without the hook) it goes.
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   const sweepDeliveries = async (): Promise<void> => {

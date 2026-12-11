@@ -22,6 +22,7 @@ import {
   createPluginPersonDataLayer,
   type PluginDataPlan,
 } from '../src/services/pluginPersonDataPurge.js';
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 /**
@@ -152,6 +153,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
     for (const file of ['0013_teams_attachments.sql', '0031_teams_conversation_refs.sql']) {
       await pool.query(await readFile(resolve(GRAPH_MIGRATIONS, file), 'utf8'));
     }
+    // The Teams tables carry today's names (knowledge-graph 0043).
+    await applyChatRename(pool, 'graph');
     store = createPersonDataDeclarationStore(pool);
   });
 
@@ -239,7 +242,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       }
       // Kernel tables of the two Hub plugins.
       await pool.query(
-        `INSERT INTO teams_attachments (tenant, conversation_id, user_id, storage_key, file_name, content_type, size_bytes, sha256, source)
+        `INSERT INTO teams_attachments (tenant, chat_id, user_id, storage_key, file_name, content_type, size_bytes, sha256, source)
          VALUES ('t', 'c1', $1, 'teams-attachments/t/c1/a.png', 'a.png', 'image/png', 1, 'h1', 'teams.file'),
                 ('t', 'c1', $1, 'teams-attachments/t/c1/kept.png', 'kept.png', 'image/png', 1, 'h2', 'teams.file'),
                 ('t', 'c1', upper($1), 'elsewhere/a.png', 'x.png', 'image/png', 1, 'h3', 'teams.file'),
@@ -250,7 +253,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         `INSERT INTO generated_objects (storage_key, producer) VALUES ('teams-attachments/t/c1/kept.png', 'fixture')`,
       );
       await pool.query(
-        `INSERT INTO teams_conversation_refs (conversation_id, ref) VALUES
+        `INSERT INTO teams_chat_refs (chat_id, ref) VALUES
            ('c-dm', jsonb_build_object('user', jsonb_build_object('aadObjectId', $1::text, 'name', 'Testperson Alpha'))),
            ('c-other', jsonb_build_object('user', jsonb_build_object('aadObjectId', $2::text)))`,
         [AAD, OTHER_AAD],
@@ -315,7 +318,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       assert.equal(byTable['plg_fixture_votes_meetings'], 2, 'organizer and array element');
       assert.equal(byTable['plg_fixture_votes_old'], 1, 'a withdrawn declaration is still used');
       assert.equal(byTable['teams_attachments'], 3);
-      assert.equal(byTable['teams_conversation_refs'], 1);
+      assert.equal(byTable['teams_chat_refs'], 1);
       assert.equal(byTable['dev_jobs'], 1);
       assert.equal(byTable['dev_job_gates'], 1);
       assert.equal(byTable['dev_repos'], 1);
@@ -379,16 +382,16 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       // rules — a key a kernel row still references and a key outside the
       // prefix stay.
       assert.equal(await count(pool, 'teams_attachments'), 1);
-      assert.equal(await count(pool, 'teams_conversation_refs'), 1);
+      assert.equal(await count(pool, 'teams_chat_refs'), 1);
       assert.deepEqual(objects.deleted, ['teams-attachments/t/c1/a.png']);
-      // A count only: the keys carry conversation ids.
+      // A count only: the keys carry chat ids.
       assert.equal(outcome.filesLeft, 2);
       assert.equal(outcome.filesDeleted, 1);
     });
 
     it('PG: ADR 0446 — a file under the prefix recorded at the uninstall is deleted with the row', async () => {
       await pool.query(
-        `INSERT INTO teams_attachments (tenant, conversation_id, user_id, storage_key, file_name, content_type, size_bytes, sha256, source)
+        `INSERT INTO teams_attachments (tenant, chat_id, user_id, storage_key, file_name, content_type, size_bytes, sha256, source)
          VALUES ('t', 'c1', $1, 'own-files/t/c1/b.png', 'b.png', 'image/png', 1, 'h5', 'teams.file')`,
         [AAD],
       );

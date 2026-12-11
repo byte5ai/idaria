@@ -1,6 +1,6 @@
 /**
  * ADR-0384 / ADR-0386 — agent teams (`agent_team_members`) and the record of
- * co-invitations (`conversation_team_invites`), migrations 0130–0134. Postgres
+ * co-invitations (`chat_team_invites`), migrations 0130–0134. Postgres
  * only. An agent may have several leads; the relation is acyclic.
  *
  * A team is a named, directed relation lead → member. It is read by the
@@ -55,13 +55,13 @@ export const TEAM_INVITE_STATUSES = [
 ] as const;
 export type TeamInviteStatus = (typeof TEAM_INVITE_STATUSES)[number];
 
-/** Statuses after which the member's bot is in the conversation. */
+/** Statuses after which the member's bot is in the chat. */
 export const TEAM_INVITE_SETTLED: readonly TeamInviteStatus[] = ['invited', 'already_present'];
 
 export interface TeamInviteRecord {
   readonly channelType: string;
-  readonly conversationId: string;
-  /** The container the lead was added to when it is wider than the conversation (Teams: the team). */
+  readonly chatId: string;
+  /** The container the lead was added to when it is wider than the chat (Teams: the team). */
   readonly scopeId: string | null;
   readonly leadAgentId: string;
   readonly memberAgentId: string;
@@ -80,7 +80,7 @@ export interface TeamInviteRecord {
 /** A room an agent's own bot was added to (migration 0133). Read by the co-invitation only. */
 export interface AgentRoomPresence {
   readonly channelType: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly scopeId: string | null;
   readonly agentId: string;
   /** The routing principal of the person who added the bot; `null` = the channel did not say. */
@@ -114,7 +114,7 @@ interface EdgeDbRow {
 
 interface InviteDbRow {
   channel_type: string;
-  conversation_id: string;
+  chat_id: string;
   scope_id: string | null;
   lead_agent_id: string;
   member_agent_id: string;
@@ -130,7 +130,7 @@ interface InviteDbRow {
 
 const EDGE_COLUMNS = 'e.lead_agent_id, e.member_agent_id, e.created_by, e.created_at';
 const INVITE_COLUMNS =
-  'channel_type, conversation_id, scope_id, lead_agent_id, member_agent_id, status, detail, invite_url, invited_by, brought_by_kernel, removal_pending_since, created_at, updated_at';
+  'channel_type, chat_id, scope_id, lead_agent_id, member_agent_id, status, detail, invite_url, invited_by, brought_by_kernel, removal_pending_since, created_at, updated_at';
 /** Both ends of an edge are live agents (a tombstone has no team). */
 const LIVE_EDGE = `EXISTS (SELECT 1 FROM agents l WHERE l.id = e.lead_agent_id AND ${liveAgentRow('l')})
   AND EXISTS (SELECT 1 FROM agents m WHERE m.id = e.member_agent_id AND ${liveAgentRow('m')})`;
@@ -179,7 +179,7 @@ function isInviteStatus(value: string): value is TeamInviteStatus {
 function mapInvite(row: InviteDbRow): TeamInviteRecord {
   return {
     channelType: row.channel_type,
-    conversationId: row.conversation_id,
+    chatId: row.chat_id,
     scopeId: row.scope_id,
     leadAgentId: row.lead_agent_id,
     memberAgentId: row.member_agent_id,
@@ -364,17 +364,17 @@ export class AgentTeamStore {
 
   async recordInvite(input: TeamInviteInput): Promise<TeamInviteRecord> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `INSERT INTO conversation_team_invites
-         (channel_type, conversation_id, lead_agent_id, member_agent_id, status, detail, invite_url, invited_by, scope_id, brought_by_kernel)
+      `INSERT INTO chat_team_invites
+         (channel_type, chat_id, lead_agent_id, member_agent_id, status, detail, invite_url, invited_by, scope_id, brought_by_kernel)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       ON CONFLICT (channel_type, conversation_id, lead_agent_id, member_agent_id) DO UPDATE
+       ON CONFLICT (channel_type, chat_id, lead_agent_id, member_agent_id) DO UPDATE
          SET status = EXCLUDED.status, detail = EXCLUDED.detail, invite_url = EXCLUDED.invite_url,
              invited_by = EXCLUDED.invited_by, scope_id = EXCLUDED.scope_id,
              brought_by_kernel = EXCLUDED.brought_by_kernel, removal_pending_since = NULL, updated_at = now()
        RETURNING ${INVITE_COLUMNS}`,
       [
         input.channelType,
-        input.conversationId,
+        input.chatId,
         input.leadAgentId,
         input.memberAgentId,
         input.status,
@@ -403,29 +403,29 @@ export class AgentTeamStore {
    * kernel's (a person who adds it later keeps it); returns `true` then.
    */
   async noteOnInvite(
-    record: Pick<TeamInviteRecord, 'channelType' | 'conversationId' | 'leadAgentId' | 'memberAgentId'>,
+    record: Pick<TeamInviteRecord, 'channelType' | 'chatId' | 'leadAgentId' | 'memberAgentId'>,
     detail: string,
     removalPending = false,
     takenOut = false,
   ): Promise<boolean> {
     if (takenOut) {
       const fresh = await this.pool.query(
-        `UPDATE conversation_team_invites SET brought_by_kernel = false, updated_at = now()
-          WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
+        `UPDATE chat_team_invites SET brought_by_kernel = false, updated_at = now()
+          WHERE channel_type = $1 AND chat_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
             AND status <> 'ended' AND brought_by_kernel`,
-        [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId],
+        [record.channelType, record.chatId, record.leadAgentId, record.memberAgentId],
       );
       if ((fresh.rowCount ?? 0) > 0) return true;
     }
     await this.pool.query(
-      `UPDATE conversation_team_invites
+      `UPDATE chat_team_invites
           SET detail = $5,
               removal_pending_since = CASE WHEN $6 THEN COALESCE(removal_pending_since, now()) ELSE NULL END,
               brought_by_kernel = CASE WHEN $7 THEN false ELSE brought_by_kernel END,
               updated_at = now()
-        WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
+        WHERE channel_type = $1 AND chat_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
           AND status = 'ended'`,
-      [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId, detail, removalPending, takenOut],
+      [record.channelType, record.chatId, record.leadAgentId, record.memberAgentId, detail, removalPending, takenOut],
     );
     return false;
   }
@@ -436,16 +436,16 @@ export class AgentTeamStore {
    * `undefined` when a lead came back meanwhile.
    */
   async claimEndedForRemoval(
-    record: Pick<TeamInviteRecord, 'channelType' | 'conversationId' | 'leadAgentId' | 'memberAgentId'>,
+    record: Pick<TeamInviteRecord, 'channelType' | 'chatId' | 'leadAgentId' | 'memberAgentId'>,
     detail: string,
   ): Promise<TeamInviteRecord | undefined> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `UPDATE conversation_team_invites
+      `UPDATE chat_team_invites
           SET detail = $5, brought_by_kernel = true, removal_pending_since = NULL, updated_at = now()
-        WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
+        WHERE channel_type = $1 AND chat_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
           AND status = 'ended'
         RETURNING ${INVITE_COLUMNS}`,
-      [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId, detail],
+      [record.channelType, record.chatId, record.leadAgentId, record.memberAgentId, detail],
     );
     const row = rows[0];
     return row === undefined ? undefined : mapInvite(row);
@@ -454,7 +454,7 @@ export class AgentTeamStore {
   /** Ended rows whose member the kernel still has to take out, marked within `maxAgeMs`. */
   async pendingRemovals(maxAgeMs: number): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `SELECT ${INVITE_COLUMNS} FROM conversation_team_invites
+      `SELECT ${INVITE_COLUMNS} FROM chat_team_invites
         WHERE status = 'ended' AND removal_pending_since IS NOT NULL
           AND removal_pending_since > now() - ($1::double precision * interval '1 millisecond')
         ORDER BY removal_pending_since
@@ -464,13 +464,13 @@ export class AgentTeamStore {
     return rows.map(mapInvite);
   }
 
-  /** The co-invitations of one conversation, whoever led them. */
-  async invitesIn(channelType: string, conversationId: string): Promise<readonly TeamInviteRecord[]> {
-    // By conversation: the row's key. A lead re-added in another channel of
-    // the same team writes a row of its own for that conversation.
+  /** The co-invitations of one chat, whoever led them. */
+  async invitesIn(channelType: string, chatId: string): Promise<readonly TeamInviteRecord[]> {
+    // By chat: the row's key. A lead re-added in another channel of
+    // the same team writes a row of its own for that chat.
     const { rows } = await this.pool.query<InviteDbRow>(
-      `SELECT ${INVITE_COLUMNS} FROM conversation_team_invites WHERE channel_type = $1 AND conversation_id = $2`,
-      [channelType, conversationId],
+      `SELECT ${INVITE_COLUMNS} FROM chat_team_invites WHERE channel_type = $1 AND chat_id = $2`,
+      [channelType, chatId],
     );
     return rows.map(mapInvite);
   }
@@ -483,7 +483,7 @@ export class AgentTeamStore {
   async listCoupledRooms(): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
       `SELECT ${INVITE_COLUMNS.split(', ').map((column) => `i.${column}`).join(', ')}
-         FROM conversation_team_invites i
+         FROM chat_team_invites i
          JOIN agent_team_members e
            ON e.lead_agent_id = i.lead_agent_id AND e.member_agent_id = i.member_agent_id
         WHERE i.status IN ('invited', 'already_present') AND ${LIVE_EDGE}`,
@@ -494,7 +494,7 @@ export class AgentTeamStore {
   /**
    * An agent's bot left a room: every open co-invitation there that it led,
    * or came along with, ends (settled ones and those still waiting). `rooms` are the ids the event named (the
-   * scope and the conversation). Returns the rows that ended.
+   * scope and the chat). Returns the rows that ended.
    */
   async endInRoom(
     channelType: string,
@@ -505,13 +505,13 @@ export class AgentTeamStore {
   ): Promise<readonly TeamInviteRecord[]> {
     if (rooms.length === 0) return [];
     const { rows } = await this.pool.query<InviteDbRow>(
-      `UPDATE conversation_team_invites
+      `UPDATE chat_team_invites
           SET status = 'ended',
               detail = ${endDetailSql('CASE WHEN lead_agent_id = $3 THEN $4 ELSE $5 END')},
               invite_url = NULL,
               updated_at = now()
         WHERE channel_type = $1
-          AND (scope_id = ANY($2::text[]) OR conversation_id = ANY($2::text[]))
+          AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))
           AND (lead_agent_id = $3 OR member_agent_id = $3)
           AND status IN (${OPEN_STATUSES_SQL})
         RETURNING ${INVITE_COLUMNS}`,
@@ -526,7 +526,7 @@ export class AgentTeamStore {
    */
   async endOfAgent(agentId: string, detailAsLead: string, detailAsMember: string): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `UPDATE conversation_team_invites
+      `UPDATE chat_team_invites
           SET status = 'ended',
               detail = ${endDetailSql('CASE WHEN lead_agent_id = $1 THEN $2 ELSE $3 END')},
               invite_url = NULL,
@@ -545,7 +545,7 @@ export class AgentTeamStore {
    */
   async settledOfMember(channelType: string, memberAgentId: string): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `SELECT ${INVITE_COLUMNS} FROM conversation_team_invites
+      `SELECT ${INVITE_COLUMNS} FROM chat_team_invites
         WHERE channel_type = $1 AND member_agent_id = $2
           AND status IN ('invited', 'already_present')
         ORDER BY created_at, lead_agent_id`,
@@ -557,7 +557,7 @@ export class AgentTeamStore {
   /** A member left its lead's team: their settled co-invitations end, in every room. */
   async endOfPair(leadAgentId: string, memberAgentId: string, detail: string): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `UPDATE conversation_team_invites
+      `UPDATE chat_team_invites
           SET status = 'ended', detail = ${endDetailSql('$3::text')}, invite_url = NULL, updated_at = now()
         WHERE lead_agent_id = $1 AND member_agent_id = $2
           AND status IN (${OPEN_STATUSES_SQL})
@@ -572,11 +572,11 @@ export class AgentTeamStore {
   /** The agent's own bot was added to a room; a row that had ended is reopened. */
   async notePresence(presence: AgentRoomPresence): Promise<void> {
     await this.pool.query(
-      `INSERT INTO conversation_agent_presence (channel_type, conversation_id, scope_id, agent_id, added_by)
+      `INSERT INTO chat_agent_presence (channel_type, chat_id, scope_id, agent_id, added_by)
        VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (channel_type, conversation_id, agent_id) DO UPDATE
+       ON CONFLICT (channel_type, chat_id, agent_id) DO UPDATE
          SET scope_id = EXCLUDED.scope_id, added_by = EXCLUDED.added_by, updated_at = now(), ended_at = NULL`,
-      [presence.channelType, presence.conversationId, presence.scopeId, presence.agentId, presence.addedBy],
+      [presence.channelType, presence.chatId, presence.scopeId, presence.agentId, presence.addedBy],
     );
   }
 
@@ -584,13 +584,13 @@ export class AgentTeamStore {
   async presenceOf(agentId: string): Promise<readonly AgentRoomPresence[]> {
     const { rows } = await this.pool.query<{
       channel_type: string;
-      conversation_id: string;
+      chat_id: string;
       scope_id: string | null;
       agent_id: string;
       added_by: string | null;
     }>(
-      `SELECT channel_type, conversation_id, scope_id, agent_id, added_by
-         FROM conversation_agent_presence
+      `SELECT channel_type, chat_id, scope_id, agent_id, added_by
+         FROM chat_agent_presence
         WHERE agent_id = $1 AND ended_at IS NULL
         ORDER BY updated_at DESC
         LIMIT ${MAX_INVITES_LISTED}`,
@@ -598,7 +598,7 @@ export class AgentTeamStore {
     );
     return rows.map((row) => ({
       channelType: row.channel_type,
-      conversationId: row.conversation_id,
+      chatId: row.chat_id,
       scopeId: row.scope_id,
       agentId: row.agent_id,
       addedBy: row.added_by,
@@ -609,10 +609,10 @@ export class AgentTeamStore {
   async endPresence(agentId: string, room?: { readonly channelType: string; readonly rooms: readonly string[] }): Promise<void> {
     if (room && room.rooms.length === 0) return;
     await this.pool.query(
-      `UPDATE conversation_agent_presence
+      `UPDATE chat_agent_presence
           SET ended_at = now(), updated_at = now()
         WHERE agent_id = $1 AND ended_at IS NULL
-          AND ($2::text IS NULL OR (channel_type = $2 AND (scope_id = ANY($3::text[]) OR conversation_id = ANY($3::text[]))))`,
+          AND ($2::text IS NULL OR (channel_type = $2 AND (scope_id = ANY($3::text[]) OR chat_id = ANY($3::text[]))))`,
       [agentId, room?.channelType ?? null, room?.rooms ?? []],
     );
   }
@@ -620,7 +620,7 @@ export class AgentTeamStore {
   /** The co-invitations a lead caused, newest first (bounded). */
   async invitesOfLead(leadAgentId: string): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
-      `SELECT ${INVITE_COLUMNS} FROM conversation_team_invites
+      `SELECT ${INVITE_COLUMNS} FROM chat_team_invites
         WHERE lead_agent_id = $1
         ORDER BY updated_at DESC
         LIMIT ${MAX_INVITES_LISTED}`,
@@ -631,22 +631,22 @@ export class AgentTeamStore {
 
   /**
    * ADR-0389 item 9 — what the last invitation of the agent's bot into this
-   * conversation came to. Only an open presence row takes it.
+   * chat came to. Only an open presence row takes it.
    */
   async noteRoomAccess(
     channelType: string,
-    conversationId: string,
+    chatId: string,
     agentId: string,
     result: RoomAccessResult,
   ): Promise<void> {
     await this.pool.query(
-      `UPDATE conversation_agent_presence
+      `UPDATE chat_agent_presence
           SET room_access_outcome = $4, room_access_detail = $5, room_access_covered = $6,
               room_access_not_covered = $7, room_access_uncovered = $8::jsonb, room_access_at = now()
-        WHERE channel_type = $1 AND conversation_id = $2 AND agent_id = $3 AND ended_at IS NULL`,
+        WHERE channel_type = $1 AND chat_id = $2 AND agent_id = $3 AND ended_at IS NULL`,
       [
         channelType,
-        conversationId,
+        chatId,
         agentId,
         result.outcome,
         result.detail,
@@ -668,10 +668,10 @@ export class AgentTeamStore {
     people: readonly RoomAccessUncovered[],
   ): Promise<void> {
     if (rooms.length === 0 || people.length === 0) return;
-    const { rows } = await this.pool.query<{ conversation_id: string; room_access_uncovered: unknown }>(
-      `SELECT conversation_id, room_access_uncovered FROM conversation_agent_presence
+    const { rows } = await this.pool.query<{ chat_id: string; room_access_uncovered: unknown }>(
+      `SELECT chat_id, room_access_uncovered FROM chat_agent_presence
         WHERE channel_type = $1 AND agent_id = $2 AND ended_at IS NULL
-          AND (scope_id = ANY($3::text[]) OR conversation_id = ANY($3::text[]))`,
+          AND (scope_id = ANY($3::text[]) OR chat_id = ANY($3::text[]))`,
       [channelType, agentId, rooms],
     );
     for (const row of rows) {
@@ -680,11 +680,11 @@ export class AgentTeamStore {
       const added = people.filter((p) => !known.has(p.principal ?? `name:${p.name ?? ''}`));
       if (added.length === 0) continue;
       await this.pool.query(
-        `UPDATE conversation_agent_presence
+        `UPDATE chat_agent_presence
             SET room_access_uncovered = $4::jsonb,
                 room_access_not_covered = COALESCE(room_access_not_covered, 0) + $5
-          WHERE channel_type = $1 AND conversation_id = $2 AND agent_id = $3 AND ended_at IS NULL`,
-        [channelType, row.conversation_id, agentId, JSON.stringify([...before, ...added].slice(0, MAX_UNCOVERED_LISTED)), added.length],
+          WHERE channel_type = $1 AND chat_id = $2 AND agent_id = $3 AND ended_at IS NULL`,
+        [channelType, row.chat_id, agentId, JSON.stringify([...before, ...added].slice(0, MAX_UNCOVERED_LISTED)), added.length],
       );
     }
   }
@@ -697,17 +697,17 @@ export class AgentTeamStore {
   async presentIn(
     channelType: string,
     rooms: readonly string[],
-  ): Promise<readonly { readonly agentId: string; readonly conversationId: string; readonly outcome: RoomAccessOutcome | null }[]> {
+  ): Promise<readonly { readonly agentId: string; readonly chatId: string; readonly outcome: RoomAccessOutcome | null }[]> {
     if (rooms.length === 0) return [];
-    const { rows } = await this.pool.query<{ agent_id: string; conversation_id: string; room_access_outcome: string | null }>(
-      `SELECT agent_id, conversation_id, room_access_outcome FROM conversation_agent_presence
+    const { rows } = await this.pool.query<{ agent_id: string; chat_id: string; room_access_outcome: string | null }>(
+      `SELECT agent_id, chat_id, room_access_outcome FROM chat_agent_presence
         WHERE channel_type = $1 AND ended_at IS NULL
-          AND (scope_id = ANY($2::text[]) OR conversation_id = ANY($2::text[]))`,
+          AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))`,
       [channelType, rooms],
     );
     return rows.map((row) => ({
       agentId: row.agent_id,
-      conversationId: row.conversation_id,
+      chatId: row.chat_id,
       outcome: (ROOM_ACCESS_OUTCOMES as readonly string[]).includes(row.room_access_outcome ?? '')
         ? (row.room_access_outcome as RoomAccessOutcome)
         : null,
@@ -718,7 +718,7 @@ export class AgentTeamStore {
   async roomAccessOf(agentId: string): Promise<readonly AgentRoomPresenceWithAccess[]> {
     const { rows } = await this.pool.query<{
       channel_type: string;
-      conversation_id: string;
+      chat_id: string;
       scope_id: string | null;
       agent_id: string;
       added_by: string | null;
@@ -729,9 +729,9 @@ export class AgentTeamStore {
       room_access_uncovered: unknown;
       room_access_at: Date | null;
     }>(
-      `SELECT channel_type, conversation_id, scope_id, agent_id, added_by, room_access_outcome, room_access_detail,
+      `SELECT channel_type, chat_id, scope_id, agent_id, added_by, room_access_outcome, room_access_detail,
               room_access_covered, room_access_not_covered, room_access_uncovered, room_access_at
-         FROM conversation_agent_presence
+         FROM chat_agent_presence
         WHERE agent_id = $1 AND ended_at IS NULL
         ORDER BY updated_at DESC
         LIMIT ${MAX_INVITES_LISTED}`,
@@ -743,7 +743,7 @@ export class AgentTeamStore {
         : null;
       return {
         channelType: row.channel_type,
-        conversationId: row.conversation_id,
+        chatId: row.chat_id,
         scopeId: row.scope_id,
         agentId: row.agent_id,
         addedBy: row.added_by,

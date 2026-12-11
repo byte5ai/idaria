@@ -3,7 +3,7 @@
  *
  * The moderation engine asks the kernel to run one turn as a moderator
  * and gets the text back unposted; tools called in that turn are told, by the
- * kernel, which agent, conversation, stored event and caller they serve.
+ * kernel, which agent, chat, stored event and caller they serve.
  *
  * This suite is about the turn itself, as one process of the engine runs it.
  * Its authorization (the execution scope, the reservation of model calls) is
@@ -47,14 +47,14 @@ import {
   createAgentTurnService,
   inboundEventIsAttended,
 } from '../src/agents/agentTurnService.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
 import {
-  CONVERSATION,
+  CHAT,
   ENGINE,
   hubFixture,
   messageEvent,
   readAll,
-} from './_helpers/conversationMessagesFixture.js';
+} from './_helpers/chatMessagesFixture.js';
 import { cliTurnToolCallContext } from './_helpers/cliToolCallBinding.js';
 import { openAgentTurn, registerBlueprint, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import { ToolDispatchService } from './_helpers/kernelBuiltHolders.js';
@@ -113,24 +113,24 @@ describe('NativeToolCallContext', () => {
     channelIdentity: { channelKind: 'teams' as never, channelUserId: 'AAD-Anna' },
     origin: {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: `teams-${CONVERSATION}` },
+      scope: { kind: 'chat', chatId: `teams-${CHAT}` },
     },
   };
 
-  it('is built from the turn: agent, channel, channel-native conversation, caller', () => {
+  it('is built from the turn: agent, channel, channel-native chat, caller', () => {
     assert.deepEqual(buildToolCallContext('mara', groupTurn), {
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       callerPrincipalId: 'user:aad-anna',
       callerUserRef: { kind: 'teams', id: 'AAD-Anna' },
     });
     const viaCoreApi = buildToolCallContext('mara', {
       userMessage: 'x',
-      origin: { channelType: 'slack', scope: { kind: 'conversation', conversationId: '@acme/slack::C123' } },
+      origin: { channelType: 'slack', scope: { kind: 'chat', chatId: '@acme/slack::C123' } },
     });
-    assert.deepEqual(viaCoreApi, { agentSlug: 'mara', channelType: 'slack', conversationId: 'C123' });
-    // A personal chat names no conversation; nothing is guessed.
+    assert.deepEqual(viaCoreApi, { agentSlug: 'mara', channelType: 'slack', chatId: 'C123' });
+    // A personal chat names no chat; nothing is guessed.
     assert.deepEqual(
       buildToolCallContext('mara', {
         userMessage: 'x',
@@ -141,13 +141,13 @@ describe('NativeToolCallContext', () => {
     assert.deepEqual(buildToolCallContext('mara', { userMessage: 'x' }), { agentSlug: 'mara' });
   });
 
-  it('an engine-run turn states conversation, inbound event and caller itself', () => {
+  it('an engine-run turn states chat, inbound event and caller itself', () => {
     const context = runAsEngineTurn(
       {
         pluginId: ENGINE,
         toolContext: {
           channelType: 'teams',
-          conversationId: CONVERSATION,
+          chatId: CHAT,
           inboundEventId: '42',
           callerPrincipalId: 'user:aad-ben',
           callerUserRef: { kind: 'teams-aad', id: 'AAD-Ben' },
@@ -158,7 +158,7 @@ describe('NativeToolCallContext', () => {
     assert.deepEqual(context, {
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       inboundEventId: '42',
       callerPrincipalId: 'user:aad-ben',
       callerUserRef: { kind: 'teams-aad', id: 'AAD-Ben' },
@@ -226,8 +226,8 @@ describe('agentTurn service', () => {
       now?: () => number;
     } = {},
   ) {
-    const f = hubFixture(new InMemoryConversationMessageStore());
-    assert.equal((await readAll(f, 'mara', CONVERSATION, PROCESS)).outcome, 'subscribed');
+    const f = hubFixture(new InMemoryChatMessageStore());
+    assert.equal((await readAll(f, 'mara', CHAT, PROCESS)).outcome, 'subscribed');
     const stored = await f.hub.ingest(messageEvent({ text: 'My vote: A > C > B' }));
     assert.ok(stored);
     const seen: Seen[] = [];
@@ -283,7 +283,7 @@ describe('agentTurn service', () => {
       agentSlug: 'mara',
       sessionKey: 'moderation-7',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       inboundEventId: stored.eventId,
       input: 'Anna wrote: My vote: A > C > B',
       engineContext: 'Step: prioritise. Recorded: Anna A > C > B. Open: 2.',
@@ -373,7 +373,7 @@ describe('agentTurn service', () => {
     assert.equal(input.sessionScope, 'moderation:mara:moderation-7');
     assert.deepEqual(input.origin, {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: CONVERSATION },
+      scope: { kind: 'chat', chatId: CHAT },
       principal: { kind: 'user', userId: 'aad-anna' },
     });
     assert.equal(input.userId, 'AAD-Anna', 'the caller is the platform-stated author of the stored event');
@@ -381,7 +381,7 @@ describe('agentTurn service', () => {
     assert.deepEqual(toolCall, {
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       inboundEventId: stored.eventId,
       callerPrincipalId: 'user:aad-anna',
       callerUserRef: { kind: 'teams-aad', id: 'AAD-Anna', displayName: 'Anna Köhler' },
@@ -425,11 +425,11 @@ describe('agentTurn service', () => {
     for (const s of [notEngine, standard, ungranted, unknown]) assert.equal(s.seen.length, 0);
   });
 
-  it('refuses an inbound event that is not a stored message of this conversation', async () => {
+  it('refuses an inbound event that is not a stored message of this chat', async () => {
     const { service, request, seen } = await setup();
     for (const bad of [
       { inboundEventId: '999999' },
-      { conversationId: '19:other@thread.v2' },
+      { chatId: '19:other@thread.v2' },
     ]) {
       const outcome = await service.runTurn({ ...request, ...bad });
       assert.equal(outcome.outcome === 'refused' && outcome.code, 'unavailable');

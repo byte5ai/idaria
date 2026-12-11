@@ -63,7 +63,7 @@ function recordingReader(): { reader: AttachmentReader; bound: (UploadTurnFacts 
     reader: {
       readByStorageKey: async () => ({ bytes: Buffer.from('%PDF-1.7'), contentType: 'application/pdf', fileName: 'beleg.pdf' }),
       readByUrl: async () => undefined,
-      bindToCurrentConversation: async () => {
+      bindToCurrentChat: async () => {
         bound.push(currentAgentTurn()?.identity?.uploadTurn);
       },
     },

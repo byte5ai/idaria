@@ -1,7 +1,7 @@
 /**
  * ADR-0390, end to end through a REAL agent runtime, session logger, graph
  * and context retriever: a lead asks a member of its team in one round, and
- * in the next round of the same conversation its model sees what the member
+ * in the next round of the same chat its model sees what the member
  * delivered, as the member's message.
  *
  *  - the member's wording is kept with the lead's turn as the lead's model
@@ -139,7 +139,7 @@ describe('ADR-0390: in the next round the lead sees what its team member deliver
     assert.ok(sent.includes('[masked:date] geboren und ist seit 2019 im Haus.'));
     assert.ok(!sent.includes(TEAM_KNOWLEDGE_LEFT_OUT_NOTICE.slice(0, 40)));
     // ADR-0387 item 10 — the judge compares the answer with what the tail showed.
-    assert.ok(gate.teamKnowledge.includes(`Earlier message of Lohnbert in this conversation:\n${WORDING}`));
+    assert.ok(gate.teamKnowledge.includes(`Earlier message of Lohnbert in this chat:\n${WORDING}`));
   });
 
   it('gives the judge its reference also when the member\'s answer rests on no system', async () => {
@@ -147,7 +147,7 @@ describe('ADR-0390: in the next round the lead sees what its team member deliver
     const { gate, sent } = await rounds();
     assert.ok(sent.includes('Beitrag von Lohnbert'));
     // Only the shown wording: the rest of the context is no reference.
-    assert.deepEqual(gate.teamKnowledge, [`Earlier message of Lohnbert in this conversation:\n${WORDING}`]);
+    assert.deepEqual(gate.teamKnowledge, [`Earlier message of Lohnbert in this chat:\n${WORDING}`]);
   });
 
   it('under the lead\'s shield keeps the wording as its model read it: redacted, never the raw value', async () => {

@@ -238,7 +238,7 @@ export function currentProcessBoundary(): ProcessBoundary {
   const view = kernelGraphReadView();
   if (!view) return { kind: 'none' };
   const bound = view.boundary;
-  if (bound.kind === 'conversation' || bound.kind === 'members') return { kind: 'none' };
+  if (bound.kind === 'chat' || bound.kind === 'members') return { kind: 'none' };
   return { kind: 'agent', prefix: agentScopePrefix(view.identity?.agentSlug ?? 'default') };
 }
 

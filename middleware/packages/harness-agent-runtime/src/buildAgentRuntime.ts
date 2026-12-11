@@ -60,9 +60,9 @@ import { MemoryToolHandler } from '@idaria/memory';
 import { withAgentTurnExecution } from './agentTurnExecution.js';
 import { ChatSessionStore, chatSessionTailTurns } from './chatSessionStore.js';
 import {
-  wrapChatAgentWithConversationContext,
-  type ConversationContextLookup,
-} from './conversationContextAgent.js';
+  wrapChatAgentWithChatContext,
+  type ChatContextLookup,
+} from './chatContextAgent.js';
 import { wrapChatAgentWithFastLane, type FastLaneTriagePort } from './fastLaneAgent.js';
 import { uploadIngestDecider, wrapChatAgentWithUploadIngest } from './uploadIngest.js';
 import type { Microsoft365Accessor } from './microsoft365-shim.js';
@@ -109,7 +109,7 @@ import type { AttachmentReader } from './tools/readAttachmentTool.js';
 import { FactCheckService } from './factCheckService.js';
 import {
   wrapModeratorAgent,
-  type EngineDrivenConversationLookup,
+  type EngineDrivenChatLookup,
   type OwnPostCountLookup,
   type PrivateTurnLookup,
   type AddressedTurnLookup,
@@ -419,18 +419,18 @@ export interface AgentRuntimeDeps {
    */
   readonly fastLaneService?: () => FastLaneTriagePort | undefined;
   /**
-   * #2043 — does the moderation engine drive this conversation for this
+   * #2043 — does the moderation engine drive this chat for this
    * agent (it holds the agent's message subscription there)? Then a
    * moderator's own chat turn is suppressed; see `moderatorAgent.ts`.
    */
-  readonly isEngineDrivenConversation?: EngineDrivenConversationLookup;
+  readonly isEngineDrivenChat?: EngineDrivenChatLookup;
   /**
-   * #2316 (ADR-0279) — the conversation's data block by session scope (a
+   * #2316 (ADR-0279) — the chat's data block by session scope (a
    * channel chat's recent routine deliveries). Fills
-   * `ChatTurnInput.conversationContextHint` outside the fast lane when the
+   * `ChatTurnInput.chatContextHint` outside the fast lane when the
    * caller set none. Absent = no lookup. Not for moderators.
    */
-  readonly conversationContext?: ConversationContextLookup;
+  readonly chatContext?: ChatContextLookup;
   /** #2043 — is the moderation engine usable for this agent right now?
    *  Absent = no (then a moderator says that moderation is not set up). */
   readonly isModerationEngineUsable?: (agentSlug: string) => boolean;
@@ -526,14 +526,14 @@ export interface AgentRuntimeDeps {
    * #644 — process-shared first-turn-per-scope fold-dedup store. Deps, not
    * per-Agent config, for the SAME reason as `runTraceStats`: the
    * registry replaces an agent runtime instance on any config diff, and a
-   * per-instance store would re-fold the marking into every live conversation
+   * per-instance store would re-fold the marking into every live chat
    * whenever an operator changed something unrelated.
    */
   readonly aiDisclosureSeenStore?: DisclosureSeenStore;
   /**
-   * #2087 — process-shared `per_conversation` marker state, for the same
+   * #2087 — process-shared `per_chat` marker state, for the same
    * reason: a speaker change is only visible to a store that sees every agent
-   * of the conversation.
+   * of the chat.
    */
   readonly aiDisclosureMarkerStore?: DisclosureMarkerStore;
   /**
@@ -764,8 +764,8 @@ export function buildAgentRuntime(
           agentSlug: config.agentId,
           name: config.identityName,
           locale: config.identityLanguage ?? deps.aiDisclosure?.locale,
-          ...(deps.isEngineDrivenConversation
-            ? { isEngineDriven: deps.isEngineDrivenConversation }
+          ...(deps.isEngineDrivenChat
+            ? { isEngineDriven: deps.isEngineDrivenChat }
             : {}),
           ...(deps.isModerationEngineUsable
             ? { isEngineUsable: deps.isModerationEngineUsable }
@@ -878,14 +878,14 @@ export function buildAgentRuntime(
   });
   // #2316 (ADR-0279) — outside the fast lane, so its triage keeps the turn
   // and a turn it hands on carries the block.
-  const withConversationContext = (agent: ChatAgent): ChatAgent =>
-    isModerator || deps.conversationContext === undefined
+  const withChatContext = (agent: ChatAgent): ChatAgent =>
+    isModerator || deps.chatContext === undefined
       ? agent
-      : wrapChatAgentWithConversationContext(agent, config.agentId, deps.conversationContext);
+      : wrapChatAgentWithChatContext(agent, config.agentId, deps.chatContext);
   // Spec 2042 §5.10 — the outermost layer: everything this agent's chat
   // agent runs (fast lane, loop, fact check, identity guard) is this agent's
   // turn for the model gateway.
-  // Criterion 29 — one record per conversation of this agent's last answer.
+  // Criterion 29 — one record per chat of this agent's last answer.
   const answerDetails = new AnswerDetailsMemory();
   // ADR-0433 — the turn decides `upload_ingest` once, when its message
   // arrives, outside everything that reads the message (fast lane, fact check,
@@ -898,7 +898,7 @@ export function buildAgentRuntime(
         // recalled when they ask "how do you know?".
         withAnswerDetailsRecall(
           withIdentityGuard(
-            withConversationContext(withFastLane(withAnswerDetailsNote(agent, answerDetails))),
+            withChatContext(withFastLane(withAnswerDetailsNote(agent, answerDetails))),
             emitter,
             deps.markKernelBuilt,
           ),
@@ -1087,7 +1087,7 @@ export function buildAgentRuntime(
     ...(identityByFamily ? { identityByFamily } : {}),
     blueprintOmissions: { memory: omits('memory'), toolGrant: omits('tool_grant') },
     // Who a channel user is, even for a blueprint built without memory: the
-    // audience floor and the turn owner need it in every group conversation.
+    // audience floor and the turn owner need it in every group chat.
     identityGraph: deps.knowledgeGraph,
     ...(deps.identityDirectory ? { identityDirectory: deps.identityDirectory } : {}),
     ...(config.fallbackVisionSupported !== undefined
@@ -1280,10 +1280,10 @@ export function buildAgentRuntime(
           // Spec 2042 §5.11 / #2194 — the in-process turn's discretion state
           // and the people-egress check of its answer, for this path too.
           discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),
-          ...(deps.attachmentReader?.bindToCurrentConversation
+          ...(deps.attachmentReader?.bindToCurrentChat
             ? {
                 bindStatedUpload: (key: string, stated?: StatedUpload) =>
-                  deps.attachmentReader!.bindToCurrentConversation!(key, stated),
+                  deps.attachmentReader!.bindToCurrentChat!(key, stated),
               }
             : {}),
           guardAnswer: (answer, input) => agentRuntime.guardCliAnswer(answer, input),
@@ -1302,7 +1302,7 @@ export function buildAgentRuntime(
             // Channel and ad-hoc HTTP scopes are not chat-session ids; the
             // store would reject them, and nothing ever wrote them. `undefined`
             // (not `[]`) so the agent discloses the gap instead of treating a
-            // Teams conversation as a brand-new chat.
+            // Teams chat as a brand-new chat.
             if (!isChatSessionScope(sessionScope)) return undefined;
             const session = await chatSessionStore.get(sessionScope);
             // Absent session ⇒ unreadable, NOT an empty chat. The store is
@@ -1327,7 +1327,7 @@ export function buildAgentRuntime(
             // agent must disclose, not the empty chat `[]` would claim. A
             // session with NO messages (fresh or cleared tab) is the genuine
             // first turn and falls through to `[]`. #1071 — routine deliveries
-            // (`proactive`) are no conversation either: a chat holding only
+            // (`proactive`) are no chat either: a chat holding only
             // those (cleared, then a routine delivered) is empty, not a gap.
             if (turns.length === 0 && session.messages.some((m) => !m.proactive)) {
               return undefined;

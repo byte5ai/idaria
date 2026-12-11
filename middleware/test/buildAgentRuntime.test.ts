@@ -154,7 +154,7 @@ test('a claude-cli agent without a guard in deps installs none (#1016)', () => {
 });
 
 /**
- * #1087 — the WIRING pin for conversation memory on the subscription-CLI path.
+ * #1087 — the WIRING pin for chat memory on the subscription-CLI path.
  *
  * `CliChatAgent` composes one stateless prompt per turn, so a history supplier
  * that is never injected means the agent has no memory at all — the reported
@@ -242,7 +242,7 @@ test('a claude-cli agent replays the chat session store as its tail (#1087)', as
   });
 
   // #1071 — a cleared chat a routine has since delivered into: its only
-  // message is a proactive delivery, which is not a conversation turn.
+  // message is a proactive delivery, which is not a chat turn.
   await built.bundle.chatSessionStore.save({
     id: 'sess-proactive-only',
     title: 'Routinen',
@@ -269,7 +269,7 @@ test('a claude-cli agent replays the chat session store as its tail (#1087)', as
   ]);
   // Scopes the chat store was never keyed by answer `undefined` — "I cannot
   // read this", which the agent discloses — rather than `[]`, which would pass
-  // a Teams conversation off as a brand-new chat.
+  // a Teams chat off as a brand-new chat.
   assert.equal(await tail('teams-19:abc', 3), undefined);
   assert.equal(await tail('http-default', 3), undefined);
   // A chat id with no document is a LOST write, not a new chat — the web UI

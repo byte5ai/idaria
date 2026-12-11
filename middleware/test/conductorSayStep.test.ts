@@ -10,7 +10,7 @@ import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 
 // `Step.say` — the agent-dialogue primitive. Without it an agent step's answer
 // never leaves the run context, which is one of the three reasons two agent
-// bots could not hold a topic conversation in Teams.
+// bots could not hold a topic chat in Teams.
 
 const agentStep = (extra: Record<string, unknown> = {}) => ({
   id: 'a',
@@ -106,7 +106,7 @@ describe('template slots — say.channel', () => {
 });
 
 describe('utterance formatting', () => {
-  it('strips the fenced verdict block — guard fuel is not conversation', () => {
+  it('strips the fenced verdict block — guard fuel is not chat', () => {
     const text = 'Mein Punkt steht.\n\n```json\n{"converged": false}\n```';
     assert.equal(stripFencedJson(text), 'Mein Punkt steht.');
   });
@@ -144,21 +144,21 @@ function harness(
     identities?: Record<string, string>;
   } = {},
 ) {
-  const sent: Array<{ conversationId: string; text: string; asChannelKey?: string | undefined }> = [];
+  const sent: Array<{ chatId: string; text: string; asChannelKey?: string | undefined }> = [];
   const provider = {
     channelType: 'teams',
-    async sendToConversation(
-      conversationId: string,
+    async sendToChat(
+      chatId: string,
       message: { text: string },
       opts?: { asChannelKey?: string },
     ) {
-      sent.push({ conversationId, text: message.text, asChannelKey: opts?.asChannelKey });
+      sent.push({ chatId, text: message.text, asChannelKey: opts?.asChannelKey });
       return { outcome: 'delivered' as const };
     },
   };
   const identities = over.identities ?? IDENTITIES;
   const service = new ConductorSayService({
-    attachments: { getByConversation: async () => over.attachment },
+    attachments: { getByChat: async () => over.attachment },
     providers: { get: () => (over.provider === undefined ? provider : (over.provider as typeof provider)) },
     identityFor: (slug) => (identities[slug] ? { channelKey: identities[slug] } : undefined),
   });
@@ -171,18 +171,18 @@ const input = {
   agentSlug: 'hr',
   speaker: 'HR',
   channelType: 'teams',
-  conversationId: 'conv-1',
+  chatId: 'conv-1',
   text: 'Mein Beitrag.',
 };
 
 describe('ConductorSayService — the floor is derived from the RUN', () => {
-  it('delivers when the conversation is attached to this run’s workflow', async () => {
+  it('delivers when the chat is attached to this run’s workflow', async () => {
     const { service, sent } = harness({ attachment: attachment() });
     assert.deepEqual(await service.say(input), { said: true });
     // THE HARD CRITERION: the agent's own bot is the sender, and the text is
     // the agent's words alone — no "who said what" label in the body.
     assert.deepEqual(sent, [
-      { conversationId: 'conv-1', text: 'Mein Beitrag.', asChannelKey: IDENTITIES.hr },
+      { chatId: 'conv-1', text: 'Mein Beitrag.', asChannelKey: IDENTITIES.hr },
     ]);
   });
 
@@ -205,7 +205,7 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
     assert.deepEqual(await service.say(input), { said: true });
   });
 
-  it('refuses when the conversation belongs to ANOTHER workflow', async () => {
+  it('refuses when the chat belongs to ANOTHER workflow', async () => {
     const { service, sent } = harness({ attachment: attachment({ workflowId: 'wf-other' }) });
     const outcome = await service.say(input);
     assert.equal(outcome.said, false);
@@ -213,7 +213,7 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
     assert.deepEqual(sent, []);
   });
 
-  it('refuses when no attachment binds the conversation — fail closed', async () => {
+  it('refuses when no attachment binds the chat — fail closed', async () => {
     const { service, sent } = harness({ attachment: undefined });
     const outcome = await service.say(input);
     assert.equal(outcome.said === false && outcome.reason, 'no_attachment');
@@ -227,10 +227,10 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
     assert.deepEqual(sent, []);
   });
 
-  it('refuses without a conversation id', async () => {
+  it('refuses without a chat id', async () => {
     const { service } = harness({ attachment: attachment() });
-    const outcome = await service.say({ ...input, conversationId: '  ' });
-    assert.equal(outcome.said === false && outcome.reason, 'no_conversation');
+    const outcome = await service.say({ ...input, chatId: '  ' });
+    assert.equal(outcome.said === false && outcome.reason, 'no_chat');
   });
 
   it('refuses when the answer is only a verdict block', async () => {
@@ -241,7 +241,7 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
 
   it('names a missing provider instead of throwing', async () => {
     const noProvider = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       providers: { get: () => undefined },
       identityFor: () => ({ channelKey: IDENTITIES.hr! }),
     });
@@ -265,9 +265,9 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
 
   it('refuses when no resolver is wired at all — fail closed', async () => {
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       providers: {
-        get: () => ({ channelType: 'teams', sendToConversation: async () => ({ outcome: 'delivered' as const }) }),
+        get: () => ({ channelType: 'teams', sendToChat: async () => ({ outcome: 'delivered' as const }) }),
       },
     });
     const outcome = await service.say(input);
@@ -276,11 +276,11 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
 
   it('turns a throwing provider into a named outcome, never an exception', async () => {
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       providers: {
         get: () => ({
           channelType: 'teams',
-          sendToConversation: async () => {
+          sendToChat: async () => {
             throw new Error('teams is down');
           },
         }),
@@ -293,14 +293,14 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
 
   it('reports an undelivered send — the bot could not reach the chat, so nobody heard it', async () => {
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       providers: {
         get: () => ({
           channelType: 'teams',
-          sendToConversation: async () => ({
+          sendToChat: async () => ({
             outcome: 'unreachable' as const,
             code: 'no_binding' as const,
-            message: 'bot 28:… has no reference for this conversation',
+            message: 'bot 28:… has no reference for this chat',
           }),
         }),
       },
@@ -315,17 +315,17 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
 
 describe('startTyping — the chat shows WHO is thinking', () => {
   function typingHarness(over: { identities?: Record<string, string>; provider?: unknown } = {}) {
-    const typed: Array<{ conversationId: string; asChannelKey?: string | undefined }> = [];
+    const typed: Array<{ chatId: string; asChannelKey?: string | undefined }> = [];
     const provider = {
       channelType: 'teams',
-      sendToConversation: async () => ({ outcome: 'delivered' as const }),
-      sendTyping: async (conversationId: string, opts?: { asChannelKey?: string }) => {
-        typed.push({ conversationId, asChannelKey: opts?.asChannelKey });
+      sendToChat: async () => ({ outcome: 'delivered' as const }),
+      sendTyping: async (chatId: string, opts?: { asChannelKey?: string }) => {
+        typed.push({ chatId, asChannelKey: opts?.asChannelKey });
       },
     };
     const identities = over.identities ?? IDENTITIES;
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       providers: { get: () => (over.provider === undefined ? provider : (over.provider as typeof provider)) },
       identityFor: (slug) => (identities[slug] ? { channelKey: identities[slug] } : undefined),
     });
@@ -337,38 +337,38 @@ describe('startTyping — the chat shows WHO is thinking', () => {
     const stop = service.startTyping({
       agentSlug: 'accounting',
       channelType: 'teams',
-      conversationId: 'conv-1',
+      chatId: 'conv-1',
     });
     stop();
-    assert.deepEqual(typed, [{ conversationId: 'conv-1', asChannelKey: IDENTITIES.accounting }]);
+    assert.deepEqual(typed, [{ chatId: 'conv-1', asChannelKey: IDENTITIES.accounting }]);
   });
 
   it('stops cleanly and is safe to stop twice', () => {
     const { service } = typingHarness();
-    const stop = service.startTyping({ agentSlug: 'hr', channelType: 'teams', conversationId: 'conv-1' });
+    const stop = service.startTyping({ agentSlug: 'hr', channelType: 'teams', chatId: 'conv-1' });
     stop();
     stop();
   });
 
   it('does nothing when the provider cannot show it — never an error path', () => {
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       // A provider from before `sendTyping` existed.
-      providers: { get: () => ({ channelType: 'teams', sendToConversation: async () => ({ outcome: 'delivered' as const }) }) },
+      providers: { get: () => ({ channelType: 'teams', sendToChat: async () => ({ outcome: 'delivered' as const }) }) },
       identityFor: () => ({ channelKey: IDENTITIES.hr! }),
     });
-    service.startTyping({ agentSlug: 'hr', channelType: 'teams', conversationId: 'conv-1' })();
+    service.startTyping({ agentSlug: 'hr', channelType: 'teams', chatId: 'conv-1' })();
   });
 
   it('shows nothing for an agent with no identity — no borrowed dots', () => {
     const { service, typed } = typingHarness({ identities: {} });
-    service.startTyping({ agentSlug: 'hr', channelType: 'teams', conversationId: 'conv-1' })();
+    service.startTyping({ agentSlug: 'hr', channelType: 'teams', chatId: 'conv-1' })();
     assert.deepEqual(typed, []);
   });
 
-  it('shows nothing without a conversation', () => {
+  it('shows nothing without a chat', () => {
     const { service, typed } = typingHarness();
-    service.startTyping({ agentSlug: 'hr', channelType: 'teams', conversationId: '  ' })();
+    service.startTyping({ agentSlug: 'hr', channelType: 'teams', chatId: '  ' })();
     assert.deepEqual(typed, []);
   });
 });
@@ -408,7 +408,7 @@ describe('RealStepEffects — say wiring', () => {
     const { effects, calls } = effectsHarness({ said: true });
     const exec = await effects.runAgentStep(
       { id: 'speak-a', kind: 'agent', agentId: 'hr', prompt: 'p', say: { channel: 'teams', speaker: 'HR' } },
-      { conversationId: 'conv-1' },
+      { chatId: 'conv-1' },
       { runId: 'run-1', workflowId: 'wf-1' },
     );
     assert.equal(calls.length, 1);
@@ -431,7 +431,7 @@ describe('RealStepEffects — say wiring', () => {
     const { effects } = effectsHarness({ said: false, reason: 'no_attachment', message: 'nope' });
     const exec = await effects.runAgentStep(
       { id: 'speak-a', kind: 'agent', agentId: 'hr', prompt: 'p', say: { channel: 'teams' } },
-      { conversationId: 'conv-1' },
+      { chatId: 'conv-1' },
       { runId: 'run-1', workflowId: 'wf-1' },
     );
     const result = exec.result as Record<string, unknown>;
@@ -449,11 +449,11 @@ describe('ConductorSayService peer gate (#1018)', () => {
     const sent: unknown[] = [];
     let enabled = true;
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment() },
+      attachments: { getByChat: async () => attachment() },
       providers: {
         get: () => ({
           channelType: 'teams',
-          sendToConversation: async (...args: unknown[]) => {
+          sendToChat: async (...args: unknown[]) => {
             sent.push(args);
             return { outcome: 'delivered' as const };
           },

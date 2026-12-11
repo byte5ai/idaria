@@ -44,10 +44,10 @@ export function createTargetedDeliveryService(deps: {
    *  no-Postgres path — group sends then report 'group_resolution_unavailable'
    *  while user sends keep working. */
   resolveGroupMembers?: (groupKey: string) => Promise<AggregateMemberLookup>;
-  /** Cached per-user conversation references for a channel type (the
+  /** Cached per-user chat references for a channel type (the
    *  conductor channel-binding store). Absent = providers materialize 1:1
-   *  conversations themselves (Teams proactive messaging can). */
-  lookupConversationRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
+   *  chats themselves (Teams proactive messaging can). */
+  lookupChatRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
   /** #2043 — own-bot sends. Absent → `asAgentSlug` answers `no_identity`. */
   ownBot?: OwnBotDeps;
   log?: (msg: string) => void;
@@ -77,12 +77,12 @@ export function createTargetedDeliveryService(deps: {
 
     // Skip the lookup entirely for an empty fan-out (group_has_no_members path).
     const refs =
-      deps.lookupConversationRefs && principalIds.length > 0
-        ? await deps.lookupConversationRefs([...principalIds], channelType).catch((err: unknown) => {
+      deps.lookupChatRefs && principalIds.length > 0
+        ? await deps.lookupChatRefs([...principalIds], channelType).catch((err: unknown) => {
             // Degraded, not silent: downstream this surfaces as per-member
             // 'no_binding' outcomes, so name the real cause once here.
             log(
-              `[channels] targeted send: conversation-ref lookup for ${channelType} failed (falling back to provider-side resolution): ${err instanceof Error ? err.message : String(err)}`,
+              `[channels] targeted send: chat-ref lookup for ${channelType} failed (falling back to provider-side resolution): ${err instanceof Error ? err.message : String(err)}`,
             );
             return new Map<string, unknown>();
           })
@@ -91,14 +91,14 @@ export function createTargetedDeliveryService(deps: {
     const deliveries: { principalId: string; outcome: TargetedDeliveryOutcome }[] = [];
     const diagnostics: TargetedSendDiagnostic[] = [];
     for (const principalId of principalIds) {
-      const conversationRef = refs.get(principalId);
+      const chatRef = refs.get(principalId);
       let outcome: TargetedDeliveryOutcome;
       try {
         // Spec 2042 INV-4: the channel's shared bot is no agent; what it
         // posts for a plugin is from `system`.
         outcome = boundUnreachableOutcome(
           await provider.sendToUser(
-            { principalId, ...(conversationRef !== undefined ? { conversationRef } : {}) },
+            { principalId, ...(chatRef !== undefined ? { chatRef } : {}) },
             { ...message, speaker: SYSTEM_SPEAKER },
           ),
           { channelType, operation: 'targeted send' },
@@ -134,7 +134,7 @@ export function createTargetedDeliveryService(deps: {
           {
             providers: deps.providers,
             ...(deps.ownBot ? { ownBot: deps.ownBot } : {}),
-            ...(deps.lookupConversationRefs ? { lookupConversationRefs: deps.lookupConversationRefs } : {}),
+            ...(deps.lookupChatRefs ? { lookupChatRefs: deps.lookupChatRefs } : {}),
             log,
           },
           {

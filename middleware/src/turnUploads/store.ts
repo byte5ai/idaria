@@ -8,7 +8,7 @@
 // a live row with upload facts, bound after the plugin's assignment to the
 // turn's agent, not past a retention, and either handed over in this turn, in
 // answer to a message this plugin sent through the turn's agent (send log of
-// ADR-0420, same channel conversation), or inside the operator's window.
+// ADR-0420, same channel chat), or inside the operator's window.
 
 import type { Pool } from 'pg';
 
@@ -36,7 +36,7 @@ export interface ReachQuery {
   readonly senderPrincipal: string;
   readonly turnKey: string;
   readonly messageId?: string;
-  readonly channelConversationId?: string;
+  readonly channelChatId?: string;
   /** Uploads bound at or after this instant are in the operator's window; `null` = no window. */
   readonly windowStart: Date | null;
   /** Uploads a plugin first read at or before this instant are past their retention. */
@@ -109,7 +109,7 @@ interface ReadableDbRow {
  * The reach query. Parameters:
  *  $1 scope_kind  $2 scope_ref  $3 sender  $4 turn key  $5 message id
  *  $6 window start  $7 read retention cutoff  $8 bound retention cutoff
- *  $9 plugin id  $10 agent slug  $11 channel conversation id  $12 agent id
+ *  $9 plugin id  $10 agent slug  $11 channel chat id  $12 agent id
  * The assignment of the plugin to the agent is an enabled `agent_plugins`
  * row of the live agent (its id from the kernel's registry, which holds no
  * tombstone; `agents` itself is read by the config store only); without one
@@ -137,14 +137,14 @@ const READABLE = `
         OR (b.message_id IS NOT NULL AND b.message_id = $5)
         OR ($6::timestamptz IS NOT NULL AND b.bound_at >= $6::timestamptz)
         OR (b.reply_to_message_id IS NOT NULL
-            AND b.channel_conversation_id IS NOT NULL
-            AND b.channel_conversation_id = $11
+            AND b.channel_chat_id IS NOT NULL
+            AND b.channel_chat_id = $11
             AND EXISTS (
               SELECT 1 FROM operator_direct_sends s
                WHERE s.plugin_id = $9 AND s.agent_slug = $10
                  AND s.outcome = 'delivered' AND NOT s.dry_run
                  AND s.message_id = b.reply_to_message_id
-                 AND s.conversation_id = b.channel_conversation_id))
+                 AND s.chat_id = b.channel_chat_id))
      )`;
 
 function readableParams(q: ReachQuery): unknown[] {
@@ -159,7 +159,7 @@ function readableParams(q: ReachQuery): unknown[] {
     q.boundRetentionCutoff,
     q.pluginId,
     q.agentSlug,
-    q.channelConversationId ?? null,
+    q.channelChatId ?? null,
     q.agentId,
   ];
 }

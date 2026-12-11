@@ -333,7 +333,7 @@ export interface LongRunningToolHandle {
  *     `dispatchTool`, so anything on a card escapes the boundary. Cards carry
  *     ids, the projected status, the progress label, and a poll URL — nothing
  *     more.
- *  2. There is no push channel from a finished task into a conversation. The
+ *  2. There is no push channel from a finished task into a chat. The
  *     model must poll. Adding one later WOULD reintroduce the hole and must come
  *     with its own interning path.
  *

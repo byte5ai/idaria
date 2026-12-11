@@ -37,15 +37,15 @@ export interface BlueprintProcessEnded {
   /** The plugin's own id of the process (a moderation id). */
   processId: string;
   channelType: string;
-  /** Channel-native id of the process's home conversation. */
-  conversationId: string;
+  /** Channel-native id of the process's home chat. */
+  chatId: string;
   /**
    * `aborted`: the process is closed with the reason and resumes never.
    * `failed`: the plugin could not close it; say why in `detail`. The kernel
    * still ends the agent's subscriptions, so the process cannot go on.
    */
   outcome: 'aborted' | 'failed';
-  /** The plugin told the conversation (its closing message went out). */
+  /** The plugin told the chat (its closing message went out). */
   reportPosted?: boolean;
   /** One line for the operator. */
   detail?: string;

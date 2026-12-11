@@ -1,8 +1,8 @@
 // Question cards (#2089, epic #2043): a structured question an agent posts
-// into a conversation, answered with typed values instead of a chat ballot.
+// into a chat, answered with typed values instead of a chat ballot.
 //
 // One shape for the three parties: the engine plugin sends a `QuestionCard`
-// through 'conversationSend' / 'targetedSend', the channel plugin renders it
+// through 'chatSend' / 'targetedSend', the channel plugin renders it
 // with whatever its platform offers (Teams: an Adaptive Card) and emits each
 // submission as a `card_answer` message event with `CardAnswerValue`s, and
 // the kernel validates the card on the way out and the answer on the way in.
@@ -64,9 +64,9 @@ export type CardQuestion = CardQuestionBase &
     | { kind: 'consent'; agreeLabel?: string; objectLabel?: string; reasonRequiredOnObject?: boolean }
     | {
         kind: 'assignment';
-        /** The members of the conversation the card is in, or a fixed list
+        /** The members of the chat the card is in, or a fixed list
          *  whose option ids are channel user ids. */
-        candidates: 'conversation_members' | readonly CardOption[];
+        candidates: 'chat_members' | readonly CardOption[];
         allowVolunteer?: boolean;
       }
     | { kind: 'text'; multiline?: boolean; maxLength?: number; mode?: 'replace' | 'append' }

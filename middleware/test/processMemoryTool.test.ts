@@ -148,7 +148,7 @@ function inTurn<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** A turn of agent `hr` bound to a user, or context-bound (`enforce-strict`). */
-function inAgentTurn<T>(fn: () => Promise<T>, kind: 'user' | 'conversation' = 'user'): Promise<T> {
+function inAgentTurn<T>(fn: () => Promise<T>, kind: 'user' | 'chat' = 'user'): Promise<T> {
   return inKernelAgentTurn(
     {
       turnId: 't-2',
@@ -158,7 +158,7 @@ function inAgentTurn<T>(fn: () => Promise<T>, kind: 'user' | 'conversation' = 'u
         value:
           kind === 'user'
             ? { kind: 'user', userId: 'u-1', agentScopePrefix: 'hr::', ownScope: null }
-            : { kind: 'conversation', scope: 'hr::room' },
+            : { kind: 'chat', scope: 'hr::room' },
       },
     },
     fn,
@@ -255,7 +255,7 @@ describe('write_process handler · agent boundary (#2223)', () => {
   it('refuses in a context-bound turn and outside a bounded turn', async () => {
     const service = makeFake({});
     const handler = createWriteProcessHandler(service);
-    assert.match(await inAgentTurn(() => handler(write('hr::c1')), 'conversation'), /Error: write_process/);
+    assert.match(await inAgentTurn(() => handler(write('hr::c1')), 'chat'), /Error: write_process/);
     assert.match(await handler(write('hr::c1')), /Error: write_process/);
     assert.equal(service.calls.write.length, 0);
   });
@@ -412,7 +412,7 @@ describe('edit_process handler · agent boundary (#2223)', () => {
   it('edits nothing in a context-bound turn or outside a bounded turn', async () => {
     const service = makeFake({ getResult: own });
     const handler = createEditProcessHandler(service);
-    assert.match(await inAgentTurn(() => handler({ id: 'process:o', title: 'Eigen: z' }), 'conversation'), /kein Process/);
+    assert.match(await inAgentTurn(() => handler({ id: 'process:o', title: 'Eigen: z' }), 'chat'), /kein Process/);
     assert.match(await handler({ id: 'process:o', title: 'Eigen: z' }), /kein Process/);
     assert.equal(service.calls.edit.length, 0);
   });

@@ -12,7 +12,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * Diagrams (`/diagrams/dl/…`), typically expired. Answers `{ url, expiresAt }`
  * with a link freshly signed for the same key, without re-generating the file.
  *
- * Rule (generated files are bound to no conversation, ADR-0178):
+ * Rule (generated files are bound to no chat, ADR-0178):
  *   1. a signed-in session (mounted behind `requireAuth`, re-checked here),
  *   2. the producer's renewer accepts the signature with the expiry ignored,
  *   3. the original expiry is at most `maxAgeSec` in the past.

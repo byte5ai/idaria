@@ -58,7 +58,7 @@ export interface ToolResultPart {
  * adapter echoes `raw` back verbatim on later requests of the same turn, and
  * every other adapter drops it. Never edit, split or reorder it — on
  * always-thinking models the block carries a signature bound to the model AND
- * to the conversation prefix that produced it, so a rewritten block is a hard
+ * to the message prefix that produced it, so a rewritten block is a hard
  * 400 rather than a degraded answer.
  */
 export interface ReasoningPart {
@@ -423,7 +423,7 @@ export function toolCalls(
   );
 }
 
-/** Convenience for plain-text conversations (the ctx.llm plugin path). */
+/** Convenience for plain-text messages (the ctx.llm plugin path). */
 export function textMessage(
   role: 'user' | 'assistant',
   text: string,

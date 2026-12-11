@@ -127,7 +127,7 @@ describe('transcribe_recording', () => {
     );
     assert.deepEqual(userIds, ['user-uuid-1', 'user-uuid-1']);
 
-    // Markdown side — shared conversation-scope path, speaker labels rendered.
+    // Markdown side — shared chat-scope path, speaker labels rendered.
     const files = (await store.list('/memories/sessions/meeting-42')).filter(
       (e) => !e.isDirectory,
     );
@@ -151,7 +151,7 @@ describe('transcribe_recording', () => {
         () => tool.handle({ storage_key: AUDIO_KEY }),
       );
       const view = await graph.getSession('moderator::meeting-42');
-      assert.equal(view?.turns.length, 2, 'the conversation keeps the transcript either way');
+      assert.equal(view?.turns.length, 2, 'the chat keeps the transcript either way');
       return view!.turns.map((t) => (t.turn.props as { tailOnly?: boolean }).tailOnly);
     };
     assert.deepEqual(await tailOnlyFlags(true), [false, false]);

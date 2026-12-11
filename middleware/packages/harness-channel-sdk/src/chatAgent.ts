@@ -211,7 +211,7 @@ export interface ChatTurnAttachment {
  * A file the channel adapter received from the user in THIS turn and persisted
  * to the shared object store (#1962, ADR-0178). Stated by the adapter, never
  * parsed from message text: the kernel ingests and binds only these keys to
- * the turn's conversation, so a `[attachments-info]`-style block typed into a
+ * the turn's chat, so a `[attachments-info]`-style block typed into a
  * message reads nothing.
  */
 export interface StoredTurnAttachment {
@@ -552,7 +552,7 @@ export interface FactCheckResultSummary {
  */
 export interface ChatTurnInput {
   userMessage: string;
-  /** Identifier for session-transcript bucketing — Teams conversation id, 'http', … */
+  /** Identifier for session-transcript bucketing — Teams chat id, 'http', … */
   sessionScope?: string;
   /**
    * Stable per-user identifier (Teams AAD object id, HTTP `x-user-id`). Flows
@@ -596,14 +596,14 @@ export interface ChatTurnInput {
    */
   extraSystemHint?: string;
   /**
-   * #2317 (ADR-0278) — data of the conversation the turn may need but did not
+   * #2317 (ADR-0278) — data of the chat the turn may need but did not
    * ask for (today: the chat's recent routine deliveries, ADR-0244). Rendered
    * next to `extraSystemHint`, masked like it, but with two differences: it
    * does not make the fast lane pass the turn through (it is context, not an
    * instruction for this turn), and a block that cannot be masked is dropped
    * from the turn instead of failing it.
    */
-  conversationContextHint?: string;
+  chatContextHint?: string;
   /**
    * #332 Layer 3 — forced-delegation obligation. The tool name of a helper
    * that MUST be invoked at least once during this turn. If the agent runtime
@@ -671,7 +671,7 @@ export interface ChatTurnInput {
    */
   userTimeZone?: string;
   /**
-   * Spec 2042 §5.3 — the language of the conversation as the channel knows it
+   * Spec 2042 §5.3 — the language of the chat as the channel knows it
    * (`de`, `en`, `en-US`), for the management layer's and the identity
    * guard's `system` notices: a notice is written in the language the sender
    * writes in, not in the agent's or the instance's. The management layer
@@ -691,8 +691,8 @@ export interface ChatTurnInput {
   /**
    * #1962 (ADR-0178) — uploads the channel adapter persisted in this turn,
    * as structured data. The ONLY source the kernel ingests storage keys from:
-   * each key is bound to this turn's conversation before it is read, and
-   * `read_attachment` later reads only keys bound to the conversation it runs
+   * each key is bound to this turn's chat before it is read, and
+   * `read_attachment` later reads only keys bound to the chat it runs
    * in. Set by channel adapters only; HTTP routes never fill it from a request.
    */
   storedAttachments?: StoredTurnAttachment[];
@@ -1002,14 +1002,14 @@ export interface ChatTurnResult {
   recalled?: RecalledContext;
   /**
    * True when persisted memory could actually have CHANGED this answer —
-   * topical recall (an entity / FTS hit from outside the live conversation
+   * topical recall (an entity / FTS hit from outside the live chat
    * window), a cross-session plan / process / insight, or a successful read of
    * a memory file. `toSemanticAnswer` forwards it to
    * `SemanticAnswer.memoryUsed` so channels can gate their memory-bypass
    * affordances (Teams' "🔄 Fresh Check" button).
    *
    * Deliberately NOT set by the two things that happen on nearly every turn:
-   * the verbatim tail of the running conversation, and the read-convention's
+   * the verbatim tail of the running chat, and the read-convention's
    * `/memories` directory listing. Neither would change under a memory-free
    * re-run, so treating them as memory left the affordance permanently on.
    * Omitted when nothing qualified — a fresh check would then be a no-op.
@@ -1486,7 +1486,7 @@ export type ChatStreamEvent =
   | { type: 'turn_annotation'; channel: string; payload: unknown }
   /**
    * Mid-turn steering — emitted when a user message injected out-of-band via
-   * `POST /chat/steer` was folded into the running conversation at an iteration
+   * `POST /chat/steer` was folded into the running chat at an iteration
    * boundary. Lets the UI confirm the steer landed and on which iteration.
    * Additive; clients that don't recognise it ignore it.
    */

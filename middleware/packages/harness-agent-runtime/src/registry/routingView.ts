@@ -78,7 +78,7 @@ export class SnapshotRoutingView implements RoutingView {
     }
     for (const selection of snapshot?.selections ?? []) {
       this.selections.set(
-        key(selection.channelType, selection.conversationKey, selection.principal),
+        key(selection.channelType, selection.chatKey, selection.principal),
         selection.agentId,
       );
     }
@@ -101,8 +101,8 @@ export class SnapshotRoutingView implements RoutingView {
     return this.bindings.get(key(channelType, channelKey));
   }
 
-  selectionOwner(channelType: string, conversationKey: string, principal: string): string | undefined {
-    return this.selections.get(key(channelType, conversationKey, principal));
+  selectionOwner(channelType: string, chatKey: string, principal: string): string | undefined {
+    return this.selections.get(key(channelType, chatKey, principal));
   }
 
   defaultEntries(): readonly DefaultAgentEntryRow[] {

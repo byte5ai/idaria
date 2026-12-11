@@ -400,7 +400,7 @@ export function boundedTurnReads(kg: () => TurnReadGraph, pluginId: string, capa
     },
     // Entity nodes are global in `off` / `enforce` (ADR-0040) and outside a
     // turn (synced master data, no viewer). In a context-bound turn an entity
-    // a conversation captured is reached only through a turn the boundary
+    // a chat captured is reached only through a turn the boundary
     // admits, as the graph tool and the node filter reach it; an entity no
     // turn captured (an Odoo or Confluence sync) stays master data.
     async findEntities(opts: Parameters<KnowledgeGraph['findEntities']>[0]): Promise<GraphNode[]> {
@@ -434,7 +434,7 @@ export function boundedTurnReads(kg: () => TurnReadGraph, pluginId: string, capa
     },
     // A session the boundary admits, read the way the graph tool reads it
     // (agent, user or audience). The caller's own options do not widen it.
-    // Outside the turn's own conversation a tail-only turn, and under a
+    // Outside the turn's own chat a tail-only turn, and under a
     // shield an `unprotected` one, stays out, as in recall and the node
     // filter (#1096, #1507).
     async getSession(scope: string): ReturnType<KnowledgeGraph['getSession']> {
@@ -482,8 +482,8 @@ export function withoutColleagueContributions(node: GraphNode): GraphNode {
  *  - `entities`: master data; in a context-bound turn only what the boundary
  *    reaches ({@link boundedTurnReads}' `findEntities`).
  *  - `turn-read`: held to the turn's boundary ({@link boundedTurnReads}).
- *  - `plan`: plan reads and writes, inside a turn and its own conversation.
- *  - `own-plans`: plans of the turn's own conversation, in `off` / `enforce`.
+ *  - `plan`: plan reads and writes, inside a turn and its own chat.
+ *  - `own-plans`: plans of the turn's own chat, in `off` / `enforce`.
  *  - `kernel-only`: across users or agents; refused.
  *  - `absent`: an optional kernel helper left off the bounded object, so
  *    `neighborsOfType` falls back to the bounded `getNeighbors`.
@@ -517,7 +517,7 @@ export const KG_METHOD_ACCESS: { readonly [K in keyof Required<KnowledgeGraph>]:
     deletePlan: 'plan',
     listPlansForScope: 'own-plans',
 
-    // Turns and runs are the kernel's record of a conversation.
+    // Turns and runs are the kernel's record of a chat.
     ingestTurn: 'kernel-only',
     amendTurn: 'kernel-only',
     ingestRun: 'kernel-only',
@@ -541,8 +541,8 @@ export const KG_METHOD_ACCESS: { readonly [K in keyof Required<KnowledgeGraph>]:
     purgeUserIdentity: 'kernel-only',
     countMemorableKnowledge: 'kernel-only',
     purgeMemorableKnowledge: 'kernel-only',
-    countConversationHistory: 'kernel-only',
-    purgeConversationHistory: 'kernel-only',
+    countChatHistory: 'kernel-only',
+    purgeChatHistory: 'kernel-only',
     listMemoryAclAudit: 'kernel-only',
     updateMemorableKnowledge: 'kernel-only',
     listExcerptsForMemory: 'kernel-only',
@@ -631,7 +631,7 @@ export function boundKnowledgeGraph(
         break;
       case 'own-plans':
         // Plans carry no owners: like the node filter and recall, only in
-        // `off` / `enforce` (`user`), and only the turn's own conversation.
+        // `off` / `enforce` (`user`), and only the turn's own chat.
         // #2333 — under a shield, only plans the recall plan leg would show.
         out[method] = async (...args) => {
           const bound = reads.requireBoundary(method);
@@ -650,9 +650,9 @@ export function boundKnowledgeGraph(
 }
 
 /**
- * Plan reads and writes by id, held to the turn's own conversation: a plan
+ * Plan reads and writes by id, held to the turn's own chat: a plan
  * or step of another scope reads as missing and is never written. Plans
- * carry no owners, so the conversation is the only bound there is (the plan
+ * carry no owners, so the chat is the only bound there is (the plan
  * runner touches only its own turn's plans). A step's `resultSummary` keeps
  * result text only while the turn's agent's automatic memory switch reads on
  * (#2611, ADR-0428, `planStepEvidence.ts`).
@@ -677,7 +677,7 @@ function boundedPlans(
     const plan = await kg.getPlan(planExternalId);
     if (!plan || plan.props['scope'] !== scope) return null;
     // #2333 — under a shield, a plan of an unprotected or unknown turn of
-    // this conversation reads as missing, as in `listPlansForScope`.
+    // this chat reads as missing, as in `listPlansForScope`.
     return (await planReadable(kg, plan)) ? plan : null;
   };
   return {
@@ -720,7 +720,7 @@ function boundedPlans(
   };
 }
 
-/** A plan of the own conversation a plugin may read now (always without a shield). */
+/** A plan of the own chat a plugin may read now (always without a shield). */
 async function planReadable(kg: KnowledgeGraph, plan: GraphNode): Promise<boolean> {
   return !shieldActive() || isPlanReadableUnderShield(kg, plan, kernelTurnId());
 }
@@ -733,7 +733,7 @@ async function filterReadablePlans(kg: KnowledgeGraph, plans: GraphNode[]): Prom
 
 /** The graph scope the turn's plans live under (as the plan runner writes them). */
 function ownPlanScope(): string | undefined {
-  // #2551 — agent and conversation as the kernel bound the turn.
+  // #2551 — agent and chat as the kernel bound the turn.
   const view = kernelGraphReadView();
   if (!view) return undefined;
   const raw = view.sessionScope ?? view.turnId;

@@ -297,7 +297,7 @@ export interface LlmCompleteRequest {
   readonly model: string;
   /** Optional system prompt forwarded verbatim. */
   readonly system?: string;
-  /** Conversation messages. Plain strings only in v1. */
+  /** Chat messages. Plain strings only in v1. */
   readonly messages: ReadonlyArray<{
     readonly role: 'user' | 'assistant';
     readonly content: string;

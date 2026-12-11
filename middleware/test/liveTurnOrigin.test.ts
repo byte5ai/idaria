@@ -77,14 +77,14 @@ async function drain(stream: AsyncGenerator<ChatStreamEvent>): Promise<void> {
 }
 
 describe('live turn origin: channel and web chat', () => {
-  it('a channel turn is `channel`, without a ref: channel type and conversation name it', async () => {
+  it('a channel turn is `channel`, without a ref: channel type and chat name it', async () => {
     const seen: LiveTurn[] = [];
     await recordingAgent('origin-teams', seen).chat({
       userMessage: 'x',
       origin: {
         channelType: 'teams',
-        scope: { kind: 'conversation', conversationId: 'teams-19:abc' },
-        channelConversationId: '19:abc',
+        scope: { kind: 'chat', chatId: 'teams-19:abc' },
+        channelChatId: '19:abc',
       },
     } as ChatTurnInput);
     assert.deepEqual(seen[0]?.origin, { kind: 'channel' });
@@ -230,7 +230,7 @@ describe('live turn origin: consultation', () => {
     const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store: store(), getRegistry: () => registry });
     const teams = {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: '19:sales@thread.v2' },
+      scope: { kind: 'chat', chatId: '19:sales@thread.v2' },
     } as const;
     const request: ConsultRequest = {
       fromAgentSlug: 'origin-anna',
@@ -284,10 +284,10 @@ describe('live turn origin: trigger firing', () => {
       id: '11111111-1111-1111-1111-111111111111',
       agentSlug: 'origin-erika',
       origin: 'agent',
-      contextKind: 'conversation',
+      contextKind: 'chat',
       contextId: 'teams:19:abc',
       deliveryChannel: 'teams',
-      deliveryRef: { conversationId: '19:abc' },
+      deliveryRef: { chatId: '19:abc' },
       target: null,
       discretion: null,
       purpose: 'Überfällige Rechnungen',

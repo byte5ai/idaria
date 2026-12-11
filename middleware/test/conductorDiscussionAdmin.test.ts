@@ -28,7 +28,7 @@ const RUN = {
   context: {
     topic: '  Budget 2027 ',
     guidingQuestion: 'What do we cut?',
-    conversationId: 'conv-from-run',
+    chatId: 'conv-from-run',
     channelType: 'teams',
     participants: ['hr', 'accounting', 7, ''],
     speaker: 'accounting',
@@ -92,7 +92,7 @@ function harness(opts: Options = {}) {
 }
 
 describe('#2067 running agent discussions: list', () => {
-  it('shows who opened it, who takes part, the topic and the conversation', async () => {
+  it('shows who opened it, who takes part, the topic and the chat', async () => {
     const { admin } = harness();
     assert.deepEqual(await admin.list(), [
       {
@@ -101,7 +101,7 @@ describe('#2067 running agent discussions: list', () => {
         openedBy: 'hr',
         participants: ['hr', 'accounting'],
         topic: 'Budget 2027',
-        conversation: { channelType: 'teams', conversationId: 'conv-1' },
+        chat: { channelType: 'teams', chatId: 'conv-1' },
         status: 'running',
         startedAt: '2026-11-19T07:00:00.000Z',
         stopRequestedAt: null,
@@ -111,9 +111,9 @@ describe('#2067 running agent discussions: list', () => {
     ]);
   });
 
-  it('falls back to the conversation the run recorded when no binding is attached', async () => {
+  it('falls back to the chat the run recorded when no binding is attached', async () => {
     const { admin } = harness({ attachments: [] });
-    assert.deepEqual((await admin.list())[0]?.conversation, { channelType: 'teams', conversationId: 'conv-from-run' });
+    assert.deepEqual((await admin.list())[0]?.chat, { channelType: 'teams', chatId: 'conv-from-run' });
   });
 
   it('lists a run that is not a discussion without inventing a topic or a cast', async () => {
@@ -121,7 +121,7 @@ describe('#2067 running agent discussions: list', () => {
     const row = (await admin.list())[0];
     assert.equal(row?.topic, null);
     assert.deepEqual(row?.participants, []);
-    assert.equal(row?.conversation, null);
+    assert.equal(row?.chat, null);
     assert.equal(row?.incomplete, false);
   });
 
@@ -145,7 +145,7 @@ describe('#2067 running agent discussions: list', () => {
     assert.equal(row?.workflowId, 'wf-1');
     assert.equal(row?.incomplete, true);
     assert.equal(row?.status, null);
-    assert.equal(row?.conversation, null);
+    assert.equal(row?.chat, null);
     assert.equal(logs.length, 2);
   });
 });

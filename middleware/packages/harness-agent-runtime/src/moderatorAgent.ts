@@ -8,7 +8,7 @@
  *
  *   - a turn the moderation ENGINE runs (`installEngineTurns`, the `agentTurn`
  *     service) always does: it is the moderation itself;
- *   - a turn from a GROUP conversation does, when the moderation engine is
+ *   - a turn from a GROUP chat does, when the moderation engine is
  *     usable: that is where a person asks the moderator to start, and the
  *     model only has the engine's tools and the neutrality contract to answer
  *     with. Without a usable engine it gets a fixed "not set up" answer;
@@ -21,7 +21,7 @@
  * logged as a session and not captured; nothing was learned.
  */
 
-import { conversationIdCandidates } from './channelConversationId.js';
+import { chatIdCandidates } from './channelChatId.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
@@ -40,7 +40,7 @@ export interface EngineTurnScope {
   /** The engine plugin that asked for the turn. */
   readonly pluginId: string;
   /** What the engine's own tools are told about this turn (#2043): the
-   *  conversation, the stored inbound event and the caller, as the kernel
+   *  chat, the stored inbound event and the caller, as the kernel
    *  established them. See `toolCallContext.ts`. */
   readonly toolContext?: Omit<NativeToolCallContext, 'agentSlug'>;
 }
@@ -75,18 +75,18 @@ export function currentEngineTurn(): EngineTurnScope | undefined {
 }
 
 /**
- * A turn from a group conversation, by the platform's own statement.
+ * A turn from a group chat, by the platform's own statement.
  *
- * Not inferred: a `conversation` scope is what a 1:1 looks like on most
+ * Not inferred: a `chat` scope is what a 1:1 looks like on most
  * channels, and a personal Teams chat without a user id falls back to it.
- * Only `origin.conversationType === 'group'` (or the `group` scope kind)
+ * Only `origin.chatType === 'group'` (or the `group` scope kind)
  * counts; unknown is treated as a private request.
  */
 export function isGroupTurn(input: ChatTurnInput): boolean {
   const origin = input.origin;
   if (!origin) return false;
   if (origin.scope.kind === 'group') return true;
-  return origin.scope.kind === 'conversation' && origin.conversationType === 'group';
+  return origin.scope.kind === 'chat' && origin.chatType === 'group';
 }
 
 /** Said in a group when moderation is not set up on the instance (spec
@@ -137,26 +137,26 @@ export function moderatorRefusalText(opts: {
 export function groupTurnStatement(channelType: string | undefined): string {
   return [
     '# Where this message comes from (stated by the platform)',
-    `- A GROUP conversation${channelType ? ` on ${channelType}` : ''}. You are present in it under your own identity; it is not a private chat.`,
-    '- The moderation engine is set up, and no moderation is running in this conversation yet.',
+    `- A GROUP chat${channelType ? ` on ${channelType}` : ''}. You are present in it under your own identity; it is not a private chat.`,
+    '- The moderation engine is set up, and no moderation is running in this chat yet.',
     '- If the group asks for a moderation, set it up here with your tools. Never ask to be added to another chat first.',
-    '- You keep no memory between messages of this conversation: the next message reaches you without this one and without your answer. A setup you only describe is lost. Record it with your tools in this same turn, then ask the group to confirm or adjust.',
+    '- You keep no memory between messages of this chat: the next message reaches you without this one and without your answer. A setup you only describe is lost. Record it with your tools in this same turn, then ask the group to confirm or adjust.',
   ].join('\n');
 }
 
-/** Does the moderation engine drive this conversation for this agent? */
-export type EngineDrivenConversationLookup = (
+/** Does the moderation engine drive this chat for this agent? */
+export type EngineDrivenChatLookup = (
   agentSlug: string,
   channelType: string,
-  conversationId: string,
+  chatId: string,
 ) => boolean;
 
 /** What the kernel answers the agent runtime about a moderator at turn
- *  time (service `moderatorConversations`). */
+ *  time (service `moderatorChats`). */
 export interface ModeratorRuntimeLookup {
-  isEngineDriven: EngineDrivenConversationLookup;
+  isEngineDriven: EngineDrivenChatLookup;
   isEngineUsable(agentSlug: string): boolean;
-  /** How many messages went out to this conversation as the agent's OWN
+  /** How many messages went out to this chat as the agent's OWN
    *  identity so far (a counter, only ever compared with itself). Optional:
    *  an older kernel does not count. */
   ownPostCount?: OwnPostCountLookup;
@@ -169,12 +169,12 @@ export interface ModeratorRuntimeLookup {
 }
 
 /**
- * #2089 — a group turn in a conversation the engine does not drive, where a
+ * #2089 — a group turn in a chat the engine does not drive, where a
  * process of the agent may still listen for messages that address it (a
  * moderation in follow-up). `true`: a process takes the message and the
  * turn stays silent; `false`: the agent's ordinary turn answers.
  *
- * `{ answer }` (#2089, a link request in a conversation no process reads,
+ * `{ answer }` (#2089, a link request in a chat no process reads,
  * spec 2043 §5.3): a process takes the message and this fixed text is the
  * turn's answer (for example the one short refusal of a link).
  */
@@ -182,7 +182,7 @@ export type AddressedTurnLookup = (
   agentSlug: string,
   message: {
     channelType: string;
-    conversationIds: readonly string[];
+    chatIds: readonly string[];
     principalId: string;
     text: string;
     messageId?: string;
@@ -202,7 +202,7 @@ export type PrivateTurnLookup = (
 export type OwnPostCountLookup = (
   agentSlug: string,
   channelType: string,
-  conversationId: string,
+  chatId: string,
 ) => number;
 
 export interface ModeratorAgentDeps {
@@ -210,13 +210,13 @@ export interface ModeratorAgentDeps {
   readonly name?: string | undefined;
   readonly locale?: string | undefined;
   /**
-   * #2043 — once the engine receives every message of a conversation
-   * (`conversationMessages.subscribe` succeeded), it drives every turn there
-   * through `agentTurn`. A turn the CHANNEL starts in that conversation (a
+   * #2043 — once the engine receives every message of a chat
+   * (`chatMessages.subscribe` succeeded), it drives every turn there
+   * through `agentTurn`. A turn the CHANNEL starts in that chat (a
    * mention) would be a second answer to the same message, so it is
    * suppressed here, at the one entry every chat surface shares.
    */
-  readonly isEngineDriven?: EngineDrivenConversationLookup;
+  readonly isEngineDriven?: EngineDrivenChatLookup;
   /**
    * Can the moderation engine run a moderation for this agent right now
    * (bound, trusted, active, reporting itself available, granted to the
@@ -244,7 +244,7 @@ export interface ModeratorAgentDeps {
    * #2089 — asked for a group turn the engine does not drive, before the
    * model runs: a process that listens for messages addressing the agent
    * (follow-up) may take the message. Then the turn stays silent, exactly as
-   * in an engine-driven conversation, and the process answers.
+   * in an engine-driven chat, and the process answers.
    */
   readonly addressedTurn?: AddressedTurnLookup;
   /**
@@ -269,7 +269,7 @@ export function wrapModeratorAgent(inner: ChatAgent, deps: ModeratorAgentDeps): 
     if (!isEngineDriven || !agentSlug || !input.origin) return false;
     const channelType = input.origin.channelType;
     try {
-      return conversationIdCandidates(input).some((id) => isEngineDriven(agentSlug, channelType, id));
+      return chatIdCandidates(input).some((id) => isEngineDriven(agentSlug, channelType, id));
     } catch {
       return false;
     }
@@ -297,13 +297,13 @@ export function wrapModeratorAgent(inner: ChatAgent, deps: ModeratorAgentDeps): 
     }
     if (engineDrives(input)) {
       deps.log?.(
-        `[moderator] '${deps.agentSlug ?? '?'}' channel turn suppressed: the moderation engine drives this conversation`,
+        `[moderator] '${deps.agentSlug ?? '?'}' channel turn suppressed: the moderation engine drives this chat`,
       );
       return 'engine_driven';
     }
     return 'model';
   };
-  // An engine-driven conversation gets NO text from this turn: the engine
+  // An engine-driven chat gets NO text from this turn: the engine
   // answers the same message through its own outbox. An empty answer is what
   // a channel adapter must not post (it should not have started the turn).
   const textFor = (disposition: Exclude<TurnDisposition, 'model'>): string =>
@@ -352,7 +352,7 @@ export function wrapModeratorAgent(inner: ChatAgent, deps: ModeratorAgentDeps): 
     if (!ownPostCount || !agentSlug || !input.origin) return 0;
     const channelType = input.origin.channelType;
     try {
-      return conversationIdCandidates(input).reduce((sum, id) => sum + ownPostCount(agentSlug, channelType, id), 0);
+      return chatIdCandidates(input).reduce((sum, id) => sum + ownPostCount(agentSlug, channelType, id), 0);
     } catch {
       return 0;
     }
@@ -408,7 +408,7 @@ export function wrapModeratorAgent(inner: ChatAgent, deps: ModeratorAgentDeps): 
       const messageId = input.origin.messageId;
       const taken = await addressedTurn(agentSlug, {
         channelType: input.origin.channelType,
-        conversationIds: conversationIdCandidates(input),
+        chatIds: chatIdCandidates(input),
         principalId: principal.userId,
         text: input.userMessage,
         ...(typeof messageId === 'string' && messageId.length > 0 ? { messageId } : {}),

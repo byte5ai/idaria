@@ -6,7 +6,7 @@
  * call, fresh from the database:
  *  1. both agents exist, neither blueprint omits consultation (moderators);
  *  2. A's `may_consult`, B's `consultable`, the directed grant A→B, its
- *     channel scope, and B's own identity in A's conversation (ADR-0379:
+ *     channel scope, and B's own identity in A's chat (ADR-0379:
  *     without one there is no consultation);
  *  3. the audience floor is active for A's turn;
  *  4. the per-turn and per-day budgets (the day budget atomically with the
@@ -107,11 +107,11 @@ const runWithCallAudience = installCallAudiences('consultation');
 // moved to its parts is still reachable here.
 export type { ConsultRegistry, ConsultRegistryEntry } from './consultRegistry.js';
 export {
-  currentConversationOnly,
+  currentChatOnly,
   LEAD_READS_MEMBER_ANSWER,
   readThroughTeam,
   TEAM_CONSULTATION_TERMS,
-  WRITE_MEMBER_CURRENT_CONVERSATION,
+  WRITE_MEMBER_CURRENT_CHAT,
 } from './teamConsultation.js';
 
 /** ADR 0424 §8 — readers that cannot be established: nothing is held. */
@@ -261,7 +261,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     const turn: ChatTurnInput = {
       userMessage:
         personMessage !== undefined ? framePersonMessage(from, personMessage) : frameRequest(from, request.request, inTeam),
-      // B runs in A's conversation and for A's audience. No `sessionScope`:
+      // B runs in A's chat and for A's audience. No `sessionScope`:
       // nothing of the run is logged, ingested or promoted. The user id only
       // with `discreet` memory, where recall needs it.
       ...(request.origin ? { origin: request.origin } : {}),
@@ -330,7 +330,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         inTeam: boolean;
         /**
          * ADR-0387 — set when B gets the person's own message instead of A's
-         * request, and starts with the conversation's labels only.
+         * request, and starts with the chat's labels only.
          */
         personMessage: string | undefined;
       }
@@ -393,7 +393,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     if (grant.channelScope !== null && !grant.channelScope.includes(channelType)) {
       return refusedAbout('channel_not_granted', `you may not consult ${to.agent.slug} in this channel.`);
     }
-    // ADR-0379 — B answers as itself in this conversation, or is not asked.
+    // ADR-0379 — B answers as itself in this chat, or is not asked.
     const delivery = deps.getDelivery();
     const connection = await delivery?.connect({
       agentSlug: to.agent.slug,
@@ -402,7 +402,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       unattended: turnContext.current()?.mcpUnattended === true,
     });
     if (!delivery || connection?.connected !== true) {
-      const cause = connection?.connected === false ? connection.cause : 'no_conversation';
+      const cause = connection?.connected === false ? connection.cause : 'no_chat';
       return refusedAbout('not_connected', notConnectedMessage(cause, speakerOf(to).displayName));
     }
     // Spec §5.4 step 5 — no consultation without an active audience floor.
@@ -426,14 +426,14 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       grantedSystems: heldSystems(to),
       ...(request.contextKey !== undefined ? { contextKey: request.contextKey } : {}),
       readers: request.readers,
-      // ADR 0424 §10 — B answers into the asking conversation: its readers
+      // ADR 0424 §10 — B answers into the asking chat: its readers
       // (or, in an unattended run, its originator) must hold every scope.
       ...(await scopeEgressFor(request.labels)),
     });
     // ADR-0387 — inside a team, sources the member does not hold do not end
     // the consultation: the member is asked with the person's own message,
     // which holds nothing the lead's turn read. Anything else (knowledge from
-    // another conversation, a classified field) refuses as before.
+    // another chat, a classified field) refuses as before.
     const personMessage =
       !inbound.allowed &&
       inTeam &&
@@ -556,7 +556,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       // for the way back: the member reads for the person, and what the lead's
       // model gets of it is decided below (`modelView`).
       const fromSystems = inTeam ? new Set([...heldSystems(from), ...grantedSystems(to)]) : heldSystems(from);
-      // Asked with the person's message, B starts with what the conversation
+      // Asked with the person's message, B starts with what the chat
       // itself holds, not with what A's turn read.
       const writing = personMessage === undefined ? team.writingMemberLabels(from, to, request, inTeam) : undefined;
       const initialLabels: LabelSet =

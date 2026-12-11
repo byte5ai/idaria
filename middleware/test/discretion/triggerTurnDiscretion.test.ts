@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.11 / §5.12 (INV-9) through a real turn: a trigger firing's
- * turn has no origin, but it belongs to the conversation its trigger was
- * created in. Seeded with that conversation's key, readers and the creating
+ * turn has no origin, but it belongs to the chat its trigger was
+ * created in. Seeded with that chat's key, readers and the creating
  * turn's labels:
  *
  *  - what was said in that room flows back to it (unseeded, the room is
@@ -74,7 +74,7 @@ const firing: ChatTurnInput = { userMessage: 'Erinnere an das Angebot', sessionS
 const seeded = <T>(labels: LabelSet, work: () => Promise<T>, agentSlug = 'mira'): Promise<T> =>
   runWithSeededDiscretion({ agentSlug, contextKey: ROOM, readers: readersOf(['a', 'b', 'c']), labels }, work);
 
-describe('a trigger firing is a labelled turn of its conversation (INV-9)', () => {
+describe('a trigger firing is a labelled turn of its chat (INV-9)', () => {
   it('what was said in the room flows back to it; unseeded the room is unknown and it is refused', async () => {
     const recalled = unionLabels([roomLabel]);
     const withSeed = build(recalled);
@@ -112,7 +112,7 @@ describe('a trigger firing is a labelled turn of its conversation (INV-9)', () =
     const withOrigin = build(recalled);
     const input = {
       ...firing,
-      origin: { channelType: 'telegram', scope: { kind: 'conversation', conversationId: 'dm-x' }, conversationType: 'personal', channelConversationId: 'dm-x' },
+      origin: { channelType: 'telegram', scope: { kind: 'chat', chatId: 'dm-x' }, chatType: 'personal', channelChatId: 'dm-x' },
     } as unknown as ChatTurnInput;
     const answer = await seeded(unionLabels([roomLabel]), () => withOrigin.agentRuntime.chat(input));
     assert.equal(answer.text.includes('ACME'), false, 'a turn with an origin is its own room, not the seed');

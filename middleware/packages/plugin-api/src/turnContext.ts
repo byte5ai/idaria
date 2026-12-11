@@ -9,7 +9,7 @@
  *
  * Read-only. The service opens no turn, changes none and answers only about
  * the turn the calling code runs in: there is no member that takes a turn id,
- * a conversation or an agent. Outside an agent turn every member answers
+ * a chat or an agent. Outside an agent turn every member answers
  * "none" (`undefined`, and `false` for {@link TurnContextService.isUnattended}).
  * Code that decides by a turn therefore asks {@link TurnContextService.turnId}
  * first and refuses without one.
@@ -38,9 +38,9 @@ export interface TurnContextToolCall {
   readonly agentSlug: string;
   /** Channel type of the turn (`teams`, `telegram`, …). Absent for a turn without a channel. */
   readonly channelType?: string;
-  /** Channel-native conversation the turn runs in. */
-  readonly conversationId?: string;
-  /** Principal of the person the turn answers, in the conversation form
+  /** Channel-native chat the turn runs in. */
+  readonly chatId?: string;
+  /** Principal of the person the turn answers, in the chat form
    *  `user:<channel user id>` (`NativeToolCallContext.callerPrincipalId`). */
   readonly callerPrincipalId?: string;
 }

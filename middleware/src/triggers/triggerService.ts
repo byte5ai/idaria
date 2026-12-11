@@ -48,13 +48,13 @@ export interface TriggerServiceDeps {
 
 export type CreateTriggerResult = { readonly ok: true; readonly trigger: Trigger } | TriggerRefusal;
 
-const conversationPart = (contextId: string): string => {
+const chatPart = (contextId: string): string => {
   const i = contextId.indexOf(':');
   return i >= 0 ? contextId.slice(i + 1) : contextId;
 };
 
-/** A context id for a conversation: `<channel>:<conversation id>`. */
-export const conversationContextId = (channel: string, conversationId: string): string => `${channel}:${conversationId}`;
+/** A context id for a chat: `<channel>:<chat id>`. */
+export const chatContextId = (channel: string, chatId: string): string => `${channel}:${chatId}`;
 
 export class TriggerService {
   constructor(private readonly deps: TriggerServiceDeps) {}
@@ -115,12 +115,12 @@ export class TriggerService {
   }
 
   /**
-   * An event arrived on the bus. Marks activity in its conversation context
+   * An event arrived on the bus. Marks activity in its chat context
    * and enqueues one occurrence per matching hook (once per event).
    */
   async onEvent(eventId: string, payload: Readonly<Record<string, unknown>>, eventKey: string): Promise<number> {
     const now = this.now();
-    const conversationId = typeof payload['conversationId'] === 'string' ? payload['conversationId'] : undefined;
+    const chatId = typeof payload['chatId'] === 'string' ? payload['chatId'] : undefined;
     const channel =
       typeof payload['channelType'] === 'string'
         ? payload['channelType']
@@ -132,21 +132,21 @@ export class TriggerService {
     const authorId = typeof payload['authorId'] === 'string' ? payload['authorId'] : undefined;
     const heardBy = typeof payload['receivedByChannelKey'] === 'string' ? payload['receivedByChannelKey'] : undefined;
     const echo = authorId !== undefined && isOwnBotAuthor(heardBy, authorId);
-    if (conversationId && channel && !echo) {
-      await this.deps.store.noteActivity('conversation', conversationContextId(channel, conversationId), now);
-      await this.deps.store.noteActivity('meeting', conversationContextId(channel, conversationId), now);
+    if (chatId && channel && !echo) {
+      await this.deps.store.noteActivity('chat', chatContextId(channel, chatId), now);
+      await this.deps.store.noteActivity('meeting', chatContextId(channel, chatId), now);
     }
     const hooks = await this.deps.store.listHooks(eventId, now);
     let enqueued = 0;
     for (const hook of hooks) {
-      if (!this.hookMatches(hook, payload, conversationId)) continue;
+      if (!this.hookMatches(hook, payload, chatId)) continue;
       const added = await this.deps.store.enqueueEvent(hook.id, eventOccurrenceKey(eventId, eventKey), now, { ...payload });
       if (added) enqueued += 1;
     }
     return enqueued;
   }
 
-  private hookMatches(hook: Trigger, payload: Readonly<Record<string, unknown>>, conversationId: string | undefined): boolean {
+  private hookMatches(hook: Trigger, payload: Readonly<Record<string, unknown>>, chatId: string | undefined): boolean {
     const authorId = typeof payload['authorId'] === 'string' ? payload['authorId'] : undefined;
     const channel = typeof payload['channelType'] === 'string' ? payload['channelType'] : undefined;
     if (authorId && channel && this.deps.isOwnAuthor?.(hook.agentSlug, channel, authorId)) return false;
@@ -157,9 +157,9 @@ export class TriggerService {
       const heardBy = typeof payload['receivedByChannelKey'] === 'string' ? payload['receivedByChannelKey'].trim().toLowerCase() : undefined;
       if (heardBy !== hookBot) return false;
     }
-    // A hook bound to a conversation or meeting hears only that one.
-    if ((hook.contextKind === 'conversation' || hook.contextKind === 'meeting') && conversationId !== undefined) {
-      if (conversationPart(hook.contextId) !== conversationId) return false;
+    // A hook bound to a chat or meeting hears only that one.
+    if ((hook.contextKind === 'chat' || hook.contextKind === 'meeting') && chatId !== undefined) {
+      if (chatPart(hook.contextId) !== chatId) return false;
     }
     if (!hook.eventFilter) return true;
     try {

@@ -178,7 +178,7 @@ describe('#2336 — web-chat uploads', () => {
     assert.equal(up.contentType, 'application/pdf');
     assert.equal(up.sizeBytes, 5);
     assert.equal(objects.objects.get(up.storageKey)?.contentType, 'application/pdf');
-    assert.deepEqual(await bindings.get(up.storageKey), { scopeKind: 'conversation', scopeRef: CHAT });
+    assert.deepEqual(await bindings.get(up.storageKey), { scopeKind: 'chat', scopeRef: CHAT });
     assert.deepEqual(await ledger.select({ scope: CHAT }), [
       { storageKey: up.storageKey, producer: WEB_CHAT_UPLOAD_PRODUCER, ownerIdariaUserId: 'u-anna', scope: CHAT },
     ]);

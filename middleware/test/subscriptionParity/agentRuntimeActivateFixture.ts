@@ -63,7 +63,7 @@ export function cliAgentRuntimeConfig(
 
 /** Reads the private deps a `CliChatAgent` was constructed with. */
 export function agentDeps(agent: unknown): Record<string, unknown> | undefined {
-  // the published agent wraps the CliChatAgent (conversation context #2316,
+  // the published agent wraps the CliChatAgent (chat context #2316,
   // fast lane): unwrap every `inner` until the construction deps show up
   let current: unknown = agent;
   for (let depth = 0; depth < 5 && current !== undefined; depth += 1) {

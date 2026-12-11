@@ -42,7 +42,7 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
   const teamsGroup = {
     userMessage: 'q',
     userId: '1F0E2D3C-4B5A-4968-8776-A5B4C3D2E1F0',
-    origin: { channelType: 'teams', scope: { kind: 'channel', channelId: 'c' }, conversationType: 'group', entraTenantId: TENANT },
+    origin: { channelType: 'teams', scope: { kind: 'channel', channelId: 'c' }, chatType: 'group', entraTenantId: TENANT },
   } as unknown as ChatTurnInput;
 
   void it('reads a complete roster at every call, with the activity tenant for Teams participants', async () => {
@@ -62,16 +62,16 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
     ]);
   });
 
-  void it('never treats a group conversation as one reader, whatever scope it is filed under', async () => {
+  void it('never treats a group chat as one reader, whatever scope it is filed under', async () => {
     const filedPersonal = {
       userMessage: 'q',
       userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0',
-      origin: { channelType: 'teams', scope: { kind: 'personal', userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, conversationType: 'group', entraTenantId: TENANT },
+      origin: { channelType: 'teams', scope: { kind: 'personal', userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, chatType: 'group', entraTenantId: TENANT },
     } as unknown as ChatTurnInput;
     const withoutRoster = callAudienceForTurn({ input: filedPersonal, routedPrincipal: 'user:erika.musterfrau@example.com' });
     assert.equal(withoutRoster.kind === 'readers' ? await withoutRoster.readers() : 'x', undefined);
     const direct = callAudienceForTurn({
-      input: { ...filedPersonal, origin: { ...filedPersonal.origin!, conversationType: 'direct' } } as ChatTurnInput,
+      input: { ...filedPersonal, origin: { ...filedPersonal.origin!, chatType: 'direct' } } as ChatTurnInput,
       routedPrincipal: 'user:erika.musterfrau@example.com',
     });
     assert.deepEqual(direct.kind === 'readers' ? await direct.readers() : undefined, [
@@ -84,7 +84,7 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
       input: {
         userMessage: 'q',
         userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0',
-        origin: { channelType: 'teams', scope: { kind: 'personal', userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, conversationType: 'direct', entraTenantId: '------------------------------------' },
+        origin: { channelType: 'teams', scope: { kind: 'personal', userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, chatType: 'direct', entraTenantId: '------------------------------------' },
       } as unknown as ChatTurnInput,
     });
     assert.deepEqual(loose.kind === 'readers' ? await loose.readers() : undefined, [{ entraObjectId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }]);

@@ -7,7 +7,7 @@
  *
  *  - `SkillOwnerScope` restricts `ScopeId` (from `@idaria/channel-sdk`, #575)
  *    to the three kinds that can own a skill: `personal`, `group` (= team)
- *    and `org`. A skill cannot be owned by a `conversation`, a `system`
+ *    and `org`. A skill cannot be owned by a `chat`, a `system`
  *    origin or `unscoped` — those aren't homes, they're turn-scoped or absent.
  *  - `SKILL_LIFECYCLE_TRANSITIONS` is the ONLY place that decides which
  *    status moves are legal. `draft → reviewed → published → archived` is the

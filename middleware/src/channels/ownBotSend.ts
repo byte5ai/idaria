@@ -1,19 +1,19 @@
-// Sending as an agent's OWN bot (#2043): what the conversation
+// Sending as an agent's OWN bot (#2043): what the chat
 // send and the targeted (DM) send share.
 //
 // A moderator never speaks through another agent's bot. So an own-bot
 // send resolves the agent's identity and stops with `no_identity` when there
 // is none; there is no fallback to the default bot. Permission does not come
 // from an ephemeral attachment (the discussion relay's scope): a post into a
-// conversation is authorized by an execution scope (`scopedSendService.ts`),
-// and a person is only written to when they are part of a conversation one
+// chat is authorized by an execution scope (`scopedSendService.ts`),
+// and a person is only written to when they are part of a chat one
 // of the agent's processes is subscribed to.
 
 import type {
   AiDisclosure,
   ChannelUserKind,
   ChannelUserRef,
-  ConversationRoster,
+  ChatRoster,
   DisclosureSeenStore,
   SendProviderCapabilities,
   TargetedDeliveryOutcome,
@@ -23,22 +23,22 @@ import type {
 } from '@idaria/channel-sdk';
 import { applyAiDisclosure, parsePrincipal, resolveAiDisclosure } from '@idaria/channel-sdk';
 
-import type { ConversationMessageHub } from './conversationMessages/hub.js';
-import type { MessageSubscription } from './conversationMessages/store.js';
+import type { ChatMessageHub } from './chatMessages/hub.js';
+import type { MessageSubscription } from './chatMessages/store.js';
 
 export interface OwnBotDeps {
   /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** The message subscriptions people are looked up in. Absent (no
    *  database) = nobody is found, so no person is mentioned or written to. */
-  readonly subscriptions?: Pick<ConversationMessageHub, 'subscriptionsOf' | 'findAuthor'>;
+  readonly subscriptions?: Pick<ChatMessageHub, 'subscriptionsOf' | 'findAuthor'>;
   /** `asChannelKey`: the roster is read as the agent's own identity (the
    *  subscription's), never as the channel's default bot. */
   readonly getRoster?: (
     channelType: string,
-    conversationId: string,
+    chatId: string,
     opts?: { readonly asChannelKey?: string },
-  ) => Promise<ConversationRoster | undefined>;
+  ) => Promise<ChatRoster | undefined>;
   /**
    * #2088 — does the agent's blueprint add posting as its own identity
    * (`own_bot_send` in its descriptor)? Absent = not asked (hosts
@@ -73,7 +73,7 @@ export interface OwnBotDisclosure {
  *   itself. The text goes out as it is.
  * - Otherwise the instance's disclosure line is folded into the FIRST message
  *   the agent posts to that target, as a turn answer folds it into the first
- *   answer of a conversation. `delivered()` records that it went out: a send
+ *   answer of a chat. `delivered()` records that it went out: a send
  *   the channel refused does not use up the marking.
  *
  * Deterministic engine texts and texts from `agentTurn` are treated alike:
@@ -137,7 +137,7 @@ export function channelUserIdOf(userOrPrincipal: string): string | undefined {
   return trimmed.toLowerCase();
 }
 
-function rosterMatch(roster: ConversationRoster | undefined, userIdLowerCase: string): ChannelUserRef | undefined {
+function rosterMatch(roster: ChatRoster | undefined, userIdLowerCase: string): ChannelUserRef | undefined {
   const member = roster?.participants.find(
     (p) =>
       p.isBot !== true &&
@@ -149,9 +149,9 @@ function rosterMatch(roster: ConversationRoster | undefined, userIdLowerCase: st
 
 /**
  * The channel's own reference for a person, looked up where the agent
- * moderates: the conversation's roster first (it knows people who have not
+ * moderates: the chat's roster first (it knows people who have not
  * written yet), then the authors of stored messages (it works without a
- * roster provider). `undefined` = not a person of these conversations.
+ * roster provider). `undefined` = not a person of these chats.
  */
 export async function resolveChannelUser(
   deps: OwnBotDeps,
@@ -161,9 +161,9 @@ export async function resolveChannelUser(
   const userId = channelUserIdOf(userOrPrincipal);
   if (!userId) return undefined;
   for (const subscription of subscriptions) {
-    let roster: ConversationRoster | undefined;
+    let roster: ChatRoster | undefined;
     try {
-      roster = await deps.getRoster?.(subscription.channelType, subscription.conversationId, {
+      roster = await deps.getRoster?.(subscription.channelType, subscription.chatId, {
         asChannelKey: subscription.channelKey,
       });
     } catch {
@@ -184,7 +184,7 @@ export async function resolveChannelUser(
 }
 
 /** Mentions resolved to channel user references. A person who is not part of
- *  the conversation is left out: the text stays as it is. */
+ *  the chat is left out: the text stays as it is. */
 export async function resolveMentions(
   deps: OwnBotDeps,
   subscriptions: readonly MessageSubscription[],
@@ -193,7 +193,7 @@ export async function resolveMentions(
   const resolved: TargetedMention[] = [];
   for (const mention of mentions ?? []) {
     if (typeof mention?.text !== 'string' || mention.text.length === 0) continue;
-    // ALWAYS resolved against the conversation, whatever shape arrives. An
+    // ALWAYS resolved against the chat, whatever shape arrives. An
     // object-shaped reference is a plugin's claim about who somebody is; the
     // kernel takes only the id from it and looks the person up itself, so a
     // plugin cannot mention (and thereby notify) somebody who is not there.

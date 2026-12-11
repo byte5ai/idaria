@@ -14,7 +14,7 @@
  * The fix makes the identity a first-class, EXCLUSIVE routing input:
  *   - it is matched before any `channel_bindings` row, and
  *   - it reports `exclusive: true` so a less specific key (the shared group
- *     conversation every bot sits in) can never override the bot's own agent.
+ *     chat every bot sits in) can never override the bot's own agent.
  *
  * A deployment with no provisioned identities must behave exactly as before —
  * that is what the last test in this file is for.
@@ -161,7 +161,7 @@ test('a group-chat binding does not steal a provisioned bot key', async () => {
   // The operator (or the auto-bind sweep) bound the shared group chat to the
   // HR agent. That binding is legitimate for the chat, but the bot key must
   // still resolve to the bot's OWN agent — and say so exclusively, so the
-  // channel adapter knows not to prefer the conversation hit.
+  // channel adapter knows not to prefer the chat hit.
   const resolver = await resolverFor(
     snapshot({
       bots: PROVISIONED,
@@ -184,10 +184,10 @@ test('a group-chat binding does not steal a provisioned bot key', async () => {
     }),
   );
 
-  const conversation = resolver.resolve('teams', GROUP_CHAT);
-  assert.equal(conversation.decision, 'bound');
-  assert.equal(conversation.agent?.agent.slug, 'hr');
-  assert.notEqual(conversation.exclusive, true);
+  const chat = resolver.resolve('teams', GROUP_CHAT);
+  assert.equal(chat.decision, 'bound');
+  assert.equal(chat.agent?.agent.slug, 'hr');
+  assert.notEqual(chat.exclusive, true);
 
   const messias = resolver.resolve('teams', MESSIAS_BOT_KEY);
   assert.equal(messias.agent?.agent.slug, 'messias');

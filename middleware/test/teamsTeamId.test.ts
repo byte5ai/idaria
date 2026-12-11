@@ -34,7 +34,7 @@ describe('normalizeTeamsTeamId (#860)', () => {
   });
 
   it('passes through identifiers it has no business reshaping', () => {
-    // A conversation/thread id is a legitimate way to name a Teams
+    // A chat/thread id is a legitimate way to name a Teams
     // destination and is not a GUID. Rewriting it — or rejecting it — would
     // break working input to fix a problem it does not have.
     const thread = '19:abc8af8ec7fc471785d3b83c4d84b667@thread.tacv2';

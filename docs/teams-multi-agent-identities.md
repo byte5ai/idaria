@@ -47,7 +47,7 @@ aus idaria:
   `ChannelMessage.Read.Group` (die liefert Human-Messages ohne @mention).
   Agent-zu-Agent-Koordination läuft deshalb serverseitig in der Middleware, nie über
   den Kanal.
-  ([Microsoft-Doku](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/channel-and-group-conversations))
+  ([Microsoft-Doku](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/chats/channel-and-group-chats))
 - **Rate-Limits gelten pro Bot.** Etwa 7 Nachrichten/s pro Thread (8 pro 2 s, 60 pro
   30 s) und global 50 RPS pro App pro Tenant; Überschreitung → HTTP 429. Positiv
   gelesen: N getrennte Bots sind **N getrennte Budgets** statt eines geteilten.
@@ -83,12 +83,12 @@ Beide Plugin-Versionen sind der aktuelle Stand auf `hub.idaria.ai` (Registry-Pol
 | `0049_agent_teams_identities.sql` | Core (`middleware/migrations/`) | die Tabelle der Agent-Teams-Identitäten (`PRIMARY KEY (agent_id)`, `UNIQUE (bot_slug)`) |
 | `0050_agent_context_memory_flag.sql` | Core (`middleware/migrations/`) | Spalte `agents.context_memory` — der Rollout-Schalter der Memory-ACL (Default `off`, siehe Abschnitt 8) |
 | `0060_agent_teams_error_code.sql` | Core (`middleware/migrations/`) | Spalten `error_code` + `error_detail` (JSONB) auf `agent_teams_identities` — der Provisioning-Fehler strukturiert neben dem Satz in `last_error` (#897); ohne Backfill, alte Zeilen werden beim Lesen aus dem Satz klassifiziert |
-| `0031_teams_conversation_refs.sql` | Knowledge-Graph (`middleware/packages/harness-knowledge-graph-neon/src/migrations/`) | `teams_conversation_refs` mit `bot_app_id` und Composite-PK `(conversation_id, bot_app_id)` |
+| `0031_teams_conversation_refs.sql` | Knowledge-Graph (`middleware/packages/harness-knowledge-graph-neon/src/migrations/`) | `teams_chat_refs` mit `bot_app_id` und Composite-PK `(chat_id, bot_app_id)` |
 
 Zu `0031` lohnt der Hintergrund: die ursprüngliche DDL lag als `0009` in
 `middleware/src/services/graph/migrations/` — einem Verzeichnis, das seit der
 KG-Konsolidierung **nichts mehr anwendet**. Deployments hatten die Tabelle deshalb nie,
-und der Write-Through-Cache der Teams-Conversation-Refs fiel still auf Cache-only
+und der Write-Through-Cache der Teams-Chat-Refs fiel still auf Cache-only
 zurück (der Store ist best-effort, es hat nie etwas geworfen). `0031` holt die Tabelle
 in die Serie, die tatsächlich läuft, und ergänzt `bot_app_id TEXT NOT NULL DEFAULT ''`
 (`''` = Legacy-/Default-Bot). Für Operatoren gibt es dabei nichts zu tun: die Migration
@@ -855,8 +855,8 @@ hat drei Werte und den **Default `off`**:
 |---|---|
 | `off` | **Default.** Byte-identisch zu vorher: jeder Turn bekommt den agent-privaten Memory-Stack, unabhängig davon, ob sein Channel-Plugin einen `TurnOrigin` mitschickt. |
 | `enforce` | Ein Kontext-Turn schreibt in sein eigenes Tier und liest das Agent-Tier **read-only** — bestehendes Wissen bleibt zitierbar, aber „merk dir das global" ist kein Leak-Kanal von Team A nach Team B mehr. |
-| `enforce-strict` | Volle Quarantäne: ein Kontext-Turn kann das Agent-Tier nicht einmal lesen, liest keine Gesprächsprotokolle anderer Konversationen (`/memories/sessions/`, `/memories/chat-sessions/`), und Graph-Recall sowie `query_knowledge_graph` sehen nur die eigene Konversation (seit 2026-10-06). Wissen, das in Teams entstand, erreicht einen Telegram-Turn desselben Agenten auf keinem dieser Wege. |
-| `members` | Wissen gehört den Anwesenden (seit 2026-10-06): Jeder Turn speichert seine Owner, also alle, die im Raum waren. Recall, `query_knowledge_graph` und Memorable Knowledge liefern nur, was alle Anwesenden besitzen, aus jeder Konversation und jedem Kanal desselben Agenten. Ein Einzelchat sieht das Wissen einer Gruppe, in der man war. Sobald ein neues Mitglied anwesend ist, bleibt es draußen. Gruppen brauchen eine als vollständig gemeldete Mitgliederliste (`completeRoster`), sonst gibt es kein personengebundenes Wissen. Notizen des Memory-Tools gehören ebenfalls den Anwesenden: ein Tier pro Personenkreis, größere Kreise mit allen Anwesenden sind read-only unter `/memories/~g-…` sichtbar. |
+| `enforce-strict` | Volle Quarantäne: ein Kontext-Turn kann das Agent-Tier nicht einmal lesen, liest keine Gesprächsprotokolle anderer Chats (`/memories/sessions/`, `/memories/chat-sessions/`), und Graph-Recall sowie `query_knowledge_graph` sehen nur den eigenen Chat (seit 2026-10-06). Wissen, das in Teams entstand, erreicht einen Telegram-Turn desselben Agenten auf keinem dieser Wege. |
+| `members` | Wissen gehört den Anwesenden (seit 2026-10-06): Jeder Turn speichert seine Owner, also alle, die im Raum waren. Recall, `query_knowledge_graph` und Memorable Knowledge liefern nur, was alle Anwesenden besitzen, aus jedem Chat und jedem Kanal desselben Agenten. Ein Einzelchat sieht das Wissen einer Gruppe, in der man war. Sobald ein neues Mitglied anwesend ist, bleibt es draußen. Gruppen brauchen eine als vollständig gemeldete Mitgliederliste (`completeRoster`), sonst gibt es kein personengebundenes Wissen. Notizen des Memory-Tools gehören ebenfalls den Anwesenden: ein Tier pro Personenkreis, größere Kreise mit allen Anwesenden sind read-only unter `/memories/~g-…` sichtbar. |
 
 Unbekannte oder `NULL`-Werte lesen sich als `off` (Deny-Default), damit ein Rollback
 das Memory-Routing nicht verändert. Es gibt **keinen Flag-Day**: jede Kombination aus
@@ -961,7 +961,7 @@ Form `<channelType>~<safeKey(nativeId)>`, z. B.
 `teams~19-abc-thread-tacv2-a1b2c3d4e5f60718`. Der Sanitizer ist injektiv: ein
 verlustfreier Id geht byte-identisch durch, alles andere bekommt Stem plus
 16-Hex-sha256-Digest des **rohen** Strings. Plain-Sanitizing wäre es nicht — eine
-Teams-Conversation-Id `19:abc@thread.tacv2` kollidierte sonst mit dem Literal
+Teams-Chat-Id `19:abc@thread.tacv2` kollidierte sonst mit dem Literal
 `19-abc-thread-tacv2`, und aus einem Recall-Ärgernis würde ein Cross-Team-Leak.
 
 ### Wissen bewusst teilen: Promote
@@ -1052,7 +1052,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | `409 team_install_conflict` beim POST | Retarget auf ein anderes Team, während die Zeile schon `installed` ist oder ein Lauf auf ein anderes Team fliegt | Auf den laufenden Lauf warten. Bei bereits installierter App: die alte Installation manuell in Teams entfernen — idaria führt genau ein Team pro Agent |
 | „Deinstallieren" ist ausgegraut / `501 teams_uninstall_unsupported` | der installierte M365-Connector ist älter als **0.4.0** und veröffentlicht kein `uninstallFromTeam` | `@idaria/integration-microsoft365` auf ≥ 0.4.0 aktualisieren (Middleware-Neustart nicht nötig — die Capability wird pro Request aufgelöst). Bis dahin: App im Teams-Admin manuell entfernen |
 | Card meldet „nicht im Teams-App-Katalog gefunden" | Weder `teamsAppId` konfiguriert noch über `getCatalogApp` auflösbar (App nicht publiziert, oder Connector 0.3.0 ohne Lookup) | App in den Org-Katalog hochladen oder `teamsAppId` in `teams_agent_apps[]` eintragen; danach „🔄 Prüfen" klicken |
-| Nachrichten landen beim falschen Bot / Conversation-Refs kollidieren | Deployment ohne KG-Migration `0031` (`teams_conversation_refs.bot_app_id`) | `0031` einspielen (passiert beim nächsten Boot automatisch). Bis dahin ist Multi-Bot-Betrieb nicht sauber isoliert |
+| Nachrichten landen beim falschen Bot / Chat-Refs kollidieren | Deployment ohne KG-Migration `0031` (`teams_chat_refs.bot_app_id`) | `0031` einspielen (passiert beim nächsten Boot automatisch). Bis dahin ist Multi-Bot-Betrieb nicht sauber isoliert |
 | `last_error` endet auf `(gave up after N attempts)`, State ist **nicht** `failed` | 429-Drosselung oder Connector zeitweise weg; Retry-Budget (5 Versuche) erschöpft | Später erneut POSTen. Der erreichte Fortschritt bleibt erhalten und wird nicht wiederholt |
 | Provisioning hängt, `running: false`, `last_error` beginnt mit `enqueue_failed:` | Das Einreihen selbst schlug fehl — es läuft nichts | Log `[operator-agents] teams provisioning enqueue for '<slug>' failed:` bzw. `… was refused:` prüfen, Ursache beheben, POST erneut |
 | `teams_app_package_assets_unavailable` | Das App-Paket-Template ist nicht ladbar | `@idaria/channel-teams` installiert und aktuell? Das Paket muss `appPackage/{manifest.json.template,color.png,outline.png}` mitbringen |
@@ -1146,7 +1146,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | Schalter (API) | `middleware/src/routes/operatorAgents.ts` → `GET`/`PUT /:slug/context-memory` |
 | Schalter (UI) | `web-ui/app/operator/agents/[slug]/_components/AgentContextMemory.tsx` |
 | Turn-Bindung, echter Turn | `middleware/test/agentRuntime/contextMemoryTurnBinding.test.ts` |
-| Conversation-Refs pro Bot | `middleware/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
+| Chat-Refs pro Bot | `middleware/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
 | Memory-ACL im Detail | [`middleware-agent-handoff.md`](middleware-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
 | Operator-UI Teams-Identität | `web-ui/app/operator/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |
 | Agent Builder (Persönlichkeit) | `web-ui/app/store/builder/[id]/`, `middleware/src/plugins/builder/`, `middleware/src/profileSnapshots/` |

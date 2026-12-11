@@ -8,6 +8,7 @@ import { isClientAddressPolicy } from './auth/clientAddress.js';
 import { SETUP_TOKEN_MAX_LENGTH, SETUP_TOKEN_MIN_LENGTH } from './auth/setupToken.js';
 import { isPublicSchemeMode, isTrustedProxyList } from './http/requestTrust.js';
 import { retiredAgentRuntimeEnvIssues } from './retiredAgentRuntimeEnv.js';
+import { retiredChatEnvIssues } from './retiredChatEnv.js';
 import { retiredHelperEnvIssues } from './retiredHelperEnv.js';
 import { retiredSafetyEnvIssues } from './retiredSafetyEnv.js';
 import { retiredPluginSourceEnvIssues } from './retiredPluginSourceEnv.js';
@@ -492,24 +493,24 @@ export const ConfigSchema = z.object({
   // (`turn_receipts`). The payload is PII-free (counts only) but turn_id +
   // scope are personal-data linkage, so rows are reaped after this many days.
   RECEIPT_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
-  // #2043 — retention of stored inbound conversation messages
-  // ('conversationMessages@2'). Events outlive the END of their subscription
+  // #2043 — retention of stored inbound chat messages
+  // ('chatMessages@2'). Events outlive the END of their subscription
   // by the grace period; once it has ended they also go after the maximum
   // age. Nothing of a running process is removed by age.
   // The engine plugin keeps its own record.
-  CONVERSATION_MESSAGES_GRACE_MS: z.coerce.number().int().nonnegative().default(6 * 60 * 60 * 1000),
+  CHAT_MESSAGES_GRACE_MS: z.coerce.number().int().nonnegative().default(6 * 60 * 60 * 1000),
   // Always bounded: there is no "keep forever" (a subscription that is never
   // ended would grow without limit).
-  CONVERSATION_MESSAGES_MAX_AGE_DAYS: z.coerce.number().int().positive().default(30),
+  CHAT_MESSAGES_MAX_AGE_DAYS: z.coerce.number().int().positive().default(30),
   // How other machines learn of a subscribe / unsubscribe: LISTEN on the
   // table's NOTIFY (one pooled connection) plus a periodic reconcile, which is
   // also where the kernel ends subscriptions whose ground is gone.
-  CONVERSATION_MESSAGES_LISTEN: z
+  CHAT_MESSAGES_LISTEN: z
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
-  CONVERSATION_MESSAGES_RECONCILE_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
-  CONVERSATION_MESSAGES_PURGE_INTERVAL_MS: z.coerce.number().int().positive().default(10 * 60 * 1000),
+  CHAT_MESSAGES_RECONCILE_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  CHAT_MESSAGES_PURGE_INTERVAL_MS: z.coerce.number().int().positive().default(10 * 60 * 1000),
   // #2090 — execution scopes of blueprint plugins. A `configuring` scope (the
   // time between the start request and the handshake) lasts at most this
   // long; then the moderation ends as aborted (spec 2043 §0, default 72 h).
@@ -576,7 +577,7 @@ export const ConfigSchema = z.object({
   // The same database WITHOUT a transaction-mode connection pooler, for the
   // one thing that needs a server session of its own: LISTEN. Optional. For
   // a Neon `-pooler` address the direct host is derived when this is unset;
-  // behind any other pooler set it, or set CONVERSATION_MESSAGES_LISTEN=false
+  // behind any other pooler set it, or set CHAT_MESSAGES_LISTEN=false
   // (the periodic reconcile then carries subscription changes alone).
   // #2088 — how long a deleted agent's tombstone (its row and everything that
   // references it) is kept before the operator can purge it without typing a
@@ -1012,6 +1013,7 @@ function loadConfig(): Config {
     ...retiredSafetyEnvIssues(process.env),
     ...retiredPluginSourceEnvIssues(process.env),
     ...retiredAgentRuntimeEnvIssues(process.env),
+    ...retiredChatEnvIssues(process.env),
   ];
   if (retired.length > 0) {
     throw new Error(`Invalid configuration:\n${retired.join('\n')}`);

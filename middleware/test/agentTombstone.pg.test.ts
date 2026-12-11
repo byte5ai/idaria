@@ -3,7 +3,7 @@
  *
  * The row stays, marked deleted, and nothing that references it is dropped.
  * It is hidden from every list and lookup of agents, its slug is free again,
- * a conversation bound to it stays bound (routing refuses it; it never falls
+ * a chat bound to it stays bound (routing refuses it; it never falls
  * to the default agent), and the hard delete with the cascade is a separate
  * operation that only works on a tombstone.
  */
@@ -119,7 +119,7 @@ describe('agent tombstones (pg, migration 0072)', { skip: !pgAvailable }, () => 
     assert.deepEqual(
       snapshot.channelBindings.filter((b) => b.agentId === tombstone.id).map((b) => b.channelKey),
       ['19:sales@thread.v2'],
-      'the conversation stays bound to the deleted agent, so routing can refuse it',
+      'the chat stays bound to the deleted agent, so routing can refuse it',
     );
     assert.deepEqual(
       (snapshot.tombstones ?? []).map((t) => [t.id, t.slug, t.name]),

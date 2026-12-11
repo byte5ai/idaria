@@ -50,10 +50,10 @@ const AGENT_ROOT = `/memories/private/${AGENT_SLUG}`;
 const MEMORY_PATH = '/memories/note.md';
 
 /** Same shape `idaria-channel-teams` builds beside its `sessionScope`. */
-function teamsOrigin(conversationId = 'c-1', teamId = 't-alpha'): TurnOrigin {
+function teamsOrigin(chatId = 'c-1', teamId = 't-alpha'): TurnOrigin {
   return {
     channelType: 'teams',
-    scope: { kind: 'conversation', channelId: 'msteams', conversationId },
+    scope: { kind: 'chat', channelId: 'msteams', chatId },
     container: { kind: 'team', id: teamId },
   };
 }

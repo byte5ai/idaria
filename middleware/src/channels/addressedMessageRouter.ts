@@ -1,5 +1,5 @@
 // #2089 — who answers a message that addresses a moderator in a group
-// conversation where one of its processes listens in `addressed` mode (a
+// chat where one of its processes listens in `addressed` mode (a
 // moderation in follow-up).
 //
 // Such a mention arrives twice: as a turn the channel starts for the agent,
@@ -9,7 +9,7 @@
 // does, the turn stays silent and the process answers through its own sends;
 // if not, the agent's ordinary turn runs. The hub, for its part, stores such
 // a mention for the process but no longer pushes it (see
-// `ConversationMessageHub`, `ownsAddressedTurns`).
+// `ChatMessageHub`, `ownsAddressedTurns`).
 
 import type { AddressedMessageReply, AddressedMessageRequest } from '@idaria/plugin-api';
 
@@ -17,7 +17,7 @@ export const ADDRESSED_MESSAGE_TIMEOUT_MS = 20_000;
 
 type Handler = (request: AddressedMessageRequest) => Promise<AddressedMessageReply>;
 
-/** A process that listens in `addressed` mode in a conversation. */
+/** A process that listens in `addressed` mode in a chat. */
 export interface AddressedListener {
   readonly pluginId: string;
   readonly processId: string;
@@ -25,10 +25,10 @@ export interface AddressedListener {
 
 export interface AddressedMessageRouterDeps {
   /** The processes of the agent that listen in `addressed` mode there. */
-  readonly listeners: (scope: { agentSlug: string; channelType: string; conversationId: string }) => readonly AddressedListener[];
+  readonly listeners: (scope: { agentSlug: string; channelType: string; chatId: string }) => readonly AddressedListener[];
   /** The stored event of a message for one process, if it is stored. */
   readonly eventIdOf?: (
-    scope: { agentSlug: string; channelType: string; conversationId: string; processId: string },
+    scope: { agentSlug: string; channelType: string; chatId: string; processId: string },
     pluginId: string,
     messageId: string,
   ) => Promise<string | undefined>;
@@ -39,9 +39,9 @@ export interface AddressedMessageRouterDeps {
 export interface AddressedTurn {
   readonly agentSlug: string;
   readonly channelType: string;
-  /** The readings of the turn's conversation id; the first one in which a
-   *  process listens is the conversation. */
-  readonly conversationIds: readonly string[];
+  /** The readings of the turn's chat id; the first one in which a
+   *  process listens is the chat. */
+  readonly chatIds: readonly string[];
   readonly principalId: string;
   readonly text: string;
   readonly messageId?: string;
@@ -76,8 +76,8 @@ export class AddressedMessageRouter {
     try {
       const candidates = this.handlers.filter((h) => h.agentSlug === turn.agentSlug);
       if (candidates.length === 0) return false;
-      for (const conversationId of turn.conversationIds) {
-        const scope = { agentSlug: turn.agentSlug, channelType: turn.channelType, conversationId };
+      for (const chatId of turn.chatIds) {
+        const scope = { agentSlug: turn.agentSlug, channelType: turn.channelType, chatId };
         const listeners = this.deps.listeners(scope);
         if (listeners.length === 0) continue;
         for (const { pluginId, handler } of candidates) {
@@ -87,7 +87,7 @@ export class AddressedMessageRouter {
           const reply = await this.ask(handler, {
             agentSlug: turn.agentSlug,
             channelType: turn.channelType,
-            conversationId,
+            chatId,
             principalId: turn.principalId,
             text: turn.text,
             ...(turn.messageId !== undefined ? { messageId: turn.messageId } : {}),
@@ -95,11 +95,11 @@ export class AddressedMessageRouter {
             processIds,
           });
           if (reply?.handled === true) {
-            log(`[addressed-message] '${turn.agentSlug}' in ${turn.channelType}/${conversationId}: taken by a process of ${pluginId}`);
+            log(`[addressed-message] '${turn.agentSlug}' in ${turn.channelType}/${chatId}: taken by a process of ${pluginId}`);
             return true;
           }
         }
-        // The conversation is this one; its processes declined.
+        // The chat is this one; its processes declined.
         return false;
       }
       return false;
@@ -110,7 +110,7 @@ export class AddressedMessageRouter {
   }
 
   private async eventIdOf(
-    scope: { agentSlug: string; channelType: string; conversationId: string },
+    scope: { agentSlug: string; channelType: string; chatId: string },
     pluginId: string,
     processIds: readonly string[],
     messageId: string | undefined,

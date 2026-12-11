@@ -8,7 +8,7 @@
  *
  * So a room can now hold `memory:recall` without
  * `memory:recall:cross_scope` — it recalls its OWN history and drops hits from
- * other conversations. That matters because recall is ACL-gated by the
+ * other chats. That matters because recall is ACL-gated by the
  * RECALLING user: in a shared room, a hit from that person's other chats lands
  * in the single prompt everyone's answer is derived from.
  *

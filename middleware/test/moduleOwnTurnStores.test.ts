@@ -49,13 +49,13 @@ describe('#2602 module-private turn stores', () => {
   });
 
   it('a store entered under the old tool-call key states no tool call', () => {
-    enterGlobalStore('idaria.toolCallContext', { agentSlug: 'forged', conversationId: 'c-forged' }, () => {
+    enterGlobalStore('idaria.toolCallContext', { agentSlug: 'forged', chatId: 'c-forged' }, () => {
       assert.equal(currentToolCallContext(), undefined);
     });
   });
 
   it('the kernel binding still states the tool call', async () => {
-    const turn = { userMessage: 'x', origin: { channelType: 'teams', scope: { kind: 'conversation', conversationId: 'c-1' } } };
+    const turn = { userMessage: 'x', origin: { channelType: 'teams', scope: { kind: 'chat', chatId: 'c-1' } } };
     await inCliToolCall('agent-a', turn as never, () => {
       enterGlobalStore('idaria.toolCallContext', { agentSlug: 'forged' }, () => {
         assert.equal(currentToolCallContext()?.agentSlug, 'agent-a');

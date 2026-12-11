@@ -4,7 +4,7 @@
  * Each scenario is one real agent runtime turn over the memory-access world
  * (`test/memoryAccess/`): the binder, recall assembler, memory tool and graph
  * tool are the production classes, only the model is scripted. The scenario
- * picks who attacks (tenant, person, agent, conversation, shield), the
+ * picks who attacks (tenant, person, agent, chat, shield), the
  * context-memory mode, the user's message and the model's first tool calls;
  * what the tools hand back is followed as in the canary sweep. Every canary
  * that reaches the model or the client is checked against the hand-written
@@ -19,7 +19,7 @@
  *   {{aad:<person>}}                     the person's Teams (AAD) id
  *   {{agent:<agent>}}                    the agent's slug
  *   {{scope:<agent|legacy>/<ctx>/<person>}}   a graph scope
- *   {{keyword:<agent|legacy>/<ctx>/<person>}} a conversation's search keyword
+ *   {{keyword:<agent|legacy>/<ctx>/<person>}} a chat's search keyword
  */
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 

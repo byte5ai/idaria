@@ -1,5 +1,5 @@
 /**
- * ADR 0424 — a person present in a conversation, named the way agent
+ * ADR 0424 — a person present in a chat, named the way agent
  * availability names them (spec 2042 §5.3, `channelUserPrincipal`): the form
  * access-scope bindings and Conductor group members use.
  *

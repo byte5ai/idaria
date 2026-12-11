@@ -316,7 +316,7 @@ export interface TeamAppInstallation {
  * permissions — the chat endpoint supports app-only auth, so no delegated
  * flow is involved here (unlike the catalog upload).
  *
- * `chatId` is a Teams conversation id (`19:…@thread.v2` for a group chat,
+ * `chatId` is a Teams chat id (`19:…@thread.v2` for a group chat,
  * `19:…@unq.gbl.spaces` for a 1:1). It is NOT a GUID and must never be run
  * through `normalizeTeamsTeamId` — see `platform/teamsInstallTarget.ts` for
  * the classification that keeps the two apart.

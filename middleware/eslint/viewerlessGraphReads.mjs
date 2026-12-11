@@ -79,7 +79,7 @@ export const VIEWERLESS_GRAPH_READ_ALLOWLIST = {
   'packages/harness-agent-runtime-extras/src/kgWalkPayload.ts':
     'the agent runtime passes every payload through boundToViewer before the client sees it (#1825)',
   'packages/harness-agent-runtime-extras/src/sessionBriefing.ts':
-    'the agent runtime calls it with this agent\'s own conversation scope and never in members mode',
+    'the agent runtime calls it with this agent\'s own chat scope and never in members mode',
   'packages/harness-agent-runtime-extras/src/topicClustering.ts':
     'list/getWithMembers gate every member with the viewer (#1851); re-clustering is an operator job',
 

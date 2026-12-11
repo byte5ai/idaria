@@ -44,10 +44,10 @@ const SCHEMA = `trigger_acceptance_${String(process.pid)}`;
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-const MEETING = { conversationId: '19:meeting_abc@thread.v2' };
-const OLGA_DM = { conversationId: 'a:olga-expenses-dm' };
-const HR_CHAT = { conversationId: '19:hr-team@thread.v2' };
-const SALES_CHAT = { conversationId: '19:sales@thread.v2' };
+const MEETING = { chatId: '19:meeting_abc@thread.v2' };
+const OLGA_DM = { chatId: 'a:olga-expenses-dm' };
+const HR_CHAT = { chatId: '19:hr-team@thread.v2' };
+const SALES_CHAT = { chatId: '19:sales@thread.v2' };
 
 const TOP_CUSTOMERS = { model: 'res.partner', fields: ['name', 'total_invoiced'], order: 'total_invoiced desc', limit: 10 };
 
@@ -78,8 +78,8 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     const senders = new InMemoryProactiveSenderRegistry();
     senders.register({
       channel: 'teams',
-      send: async ({ conversationRef, message }: { conversationRef: unknown; message: SemanticAnswer }) => {
-        sent.push({ ref: conversationRef, message });
+      send: async ({ chatRef, message }: { chatRef: unknown; message: SemanticAnswer }) => {
+        sent.push({ ref: chatRef, message });
       },
     });
     const wiring = wireTriggers({
@@ -114,8 +114,8 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
         return () => tools.delete(name);
       },
       // The channel's rosters as of the send (criterion 24).
-      conversationReaders: async (_channel, conversationId) =>
-        conversationId === SALES_CHAT.conversationId ? readersOf(['anna', 'ben', 'sam', 'tom']) : readersOf(['anna', 'ben']),
+      chatReaders: async (_channel, chatId) =>
+        chatId === SALES_CHAT.chatId ? readersOf(['anna', 'ben', 'sam', 'tom']) : readersOf(['anna', 'ben']),
       now: () => clock,
       log: () => undefined,
     });
@@ -132,7 +132,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     ref: unknown,
     userId = 'anna',
   ): Promise<string> =>
-    routineTurnContext.run({ tenant: 't', userId, channel: 'teams', conversationRef: ref, agentSlug }, () =>
+    routineTurnContext.run({ tenant: 't', userId, channel: 'teams', chatRef: ref, agentSlug }, () =>
       (tools.get(name) as (i: unknown) => Promise<string>)(input),
     );
 
@@ -188,11 +188,11 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     clock = new Date(clock.getTime() + 16 * MIN);
     assert.equal(await tick(wiring), 0, 'the LLM usage of the empty firing is empty');
     assert.deepEqual(modelTurns, []);
-    const [t] = await wiring.service.listForContext('conversation', `teams:${HR_CHAT.conversationId}`);
+    const [t] = await wiring.service.listForContext('chat', `teams:${HR_CHAT.chatId}`);
     assert.equal(t?.lastOutcome, 'nothing');
     assert.equal(t?.runs, 1, 'it did fire');
     // Something new: the next firing reaches the model, once.
-    await wiring.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: HR_CHAT.conversationId }, 'm1');
+    await wiring.service.onEvent('chat.message.created', { channelType: 'teams', chatId: HR_CHAT.chatId }, 'm1');
     clock = new Date(clock.getTime() + 15 * MIN);
     assert.equal(await tick(wiring), 1);
     assert.equal(modelTurns.length, 1);
@@ -212,12 +212,12 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     hub.observeLifecycle((event) => {
       pending.push(wiring.onSessionEvent(event));
     });
-    const emit = async (kind: 'session_started' | 'session_ended', conversationId: string): Promise<void> => {
+    const emit = async (kind: 'session_started' | 'session_ended', chatId: string): Promise<void> => {
       hub.emitSessionEvent({
         channelId: 'de.byte5.channel.teams',
         channelType: 'teams',
-        conversationId,
-        sessionRef: `meeting-of-${conversationId}`,
+        chatId,
+        sessionRef: `meeting-of-${chatId}`,
         kind,
         occurredAt: clock.toISOString(),
       });
@@ -228,12 +228,12 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
       const out = JSON.parse(await call(tools, 'moderator', name, { context: 'meeting', until: inMin(120), ...input }, ref)) as { created: { id: string } };
       return out.created.id;
     };
-    const hook = await set('on_event', { purpose: 'Neue Beiträge', event: 'conversation.message.created', max_fires: 100, actions: [{ type: 'post', template: 'Danke' }] });
+    const hook = await set('on_event', { purpose: 'Neue Beiträge', event: 'chat.message.created', max_fires: 100, actions: [{ type: 'post', template: 'Danke' }] });
     const timer = await set('wake_every', { purpose: 'Zeitwächter', interval: '5m', max_runs: 24, actions: [{ type: 'post', template: 'Noch Zeit' }] });
-    const otherMeeting = { conversationId: '19:meeting_other@thread.v2' };
+    const otherMeeting = { chatId: '19:meeting_other@thread.v2' };
     const other = await set('wake_every', { purpose: 'Anderes Meeting', interval: '5m', max_runs: 24, actions: [{ type: 'post', template: 'x' }] }, otherMeeting);
 
-    await emit('session_ended', MEETING.conversationId);
+    await emit('session_ended', MEETING.chatId);
 
     assert.equal(await wiring.service.get(hook), undefined, 'the hook ended');
     assert.equal(await wiring.service.get(timer), undefined, 'the timer ended');
@@ -247,15 +247,15 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     assert.equal(ended[0]?.xmin, ended[1]?.xmin, 'written by one transaction');
     // Nothing of it fires any more.
     clock = new Date(clock.getTime() + 6 * MIN);
-    assert.equal(await wiring.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: MEETING.conversationId }, 'late'), 0);
+    assert.equal(await wiring.service.onEvent('chat.message.created', { channelType: 'teams', chatId: MEETING.chatId }, 'late'), 0);
     await tick(wiring);
     assert.equal(sent.filter((s) => JSON.stringify(s.ref) === JSON.stringify(MEETING)).length, 0);
 
     // The next meeting in the same chat starts: its timer runs again.
-    await emit('session_started', MEETING.conversationId);
+    await emit('session_started', MEETING.chatId);
     sent.length = 0;
     await set('wake_every', { purpose: 'Zeitwächter 2', interval: '5m', max_runs: 24, actions: [{ type: 'turn', instruction: 'Fasse zusammen' }] });
-    await wiring.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: MEETING.conversationId }, 'new');
+    await wiring.service.onEvent('chat.message.created', { channelType: 'teams', chatId: MEETING.chatId }, 'new');
     clock = new Date(clock.getTime() + 6 * MIN);
     await tick(wiring);
     assert.deepEqual(modelTurns, ['Fasse zusammen'], 'a reopened meeting is live again');
@@ -283,7 +283,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     const calls = await Promise.all([tick(a.wiring), tick(b.wiring), tick(first.wiring)]);
     assert.deepEqual(calls, [0, 0, 0], 'the overview needs no model');
     assert.equal(sent.length, 1, 'fired exactly once');
-    assert.deepEqual(sent[0]?.ref, OLGA_DM, 'to its owner, in the conversation she set it in');
+    assert.deepEqual(sent[0]?.ref, OLGA_DM, 'to its owner, in the chat she set it in');
     assert.deepEqual(sent[0]?.message.speaker, speakerOf('expenses'), 'from the expense agent');
     const table = sent[0]?.message.data?.[0];
     assert.equal(table?.kind, 'table');
@@ -301,21 +301,21 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
       await wiring.grants.grant({
         agentId: (agents.get('hr') as { id: string }).id,
         channel: 'teams',
-        conversationId: SALES_CHAT.conversationId,
+        chatId: SALES_CHAT.chatId,
         deliveryRef: SALES_CHAT,
         label: 'Vertrieb',
         grantedBy: 'op',
       });
       return wiring.service;
     };
-    const envIn = (ref: { conversationId: string }, readers: readonly string[], contextKey: string): TriggerEnvelope => ({
+    const envIn = (ref: { chatId: string }, readers: readonly string[], contextKey: string): TriggerEnvelope => ({
       originator: null,
       agentId: (agents.get('hr') as { id: string }).id,
       agentSlug: 'hr',
       origin: 'agent',
       ownerKey: null,
-      contextKind: 'conversation',
-      contextId: `teams:${ref.conversationId}`,
+      contextKind: 'chat',
+      contextId: `teams:${ref.chatId}`,
       liveContext: false,
       deliveryChannel: 'teams',
       deliveryRef: ref,
@@ -332,7 +332,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
           purpose: 'Austritt vorbereiten',
           time: inMin(10),
           until: inMin(60),
-          target: { kind: 'conversation', channel: 'teams', ref: SALES_CHAT },
+          target: { kind: 'chat', channel: 'teams', ref: SALES_CHAT },
           actions: [{ type: 'post', template: 'Bitte die Austrittsunterlagen vorbereiten' }],
         },
         envIn(HR_CHAT, ['anna', 'ben'], 'teams:19:hr-team'),
@@ -354,7 +354,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
           purpose: 'Austritt vorbereiten',
           time: inMin(10),
           until: inMin(60),
-          target: { kind: 'conversation', channel: 'teams', ref: SALES_CHAT },
+          target: { kind: 'chat', channel: 'teams', ref: SALES_CHAT },
           actions: [{ type: 'post', template: 'Ben verlässt uns zum Monatsende' }],
         },
         envIn(SALES_CHAT, ['anna', 'ben', 'sam', 'tom'], 'teams:19:sales'),
@@ -381,7 +381,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     await set('on_event', {
       until: end,
       purpose: 'Fragen festhalten',
-      event: 'conversation.message.created',
+      event: 'chat.message.created',
       max_fires: 50,
       filter: { op: 'eq', path: 'ctx.kind', value: 'question' },
       actions: [{ type: 'post', template: 'Notiert: Frage' }],
@@ -389,7 +389,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     await set('on_event', {
       until: end,
       purpose: 'Moderation bei Abschweifen',
-      event: 'conversation.message.created',
+      event: 'chat.message.created',
       max_fires: 10,
       filter: { op: 'eq', path: 'ctx.kind', value: 'off_topic' },
       actions: [{ type: 'turn', instruction: 'Hole die Runde freundlich zum Thema zurück' }],
@@ -399,8 +399,8 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     let modelCalls = 0;
     const event = (kind: string, minute: number): Promise<number> =>
       wiring.service.onEvent(
-        'conversation.message.created',
-        { channelType: 'teams', conversationId: MEETING.conversationId, kind, authorId: `p${String(minute)}` },
+        'chat.message.created',
+        { channelType: 'teams', chatId: MEETING.chatId, kind, authorId: `p${String(minute)}` },
         `${kind}-${String(minute)}`,
       );
     for (let minute = 1; minute <= 60; minute += 1) {
@@ -445,7 +445,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     await tick(wiring);
     assert.deepEqual(toolRuns, ['odoo_query'], 'the tool did not run again');
     assert.equal(sent.length, 1, 'nothing was delivered');
-    const [t] = await wiring.service.listForContext('conversation', `teams:${SALES_CHAT.conversationId}`);
+    const [t] = await wiring.service.listForContext('chat', `teams:${SALES_CHAT.chatId}`);
     assert.match(t?.lastError ?? '', /refused by the agent's boundaries/);
   });
 });

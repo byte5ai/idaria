@@ -218,7 +218,7 @@ export class ConductorRunExecutor {
     /** ADR 0435 — checked in the run INSERT's transaction (a follow-up's at-most-once and
      *  rate bound). A refusal throws `RunAdmissionRefusedError`; no run is written. */
     admit?: RunAdmission;
-    /** ADR 0438 — the label set the run starts with (a channel message's conversation,
+    /** ADR 0438 — the label set the run starts with (a channel message's chat,
      *  the starting agent turn's labels, an inherited set). Absent = empty. */
     discretionLabels?: LabelSet;
   }): Promise<ConductorRun> {

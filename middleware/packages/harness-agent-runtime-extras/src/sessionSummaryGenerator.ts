@@ -75,7 +75,7 @@ export const SESSION_SUMMARY_MARKER = '<session-summary>';
 
 /**
  * #1219 (prompt audit) — English, no numeric caps, and written in the
- * conversation's own language rather than always German. The size is stated
+ * chat's own language rather than always German. The size is stated
  * by its reader ("scan at a glance") instead of a bullet/character count;
  * `maxTokens` still bounds the call.
  */
@@ -87,7 +87,7 @@ You are given the recent turns of the session. Write a short Markdown bullet lis
   • **Outputs** — which concrete results were produced?
   • **Open tasks** — what is still to be done?
 
-Write in the language the conversation was held in. Keep it short enough to scan at a glance: one line per bullet, only what someone resuming the session needs.
+Write in the language the chat was held in. Keep it short enough to scan at a glance: one line per bullet, only what someone resuming the session needs.
 
 Rules:
   - Bullets only. No prose, no headings, no closing summary.

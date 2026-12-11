@@ -30,8 +30,8 @@ function questionText(question: CardQuestion): string[] {
       lines.push(`${question.agreeLabel ?? 'Ja'} oder ${question.objectLabel ?? 'Einwand'}`);
       break;
     case 'assignment':
-      if (question.candidates !== 'conversation_members') lines.push(...optionLines(question.candidates));
-      if (question.candidates === 'conversation_members') lines.push('(„ich“, wenn du es übernimmst)');
+      if (question.candidates !== 'chat_members') lines.push(...optionLines(question.candidates));
+      if (question.candidates === 'chat_members') lines.push('(„ich“, wenn du es übernimmst)');
       else lines.push(question.allowVolunteer === true ? '(eine Nummer oder „ich“, wenn du es übernimmst)' : '(eine Nummer)');
       break;
     case 'text':
@@ -147,7 +147,7 @@ export function parseCardReply(question: CardQuestion, reply: string): CardReply
       if (mayVolunteer && /^(ich|me|self|i)$/i.test(text)) {
         return { ok: true, value: { questionId: question.id, kind: 'assignment', assignee: 'self' } };
       }
-      if (question.candidates !== 'conversation_members') {
+      if (question.candidates !== 'chat_members') {
         const option = pick(question.candidates, text);
         if (option) {
           return {

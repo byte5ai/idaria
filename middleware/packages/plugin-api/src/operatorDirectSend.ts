@@ -4,7 +4,7 @@
  * person of the directory, as that agent's own bot.
  *
  * `targetedSend` with `asAgentSlug` stays what it is: a moderator writes to
- * people of a conversation it moderates. This service is the other ground: the
+ * people of a chat it moderates. This service is the other ground: the
  * operator granted the calling plugin a policy (which agents, which people,
  * how many messages, in which hours), and the kernel applies that policy to
  * every send. Nothing in a request widens it.
@@ -150,10 +150,10 @@ export type OperatorDirectSendOutcome =
       /** Platform id of the sent message when the channel reports it. A reply
        *  of the person carries it as `replyToMessageId`. */
       readonly messageId?: string;
-      /** The private conversation the message went into, when reported. It
+      /** The private chat the message went into, when reported. It
        *  opens no other way to write there: every further message to the
        *  person is a `send` under the policy. */
-      readonly conversationId?: string;
+      readonly chatId?: string;
       /** ISO-8601 instant of the delivery. */
       readonly deliveredAt: string;
       /** `true` = an earlier request with this `idempotencyKey` delivered;

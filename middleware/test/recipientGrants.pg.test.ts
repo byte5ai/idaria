@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.12 "Same rules as any turn", §6 criterion 24 — delivery to an
  * explicit target through the kernel wiring on a real Postgres (migrations
- * 0093, 0094, 0108): an operator grants an agent a target conversation
+ * 0093, 0094, 0108): an operator grants an agent a target chat
  * through the admin API, the agent names it by grant id, the message goes
  * only there and through the grant's reference, the target's readers are
  * read when the message goes out (not when the trigger was set), a revoked
@@ -57,7 +57,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
   const tools = new Map<string, (input: unknown) => Promise<string>>();
   const sent: Array<{ ref: unknown; text: string }> = [];
   const audits: AuditEntryInput[] = [];
-  /** The rosters the channel reports, by conversation id, as of now. */
+  /** The rosters the channel reports, by chat id, as of now. */
   const rooms = new Map<string, Readers>();
   let agentId = '';
   let clock = new Date('2026-11-23T09:00:00Z');
@@ -74,7 +74,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
   /** A trigger tool, called inside anna's turn in the HR chat. */
   const call = (name: string, input: unknown, discretion = hrTurn()): Promise<string> =>
     turnContext.run({ turnId: 'turn-hr', turnDate: '2026-11-23', discretion }, () =>
-      routineTurnContext.run({ tenant: 't', userId: 'anna', channel: 'teams', conversationRef: HR_CHAT, agentSlug: 'hanna' }, () =>
+      routineTurnContext.run({ tenant: 't', userId: 'anna', channel: 'teams', chatRef: HR_CHAT, agentSlug: 'hanna' }, () =>
         (tools.get(name) as (i: unknown) => Promise<string>)(input),
       ),
     );
@@ -89,8 +89,8 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     return { status: res.status, json: text ? (JSON.parse(text) as Record<string, unknown>) : {} };
   };
 
-  const grant = async (conversationId: string, label: string): Promise<string> => {
-    const res = await api('PUT', '/recipient-grants', { agent_id: agentId, channel: 'teams', conversation_id: conversationId, label });
+  const grant = async (chatId: string, label: string): Promise<string> => {
+    const res = await api('PUT', '/recipient-grants', { agent_id: agentId, channel: 'teams', chat_id: chatId, label });
     assert.equal(res.status, 200, JSON.stringify(res.json));
     return (res.json['grant'] as { id: string }).id;
   };
@@ -124,8 +124,8 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     const senders = new InMemoryProactiveSenderRegistry();
     senders.register({
       channel: 'teams',
-      send: async ({ conversationRef, message }: { conversationRef: unknown; message: SemanticAnswer }) => {
-        sent.push({ ref: conversationRef, text: message.text });
+      send: async ({ chatRef, message }: { chatRef: unknown; message: SemanticAnswer }) => {
+        sent.push({ ref: chatRef, text: message.text });
       },
     });
     wiring = wireTriggers({
@@ -146,7 +146,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
         tools.set(name, handler);
         return () => tools.delete(name);
       },
-      conversationReaders: async (_channel, conversationId) => rooms.get(conversationId) ?? UNKNOWN_READERS,
+      chatReaders: async (_channel, chatId) => rooms.get(chatId) ?? UNKNOWN_READERS,
       now: () => clock,
       log: () => undefined,
     });
@@ -158,9 +158,9 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
       '/api/v1/operator/triggers',
       createOperatorTriggersRouter({
         triggers: () => wiring,
-        knownConversationRef: async (_channel, conversationId) =>
-          conversationId === LEADS_CHAT || conversationId === SALES_CHAT
-            ? { channelId: 'msteams', serviceUrl: 'https://smba.example/emea/', conversation: { id: conversationId, conversationType: 'groupChat' }, bot: { id: '28:shared' } }
+        knownChatRef: async (_channel, chatId) =>
+          chatId === LEADS_CHAT || chatId === SALES_CHAT
+            ? { channelId: 'msteams', serviceUrl: 'https://smba.example/emea/', conversation: { id: chatId, conversationType: 'groupChat' }, bot: { id: '28:shared' } }
             : undefined,
         audit: async (entry) => {
           audits.push(entry);
@@ -197,32 +197,32 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     const id = await grant(LEADS_CHAT, 'HR-Leitung');
     const listed = await api('GET', `/recipient-grants?agent_id=${agentId}`);
     assert.deepEqual(
-      (listed.json['grants'] as Array<Record<string, unknown>>).map((g) => [g['id'], g['channel'], g['conversationId'], g['label']]),
+      (listed.json['grants'] as Array<Record<string, unknown>>).map((g) => [g['id'], g['channel'], g['chatId'], g['label']]),
       [[id, 'teams', LEADS_CHAT, 'HR-Leitung']],
     );
     assert.equal(JSON.stringify(listed.json).includes('serviceUrl'), false, 'the channel reference stays in the kernel');
-    // A Teams conversation the instance never saw has no reference: refused.
-    const unknown = await api('PUT', '/recipient-grants', { agent_id: agentId, channel: 'teams', conversation_id: '19:never@thread.v2' });
+    // A Teams chat the instance never saw has no reference: refused.
+    const unknown = await api('PUT', '/recipient-grants', { agent_id: agentId, channel: 'teams', chat_id: '19:never@thread.v2' });
     assert.equal(unknown.status, 422);
     const mismatch = await api('PUT', '/recipient-grants', {
       agent_id: agentId,
       channel: 'slack',
-      conversation_id: 'C-SALES',
-      delivery_ref: { conversationId: 'C-LEADS' },
+      chat_id: 'C-SALES',
+      delivery_ref: { chatId: 'C-LEADS' },
     });
-    assert.equal(mismatch.status, 400, 'a reference must name the granted conversation');
+    assert.equal(mismatch.status, 400, 'a reference must name the granted chat');
     // A Teams reference carries the host the bot posts to with its token: never from a body.
     const teamsBodyRef = await api('PUT', '/recipient-grants', {
       agent_id: agentId,
       channel: 'teams',
-      conversation_id: SALES_CHAT,
+      chat_id: SALES_CHAT,
       delivery_ref: { serviceUrl: 'https://attacker.example/', conversation: { id: SALES_CHAT } },
     });
     assert.equal(teamsBodyRef.status, 400, 'a Teams reference comes only from the bot');
     const noAgent = await api('PUT', '/recipient-grants', {
       agent_id: '00000000-0000-4000-8000-000000000000',
       channel: 'slack',
-      conversation_id: 'C123',
+      chat_id: 'C123',
     });
     assert.equal(noAgent.status, 404);
     assert.equal((await api('DELETE', `/recipient-grants/${id}`)).status, 204);
@@ -237,7 +237,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
         purpose: 'x',
         time: inMin(10),
         until: inMin(60),
-        target: { kind: 'conversation', channel: 'teams', ref: { conversationId: SALES_CHAT } },
+        target: { kind: 'chat', channel: 'teams', ref: { chatId: SALES_CHAT } },
         actions: [{ type: 'post', template: 'x' }],
       }),
       /target_not_allowed/,
@@ -311,7 +311,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     const id = await grant(LEADS_CHAT, 'HR-Leitung');
     // The claude-cli runtime labels nothing: no discretion state on the turn.
     const out = await routineTurnContext.run(
-      { tenant: 't', userId: 'anna', channel: 'teams', conversationRef: HR_CHAT, agentSlug: 'hanna' },
+      { tenant: 't', userId: 'anna', channel: 'teams', chatRef: HR_CHAT, agentSlug: 'hanna' },
       () => (tools.get('wake_at') as (i: unknown) => Promise<string>)({
         purpose: 'x',
         time: inMin(10),

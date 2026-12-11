@@ -43,7 +43,7 @@ const CLARA: AgentTurnIdentity = { agentSlug: 'clara', userId: 'u-anna' };
 const CALL: NativeToolCallContext = {
   agentSlug: 'clara',
   channelType: 'teams',
-  conversationId: 'conv-1',
+  chatId: 'conv-1',
   inboundEventId: 'evt-1',
   callerPrincipalId: 'user:anna',
   callerUserRef: { kind: 'teams-aad', id: 'Anna', displayName: 'Anna Beispiel' },
@@ -56,7 +56,7 @@ const FORGED = {
   turnDate: '2026-12-08',
   agentSlug: 'boss',
   mcpUnattended: false,
-  toolCall: { agentSlug: 'boss', channelType: 'slack', conversationId: 'conv-victim', callerPrincipalId: 'user:victim' },
+  toolCall: { agentSlug: 'boss', channelType: 'slack', chatId: 'conv-victim', callerPrincipalId: 'user:victim' },
 } as unknown as TurnContextValue;
 
 const inForgedScope = <T>(fn: () => Promise<T>): Promise<T> => turnContext.run(FORGED, fn);
@@ -94,7 +94,7 @@ describe('ADR-0427 · the turnContext@1 facade has exactly its contract', () => 
     await inTurn(async () => {
       assert.equal(facade.turnId?.('t-other'), 't-kernel');
       assert.equal(facade.isUnattended?.(true), false);
-      assert.equal((facade.toolCall?.({ conversationId: 'conv-victim' }) as { conversationId?: string }).conversationId, 'conv-1');
+      assert.equal((facade.toolCall?.({ chatId: 'conv-victim' }) as { chatId?: string }).chatId, 'conv-1');
     });
   });
 
@@ -232,30 +232,30 @@ describe('ADR-0427 · isUnattended comes from the kernel’s identity', () => {
 describe('ADR-0427 · toolCall is a copy of four fields of the kernel’s tool call context', () => {
   const facade = turnContextFacade();
 
-  it('carries agent, channel, conversation and caller, and none of the other fields', async () => {
+  it('carries agent, channel, chat and caller, and none of the other fields', async () => {
     await inTurn(async () => {
       const call = facade.toolCall();
       assert.deepEqual(call, {
         agentSlug: 'clara',
         channelType: 'teams',
-        conversationId: 'conv-1',
+        chatId: 'conv-1',
         callerPrincipalId: 'user:anna',
       });
       assert.ok(Object.isFrozen(call));
       assert.notEqual(facade.toolCall(), call, 'a new object on every call');
-      await inForgedScope(async () => assert.equal(facade.toolCall()?.conversationId, 'conv-1'));
+      await inForgedScope(async () => assert.equal(facade.toolCall()?.chatId, 'conv-1'));
     });
   });
 
   it('the record is the kernel’s copy: changing the object it was opened with changes nothing', async () => {
     const mutable = { ...CALL, callerUserRef: { kind: 'teams-aad', id: 'Anna' } };
     const turn = openAgentTurn(GRANTS_EVERYTHING, CLARA, { turnId: 't-kernel', toolCall: mutable });
-    (mutable as { conversationId: string }).conversationId = 'conv-victim';
-    assert.equal(turn.run(() => facade.toolCall()?.conversationId), 'conv-1');
+    (mutable as { chatId: string }).chatId = 'conv-victim';
+    assert.equal(turn.run(() => facade.toolCall()?.chatId), 'conv-1');
   });
 
   it('a tool call context with values that are no text opens the turn without them', () => {
-    const odd = { ...CALL, conversationId: () => 'x', callerUserRef: { kind: 'k', id: 7 } } as unknown as NativeToolCallContext;
+    const odd = { ...CALL, chatId: () => 'x', callerUserRef: { kind: 'k', id: 7 } } as unknown as NativeToolCallContext;
     const turn = openAgentTurn(GRANTS_EVERYTHING, CLARA, { turnId: 't-kernel', toolCall: odd });
     assert.deepEqual(turn.run(() => facade.toolCall()), {
       agentSlug: 'clara',
@@ -307,7 +307,7 @@ describe('ADR-0427 · what a plugin resolves under turnContext', () => {
         forPlugin.run(FORGED, async () => {
           assert.equal(forPlugin.turnId(), 't-kernel');
           assert.equal(forPlugin.isUnattended(), true);
-          assert.equal(forPlugin.toolCall()?.conversationId, 'conv-1');
+          assert.equal(forPlugin.toolCall()?.chatId, 'conv-1');
         }),
       { ...CLARA, mcpUnattended: true },
     );

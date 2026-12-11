@@ -3,11 +3,11 @@
  *
  * Without a turn the sandbox tool would fall back to one container every
  * turn-less caller shares, and inside some agent's turn it would use that
- * conversation's sandbox. When the kernel allows a call through a plugin's
+ * chat's sandbox. When the kernel allows a call through a plugin's
  * operator grant it states the scope itself, `plugin:<plugin id>`, and the
  * sandbox tool takes it before anything the turn says. The prefix is
  * reserved: a scope derived from a turn that happens to start with it is
- * refused, so no conversation can reach a plugin's sandbox.
+ * refused, so no chat can reach a plugin's sandbox.
  *
  * Kernel-private: no plugin service publishes it (ADR-0393 "Code that goes
  * around the plugin API").

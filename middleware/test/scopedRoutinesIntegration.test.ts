@@ -27,7 +27,7 @@ function fakeIntegration() {
       calls.push(['begin', info]);
       return (fn) => fn();
     },
-    updateRoutineConversationRef: async (id, ref) => void calls.push(['update', { id, ref }]),
+    updateRoutineChatRef: async (id, ref) => void calls.push(['update', { id, ref }]),
     publishProactiveSend: (channel) => {
       calls.push(['publish', channel]);
       return () => undefined;
@@ -59,7 +59,7 @@ function setup() {
 const turn = (channel: string): RoutineTurnInput => ({
   userId: 'aad-anna',
   channel,
-  conversationRef: { id: 'c1' },
+  chatRef: { id: 'c1' },
   canTargetOthers: true,
 });
 
@@ -75,7 +75,7 @@ describe('#2552 · routinesIntegration per calling plugin', () => {
     assert.deepEqual(calls[0]![1], turn('teams'));
     assert.equal((calls[1]![1] as RoutineTurnInput).canTargetOthers, true);
     teams.publishProactiveSend('teams', async () => undefined);
-    await teams.updateRoutineConversationRef('r-teams', { id: 'c2' });
+    await teams.updateRoutineChatRef('r-teams', { id: 'c2' });
     assert.equal(await teams.handleRoutineAction({ action: 'pause', id: 'r-teams', actor: {} } as never), 'done');
     assert.deepEqual(calls.map(([k]) => k).slice(2), ['publish', 'update', 'action']);
   });
@@ -86,7 +86,7 @@ describe('#2552 · routinesIntegration per calling plugin', () => {
     assert.throws(() => telegram.captureRoutineTurn(turn('teams')), refused);
     assert.throws(() => telegram.beginRoutineTurn(turn('teams')), refused);
     assert.throws(() => telegram.publishProactiveSend('teams', async () => undefined), refused);
-    await assert.rejects(telegram.updateRoutineConversationRef('r-teams', {}), refused);
+    await assert.rejects(telegram.updateRoutineChatRef('r-teams', {}), refused);
     await assert.rejects(telegram.handleRoutineAction({ action: 'delete', id: 'r-teams', actor: {} } as never), refused);
     assert.equal(calls.length, 0);
     assert.ok(logs.every((m) => m.startsWith('[security-audit] routines:')));
@@ -104,7 +104,7 @@ describe('#2552 · routinesIntegration per calling plugin', () => {
       assert.throws(() => tool.beginRoutineTurn(turn(channel)), refused);
       assert.throws(() => tool.publishProactiveSend(channel, async () => undefined), refused);
     }
-    await assert.rejects(tool.updateRoutineConversationRef('r-unknown', {}), refused);
+    await assert.rejects(tool.updateRoutineChatRef('r-unknown', {}), refused);
     await assert.rejects(tool.handleRoutineAction({ action: 'pause', id: 'r-unknown', actor: {} } as never), refused);
     assert.equal(calls.length, 0);
     assert.equal(tool.buildRoutineSmartCardAttachment({ routine: {} as never, body: 'b' }).contentType, 'card');
@@ -119,7 +119,7 @@ describe('#2552 · routinesIntegration per calling plugin', () => {
   it('reads the stated turn once', () => {
     const { calls, forPlugin } = setup();
     let reads = 0;
-    const flipping = Object.defineProperty({ userId: 'u', conversationRef: {} }, 'channel', {
+    const flipping = Object.defineProperty({ userId: 'u', chatRef: {} }, 'channel', {
       enumerable: true,
       get: () => (reads++ === 0 ? 'teams' : 'telegram'),
     }) as RoutineTurnInput;

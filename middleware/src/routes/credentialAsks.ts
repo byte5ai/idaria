@@ -65,7 +65,7 @@ export interface CredentialAskRoutesDeps {
   /** Clock, injected for tests. Defaults to `() => new Date()`. */
   readonly now?: () => Date;
   /** #2319 — called once per approve/deny that resolved an ask (the agent
-   *  tool's delivery back to the asking conversation). Fire-and-forget. */
+   *  tool's delivery back to the asking chat). Fire-and-forget. */
   readonly onResolved?: (ask: CredentialAsk) => Promise<void> | void;
   /** ADR-0394 — the agent with this id. When wired, create refuses an
    *  unknown agent and every ask body names the agent (`agent_name`), so the
@@ -331,7 +331,7 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
           return;
         }
         res.json(toAskBody(ask));
-        // #2319 — post the decision back to the asking conversation. After
+        // #2319 — post the decision back to the asking chat. After
         // the response, never awaited: a failed post must not turn a
         // recorded decision into a 500.
         if (deps.onResolved) {

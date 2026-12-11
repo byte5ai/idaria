@@ -16,7 +16,7 @@ import {
 } from '@idaria/channel-sdk';
 import { KernelAgentSelectionService } from './management/agentSelection.js';
 import type { ModeratorRuntimeLookup } from './moderatorAgent.js';
-import type { ConversationContextLookup } from './conversationContextAgent.js';
+import type { ChatContextLookup } from './chatContextAgent.js';
 import type {
   SecurityPostureSetup,
   SecurityScreenMode,
@@ -292,10 +292,10 @@ export function kernelHumanNames(
 ): () => readonly string[] | null {
   return () => services.getOptional<HumanNamesProvider>(HUMAN_NAMES_SERVICE)?.() ?? null;
 }
-/** #2043 — kernel-published lookup, see `AgentRuntimeDeps.isEngineDrivenConversation`. */
-export const MODERATOR_CONVERSATIONS_SERVICE = 'moderatorConversations';
-/** #2316 (ADR-0279) — kernel-published, see `AgentRuntimeDeps.conversationContext`. */
-export const CONVERSATION_CONTEXT_SERVICE = 'conversationContext';
+/** #2043 — kernel-published lookup, see `AgentRuntimeDeps.isEngineDrivenChat`. */
+export const MODERATOR_CHATS_SERVICE = 'moderatorChats';
+/** #2316 (ADR-0279) — kernel-published, see `AgentRuntimeDeps.chatContext`. */
+export const CHAT_CONTEXT_SERVICE = 'chatContext';
 
 /** #1033 W3 — the kernel's shared provider pool (see `optional_requires`). */
 export const LLM_PROVIDER_POOL_SERVICE = 'llmProviderPool';
@@ -523,7 +523,7 @@ function parseSecurityScreenMode(raw: unknown): SecurityScreenMode {
  * NAMING (#575): this field was `security_posture_scope`. It is a single
  * deployment-wide posture VALUE with no identity, not a per-scope setting —
  * and since #713 landed `ScopeId`, "scope" in this tree means an identified
- * partition (`personal:` / `conversation:` / `group:` / `org:` / `system:`).
+ * partition (`personal:` / `chat:` / `group:` / `org:` / `system:`).
  * Keeping the old name would have read as "the posture for a given scope",
  * which is exactly what it is not. When the real per-scope posture arrives it
  * folds `tightenPosture` over a scope's ancestor chain; this override stays the
@@ -1337,33 +1337,33 @@ export async function activate(
       (await ctx.services.getOptional<ChatPeerAgentsProvider>(CHAT_PEER_AGENTS_SERVICE)?.()) ?? [],
     // #2316 (ADR-0279) — resolved PER TURN (provided with the routines store,
     // after this plugin may have activated). Absent: no block.
-    conversationContext: async (sessionScope, agentSlug) =>
-      ctx.services.getOptional<ConversationContextLookup>(CONVERSATION_CONTEXT_SERVICE)?.(sessionScope, agentSlug),
+    chatContext: async (sessionScope, agentSlug) =>
+      ctx.services.getOptional<ChatContextLookup>(CHAT_CONTEXT_SERVICE)?.(sessionScope, agentSlug),
     // #2043 — resolved PER TURN for the same reason. Absent (older kernel):
-    // no conversation is engine-driven and no engine is usable.
-    isEngineDrivenConversation: (agentSlug, channelType, conversationId) =>
+    // no chat is engine-driven and no engine is usable.
+    isEngineDrivenChat: (agentSlug, channelType, chatId) =>
       ctx.services
-        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
-        ?.isEngineDriven(agentSlug, channelType, conversationId) ?? false,
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CHATS_SERVICE)
+        ?.isEngineDriven(agentSlug, channelType, chatId) ?? false,
     isModerationEngineUsable: (agentSlug) =>
       ctx.services
-        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CHATS_SERVICE)
         ?.isEngineUsable(agentSlug) ?? false,
-    moderatorOwnPostCount: (agentSlug, channelType, conversationId) =>
+    moderatorOwnPostCount: (agentSlug, channelType, chatId) =>
       ctx.services
-        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
-        ?.ownPostCount?.(agentSlug, channelType, conversationId) ?? 0,
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CHATS_SERVICE)
+        ?.ownPostCount?.(agentSlug, channelType, chatId) ?? 0,
     // #2089 — a participant's private message to a moderator.
     moderatorPrivateTurn: async (agentSlug, message) =>
       ctx.services
-        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CHATS_SERVICE)
         ?.privateTurn?.(agentSlug, message),
-    // #2089 — a mention in a conversation where a process listens for them.
-    // #2089 — and a link request in a conversation no process reads yet: a
+    // #2089 — a mention in a chat where a process listens for them.
+    // #2089 — and a link request in a chat no process reads yet: a
     // fixed answer may come back.
     moderatorAddressedTurn: async (agentSlug, message) => {
       const taken = await ctx.services
-        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CHATS_SERVICE)
         ?.addressedTurn?.(agentSlug, message);
       return typeof taken === 'object' && taken !== null ? taken : taken === true;
     },
@@ -1401,10 +1401,10 @@ export async function activate(
     ...(discretion ? { discretion } : {}),
     // #644 — one fold-dedup store for the whole process, shared by every Agent
     // the registry builds: a per-instance store would re-fold the marking into
-    // a live conversation whenever an unrelated config tweak rebuilt the Agent.
+    // a live chat whenever an unrelated config tweak rebuilt the Agent.
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
     // #2087 — likewise one marker store: a speaker change is only visible to a
-    // store that sees every agent of the conversation.
+    // store that sees every agent of the chat.
     aiDisclosureMarkerStore: new InMemoryDisclosureMarkerStore(),
     ...(turnHookRegistry ? { turnHookRegistry } : {}),
     runTraceStats,

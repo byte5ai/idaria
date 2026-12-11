@@ -21,7 +21,7 @@ import type { Pool } from 'pg';
 
 import type { ProactiveSenderRegistry } from '../plugins/routines/proactiveSender.js';
 import { ownBotRefusal, type OwnChannelKey } from './ownBot.js';
-import { deliveryAddressOf, targetConversation, type RecipientGrant } from './recipientGrants.js';
+import { deliveryAddressOf, targetChat, type RecipientGrant } from './recipientGrants.js';
 import type { SendWindow } from './triggerEngine.js';
 import { isHeadless } from './headless.js';
 import type { DeliveryOutcome } from './triggerChain.js';
@@ -86,13 +86,13 @@ export function quietUntil(now: Date, timezone: string, quiet: QuietHours | null
 }
 
 /** The recipient a trigger's messages go to, as a stable key: the explicit
- *  target's conversation when there is one, else the trigger's own context. */
+ *  target's chat when there is one, else the trigger's own context. */
 export function recipientKey(
   trigger: Pick<Trigger, 'contextKind' | 'contextId' | 'deliveryChannel' | 'deliveryRef'> & Partial<Pick<Trigger, 'target'>>,
 ): string {
-  const target = trigger.target ? targetConversation(trigger.target) : undefined;
-  if (target) return `${target.channel}:${target.conversationId}`;
-  if (trigger.contextKind === 'conversation' || trigger.contextKind === 'meeting') return trigger.contextId;
+  const target = trigger.target ? targetChat(trigger.target) : undefined;
+  if (target) return `${target.channel}:${target.chatId}`;
+  if (trigger.contextKind === 'chat' || trigger.contextKind === 'meeting') return trigger.contextId;
   const ref = createHash('sha256').update(JSON.stringify(trigger.deliveryRef ?? null)).digest('hex').slice(0, 24);
   return `${trigger.deliveryChannel ?? 'none'}:ref:${ref}`;
 }
@@ -216,7 +216,7 @@ export function createProactiveGate(deps: ProactiveGateDeps): ProactiveGate {
       if (refused) return { delivered: false, reason: refused };
       try {
         await sender.checkDeliverable?.(ref);
-        await sender.send({ conversationRef: ref, message });
+        await sender.send({ chatRef: ref, message });
       } catch (err) {
         return { delivered: false, reason: err instanceof Error ? err.message : String(err) };
       }

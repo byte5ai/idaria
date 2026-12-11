@@ -2,7 +2,7 @@
  * Spec 2042 §5.3, INV-1, criterion 40 — `agentDirectory@1`: the agents a
  * person may address through a channel, and what an unaddressed message from
  * them would reach there. The picker of a UI that lets the user choose an
- * agent per conversation (the canvas channel) is built from it.
+ * agent per chat (the canvas channel) is built from it.
  *
  * It is the kernel's own `GET /api/v1/agents/directory` answer, for the asking
  * person — a channel plugin cannot call that session-authenticated route, so

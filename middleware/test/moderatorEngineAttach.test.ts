@@ -13,7 +13,7 @@ import {
   attachEngineToModerators,
   syncBlueprintsAndAttachEngine,
 } from '../src/platform/moderatorEngineAttach.js';
-import { createSubscriptionGroundCheck } from '../src/channels/conversationMessages/wiring.js';
+import { createSubscriptionGroundCheck } from '../src/channels/chatMessages/wiring.js';
 import {
   assertEngineOnlyForModerators,
   resolveModerationEngine,
@@ -128,7 +128,7 @@ describe('moderation engine auto-attach', () => {
       agentId: 'a-mara',
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: 'c',
+      chatId: 'c',
       channelKey: '28:aaaa-mara',
       pluginId: ENGINE,
       createdAt: new Date(0),

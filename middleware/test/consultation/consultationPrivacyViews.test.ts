@@ -217,9 +217,9 @@ async function consultation(
 
 const GROUP_ORIGIN = {
   channelType: 'telegram',
-  scope: { kind: 'conversation', conversationId: 'group-1' },
-  conversationType: 'group',
-  channelConversationId: 'group-1',
+  scope: { kind: 'chat', chatId: 'group-1' },
+  chatType: 'group',
+  channelChatId: 'group-1',
 };
 const groupParticipants = Object.assign(
   async () => ['u-anna', 'u-ben', 'u-carl'].map((id) => ({ kind: 'user', channelUserId: id, displayName: id })),

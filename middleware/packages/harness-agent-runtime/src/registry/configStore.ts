@@ -266,7 +266,7 @@ export interface ChannelBindingRow {
  * ----------------------------------------
  * `channel_bindings` is the operator's table: one flat (type, key) namespace
  * they fill in by hand or that the auto-bind sweep fills in for an observed
- * conversation. An identity is a different kind of fact. Provisioning an
+ * chat. An identity is a different kind of fact. Provisioning an
  * agent's own Microsoft Teams bot registers an Entra app, an Azure bot and an
  * app package that exist SOLELY to be that agent's face — the mapping is
  * already persisted (`agent_teams_identities.app_id`) and it is not a
@@ -279,7 +279,7 @@ export interface ChannelBindingRow {
  * un-routes the bot for free.
  *
  * Exclusivity is the other half. Several provisioned bots share one group
- * chat, so a binding on that CONVERSATION cannot say which bot a turn is for;
+ * chat, so a binding on that CHAT cannot say which bot a turn is for;
  * only the bot key can. An identity therefore outranks every binding — see
  * `AgentRuntimeRegistry.botForChannel`.
  */
@@ -1465,7 +1465,7 @@ export interface ConfigSnapshot {
   /**
    * #2088 — deleted agents (migration 0072). Their `channelBindings` and
    * `bots` rows are still in this snapshot, on purpose: a
-   * conversation bound to a deleted agent is refused by routing instead of
+   * chat bound to a deleted agent is refused by routing instead of
    * falling to the default agent. Optional for snapshot literals in tests.
    */
   readonly tombstones?: readonly AgentTombstone[];
@@ -1481,7 +1481,7 @@ export interface ConfigSnapshot {
   readonly bots?: readonly BotRow[];
   /** #2055 — default-agent entries (migration 0081). Optional for fixtures. */
   readonly defaultEntries?: readonly DefaultAgentEntryRow[];
-  /** #2055 — users' agent selections per conversation (migration 0082). */
+  /** #2055 — users' agent selections per chat (migration 0082). */
   readonly selections?: readonly AgentSelectionRow[];
   /** #2055 — named people and groups per agent (migration 0083). */
   readonly availabilityPrincipals?: readonly AvailabilityPrincipalRow[];

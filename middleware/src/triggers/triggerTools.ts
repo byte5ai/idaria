@@ -3,8 +3,8 @@
  * timers (spec 2042 §5.12), plus `list_triggers` (what it is watching, and
  * which events it could hook) and `cancel_trigger`.
  *
- * Offered only on a turn with a person's conversation context: the trigger
- * belongs to that conversation, its messages go there, and it carries that
+ * Offered only on a turn with a person's chat context: the trigger
+ * belongs to that chat, its messages go there, and it carries that
  * context's labels. The harness, not the model, decides agent, context,
  * delivery target and limits; the model chooses purpose, time, actions.
  */
@@ -20,10 +20,10 @@ import { checkFlow, fieldClassesFromList } from '@idaria/orchestrator';
 import type { NativeToolSpec } from '@idaria/plugin-api';
 
 import { formatInTimeZone, UTC_ZONE } from '../scheduler/zonedCron.js';
-import { conversationIdOf, type RecipientGrant } from './recipientGrants.js';
+import { chatIdOf, type RecipientGrant } from './recipientGrants.js';
 import type { TriggerEnvelope } from './triggerPolicy.js';
 import type { CreateTriggerResult, TriggerService } from './triggerService.js';
-import { conversationContextId } from './triggerService.js';
+import { chatContextId } from './triggerService.js';
 import type { Trigger, TriggerDiscretion, TriggerKind } from './types.js';
 
 import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
@@ -41,10 +41,10 @@ export interface TriggerToolTurn {
   readonly tenant: string;
   readonly userId: string;
   readonly channel: string;
-  readonly conversationRef: unknown;
+  readonly chatRef: unknown;
   /** #2339 — the person's zone, else the instance's: a trigger's default zone. */
   readonly timezone?: string;
-  /** The conversation's discretion as this turn has it (INV-9): its context
+  /** The chat's discretion as this turn has it (INV-9): its context
    *  key and everything the turn read. Null outside a labelled turn. */
   readonly discretion: () => Promise<TriggerDiscretion | null>;
 }
@@ -79,13 +79,13 @@ const COMMON = {
   until: { type: 'string', description: "Mandatory deadline: an ISO date-time, or a duration from now like '30m', '2h', '7d' (prefer a duration: you do not know the clock time). The trigger is deleted then. At most 90 days ahead for wake_at, 30 days otherwise, 12 hours in a live meeting." },
   context: {
     type: 'string',
-    enum: ['conversation', 'meeting'],
-    description: "What the trigger belongs to: this conversation (default) or this conversation as a live meeting (1-minute minimum interval; ends with the meeting).",
+    enum: ['chat', 'meeting'],
+    description: "What the trigger belongs to: this chat (default) or this chat as a live meeting (1-minute minimum interval; ends with the meeting).",
   },
   target: {
     type: 'string',
     description:
-      'Optional: send this trigger\'s messages to another conversation instead of this one. Only the id of one of your granted targets (see `list_triggers` → targets); an operator grants them. What this conversation touched must be allowed for that conversation\'s members when the message goes out, else it is withheld.',
+      'Optional: send this trigger\'s messages to another chat instead of this one. Only the id of one of your granted targets (see `list_triggers` → targets); an operator grants them. What this chat touched must be allowed for that chat\'s members when the message goes out, else it is withheld.',
   },
   delivery: { type: 'string', enum: ['droppable', 'essential'], description: "'droppable' (default): reminders and nudges, never repeated after an unknown outcome. 'essential': retried until confirmed." },
   budget: {
@@ -148,22 +148,22 @@ export const triggerToolSpecs: Record<TriggerToolName, NativeToolSpec> = {
   list_triggers: {
     name: 'list_triggers',
     description:
-      'What you are currently watching or waiting for in this conversation (your hooks, wakeups and timers with purpose, deadline and cost so far), the events you could hook, and the other conversations you may send to (`targets`, granted by an operator). Use it when someone asks what you are watching for them.',
+      'What you are currently watching or waiting for in this chat (your hooks, wakeups and timers with purpose, deadline and cost so far), the events you could hook, and the other chats you may send to (`targets`, granted by an operator). Use it when someone asks what you are watching for them.',
     input_schema: { type: 'object', properties: {} },
   },
   cancel_trigger: {
     name: 'cancel_trigger',
-    description: 'End one of your triggers in this conversation early (id from list_triggers).',
+    description: 'End one of your triggers in this chat early (id from list_triggers).',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export { conversationIdOf };
+export { chatIdOf };
 
-/** Teams meeting chats carry `meeting` in their conversation id. */
-const isMeetingConversation = (conversationId: string): boolean => /meeting/i.test(conversationId);
+/** Teams meeting chats carry `meeting` in their chat id. */
+const isMeetingChat = (chatId: string): boolean => /meeting/i.test(chatId);
 
 export function triggerSummary(t: Trigger): Record<string, unknown> {
   return {
@@ -206,7 +206,7 @@ const targetSummary = (g: RecipientGrant): Record<string, unknown> => ({
 });
 
 /**
- * May the trigger's own conversation know everything its creating turn had
+ * May the trigger's own chat know everything its creating turn had
  * read? `accessScopes`: the scopes the trigger's originator holds (ADR 0424
  * §9) — the same question its firings ask, so a trigger that could never
  * deliver is refused at creation. Absent: none.
@@ -236,18 +236,18 @@ async function originatorScopesOf(discretion: TriggerDiscretion): Promise<Access
 export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToolDeps): (input: unknown) => Promise<string> {
   return async (input: unknown): Promise<string> => {
     const turn = deps.currentTurn();
-    if (!turn) return 'Error: (no_context) triggers can only be set in a conversation with a person.';
+    if (!turn) return 'Error: (no_context) triggers can only be set in a chat with a person.';
     const raw = isRecord(input) ? input : {};
 
-    const conversationId = conversationIdOf(turn.conversationRef);
-    // The agent sees and ends only what it set itself in THIS conversation:
-    // not other conversations' hooks, not a person's routine, not the
+    const chatId = chatIdOf(turn.chatRef);
+    // The agent sees and ends only what it set itself in THIS chat:
+    // not other chats' hooks, not a person's routine, not the
     // system's schedules or batch jobs.
-    const here = conversationContextId(turn.channel, conversationId);
+    const here = chatContextId(turn.channel, chatId);
     const ownHere = (t: Trigger): boolean => t.agentId === turn.agentId && t.origin === 'agent' && t.contextId === here;
 
     if (name === 'list_triggers') {
-      const mine = (await deps.service.listForContext('conversation', here)).concat(
+      const mine = (await deps.service.listForContext('chat', here)).concat(
         await deps.service.listForContext('meeting', here),
       );
       return JSON.stringify({
@@ -259,25 +259,25 @@ export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToo
     if (name === 'cancel_trigger') {
       const id = typeof raw['id'] === 'string' ? raw['id'] : '';
       const t = /^[0-9a-f-]{36}$/i.test(id) ? await deps.service.get(id) : undefined;
-      if (!t || !ownHere(t)) return 'Error: (invalid) no such trigger of yours in this conversation.';
+      if (!t || !ownHere(t)) return 'Error: (invalid) no such trigger of yours in this chat.';
       await deps.service.end(t.id, 'cancelled', { by: `agent:${turn.agentSlug}` });
       return JSON.stringify({ cancelled: t.id });
     }
 
     const wantsMeeting = raw['context'] === 'meeting';
-    if (wantsMeeting && !isMeetingConversation(conversationId)) {
-      return 'Error: (invalid) this conversation is not a meeting; use context "conversation".';
+    if (wantsMeeting && !isMeetingChat(chatId)) {
+      return 'Error: (invalid) this chat is not a meeting; use context "chat".';
     }
     const env: TriggerEnvelope = {
       agentId: turn.agentId,
       agentSlug: turn.agentSlug,
       origin: 'agent',
       ownerKey: null,
-      contextKind: wantsMeeting ? 'meeting' : 'conversation',
-      contextId: conversationContextId(turn.channel, conversationId),
+      contextKind: wantsMeeting ? 'meeting' : 'chat',
+      contextId: chatContextId(turn.channel, chatId),
       liveContext: wantsMeeting,
       deliveryChannel: turn.channel,
-      deliveryRef: turn.conversationRef,
+      deliveryRef: turn.chatRef,
       discretion: await turn.discretion(),
       createdBy: `agent:${turn.agentSlug} for ${turn.tenant}/${turn.userId}`,
       // ADR 0424 §9 — the creating turn's person, from the kernel's record.
@@ -285,7 +285,7 @@ export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToo
       ...(turn.timezone ? { timezone: turn.timezone } : {}),
     };
     // Criterion 24 — an explicit target is one of the agent's recipient
-    // grants, named by id: the conversation reference comes from the grant,
+    // grants, named by id: the chat reference comes from the grant,
     // never from the model.
     const targetId = raw['target'];
     let request: Record<string, unknown> = raw;
@@ -297,14 +297,14 @@ export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToo
       if (!grant) {
         return 'Error: (target_not_allowed) target must be the id of one of your granted targets (list_triggers → targets).';
       }
-      request = { ...raw, target: { kind: 'conversation', channel: grant.channel, ref: grant.deliveryRef } };
+      request = { ...raw, target: { kind: 'chat', channel: grant.channel, ref: grant.deliveryRef } };
     }
-    // INV-9 — a post or delivery this conversation may not receive would be
+    // INV-9 — a post or delivery this chat may not receive would be
     // withheld on every firing; say so now instead. A trigger with a target
     // posts there: that room is checked at send time, with its readers then.
     const sends = Array.isArray(raw['actions']) && raw['actions'].some((a) => isRecord(a) && (a['type'] === 'post' || a['type'] === 'deliver'));
     if (request === raw && sends && env.discretion && !discretionAllowsRoom(env.discretion, await originatorScopesOf(env.discretion))) {
-      return 'Error: (discretion) this conversation has touched information not everyone here may know, so a post or delivery from this trigger would be withheld. Set it where everyone may know what it refers to.';
+      return 'Error: (discretion) this chat has touched information not everyone here may know, so a post or delivery from this trigger would be withheld. Set it where everyone may know what it refers to.';
     }
     const res = await deps.service.create(name as TriggerKind, request, env);
     return res.ok ? JSON.stringify({ created: triggerSummary(res.trigger) }) : errorText(res);

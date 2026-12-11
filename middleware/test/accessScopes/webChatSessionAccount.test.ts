@@ -41,7 +41,7 @@ const SESSION = { accountId: ACCOUNT, clusterId: CLUSTER };
 const webInput = {
   userMessage: 'q',
   userId: CLUSTER,
-  origin: { channelType: 'http', scope: { kind: 'personal', userId: CLUSTER }, conversationType: 'direct' },
+  origin: { channelType: 'http', scope: { kind: 'personal', userId: CLUSTER }, chatType: 'direct' },
 } as unknown as ChatTurnInput;
 
 function authority(accounts: Record<string, AccountRecord>) {

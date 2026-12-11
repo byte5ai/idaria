@@ -104,7 +104,7 @@ export const EVENT_FIELDS: ReadonlySet<string> = new Set([
   'status',
   'state',
   'channelType',
-  'conversationId',
+  'chatId',
   'messageId',
   'authorKind',
   'id',

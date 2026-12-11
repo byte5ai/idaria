@@ -166,7 +166,7 @@ export function audienceGuardedAttachmentReader(
     },
     ...(bindings
       ? {
-          async bindToCurrentConversation(storageKey: string, stated?: StatedUpload): Promise<void> {
+          async bindToCurrentChat(storageKey: string, stated?: StatedUpload): Promise<void> {
             // Floor first, as for reads: a room that may not read attachments
             // gets no binding row either.
             const refusal = await guardAttachmentRead();
@@ -193,9 +193,9 @@ export const ATTACHMENT_KEY_CHECK_SERVICE = 'attachmentKeyCheck';
 
 export interface AttachmentKeyCheck {
   /**
-   * `true` only inside an open agent turn whose kernel-recorded conversation
+   * `true` only inside an open agent turn whose kernel-recorded chat
    * is the current scope's, when the audience floor lets this room read
-   * attachments and the key is a live upload bound to that conversation, and
+   * attachments and the key is a live upload bound to that chat, and
    * never on a turn that keeps uploads from its model (ADR-0433). For kernel tools that read the
    * object store by a key a model names (`render_diagram`'s brand asset).
    */
@@ -222,7 +222,7 @@ export function createAttachmentKeyCheck(bindings: AttachmentBindingStore | unde
       if (!bindings) return false;
       // ADR-0409 — the room is the one the kernel recorded for the open agent
       // turn; a scope a plugin runs code under (`turnContext.run` with another
-      // conversation) must name the same room, or nothing is read.
+      // chat) must name the same room, or nothing is read.
       const kernelRoom = bindingForRawScope(
         kernelGraphReadView()?.sessionScope ?? currentAgentTurn()?.identity?.uploadTurn?.sessionScope,
       );
@@ -239,7 +239,7 @@ export function createAttachmentKeyCheck(bindings: AttachmentBindingStore | unde
  *
  * #1960 (ADR-0178): a binding is written only at minting — when a channel
  * adapter states the upload in the turn it arrived in
- * (`bindToCurrentConversation`). A read no longer binds an unbound key to the
+ * (`bindToCurrentChat`). A read no longer binds an unbound key to the
  * reader's room: that let the first chat to read a foreign key (an Office
  * report, a diagram, another chat's upload) claim it. An unbound key, or a
  * turn without an addressable room, is refused.
@@ -256,14 +256,14 @@ async function enforceScopeBinding(
 
   // A non-addressable scope identifies no room — `'http-default'` is shared by
   // every unscoped HTTP caller (#445), `teams-unknown` by every Teams activity
-  // missing a conversation id. No handle is ever bound to one, so nothing is
+  // missing a chat id. No handle is ever bound to one, so nothing is
   // readable from it (#1960; before, the check stood down here).
   const current = bindingForRawScope(turnContext.current()?.sessionScope);
   if (!current) return 'turn has no addressable room to hold attachment bindings';
 
   try {
     const minted = await bindings.get(storageKey);
-    if (!minted) return 'handle was never bound to a conversation (not an upload stated by a channel adapter)';
+    if (!minted) return 'handle was never bound to a chat (not an upload stated by a channel adapter)';
     // ADR-0415 — a released upload (delivered, discarded, past its retention) is gone for every reader.
     if (minted.released === true) return 'upload was released (delivered, discarded or past its retention)';
     // ADR-0433 — sent on a turn of an agent that keeps uploads from its
@@ -285,7 +285,7 @@ async function enforceScopeBinding(
 /**
  * ADR-0415 — the upload facts for a binding written now: only inside a turn
  * the kernel opened for a person in a channel (`AgentTurnIdentity.uploadTurn`)
- * and only when that turn's conversation is the room being bound. Anything
+ * and only when that turn's chat is the room being bound. Anything
  * else binds the room alone, and the upload is not readable through
  * `turnUploads@1`.
  */
@@ -304,7 +304,7 @@ function uploadFactsForCurrentTurn(
     turnKey: facts.turnKey,
     ...(facts.messageId !== undefined ? { messageId: facts.messageId } : {}),
     ...(facts.replyToMessageId !== undefined ? { replyToMessageId: facts.replyToMessageId } : {}),
-    ...(facts.channelConversationId !== undefined ? { channelConversationId: facts.channelConversationId } : {}),
+    ...(facts.channelChatId !== undefined ? { channelChatId: facts.channelChatId } : {}),
     fileName: cleanUploadFileName(stated.fileName),
     mediaType: normaliseMediaType(stated.contentType),
     ...(typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? { sizeBytes: size } : {}),

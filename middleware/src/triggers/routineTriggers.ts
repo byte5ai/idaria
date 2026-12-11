@@ -178,7 +178,7 @@ export function createRoutineTriggerScheduler(deps: RoutineTriggerDeps): Routine
         contextId: routine.id,
         liveContext: false,
         deliveryChannel: routine.channel,
-        deliveryRef: routine.conversationRef,
+        deliveryRef: routine.chatRef,
         discretion: null,
         createdBy: `routine:${routine.id} owner ${routine.tenant}/${routine.userId}`,
         // ADR 0424 §9 — the routine answers for its trigger's runs.

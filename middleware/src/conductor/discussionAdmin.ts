@@ -1,10 +1,10 @@
 // What an operator sees and stops of the runs agents started themselves
 // (#2067). The library hides ephemeral workflows on purpose, so a running agent
 // discussion is visible nowhere else. This lists them with what the run itself
-// recorded (who opened it, who takes part, the topic, the conversation) and
+// recorded (who opened it, who takes part, the topic, the chat) and
 // offers one operation: stop — cancel the active runs, then dispose of the
 // workflow through the same path the reaper uses, which also releases the
-// conversation.
+// chat.
 //
 // It replaces the moderation lens: moderations are processes of the
 // moderator plugin now and appear as execution scopes, not as Conductor
@@ -29,7 +29,7 @@ export interface RunningDiscussion {
   /** Agents taking part, as the run recorded them; empty when it recorded none. */
   participants: string[];
   topic: string | null;
-  conversation: { channelType: string; conversationId: string } | null;
+  chat: { channelType: string; chatId: string } | null;
   status: ConductorRun['status'] | null;
   startedAt: string | null;
   /** Set once a stop was requested and the run has not reached a step boundary yet. */
@@ -88,7 +88,7 @@ export class ConductorDiscussionAdmin {
 
   private async describe(wf: ConductorWorkflow): Promise<RunningDiscussion> {
     // A failed lookup must not hide the row, and must not read as "no run" or
-    // "no conversation" either: it is logged and the row says so.
+    // "no chat" either: it is logged and the row says so.
     let incomplete = false;
     const soften = <T,>(what: string, fallback: T) => (err: unknown): T => {
       incomplete = true;
@@ -100,17 +100,17 @@ export class ConductorDiscussionAdmin {
     const attachment = attachments[0];
     const run = runs[0];
     const context: Record<string, JsonValue> = run?.context ?? {};
-    // The run recorded the conversation itself; the attachment is the fallback
+    // The run recorded the chat itself; the attachment is the fallback
     // for a run that carries none.
     const channelType = attachment?.channelType ?? text(context['channelType'], SLUG_MAX);
-    const conversationId = attachment?.channelKey ?? text(context['conversationId'], TOPIC_MAX);
+    const chatId = attachment?.channelKey ?? text(context['chatId'], TOPIC_MAX);
     return {
       workflowId: wf.id,
       slug: wf.slug,
       openedBy: wf.createdByAgent ?? null,
       participants: slugs(context['participants']),
       topic: text(context['topic'], TOPIC_MAX),
-      conversation: channelType && conversationId ? { channelType, conversationId } : null,
+      chat: channelType && chatId ? { channelType, chatId } : null,
       status: run?.status ?? null,
       startedAt: iso(run?.startedAt),
       stopRequestedAt: iso(run?.cancelRequestedAt),
@@ -121,7 +121,7 @@ export class ConductorDiscussionAdmin {
 
   /**
    * Cancel every still-active run (a waiting run ends at once, a running one at
-   * its next step boundary), then dispose of the workflow so the conversation
+   * its next step boundary), then dispose of the workflow so the chat
    * binding and the reservation go with it. When any cancel fails, nothing is
    * disposed: marking the workflow removed would hide a discussion that is
    * still running from this very list, so the row stays and the operator

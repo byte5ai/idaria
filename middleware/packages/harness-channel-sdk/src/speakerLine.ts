@@ -5,19 +5,19 @@
  * way: through the agent's own bot or account, or the name and avatar a chat
  * UI shows anyway. A text name line appears only where the speaker would
  * otherwise be unclear: in a channel WITHOUT per-agent identity, in a
- * conversation where more than one agent speaks, or on the first answer after
- * the speaker changed. Never on every message of a one-agent conversation.
+ * chat where more than one agent speaks, or on the first answer after
+ * the speaker changed. Never on every message of a one-agent chat.
  */
 
 import type { Speaker } from '@idaria/plugin-api';
 
-/** What a channel knows about the conversation when it renders one answer. */
+/** What a channel knows about the chat when it renders one answer. */
 export interface SpeakerLineContext {
   /** The channel shows one identity per agent (own bot / account). Then never. */
   readonly nativeIdentity: boolean;
-  /** Agents that spoke in this conversation before, by agent id. */
+  /** Agents that spoke in this chat before, by agent id. */
   readonly previousAgentIds: ReadonlySet<string>;
-  /** The agent that spoke last in this conversation, if any. */
+  /** The agent that spoke last in this chat, if any. */
   readonly lastAgentId?: string;
 }
 
@@ -38,39 +38,39 @@ export function speakerLine(
   return `${speaker.displayName}:`;
 }
 
-/** Remembers which agents spoke in a conversation. Process-local by default. */
+/** Remembers which agents spoke in a chat. Process-local by default. */
 export interface SpeakerHistoryStore {
-  get(conversationKey: string): { agentIds: ReadonlySet<string>; lastAgentId?: string } | undefined;
-  record(conversationKey: string, agentId: string): void;
+  get(chatKey: string): { agentIds: ReadonlySet<string>; lastAgentId?: string } | undefined;
+  record(chatKey: string, agentId: string): void;
 }
 
 export class InMemorySpeakerHistoryStore implements SpeakerHistoryStore {
-  readonly #byConversation = new Map<string, { agentIds: Set<string>; lastAgentId?: string }>();
-  get(conversationKey: string) {
-    return this.#byConversation.get(conversationKey);
+  readonly #byChat = new Map<string, { agentIds: Set<string>; lastAgentId?: string }>();
+  get(chatKey: string) {
+    return this.#byChat.get(chatKey);
   }
-  record(conversationKey: string, agentId: string): void {
-    const entry = this.#byConversation.get(conversationKey) ?? { agentIds: new Set<string>() };
+  record(chatKey: string, agentId: string): void {
+    const entry = this.#byChat.get(chatKey) ?? { agentIds: new Set<string>() };
     entry.agentIds.add(agentId);
     entry.lastAgentId = agentId;
-    this.#byConversation.set(conversationKey, entry);
+    this.#byChat.set(chatKey, entry);
   }
 }
 
 /**
- * The name line for one answer in one conversation, recording the speaker.
+ * The name line for one answer in one chat, recording the speaker.
  * A store that throws is treated as empty (an extra name line is harmless, a
- * missing one in a multi-agent conversation is not).
+ * missing one in a multi-agent chat is not).
  */
 export function speakerLineFor(
   store: SpeakerHistoryStore,
-  conversationKey: string,
+  chatKey: string,
   speaker: Speaker | undefined,
   nativeIdentity: boolean,
 ): string | undefined {
   let previous: ReturnType<SpeakerHistoryStore['get']>;
   try {
-    previous = store.get(conversationKey);
+    previous = store.get(chatKey);
   } catch {
     previous = undefined;
   }
@@ -81,7 +81,7 @@ export function speakerLineFor(
   });
   if (speaker?.kind === 'agent') {
     try {
-      store.record(conversationKey, speaker.agentId);
+      store.record(chatKey, speaker.agentId);
     } catch {
       /* a store that cannot record only costs a later redundant name line */
     }

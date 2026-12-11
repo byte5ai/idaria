@@ -61,7 +61,7 @@ export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | un
     const kind = (rawContainer as Record<string, unknown>)['kind'];
     const id = (rawContainer as Record<string, unknown>)['id'];
     // An unknown container kind is dropped rather than rejected: the turn is
-    // still a legitimate conversation, it simply has no team tier. Dropping is
+    // still a legitimate chat, it simply has no team tier. Dropping is
     // the narrower answer; rejecting the whole origin would be wider only in
     // the sense of losing the channel tier too, so both are safe — but keeping
     // the narrow tier is the more useful of the two.
@@ -76,7 +76,7 @@ export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | un
       ? (rawPrincipal as TurnOrigin['principal'])
       : undefined;
 
-  const rawType = candidate['conversationType'];
+  const rawType = candidate['chatType'];
   // ADR 0424 §4 — the activity's Entra tenant, from a Teams origin only and
   // only as a GUID: it decides whether a participant can be an administrator.
   const rawTenant = candidate['entraTenantId'];
@@ -90,7 +90,7 @@ export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | un
     ...(container ? { container } : {}),
     ...(principal ? { principal } : {}),
     // #2043 — only the two known values pass; anything else stays "unknown".
-    ...(rawType === 'group' || rawType === 'direct' ? { conversationType: rawType } : {}),
+    ...(rawType === 'group' || rawType === 'direct' ? { chatType: rawType } : {}),
     ...(entraTenantId ? { entraTenantId } : {}),
   };
 }
@@ -208,7 +208,7 @@ export interface ChannelDispatcherDeps {
 
 /**
  * #2059 — the agent id a turn addresses, if it names one. Set by a UI that
- * lets the user pick an agent per conversation (`metadata.agentId`); a
+ * lets the user pick an agent per chat (`metadata.agentId`); a
  * non-string or blank value counts as no address.
  */
 function addressedAgentId(metadata: Record<string, unknown> | undefined): string | undefined {
@@ -315,7 +315,7 @@ function readCanvasTurn(input: {
  * bindings and no `dispatch_service` dispatch to `chatAgent` exactly as before.
  */
 /** The error a turn gets when no agent can take it. Shown in the chat. */
-export const NO_AGENT_AVAILABLE_MESSAGE = 'no agent is available for this conversation';
+export const NO_AGENT_AVAILABLE_MESSAGE = 'no agent is available for this chat';
 
 export function createChannelDispatcher(
   deps: ChannelDispatcherDeps,
@@ -366,7 +366,7 @@ export function createChannelDispatcher(
           );
           yield {
             type: 'error',
-            message: 'the addressed agent is not available for this conversation',
+            message: 'the addressed agent is not available for this chat',
           };
           return;
         }

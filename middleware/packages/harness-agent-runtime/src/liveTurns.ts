@@ -19,7 +19,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
-import { channelConversationId } from './channelConversationId.js';
+import { channelChatId } from './channelChatId.js';
 import { currentConsultation } from './consultation/consultationScope.js';
 import { WEB_ACCOUNT_CHANNEL_TYPE } from './webAccountOrigin.js';
 
@@ -66,8 +66,8 @@ export interface LiveTurn {
   /** The channel type as the routing tables name it; absent for a turn no
    *  channel started (a routine, a trigger, a workflow step). */
   readonly channelType?: string;
-  /** The channel's own id of the conversation, where the turn has one. */
-  readonly conversationId?: string;
+  /** The channel's own id of the chat, where the turn has one. */
+  readonly chatId?: string;
   /** The agent whose turn asked for this one (a consultation). */
   readonly askedBy?: string;
   /** What started the turn; absent when nothing stated it and no channel
@@ -93,7 +93,7 @@ export interface LiveTurnSnapshot {
 export interface LiveTurnStart {
   readonly agentSlug: string;
   readonly channelType?: string;
-  readonly conversationId?: string;
+  readonly chatId?: string;
   readonly askedBy?: string;
   readonly origin?: LiveTurnOrigin;
   readonly askedByTurn?: string;
@@ -242,7 +242,7 @@ function channelOrigin(channelType: string | undefined): LiveTurnOrigin | undefi
 export function liveTurnStartOf(agentSlug: string, input: ChatTurnInput): LiveTurnStart {
   const stated = input.origin?.channelType.trim().toLowerCase();
   const channelType = stated === WEB_ACCOUNT_CHANNEL_TYPE ? WEB_ROUTING_CHANNEL_TYPE : stated;
-  const conversationId = channelConversationId(input);
+  const chatId = channelChatId(input);
   // Stated by the consultation broker, never inferred from the execution
   // context around the call: a workflow step started inside another agent's
   // turn inherits that context and is no consultation.
@@ -258,7 +258,7 @@ export function liveTurnStartOf(agentSlug: string, input: ChatTurnInput): LiveTu
   return {
     agentSlug,
     ...(channelType ? { channelType } : {}),
-    ...(conversationId !== undefined ? { conversationId } : {}),
+    ...(chatId !== undefined ? { chatId } : {}),
     ...(consulted ? { askedBy: consulted.fromAgentSlug } : {}),
     ...(consulted?.askedByTurn !== undefined ? { askedByTurn: consulted.askedByTurn } : {}),
     ...(origin ? { origin } : {}),

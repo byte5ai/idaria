@@ -16,7 +16,7 @@ export interface SessionServiceCaller {
   readonly isEngine: () => boolean;
   /**
    * Is this agent a moderator the calling engine is granted to? The same
-   * binding `conversationMessages.subscribe` and `agentTurn` require: an
+   * binding `chatMessages.subscribe` and `agentTurn` require: an
    * engine learns nothing about (and repairs nothing for) a standard agent's
    * bot, nor a moderator it does not run. Not asked for the kernel itself.
    */
@@ -46,7 +46,7 @@ export function createChannelReadinessService(
           installed: false,
           canReadAllMessages: false,
           canPost: false,
-          missing: [{ code: 'unsupported_conversation', message: refusal }],
+          missing: [{ code: 'unsupported_chat', message: refusal }],
         };
       }
       return hub.check(request);
@@ -72,7 +72,7 @@ export function createSessionCapabilitiesService(
       // The baseline is no secret; anybody else gets it without the channel
       // being asked.
       if (permitted(caller, request?.agentSlug) !== undefined) {
-        return hub.baseline(request.channelType, request.conversationId, request.sessionRef);
+        return hub.baseline(request.channelType, request.chatId, request.sessionRef);
       }
       return hub.getSnapshot(request);
     },

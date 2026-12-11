@@ -192,7 +192,7 @@ export interface AgentBuilderRouterOptions {
   readonly agentTeams?: Pick<AgentTeamStore, 'membersOf' | 'leadsOf'>;
   /** #2082 — a schedule was created or deleted: arm or end its trigger now. */
   readonly onSchedulesChanged?: () => void;
-  /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
+  /** ADR-0389 item 12 — a binding gives the people of the chat the agent there. */
   readonly roomAccess?: () => BindingRoomAccess | undefined;
   /** #2082 — re-enable a schedule with a fresh deadline (ADR-0020). */
   readonly renewSchedule?: (scheduleId: string, by: string) => Promise<ScheduleRow | undefined>;
@@ -3660,7 +3660,7 @@ export function createAgentBuilderRouter(
   // ── mcp control center v2 (epic #459 W6, issue #463) ──────────────────────
 
   /** Test-call sandbox: execute one discovered tool directly, for operator
-   *  debugging without starting an agent conversation. Runs through the
+   *  debugging without starting an agent chat. Runs through the
    *  router's guarded + audited McpManager, so scan-policy denials apply and
    *  every sandbox call lands in the audit log (as unattributed). */
   router.post(

@@ -12,7 +12,7 @@
  *    {@link ofLiveAgent}. A per-agent query (`WHERE agent_id = $1`) needs
  *    nothing: its id came from a live agent;
  *  - four tables are deliberately read WITH tombstones, because a deleted
- *    agent must keep its place there: `channel_bindings` (a conversation
+ *    agent must keep its place there: `channel_bindings` (a chat
  *    bound to a deleted agent is refused, never handed to the default agent),
  *    the bots (a deleted agent's bot stays quiet, never answers
  *    as another agent), and #2055's `agent_default_entries` and

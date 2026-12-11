@@ -77,7 +77,7 @@ function makeRoutine(id: string, overrides?: Partial<Routine>): Routine {
     cron: '*/30 * * * *',
     prompt: 'Hi.',
     channel: 'teams',
-    conversationRef: {},
+    chatRef: {},
     status: 'active',
     timeoutMs: 600_000,
     createdAt: now,

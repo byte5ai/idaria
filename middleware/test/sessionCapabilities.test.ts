@@ -18,7 +18,7 @@ import type {
 } from '@idaria/plugin-api';
 
 import { createCoreApi } from '../src/channels/coreApi.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
 import { SessionCapabilityHub } from '../src/channels/sessionCapabilities/hub.js';
 import { ChannelProviderRegistry } from '../src/channels/sessionCapabilities/providerRegistry.js';
 import {
@@ -26,12 +26,12 @@ import {
   createSessionCapabilitiesService,
 } from '../src/channels/sessionCapabilities/services.js';
 import {
-  CONVERSATION,
+  CHAT,
   ENGINE,
   hubFixture,
   MARA_KEY,
   readAll,
-} from './_helpers/conversationMessagesFixture.js';
+} from './_helpers/chatMessagesFixture.js';
 
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 const READY: ChannelReadinessReport = {
@@ -43,7 +43,7 @@ const READY: ChannelReadinessReport = {
 };
 
 async function setup() {
-  const messages = hubFixture(new InMemoryConversationMessageStore());
+  const messages = hubFixture(new InMemoryChatMessageStore());
   const readiness = new ChannelProviderRegistry<ChannelReadinessProvider>('readiness');
   const meetingSources = new ChannelProviderRegistry<MeetingSourceProvider>('meetingSource');
   const logs: string[] = [];
@@ -51,7 +51,7 @@ async function setup() {
     readiness,
     meetingSources,
     identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : slug === 'nora' ? { channelKey: '28:bbbb-nora' } : undefined),
-    subscriptionsIn: (type, conversation) => messages.hub.subscriptionsIn(type, conversation),
+    subscriptionsIn: (type, chat) => messages.hub.subscriptionsIn(type, chat),
     principalOf: (user) => `user:${user.id.toLowerCase()}`,
     now: () => new Date('2026-11-18T09:00:00.000Z'),
     log: (m) => logs.push(m),
@@ -59,7 +59,7 @@ async function setup() {
   return { messages, readiness, meetingSources, hub, logs };
 }
 
-const request = { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION };
+const request = { agentSlug: 'mara', channelType: 'teams', chatId: CHAT };
 
 describe('provider registries', () => {
   it('one provider per channel type, owned by its channel, dropped on deactivate', () => {
@@ -112,18 +112,18 @@ describe('channel readiness', () => {
     };
     s.readiness.register('c', {
       channelType: 'teams',
-      check: (conversationId, opts) => {
-        asked.push([conversationId, opts]);
+      check: (chatId, opts) => {
+        asked.push([chatId, opts]);
         return Promise.resolve(report);
       },
     });
     assert.deepEqual(await s.hub.check(request), report);
-    assert.deepEqual(asked, [[CONVERSATION, { asChannelKey: MARA_KEY }]]);
+    assert.deepEqual(asked, [[CHAT, { asChannelKey: MARA_KEY }]]);
   });
 
   it('#2043 D13 — a refused check logs its cause and the id it asked about, once', async () => {
     // At the rollout the provider answered "cannot post" for an id that was
-    // not a conversation id (Graph 400), and nothing anywhere said so.
+    // not a chat id (Graph 400), and nothing anywhere said so.
     const s = await setup();
     const asked = '28:6e7d5e84-0000-4000-8000-000000000000-19:meeting_x@thread.v2';
     s.readiness.register('c', {
@@ -134,16 +134,16 @@ describe('channel readiness', () => {
           installed: false,
           canReadAllMessages: false,
           canPost: false,
-          missing: [{ code: 'cannot_post', message: 'Graph 400: no conversation reference for this id' }],
+          missing: [{ code: 'cannot_post', message: 'Graph 400: no chat reference for this id' }],
         }),
     });
-    await s.hub.check({ ...request, conversationId: asked });
-    await s.hub.check({ ...request, conversationId: asked });
+    await s.hub.check({ ...request, chatId: asked });
+    await s.hub.check({ ...request, chatId: asked });
     const lines = s.logs.filter((line) => line.startsWith('[readiness]'));
     assert.equal(lines.length, 1, 'once, not on every check');
     assert.ok(String(lines[0]).includes(`'${asked}'`), String(lines[0]));
-    assert.match(lines[0] ?? '', /cannot_post: Graph 400: no conversation reference for this id/);
-    // Another conversation, or another cause, is another line; a ready check logs nothing.
+    assert.match(lines[0] ?? '', /cannot_post: Graph 400: no chat reference for this id/);
+    // Another chat, or another cause, is another line; a ready check logs nothing.
     await s.hub.check(request);
     assert.equal(s.logs.filter((line) => line.startsWith('[readiness]')).length, 2);
   });
@@ -155,9 +155,9 @@ describe('channel readiness', () => {
     // No provider: the channel never declared that it delivers every message.
     const undeclared = await s.hub.check(request);
     assert.equal(undeclared.ready, false);
-    assert.equal(undeclared.missing[0]!.code, 'unsupported_conversation');
+    assert.equal(undeclared.missing[0]!.code, 'unsupported_chat');
     assert.match(undeclared.missing[0]!.message, /does not declare delivery of all messages/);
-    assert.equal(await s.hub.checkIdentity('teams', CONVERSATION, MARA_KEY), undefined);
+    assert.equal(await s.hub.checkIdentity('teams', CHAT, MARA_KEY), undefined);
     s.readiness.register('c', { channelType: 'teams', check: () => Promise.reject(new Error('503 from Graph')) });
     const failed = await s.hub.check(request);
     assert.equal(failed.ready, false);
@@ -233,9 +233,9 @@ describe('channel readiness', () => {
     s.readiness.register('c', {
       channelType: 'teams',
       check: () => Promise.resolve(READY),
-      repairConsent: (conversationId, opts) =>
+      repairConsent: (chatId, opts) =>
         Promise.resolve(
-          conversationId === CONVERSATION && opts.asChannelKey === MARA_KEY
+          chatId === CHAT && opts.asChannelKey === MARA_KEY
             ? { outcome: 'upgraded', installationId: 'inst-1', permissions: ['ChatMessage.Read.Chat'] }
             : {
                 outcome: 'failed',
@@ -250,7 +250,7 @@ describe('channel readiness', () => {
       permissions: ['ChatMessage.Read.Chat'],
     });
     // A missing Graph permission comes back as a clean reason.
-    assert.deepEqual(await s.hub.repairConsent({ ...request, conversationId: '19:other@thread.v2' }), {
+    assert.deepEqual(await s.hub.repairConsent({ ...request, chatId: '19:other@thread.v2' }), {
       outcome: 'failed',
       code: 'graph_forbidden',
       message: 'AppCatalog.ReadWrite.All is not granted to the instance app',
@@ -261,7 +261,7 @@ describe('channel readiness', () => {
 describe('session capabilities', () => {
   const online: SessionCapabilitySnapshot = {
     channelType: 'teams',
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     modality: 'online',
     inputs: ['text', 'message_edits', 'card_answers'],
     outputs: ['text', 'mentions', 'cards', 'polls', 'private_messages'],
@@ -272,7 +272,7 @@ describe('session capabilities', () => {
     const s = await setup();
     const baseline = {
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       modality: 'chat',
       inputs: ['text'],
       outputs: ['text'],
@@ -282,22 +282,22 @@ describe('session capabilities', () => {
     const asked: unknown[] = [];
     s.meetingSources.register('c', {
       channelType: 'teams',
-      snapshot: (conversationId, opts) => {
-        asked.push([conversationId, opts]);
-        if (conversationId === 'boom') return Promise.reject(new Error('graph down'));
-        return Promise.resolve(conversationId === CONVERSATION ? online : undefined);
+      snapshot: (chatId, opts) => {
+        asked.push([chatId, opts]);
+        if (chatId === 'boom') return Promise.reject(new Error('graph down'));
+        return Promise.resolve(chatId === CHAT ? online : undefined);
       },
     });
     assert.deepEqual(await s.hub.getSnapshot({ ...request, sessionRef: 'meeting-1' }), online);
-    assert.deepEqual(asked[0], [CONVERSATION, { asChannelKey: MARA_KEY, sessionRef: 'meeting-1' }]);
-    assert.deepEqual(await s.hub.getSnapshot({ ...request, conversationId: '19:unknown@thread.v2' }), {
+    assert.deepEqual(asked[0], [CHAT, { asChannelKey: MARA_KEY, sessionRef: 'meeting-1' }]);
+    assert.deepEqual(await s.hub.getSnapshot({ ...request, chatId: '19:unknown@thread.v2' }), {
       ...baseline,
-      conversationId: '19:unknown@thread.v2',
+      chatId: '19:unknown@thread.v2',
     });
-    assert.equal((await s.hub.getSnapshot({ ...request, conversationId: 'boom' })).modality, 'chat');
+    assert.equal((await s.hub.getSnapshot({ ...request, chatId: 'boom' })).modality, 'chat');
   });
 
-  it('pushes a changed snapshot only to the engine that moderates the conversation', async () => {
+  it('pushes a changed snapshot only to the engine that moderates the chat', async () => {
     const s = await setup();
     const got: string[] = [];
     s.hub.onSnapshot('mara', ENGINE, (snap) => void got.push(`mara:${snap.modality}`));
@@ -308,7 +308,7 @@ describe('session capabilities', () => {
     assert.deepEqual(got, [], 'nobody is subscribed yet');
     await readAll(s.messages, 'mara');
     s.hub.emitSnapshot(online);
-    s.hub.emitSnapshot({ ...online, conversationId: '19:other@thread.v2' });
+    s.hub.emitSnapshot({ ...online, chatId: '19:other@thread.v2' });
     await flush();
     assert.deepEqual(got, ['mara:online']);
   });
@@ -318,7 +318,7 @@ describe('session events (meeting lifecycle)', () => {
   const event = (over: Partial<SessionEvent> = {}): SessionEvent => ({
     channelId: '@idaria/channel-teams',
     channelType: 'teams',
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     sessionRef: 'meeting-1',
     kind: 'session_started',
     occurredAt: '2026-11-18T10:00:00Z',
@@ -350,20 +350,20 @@ describe('session events (meeting lifecycle)', () => {
     s.hub.emitSessionEvent(event()); // the second bot in the chat reports the same start
     s.hub.emitSessionEvent(joined);
     s.hub.emitSessionEvent({ ...joined });
-    s.hub.emitSessionEvent(event({ conversationId: '19:other@thread.v2' }));
+    s.hub.emitSessionEvent(event({ chatId: '19:other@thread.v2' }));
     s.hub.emitSessionEvent(event({ kind: 'session_ended', occurredAt: '2026-11-18T11:00:00Z', participants: [{ kind: 'teams-aad', id: 'x' }] }));
     await flush();
     assert.deepEqual(got, [
       {
         channelType: 'teams',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         sessionRef: 'meeting-1',
         kind: 'session_started',
         occurredAt: '2026-11-18T10:00:00.000Z',
       },
       {
         channelType: 'teams',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         sessionRef: 'meeting-1',
         kind: 'participant_joined',
         participants: [
@@ -373,7 +373,7 @@ describe('session events (meeting lifecycle)', () => {
       },
       {
         channelType: 'teams',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         sessionRef: 'meeting-1',
         kind: 'session_ended',
         occurredAt: '2026-11-18T11:00:00.000Z',
@@ -431,7 +431,7 @@ describe('plugin-facing services', () => {
     s.hub.emitSessionEvent({
       channelId: 'c',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       sessionRef: 'm',
       kind: 'session_started',
       occurredAt: '2026-11-18T10:00:00Z',
@@ -448,11 +448,11 @@ describe('plugin-facing services', () => {
     const asked: string[] = [];
     s.readiness.register('c', {
       channelType: 'teams',
-      check: (_conversation, opts) => {
+      check: (_chat, opts) => {
         asked.push(`check:${opts.asChannelKey}`);
         return Promise.resolve(READY);
       },
-      repairConsent: (_conversation, opts) => {
+      repairConsent: (_chat, opts) => {
         asked.push(`repair:${opts.asChannelKey}`);
         return Promise.resolve({ outcome: 'not_needed' });
       },
@@ -488,7 +488,7 @@ describe('plugin-facing services', () => {
     const got: string[] = [];
     capabilities.onSessionEvent!('mara', (e) => void got.push(e.occurredAt));
     const emit = (occurredAt: string): void =>
-      s.hub.emitSessionEvent({ channelId: 'c', channelType: 'teams', conversationId: CONVERSATION, sessionRef: 'm', kind: 'session_started', occurredAt });
+      s.hub.emitSessionEvent({ channelId: 'c', channelType: 'teams', chatId: CHAT, sessionRef: 'm', kind: 'session_started', occurredAt });
     emit('2026-11-18T10:00:00Z');
     await flush();
     bound = new Set();

@@ -10,9 +10,9 @@ import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.j
 // Conductor real-world P2a — the routines turn-capture seam forwards an optional `principalRef` to
 // `onTurnCaptured` so the kernel can key the Conductor channel binding by an operator-addressable id
 // (Teams: the user's email) instead of the channel-native id (AAD object id). This is what lets a
-// reminder/approval addressed to `jane@co` reach Jane's Teams conversation.
+// reminder/approval addressed to `jane@co` reach Jane's Teams chat.
 
-type Captured = { userId: string; principalRef?: string; channel: string; conversationRef: unknown };
+type Captured = { userId: string; principalRef?: string; channel: string; chatRef: unknown };
 
 // captureRoutineTurn only touches the per-turn ALS + the onTurnCaptured observer — the handle's
 // runner is never dereferenced on this path, so a bare stub suffices.
@@ -27,7 +27,7 @@ describe('createRoutinesIntegration onTurnCaptured principalRef (P2a)', () => {
       userId: 'aad-object-id-123',
       principalRef: 'jane@co',
       channel: 'teams',
-      conversationRef: { conversation: { id: 'c1' } },
+      chatRef: { conversation: { id: 'c1' } },
     });
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.userId, 'aad-object-id-123');
@@ -42,7 +42,7 @@ describe('createRoutinesIntegration onTurnCaptured principalRef (P2a)', () => {
       tenant: 't1',
       userId: 'aad-object-id-123',
       channel: 'teams',
-      conversationRef: {},
+      chatRef: {},
     });
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.principalRef, undefined);
@@ -54,7 +54,7 @@ describe('createRoutinesIntegration onTurnCaptured principalRef (P2a)', () => {
       throw new Error('binding store down');
     });
     assert.doesNotThrow(() =>
-      integ.captureRoutineTurn({ tenant: 't1', userId: 'u', channel: 'teams', conversationRef: {} }),
+      integ.captureRoutineTurn({ tenant: 't1', userId: 'u', channel: 'teams', chatRef: {} }),
     );
   });
 });
@@ -66,20 +66,20 @@ describe('createRoutinesIntegration onTurnCaptured principalRef (P2a)', () => {
 describe('createRoutinesIntegration beginRoutineTurn (#1086)', () => {
   it('exposes the principal for the duration of fn and clears it afterwards', async () => {
     const integ = createRoutinesIntegration(stubHandle);
-    const conversationRef = { kind: 'channel', channelId: 'de.byte5.channel.telegram', conversationId: 'c9' };
+    const chatRef = { kind: 'channel', channelId: 'de.byte5.channel.telegram', chatId: 'c9' };
 
     const inside = await integ.beginRoutineTurn({
       tenant: 't1',
       userId: 'tg-42',
       channel: 'telegram',
-      conversationRef,
+      chatRef,
     })(async () => routineTurnContext.current());
 
     assert.deepEqual(inside, {
       tenant: 't1',
       userId: 'tg-42',
       channel: 'telegram',
-      conversationRef,
+      chatRef,
       canTargetOthers: false,
     });
     assert.equal(routineTurnContext.current(), undefined);
@@ -94,13 +94,13 @@ describe('createRoutinesIntegration beginRoutineTurn (#1086)', () => {
       userId: 'tg-42',
       principalRef: 'jane@co',
       channel: 'telegram',
-      conversationRef: { c: 1 },
+      chatRef: { c: 1 },
     })(async () => undefined);
 
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.principalRef, 'jane@co');
     assert.equal(seen[0]?.channel, 'telegram');
-    assert.deepEqual(seen[0]?.conversationRef, { c: 1 });
+    assert.deepEqual(seen[0]?.chatRef, { c: 1 });
   });
 
   // A streamed turn invokes the runner once per pull. The binding is a
@@ -114,7 +114,7 @@ describe('createRoutinesIntegration beginRoutineTurn (#1086)', () => {
       tenant: 't1',
       userId: 'tg-42',
       channel: 'telegram',
-      conversationRef: { c: 1 },
+      chatRef: { c: 1 },
     });
     for (let i = 0; i < 5; i += 1) {
       await run(async () => routineTurnContext.current());
@@ -126,7 +126,7 @@ describe('createRoutinesIntegration beginRoutineTurn (#1086)', () => {
   it('clears the scope even when fn throws', async () => {
     const integ = createRoutinesIntegration(stubHandle);
     await assert.rejects(
-      integ.beginRoutineTurn({ tenant: 't1', userId: 'u', channel: 'telegram', conversationRef: {} })(async () => {
+      integ.beginRoutineTurn({ tenant: 't1', userId: 'u', channel: 'telegram', chatRef: {} })(async () => {
         throw new Error('turn failed');
       }),
       /turn failed/,
@@ -143,7 +143,7 @@ describe('createRoutinesIntegration beginRoutineTurn (#1086)', () => {
         tenant: 't1',
         userId: 'u',
         channel: 'telegram',
-        conversationRef: {},
+        chatRef: {},
       })(async () => 'ok'),
       'ok',
     );
@@ -155,14 +155,14 @@ describe('createRoutinesIntegration beginRoutineTurn (#1086)', () => {
       tenant: 't1',
       userId: 'u',
       channel: 'teams',
-      conversationRef: {},
+      chatRef: {},
       canTargetOthers: true,
     })(async () => routineTurnContext.current()?.canTargetOthers);
     const omitted = await integ.beginRoutineTurn({
       tenant: 't1',
       userId: 'u',
       channel: 'telegram',
-      conversationRef: {},
+      chatRef: {},
     })(async () => routineTurnContext.current()?.canTargetOthers);
     assert.equal(granted, true);
     assert.equal(omitted, false);
@@ -182,7 +182,7 @@ describe('principalId helpers (P2a)', () => {
 });
 
 // Minimal pg.Pool stub recording the SQL params, so we can assert the store canonicalizes keys.
-function fakePool(rows: Array<{ user_id: string; conversation_ref: unknown }> = []): {
+function fakePool(rows: Array<{ user_id: string; chat_ref: unknown }> = []): {
   pool: import('pg').Pool;
   calls: Array<{ params: unknown[] }>;
 } {
@@ -204,7 +204,7 @@ describe('ConductorChannelBindingStore canonicalization (P2a)', () => {
   });
 
   it('getMany matches case-insensitively and keys the result by the ORIGINAL holder id', async () => {
-    const { pool, calls } = fakePool([{ user_id: 'jane@co.com', conversation_ref: { ref: 1 } }]);
+    const { pool, calls } = fakePool([{ user_id: 'jane@co.com', chat_ref: { ref: 1 } }]);
     const refs = await new ConductorChannelBindingStore(pool).getMany(['Jane@Co.com'], 'teams');
     assert.deepEqual(calls[0]?.params[0], ['jane@co.com']); // queried with the canonical key
     assert.deepEqual(refs.get('Jane@Co.com'), { ref: 1 }); // caller looks up by the id it passed

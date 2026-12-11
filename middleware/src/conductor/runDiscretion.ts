@@ -79,17 +79,17 @@ export function growRunLabels(run: LabelSet, added: LabelSet | undefined): Label
 
 /**
  * The label a channel event carries when a person's message starts a run:
- * the conversation's context label with its readers, as a person's message in
- * a turn carries it. Without a conversation id the room is not known.
+ * the chat's context label with its readers, as a person's message in
+ * a turn carries it. Without a chat id the room is not known.
  */
-export function channelEventLabels(channelType: string, conversationId: string | undefined, readers: Readers): LabelSet {
-  if (!conversationId) return { labels: [{ kind: 'context', key: UNREADABLE_KEY, readers: UNKNOWN_READERS }] };
-  return { labels: [{ kind: 'context', key: conversationContextKeyOf(channelType, conversationId), readers }] };
+export function channelEventLabels(channelType: string, chatId: string | undefined, readers: Readers): LabelSet {
+  if (!chatId) return { labels: [{ kind: 'context', key: UNREADABLE_KEY, readers: UNKNOWN_READERS }] };
+  return { labels: [{ kind: 'context', key: chatContextKeyOf(channelType, chatId), readers }] };
 }
 
-/** The context key of a channel conversation (`conversationContextKey` of a turn). */
-export function conversationContextKeyOf(channelType: string, conversationId: string): string {
-  return `${channelType}:${conversationId}`;
+/** The context key of a channel chat (`chatContextKey` of a turn). */
+export function chatContextKeyOf(channelType: string, chatId: string): string {
+  return `${channelType}:${chatId}`;
 }
 
 /**
@@ -162,7 +162,7 @@ export interface RunDiscretionDeps {
 
 /** What the people of an egress may know. */
 export interface PeopleEgressTarget {
-  /** The destination conversation's context key: its own label passes. */
+  /** The destination chat's context key: its own label passes. */
   readonly contextKey?: string;
   readonly readers: Readers;
   /** Field rights of every reader. Absent = none. */
@@ -332,7 +332,7 @@ export class RunDiscretion {
   }
 }
 
-/** A context label from another conversation is in the set: the flow crosses a context. */
+/** A context label from another chat is in the set: the flow crosses a context. */
 function crossesContext(labels: LabelSet, contextKey: string | undefined): boolean {
   return labels.labels.some((label) => label.kind === 'context' && label.key !== contextKey);
 }

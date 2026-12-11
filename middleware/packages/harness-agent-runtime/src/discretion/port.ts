@@ -33,7 +33,7 @@ export interface DiscretionAuditEntry {
   readonly stepId?: string;
   readonly agentSlug?: string;
   readonly egress: 'people' | 'agent' | 'memory' | 'integration';
-  /** Agent slug, integration id or conversation key; never content. */
+  /** Agent slug, integration id or chat key; never content. */
   readonly target?: string;
   readonly allowed: boolean;
   readonly labels: readonly string[];

@@ -16,7 +16,7 @@ import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
  * its "🔄 Fresh Check (ohne Memory)" button from.
  *
  * The rule under test: the button appears only when memory could actually have
- * changed the answer. The verbatim tail of the running conversation and the
+ * changed the answer. The verbatim tail of the running chat and the
  * read-convention's `/memories` directory listing happen on nearly every turn
  * and must NOT arm it — that was the field report (a bare "ping" → "Pong."
  * turn still offered a fresh check).
@@ -200,7 +200,7 @@ const TAIL_ONLY: Array<{ origin: Origin }> = [
 
 describe('Fresh-Check gate — recalled context vs. the live tail', () => {
   it('stays off when the block carried ONLY the current chat tail', async () => {
-    // The field-reported case: "ping" → "Pong." in a running conversation.
+    // The field-reported case: "ping" → "Pong." in a running chat.
     const orch = buildAgentRuntime({
       messages: [textMsg('Pong.')],
       hits: TAIL_ONLY,
