@@ -92,7 +92,8 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'release history of a package; published entries are never rewritten',
   },
   {
-    pattern: /\/migrations\/\d{4}_[a-z0-9_]+\.sql$/,
+    // Up to the last file of this wave (core 0162): a later migration that spells the old word is found.
+    pattern: /\/migrations\/(?:00\d\d|01[0-5]\d|016[0-2])_[a-z0-9_]+\.sql$/,
     reason: 'applied migrations are never edited; core 0160 names the old objects and values it moves',
   },
   {

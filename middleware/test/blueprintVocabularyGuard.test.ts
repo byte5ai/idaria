@@ -34,7 +34,20 @@ const GUARD: WordGuard = {
   allowed: {
     // History: applied migration files are never edited; 0155 and 0156 name
     // the old objects to rename them.
-    'migrations/': 'core migration series (applied files and the renames 0155, 0156)',
+    // Each file by name: a new migration that spells the old word is found.
+    'migrations/0070_agent_archetypes.sql': 'applied file, never edited',
+    'migrations/0071_agent_archetypes_open.sql': 'applied file, never edited',
+    'migrations/0073_execution_scopes.sql': 'applied file, never edited',
+    'migrations/0079_drop_agents_kind.sql': 'applied file, never edited',
+    'migrations/0081_agent_default_entries.sql': 'applied file, never edited',
+    'migrations/0100_discussion_consultation_grants.sql': 'applied file, never edited',
+    'migrations/0106_agent_archetype_settings.sql': 'applied file, never edited',
+    'migrations/0107_session_conversations.sql': 'applied file, never edited',
+    'migrations/0109_system_notice_outbox.sql': 'applied file, never edited',
+    'migrations/0122_context_memory_off_to_members.sql': 'applied file, never edited',
+    'migrations/0128_kernel_capability_grants_for_existing_agents.sql': 'applied file, never edited',
+    'migrations/0155_agent_blueprints.sql': 'names the old objects to rename them',
+    'migrations/0156_moderator_moderation.sql': 'names the old objects to rename them',
     'packages/plugin-api/CHANGELOG.md': 'history of the plugin API',
     // Frozen names.
     'src/platform/kernelSqlRelations.ts': 'the old relation names stay protected from plugins (derived from the migration files)',

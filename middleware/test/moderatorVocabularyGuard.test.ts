@@ -43,8 +43,31 @@ const GUARD: WordGuard = {
   allowed: {
     // History: applied migration files are never edited; 0155 and 0156 name
     // the old objects to rename them.
-    'migrations/': 'core migration series (applied files and the renames 0155, 0156)',
-    'src/conductor/migrations/': 'Conductor migration series (comments of applied files)',
+    // Each file by name: a new migration that spells the old word is found.
+    'migrations/0048_observed_invites.sql': 'applied file, never edited',
+    'migrations/0067_agent_kind.sql': 'applied file, never edited',
+    'migrations/0068_conversation_messages.sql': 'applied file, never edited',
+    'migrations/0069_agent_identity_language.sql': 'applied file, never edited',
+    'migrations/0070_agent_archetypes.sql': 'applied file, never edited',
+    'migrations/0071_agent_archetypes_open.sql': 'applied file, never edited',
+    'migrations/0073_execution_scopes.sql': 'applied file, never edited',
+    'migrations/0075_process_bound_messages.sql': 'applied file, never edited',
+    'migrations/0076_execution_grants.sql': 'applied file, never edited',
+    'migrations/0078_release_stale_discussion_reservations.sql': 'applied file, never edited',
+    'migrations/0080_end_first_major_subscriptions.sql': 'applied file, never edited',
+    'migrations/0081_agent_default_entries.sql': 'applied file, never edited',
+    'migrations/0093_agent_triggers.sql': 'applied file, never edited',
+    'migrations/0096_agent_fast_lane.sql': 'applied file, never edited',
+    'migrations/0100_discussion_consultation_grants.sql': 'applied file, never edited',
+    'migrations/0106_agent_archetype_settings.sql': 'applied file, never edited',
+    'migrations/0107_session_conversations.sql': 'applied file, never edited',
+    'migrations/0122_context_memory_off_to_members.sql': 'applied file, never edited',
+    'migrations/0128_kernel_capability_grants_for_existing_agents.sql': 'applied file, never edited',
+    'migrations/0155_agent_blueprints.sql': 'names the old objects to rename them',
+    'migrations/0156_moderator_moderation.sql': 'names the old objects to rename them',
+    'src/conductor/migrations/0009_ephemeral_workflows.sql': 'applied file, never edited',
+    'src/conductor/migrations/0010_ephemeral_attachments.sql': 'applied file, never edited',
+    'src/conductor/migrations/0012_ephemeral_run_state.sql': 'applied file, never edited',
     'packages/plugin-api/CHANGELOG.md': 'history of the plugin API',
     // Frozen names.
     'src/platform/kernelSqlRelations.ts': 'the old function names stay protected from plugins (derived from the migration files)',
