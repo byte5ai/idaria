@@ -304,14 +304,6 @@ export interface AgentBuilderRouterOptions {
     ): Promise<readonly { userKey: string; revocation: McpRevocationOutcome }[]>;
   };
   readonly mcpOAuthUserKey?: string;
-  /**
-   * #1908 (ADR-0175) — the desktop kernel (`isDesktopLoopbackKernel`): the
-   * Connect link opens in the OS browser, which holds no session, and the only
-   * person who can reach the loopback callback is the one at the keyboard. A
-   * session-less callback then completes for the flow's starter; a callback
-   * that carries a DIFFERENT session is still refused.
-   */
-  readonly mcpOAuthSessionlessCallback?: boolean;
   /** ADR 0449 — the router that gets `GET /mcp-oauth/callback`, which serves a
    *  public path. The kernel mounts it outside the session gate. Default: the
    *  returned router. */
@@ -3029,7 +3021,7 @@ export function createAgentBuilderRouter(
         serverId: string;
         userKey: string;
       }): Promise<string | null> => {
-        if (!sessionOf(req)) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
+        if (!sessionOf(req)) return null;
         const server = (await l.graph.listMcpServers()).find((s) => s.id === flow.serverId);
         return server ? oauthUserKeyFor(req, server) : null;
       };

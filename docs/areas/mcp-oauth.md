@@ -26,21 +26,18 @@ no session, throws `McpOAuthCompleterMismatchError` before the code is exchanged
 stored, and the callback page answers 403. A flow completes only through the path it was started on (session or
 `teams-sso`, [AUT-46](auth-ownership.md#aut-46)); a mismatch is the same error. Service-delegated servers resolve every
 session to the shared service key, so any signed-in session may finish their flow. A browser without a session never
-completes a flow, except on a desktop kernel (`isDesktopLoopbackKernel`: `IDARIA_DESKTOP_EMBEDDED` and a literal
-loopback bind), where a session-less callback completes for the flow's starter (`mcpOAuthSessionlessCallback`); a
-callback carrying a different session is still refused there. The public callback path
+completes a flow (the desktop kernel's exception went with the app, ADR 0455). The public callback path
 (`/api/v1/operator/mcp-oauth/callback`) gets valid session claims through `createOptionalSession`, which never answers
 401 itself. Accepted by the maintainers: a user who finishes a flow in a browser not signed in to idaria gets "nothing
 stored" and must sign in and connect again; a channel user without an idaria login connects a `per_user` server from
 the chat only where a channel-bound flow exists (Teams SSO, AUT-46).
-*Source: ADR 0175; ADR 0301.*
+*Source: ADR 0175; ADR 0301; ADR 0455.*
 
 <a id="mcp-24"></a>**MCP-24** — At authorization start the actor from `auditActorFromRequest` (the same `users.id` as
 other admin actions, plus e-mail) is copied into the one-time pending flow (`mcp_oauth_flows.audit_actor_id` and
 `audit_actor_email`); there is no second flow store, and the initiator's id and e-mail go when the flow is consumed or
 expires. Only after the completer check and a successful token write is `mcp_server.oauth_connect` audited, with the
-actor from the consumed flow (also for shared delegation keys and the desktop exception without the operator's
-cookie), `target: mcp-server:<id>` and `after: { authorized: true }`. This holds for the session callback; the Teams
+actor from the consumed flow (also for shared delegation keys), `target: mcp-server:<id>` and `after: { authorized: true }`. This holds for the session callback; the Teams
 SSO path audits the completing person (AUT-46). Accepted by the maintainers: a flow begun before the actor columns
 existed completes with an unattributed event.
 *Source: ADR 0246.*

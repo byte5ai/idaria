@@ -175,8 +175,8 @@ export class McpOAuthCompleterMismatchError extends Error {
 /**
  * Who is finishing a flow: the MCP user key the completing request maps to for
  * the flow's server, or null when it carries no usable identity. Gets the
- * flow's server and starter so a caller-side exemption (the desktop kernel,
- * ADR-0175) can be expressed without the service knowing about it.
+ * flow's server and starter, so the caller decides who may complete a flow
+ * without the service knowing about sessions (ADR-0175).
  */
 export type CompletingUserKeyFor = (flow: {
   readonly serverId: string;

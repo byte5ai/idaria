@@ -10,7 +10,7 @@ The operator UI was rebuilt as a separate application, `byte5ai/idaria-admin`, w
 runtime contract; keeping two UIs is not an option. Every install runs the image
 `ghcr.io/byte5ai/idaria-web-ui` as the Compose service `web-ui`, which the updater recreates with a
 new tag. A UI build is only correct against the kernel API it was built for; `/health` of both
-processes and the updater must agree on one release tag; the desktop app bundles the UI ([ADR-0154](0154-desktop-shell-supervises-the-unmodified-stack-with-bundled-postgres.md));
+processes and the updater must agree on one release tag;
 and the UI should develop at its own pace with its own toolchain. Where does the UI source live,
 which version does a user run, and how does a UI change reach an install?
 
@@ -32,7 +32,7 @@ path while the UI lives on its own.
 
 The operator UI source lives in `byte5ai/idaria-admin`, not in this repository. `admin-ui.json`
 in the core names one full admin commit: the UI this core commit ships, and the statement that
-the UI's API layer matches this kernel. Release CI and the desktop build compile exactly that
+the UI's API layer matches this kernel. Release CI compiles exactly that
 commit with the core's version stamp, under the unchanged image name and service, so existing
 installs get the new UI as an ordinary update. A pin without a buildable UI fails the release; it is never skipped. A UI change
 reaches users only when a core pull request bumps the pin. The stylesheet core serves to plugin UIs
@@ -66,7 +66,6 @@ repository.
 The rules that implement this decision: [BLD-10](../areas/builder.md#bld-10),
 [CIP-1](../areas/ci-process.md#cip-1), [CIP-5](../areas/ci-process.md#cip-5),
 [CIP-10](../areas/ci-process.md#cip-10), [DEP-10](../areas/deployment.md#dep-10),
-[DSK-1](../areas/desktop.md#dsk-1), [DSK-5](../areas/desktop.md#dsk-5),
 [WUI-1](../areas/web-ui.md#wui-1), [WUI-2](../areas/web-ui.md#wui-2),
 [WUI-4](../areas/web-ui.md#wui-4).
 

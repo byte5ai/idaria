@@ -8,8 +8,9 @@
 //   - the advisory is absent from the production tree (`npm audit --omit=dev`),
 //   - every route from the project (the root or a workspace) to a vulnerable
 //     copy starts at a devDependency the exception names in `via`, and no route
-//     passes through a runtime that merely sits in devDependencies (`electron`
-//     for the desktop, security-architecture §4a),
+//     passes through a runtime that merely sits in devDependencies (none
+//     today; the desktop app's `electron` was one until the app was dropped,
+//     ADR 0455),
 //   - the exception names the advisory, the package and this workspace, gives a
 //     reason, was reviewed by today, and has not expired (at most 90 days after
 //     its review).
@@ -32,8 +33,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** devDependencies that ship as a runtime: their advisories count like production ones. */
-export const RUNTIME_DEV_DEPENDENCIES = Object.freeze({ desktop: Object.freeze(['electron']) });
+/**
+ * devDependencies that ship as a runtime, per workspace: their advisories count
+ * like production ones. Empty since the desktop app (whose `electron` was one)
+ * was dropped (ADR 0455); a workspace that packages a runtime adds it here.
+ */
+export const RUNTIME_DEV_DEPENDENCIES = Object.freeze({});
 
 /**
  * The longest an exception may run from its review before it has to be reviewed
@@ -175,7 +180,7 @@ export function routesTo(graph, locations, runtimeNames = new Set()) {
 }
 
 /** Why an exception entry is not acceptable as written; empty when it is. */
-export function exceptionProblems(entry) {
+export function exceptionProblems(entry, runtimeDevDependencies = RUNTIME_DEV_DEPENDENCIES) {
   const problems = [];
   if (entry === null || typeof entry !== 'object') return ['not an object'];
   if (typeof entry.advisory !== 'string' || !GHSA_ID.test(entry.advisory)) problems.push('"advisory" must be a GHSA id');
@@ -188,7 +193,7 @@ export function exceptionProblems(entry) {
   }
   else {
     for (const workspace of entry.workspaces ?? []) {
-      const runtime = (RUNTIME_DEV_DEPENDENCIES[workspace] ?? []).filter((name) => entry.via.includes(name));
+      const runtime = (runtimeDevDependencies[workspace] ?? []).filter((name) => entry.via.includes(name));
       if (runtime.length > 0) problems.push(`"via" names ${runtime.join(', ')}, a runtime of ${workspace}; its advisories cannot be excepted`);
     }
   }
@@ -227,7 +232,7 @@ function routeLabel(root) {
  * The decision for one workspace. `failures` fail the leg, `warnings` and
  * `notices` are reported. `today` is a YYYY-MM-DD date (UTC).
  */
-export function evaluate({ workspace, full, prod, lock, exceptions, today }) {
+export function evaluate({ workspace, full, prod, lock, exceptions, today, runtimeDevDependencies = RUNTIME_DEV_DEPENDENCIES }) {
   const failures = [];
   const warnings = [];
   const notices = [];
@@ -237,7 +242,7 @@ export function evaluate({ workspace, full, prod, lock, exceptions, today }) {
   const entries = Array.isArray(exceptions?.exceptions) ? exceptions.exceptions : [];
   if (!Array.isArray(exceptions?.exceptions)) failures.push('audit-exceptions.json has no "exceptions" array');
   entries.forEach((entry, index) => {
-    const problems = exceptionProblems(entry);
+    const problems = exceptionProblems(entry, runtimeDevDependencies);
     if (entry?.reviewed > today) problems.push(`"reviewed" (${entry.reviewed}) lies in the future`);
     if (problems.length > 0) failures.push(`audit-exceptions.json entry ${index + 1}: ${problems.join('; ')}`);
     else valid.push(entry);
@@ -253,7 +258,7 @@ export function evaluate({ workspace, full, prod, lock, exceptions, today }) {
   const needsGraph =
     prodAdvisories.some((a) => findEntry(a)?.production === true) || fullAdvisories.some((a) => !inProduction.has(`${a.id} ${a.package}`));
   const graph = needsGraph ? lockGraph(lock) : null;
-  const runtimeNames = new Set(RUNTIME_DEV_DEPENDENCIES[workspace] ?? []);
+  const runtimeNames = new Set(runtimeDevDependencies[workspace] ?? []);
   const used = new Set();
 
   for (const advisory of prodAdvisories) {

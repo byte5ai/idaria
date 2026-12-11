@@ -13,8 +13,8 @@ import { resolvePlatform } from '../src/update/platform.js';
  */
 
 describe('resolvePlatform', () => {
-  it('reports the desktop app, which installs its own updates', () => {
-    assert.deepEqual(resolvePlatform({ IDARIA_DESKTOP_EMBEDDED: 'true' }), { kind: 'desktop' });
+  it('ignores the flag the dropped desktop app set (ADR 0455)', () => {
+    assert.deepEqual(resolvePlatform({ IDARIA_DESKTOP_EMBEDDED: 'true' }), { kind: 'unknown' });
   });
 
   it('reports Fly with the app name and machine id', () => {

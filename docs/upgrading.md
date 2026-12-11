@@ -258,9 +258,7 @@ the updater has reached the proxy at the same name and address.
 
 - **Compose only.** Fly.io and Kubernetes deployments update through their own
   pipelines — see [Updating a Fly.io deployment](#updating-a-flyio-deployment)
-  below. The desktop app updates itself via `electron-updater` and snapshots
-  its embedded database together with its encrypted `secrets.enc` first (not
-  `platform-data/`); see `desktop/README.md` § Secrets and recovery.
+  below.
 - **Postgres is never touched.** `pgvector/pgvector:pg17` owns your data
   volume and is on a hard-coded protected list.
 - **Rollback restores images, not the database.** Kernel migrations under
@@ -358,6 +356,26 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
+
+## Next release — the desktop app is gone (ADR 0455)
+
+idaria ships as a server only
+([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)). Compose, Fly.io,
+Render and your own host are unchanged; nothing to do there.
+
+- **Installed desktop apps get no further updates.** Releases carry no
+  installers and no update feed any more, so an installed app finds nothing to
+  install and stays on the version it runs. Its data stays in the app's own
+  data directory; this release brings no tool that moves it into a server
+  install. To keep using idaria, set up a server install
+  ([Getting started](getting-started.md), [Deployment](deployment.md)).
+- **`IDARIA_DESKTOP_EMBEDDED` is gone.** A leftover entry in an env file is
+  ignored. Every install now needs the setup token for the first admin, an MCP
+  OAuth callback always needs the session of the user who started the
+  connection, and the update platform reports `fly` or `unknown`.
+- **GitHub's "Latest" flag** now marks the highest published release; it was
+  reserved for releases with desktop installers before.
+- No schema change and no new environment variable.
 
 ## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
 
@@ -548,7 +566,7 @@ tag as the middleware.
   updater replaces it as before. The new UI keeps the runtime contract:
   `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`, port 3000,
   `/health`.
-- **Building from source** (`docker-compose.build.yaml`, the desktop app): the
+- **Building from source** (`docker-compose.build.yaml`): the
   repository no longer contains `web-ui/`. Run `node scripts/admin-ui-checkout.mjs`
   from the repository root first; it checks out the pinned commit into `./web-ui`.
   The admin repository is public; the checkout needs no credentials.
@@ -805,7 +823,7 @@ install like any other plugin, from the Hub or as a ZIP, under their old ids:
 
 | Package | Version | Needed for |
 |---|---|---|
-| `@idaria/ui-channel` | 0.2.0 | the canvas WebSocket (`/idaria-ui/canvas`) the desktop app and canvas hosts connect to |
+| `@idaria/ui-channel` | 0.2.0 | the canvas WebSocket (`/idaria-ui/canvas`) canvas hosts connect to |
 | `@idaria/ui-orchestrator` | 0.2.0 | `canvasChatAgent@1`, which answers every canvas turn |
 
 The channel and the orchestrator work only together: install both.
@@ -823,7 +841,7 @@ canvas working:
    keys into the canvas plugin's vault scope, and it does so only for an
    installed plugin.
 
-Until then the desktop app still pairs (`/.well-known/idaria-ui` is unchanged
+Until then a canvas client still pairs (`/.well-known/idaria-ui` is unchanged
 and keeps advertising the canvas `wsUrl`), but the canvas connection fails: the
 WebSocket upgrade is a 404.
 
@@ -1050,9 +1068,6 @@ same host) **if** it sets `X-Forwarded-Proto`, and `PUBLIC_SCHEME=https` if it
 does not. Setting `https` on a stack that is still reachable over plain HTTP
 breaks sign-in silently, so check the curl above afterwards.
 
-**Desktop.** Nothing to do. The shell reaches the kernel over loopback on
-plain HTTP, and the cookies correctly carry no `Secure` there.
-
 **If you had worked around the old behaviour** by injecting
 `X-Forwarded-Proto: https` at a proxy to get `Secure` cookies, that no longer
 works unless you also name that proxy in `TRUSTED_PROXY_ADDRESSES`.
@@ -1137,28 +1152,6 @@ their manifests admitted every 1.x host, and did not load on an older one.
 `Error: <tool> failed; details are in the server log (ref <ref>)`, with the
 full error in the log under that ref. `@idaria/plugin-discussion` 0.2.1
 declares its real minimum, `compat.core: ">=1.3 <2.0"`.
-
-## Upgrading past v0.167.14 — desktop app: macOS 13 or later from the Electron 44 build
-
-The desktop app's runtime moved from Electron 37 to Electron 44 (2026-09-30).
-Electron 44 does not run on macOS 12 or earlier, and the packaged app declares
-macOS 13 (Ventura) as its minimum. v0.167.14 is the last release built on
-Electron 37.
-
-- **macOS 11 and 12:** the update feed declares macOS 13 as its minimum, so
-  these Macs are no longer offered updates. Each keeps the version it runs;
-  the newest one that still starts there is v0.167.14, which gets no further
-  Electron security fixes. The updater of every release from v0.167.9 on says
-  so: once at startup when the first Electron 44 release appears, and on every
-  "Check for Updates…" ("idaria X needs macOS 13 or later"). An app still on a
-  release before v0.167.9 reports "already on the latest version" instead,
-  because its updater predates the notice; install v0.167.14 by hand to get
-  it. Updating macOS to 13 or later brings the next update. An app installed
-  by hand from a newer DMG does not start on macOS 11 or 12.
-- **Windows:** nothing to do. From this build on, the app pins the publisher
-  name of its Authenticode signature and refuses an update that is not signed
-  under it. The update *to* this build is not checked yet; every later one is.
-- **Linux:** Electron 44 no longer supports the Unity desktop environment.
 
 ## Upgrading past v0.167.13 — answer verifier: honest verdicts, `enforce` withholds what it could not confirm, re-entries replay tool results
 
@@ -1446,33 +1439,6 @@ know and show no badge for turns without evidence.
   failed and abandoned turns; a `done` event names one only when it is the
   message's row.
 
-## Upgrading past v0.167.12 — desktop app: database passwords, no TCP port on macOS and Linux
-
-On macOS and Linux the desktop app's embedded database no longer listens on a
-TCP port, and on every platform it now requires passwords. Existing installs
-migrate on their first start after the update: the local PostgreSQL cluster
-moves from password-less `trust` rules to SCRAM passwords, and the kernel to a
-role without superuser rights (`desktop/README.md` § Database authentication).
-Nothing to do beforehand. The log of that start says so:
-`[db] migrating a trust-authenticated cluster to SCRAM passwords before it starts`.
-
-- **No database port on macOS and Linux.** The embedded server now listens
-  only on a Unix socket in `<app data>/pg-socket` (owner-only; a private
-  temporary directory when that path is too long for a socket), not on
-  `127.0.0.1`. External tools can no longer connect to the embedded
-  database: both passwords stay encrypted inside the app and no supported
-  path hands them out (a follow-up in `docs/middleware-agent-handoff.md`
-  §13 tracks an operator export if that is ever needed). Windows keeps
-  `127.0.0.1`.
-- **Rolling back** to an earlier desktop build: that build connects without a
-  password and cannot open the migrated cluster. Before starting it, restore
-  the pre-update snapshot the updater took: `snapshots/pgdata-pre-<version>-<stamp>/`
-  as `pgdata/`, and its `.secrets.enc` as `secrets.enc`.
-- **A snapshot restored without its `.secrets.enc`**, or a lost `secrets.enc`:
-  the next start re-provisions the database passwords with the server stopped
-  (single-user mode, no port open) and logs it at warn level. The kernel-vault
-  caveat in `desktop/README.md` § Secrets and recovery still applies.
-
 ## Upgrading past v0.167.11 — answer check and tool errors behind the Privacy Shield, Excel formulas
 
 Nothing to migrate: no schema change and no new variable. What an operator
@@ -1701,7 +1667,7 @@ No action needed; this section is about behaviour you will notice.
   authenticated request now reads the user's row. While that read fails, API
   calls answer 503 `auth.unavailable` and the UI keeps you signed in and
   retries; it does not bounce you to the login page.
-- **Open canvas connections end with the session.** The desktop canvas
+- **Open canvas connections end with the session.** The canvas
   WebSocket is closed with code 4401 when the cookie that opened it expires
   (at most 4 hours after sign-in or the last renewal) and with 4403 when the
   session is revoked. A socket in use is re-checked before its next message
@@ -1736,9 +1702,9 @@ fly logs -a <middleware-app> | grep "setup token"         # Fly.io
 Paste it into the wizard's **Setup token** field. To choose the value yourself,
 set `ADMIN_SETUP_TOKEN` (at least 16 characters) in `middleware/.env` or as a
 platform secret before the start. An empty `ADMIN_SETUP_TOKEN=` counts as unset.
-The desktop app needs no token: its supervisor sets `IDARIA_DESKTOP_EMBEDDED`
-together with a loopback bind, and only that pair is exempt. Either half on
-its own still asks for the token.
+The desktop app was exempt at the time; that exemption went with the desktop
+app ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)), so every install
+asks for the token.
 
 Two behaviour changes worth knowing:
 

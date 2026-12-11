@@ -109,7 +109,7 @@ dry-run count), and changes nothing when the write fails (`500 chats.audit_faile
 chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 *Source: ADR 0184.*
 
-<a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (set by the desktop shell) every Postgres connection the
+<a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (an operator option; the dropped desktop app set it) every Postgres connection the
 kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
 archetype plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
 connect timeout). Known deviation: see [#2943](https://github.com/byte5ai/idaria/issues/2943).

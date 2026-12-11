@@ -38,7 +38,7 @@ Every stdio child gets a small curated environment plus its own server's configu
 secrets, never the middleware's environment. On the container image it also runs as a dedicated
 user that cannot read the data directory or the middleware's process; the middleware may start
 commands as that user only. A configured switch that does not work refuses the
-connect: no silent fallback to the middleware's user. With the switch unset (from-source, desktop,
+connect: no silent fallback to the middleware's user. With the switch unset (from-source
 or by the operator) a stdio server is inside the middleware's trust domain: saving one trusts that
 code with every stored secret, and the operator UI says so. Compose ships stdio off; elsewhere the
 built-in default stays on.
@@ -48,7 +48,7 @@ built-in default stays on.
 - 🟢 **Good:** On the container image a stdio server cannot read the middleware's keys or data;
   a broken switch refuses.
 - 🔴 **Bad (accepted residual):** With stdio on and the switch unset, a stdio server can read every
-  stored secret; on desktop and from-source runs isolation is the environment scrub only.
+  stored secret; on from-source runs isolation is the environment scrub only.
 - 🔴 **Bad (accepted residual):** All stdio children share one run-as user: a hostile one can read
   the others' environments (secrets included), files and npm caches, and signal them. A user per server
   is the follow-up.

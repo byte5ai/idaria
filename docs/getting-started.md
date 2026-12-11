@@ -70,25 +70,23 @@ build stops with `unable to prepare context: path ".../web-ui" not found`.
 > release, so a brand-new checkout can briefly predate the first published
 > image. Build from source with the two build lines above until a release lands.
 
-## No Docker? Let your AI assistant install it
+## Let your AI assistant set it up
 
-Prefer not to touch a terminal? If you have the **Claude** desktop app (or
-another AI assistant that can run commands on your machine, such as Codex), paste
-the prompt below into a chat. The assistant fetches a public skill file and
-installs the native idaria desktop app (no Docker, no build tools) from the
-newest GitHub Release that has a build for your OS, then opens the onboarding
-wizard for you. On a Mac the app needs macOS 13 (Ventura) or later; the skill
-checks this before it downloads anything.
+Prefer not to type the commands yourself? If you use an AI assistant that can
+run commands on your machine (Claude Code, the Claude app, Codex), paste the
+prompt below into a chat. The assistant fetches a public skill file, checks
+that Docker and Git are there, runs the quickstart above and opens the
+first-admin wizard for you. idaria ships as a server only; there is no desktop
+app ([ADR 0455](adr/0455-idaria-ships-as-a-server-only.md)).
 
 ```text
 Install idaria on my machine by following this skill file, step by step:
 https://raw.githubusercontent.com/byte5ai/idaria/main/docs/onboarding/SKILL.md
 ```
 
-On a **Claude Pro/Max** subscription you can pick the CLI-subscription provider in
-the wizard instead of a metered API key, provided the `claude` CLI is installed
-and signed in on the same machine (idaria detects it there). Otherwise the API-key
-option always works. See [`onboarding/SKILL.md`](onboarding/SKILL.md) for exactly
+On a **Claude Pro/Max** subscription you can pick the CLI-subscription provider
+instead of a metered API key; the admin UI installs and signs in the `claude` CLI
+inside the kernel's container. Otherwise the API-key option always works. See [`onboarding/SKILL.md`](onboarding/SKILL.md) for exactly
 what it runs.
 
 ## First run: from prompt to audit receipt

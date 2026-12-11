@@ -40,11 +40,9 @@ import {
  *
  * WEIGHTS ARE NOT BUNDLED, AND THAT IS DELIBERATE
  * -----------------------------------------------
- * The quantized model plus its multilingual tokenizer is ~144 MB. idaria
- * stages the middleware's full `node_modules` into every desktop installer
- * (`desktop/scripts/stage-runtime.mjs`), so bundling the weights would add
- * that to macOS arm64, macOS x64, Windows and Linux alike — on top of an
- * installer already near 300 MB — for a provider most operators with a key or
+ * The quantized model plus its multilingual tokenizer is ~144 MB. Bundling
+ * the weights would add that to every middleware image (and, until the desktop
+ * app was dropped in ADR 0455, to every installer) for a provider most operators with a key or
  * an Ollama box will never activate. The weights are fetched once, on demand
  * (`npm run fetch-model --workspace @idaria/embedding-adapter-local`), and
  * until they are present this plugin activates and publishes NOTHING, exactly

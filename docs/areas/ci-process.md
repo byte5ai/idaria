@@ -11,8 +11,7 @@ without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-lo
 ## Test layers
 
 <a id="cip-1"></a>**CIP-1** — CI runs these layers: the unit and route tests (`npm run test` in `middleware`, `node:test` via
-`tsx`, no database, `--test-concurrency=4`); the desktop tests (`node --test` against a stubbed `electron` on Node 24);
-the Postgres tests (`npm run test:pg`, serial, on a real pgvector service container); the schema job, which applies
+`tsx`, no database, `--test-concurrency=4`); the Postgres tests (`npm run test:pg`, serial, on a real pgvector service container); the schema job, which applies
 every migration to pgvector and then applies them again as an idempotency check, skipping on the second pass the files
 whose columns a later migration renamed (`-- renames-column:`); the workspace packages, the updater sidecar
 (`npm run test:updater`) and the Python PII-detector sidecar as named steps; and an image build of the middleware
@@ -20,11 +19,9 @@ whose columns a later migration renamed (`-- renames-column:`); the workspace pa
 A check that asserts nothing fails: the Postgres check fails on `skipped > 0` or `ran < PG_TEST_FLOOR`;
 `IDARIA_EXPECT_LOOPBACK=1` (also set by `CI`) turns a loopback skip into a failure; the prompt-PII eval fails on an empty
 evaluation and holds per-locale floors; a package with a test script and no test files is left out of the step rather
-than run with `--passWithNoTests`; `desktop-apps.yml` takes `require_release`, so a missing release fails instead of
-attaching nothing; `npm run test:filetimes` fails when a test file uses more than half of the file-scoped
+than run with `--passWithNoTests`; `npm run test:filetimes` fails when a test file uses more than half of the file-scoped
 `--test-timeout`. Generated artifacts are drift-checked (`plugin-ui:css:check`, `manifest:i18n:check`, the compose
-overlay render, "overlay images are pullable"). Known deviation: see [#2949](https://github.com/byte5ai/idaria/issues/2949). Accepted by the maintainers: the
-kernel suite runs on Node 22 only, although the desktop app runs the kernel on Electron's Node.
+overlay render, "overlay images are pullable"). Known deviation: see [#2949](https://github.com/byte5ai/idaria/issues/2949).
 *Source: ADR 0149; ADR 0364; ADR 0369; ADR 0375.*
 
 <a id="cip-2"></a>**CIP-2** — A test that needs Postgres is named `*.pg.test.ts`; a suite with both legs is split into
@@ -70,7 +67,7 @@ a repository without the key reports green without measuring anything.
 ## The dependency audit
 
 <a id="cip-5"></a>**CIP-5** — A high or critical npm advisory blocks the merge. The `audit (high+critical block)` job runs
-one leg per directory with its own `package.json` and lockfile (`middleware`, `desktop`), each a required check on
+one leg per directory with its own `package.json` and lockfile (today `middleware` only), each a required check on
 `main`; `.github/scripts/audit-scope.test.mjs` fails when a tracked lockfile directory is missing from the matrix, and a
 new package directory needs an audit leg, a Dependabot block and, once on `main`, a required check. A registry error is
 not a result: three attempts (20 s, then 40 s backoff), then the leg fails; only the repository variable
@@ -87,7 +84,8 @@ from the production tree (`npm audit --omit=dev`) and every route to a vulnerabl
 in `via`; a production exception (`"production": true`) is only for an advisory no release fixes within the major a
 production dependency pins, with `via` naming the production dependencies every route starts at, and without one a
 production finding fails. Routes come from the lockfile, resolved like Node's `node_modules`, not from the report's
-`effects`. `electron` counts as a runtime (`RUNTIME_DEV_DEPENDENCIES`), and Dependabot never ignores its majors. An expired
+`effects`. A devDependency that ships as a runtime counts like production (`RUNTIME_DEV_DEPENDENCIES`, empty since the
+desktop app's `electron` left, ADR 0455). An expired
 entry that still covers a finding fails the leg; one within 14 days of expiry is announced; an entry or `via` name that
 matches nothing is flagged for removal (a clean tree goes through the gate too); a malformed entry fails all legs.
 Dependabot runs weekly on Monday 06:00 Europe/Berlin, one npm block per audited directory, at most five open PRs each,
@@ -141,19 +139,18 @@ non-empty file list that changes `admin-ui.json` and nothing else except changel
 not `README.md`); editing `docs/CHANGELOG.md`, the rule or the workflow makes it a full run. Doubt is the full run: any
 other event, a fork, an empty file list, a second file; pushes to `main` are never shortened. The rule is
 `.github/scripts/ci-scope.mjs`, tested in the `scope` job on every run. For a pin-only pull request `middleware` (with
-its three jobs), `desktop` and `schema` are skipped as jobs, and `audit` runs with its steps skipped (its two legs are
-required checks) on `main`'s lockfiles. The gated jobs run unless `scope` answered `full=false` in so many words: a
+its three jobs) and `schema` are skipped as jobs, and `audit` runs with its steps skipped (its leg is a
+required check) on `main`'s lockfiles. The gated jobs run unless `scope` answered `full=false` in so many words: a
 `scope` job that fails, is cancelled late or gives no output does not turn into passed checks, and a test holds that
-condition on every job that needs `scope`. Literals both sides share are pinned in tests under `middleware/` and
-`desktop/` (`middleware/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope;
-`desktop/test/shellLocale.test.mts`, [DSK-5](desktop.md#dsk-5)); a bump that moves one changes those files and is no
+condition on every job that needs `scope`. Literals both sides share are pinned in tests under `middleware/`
+(`middleware/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope); a bump that moves one changes those files and is no
 longer pin-only. Accepted by the owner: the pin build reports through the `audit` legs, not under its own name in branch
 protection, and every full run's `audit` starts after the pin job.
 *Source: ADR 0369; ADR 0380.*
 
 <a id="cip-10"></a>**CIP-10** — One checkout path: `.github/actions/checkout-admin-ui` reads `admin-ui.json`, refuses a
 `repository` that is not `owner/name` or a `ref` that is not a full 40-character sha, and checks the commit out into
-`./web-ui` (`persist-credentials: false`); `publish-images.yml`, `desktop-apps.yml` and the pin build use it, with an
+`./web-ui` (`persist-credentials: false`); `publish-images.yml` and the pin build use it, with an
 optional deploy key (empty means an anonymous checkout of the public repository). Locally
 `node scripts/admin-ui-checkout.mjs` does the same, detached, with a `--ref` override, and never touches a `./web-ui`
 with uncommitted changes. `admin-ui pin (build, no push)` lives in `ci.yml`, runs only on pull requests from this
@@ -189,9 +186,9 @@ order); labels are read when a run starts, so a label set after the push needs a
 
 <a id="cip-12"></a>**CIP-12** — `main` lands without "up to date": the required checks are not strict
 (`strict_required_status_checks_policy: false` in the ruleset "Protect Main", the only protection on `main`; there is no
-classic branch protection), and the ruleset has no `merge_queue` rule; adding a queue again is a new decision. What stays: the five required checks
-(`middleware (lint + typecheck + test)`, `schema (migrations on pgvector)`, `desktop (typecheck + test)`,
-`audit (high+critical block) (middleware)`, `audit (high+critical block) (desktop)`) and the pull request rule
+classic branch protection), and the ruleset has no `merge_queue` rule; adding a queue again is a new decision. What stays: the three required checks
+(`middleware (lint + typecheck + test)`, `schema (migrations on pgvector)`,
+`audit (high+critical block) (middleware)`; the two desktop checks left with the app, ADR 0455) and the pull request rule
 ([CIP-14](#cip-14)); a ruleset binds admins too, only its bypass actor is exempt. Squash merges take the pull request title as subject (`squash_merge_commit_title: PR_TITLE`), so
 the title's Conventional Commit type decides the next release's version ([DEP-6](deployment.md#dep-6)). One coordinating session lands,
 serially, over REST: `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, only with

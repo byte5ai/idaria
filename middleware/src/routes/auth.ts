@@ -82,8 +82,7 @@ interface AuthDeps {
   /**
    * Operator setup token `POST /setup` demands in its `setup_token` body
    * field, checked before anything else (`auth/setupToken.ts`). Undefined =
-   * no token gate on this boot: the desktop kernel on a loopback bind, or a
-   * boot without a wizard. Optional so harnesses that never set up keep
+   * no token gate on this boot, which only a boot without a wizard has. Optional so harnesses that never set up keep
    * compiling.
    */
   setupToken?: string;

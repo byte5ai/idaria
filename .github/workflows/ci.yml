@@ -1,6 +1,6 @@
 # PR + main-branch quality gate.
 #
-# Runs lint + typecheck + test on middleware and desktop, plus a schema smoke
+# Runs lint + typecheck + test on middleware, plus a schema smoke
 # that applies every migration in the repo against a real pgvector
 # container. Audit enforces a high-severity ceiling so a CVE-bumping
 # dep can't slip in unnoticed.
@@ -240,7 +240,7 @@ jobs:
 
       # ADR-0362: the product was renamed as a hard cut, so the old name in a
       # tracked file is a dangling env var, import or header, not a typo.
-      # Scans the whole repository (desktop included); the
+      # Scans the whole repository; the
       # allowlist with reasons is scripts/rebrand/rebrand-exceptions.json.
       - name: Old product name stays gone (whole repo)
         run: npm run check:old-brand
@@ -752,59 +752,6 @@ jobs:
           fi
 
   # ------------------------------------------------------------------
-  # Desktop: typecheck + node:test for the Electron shell.
-  #
-  # Added for issue #932. Until now desktop/src was the only source tree in
-  # the repo with no tests and no CI job -- and the only one that produced a
-  # blocker in three rounds of beta testing, because it is the whole of the
-  # user's first impression. Electron's own binary is not downloaded: since
-  # Electron 42 `npm ci` no longer fetches it (it arrives on first run), and
-  # nothing here launches the app.
-  #
-  # Node 24, unlike the other jobs: this code runs in Electron's main process
-  # on Electron's embedded Node (24 since Electron 44), and the desktop's
-  # @types/node follows that Node. The kernel's suite stays on Node 22 in the
-  # middleware job (docs/security-architecture.md §4a).
-  # ------------------------------------------------------------------
-  desktop:
-    name: desktop (typecheck + test)
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.full != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: desktop/package-lock.json
-
-      - name: npm ci
-        run: npm ci --no-audit --no-fund
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      # The build tsconfig has rootDir: src and emits to dist/, so it cannot
-      # also cover test/. A separate config does, the way middleware/test does,
-      # otherwise a test that type-lies still passes CI.
-      - name: Typecheck (test tree)
-        run: npm run typecheck:test
-
-      # The tests run under node's strip-only TypeScript mode against a stubbed
-      # `electron`, so they cover the lifecycle code (supervisor generation and
-      # single-flight races, child shutdown, PATH resolution, snapshot
-      # retention, synced-path detection, install preflight, update-attempt
-      # bookkeeping) with no display and no Electron runtime.
-      - name: Test (node:test)
-        run: npm test
-
-  # ------------------------------------------------------------------
   # Schema smoke: apply every migration in the repo against pgvector.
   # Catches SQL-only regressions before they hit prod-or-OSS-demo
   # deploys. Domains are listed explicitly in dependency order; files
@@ -929,7 +876,7 @@ jobs:
   # transitive deps.
   #
   # The matrix names every directory git tracks with its own package.json
-  # AND package-lock.json (desktop, middleware); a step before the
+  # AND package-lock.json (middleware); a step before the
   # audit fails every leg when one is missing. A new package directory also
   # needs an npm block in .github/dependabot.yml and its
   # `audit (high+critical block) (<dir>)` context among main's required
@@ -937,18 +884,11 @@ jobs:
   # on main: a required context that never reports blocks every open PR.
   # The root package-lock.json is an empty stub with no package.json beside
   # it, so it is not a leg.
-  #
-  # desktop is audited like the others because its devDependency `electron`
-  # is the shipped runtime (the supervisor runs kernel and the bundled operator
-  # UI under it via
-  # ELECTRON_RUN_AS_NODE) and electron-updater parses the update feed inside
-  # the installed app. Its `npm ci` downloads no Electron binary: since
-  # Electron 42 the binary is fetched on first run, not in postinstall.
   # ------------------------------------------------------------------
   audit:
     name: audit (high+critical block)
-    # A matrix job skipped as a whole never reports its legs, and the two legs
-    # are required checks. So the job always runs and its steps are gated.
+    # A matrix job skipped as a whole never reports its legs, and the leg is a
+    # required check. So the job always runs and its steps are gated.
     needs: [scope, admin-ui-pin]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -966,7 +906,7 @@ jobs:
       matrix:
         # The operator UI (formerly the web-ui leg) is audited in its own
         # repository, byte5ai/idaria-admin.
-        workspace: [middleware, desktop]
+        workspace: [middleware]
     defaults:
       run:
         working-directory: ${{ matrix.workspace }}
@@ -1033,8 +973,7 @@ jobs:
         # pinned major, and a finding that only development tooling pulls in
         # passes only with a dated, reasoned entry in
         # `.github/audit-exceptions.json` (90 days at most for both) whose `via`
-        # names every route `package-lock.json` gives into the tree; `electron` counts
-        # as production (security-architecture §4a). The override above never
+        # names every route `package-lock.json` gives into the tree. The override above never
         # applies once the full tree has findings: an unknown production split is
         # not a pass. A clean tree goes through the gate too, so an exception
         # that matches nothing any more is reported for removal.
@@ -1113,5 +1052,5 @@ jobs:
           retention-days: 30
           # Artifact names are unique per run, not per attempt: without this, a
           # "Re-run failed jobs" after an upload fails here with a conflict and
-          # keeps the required audit check red (same fix as desktop-apps.yml).
+          # keeps the required audit check red.
           overwrite: true

@@ -94,6 +94,6 @@ the `NEXT_LOCALE` cookie, then `Accept-Language` (off with `WEB_AUTO_DETECT_LOCA
 runs `i18n:check` (namespaces, missing and extra keys, empty or non-string values). Named exceptions, not precedents:
 `global-error.tsx` has fixed text in both languages (the intl provider may be what failed), and persona, tool and
 prompt templates are agent content, not UI chrome. Notices the client renders itself follow the UI language, not the
-message language. Known deviation: see [#2931](https://github.com/byte5ai/idaria/issues/2931). The manifest and desktop string rules are
+message language. Known deviation: see [#2931](https://github.com/byte5ai/idaria/issues/2931). The manifest string rules are
 [PLG-39](plugin-platform-services.md#plg-39).
 *Source: ADR 0159; ADR 0332.*
