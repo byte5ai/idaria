@@ -108,6 +108,32 @@ describe('retired agent plugins (S3c)', () => {
     assert.ok(logs.every((m) => /retired kind/.test(m) && /stays inactive/.test(m)));
   });
 
+  it('leaves an entry that is errored for another reason as it is, and records kind_retired again over its own', async () => {
+    const GONE = '@idaria/llm-legacy';
+    const OWN = '@idaria/llm-own';
+    const registry = await registryWith(AGENT, GONE, OWN);
+    await registry.markActivationBlocked(AGENT, { message: 'two providers', code: 'provider_conflict' });
+    await registry.markActivationBlocked(GONE, { message: 'two providers', code: 'provider_conflict' });
+    await registry.markActivationBlocked(OWN, { message: 'from the last boot', code: 'kind_retired' });
+    const logs: string[] = [];
+    const blocked = await blockRetiredAgentPlugins({
+      registry,
+      catalog: catalog({ [AGENT]: 'agent' }, { [GONE]: 'extension', [OWN]: 'extension' }),
+      log: (m) => logs.push(m),
+    });
+
+    assert.deepEqual(blocked, [OWN]);
+    for (const id of [AGENT, GONE]) {
+      const result = activationResultOf(registry.get(id));
+      assert.equal(result?.state, 'errored');
+      assert.equal(result?.error_code, 'provider_conflict');
+      assert.equal(result?.error, 'two providers');
+    }
+    assert.match(activationResultOf(registry.get(OWN))?.error ?? '', /retired kind 'extension'/);
+    assert.equal(logs.length, 3, 'each is still reported at boot');
+    assert.equal(logs.filter((m) => /earlier block 'provider_conflict' stays/.test(m)).length, 2);
+  });
+
   it('never throws when the registry write fails, and goes on with the next plugin', async () => {
     const written: string[] = [];
     const registry = {

@@ -1,5 +1,6 @@
 import type { PluginCatalog } from './manifestLoader.js';
 import type { InstalledRegistry } from './installedRegistry.js';
+import { activationErrorCodeOf } from './activationFailure.js';
 import { retiredKindInstalledMessage, retiredManifestKind } from './retiredPluginKinds.js';
 
 /**
@@ -63,6 +64,14 @@ export function noRuntimeError(pluginId: string, kind: string | undefined): Erro
  * is inactive, an activation still ends in `kind_retired`
  * (`noRuntimeError`), and the store shows it as retired from its kind, not
  * from this record (`readiness.ts`, `retiredKindReadiness`).
+ *
+ * An entry that is already `errored` with another code (a block such as
+ * `provider_conflict`, or a breaker latched by failed starts) keeps that
+ * record for the same reason: written over with `kind_retired`, it would be
+ * lifted by the update although its own cause still stands. So an entry
+ * carries `kind_retired` only when this function or a refused activation of
+ * the retired package wrote it, and that is the one block
+ * `liftRetiredKindBlock` ends.
  */
 export async function blockRetiredAgentPlugins(deps: {
   readonly registry: Pick<InstalledRegistry, 'list' | 'markActivationBlocked'>;
@@ -77,6 +86,12 @@ export async function blockRetiredAgentPlugins(deps: {
     const error = new RetiredPluginKindError(entry.id, kind);
     if (entry.status === 'inactive') {
       deps.log(`[plugins] ${error.message} It is inactive and stays inactive.`);
+      continue;
+    }
+    if (entry.status === 'errored' && activationErrorCodeOf(entry) !== 'kind_retired') {
+      deps.log(
+        `[plugins] ${error.message} Its earlier block '${activationErrorCodeOf(entry)}' stays as it is.`,
+      );
       continue;
     }
     try {

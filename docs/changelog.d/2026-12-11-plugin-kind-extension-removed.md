@@ -9,7 +9,7 @@ update to (`system-module` or `model`), an upload answers `422 package.retired_k
 record, readiness `kind_retired`), and it blocks its id: a built-in plugin of the same id does
 not run in its place. Installing the current version starts the plugin without a restart and
 keeps the grants both versions declare; a plugin that was inactive stays inactive and is not
-started. To free a blocked built-in id, uninstall the plugin and then remove its package. A hub version of that kind is no longer listed. The plugin egress
+started, and one blocked for another reason keeps that block. To free a blocked built-in id, uninstall the plugin and then remove its package. A hub version of that kind is no longer listed. The plugin egress
 guard counts only kind `model` as a model plugin; the fallback for manifests with an
 `llm_provider:` block is removed. Kind `agent` is unchanged. Before updating, install the
 current version of every plugin that is still of kind `extension` ("Legacy" chip), the LLM

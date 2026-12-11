@@ -64,7 +64,9 @@ Chosen option: **A**.
      code. The message names the kinds to update to. An entry that is `inactive` keeps its
      status: the store reports `kind_retired` for it from its kind (`retiredKindReadiness`),
      and the block is not written, because lifting it would start a plugin that was stood
-     down. The same holds for an inactive plugin of kind `agent`.
+     down. An entry that is already `errored` with another code (a block such as
+     `provider_conflict`, a breaker latched by failed starts) keeps that record as well and
+     is only logged. Both hold for a plugin of kind `agent` too.
    - **upload:** `422 package.retired_kind` with `params.kind`, instead of
      `package.manifest_invalid`.
    - **install:** `422 install.retired_kind` with `details.kind`, instead of
@@ -97,8 +99,9 @@ Chosen option: **A**.
    - the block `kind_retired` is lifted as soon as the catalog holds the new version with a
      kind the kernel runs, and the plugin is started in the same request
      (`PackageUploadService.liftRetiredKindBlock`). A breaker latched by failed starts and
-     every other block stay as they are, and a plugin that was `inactive` is updated and
-     stays inactive;
+     every other block stay as they are, also when they date from before the kernel update:
+     the boot does not write `kind_retired` over them, so the update lifts only a block the
+     retired kind caused. A plugin that was `inactive` is updated and stays inactive;
    - config and secrets stay;
    - kernel-capability grants, the direct-message grant, MCP tool grants and access-scope
      bindings survive for what **both** versions declare, as in every update. What only the

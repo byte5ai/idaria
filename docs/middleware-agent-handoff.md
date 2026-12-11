@@ -14622,7 +14622,10 @@ und ohne Doppel-Lesen.
   `kind_retired`; die Meldung nennt die Nachfolger-Kinds. Ein Eintrag mit Status `inactive`
   (auch Kind `agent`) bleibt `inactive` und bekommt die Sperre nicht, sonst würde die
   Reparatur ein abgeschaltetes Plugin starten; der Store meldet für ihn trotzdem
-  `errored`/`kind_retired` (`retiredKindReadiness` in `plugins/readiness.ts`). Reaktivierung und Update enden im
+  `errored`/`kind_retired` (`retiredKindReadiness` in `plugins/readiness.ts`). Ein Eintrag, der
+  schon aus anderem Grund `errored` ist (Sperre wie `provider_conflict`, eingerasteter
+  Breaker), behält Code und Meldung und wird nur geloggt; `liftRetiredKindBlock` hebt damit
+  nur eine Sperre auf, die das entfernte Kind verursacht hat. Reaktivierung und Update enden im
   selben Code (`noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind)` in
   `index.ts`).
 - **Die Id ist gesperrt:** solange unter einer Id ein Paket eines entfernten Kinds liegt, hat

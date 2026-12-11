@@ -402,6 +402,9 @@ and for plugin authors who still declare it.
 - **A plugin of kind `extension` that was inactive** (a second embedding or transcription
   provider that was switched off) stays inactive. The store shows it with `kind_retired`
   like the others; installing the current version updates it and does not start it.
+- **A plugin of kind `extension` that was already blocked or failed for another reason**
+  (for example `provider_conflict`, or three failed starts) keeps that error. Installing the
+  current version updates it; it starts once that other cause is resolved, as before.
 - **Upload and install** of a package of kind `extension` still answer
   `422 package.retired_kind` and `422 install.retired_kind` (with the kind in `params.kind` /
   `details.kind`); the message now names the kinds to declare instead.

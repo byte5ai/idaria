@@ -385,6 +385,8 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
       oldKind?: string;
       /** The registry status before the kernel update. */
       status?: 'active' | 'inactive';
+      /** A block of another cause the entry carries before the kernel update. */
+      blockedBy?: 'provider_conflict';
     }) {
       const packagesDir = path.join(root, 'packages');
       const store = memoryStore();
@@ -398,13 +400,16 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
       await installed(registry, ID, '0.9.0');
       const before = registry.get(ID);
       if (input.status === 'inactive' && before) await registry.register({ ...before, status: 'inactive' });
+      if (input.blockedBy) {
+        await registry.markActivationBlocked(ID, { message: 'another provider is active', code: input.blockedBy });
+      }
       const catalog = new PluginCatalog({
         manifestDir: path.join(root, 'none'),
         extraSources: () => store.list().map((p) => ({ packageRoot: p.path })),
       });
       await catalog.load();
       const blocked = await blockRetiredAgentPlugins({ registry, catalog, log: () => undefined });
-      if (input.status !== 'inactive' && input.oldKind === undefined) {
+      if (input.status !== 'inactive' && input.oldKind === undefined && input.blockedBy === undefined) {
         assert.equal(activationResultOf(registry.get(ID))?.error_code, 'kind_retired');
       }
 
@@ -501,6 +506,33 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
       assert.equal(entry?.status, 'inactive');
       assert.equal(entry?.installed_version, '1.0.0');
       assert.deepEqual(entry?.config, { region: 'eu' });
+    });
+
+    it('a plugin blocked for another reason keeps that block and is not started by the update', async () => {
+      // The control: the same update over an old package of a live kind.
+      const control = await updated({
+        oldCapabilities: [],
+        newCapabilities: [],
+        oldKind: 'model',
+        blockedBy: 'provider_conflict',
+      });
+      assert.equal((await control.run()).ok, true);
+      assert.deepEqual(control.started, []);
+      assert.equal(activationResultOf(control.registry.get(ID))?.error_code, 'provider_conflict');
+
+      const h = await updated({ oldCapabilities: [], newCapabilities: [], blockedBy: 'provider_conflict' });
+      assert.deepEqual(h.blocked, [], 'the boot does not write over a block of another cause');
+      assert.equal(activationResultOf(h.registry.get(ID))?.error_code, 'provider_conflict');
+
+      const result = await h.run();
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(h.catalog.get(ID)?.plugin.kind, 'model');
+      assert.deepEqual(h.started, [], 'the update does not walk around the other block');
+      const entry = h.registry.get(ID);
+      assert.equal(entry?.status, 'errored');
+      assert.equal(entry?.installed_version, '1.0.0');
+      assert.equal(activationResultOf(entry)?.error_code, 'provider_conflict');
+      assert.equal(activationResultOf(entry)?.error, 'another provider is active');
     });
 
     it('keeps the kernel-capability grants both versions declare', async () => {
