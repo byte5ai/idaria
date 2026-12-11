@@ -1,10 +1,10 @@
 # Web UI — rules (the web chat: background streams, the browser chat cache)
 
 <!-- Part 2 of the web-ui spec; see web-ui.md for the parts. UI paths are relative to the idaria-admin root at the
-pinned commit, kernel paths to `middleware/`. -->
+pinned commit, kernel paths to `kernel/`. -->
 
 **Code:** idaria-admin `src/lib/core/{stream-store.tsx,chat-sessions.ts,chat-cache-key.ts}`,
-`src/features/workbench/`, `src/components/shell/session-provider.tsx`; kernel `middleware/src/routes/chatSessions.ts`
+`src/features/workbench/`, `src/components/shell/session-provider.tsx`; kernel `kernel/src/routes/chatSessions.ts`
 
 ## Background streams
 

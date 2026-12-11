@@ -79,7 +79,7 @@ it owns the host. Treat the updater the same way. It is root-equivalent by
 design, and the middleware holds its token, so anything that takes over the
 middleware can start an update to any release tag, older ones included.
 Details: [`security-architecture.md`](security-architecture.md) §10f and
-[`middleware/sidecars/updater/README.md`](../middleware/sidecars/updater/README.md).
+[`kernel/sidecars/updater/README.md`](../kernel/sidecars/updater/README.md).
 
 ```bash
 # The updater rewrites IDARIA_VERSION in the project-root .env, so the file has
@@ -264,7 +264,7 @@ the updater has reached the proxy at the same name and address.
 - **Postgres is never touched.** `pgvector/pgvector:pg17` owns your data
   volume and is on a hard-coded protected list.
 - **Rollback restores images, not the database.** Kernel migrations under
-  `middleware/migrations/` are forward-only and are applied automatically at
+  `kernel/migrations/` are forward-only and are applied automatically at
   boot, so a rolled-back image can meet an already-migrated schema. Snapshot
   the `postgres-data` volume before a major bump — step 2 of the general
   upgrade steps above is not optional just because the button exists.
@@ -365,6 +365,88 @@ bump: it holds the data volume, exactly as with the compose stack.
 > (only `/api/v1/operator/mcp-oauth/callback` stays), the manifest block is `blueprint`
 > (`blueprint.omits`), the service is `adminJobs@1`, the types are `PrivacyShieldService` and
 > `AgentRuntimeWorkingMode`, and the refusal code is `blueprint_omission`.
+
+## Next release — the kernel's source lives in `kernel/` (ADR 0479)
+
+**Breaking for source builds and for contributors. An instance that runs the released images
+changes nothing:** the image does not contain the folder name, there is no migration, and every
+name a running stack holds stays (list below).
+
+The top-level folder `middleware/` of the repository is `kernel/`. Old paths are not aliased; no
+symlink is left behind.
+
+### If you build or run from source
+
+- **Move your local environment file by hand:** `git mv` does not move an untracked file.
+
+  ```bash
+  mv middleware/.env kernel/.env      # after pulling; the old folder then only holds leftovers
+  ```
+
+  Compose reads `kernel/compose.defaults.env` and, if it exists, `kernel/.env`. A file left at
+  `middleware/.env` is **not read and nothing warns about it**: the kernel then starts without
+  your model key, `VAULT_KEY` and every other setting from that file. Check this first when the
+  stack comes up "empty" after the update.
+- **Other untracked leftovers** stay in the old folder too: `middleware/node_modules`,
+  `middleware/dist`, `middleware/data`, `middleware/.uploaded-packages`, local SQLite files.
+  Move the data you need (`data/`, `.uploaded-packages/`) to `kernel/`, reinstall and rebuild
+  there (`cd kernel && npm install && npm run build`), then delete `middleware/`.
+- **Commands:** every `cd middleware` is `cd kernel`; `npm --prefix middleware` is
+  `npm --prefix kernel`.
+- **Your own scripts, CI and Compose overrides** that name `middleware/…` (build contexts such as
+  `middleware/sidecars/pii-detector`, `env_file` entries, `COPY` lines of a derived Dockerfile):
+  replace the path prefix with `kernel/`.
+- **The instance migration tool** (`scripts/rebrand/migrate-instance.mjs`) takes `--kernel-dir`
+  and `REBRAND_KERNEL_DIR`; `--middleware-dir` and `REBRAND_MIDDLEWARE_DIR` are gone.
+- **Log filters:** kernel log lines start with `[kernel]`, no longer with `[middleware]`.
+  Saved searches and alerts on the old prefix stop matching. The Compose service is still
+  `middleware`, so `docker compose logs middleware` is unchanged.
+- **The Builder's platform line** in the model prompt and the workspace's npm name are
+  `idaria-kernel` (was `idaria-middleware`); the *image* keeps its name.
+
+### If you contribute
+
+- Worktrees and open branches: merge `main` first. Git follows the renames for files you edited;
+  a file you **added** under `middleware/` is not moved for you and recreates the folder. Move it
+  to `kernel/`; `kernel/test/kernelFolderVocabularyGuard.test.ts` fails otherwise.
+- Per worktree, `node_modules` and `dist` are rebuilt under `kernel/` (first build at full cost).
+- Internal names: `MIDDLEWARE_ROOT` → `KERNEL_ROOT`, `middlewareRoot` → `kernelRoot`,
+  `MIDDLEWARE_DIR` → `KERNEL_DIR`; `.github/actions/middleware-setup` →
+  `.github/actions/kernel-setup`; `docs/middleware-agent-handoff.md` →
+  `docs/kernel-agent-handoff.md`.
+- "middleware" stays where it means a function in a request handler chain (Express).
+
+### Names that stay (do not rename them in your deployment)
+
+| Name | Why it stays |
+|---|---|
+| Compose service `middleware`, its DNS name `http://middleware:8080` | the updater finds and recreates the container by it; a renamed service leaves an orphan holding port 8080 |
+| Volume `middleware-data` | a renamed volume is a new, empty one: no vault key, no uploaded packages |
+| Image `ghcr.io/byte5ai/idaria-middleware` | the updater pulls the running container's image under its name |
+| `MIDDLEWARE_URL` (idaria Admin) | an in-place update keeps the container's environment |
+| `UPDATER_SERVICES=middleware,web-ui`, `UPDATER_FLY_APP_MIDDLEWARE`, `UPDATER_FLY_TOKEN_MIDDLEWARE` | derived from the service name |
+| Render service `idaria-middleware`, Fly apps `idaria-middleware-<suffix>`, `fly/middleware.fly.toml` | named after the image; a Fly app cannot be renamed |
+| Desktop bundle folder `Resources/idaria/middleware` | installed apps hold it |
+| Required checks `middleware (lint + typecheck + test)`, `audit (high+critical block) (middleware)` | branch protection and open pull requests name them |
+
+### Other repositories that name the path
+
+They follow in their own pull requests; until then their builds that read from a clone of this
+repository fail on a checkout of this release.
+
+- **idaria Admin:** `scripts/build-tokens.mjs` and about 70 comments cite `middleware/…` files;
+  no behaviour depends on the path. Its `MIDDLEWARE_URL` and the `fly/middleware.fly.toml`
+  command it prints stay correct.
+- **Plugin and app repositories with CI that checks out a part of this repository:**
+  `idaria-agent-facilitator` (`.github/workflows/ci.yml` sparse-checks out
+  `middleware/src/plugins/zipExtractor.ts`; `docs/acceptance-matrix.md` cites kernel tests as
+  `idaria:middleware/test/…`), `idaria-integration-pleo` (sparse checkout of
+  `middleware/packages/conductor-core`), `idaria-ui` (`ci.yml`, `release.yml` and
+  `scripts/sync-canvas-schema.mjs` read `middleware/packages/canvas-core`).
+- **Every repository that calls `scripts/plugin-sdk-setup.mjs`** against a clone: the script now
+  builds `<clone>/kernel`, so the clone has to be of this release or later.
+- **Deep links** such as `github.com/byte5ai/idaria/tree/main/middleware/…` in READMEs and
+  manifests break without an error.
 
 ## Next release — `archetype` is `blueprint`, `facilitator` is `moderator` (ADR 0456, ADR 0457)
 
@@ -660,7 +742,7 @@ the update does not come up, restore the database backup together with the old i
   | `REGISTRY_FETCH_TIMEOUT_MS` | `PLUGIN_SOURCE_FETCH_TIMEOUT_MS` |
 
   The refusal reads `Invalid configuration: - REGISTRY_URLS: renamed to PLUGIN_SOURCES …`.
-  `middleware/.env.example` shipped both only as comments, so a copied `.env` is affected
+  `kernel/.env.example` shipped both only as comments, so a copied `.env` is affected
   only where someone uncommented them.
 - **What moves by itself.** Nothing here needs a manual step:
   - the stored list of plugin sources (`platform_settings`, key `registry.list` →
@@ -790,7 +872,7 @@ What you must change before you update, and what the kernel moves for you:
   | `MULTI_ORCH_MIGRATIONS_DIR` | `CORE_MIGRATIONS_DIR` |
 
   The refusal reads `Invalid configuration: - ORCHESTRATOR_MODEL: renamed to AGENT_RUNTIME_MODEL …`.
-  Check this even if you never set them on purpose: `middleware/.env.example` shipped the first
+  Check this even if you never set them on purpose: `kernel/.env.example` shipped the first
   three with values, so an `.env` copied from it has them.
 - **Config keys of the agent runtime plugin.** The three setup fields of `@idaria/orchestrator`
   lost their prefix:
@@ -840,7 +922,7 @@ What changes for callers and plugins:
   `agentRuntimeRegistry@1`. The memory scope `orchestrator:<slug>:*` is `private:<slug>:*`
   (`ro:private:<slug>:*` read-only). A plugin manifest that names the old service, scope or a
   literal path under the old tree has to follow.
-- **Module paths.** The package directories are `middleware/packages/harness-agent-runtime` and
+- **Module paths.** The package directories are `kernel/packages/harness-agent-runtime` and
   `harness-agent-runtime-extras`; the npm names did not change. Deep imports follow the renamed
   files: `@idaria/orchestrator/dist/orchestrator.js` → `…/dist/agentRuntime.js`,
   `…/dist/buildOrchestrator.js` → `…/dist/buildAgentRuntime.js`. Exported symbols:
@@ -998,7 +1080,7 @@ they said `operator`. The cut is hard: the kernel serves no old path and reads n
   already contains what the other renames of this release did to a path (the entries above
   and below describe those renames one by one and name the paths as they were then).
 
-<!-- renamed-routes:start (generated with middleware/scripts/http-routes.mjs from main and this release; test/upgradingRenamedRoutes.test.ts checks it) -->
+<!-- renamed-routes:start (generated with kernel/scripts/http-routes.mjs from main and this release; test/upgradingRenamedRoutes.test.ts checks it) -->
   **Prefix only.** Under these first path segments every route keeps its path and its method;
   only `/api/v1/operator/` became `/api/v1/admin/` (174 routes):
 
@@ -1195,7 +1277,7 @@ image.
   | `LONG_RUNNING_SUBAGENT_TOOLS` | `LONG_RUNNING_HELPER_TOOLS` |
 
   The refusal reads `Invalid configuration: - SUB_AGENT_MODEL: renamed to HELPER_MODEL (ADR 0462)…`.
-  Check this even if you never set them on purpose: `middleware/.env.example` shipped
+  Check this even if you never set them on purpose: `kernel/.env.example` shipped
   `SUB_AGENT_MODEL`, `SUB_AGENT_MAX_TOKENS` and `SUB_AGENT_MAX_ITERATIONS` with values, so an
   `.env` that was copied from it has all three.
 - **Orchestrator config key.** A stored `sub_agent_model` in the configuration of

@@ -2,9 +2,9 @@
 
 <!-- Part 3 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-plugin-privacy-shield/src/{nonPersonalFields,fieldObservations}.ts`, `middleware/src/privacy/fieldClassification/`,
-`…/plugin-api/src/privacyReceipt.ts`, `…/harness-agent-runtime/src/requestReceipts.ts`, `middleware/src/receipts/`,
-`middleware/scripts/verify-audit-export.mjs`
+**Code:** `…/harness-plugin-privacy-shield/src/{nonPersonalFields,fieldObservations}.ts`, `kernel/src/privacy/fieldClassification/`,
+`…/plugin-api/src/privacyReceipt.ts`, `…/harness-agent-runtime/src/requestReceipts.ts`, `kernel/src/receipts/`,
+`kernel/scripts/verify-audit-export.mjs`
 
 ## Cleared fields
 

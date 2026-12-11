@@ -78,7 +78,7 @@ non-graph tables exist only where the Postgres graph provider activated.
 ## Schema migrations
 
 <a id="mem-14"></a>**MEM-14** — Schema changes are forward-only SQL files in eight kernel series with their own ledgers:
-core `middleware/migrations` (`_core_migrations`), `src/auth/migrations`, `src/conductor/migrations`,
+core `kernel/migrations` (`_core_migrations`), `src/auth/migrations`, `src/conductor/migrations`,
 `src/plugins/routines/migrations`, `src/profileStorage/migrations`, `src/profileSnapshots/migrations`, the graph series
 `harness-knowledge-graph-neon/src/migrations` (`_graph_migrations`) and `harness-memory-postgres/src/migrations`; a new
 table goes into its owner's series. Files are `NNNN_short_description.sql`, plain SQL, never edited after release; the

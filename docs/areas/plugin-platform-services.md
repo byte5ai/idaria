@@ -2,12 +2,12 @@
 
 <!-- Part 2 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/execution`, `middleware/src/platform/blueprintDatabase.ts`,
-`middleware/src/platform/blueprintUninstallGuard.ts`, `middleware/src/platform/boundedGraphServices.ts`,
-`middleware/src/platform/graphBoundaryImplementers.ts`, `middleware/src/platform/borrowedPool.ts`,
-`middleware/src/platform/sqlTableGuard.ts`, `middleware/src/platform/kernelSqlRelations.ts`,
-`middleware/src/platform/memoryTrees.ts`, `middleware/src/plugins/envSeededConfig.ts`,
-`middleware/src/plugins/coreCompat.ts`, `middleware/packages/plugin-api`, `middleware/assets/boilerplate`
+**Code:** `kernel/src/execution`, `kernel/src/platform/blueprintDatabase.ts`,
+`kernel/src/platform/blueprintUninstallGuard.ts`, `kernel/src/platform/boundedGraphServices.ts`,
+`kernel/src/platform/graphBoundaryImplementers.ts`, `kernel/src/platform/borrowedPool.ts`,
+`kernel/src/platform/sqlTableGuard.ts`, `kernel/src/platform/kernelSqlRelations.ts`,
+`kernel/src/platform/memoryTrees.ts`, `kernel/src/plugins/envSeededConfig.ts`,
+`kernel/src/plugins/coreCompat.ts`, `kernel/packages/plugin-api`, `kernel/assets/boilerplate`
 **Decisions:** [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent blueprints,
 [ADR-0044](../adr/0044-plugins-read-the-graph-through-bounded-services.md) bounded graph services,
 [ADR-0049](../adr/0049-plugin-api-semver-snapshot-and-compat-core.md) plugin-api versioning,
@@ -207,7 +207,7 @@ use a host feature only after the release containing it is published.
 ## The capability-plugin package contract
 
 <a id="plg-38"></a>**PLG-38** — The package contract of every capability plugin is
-`middleware/assets/boilerplate/integration/CLAUDE.md` (ten points); `tool/CLAUDE.md` names the
+`kernel/assets/boilerplate/integration/CLAUDE.md` (ten points); `tool/CLAUDE.md` names the
 differences. `PluginContext` is duplicated in the package's `./types.ts` and the package compiles
 standalone, so a breaking change to `PluginContext` is carried into both boilerplates, both reference
 plugins and every external plugin. Accessors: `ctx.agentId` readonly string; `ctx.secrets.get` /
@@ -223,8 +223,8 @@ writes `out/<id>-<version>.zip`. Known deviation: see [#2794](https://github.com
 *Source: ADR 0060 points 1–10.*
 
 <a id="plg-39"></a>**PLG-39** — Two reference plugins live in the repository:
-`middleware/packages/agent-reference-maximum` (kind `integration`, every plugin-API pattern,
-`INTEGRATION.md` as index, `is_reference_only: true`) and `middleware/packages/agent-seo-analyst` (kind
+`kernel/packages/agent-reference-maximum` (kind `integration`, every plugin-API pattern,
+`INTEGRATION.md` as index, `is_reference_only: true`) and `kernel/packages/agent-seo-analyst` (kind
 `tool`, installable). A manifest with `is_reference_only: true` stays out of the catalog (detail `404
 store.plugin_not_found`), out of activation and is never a capability. `npm run check:integration-md`
 validates the file references of `INTEGRATION.md` (run by hand); `npm run manifest:i18n:check` (CI)

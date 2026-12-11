@@ -13,7 +13,7 @@ unmodified kernel
 ## The shell and its supervisor
 
 <a id="dsk-1"></a>**DSK-1** — The desktop app is an Electron shell that supervises, never reimplements: `supervisor.ts` owns
-the lifecycle embedded database → kernel → web UI. Kernel and web UI are the ordinary builds (`middleware/dist`, Next
+the lifecycle embedded database → kernel → web UI. Kernel and web UI are the ordinary builds (`kernel/dist`, Next
 `output: 'standalone'`), staged by `desktop/scripts/stage-runtime.mjs` and shipped as unpacked `extraResources`
 outside the asar; the web UI is built from the idaria-admin commit `admin-ui.json` pins (`desktop-apps.yml` checks it
 out into `./web-ui` through `.github/actions/checkout-admin-ui`, and `stage-runtime.mjs`, `desktop/src/paths.ts` and

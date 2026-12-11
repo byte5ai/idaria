@@ -1,6 +1,6 @@
 # MCP — rules (OAuth connections: completing a flow, token state, revocation, sign-in as the user)
 
-<!-- Part 4 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`. Which outbound hosts the
+<!-- Part 4 of the mcp spec; see mcp.md for the parts. Paths are relative to `kernel/`. Which outbound hosts the
 OAuth client may reach is AUT-10; the Teams SSO connect path for directory people is AUT-46. -->
 
 **Code:** `src/services/{mcpOAuthService,mcpOAuthClient,mcpAuthDiscovery,mcpSignInMode}.ts`, `src/routes/agentBuilder.ts`

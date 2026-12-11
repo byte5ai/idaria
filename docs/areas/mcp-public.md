@@ -1,6 +1,6 @@
 # MCP — rules (the public MCP endpoint, key bindings, input requests as a server)
 
-<!-- Part 5 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`. What the endpoint may
+<!-- Part 5 of the mcp spec; see mcp.md for the parts. Paths are relative to `kernel/`. What the endpoint may
 serve under privacy is PRV-16 and the rules it names; API keys and their scopes are in the auth spec. -->
 
 **Code:** `src/mcp/{wirePublicMcp,publicMcpServer,publicMcpRouter,publicMcpPath,publicMcpKeyBindings,publicMcpKeyBindingsAdmin,publicMcpKeyBindingCascade,publicMcpPrivacy,publicMcpInputRequired,publicMcpModernMrtr,publicMcpRequestState}.ts`,

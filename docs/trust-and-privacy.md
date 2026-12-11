@@ -3,7 +3,7 @@
 What idaria's trust controls cover, their defaults, and their limits. The
 [README](../README.md) gives the short version. The enforcing code paths are in
 the [security architecture](security-architecture.md), and
-`middleware/test/docsClaimsGuard.test.ts` keeps the statements on this page
+`kernel/test/docsClaimsGuard.test.ts` keeps the statements on this page
 tied to the code.
 
 ## At a glance
@@ -58,20 +58,20 @@ without a receipt.
 - **Privacy Shield**: a data-plane boundary that interns the raw results of
   data-source tools and gives the LLM an identity-free digest of them, with the
   limits listed under [Trust & privacy](#trust--privacy-architecture)
-  ([`harness-plugin-privacy-shield`](../middleware/packages/harness-plugin-privacy-shield),
-  [`privacyMode.ts`](../middleware/packages/plugin-api/src/privacyMode.ts))
+  ([`harness-plugin-privacy-shield`](../kernel/packages/harness-plugin-privacy-shield),
+  [`privacyMode.ts`](../kernel/packages/plugin-api/src/privacyMode.ts))
 - **Fact check** (optional, off by default): checks answers that match
   its trigger patterns, such as euro amounts and dates, against their sources
   and records a verdict. In `enforce` mode it withholds an answer with a
   refuted claim or one it could not check, sends an answer whose claims it
   could not all confirm with a note saying so, and lets an answer that matched
   no pattern go out unchecked
-  ([`harness-fact-check`](../middleware/packages/harness-fact-check),
-  [`factCheckService.ts`](../middleware/packages/harness-agent-runtime/src/factCheckService.ts))
+  ([`harness-fact-check`](../kernel/packages/harness-fact-check),
+  [`factCheckService.ts`](../kernel/packages/harness-agent-runtime/src/factCheckService.ts))
 - **Office files**: `create_xlsx` / `create_docx` build real spreadsheets and
   documents server-side, resolving dataset rows without routing them through the
   model; the spreadsheet application calculates the formulas when it opens the
-  file ([`harness-plugin-office`](../middleware/packages/harness-plugin-office))
+  file ([`harness-plugin-office`](../kernel/packages/harness-plugin-office))
 
 ## Trust & privacy architecture
 

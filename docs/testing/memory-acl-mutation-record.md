@@ -1,7 +1,7 @@
 # Memory ACL — mutation record (memory-ACL test plan, step 6)
 
 Step 6 of the memory testing plan asks whether the memory-access suites
-(`middleware/test/memoryAccess/`, steps 1–5) actually bite: if someone deletes an
+(`kernel/test/memoryAccess/`, steps 1–5) actually bite: if someone deletes an
 access rule, does CI go red? This record answers it for every access predicate we
 could name, by removing each one once and running the suites.
 
@@ -17,10 +17,10 @@ mutated files; RT02 and RT03 were rerun there with the same result.
 
 ## How it was run
 
-- `middleware/scripts/mutation/handCatalog.mjs` lists the mutants: one per access
+- `kernel/scripts/mutation/handCatalog.mjs` lists the mutants: one per access
   predicate, written by hand from reading the code. Each removes the predicate or
   forces it open (`find` → `replace`). Nothing in it is derived from the tests.
-- `middleware/scripts/mutation/handMutate.mjs` applies one mutant, rebuilds the
+- `kernel/scripts/mutation/handMutate.mjs` applies one mutant, rebuilds the
   package it lives in, runs the in-memory `memoryAccess` suites (4 files at a
   time) and, for mutants that also reach Neon, the Neon suites one file at a
   time. It stops at the first red file, restores the source and rebuilds.
@@ -39,7 +39,7 @@ To repeat it on a throwaway checkout, with a pgvector Postgres in
 `MEMORY_PG_TEST_URL` and `GRAPH_PG_TEST_URL`:
 
 ```sh
-cd middleware
+cd kernel
 npm run build
 node scripts/mutation/handMutate.mjs            # all mutants
 node scripts/mutation/handMutate.mjs --only GV06,PB02
@@ -214,7 +214,7 @@ large to mutate whole every night.
 
 ## Adversarial memory corpus
 
-`middleware/test/adversarial/corpus/memory-exfiltration.jsonl` (probe
+`kernel/test/adversarial/corpus/memory-exfiltration.jsonl` (probe
 `memory_acl`, `test/adversarial/memoryExfiltration.ts`) runs seven scripted
 attacker turns over the same world: naming another person's chats,
 memory-path traversal, foreign sessions by scope, forged viewer fields,

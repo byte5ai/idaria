@@ -2,11 +2,11 @@
 
 <!-- Part 4 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/toolInvokeGate.ts`, `…/toolInvokeGrant.ts`,
+**Code:** `kernel/src/platform/toolInvokeGate.ts`, `…/toolInvokeGrant.ts`,
 `…/pluginKernelCapabilityGrants.ts`, `…/pluginServiceGrants.ts`, `…/kernelServiceNames.ts`,
-`…/turnContextService.ts`, `middleware/src/channels/pluginServiceFacades.ts`,
-`middleware/src/plugins/activationLease.ts`, `middleware/src/plugins/toolPluginRuntime.ts`,
-`middleware/src/channels/channelRegistry.ts`, `middleware/packages/plugin-api/src/turnContext.ts`
+`…/turnContextService.ts`, `kernel/src/channels/pluginServiceFacades.ts`,
+`kernel/src/plugins/activationLease.ts`, `kernel/src/plugins/toolPluginRuntime.ts`,
+`kernel/src/channels/channelRegistry.ts`, `kernel/packages/plugin-api/src/turnContext.ts`
 **Decisions:** [ADR-0393](../adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md) a plugin runs a tool
 only inside a grant, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
 plugins run in the kernel process
@@ -108,7 +108,7 @@ follow-up review against this rule (#2707, see [PLG-60](#plg-60)).
 <a id="plg-60"></a>**PLG-60** — `KERNEL_PUBLISHED_SERVICE_NAMES` lists every name the kernel registers
 with `provide`; a plugin that is not bundled
 may neither `provide` nor `replace` such a name. `kernelServiceNames.test.ts` parses every `.provide(…)`
-in `middleware/src/`, resolves each name (string literal or exported constant), and fails on a missing,
+in `kernel/src/`, resolves each name (string literal or exported constant), and fails on a missing,
 stale or unresolvable name; exemptions are listed with a reason. Known deviation: see [#2800](https://github.com/byte5ai/idaria/issues/2800).
 `provide` and `replace` judge a versioned key by its capability name, and `replace` must name the
 declared major. Reading is unchanged (grant gate and facades).

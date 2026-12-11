@@ -4,7 +4,7 @@
 auth-api.md, auth-gates.md, auth-ownership.md, auth-access.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
 several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
-**Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`, `middleware/src/routes/auth*.ts`,
+**Code:** `kernel/src/auth`, `kernel/packages/harness-api-key-auth`, `kernel/src/routes/auth*.ts`,
 `…/harness-channel-sdk/src/securityPosture.ts`, `…/harness-agent-runtime/src/securityScreener.ts`, the two `ssrfGuard.ts`
 **Decisions:** [ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys,
 [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) administrator sessions,

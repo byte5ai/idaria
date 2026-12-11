@@ -2,9 +2,9 @@
 
 <!-- Part 4 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/agentTeams` (`teamCoInvite.ts`, `coupledRooms.ts`, `roomAccess.ts`,
+**Code:** `kernel/src/agentTeams` (`teamCoInvite.ts`, `coupledRooms.ts`, `roomAccess.ts`,
 `roomAccessIndex.ts`, `adminInstallIntents.ts`), `…/harness-agent-runtime/src/routing/managementRouter.ts`,
-`middleware/src/routes/adminAgentRoomAccess.ts`, `middleware/src/routes/bindingRoomAccess.ts`
+`kernel/src/routes/adminAgentRoomAccess.ts`, `kernel/src/routes/bindingRoomAccess.ts`
 **Decisions:** [ADR-0389](../adr/0389-inviting-an-agent-into-a-room-lets-the-people-in-that-room-use-it-there.md)
 inviting an agent into a room lets the people there use it,
 [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) teams of agents

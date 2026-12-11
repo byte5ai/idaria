@@ -2,7 +2,7 @@
 
 A one-page map of the system and how a request flows through it. This is the
 orientation layer. For the full technical detail, read
-[`middleware-agent-handoff.md`](middleware-agent-handoff.md); for the security
+[`kernel-agent-handoff.md`](kernel-agent-handoff.md); for the security
 patterns, read [`security-architecture.md`](security-architecture.md).
 
 idaria is a self-hostable agentic operating system. You compose teams of agents
@@ -16,9 +16,9 @@ failed one is logged and not retried
 
 | Component | What it does |
 |---|---|
-| **Middleware kernel** | The Node process that boots everything, loads plugins, and exposes the HTTP API. Runs on `:3333` in the default compose setup. |
+| **kernel** | The Node process that boots everything, loads plugins, and exposes the HTTP API. Runs on `:3333` in the default compose setup. |
 | **Agent runtime** | Routes each chat turn to the right agent, dispatches tool calls, and streams the result back. Records a per-run trace. |
-| **Plugin runtime** | Loads agents, tools, capability providers, and integrations behind one stable contract, [`@idaria/plugin-api`](../middleware/packages/plugin-api). Plugins ship as ZIPs pinned by SHA-256. A ZIP can bundle its dependencies, and whatever it does not bundle resolves from the idaria image. There is no publisher signature yet. |
+| **Plugin runtime** | Loads agents, tools, capability providers, and integrations behind one stable contract, [`@idaria/plugin-api`](../kernel/packages/plugin-api). Plugins ship as ZIPs pinned by SHA-256. A ZIP can bundle its dependencies, and whatever it does not bundle resolves from the idaria image. There is no publisher signature yet. |
 | **Knowledge graph** | The agent memory substrate. pgvector on Postgres in production, with an in-memory alternative for tests. |
 | **Embeddings** | Turns content into vectors for retrieval. Local Ollama or an external API, opt-in via a compose overlay. |
 | **Vault** | Encrypted secret storage (AES-256-GCM file). Holds LLM keys and connector credentials; gated by `VAULT_KEY` in production. |
@@ -65,7 +65,7 @@ The reasoning behind the architecture is captured as ADRs under
   a plugin is a ZIP, a registry download must match the SHA-256 the registry
   lists, and plugin code is never pulled from npm at runtime. "Signed" in the
   title means that hash pin; the ADR's implementation status explains it.
-- [ADR-0003: Capability-based, multi-provider middleware](adr/0003-capability-based-multi-provider-middleware.md):
+- [ADR-0003: Capability-based, multi-provider kernel](adr/0003-capability-based-multi-provider-middleware.md):
   agents depend on capabilities, not concrete providers, so LLMs and storage
   stay swappable.
 - [ADR-0004: Knowledge graph as the agent memory substrate](adr/0004-knowledge-graph-as-memory-substrate.md):
@@ -78,7 +78,7 @@ The reasoning behind the architecture is captured as ADRs under
 
 ## Go deeper
 
-- [`middleware-agent-handoff.md`](middleware-agent-handoff.md): the plugin
+- [`kernel-agent-handoff.md`](kernel-agent-handoff.md): the plugin
   loading sequence, capability registry, and multi-provider auth layer.
 - [`security-architecture.md`](security-architecture.md): vault credentials,
   proxy routes, scope-locked helpers, and signed URLs.

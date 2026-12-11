@@ -2,12 +2,12 @@
 
 <!-- Part 3 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/pluginSqlGrants.ts`, `…/pluginMigrations.ts`, `…/pluginHandoffPlan.ts`,
-`middleware/src/plugins/pluginSqlBoot.ts`, `middleware/src/platform/pluginRouteRegistry.ts`,
-`…/publicPathGrants.ts`, `…/publicPathMount.ts`, `middleware/src/channels/routeRegistry.ts`,
-`middleware/src/channels/channelRouteTransition.ts`, `middleware/src/channels/scopedCoreApi.ts`,
-`middleware/src/platform/httpAccessor.ts`, `…/tlsTrustDispatcher.ts`, `…/pluginTlsTrust.ts`,
-`middleware/src/routes/runtimeGrants.ts`, `middleware/src/platform/systemFunctionTools.ts`
+**Code:** `kernel/src/platform/pluginSqlGrants.ts`, `…/pluginMigrations.ts`, `…/pluginHandoffPlan.ts`,
+`kernel/src/plugins/pluginSqlBoot.ts`, `kernel/src/platform/pluginRouteRegistry.ts`,
+`…/publicPathGrants.ts`, `…/publicPathMount.ts`, `kernel/src/channels/routeRegistry.ts`,
+`kernel/src/channels/channelRouteTransition.ts`, `kernel/src/channels/scopedCoreApi.ts`,
+`kernel/src/platform/httpAccessor.ts`, `…/tlsTrustDispatcher.ts`, `…/pluginTlsTrust.ts`,
+`kernel/src/routes/runtimeGrants.ts`, `kernel/src/platform/systemFunctionTools.ts`
 **Decisions:** [ADR-0050](../adr/0050-plugin-database-access-declared-granted-and-kernel-run-migrations.md)
 plugin database access, [ADR-0052](../adr/0052-plugin-routes-auth-modes-and-public-path-grants.md) plugin HTTP
 routes, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md) plugins run in

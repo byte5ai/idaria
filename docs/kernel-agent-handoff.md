@@ -1,11 +1,11 @@
-# Middleware, Agent & Memory — Handoff
+# Kernel, Agent & Memory — Handoff
 
 Starting point for a fresh session. This document is self-contained; the
 previous chat is not carried over.
 
 **Sprachkonvention:** Prosa auf Deutsch (byte5-Arbeitssprache), Code-
 Identifier und Tool/API-Namen auf Englisch. Scope dieser Session:
-**Backend**, also `middleware/` + `skills/`. Das Admin-UI liegt seit
+**Backend**, also `kernel/` + `skills/`. Das Admin-UI liegt seit
 2026-11-30 im eigenen Repo `byte5ai/idaria-admin` (ADR 0364, Abschnitt
 „Admin-UI aus eigenem Repo“ am Ende); Pfade `web-ui/…` in älteren
 Abschnitten dieses Dokuments beschreiben den Stand davor.
@@ -14,7 +14,7 @@ Abschnitten dieses Dokuments beschreiben den Stand davor.
 
 ## 1. Was byte5 hier baut
 
-Ziel: eine Middleware als **Single Point of Answer** für interne Fragen
+Ziel: ein Kernel als **Single Point of Answer** für interne Fragen
 zu Odoo-Produktion + Confluence-Playbook + (später) weiteren Systemen.
 Langfristperspektive: Unternehmensintelligenz auf Knowledge-Graph-Basis,
 nicht nur ein Chatbot.
@@ -49,8 +49,8 @@ nicht nur ein Chatbot.
 ├── docs/
 │   ├── day-one-learnings-2026-04-17.md
 │   ├── dev-frontend-handoff.md        # UI-Handoff (separater Scope)
-│   └── middleware-agent-handoff.md    # DIESES Dokument
-├── middleware/                        # FOKUS dieser Session
+│   └── kernel-agent-handoff.md    # DIESES Dokument
+├── kernel/                        # FOKUS dieser Session
 │   ├── package.json
 │   ├── tsconfig.json
 │   ├── src/
@@ -64,13 +64,13 @@ nicht nur ein Chatbot.
 │   ├── odoo-accounting/SKILL.md       # System-Prompts für Helfer
 │   ├── odoo-hr/SKILL.md
 │   └── confluence-playbook/SKILL.md
-├── scripts/                           # Repo-level Scripts (nicht Middleware-scripts!)
+├── scripts/                           # Repo-level Scripts (nicht Kernel-scripts!)
 ├── admin-ui.json                      # Pin des Admin-UI-Commits (ADR 0364)
 └── web-ui/                           # gitignored: Checkout von byte5ai/idaria-admin
                                        # (node scripts/admin-ui-checkout.mjs)
 ```
 
-### `middleware/src/` im Detail
+### `kernel/src/` im Detail
 
 ```
 src/
@@ -869,7 +869,7 @@ Tools werden für Agenten ohne Tool-Grants nicht hydriert.
 
 Neue Kernel-Service-Registrierung neben `installedPluginConfigReader` und
 `installedPluginToolsReadyReader`: `serviceRegistry.provide('routineTurnOwnerGuard',
-createRoutineTurnOwnerGuard())` in `middleware/src/index.ts`. Der
+createRoutineTurnOwnerGuard())` in `kernel/src/index.ts`. Der
 Agent-runtime-Plugin **deklariert** sie in seinem Manifest unter
 `optional_requires: ["routineTurnOwnerGuard@1"]` und löst sie per
 `ctx.services.getOptional` auf; `buildAgentRuntime` reicht sie als
@@ -907,7 +907,7 @@ diesen Service verhalten sich wie vor #1016.
 
 Zweite Kernel-Service-Registrierung nach demselben Muster:
 `serviceRegistry.provide('cliBinaryResolver', (bin) => resolveCliBin(bin))` in
-`middleware/src/index.ts`, deklariert in der Agentenlaufzeit-Manifest unter
+`kernel/src/index.ts`, deklariert in der Agentenlaufzeit-Manifest unter
 `optional_requires: ["cliBinaryResolver@1"]`, aufgelöst per
 `ctx.services.getOptional`, weitergereicht von `buildAgentRuntime` als
 `resolveCliBinary` in `CliChatAgent`. Die Deklarationspflicht und die
@@ -949,7 +949,7 @@ gleich und der Turn liefe bis zu fünf Minuten weiter gegen die alte Version.
 ### Menschennamen für den Privacy Shield (`humanNames@1`, `UserStore.onChange`, #2042)
 
 Kernel-Service nach demselben Muster: `serviceRegistry.provide('humanNames',
-() => humanNameDirectory.snapshot())` in `middleware/src/index.ts`, **vor**
+() => humanNameDirectory.snapshot())` in `kernel/src/index.ts`, **vor**
 `activateAllInstalled()` registriert; die `users`-Tabelle wird erst nach dem
 Datenbank-Start angehängt (`humanNameDirectory.attach(userStore)`), was den
 ersten Load startet. Deklariert in der Agentenlaufzeit-Manifest unter
@@ -971,7 +971,7 @@ geloggt und bricht den Write nicht ab.
 
 ### Agent-Namen für den Privacy Shield (`agentNames@1`, #2191, #2192)
 
-Kernel-Service direkt nach `humanNames@1` in `middleware/src/index.ts`:
+Kernel-Service direkt nach `humanNames@1` in `kernel/src/index.ts`:
 `rosterAgentNames({ names: registry.agentNames(), humanNames })` über die
 `agentRuntimeRegistry` (Slugs, Namen und Identitätsnamen bestehender Agents,
 gelöschte nicht), abzüglich jedes Namens, den ein aktiver Benutzer trägt
@@ -1292,10 +1292,10 @@ Verfügbarkeit allein verweigern) — bewusst zwei getrennte Caches statt einem
 gemergten, damit keins das Urteil des anderen stillschweigend überschreiben
 kann:
 
-- **`PluginStatusRegistry`** (`middleware/src/platform/pluginStatusRegistry.ts`)
+- **`PluginStatusRegistry`** (`kernel/src/platform/pluginStatusRegistry.ts`)
   — explizit, vom Plugin selbst via
   `ctx.status.report({state:'needs_action'|'error'})` gesetzt.
-- **`OAuthReadinessTracker`** (`middleware/src/plugins/oauth/oauthReadinessTracker.ts`)
+- **`OAuthReadinessTracker`** (`kernel/src/plugins/oauth/oauthReadinessTracker.ts`)
   — automatisch, aus demselben Vault-Token-State abgeleitet, den
   `ctx.oauthTokens` liest; refreshed bei jedem
   `ToolPluginRuntime`/`DynamicAgentRuntime.activate()` (Install,
@@ -1305,7 +1305,7 @@ kann:
   Plugin-Autor dafür einen eigenen `status.report()`-Call schreiben muss.
 
 Beide werden am Boot hinter dem Service-Registry-Key
-`installedPluginToolsReadyReader` (`middleware/src/index.ts`)
+`installedPluginToolsReadyReader` (`kernel/src/index.ts`)
 veröffentlicht und von `harness-agent-runtime/src/plugin.ts` als
 `AgentRuntimeOptions.isPluginToolsReady` verdrahtet. Bewusst getrennt von
 der MCP-Server-spezifischen Auth-Lücke (`mcpOAuthService`), die für
@@ -1370,7 +1370,7 @@ erneut für unveränderte Credentials fragen. `inconclusive` wird nie gecacht �
 eine Störung darf "wir wissen es nicht" nicht für das ganze Fenster festpinnen.
 Ohne Fingerprint (Vault nicht lesbar) wird gar nicht gecacht.
 
-**Kernel-Seite.** `middleware/src/plugins/connectionProbe.ts`
+**Kernel-Seite.** `kernel/src/plugins/connectionProbe.ts`
 (`runConnectionProbe`) bindet das Urteil, begrenzt es (`5s`) und schreibt es
 durch **denselben** `ctx.status`-Accessor, den auch das Plugin benutzt — damit
 Normalisierung und `checked_at` an genau einer Stelle passieren. Jeder
@@ -2018,7 +2018,7 @@ Plan-Feed-back vermerkt, eigene Folge-PR. Die Dispatch-Verdrahtung
 > `/idaria-ui/canvas` mit Session-Cookie an `MIDDLEWARE_URL` weiterreicht. So
 > ist die in `/.well-known/idaria-ui` der Front beworbene `wss://<front>`-URL
 > erreichbar; Auth bleibt bei der Registry unten. `next dev` nutzt den
-> Einstieg nicht (lokal verbindet der Canvas direkt mit der Middleware).
+> Einstieg nicht (lokal verbindet der Canvas direkt mit dem Kernel).
 
 Schließt die in PR-10a benannte CoreApi-Lücke: additive WebSocket-Registrierung
 für Channel-Plugins — das Gegenstück zu `registerRoute`, eine Ebene höher.
@@ -2329,7 +2329,7 @@ lokalisierbar** — `LocalizedText` = plain string oder `{ en, de?, … }` mit
 Pflicht-`en`, Auflösung via `resolveLocalizedText`, UI löst client-seitig per
 `useLocale()` auf; `GET /templates` liefert weiterhin unaufgelöste volle
 Manifeste) liegen
-als JSON in `middleware/src/conductor/templates/` und werden beim Wiring einmal
+als JSON in `kernel/src/conductor/templates/` und werden beim Wiring einmal
 via `loadTemplateCatalog()` geladen (`templateCatalog.ts`; invalide Assets
 werden mit Log-Zeile übersprungen, CI-Gate ist
 `test/conductorTemplateCatalog.test.ts`). Drei neue Routes in
@@ -3475,7 +3475,7 @@ Boot-`client` aus der ENV.
 
 ### Fehlercodes für die UI: `verifyErrorCode` + `ProviderVerification.code` (issue #604)
 
-Die Middleware hat keine Request-Locale — niemand liest `Accept-Language`, und
+Der Kernel hat keine Request-Locale — niemand liest `Accept-Language`, und
 `NEXT_LOCALE` verlässt die Next.js-Schicht nie. Jeder `message`-String auf
 einem Fehler-Envelope ist damit per Konstruktion Englisch, und jede Oberfläche,
 die ihn gerendert hat, hat einem deutschen Administrator einen englischen Satz
@@ -3518,7 +3518,7 @@ behalten wir für Logs.**
   Katalog nicht mehr direkt.
 - **`/admin/settings` entfernt (#1397):** Die Seite war ein veraltetes Duplikat
   von Admin → LLM-Zugang → "API keys" und leitet jetzt auf `/admin/providers`
-  um; die Dashboard-Karte "Middleware" verlinkt `/system`. Provider-Keys werden
+  um; die Dashboard-Karte "Kernel" verlinkt `/system`. Provider-Keys werden
   nur noch in `ProvidersPanel` gepflegt, das den Feld-Code einer Ablehnung als
   Überschrift zeigt bzw. den Server-Grund als sichtbare Zeile.
 - **Server-Fehlertext lesen: `web-ui/app/_lib/apiErrorMessage.ts`.**
@@ -4711,7 +4711,7 @@ Chat-Refs kommen aus `conductorWiring.channelBindingStore.getMany`.
 
 ### Natürliche Antworten: Dekorations-Registry, Details, Disclosure-Frequenz, Pace (#2086, #2087, Spec 2042 §5.14)
 
-Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Kollegen. Der Nachrichtentext enthält, was ein guter Kollege sagen würde. Alles andere liegt im strukturierten `SemanticAnswer` und in On-Demand-Details. Die Bausteine liegen im Channel-SDK (`middleware/packages/harness-channel-sdk/src`):
+Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Kollegen. Der Nachrichtentext enthält, was ein guter Kollege sagen würde. Alles andere liegt im strukturierten `SemanticAnswer` und in On-Demand-Details. Die Bausteine liegen im Channel-SDK (`kernel/packages/harness-channel-sdk/src`):
 
 - **Dekorations-Registry** (`decorations.ts`): jede Zeile, jeder Chip, Footer, jede Reaction, jeder Button oder jede Karte über oder unter einer Antwort ist einmal mit Begründung (`legal` oder `next_action`) und den rendernden Kanälen deklariert. Kanäle schicken Dekorationen durch `admitDecorations(channelType, …)`; Undeklariertes, Entferntes (`REMOVED_DECORATIONS`: Faktenprüfungs-Badge, System-Data-Chip, „Konsultiert"-Footer, „Direkte Antwort von", „Kürzer/Mehr Details", Direct-Line-Buttons, 👀) und Kanal-Fremdes wird verworfen. `test/decorationRegistry.test.ts` pinnt die Id-Liste der Registry: Eine neue Dekoration braucht Registry-Eintrag, Begründung und bewusste Anpassung der erwarteten Liste im Test (Review). Dass ein Kanal nur durch `admitDecorations` rendert, prüft der Kanal in seinem eigenen Repo (die Plugin-Tests von Teams, Slack, Discord und iMessage tun es); der Kernel erzwingt es nicht.
 - **Details** (`answerDetails.ts`): `buildAnswerDetails(answer)` ist die eine Projektion von Verifikation, Beiträgen, Systemdaten-Herkunft, Privacy-Zählern und Speicher-Nutzung; `answerDetailsText` die Klartextform (für Kanäle ohne eingeklapptes Element und für „woher weißt du das?"). Nichts davon gehört in den Nachrichtentext.
@@ -5935,7 +5935,7 @@ laufender DB gezeigt und liest dann die authentifizierte Vault-Status-Route.
 
 **Web-UI.** `_lib/platformHealth.ts` liest `/health` serverseitig
 (`MIDDLEWARE_URL`, 10-s-Timeout, Body auch bei 503) und leitet
-`platformNotice()` ab: `databaseUnreachable` > `middlewareUnreachable` >
+`platformNotice()` ab: `databaseUnreachable` > `kernelUnreachable` >
 `devMasterKey` (letzteres aus `/api/v1/admin/vault-status`). `PlatformHealthBanner` zeigt das auf `/` und `/admin`.
 `/system` rendert `PlatformHealthCard` neben der Vault-Karte. Ein 503
 `auth.unavailable` (Session-Check braucht die DB) ist im geteilten Klassifizierer
@@ -5944,7 +5944,7 @@ ohne Daten zeigen „Status nicht abrufbar“ statt ihres Leerzustands.
 
 ### Built-in-Plugins: Version, Deinstallation, kein automatisches Anhängen (#1505, #1481, #2054)
 
-Built-ins liegen im Image (`middleware/packages/*`) und werden beim Boot von
+Built-ins liegen im Image (`kernel/packages/*`) und werden beim Boot von
 `runLegacyBootstrap` (`plugins/bootstrap.ts`) in die Installed-Registry
 gesät — die `bootstrap*FromEnv`-Funktionen für die vom Environment gewählten
 Provider, danach `bootstrapBuiltInPackages` für alles ohne Pflicht-Secret.
@@ -6004,7 +6004,7 @@ zurücksetzen“, B3d) gibt es nicht mehr.
 - Live: bestehende `agent_plugins`-Zeilen bleiben, wie sie sind; nur neue
   Installationen hängen nicht mehr an.
 
-**Onboarding-Profile (#1484).** `middleware/profiles/*.yaml` listen keine
+**Onboarding-Profile (#1484).** `kernel/profiles/*.yaml` listen keine
 Memory-/KG-Provider mehr (die wählt der Boot aus `DATABASE_URL`) und keine
 Channel-IDs (Hub-Plugins). `POST /profiles/:id/apply` überspringt ein Plugin,
 dessen Capability ein aktives Plugin schon liefert
@@ -6631,7 +6631,7 @@ nur Capability-Plugins, Manifest-Kind `integration` oder `tool`. Optionales
 `spec.kind`; fehlt es, wird es abgeleitet: `integration`, wenn das Plugin ein
 externes System mit Credentials erreicht (`depends_on`, OAuth-Provider,
 Secret-/OAuth-Setup-Feld), sonst `tool`. `template` wählt nur das Code-Layout
-und bleibt bewusst getrennt. Boilerplates `middleware/assets/boilerplate/integration`
+und bleibt bewusst getrennt. Boilerplates `kernel/assets/boilerplate/integration`
 (Client + Toolkit) und `…/tool` (nur Toolkit); `plugin.ts` registriert jedes
 Toolkit-Tool über `registerTools.ts` (`ctx.tools.register`, Schema aus
 `z.toJSONSchema`) und gibt `{ close }` zurück. Keine Identität, kein `AGENT.md`,
@@ -6749,7 +6749,7 @@ Chat-Route und AutoFix) lässt pro Draft genau einen laufenden Turn zu.
   Tabs. Die freie Antwort zählt als Chat-Eingabe (ADR-0235).
 - **Grenze.** Der Lock liegt im Speicher wie Ring-Buffer und Choice-Karten:
   ein Turn überlebt keinen Neustart, sein Lock auch nicht. Mehrere
-  Middleware-Instanzen teilen ihn nicht.
+  Kernel-Instanzen teilen ihn nicht.
 
 Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test.ts`,
 `test/builder/builderChatRoutes.test.ts` (§ #2214), Web-UI
@@ -6798,7 +6798,7 @@ Ein Plugin bestätigt Mail-Adressen, die es aus einem angebundenen System schon 
 Mitarbeitende), gegen das synchronisierte Entra-Verzeichnis (`directory_people`, ADR-0300).
 Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
 
-- **Code:** `middleware/src/directory/directoryPeopleService.ts` (Fassade, Abgleich
+- **Code:** `kernel/src/directory/directoryPeopleService.ts` (Fassade, Abgleich
   `resolveAddresses`), `directoryResolveQuota.ts` (Tagesgrenze, `PgDirectoryResolveQuota`,
   Migration 0142 `directory_resolve_quota`), `DirectoryStore.findByAddresses`
   (`LOWER(mail)`/`LOWER(upn)` = ANY, nur Mandanten registrierter Quellen). Verdrahtung in
@@ -6941,7 +6941,7 @@ Tools zu nutzen. Funktionierte on first try.
 
 1. **Agent-runtime-Memory** — das Anthropic-eigene `memory_20250818`-Tool.
    Die Agentenlaufzeit nutzt ein **virtuelles `/memories`-Verzeichnis**,
-   dessen Inhalt physisch auf der Middleware liegt (nicht bei Anthropic).
+   dessen Inhalt physisch auf dem Kernel liegt (nicht bei Anthropic).
 2. **Session-Transkript** — vom `SessionLogger` geschrieben, *nicht* vom
    Modell. Jeder abgeschlossene Turn wird an eine tagesweise `.md`-Datei
    unter `/memories/sessions/<scope>/YYYY-MM-DD.md` angehängt.
@@ -6975,7 +6975,7 @@ spätere Migrationen trivial.
 ### Namespace-Konventionen (in der Agentenlaufzeit-System-Prompt festgeschrieben)
 
 - `/memories/_rules/` — **Gepflegte Regeln aus dem Repo.** Wird beim
-  Startup aus `middleware/seed/memory/_rules/` kopiert. Modus `missing`
+  Startup aus `kernel/seed/memory/_rules/` kopiert. Modus `missing`
   bedeutet: neue Files werden angelegt, existierende nicht überschrieben
   (Runtime-Edits bleiben). Modus `overwrite` würde pinning erzwingen.
   Für Agents nur lesbar (#1827, Deny-Prefix in `ScopedMemoryStore`): jede
@@ -6990,7 +6990,7 @@ spätere Migrationen trivial.
 - `/memories/customers/<name>.md` — stabile Fakten pro Kunde.
 - `/memories/observations/YYYY-QX.md` — Zeitstempelbezogen.
 - `/memories/sessions/<scope>/YYYY-MM-DD.md` — Transkripte, *geschrieben
-  von der Middleware*, nicht vom Modell. Modell soll bei Rückbezug
+  vom Kernel*, nicht vom Modell. Modell soll bei Rückbezug
   reinlesen, nicht standardmäßig.
 
 ### Session-Transkript-Format
@@ -7230,7 +7230,7 @@ migrations/0029_datasets.sql`); pro Dataset genau EIN `Dataset`-Graph-Node
 
 ### `/api/v1/memory`: Paging und 404 für Nicht-Owner (#1853, 2026-11-26)
 
-`middleware/src/routes/memory.ts` — der HTTP-Vertrag der Memorable-Knowledge-Routen:
+`kernel/src/routes/memory.ts` — der HTTP-Vertrag der Memorable-Knowledge-Routen:
 
 - **Liste mit Cursor.** `GET /api/v1/memory?limit=&cursor=` liefert `{ …, nextCursor }`.
   `limit` 1–500 (Default 50), `cursor` ist opak (der `nextCursor` der vorigen Antwort).
@@ -7312,7 +7312,7 @@ Jest.
 npm test         # alles
 ```
 
-### Test-Dateien unter `middleware/test/`
+### Test-Dateien unter `kernel/test/`
 
 - `odooEntityExtractor.test.ts` — Record/Array-Varianten, Edge-Cases
 - `confluenceEntityExtractor.test.ts` — Single + search-list + malformed
@@ -7399,7 +7399,7 @@ Users sofort (`users.session_version`, §3 „Serverseitiger Sitzungs-Widerruf�
 
 | Variable | Wirkung |
 |---|---|
-| `IDARIA_VERSION` | Build-Stempel, von `publish-images.yml` ins Image geschrieben. Middleware und web-ui melden ihn über `/health` (`version`, web-ui seit #1382), der Updater-Gate wartet darauf. Ungesetzt ⇒ `unknown`. In `docker-compose.yaml` bewusst nicht gesetzt (ein leerer Wert würde den Stempel überschreiben); im Projekt-`.env` pinnt er nur das Image-Tag. |
+| `IDARIA_VERSION` | Build-Stempel, von `publish-images.yml` ins Image geschrieben. Kernel und web-ui melden ihn über `/health` (`version`, web-ui seit #1382), der Updater-Gate wartet darauf. Ungesetzt ⇒ `unknown`. In `docker-compose.yaml` bewusst nicht gesetzt (ein leerer Wert würde den Stempel überschreiben); im Projekt-`.env` pinnt er nur das Image-Tag. |
 | `IDARIA_UPDATER_URL` / `IDARIA_UPDATER_TOKEN` | Updater-Sidecar aus `docker-compose.update.yaml`. Ungesetzt ⇒ Admin → Update ist notify-only. Token ≥ 16 Zeichen, Pflicht sobald die URL gesetzt ist. |
 | `IDARIA_RELEASE_REPO` | `owner/repo` für den „neueres Release?“-Check, Default `byte5ai/idaria`. |
 | `IDARIA_RELEASE_TOKEN` | Optionaler PAT für denselben Check. Unauthentifiziert erlaubt GitHub 60 Requests/h pro IP, geteilt hinter einem NAT. Ein fehlgeschlagener Check wird negativ gecacht (`update/releaseLookup.ts`): 1 min, verdoppelt bis 5 min, oder bis `retry-after` / `x-ratelimit-reset` bei 403/429; „Jetzt prüfen“ (`?refresh=true`) umgeht die Wartezeit. |
@@ -7410,7 +7410,7 @@ Siehe §3 „Ersteinrichtung `POST /api/v1/auth/setup`“ und `docs/security-arc
 
 | Variable | Wirkung |
 |---|---|
-| `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Die Middleware generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
+| `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Der Kernel generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
 | `IDARIA_DESKTOP_EMBEDDED` | `true`/`false`, Default `false`. Setzt **nur** der Supervisor der Desktop-App. Zusammen mit einer Loopback-`HOST` braucht der Wizard kein Token. Allein wirkt der Schalter nicht, und `HOST=127.0.0.1` ohne ihn auch nicht (Reverse-Proxy auf demselben Host). Nicht auf Servern setzen. |
 | `HOST` | Bind-Adresse des Kernels, Default `::`. Für die Setup-Token-Ausnahme zählt nur eine literale Loopback-Adresse (`127.0.0.0/8`, `::1`, `::ffff:127.x`), kein `localhost`. |
 | `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
@@ -7432,8 +7432,8 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 
 | Variable | Wirkung |
 |---|---|
-| `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess der Middleware, mit deren OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/admin/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-source`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`middleware/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Middleware-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `middleware/.env`. |
-| `MCP_STDIO_RUN_AS` | Optional, POSIX-Benutzername (#2306, ADR-0270). Jedes stdio-MCP-Kind startet über `sudo -n -E -H -u <user> --`; das Image setzt `idaria-mcp`, legt den System-User an und liefert die sudoers-Regel (`node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`, `!use_pty`, `runcwd=~`). Das Kind läuft unter eigener UID: kein Lesen von `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`, Provider-Keys) und kein Zugriff auf `/data` (Entrypoint setzt `0700`). Gesetzt und der Wechsel klappt nicht (Probe `sudo … -- true`, Erfolg gecacht, Fehler 30 s): Connect wird mit `code: stdio_isolation_unavailable` abgewiesen (Discover → 502 `mcp_discover_failed`), kein Prozess, kein Fallback. Ungesetzt (from-source, Desktop): Kind läuft unter dem Middleware-User. Die Env des Kinds ist immer bereinigt: SDK-Basis + `LANG`/`LC_ALL`/`LC_CTYPE`/`TZ` + Config-Env der Zeile (`stdioLaunch`). Ein `/bin/sh`-Shim setzt `umask 077` und pro Server einen eigenen npm-Cache (`$HOME/.npm-cache/<sha256(id)[:16]>`); er ist zugleich Supervisor (#2329, ADR-0317): Server in eigener Prozessgruppe (`setsid`), bei SIGTERM oder totem sudo-Elternprozess TERM an die Gruppe, nach `MCP_STDIO_STOP_GRACE_S` (3 s) KILL — kein Waisenprozess unter `idaria-mcp`. Alle stdio-Server teilen den einen User und können gegenseitig ihre Config-Werte lesen (Restrisiko ADR-0270). Netz und CPU teilt das Kind weiter mit der Middleware. `GET /mcp-servers` meldet `stdioIsolationError`, wenn die Probe scheitert. |
+| `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess des Kernels, mit dessen OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/admin/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-source`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`kernel/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Kernel-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `kernel/.env`. |
+| `MCP_STDIO_RUN_AS` | Optional, POSIX-Benutzername (#2306, ADR-0270). Jedes stdio-MCP-Kind startet über `sudo -n -E -H -u <user> --`; das Image setzt `idaria-mcp`, legt den System-User an und liefert die sudoers-Regel (`node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`, `!use_pty`, `runcwd=~`). Das Kind läuft unter eigener UID: kein Lesen von `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`, Provider-Keys) und kein Zugriff auf `/data` (Entrypoint setzt `0700`). Gesetzt und der Wechsel klappt nicht (Probe `sudo … -- true`, Erfolg gecacht, Fehler 30 s): Connect wird mit `code: stdio_isolation_unavailable` abgewiesen (Discover → 502 `mcp_discover_failed`), kein Prozess, kein Fallback. Ungesetzt (from-source, Desktop): Kind läuft unter dem Kernel-User. Die Env des Kinds ist immer bereinigt: SDK-Basis + `LANG`/`LC_ALL`/`LC_CTYPE`/`TZ` + Config-Env der Zeile (`stdioLaunch`). Ein `/bin/sh`-Shim setzt `umask 077` und pro Server einen eigenen npm-Cache (`$HOME/.npm-cache/<sha256(id)[:16]>`); er ist zugleich Supervisor (#2329, ADR-0317): Server in eigener Prozessgruppe (`setsid`), bei SIGTERM oder totem sudo-Elternprozess TERM an die Gruppe, nach `MCP_STDIO_STOP_GRACE_S` (3 s) KILL — kein Waisenprozess unter `idaria-mcp`. Alle stdio-Server teilen den einen User und können gegenseitig ihre Config-Werte lesen (Restrisiko ADR-0270). Netz und CPU teilt das Kind weiter mit dem Kernel. `GET /mcp-servers` meldet `stdioIsolationError`, wenn die Probe scheitert. |
 | `PLUGIN_SOURCES` | JSON-Liste `[{name,url,token?}]` der Plugin-Quellen (Hub-Quellen). Wird **nur beim ersten Boot** gelesen (#1483): `seedPluginSourcesOnFirstBoot` schreibt die Liste nach `platform_settings` → `plugin_source.list`; danach verwaltet die Admin-Oberfläche (Plugin-Quellen) sie, und eine geleerte Liste bleibt über Neustarts leer. Ungesetzt → `registry.idaria.ai` (ADR-0365; ältere Instanzen mit `hub.idaria.ai` laden dort weiter); `'[]'` → Instanz ohne Quelle (ZIP-Upload geht weiter). DB-loser Boot seedet weiterhin bei jedem Start. |
 | `PLUGIN_SOURCE_FETCH_TIMEOUT_MS` | Deadline für den Index-Abruf einer Quelle, Body inklusive (#1458). Default `5000`, Werte über `8000` werden geklemmt, damit `GET /api/v1/store/plugins` unter dem 10-s-Budget der Web-UI (`RSC_FETCH_TIMEOUT_MS`) antwortet. Ergebnisse cacht `PluginSourceClient` pro Quelle (5 min ok, 60 s Fehler), parallele Anfragen teilen einen Abruf, jede Admin-Änderung leert den Cache. Artefakt-Downloads haben eine eigene 120-s-Deadline. |
 | `MCP_RESCAN_INTERVAL_MS` | Intervall des periodischen Re-Scans aller aktiven MCP-Server in ms (`src/index.ts`), Default 6 h, `0` schaltet ihn ab. Prüft bei jedem Lauf dieselbe Outbound-Regel und denselben stdio-Schalter wie ein manueller Discover. |
@@ -7447,7 +7447,7 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 
 Die Outbound-Regel für administrator-konfigurierte MCP-Ziele (Registry-URL, `http`-/`sse`-Endpoint) hat keine Env-Variable: Link-Local- und Cloud-Metadata-Ziele werden immer abgewiesen (400 bzw. 502 mit `code: blocked_host`), private und Loopback-Adressen bleiben erlaubt.
 
-### Test-Schalter (nicht von der Middleware gelesen)
+### Test-Schalter (nicht vom Kernel gelesen)
 
 Vier Variablen steuern nur Testverhalten, stehen aber in `.env.example`, weil
 AGENTS.md jede Env-Variable an einer Stelle dokumentiert haben will:
@@ -7473,7 +7473,7 @@ weil das README die Variable nennt.
 **Sichtbarkeit (#1508, #1507).** `GET /api/v1/admin/runtime/privacy-posture`
 (hinter `requireAuth`, nicht in `/health`) liefert
 `{ shield_active, force_shielded, provider_ids, name_detector }` aus
-`middleware/src/plugins/privacyPosture.ts`. `force_shielded` vergleicht exakt
+`kernel/src/plugins/privacyPosture.ts`. `force_shielded` vergleicht exakt
 wie `resolveEffectivePrivacyMode`. Der Privacy-Picker im Store
 (`web-ui/app/_components/store/PrivacyModePicker.tsx`) zeigt damit "Locked by
 org policy" statt eines wirkungslosen Bypass; `shield_active: false` (kein
@@ -7545,7 +7545,7 @@ Backfill für Altbestände ohne Flag (§13).
 ### Abo-CLI-Turn-Budget (OM-104, Beta-Runde 5)
 
 Wird vom `@idaria/orchestrator`-Package gelesen (`resolveCliSpawnTimeoutMs()` in
-`cliChatAgent.ts`), nicht über `config.ts`, weil das Package die Middleware-Config
+`cliChatAgent.ts`), nicht über `config.ts`, weil das Package die Kernel-Config
 nicht importieren kann.
 
 | Variable | Wirkung |
@@ -7587,13 +7587,13 @@ Details: `docs/security-architecture.md` §3b.
 
 ### Web-UI: Frame-Freigabe (`UI_FRAME_ANCESTORS`)
 
-Gelesen vom **web-ui**-Prozess, nicht von der Middleware:
+Gelesen vom **web-ui**-Prozess, nicht vom Kernel:
 `web-ui/proxy.ts` setzt die Admin-UI-Header pro Request aus
 `web-ui/app/_lib/securityHeaders.ts`.
 
 | Variable | Wirkung |
 |---|---|
-| `UI_FRAME_ANCESTORS` | CSP-`frame-ancestors`-Quellenliste für alle Administrator-Seiten, z. B. `"'self' https://teams.microsoft.com"` (ganzen Wert in doppelte Anführungszeichen setzen). Ungesetzt: `frame-ancestors 'none'` plus `X-Frame-Options: DENY`. Gesetzt: ersetzt `'none'`, `X-Frame-Options` entfällt, weil es keine Freigabeliste kennt. Ungültige Werte (`;`, `,`, andere Schlüsselwörter, Steuerzeichen) werden mit Warnung im web-ui-Log ignoriert, der Default bleibt. `/p/*` und `/bot-api/*` behalten immer die Header der Middleware. Pro Request gelesen, wirkt also ohne Rebuild auf einem veröffentlichten Image. |
+| `UI_FRAME_ANCESTORS` | CSP-`frame-ancestors`-Quellenliste für alle Administrator-Seiten, z. B. `"'self' https://teams.microsoft.com"` (ganzen Wert in doppelte Anführungszeichen setzen). Ungesetzt: `frame-ancestors 'none'` plus `X-Frame-Options: DENY`. Gesetzt: ersetzt `'none'`, `X-Frame-Options` entfällt, weil es keine Freigabeliste kennt. Ungültige Werte (`;`, `,`, andere Schlüsselwörter, Steuerzeichen) werden mit Warnung im web-ui-Log ignoriert, der Default bleibt. `/p/*` und `/bot-api/*` behalten immer die Header des Kernels. Pro Request gelesen, wirkt also ohne Rebuild auf einem veröffentlichten Image. |
 
 Details: `docs/security-architecture.md` §10h.
 
@@ -7614,7 +7614,7 @@ werden verweigert; was verweigert wurde, listet
 |---|---|
 | `ADMIN_TOOLS_DAILY_MODEL_CALLS` | Tagesbudget (Modellaufrufe pro 24 h) aller Administrator-Jobs zusammen. Default `20000`. |
 | `MAINTENANCE_DAILY_MODEL_CALLS` | Tagesbudget aller Maintenance-Runs zusammen (nur `embed`). Default `200000`. |
-| `IDARIA_CLI_PROFILE` | `auto` (Default), `isolated` oder `inherit`: Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns. `auto` isoliert, wo der Login mitkommt (im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil); bei einem macOS-Keychain-Login bleibt die Umgebung, der Boot sagt es (`[cli-profile] …`). Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** läuft die Middleware in einer Shell, deren `CLAUDE_CONFIG_DIR` auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` zeigt (etwa aus einer Agent-Sitzung), `IDARIA_CLI_PROFILE=inherit` setzen oder `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
+| `IDARIA_CLI_PROFILE` | `auto` (Default), `isolated` oder `inherit`: Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns. `auto` isoliert, wo der Login mitkommt (im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil); bei einem macOS-Keychain-Login bleibt die Umgebung, der Boot sagt es (`[cli-profile] …`). Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** läuft der Kernel in einer Shell, deren `CLAUDE_CONFIG_DIR` auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` zeigt (etwa aus einer Agent-Sitzung), `IDARIA_CLI_PROFILE=inherit` setzen oder `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
 
 ### Answer-Faktenprüfung (`FACT_CHECK_*`)
 
@@ -7632,7 +7632,7 @@ Setup-Felder, nicht mehr die Env.
 | `FACT_CHECK_MAX_RETRIES` / `fact_check_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Helfer, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
 | `FACT_CHECK_RESAMPLE_ON_BORDERLINE` / `fact_check_resample_on_borderline` | `false` schaltet in `enforce` die zweite Stichprobe für Grenzfall-Antworten ab (nur `chat()`); jeder andere Wert lässt sie an. Default `true`. Die Stichprobe führt, wie der Retry, keinen aufgezeichneten externen Call erneut aus. Wie alle `FACT_CHECK_*` nur beim ersten Boot übernommen. |
 
-### `middleware/config.ts` — alle Env-Variablen mit zod-Schema
+### `kernel/config.ts` — alle Env-Variablen mit zod-Schema
 
 ```
 # Required
@@ -7645,7 +7645,7 @@ MAX_TOOL_ITERATIONS=12
 HELPER_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
 HELPER_MAX_TOKENS=16000
 HELPER_MAX_ITERATIONS=16
-SKILLS_DIR=../skills                # relativ zum middleware root
+SKILLS_DIR=../skills                # relativ zum kernel root
 # Verzeichnis-Fassade (ADR-0416): keine Env-Variable. Die Tagesgrenze ist die Instanz-Einstellung
 # platform_settings.directory_resolve_daily_limit (Standard 2000), heute nur per SQL änderbar.
 # Memory
@@ -7775,7 +7775,7 @@ Feld des Plugins → `IDARIA_EMBEDDING_MODEL_DIR` → `PLATFORM_DATA_DIR/embeddi
 → legacy `var/embedding-models`.
 
 **Warum es diese Variable gibt.** Der alte Default `var/embedding-models` ist
-*relativ* und löst gegen das Arbeitsverzeichnis der Middleware auf — in der
+*relativ* und löst gegen das Arbeitsverzeichnis des Kernels auf — in der
 Desktop-App ist das `<app bundle>/Resources/idaria/middleware`, also **innerhalb
 der signierten Anwendung**. Der Download von ~129 MB dorthin gelingt und
 invalidiert dabei die Code-Signatur; Gatekeeper verweigert dann den nächsten
@@ -7811,7 +7811,7 @@ fetch-model` benutzt dieselbe Auflösung, statt sie nachzubauen.
 
 ### Prompt-PII-Masking (#361): C1-Transformer-Detector (GLiNER-Sidecar)
 
-Das Privacy-Shield-Plugin (`middleware/packages/harness-plugin-privacy-shield`,
+Das Privacy-Shield-Plugin (`kernel/packages/harness-plugin-privacy-shield`,
 Manifest 0.4.0) maskiert bei aktiviertem Setup-Field `mask_user_prompt`
 (default **off**) PII-Spans im freien User-Prompt durch Pseudonyme, bevor der
 Text die LLM-Wire kreuzt; die Realwerte werden server-seitig in der finalen
@@ -7821,7 +7821,7 @@ Antwort restauriert. Zwei Detektor-Tiers:
   Beträge, Daten), immer aktiv, wirft nie.
 - **C1** — Transformer-Tier für Personennamen + Freiform-Adressen:
   `src/c1Detector.ts` (`createC1HttpDetector`, Detector-Id `c1-gliner`)
-  spricht den GLiNER-Inference-Sidecar `middleware/sidecars/pii-detector/`
+  spricht den GLiNER-Inference-Sidecar `kernel/sidecars/pii-detector/`
   über `POST /detect` an. Injection über den bestehenden
   `createPrivacyShieldService({c1Detector})`-Slot — **keine** Änderungen an
   `service.ts` / AgentRuntime; `promptMask.ts` wurde nur durch den
@@ -7861,14 +7861,14 @@ Manuelles E2E (dev):
    Turn läuft auf C0 weiter (E-Mail/IBAN etc. weiterhin maskiert).
 5. `mask_user_prompt: off` ⇒ byte-identisches Legacy-Verhalten.
 
-Tests: `middleware/test/privacyPromptC1Detector.test.ts` (Client-Kontrakt +
+Tests: `kernel/test/privacyPromptC1Detector.test.ts` (Client-Kontrakt +
 Service-Komposition), `privacyPromptMask.test.ts` (Seam/Degrade generisch,
 inkl. Regression: Overlap-Verlierer-Spans behalten ihre unbedeckten Reste —
 ein langer C1-Adress-Span wird nie mehr komplett verworfen, nur weil ein
 kurzer C0-Treffer in ihm liegt).
 
 Recorded Validation-Run (2026-07-10, alle drei Detector-Sets × 6 Locales):
-`middleware/packages/harness-plugin-privacy-shield/src/validation/RESULTS.md`
+`kernel/packages/harness-plugin-privacy-shield/src/validation/RESULTS.md`
 — de/en/it bestehen ALLE Gates auf `c0+c1`; es/fr/nl scheitern an
 dokumentierten C0-Locale-Lücken (Beträge/Daten/Telefonformate). Flag-Policy
 unverändert: Tabellen müssen vor dem Flag-Flip pro Locale auf Issue #361
@@ -8759,7 +8759,7 @@ Für die idaria-UI-Canvas-Fläche (Spec: `byte5ai/idaria-ui` `CONCEPT.md` v0.15 
 `docs/implementation-plan.md`) wurde die SDK-Typ-Fläche **rein additiv**
 erweitert. Bestehende Channels sind unberührt — sie deklarieren die neue
 `'canvas'`-Capability nie und ignorieren die `surface_*`-Arme per Default
-(kein exhaustiver `assertNever`-Consumer in der middleware). Konkret:
+(kein exhaustiver `assertNever`-Consumer im Kernel). Konkret:
 
 - **`ChatStreamEvent`** (`harness-channel-sdk/src/chatAgent.ts`) bekommt die
   `surface_*`-Familie via `| SurfaceStreamEvent` (`surface.ts`):
@@ -8912,7 +8912,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
   in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
   dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste
-  (`middleware/assets/boilerplate/{integration,tool}/CLAUDE.md`): Empfänger und Text eines
+  (`kernel/assets/boilerplate/{integration,tool}/CLAUDE.md`): Empfänger und Text eines
   Direktversands nie aus Modell- oder Agent-Schritt-Ausgaben; Upload-Bytes nie in Tool-Ergebnis,
   Log, Laufkontext oder Memory.
 - **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
@@ -9040,7 +9040,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   Beide auf den Kernel-Scope verengen (OAuth: Hydration „newest wins“ über die
   Scopes vorher prüfen).
 
-- **croner-`?`-Kompatibilität (`middleware/src/scheduler/cronerCompat.ts`).** Unter croner 11
+- **croner-`?`-Kompatibilität (`kernel/src/scheduler/cronerCompat.ts`).** Unter croner 11
   ist `?` ein Alias für `*`; der Kernel ersetzt es weiter wie croner 9.x durch den Feldwert zum
   Konstruktionszeitpunkt, damit gespeicherte Routinen, Agent-Schedules und Trigger ihren Takt
   behalten. Geprüft 2026-11-25: kein Plugin-Manifest nutzt `?`, die Live-Datenbanken sind
@@ -9052,7 +9052,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   Schritt 0 (#2179): Postgres-Beine der Memory-Suiten laufen in CI, Namens-Guard
   `test:pg:names`, `PG_TEST_FLOOR` auf 721. Die Schritte 1–6 sind gebaut (4 und 5: #2323,
   6: Mutationsnachweis, `docs/testing/memory-acl-mutation-record.md`):
-  1. Zugriffsmatrix als Code (`middleware/test/memoryAccess/`): eine gesäte Welt mit Canary
+  1. Zugriffsmatrix als Code (`kernel/test/memoryAccess/`): eine gesäte Welt mit Canary
      pro Item und einem handgeschriebenen Orakel für `off`/`enforce`/`enforce-strict`/`members`.
   2. ACL-Contract-Suite über In-Memory und Postgres. Heute prüft keine Postgres-Suite
      `sharedOnly`, `viewerAgentSlug`, `addOwner`/`removeOwner` oder
@@ -9210,15 +9210,15 @@ UI-Bundle existiert: die Server-Komponente fragt
 (`web-ui/app/_lib/pluginUiBundle.ts`, Pfad gemeinsam mit dem Frame über
 `pluginUiEntryPath` in `web-ui/app/_lib/pluginId.ts`) und ruft bei einer
 404-Antwort `notFound()` in der Page-Datei selbst auf — dadurch echte
-HTTP-404 plus idaria-404-Seite statt Roh-JSON im Frame. Die Middleware
+HTTP-404 plus idaria-404-Seite statt Roh-JSON im Frame. Der Kernel
 selbst wurde nicht geändert; `/p/<id>/ui/*` antwortet API-Aufrufern
 weiterhin mit `{"error":"plugin_ui_not_found"}` als JSON. Der
 HEAD-Vertrag, auf dem die Probe aufsetzt, ist in
-`middleware/test/pluginUiStaticServing.test.ts` festgenagelt.
+`kernel/test/pluginUiStaticServing.test.ts` festgenagelt.
 
 Bewusst offen geblieben:
 
-- **Fail-open bei Middleware-Störung.** Nur eine eindeutige 404 gilt als
+- **Fail-open bei Kernel-Störung.** Nur eine eindeutige 404 gilt als
   „kein UI“. 5xx, Timeout und tote Verbindung rendern den Frame weiter,
   damit ein Ausfall nicht als „Plugin existiert nicht“ erscheint. Preis:
   während einer Störung kann der Frame das Roh-JSON wieder anzeigen — jetzt
@@ -9230,7 +9230,7 @@ Bewusst offen geblieben:
   JSON in den Frame; das Gate deckt nur das Dokument ab.
 
 Gegenmittel, falls das auffällt (im Triage von #1454 als Option 6 notiert,
-höchstens eines davon): in `middleware/src/routes/pluginUiStatic.ts` bei
+höchstens eines davon): in `kernel/src/routes/pluginUiStatic.ts` bei
 Dokument-Anfragen (`Sec-Fetch-Dest: iframe|document` bzw. `Accept: text/html`)
 einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
@@ -9337,7 +9337,7 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   `setupRouteConcurrency.pg.test.ts`). Der Floor in `.github/workflows/ci.yml` bleibt bis
   dahin auf dem Wert von `main` (`372`) und wird dann einmal auf den gemessenen `ran=`-Wert
   des `test:pg`-Schritts gezogen (lokal mit diesem Stand: `ran=396`, `skipped=0`).
-- **`middleware/src/services/graph/migrations/` löschen** — 4 Dateien, byte-identisch mit
+- **`kernel/src/services/graph/migrations/` löschen** — 4 Dateien, byte-identisch mit
   KG-neon 0002/0004/0012/0013; kein Runner liest sie (die Graph-Migrationen laufen über die
   `harness-knowledge-graph-neon`-Serie; #875 hat die dort gestrandete 0009 gerettet). Seit
   2026-09-29 schlägt der `schema`-Job fehl, sobald dort etwas anderes liegt als diese vier
@@ -9394,15 +9394,15 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   Electron 44 also Node 24.21.0 — keine Electron-Linie, die noch Sicherheitsfixes bekommt, hat
   Node 22. Server-Images, Entwicklung, CI und der Desktop-Release-Build, der den Kernel
   installiert und baut, bleiben auf Node 22 (`docs/security-architecture.md` §4a). `engines` in
-  `middleware/package.json` bleibt deshalb `>=22.13.0 <23`: Mit `engine-strict`
-  (`middleware/.npmrc`) ist es ein Install-Gate für genau diese Toolchain, wie
+  `kernel/package.json` bleibt deshalb `>=22.13.0 <23`: Mit `engine-strict`
+  (`kernel/.npmrc`) ist es ein Install-Gate für genau diese Toolchain, wie
   `scripts/check-node-version.mjs` vor `npm install` und `npm test`. Die Desktop-Laufzeit geht
   durch keins von beiden; eine Node-24-Freigabe dort öffnete nur die Toolchain. Der Job
   `desktop (typecheck + test)` läuft auf Node 24, weil der Shell-Code im Electron-Hauptprozess
   läuft. Den Kernel prüfen unter Electrons Node bisher nur „Verify native modules load under the
   Electron ABI“ (`desktop-apps.yml`) und der Start einer gebauten App. **Offen:** ein CI-Bein,
   das wie der Release-Build unter Node 22 installiert und baut und dann die Unit-Suite mit
-  Electrons Binary startet, an `npm test` und seinem `pretest`-Guard vorbei, aus `middleware/`:
+  Electrons Binary startet, an `npm test` und seinem `pretest`-Guard vorbei, aus `kernel/`:
   `ELECTRON_RUN_AS_NODE=1 ../desktop/node_modules/.bin/electron --import tsx --test …`
   (Electron lädt sein Binary beim ersten Aufruf herunter). Electrons Binary statt
   `setup-node@24`, weil Electrons Node gegen BoringSSL gebaut ist: `node:crypto` kennt dort 28
@@ -9419,7 +9419,7 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   Root-`package-lock.json` ohne `package.json` kann weg; der Audit-Schritt installiert
   `npm@latest` ungepinnt.
 - **Typecheck-Ratchet `test/` + `scripts/` (#573): 347 bekannte Fehler in 120 Dateien**
-  (`middleware/test-typecheck-baseline.json`, Stand 2026-09-29). `npm run typecheck:test`
+  (`kernel/test-typecheck-baseline.json`, Stand 2026-09-29). `npm run typecheck:test`
   blockt nur *neue* Fehler. Abbau: `npm run typecheck:test -- --report`, fixen,
   `-- --update` senkt die Baseline (nie erhöhen). Ziel: leere Baseline, dann den Ratchet
   durch ein hartes `tsc -p test/tsconfig.json` ersetzen, wie `desktop` es mit
@@ -9445,13 +9445,13 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   (`idpLogout.url`, `web-ui/app/_components/AuthBadge.tsx`) wird ungeprüft angesteuert. Eigene
   Vertrauensgrenze; Härtung z. B. per Allowlist der konfigurierten IdP-Hosts.
 - **`/login/:id/start` ohne Längenlimit für `return`.** Der Web-UI-Helper begrenzt auf 2048
-  Zeichen; ein direkter Link auf die Middleware-Route ist unbegrenzt (landet im OIDC-State-Cookie).
+  Zeichen; ein direkter Link auf die Kernel-Route ist unbegrenzt (landet im OIDC-State-Cookie).
 
 ### Öffentliche Sicherheitsaussagen: was nach dem Abgleich offen ist (2026-10)
 
 README, `docs/architecture.md`, `docs/security-architecture.md` und
 `CITATION.cff` beschreiben seit 2026-10-01 nur noch, was der Code durchsetzt
-(Wächter: `middleware/test/docsClaimsGuard.test.ts`, Checkliste §11). Die
+(Wächter: `kernel/test/docsClaimsGuard.test.ts`, Checkliste §11). Die
 Privacy-Shield-Aussagen sind seit 2026-10-02 so gebaut: erst, welche
 Modellanfragen der Shield bei welcher Einstellung maskiert (die des Turns
 selbst), dann ein Satz, dass jeder andere Modellaufruf seinen Text so
@@ -9529,7 +9529,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   maskiert Antworten über `maskReplayedAnswer` nach derselben Regel.
 - **Plugin-Permissions sind keine Sandbox.** Die Manifest-`permissions`
   schalten nur die `PluginContext`-Accessoren frei. Ein Plugin läuft als
-  vertrauenswürdiges JavaScript im Middleware-Prozess und erreicht globales
+  vertrauenswürdiges JavaScript im Kernel-Prozess und erreicht globales
   `fetch`, `node:fs` und jede andere Node-API (`src/platform/pluginContext.ts`
   sagt das selbst). Für echte Durchsetzung: Isolation (Worker oder Prozess mit
   eingeschränkten Modulen) oder ein Import-Gate beim Upload.
@@ -9629,8 +9629,8 @@ nach URL-Präfix, und `CONTAINERS`+`POST` reichen allein schon für einen
 privilegierten Container mit Host-Mounts. Die Grenze ist deshalb die
 Erreichbarkeit: Der Proxy hängt nur am `internal`-Netz `idaria-control` (ohne
 Bridge-Adresse auf dem Host, ohne IPv6), das außer ihm nur der `updater` betritt.
-Der Updater ist per Design root-äquivalent, und die Middleware hält sein Token.
-Jeder Code im Middleware-Prozess, In-Process-Plugins eingeschlossen, kann damit
+Der Updater ist per Design root-äquivalent, und der Kernel hält sein Token.
+Jeder Code im Kernel-Prozess, In-Process-Plugins eingeschlossen, kann damit
 ein Update auf ein beliebiges Release-Tag anstoßen. Offen:
 
 - **Exakte Methoden-/Pfad-Allowlist und Loopback-Bind.** Eine eigene
@@ -9654,7 +9654,7 @@ ein Update auf ein beliebiges Release-Tag anstoßen. Offen:
 - **Control-Plane-Hostnamen im Plugin-Egress sperren.**
   `extractOutboundAllowlist` (`platform/pluginContext.ts`) nimmt jeden String als
   Host an, und die Static-Allow-List-Modi von `ctx.http` vertrauen benannten Hosts
-  ohne SSRF-Guard. `docker-socket-proxy` löst aus der Middleware nicht mehr auf;
+  ohne SSRF-Guard. `docker-socket-proxy` löst aus dem Kernel nicht mehr auf;
   `updater` bleibt erreichbar (Bearer-Token nötig). Ein hartes Deny für beide
   Namen im Host-Matcher wäre billige Defense in Depth.
 - **Nicht geprüfte Runtimes.** Die Isolation des Control-Netzes ist auf
@@ -9669,11 +9669,11 @@ ein Update auf ein beliebiges Release-Tag anstoßen. Offen:
   Nonce pro Request aus `web-ui/proxy.ts` für `script-src`; das zwingt aber jede
   Seite in dynamisches Rendering und muss vorher gemessen werden. `style-src`
   bräuchte zusätzlich `'unsafe-inline'` wegen der `style`-Attribute.
-- **Keine zentralen Antwort-Header in der Middleware.** Plugin-UIs
+- **Keine zentralen Antwort-Header im Kernel.** Plugin-UIs
   (`pluginUiStatic.ts`, `withIframeSafeHeaders`) und die Builder-Preview setzen
   eigene; die übrigen `/api/*`-Antworten, die über `/bot-api/*` ankommen,
   tragen weder `nosniff` noch eine Frame-Policy. Die web-ui lässt `/bot-api/*`
-  absichtlich unverändert (§10h), die Lücke gehört also in die Middleware.
+  absichtlich unverändert (§10h), die Lücke gehört also in den Kernel.
 - **Publish-Container von vor den Limits** laufen ohne Limits weiter, bis eine
   neue Version sie ersetzt: `DockerPublishRuntime.deploy()` fasst bestehende
   Versionen nie an (Unveränderlichkeit), und ein `docker update` dort würde
@@ -9709,7 +9709,7 @@ Adapter falsch konfiguriert ist. Offen:
 
 ### Anmelde-Rate-Limit: was offen ist
 
-- **Verteilter Limiter (Redis oder Postgres), sobald die Middleware mit mehr als einer
+- **Verteilter Limiter (Redis oder Postgres), sobald der Kernel mit mehr als einer
   Replica läuft.** Heute zählt jeder Prozess für sich, N Replicas vervielfachen jede
   Grenze (§10m, wie beim API-Key-Limiter in §9).
 - **Fly: `header:Fly-Client-IP` einmal Ende-zu-Ende gegen eine idaria-Installation
@@ -9727,7 +9727,7 @@ Adapter falsch konfiguriert ist. Offen:
   `[auth] login refused` muss die echte Adresse zeigen. Wäre der Header fälschbar,
   bliebe gegen Rateversuche auf ein Konto nur die globale Grenze: bis zu 300 Versuche
   pro Minute statt etwa 30 pro Stunde (§10m „A key the client can choose“).
-  Voraussetzung bleibt, dass web-ui die Middleware über `.internal` erreicht
+  Voraussetzung bleibt, dass web-ui den Kernel über `.internal` erreicht
   (`MIDDLEWARE_URL` in `fly/deploy.sh`): Über `.flycast` säße der Fly-Proxy
   dazwischen und würde den Header vermutlich auf web-ui's eigene Adresse setzen.
   Bestehende Fly-Installationen, die über den Updater aktualisieren, bekommen den
@@ -9742,10 +9742,10 @@ Adapter falsch konfiguriert ist. Offen:
   vertrauenswürdige Browser-Adresse durch web-ui hindurch; der Next.js-Proxy sieht die
   Socket-Adresse des Browsers nicht, sobald ein `X-Forwarded-For` mitkommt. Denkbar:
   ein eigener Server-Wrapper um Next, der die Socket-Adresse in einen internen Header
-  schreibt, den die Middleware nur vom web-ui-Peer annimmt.
+  schreibt, den der Kernel nur vom web-ui-Peer annimmt.
 - **Session-Signing-Key rotieren: kein Werkzeug.** Der Notfall-Hebel, der alle
   Geräte-Cookies und alle Sessions auf einmal beendet, ist ein neuer
-  `core:auth/session_signing_key` im Vault (fehlt der Eintrag, erzeugt die Middleware
+  `core:auth/session_signing_key` im Vault (fehlt der Eintrag, erzeugt der Kernel
   beim Start einen neuen). Der Vault ist eine verschlüsselte Datei; einen einzelnen
   Eintrag zu ersetzen oder zu löschen, geht heute nur mit eigenem Code. Ein
   Admin-Kommando dafür fehlt.
@@ -9863,7 +9863,7 @@ Stand nach dem Fix „Tool-Fehler an den Dispatch-Nähten“ (§11,
 ### Hub-Publish der In-Tree-Plugins (#1075)
 
 Nur `@idaria/plugin-office` und `@idaria/plugin-web-search` gehen aus
-`middleware/packages/` auch auf den Hub (`docs/creating-plugins.md` §8). Der
+`kernel/packages/` auch auf den Hub (`docs/creating-plugins.md` §8). Der
 Hub serviert office 0.1.2 und web-search 0.1.0 (`registry/index.json`, Stand
 2026-10-01). Das Repo steht bei office 0.1.4 (Formeln ohne gecachtes Ergebnis,
 Formel-Policy) und web-search 0.2.0 (Tool-Fehler über
@@ -11063,7 +11063,7 @@ Admin-UI unsichtbar UND unlöschbar:
 - Der Client (`web-ui/app/_lib/api.ts`) spiegelt `DatasetSummary` /
   `DatasetColumnSchema` / den unaggregierten Zweig von
   `DatasetQueryResult`, weil `web-ui` nicht gegen den
-  middleware-Workspace baut.
+  kernel-Workspace baut.
 - Die Zeilen-Vorschau paginiert **server-seitig** über `limit`/`offset`
   (25 pro Seite, Server clamped auf [1, 200]). Ein Datensatz fasst bis zu
   `MAX_DATASET_ROWS` (50 000) Zeilen — genau der Fall, gegen den
@@ -11110,12 +11110,12 @@ Randbedingungen für jede Variante:
 
 ### Pairing: `auth.mode: 'none'` bei leerer Provider-Liste (#293 follow-up)
 
-`PairingAuth` (`middleware/src/pairing/discovery.ts`) definiert `none` als
+`PairingAuth` (`kernel/src/pairing/discovery.ts`) definiert `none` als
 „Host nimmt unauthentifizierte Verbindungen an". Das trifft auf keinen Host zu:
 der Canvas-WebSocket authentifiziert jedes Upgrade (security-architecture §10d).
-Trotzdem melden der Middleware-Deskriptor (`buildPairingDescriptor`), die
+Trotzdem melden der Kernel-Deskriptor (`buildPairingDescriptor`), die
 mDNS-Ankündigung und `web-ui/app/pairing-discovery/route.ts` `none`, sobald die
-Provider-Liste leer ist — die Middleware auch ohne Postgres, wo `/api/v1/auth/*`
+Provider-Liste leer ist — der Kernel auch ohne Postgres, wo `/api/v1/auth/*`
 mit 503 antwortet. Die web-ui-Route tut das seit dem 503-Fix nur noch für eine
 tatsächlich leer gelieferte Liste; eine unlesbare beantwortet sie mit 503. Kein
 Auth-Bypass, aber der Client versucht es ohne Login und scheitert am 401.
@@ -11131,7 +11131,7 @@ Antwort gibt.
   einer Nachricht, die die Themenwechsel-Karte auslöst~~ — erledigt mit #2304
   (`PendingTopicDecision.storedAttachments`, idaria-channel-teams Unreleased).
 
-## 14. Commands (vom `middleware/`-Dir aus)
+## 14. Commands (vom `kernel/`-Dir aus)
 
 ```bash
 npm install                   # einmalig
@@ -11142,7 +11142,7 @@ npm run lint:fix              # eslint --fix
 npm run format                # prettier --write
 npm test                      # Node --test mit tsx-Loader
 npm run plugin-ui:css         # Plugin-UI-Stylesheet neu erzeugen (ADR 0066)
-npm run plugin-ui:css:check   # Drift-Check, läuft im middleware-CI-Job
+npm run plugin-ui:css:check   # Drift-Check, läuft im kernel-CI-Job
 ```
 
 `npm run build` baut zuerst die Workspace-Pakete in Abhängigkeitsreihenfolge,
@@ -11153,7 +11153,7 @@ Ein frischer Checkout braucht diese `dist/`-Exports auch für Tests.
 
 `.agents/setup` bereitet den Snapshot vor: Node aus der Root-`.nvmrc` für
 den Kernel, Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
-Lockfiles (das Admin-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Middleware-/Workspace-Build,
+Lockfiles (das Admin-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Kernel-/Workspace-Build,
 native SQLite-/Sharp-Probes sowie Docker Compose und Buildx. Installationen
 nutzen auf beiden Node-Versionen das mit Node 22 gelieferte npm, damit Desktop-
 Install-Skripte nicht von neueren npm-Approval-Defaults übersprungen werden.
@@ -11191,7 +11191,7 @@ Shell-Start, nicht nach jedem Verzeichniswechsel.
 Die Test-DSNs **nicht global exportieren** und `DATABASE_URL` nicht auf die
 Testdatenbank setzen: `npm test` würde PG-Suites parallel aktivieren, während
 die CI sie bewusst seriell und getrennt ausführt. Für den PG-Lauf aus
-`middleware/`:
+`kernel/`:
 
 ```bash
 GRAPH_PG_TEST_URL=postgresql://idaria:idaria@127.0.0.1:5432/idaria_test \
@@ -11207,7 +11207,7 @@ einen Helfer erreicht, ohne `.pg.test.ts` zu heißen. Gemischte Suiten werden
 geteilt (`foo.test.ts` + `foo.pg.test.ts`, gemeinsamer Code in einem Nicht-Test-Modul).
 Neue Postgres-Tests heben `PG_TEST_FLOOR` in `.github/workflows/ci.yml` auf den
 gemessenen `ran=`-Wert, den der Job `middleware` als Summe der Postgres-Shards ausgibt
-(ADR 0375). Regel: `middleware/test/README.md`.
+(ADR 0375). Regel: `kernel/test/README.md`.
 
 App-Server werden nicht automatisch gestartet. Bei Bedarf über
 `amp orb service start … --portal` betreiben, nicht per `nohup`/`&`.
@@ -11217,7 +11217,7 @@ ein lokaler Feature-Commit allein aktualisiert keinen Snapshot.
 
 ### Aktuell laufende Background-Tasks
 
-- `bmp0cq4cz` — Middleware-Dev (`tsx watch src/index.ts`)
+- `bmp0cq4cz` — Kernel-Dev (`tsx watch src/index.ts`)
 - `b837rubug` — Next.js-Dev-UI
 
 Beide überleben den Session-Clear nicht automatisch. Bei neuem Chat ggf.
@@ -11263,7 +11263,7 @@ Gute Einstiegs-Prompts, geordnet nach erwartetem Gewinn:
   `hr.employee` und `hr.department` in den Graph syncet. Füge einen
   Test dazu und verdrahte in `index.ts`."
 - "Baue ein `scripts/eval.ts`, das eine Liste fixer Prompts gegen die
-  laufende Middleware fährt und Antworten + Tool-Counts + Dauer
+  laufenden Kernel fährt und Antworten + Tool-Counts + Dauer
   protokolliert. Erstmal nur aufzeichnen, kein Diff noch."
 
 **Groß:**
@@ -11317,19 +11317,19 @@ Application-Permissions (Admin-Consent im Tenant): `Chat.Read.All`,
 
 Epic #860, Wave W1a. Ein Agent bekommt per Administrator-API eine eigene Microsoft-Teams-
 Identität — Entra-App-Registration → Azure Bot → Teams-App-Package → Tenant-Katalog →
-Team-Install — ohne dass die Middleware selbst je Graph/ARM spricht.
+Team-Install — ohne dass der Kernel selbst je Graph/ARM spricht.
 
 **Architektur (ein Choke-Point, ein Writer, eine State-Quelle):**
 
 | Baustein | Datei | Rolle |
 |---|---|---|
-| Migration | `middleware/migrations/0049_agent_teams_identities.sql` | 1 Identity/Agent (PK `agent_id`), global unique `bot_slug`, State-CHECK (7 Werte), Evidence-Spalten, `team_id` als Resume-Ziel. KEINE Secret-Spalte. |
-| Store | `middleware/src/platform/agentTeamsIdentityStore.ts` | Einziger Writer von `state`/`last_error`; exportiert DIE State-Union (`TEAMS_PROVISIONING_STATES`), die Runner+Router importieren. Query-Fehler surfacen (kein stilles `pending`). |
-| Accessor | `middleware/src/platform/teamsProvisionerService.ts` | Einzige `serviceRegistry.get('teamsProvisioner')`-Stelle (KERNEL_SERVICE_CALLER), gespiegelter Connector-Contract v0.3.1 (inkl. `getCatalogApp`), Duck-typed Error-Guards, Secret-Stripping, SingleTenant-Guard, `buildTeamsBotMessagingEndpoint()` → `https://<base>/api/teams/<botSlug>/messages`. |
-| Job-Runner | `middleware/src/services/teamsProvisioningJob.ts` | Async in-process, idempotenter Resume ab persistiertem State, bounded Retries (Throttle-Hint ≤ `maxRetryDelayMs`), ConsentMissing→`failed`+Scopes, ArmNotConfigured→bleibt `app_registered`+actionable `last_error`; Team-Konflikt-Enqueue wird `rejected`, nie fremdes Ergebnis. Halbe Installation (#2599): meldet der Install-Schritt `already-existed` in einem Ziel, in dem ein Install dieses Runners gescheitert ist (dieser oder ein früherer Lauf desselben Prozesses, `failedInstallTargets`), entfernt der Runner die App einmal pro Lauf aus Team bzw. Chat und installiert neu (`completeHalfInstall`); meldet Graph die entfernte App noch, wiederholt der Lauf mit Backoff (`TeamsHalfInstallPendingError`). Ohne `uninstallFromTeam`/`uninstallFromChat` im Connector bleibt es bei `installed` mit Log-Hinweis; ein Neustart vergisst die Markierung. `asBackgroundJob()` (Registry-Lifecycle, start() re-armt nach stop()). |
-| Package-Assets | `middleware/src/services/teamsAppPackageAssets.ts` | Liest `appPackage/{manifest.json.template,color.png,outline.png}` aus dem installierten channel-teams-Package, füllt Platzhalter template-getrieben, deterministische Teams-App-GUID pro Agent (Katalog-Idempotenz). |
-| Endpoints | `middleware/src/routes/adminAgents.ts` | `POST/GET /api/v1/admin/agents/:slug/teams-identity` — 202-async, `{ ok: true }`-Envelope, camelCase `teams_bot`-Projektion (paste-ready für `teams_bots[]`), 503/404/400/409-Reihenfolge korrekt, ehrliches `running`, Enqueue-Fehler landen in `last_error`. |
-| Boot-Wiring | `middleware/src/index.ts` (nach graphPool-Resolution) | Registriert `agentTeamsIdentityStore` + `teamsProvisioningJobRunner`, bindet `TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL` in den URL-Builder, `backgroundJobRegistry`, Resume offener Jobs (`listResumable`, nur mit `team_id`, `failed` bleibt geparkt). |
+| Migration | `kernel/migrations/0049_agent_teams_identities.sql` | 1 Identity/Agent (PK `agent_id`), global unique `bot_slug`, State-CHECK (7 Werte), Evidence-Spalten, `team_id` als Resume-Ziel. KEINE Secret-Spalte. |
+| Store | `kernel/src/platform/agentTeamsIdentityStore.ts` | Einziger Writer von `state`/`last_error`; exportiert DIE State-Union (`TEAMS_PROVISIONING_STATES`), die Runner+Router importieren. Query-Fehler surfacen (kein stilles `pending`). |
+| Accessor | `kernel/src/platform/teamsProvisionerService.ts` | Einzige `serviceRegistry.get('teamsProvisioner')`-Stelle (KERNEL_SERVICE_CALLER), gespiegelter Connector-Contract v0.3.1 (inkl. `getCatalogApp`), Duck-typed Error-Guards, Secret-Stripping, SingleTenant-Guard, `buildTeamsBotMessagingEndpoint()` → `https://<base>/api/teams/<botSlug>/messages`. |
+| Job-Runner | `kernel/src/services/teamsProvisioningJob.ts` | Async in-process, idempotenter Resume ab persistiertem State, bounded Retries (Throttle-Hint ≤ `maxRetryDelayMs`), ConsentMissing→`failed`+Scopes, ArmNotConfigured→bleibt `app_registered`+actionable `last_error`; Team-Konflikt-Enqueue wird `rejected`, nie fremdes Ergebnis. Halbe Installation (#2599): meldet der Install-Schritt `already-existed` in einem Ziel, in dem ein Install dieses Runners gescheitert ist (dieser oder ein früherer Lauf desselben Prozesses, `failedInstallTargets`), entfernt der Runner die App einmal pro Lauf aus Team bzw. Chat und installiert neu (`completeHalfInstall`); meldet Graph die entfernte App noch, wiederholt der Lauf mit Backoff (`TeamsHalfInstallPendingError`). Ohne `uninstallFromTeam`/`uninstallFromChat` im Connector bleibt es bei `installed` mit Log-Hinweis; ein Neustart vergisst die Markierung. `asBackgroundJob()` (Registry-Lifecycle, start() re-armt nach stop()). |
+| Package-Assets | `kernel/src/services/teamsAppPackageAssets.ts` | Liest `appPackage/{manifest.json.template,color.png,outline.png}` aus dem installierten channel-teams-Package, füllt Platzhalter template-getrieben, deterministische Teams-App-GUID pro Agent (Katalog-Idempotenz). |
+| Endpoints | `kernel/src/routes/adminAgents.ts` | `POST/GET /api/v1/admin/agents/:slug/teams-identity` — 202-async, `{ ok: true }`-Envelope, camelCase `teams_bot`-Projektion (paste-ready für `teams_bots[]`), 503/404/400/409-Reihenfolge korrekt, ehrliches `running`, Enqueue-Fehler landen in `last_error`. |
+| Boot-Wiring | `kernel/src/index.ts` (nach graphPool-Resolution) | Registriert `agentTeamsIdentityStore` + `teamsProvisioningJobRunner`, bindet `TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL` in den URL-Builder, `backgroundJobRegistry`, Resume offener Jobs (`listResumable`, nur mit `team_id`, `failed` bleibt geparkt). |
 
 **Secret-Custody:** Das Bot-Passwort verlässt den M365-Connector NIE — dessen Vault hält
 es unter `teams_bot_password:<appId>`; die Status-Projektion leitet den Ref
@@ -11560,7 +11560,7 @@ Modellseitig (nur im Kontext-Modus, sonst byte-identischer Prompt):
 
 `agents.context_memory` (Migration `0050_agent_context_memory_flag.sql`), `off` | `enforce` |
 `enforce-strict`, **Default `off`**. `off` plus optionales `origin` ⇒ jede Kombination aus
-alter/neuer Middleware und altem/neuem Channel-Plugin verhält sich wie heute, bis ein
+altem/neuem Kernel und altem/neuem Channel-Plugin verhält sich wie heute, bis ein
 Administrator umschaltet. Kein Flag-Day. Unbekannte/NULL-Werte lesen sich als `off`
 (deny-default), damit ein Rollback das Memory-Routing nicht ändert.
 
@@ -11766,7 +11766,7 @@ explizite Sichtbarkeit `private` (ADR-0183, Graph-Migration `0037`).
 
 ## Teams-E2E-Smoke: Provisioning-Kette gegen eine Wegwerf-Umgebung (W2a, #860 / #874, 2026-08-27)
 
-`middleware/scripts/smoke-teams-e2e.ts` (+ `-stage2.ts`, beide gitignored, weil sie
+`kernel/scripts/smoke-teams-e2e.ts` (+ `-stage2.ts`, beide gitignored, weil sie
 byte5-interne Endpunkte treffen). Zwei Stufen in einem Entrypoint:
 
 | Stufe | Was sie beweist | Netz/Seiteneffekte |
@@ -11795,7 +11795,7 @@ Einen Guard-Abbruch **niemals** durch Aufweichen des Guards "reparieren".
 
 ### Auf einen Scratch-Tenant zeigen — was gebraucht wird
 
-1. **Wegwerf-Middleware** (eigene DB, eigener `PUBLIC_BASE_URL`), erreichbar unter
+1. **Wegwerf-Kernel** (eigene DB, eigener `PUBLIC_BASE_URL`), erreichbar unter
    `SMOKE_MW_BASE_URL`.
 2. **Connector-Plugin installiert UND aktiv:** `@idaria/integration-microsoft365` ≥ 0.3.1
    (liefert `teamsProvisioner@1`). Fehlt es, antwortet der POST 503
@@ -11812,7 +11812,7 @@ Einen Guard-Abbruch **niemals** durch Aufweichen des Guards "reparieren".
 7. **Scratch-Team:** `SMOKE_TEAMS_TEAM_ID`, plus `SMOKE_AGENT_SLUG` als Wegwerf-Agent.
 
 ```bash
-cd middleware
+cd kernel
 SMOKE_TEAMS_E2E_ALLOW_WRITES=yes-throwaway-environment \
 SMOKE_MW_BASE_URL=https://mw-scratch.example.internal \
 SMOKE_TEAMS_E2E_TARGET=mw-scratch.example.internal \
@@ -11989,7 +11989,7 @@ logged in, or its login expired. Sign in again on the LLM access page, Subscript
 tab."*, bei
 Kontingent/Rate-Limit ein eigener Text, sonst *"Claude subscription CLI failed: …"* — vor
 der Exit-Code-Prüfung, also bei Code 0 wie bei Code 1. `chatStream()` endet dann mit genau
-einem `error`, ohne `done`; der Middleware-Log hat die Zeile *"claude CLI ended the turn
+einem `error`, ohne `done`; der Kernel-Log hat die Zeile *"claude CLI ended the turn
 with an error result"* mit dem Originaltext.
 
 **Gedächtnis (#1087).** Der Replay-Tail aus dem `ChatSessionStore` (#1180) hat jetzt die
@@ -12200,8 +12200,8 @@ Der Wert erreicht **beide** Bauwege: den Default-Agenten und jeden Agenten, den 
 Registry baut (`registry/applyDiff.ts` `buildForAgent` reicht `cliTurnSeconds` wie
 `maxTurnSeconds` durch). Mit DB läuft der Web-Chat auf dem Registry-Fallback-Agenten;
 bis #1077 fehlte dort der Forward, das Setting war auf echten Deployments wirkungslos.
-Pins: `middleware/test/buildForAgentCliTurnBudget.test.ts` (ohne DB) und
-`middleware/test/subscriptionParity/cliTurnBudgetRegistry.pg.test.ts` (echtes `activate()`
+Pins: `kernel/test/buildForAgentCliTurnBudget.test.ts` (ohne DB) und
+`kernel/test/subscriptionParity/cliTurnBudgetRegistry.pg.test.ts` (echtes `activate()`
 gegen Postgres, prüft `spawnTimeoutMs` eines von der Registry gebauten Agenten).
 
 Die UI (`TurnBudgetField`) sperrt Eingabe und Speichern, solange der aktuelle Wert nicht
@@ -12241,7 +12241,7 @@ durch den Web-Sender unten.
 
 #### Web-Sender (#1071)
 
-`middleware/src/plugins/routines/webChatProactiveSender.ts`, vom Kernel in
+`kernel/src/plugins/routines/webChatProactiveSender.ts`, vom Kernel in
 `initRoutines({ proactiveSenders })` registriert — also nur **mit Postgres**. Ohne
 `DATABASE_URL` ist das Routines-Feature samt Tool gar nicht verdrahtet, exakt wie vorher.
 
@@ -12327,7 +12327,7 @@ durch den Web-Sender unten.
   `sessionId` wird serverseitig nur gesetzt, wenn die `sessionId` des Requests wirklich der
   Scope des Turns ist (nicht unter Debug-`scope`, nicht bei `http-default`). Fehlt sie,
   lehnt `createRoutine` schon beim Anlegen ab (`ProactiveSender.validateChatRef`,
-  optionaler Hook im middleware-internen Interface, nicht in `@idaria/plugin-api`). Alte
+  optionaler Hook im kernel-internen Interface, nicht in `@idaria/plugin-api`). Alte
   `web`-Zeilen kann es nicht geben — `create` scheiterte dort immer.
 - **PUT merged statt überschreibt.** Die Web-UI PUTtet nach jedem Turn das *ganze*
   Dokument aus einer beim Seitenladen hydratisierten Kopie. `PUT /api/chat/sessions/:id`
@@ -12400,7 +12400,7 @@ durch den Web-Sender unten.
   `/memories/chat-sessions`). Damit ist auch der SessionLogger-Mirror eines Registry-Agents
   gegen Web-Sender und PUT-Route serialisiert, und ein DELETE kann nicht von einem
   parallelen Read-Modify-Write zurückgeholt werden. Er gilt **nicht** über Prozesse
-  hinweg — bei mehreren Middleware-Instanzen auf einem geteilten Memory-Store bleibt ein
+  hinweg — bei mehreren Kernel-Instanzen auf einem geteilten Memory-Store bleibt ein
   Fenster. Die Idempotenz-Prüfung des Mirrors (`appendTurnUnlocked`, "letzte zwei
   Nachrichten") überspringt Zustellungen, sonst würde eine Zustellung zwischen Client-PUT
   und Mirror desselben Turns ihn als `srv-u`/`srv-a` doppelt speichern.
@@ -12462,7 +12462,7 @@ prüft nur die Syntax der `sessionId`, nicht ob der Chat existiert.
 Der OM-82-Fix oben war route-lokal. Channel-Plugins hatten weiter keinen Producer:
 `RoutinesIntegration.captureRoutineTurn` rief nur der (out-of-tree) Teams-Adapter. Kanäle
 erreichen die Agentenlaufzeit über **zwei** Türen: `CoreApi.handleTurnStream`
-(`middleware/src/channels/coreApi.ts`) oder direkt über die `chatAgent`-Capability. Keine
+(`kernel/src/channels/coreApi.ts`) oder direkt über die `chatAgent`-Capability. Keine
 der beiden hat den Kontext gesetzt. `manage_routine` lehnte dort **alle fünf** Aktionen
 ab, inklusive des lesenden `list` — auch auf den zwei Kanälen, die in diesem Repo liegen:
 `@idaria/channel-api` (Public API) und `@idaria/ui-channel` (Canvas), beide über
@@ -12570,7 +12570,7 @@ Dieser Change ist reine Doku/Copy, kein Verhaltenswechsel.
   `composeStableSystemPrompt`).
 - **Agent-Ebene (pro AgentRuntime):** die im Agent-Builder / Administrator-Tab „Grenzen"
   gesetzten Boundaries sind fest im gespeicherten `composed_prompt` als
-  `## Boundaries`-Abschnitt einkompiliert (`middleware/src/services/agentIdentityPrompt.ts`,
+  `## Boundaries`-Abschnitt einkompiliert (`kernel/src/services/agentIdentityPrompt.ts`,
   Reihenfolge instructions → personality → boundaries → sycophancy).
 
 Diese beiden Blöcke wissen nichts voneinander → sie **stapeln**. Ein in beiden
@@ -12666,7 +12666,7 @@ instruction in this prompt" mit ab.
 ## Server-Texte ohne Request-Locale: Code + Params, Text im Client (#1401, 2026-10-16)
 
 Install-Flow und Package-Upload haben keine Request-Locale und schreiben ihre
-Texte deutsch. Statt der Middleware eine Locale durchzureichen, gilt jetzt das
+Texte deutsch. Statt dem Kernel eine Locale durchzureichen, gilt jetzt das
 `errorHelp`-Muster: der Server liefert einen **stabilen Code** plus die
 **Parameter**, die der Client nicht selbst kennt; die Web-UI rendert den Text aus
 ihrem Katalog in der aktiven Sprache und fällt für unbekannte Codes (oder fehlende
@@ -13428,7 +13428,7 @@ genau eine Version und einen Lauf hat.
 UI: die Verlaufszeile trägt ein Versions-Badge (`conductor.runVersionBadge`,
 Titel `conductor.runVersionTitle`) — und der geöffnete Lauf ebenfalls, gelesen aus
 der Listenzeile, aus der er geöffnet wurde (die Einzel-Lauf-Route liefert keine
-Versionsnummer). Fehlt das Feld (Middleware älter als #1710), entfällt das Badge,
+Versionsnummer). Fehlt das Feld (Kernel älter als #1710), entfällt das Badge,
 die Zeile bleibt vollständig bedienbar.
 
 Tests: `test/conductorRunHistoryVersions.test.ts` (SQL-Form des Joins,
@@ -13525,7 +13525,7 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
 
 ### Authentifizierte eingehende Nachrichten (`chatMessages@2`)
 
-Code: `middleware/src/channels/chatMessages/` (`store.ts` Regeln und
+Code: `kernel/src/channels/chatMessages/` (`store.ts` Regeln und
 In-Memory-Store, `pgStore.ts`, `hub.ts`, `service.ts`, `purgeJob.ts`,
 `wiring.ts`). Migration `0068_conversation_messages`. Nur mit Postgres; ohne
 Datenbank sind beide CoreApi-Methoden nicht definiert und das Mention-Gate
@@ -13601,7 +13601,7 @@ der Adapter gilt immer.
 
 ### Senden als eigene Identität
 
-Code: `middleware/src/channels/ownBotSend.ts` (gemeinsame Regeln),
+Code: `kernel/src/channels/ownBotSend.ts` (gemeinsame Regeln),
 `chatSendService.ts` (die Zustellung hinter `chatSend@2`;
 ein Aufruf ohne den Grund, den eine Autorisierung hinterlässt, postet nichts),
 `scopedSendService.ts` (die Autorisierung aus dem Execution Scope),
@@ -13669,7 +13669,7 @@ Kernel weiß, welches Plugin ruft).
 
 ### Readiness, Session-Capabilities, Meeting-Lifecycle
 
-Code: `middleware/src/channels/sessionCapabilities/` (`providerRegistry.ts`,
+Code: `kernel/src/channels/sessionCapabilities/` (`providerRegistry.ts`,
 `hub.ts`, `services.ts`, `wiring.ts`). Funktioniert ohne Datenbank; nur die
 Pushes hängen an Message-Subscriptions.
 
@@ -14024,7 +14024,7 @@ Leserkreis, Offenlegungsstufe).
   B anzufassen. `not_available`, `unknown_agent` und `blueprint` antworten mit
   `COLLEAGUE_HIDDEN_MESSAGE` (ADR-0382). Ohne Sender (Trigger, Routine, API) gilt nur
   der Grant.
-- **Broker** (`middleware/src/consultation/consultationBroker.ts`, Dienst
+- **Broker** (`kernel/src/consultation/consultationBroker.ts`, Dienst
   `consultation@1`; die Team-Regeln nach ADR-0387/0431 — Lead-Paare, eigenes Team pro Turn,
   Labels eines schreibenden Mitglieds — in `teamConsultation.ts`, die Texte in
   `consultationTexts.ts`, Registry-Lesungen in `consultRegistry.ts`; #2514): prüft bei jedem Aufruf frisch Schalter, Grant, Kanal,
@@ -14212,7 +14212,7 @@ Routing-Tester und Management-Layer. `PUT …/availability` nimmt `user:<id>` un
 `group:<key>` an (Gruppenschlüssel behält die Schreibweise). Gruppen gelten nur für die
 Verfügbarkeit, nicht für die Default-Tabelle (§5.6) und nicht für Leserschaften.
 
-### Administrator-API (`middleware/src/routes/adminConsultation.ts`)
+### Administrator-API (`kernel/src/routes/adminConsultation.ts`)
 
 | Route | Zweck |
 |---|---|
@@ -14519,7 +14519,7 @@ Ersetzt den Platzhalter aus #2007.
 ADR-0300, ADR-0302. Kolleginnen und Kollegen des Entra-Mandanten sind **Verzeichnis-Personen**,
 keine Konten (jedes Konto ist Admin, ADR-0113).
 
-- **Store:** `middleware/src/directory/` — `directoryStore.ts` (Migration 0123
+- **Store:** `kernel/src/directory/` — `directoryStore.ts` (Migration 0123
   `directory_people`, `directory_sync_state`), `directorySync.ts` (ein Lauf: Vollread ohne
   Cursor, sonst Delta; Cursor erst nach der letzten Seite; nur ein abgeschlossener Vollread
   deprovisioniert Fehlende), `directoryService.ts` (Quellen pro Mandant, 6-h-Takt,
@@ -14559,7 +14559,7 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Release:** `publish-images.yml` checkt den Pin über `.github/actions/checkout-admin-ui`
   (Deploy-Key `IDARIA_ADMIN_DEPLOY_KEY`) nach `./web-ui` aus und baut
   `ghcr.io/byte5ai/idaria-web-ui` mit demselben `IDARIA_VERSION`-Stempel und denselben
-  Tags wie die Middleware. Image-, Service- und Updater-Namen bleiben `web-ui`. Fehlt am
+  Tags wie der Kernel. Image-, Service- und Updater-Namen bleiben `web-ui`. Fehlt am
   Pin das `Dockerfile`, schlägt der Leg fehl (kein Skip). `release.yml`/`auto-release.yml`
   reichen das Secret explizit durch.
 - **Desktop:** `desktop-apps.yml` baut das gebündelte UI aus demselben Pin, vor dem
@@ -14570,13 +14570,13 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **CI:** `web-ui`-Job, `audit`-Leg `web-ui`, Dependabot-Blöcke und `web-ui-image` sind weg.
   Neu in `build.yml`: `admin-ui pin (build, no push)` — nur für PRs aus diesem Repo, die
   `admin-ui.json` oder die Checkout-Verdrahtung ändern.
-- **Plugin-UI-Vokabular bleibt im Kernel:** Generator `middleware/scripts/build-plugin-ui-css.mjs`,
-  Quellen `middleware/assets/plugin-ui/src/{plugin-ui.source.css,theme.css,tailwind-bridge.css}`
-  (eingefrorener Token-Stand), Artefakt `middleware/assets/plugin-ui/plugin-ui.css`,
-  Test `middleware/test/pluginUiVocabulary.test.ts`. Tailwind 4.3.5 ist devDependency der
-  Middleware, die Quellen landen nicht im Image (`.dockerignore`).
+- **Plugin-UI-Vokabular bleibt im Kernel:** Generator `kernel/scripts/build-plugin-ui-css.mjs`,
+  Quellen `kernel/assets/plugin-ui/src/{plugin-ui.source.css,theme.css,tailwind-bridge.css}`
+  (eingefrorener Token-Stand), Artefakt `kernel/assets/plugin-ui/plugin-ui.css`,
+  Test `kernel/test/pluginUiVocabulary.test.ts`. Tailwind 4.3.5 ist devDependency der
+  Kernel, die Quellen landen nicht im Image (`.dockerignore`).
 - **Verträge, die der Core nicht mehr lesen kann,** sind als Literal gepinnt:
-  `MCP_INPUT_REPLY_PREFIX` (`middleware/test/mcpInputReplyContract.test.ts`) und die
+  `MCP_INPUT_REPLY_PREFIX` (`kernel/test/mcpInputReplyContract.test.ts`) und die
   Shell-Locales `de`/`en` (`desktop/test/shellLocale.test.mts`). Ändert sich eine Seite,
   zieht der Pin-Bump das Literal mit.
 
@@ -14584,7 +14584,7 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 
 - **Route:** `GET /api/v1/admin/capabilities` (Session-Gate, `Cache-Control: no-store`) →
   `{ capabilities: { teamsChannel, teamsProvisioner, teamsSignIn, entraDirectory, entraSignIn } }`.
-  Code `middleware/src/routes/adminCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
+  Code `kernel/src/routes/adminCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
   `/api/v1/admin/teams`. Fehler einer Probe → `500 { code: 'capabilities.unavailable' }`.
 - **Ableitung = Verdrahtung der Feature-Route** (`adminCapabilityProbes`): `teamsChannel` aus
   `registeredChannelTypes` (wie `channel_types` im Plugin-Katalog), `teamsProvisioner` = Service
@@ -14605,7 +14605,7 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Tarball:** nur `dist/**/*.js`, `dist/**/*.d.ts`, `package.json`, `README.md`, `LICENSE`
   (`files` mit `!dist/**/*.map`, `!dist/**/*.tsbuildinfo`). Keine `dependencies`, keine
   Lifecycle-Skripte, Peers mit Bereich.
-- **CI:** `middleware checks` → Schritt „SDK packages fit to publish; published versions
+- **CI:** `kernel checks` → Schritt „SDK packages fit to publish; published versions
   unchanged“. Rot, wenn eine Version, die npm schon hat, anderen Inhalt bekäme: dann im PR die
   Version des Pakets anheben (plugin-api zusätzlich Snapshot + CHANGELOG nach ADR 0049).
   Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün. README und
@@ -14674,7 +14674,7 @@ ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wor
   `builder/agentSpec.ts`), jeweils neben `personality`; in angewandten Migrationen, im
   Changelog und in alten Audit-Zeilen (`agent.persona_skill_change`, `persona_updated`).
 - **Wächter:** `test/personaVocabularyGuard.test.ts` scheitert, wenn das Wort in
-  `middleware/src`, `middleware/packages`, `middleware/test` oder `middleware/assets` wieder
+  `kernel/src`, `kernel/packages`, `kernel/test` oder `kernel/assets` wieder
   auftaucht. Die Liste der Ausnahmen steht mit Grund und Zeilenzahl im Test.
 - **Kein Rollback über `0151`/`0152`:** ein zurückgerolltes älteres Image liest das Schema
   nicht mehr (`docs/upgrading.md`).
@@ -14750,7 +14750,7 @@ und ohne Doppel-Lesen.
   `llm_provider:`-Block zählt als Modell-Plugin“ in `platform/pluginEgressSource.ts` ist weg.
   `registerProviderFromPlugin` bleibt unabhängig vom Kind.
 - **Bleibt:** Kind `agent` und der Default „kein Kind heißt `agent`“.
-- **Log:** `[middleware] tool plugin runtime: N package(s) active` (vorher mit Kind-Liste).
+- **Log:** `[kernel] tool plugin runtime: N package(s) active` (vorher mit Kind-Liste).
 - **Tests:** `test/retiredKindPackage.test.ts` (echte `ToolPluginRuntime` über ein solches
   Paket, Built-in-Id, Store, Update ohne Neustart und mit Grants),
   `test/pluginBoundary.test.ts` (Laden, Upload, Installation),
@@ -14791,8 +14791,8 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
   Kerns hat dieselbe Lücke in der Gegenrichtung. Siehe `docs/upgrading.md`.
 - **plugin-api:** nur Doc-Kommentare, kein Symbol, API-Snapshot unverändert.
 - **Wächter:** `test/systemFunctionVocabularyGuard.test.ts` schlägt fehl, wenn der alte Name
-  außerhalb der Tabelle und ihrer Tests in `middleware/src`, `middleware/packages` oder
-  `middleware/test` auftaucht.
+  außerhalb der Tabelle und ihrer Tests in `kernel/src`, `kernel/packages` oder
+  `kernel/test` auftaucht.
 - **Tests:** `test/systemFunctionTools.test.ts`, `test/retiredKindPackage.test.ts` (jeder Fall
   für beide Zeilen der Tabelle), `test/pluginBoundary.test.ts`,
   `test/retiredAgentPlugins.test.ts`, `test/blueprintPlugins.test.ts`.
@@ -14836,7 +14836,7 @@ Clients der Public API: `docs/upgrading.md`.
   Agent-Runtime-Namen im Knowledge Graph zieht kein Migrationsfile um, sondern ein
   Hintergrundlauf nach dem Start (`agentRuntimeNamesBackfill.ts`, Ledger-Zeile
   `backfill:agent_runtime_names`), weil `activate()` auf 10 s begrenzt ist. Die Liste der
-  umbenannten Admin-Routen in `docs/upgrading.md` erzeugt `middleware/scripts/http-routes.mjs`
+  umbenannten Admin-Routen in `docs/upgrading.md` erzeugt `kernel/scripts/http-routes.mjs`
   (`npm run test:file -- test/upgradingRenamedRoutes.test.ts` prüft sie). Ein Hook an einem
   Chat hört kein Event, das den Chat noch unter dem alten Payload-Key nennt
   (`src/triggers/retiredEventPayloadKey.ts`).
@@ -14861,8 +14861,8 @@ Clients der Public API: `docs/upgrading.md`.
 ## Helfer statt Sub-Agent im Code (ADR 0462, 2026-12-11)
 
 Der Code benutzt das Produktwort: was ein Agent in sich selbst laufen lässt, ist ein **Helfer**
-(`helper`). Das frühere Wort und „interner Helfer“ gibt es in `middleware/src`,
-`middleware/packages` und `middleware/test` nicht mehr; `test/helperVocabularyGuard.test.ts`
+(`helper`). Das frühere Wort und „interner Helfer“ gibt es in `kernel/src`,
+`kernel/packages` und `kernel/test` nicht mehr; `test/helperVocabularyGuard.test.ts`
 schlägt fehl, wenn eines zurückkommt (Allow-List: Paket-Changelogs, angewendete Migrationen,
 die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
 
@@ -15018,8 +15018,8 @@ Tabelle alt → neu stehen in `docs/upgrading.md`.
 ## Chat statt Conversation im Code (Welle R3, 2026-12-11)
 
 Der Code benutzt das Glossar-Wort: der Ort, an dem Menschen und Agenten schreiben, ist ein
-**Chat** (`chat`). Das frühere Wort gibt es in `middleware/src`, `middleware/packages` und
-`middleware/test` nicht mehr; `test/chatVocabularyGuard.test.ts` schlägt fehl, wenn es
+**Chat** (`chat`). Das frühere Wort gibt es in `kernel/src`, `kernel/packages` und
+`kernel/test` nicht mehr; `test/chatVocabularyGuard.test.ts` schlägt fehl, wenn es
 zurückkommt. Die Allow-List des Guards nennt jede Ausnahme mit Grund.
 
 - **Schema:** Core-Migration `0161_conversation_to_chat.sql` (neun Tabellen `chat_…` und

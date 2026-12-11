@@ -7,10 +7,10 @@ blueprints, envelope, triggers, routines, configuration), agent-model-consultati
 agent-model-access.md (tool grants, access scopes, CRM writes). Rule ids are unique
 across the parts. -->
 
-**Code:** `middleware/packages/harness-agent-runtime/src` (routing, registry, identity guard,
-consultation tool, discretion), `middleware/src/agents`, `middleware/src/triggers`,
-`middleware/src/plugins/routines`, `middleware/src/routes/adminAgents.ts`,
-`middleware/src/platform/agentEndOfService.ts`, `middleware/src/scheduler/zonedCron.ts`
+**Code:** `kernel/packages/harness-agent-runtime/src` (routing, registry, identity guard,
+consultation tool, discretion), `kernel/src/agents`, `kernel/src/triggers`,
+`kernel/src/plugins/routines`, `kernel/src/routes/adminAgents.ts`,
+`kernel/src/platform/agentEndOfService.ts`, `kernel/src/scheduler/zonedCron.ts`
 **Decisions:** [ADR-0012](../adr/0012-agents-are-virtual-employees.md) agents are virtual employees,
 [ADR-0013](../adr/0013-speaker-stamping-and-identity-guard.md) speaker stamping and identity guard,
 [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent blueprints,

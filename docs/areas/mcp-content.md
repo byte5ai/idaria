@@ -1,6 +1,6 @@
 # MCP — rules (binary content, images for the model)
 
-<!-- Part 2 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`; `orch` is
+<!-- Part 2 of the mcp spec; see mcp.md for the parts. Paths are relative to `kernel/`; `orch` is
 `packages/harness-agent-runtime/src`. -->
 
 **Code:** `orch/mcp/mcpBinaryContent.ts`, `orch/mcp/mcpClient.ts`, `orch/agentRuntime.ts` (`dispatchTool`, both tool

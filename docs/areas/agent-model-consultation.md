@@ -2,9 +2,9 @@
 
 <!-- Part 2 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/consultation` (broker, delivery, texts), `middleware/src/discretion`,
-`middleware/packages/harness-agent-runtime/src/consultation`, `…/src/discretion`,
-`…/src/identityGuard`, `middleware/src/routes/adminConsultation.ts`
+**Code:** `kernel/src/consultation` (broker, delivery, texts), `kernel/src/discretion`,
+`kernel/packages/harness-agent-runtime/src/consultation`, `…/src/discretion`,
+`…/src/identityGuard`, `kernel/src/routes/adminConsultation.ts`
 **Decisions:** [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
 delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion as
 information flow control, [ADR-0013](../adr/0013-speaker-stamping-and-identity-guard.md) identity

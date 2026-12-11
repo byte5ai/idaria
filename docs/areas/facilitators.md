@@ -1,9 +1,9 @@
 # Moderators — rules
 
 **Code:** kernel: `…/harness-agent-runtime/src/registry/blueprint.ts`, `…/registry/moderatorNeutrality.ts`,
-`…/src/workingModeIdentity.ts`, `…/src/moderatorAgent.ts`, `middleware/src/services/moderatorContract.ts`,
-`middleware/src/services/workingModeContract.ts`, `middleware/src/execution`, `middleware/src/channels/linkRequestRouter.ts`,
-`middleware/src/channels/chatMessages`; plugin: `byte5ai/idaria-agent-facilitator` (engine,
+`…/src/workingModeIdentity.ts`, `…/src/moderatorAgent.ts`, `kernel/src/services/moderatorContract.ts`,
+`kernel/src/services/workingModeContract.ts`, `kernel/src/execution`, `kernel/src/channels/linkRequestRouter.ts`,
+`kernel/src/channels/chatMessages`; plugin: `byte5ai/idaria-agent-facilitator` (engine,
 tables, methods, outbox, acceptance matrix)
 **Decisions:** [ADR-0022](../adr/0022-native-facilitators-as-an-archetype-plugin.md) native moderators,
 [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent blueprints,

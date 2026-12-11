@@ -1,6 +1,6 @@
 # MCP — rules (server configuration, static headers, stdio servers)
 
-<!-- Part 3 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`; `orch` is
+<!-- Part 3 of the mcp spec; see mcp.md for the parts. Paths are relative to `kernel/`; `orch` is
 `packages/harness-agent-runtime/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
 
 **Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpSourceClient}.ts`,

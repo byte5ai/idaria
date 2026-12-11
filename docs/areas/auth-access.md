@@ -2,9 +2,9 @@
 
 <!-- Part 8 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/publicPaths.ts`, `middleware/src/routes/adminTokenMount.ts`, `middleware/src/accessScopes`,
+**Code:** `kernel/src/auth/publicPaths.ts`, `kernel/src/routes/adminTokenMount.ts`, `kernel/src/accessScopes`,
 `…/plugin-api/src/accessScopes.ts`, `…/harness-agent-runtime/src/{toolAccessScope,turnCallAudience}.ts`,
-`middleware/src/issues/adminGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
+`kernel/src/issues/adminGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
 **Decisions:** [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) access scopes, [ADR-0421](../adr/REDIRECTS.md#0421) CRM writes,
 [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) secrets stay in the vault
 

@@ -2,9 +2,9 @@
 
 <!-- Part 6 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/toolInvokeGrant.ts`, `…/harness-agent-runtime/src/toolAccessScope.ts`,
-`…/harness-agent-runtime/src/discretion` (`flowRule.ts`, `toolFlow.ts`), `middleware/src/accessScopes`,
-`middleware/src/consultation/consultationBroker.ts`; CRM writes in the plugin repositories
+**Code:** `kernel/src/platform/toolInvokeGrant.ts`, `…/harness-agent-runtime/src/toolAccessScope.ts`,
+`…/harness-agent-runtime/src/discretion` (`flowRule.ts`, `toolFlow.ts`), `kernel/src/accessScopes`,
+`kernel/src/consultation/consultationBroker.ts`; CRM writes in the plugin repositories
 `byte5ai/idaria-integration-odoo` (`src/crm`) and `byte5ai/idaria-agent-odoo-crm`
 **Decisions:** [ADR-0393](../adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md) a plugin runs a tool
 only inside a grant, [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md)

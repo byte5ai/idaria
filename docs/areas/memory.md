@@ -1,7 +1,7 @@
 # Memory — rules (graph substrate, protected trees, shared-pool state, access verification, topics, objects)
 
 <!-- Part 1 of the memory spec; the parts are memory.md and the files memory-*.md beside it. Paths are relative to
-`middleware/` unless they name another top folder. -->
+`kernel/` unless they name another top folder. -->
 
 **Code:** `packages/harness-knowledge-graph-neon`, `packages/harness-knowledge-graph-inmemory`,
 `…/harness-agent-runtime/src/registry/{scopedMemoryStore,reloadBus}.ts`, `…/harness-agent-runtime/src/agentMemoryNamespacer.ts`,

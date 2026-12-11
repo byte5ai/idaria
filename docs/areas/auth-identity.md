@@ -2,9 +2,9 @@
 
 <!-- Part 4 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/providers`, `middleware/src/auth/{providerRegistry,passwordPolicy,commonPasswords,passwordPolicyBoot,whitelist,userStore}.ts`,
-`middleware/src/routes/{adminAuth,adminUsers,authSetup,authLogin}.ts`, `middleware/src/channels/channelIdentityLinks.ts`,
-`middleware/src/directory`, `middleware/src/routes/adminDirectory.ts`, `…/harness-agent-runtime/src/resolveTurnOwnerIdentity.ts`
+**Code:** `kernel/src/auth/providers`, `kernel/src/auth/{providerRegistry,passwordPolicy,commonPasswords,passwordPolicyBoot,whitelist,userStore}.ts`,
+`kernel/src/routes/{adminAuth,adminUsers,authSetup,authLogin}.ts`, `kernel/src/channels/channelIdentityLinks.ts`,
+`kernel/src/directory`, `kernel/src/routes/adminDirectory.ts`, `…/harness-agent-runtime/src/resolveTurnOwnerIdentity.ts`
 **Decisions:** [ADR-0113](../adr/0113-sign-in-providers-behind-one-contract-and-a-single-admin-role.md) sign-in providers,
 [ADR-0225](../adr/0225-channel-account-links-to-an-idaria-user-only-through-the-kernel.md) channel account links,
 [ADR-0300](../adr/0300-entra-directory-people-anchor-channel-identities-and-per-person-tokens.md) directory people

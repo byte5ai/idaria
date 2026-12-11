@@ -4,7 +4,7 @@
 
 **Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
 `toolOrdering.ts`, `loopGuard.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`, `fastLaneHandoff.ts`),
-`middleware/packages/harness-plugin-plan-runner`, `middleware/src/tasks/durableTaskStore.ts`
+`kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
 the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
@@ -177,7 +177,7 @@ and `choice_card_*` (a rendering shape), `credential_ask`, a helper's ask. No st
 *Source: ADR 0471.*
 
 <a id="trn-44"></a>**TRN-44** — The code that runs one agent's turns is the agent runtime; registry, configuration
-store and core migrations are the management layer. Packages `middleware/packages/harness-agent-runtime` and
+store and core migrations are the management layer. Packages `kernel/packages/harness-agent-runtime` and
 `harness-agent-runtime-extras`; `AgentRuntime`, `buildAgentRuntime`, `AgentRuntimeRegistry` (service
 `agentRuntimeRegistry@1`), `AgentConfigStore`, `applyCoreMigrations` (ledger `_core_migrations`),
 `createChannelDispatcher`, `AgentMemoryNamespacer`; manifest domains `core.agent-runtime`,

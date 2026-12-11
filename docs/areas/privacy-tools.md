@@ -3,8 +3,8 @@
 <!-- Part 7 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
 **Code:** `…/harness-agent-runtime/src/{toolErrorRedaction,autoMemoryGate,turnRecordWriter}.ts`, `…/plugin-api/src/toolErrorNotice.ts`,
-`…/harness-plugin-privacy-shield/src/toolErrorRedact.ts`, `middleware/src/privacy/fieldClassification/{declared,declaredRoutes}.ts`,
-`middleware/src/routes/adminAgents.ts`; CRM notes in `byte5ai/idaria-integration-odoo`
+`…/harness-plugin-privacy-shield/src/toolErrorRedact.ts`, `kernel/src/privacy/fieldClassification/{declared,declaredRoutes}.ts`,
+`kernel/src/routes/adminAgents.ts`; CRM notes in `byte5ai/idaria-integration-odoo`
 **Decisions:** [ADR-0428](../adr/0428-automatic-memory-is-a-per-agent-switch-read-live-before-every-write.md) automatic memory switch
 
 ## Tool errors

@@ -1,6 +1,6 @@
 # Security Architecture
 
-This document describes the security-relevant design patterns the middleware
+This document describes the security-relevant design patterns the kernel
 relies on. It is intentionally a *pattern* document — not a post-mortem and
 not a credential inventory. Operational secrets, hostnames, and account
 identifiers belong in your deployment vault, not in this repository.
@@ -18,7 +18,7 @@ debug logs, error traces, or transcripts. Therefore:
 - **No bearer tokens, API keys, passwords, OAuth secrets, or database URLs
   in any `agent-config-*.yaml`, plugin `manifest.yaml`, or system prompt
   string.**
-- Credentials are loaded from the secrets vault (`middleware/src/secrets/`)
+- Credentials are loaded from the secrets vault (`kernel/src/secrets/`)
   at boot, mounted into the runtime environment, and only ever passed
   through internal proxy routes.
 - Plugin `setup.fields` of type `secret` are persisted encrypted at rest;
@@ -30,7 +30,7 @@ a leaked credential — rotate it before merging the fix.
 ## 2. Outbound calls go through internal proxy routes
 
 Agents and helpers do not call third-party APIs directly. They call
-middleware routes (`/api/internal/<provider>/<resource>`), and the middleware
+kernel routes (`/api/internal/<provider>/<resource>`), and the kernel
 attaches credentials server-side.
 
 Benefits:
@@ -38,7 +38,7 @@ Benefits:
 - The credential never enters the LLM context window.
 - Rate-limiting, audit logging, and response-shape validation happen in one
   place.
-- Rotating a credential is a vault update + middleware redeploy. The agent
+- Rotating a credential is a vault update + kernel redeploy. The agent
   configuration does not change.
 - LLM provider keys are the exception to the redeploy: since #1080 a vault
   write to the agent runtime scope drops the kernel provider pool's cached
@@ -53,7 +53,7 @@ Benefits:
   and on installs whose vault key was seeded from that env var at first boot
   it is the same key, so host consumers (plan-runner gate, Teams, builder)
   keep using it until the env var is removed. Both limits are recorded as open items in
-  `middleware-agent-handoff.md` §13.
+  `kernel-agent-handoff.md` §13.
 
 Pattern: thin proxy handler → typed client → upstream API. Document the
 proxy contract next to the handler, not in the agent prompt.
@@ -82,7 +82,7 @@ graph client. The scope:
 ## 3a. Subscription-CLI process boundary (#991, #992, #993)
 
 On the subscription path (`claude-cli` provider, Shape 3) the agent loop does
-not run in the middleware. `CliChatAgent` spawns the official `claude` CLI as a
+not run in the kernel. `CliChatAgent` spawns the official `claude` CLI as a
 child process and hands it idaria's tools over a per-turn loopback MCP server
 (`mcp__idaria__*`). Everything idaria enforces in-process — plugin grants,
 audience floor, privacy shield, `sandbox_execute_enabled` — sits in front of
@@ -98,9 +98,9 @@ without prompting. It never removed the built-ins, and `--strict-mcp-config`
 limits MCP servers only.
 
 **Both** spawn sites carry the gate since #1007. It is defined once, in
-`middleware/packages/harness-agent-runtime/src/cliSpawnGate.ts`, and applied by
+`kernel/packages/harness-agent-runtime/src/cliSpawnGate.ts`, and applied by
 `cliChatAgent.ts` (Shape 3, tools over the loopback server) and
-`middleware/src/platform/claudeCliAdapter.ts` (Shape 2, single-shot
+`kernel/src/platform/claudeCliAdapter.ts` (Shape 2, single-shot
 completions: session summary, fact extraction, classifier, fact-check-judge).
 The second site was missed by #991 and was the more exposed of the two: its
 prompts are assembled from end-user chat text and uploaded documents, and the
@@ -123,7 +123,7 @@ The gate, asserted by `test/cliBridge/cliSpawnGate.test.ts` and
 | `--allowedTools mcp__idaria__*` | Pre-approves idaria's tools so the turn does not stall on a prompt. |
 | `--system-prompt <idaria prompt>` | Replaces the CLI's default prompt. With `--append-system-prompt` the model kept Claude Code's identity, treated the CLI toolbox as its own and told users in the idaria chat to "go to idaria" (#992). `composeCliSystemPrompt()` always states the runtime and the only toolset the model has. |
 | `--restricted` (#1014, version-gated since OM-85) | Removes the code-running built-ins and WebFetch unless `--tools` names them, ignores user/project/local settings files, and confines the file tools. Additive belt over `--tools ""`. Chosen over `--bare`, which also skips `CLAUDE.md` discovery but reads neither OAuth nor the keychain — it would break the keyless subscription login outright. **Passed only when the installed CLI is ≥ 2.1.248** (`resolveCliVersion()` probes `claude --version`, cached 5 min; `supportsRestrictedFlag()`): older CLIs do not ignore an unknown flag, they exit 1 with `unknown option`, which killed every turn on a 2.1.246 install (OM-85). On every spawn, regardless of version, the env twin `CLAUDE_CODE_RESTRICTED=1` is set — a CLI that knows it gets the same boundary, one that does not ignores the key. **Deliberate trade-off:** an unknown or unparsable version means the flag is left out, i.e. one protective layer fewer (the three layers `--tools ""`, `--disallowedTools`, `dontAsk` still hold), rather than a dead subscription path. A CLI that rejects one of *our* flags surfaces as `CliIncompatibleError` (`code: cli_incompatible`) with the update instruction, not as a failed answer. |
-| `cwd` = empty temp dir (#1014) | The CLI **hardcodes** `CLAUDE.md` / `AGENTS.md` discovery and only `--bare` skips it, so no flag closes this. Without a `cwd` the child inherited the middleware process's directory and any `CLAUDE.md` at or above it joined a prompt built from user content. Both sites now spawn in a per-turn temp dir holding nothing but the mcp-config. |
+| `cwd` = empty temp dir (#1014) | The CLI **hardcodes** `CLAUDE.md` / `AGENTS.md` discovery and only `--bare` skips it, so no flag closes this. Without a `cwd` the child inherited the kernel process's directory and any `CLAUDE.md` at or above it joined a prompt built from user content. Both sites now spawn in a per-turn temp dir holding nothing but the mcp-config. |
 | Binary resolution (#1085) | Every spawn site — chat turn, completion provider, and the CLI helpers (`ask_<slug>`, agent builder, preview chat) — resolves the binary through the kernel's `resolveCliBin()` — `<CLI_TOOLS_DIR>/bin/claude` (default `<PLATFORM_DATA_DIR>/cli-tools`) when a runtime install put one there, else the bare name from PATH. Previously they spawned the bare name while the version badge, the login flow and the "Install now" button all used the resolved path, so an administrator could install a CLI ≥ 2.1.248 through the UI and every turn kept running the older image binary — including the `--restricted` version probe above, which then dropped the flag against a deployment the UI reported as up to date. The rule is published as the `cliBinaryResolver` kernel service (`optional_requires` in the agent runtime manifest) because `@idaria/orchestrator` cannot import the app layer; kernel-side callers share `src/platform/cliBinary.ts` (`resolveClaudeCliBin()`). Absent, every site falls back to PATH. Resolution runs **per turn / per completion**, so an install takes effect on the next turn rather than the next restart, and the spawn log names the resolved path. Credentials are unaffected either way: both binaries read the same `CLAUDE_CONFIG_DIR`. The candidate must be executable (`X_OK`, which follows symlinks) and is made absolute, because every spawn runs in a temp `cwd` where a relative path would not resolve; otherwise PATH. **Trust consequence:** the install dir is now the binary every turn executes, so its writers — the authenticated `POST /api/v1/admin/cli-backends/:id/install` and anything with write access to the data volume — choose the binary the gate wraps. That route accepts any strict-semver version, so a runtime install below 2.1.248 drops `--restricted` for turns exactly as an old image pin does; the spawn log's `restrictedFlag` shows it. Like any kernel service, `cliBinaryResolver` can be swapped with `ctx.services.replace` by a plugin that declares it under `requires`/`optional_requires` (the #788 gate treats `replace` like `get`); that is no escalation over in-process plugin code, but if such a plugin activates before the agent runtime (which resolves the service once, in `activate()`), it chooses the binary for every chat turn, so a manifest declaring this service deserves review. |
 | Env allowlist (#1014) | `buildGatedCliEnv()` passes only `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, locale/`TZ`, proxy and CA vars, and `USER`/`LOGNAME`. It replaced a deny list that removed credentials and billing switches but passed `NODE_OPTIONS` (which can `--require` arbitrary code into the child) and the whole `CLAUDE_CODE_*` family. The deny list is kept as a second layer, and a test asserts the two never overlap. |
 
@@ -367,7 +367,7 @@ working across it:
   the agent runtime package, because the store it reads (`routineTurnContext`)
   lives in the application layer, so the chain is: the kernel publishes
   `createRoutineTurnOwnerGuard()` as the service `routineTurnOwnerGuard`
-  (`middleware/src/plugins/routines/turnOwnerGuard.ts`); the agent runtime plugin
+  (`kernel/src/plugins/routines/turnOwnerGuard.ts`); the agent runtime plugin
   **declares** it under `optional_requires:` in its manifest and resolves it
   with `ctx.services.getOptional`; and `buildAgentRuntime` forwards it
   into `CliChatAgent` as `turnOwnerGuard` — the CLI runtime only, since that is
@@ -588,7 +588,7 @@ container per version. Both are off by default (`sandbox_execute_enabled`,
 `--network none`. `AgentComputerProfile.maxRunSeconds` bounds one `run()` call
 only: its `timeout` kills the wrapper shell, not processes the command left
 running in the container. Before this section existed nothing else bounded the
-container, so a fork bomb or a runaway allocation competed with the middleware
+container, so a fork bomb or a runaway allocation competed with the kernel
 for the same host.
 
 Every `docker run` for agent code now carries three ceilings:
@@ -674,13 +674,13 @@ Every `docker run` for agent code now carries three ceilings:
   quota from `cpu.max` (cgroup v2) and checks that a 700 MB allocation is
   killed; run it once on any new host type.
 
-Tests: `middleware/test/sandbox/resourceLimits.test.ts` (ranges, fallback
-order, argv, the in-force check), `middleware/test/sandbox/dockerSandboxLimits.test.ts`
+Tests: `kernel/test/sandbox/resourceLimits.test.ts` (ranges, fallback
+order, argv, the in-force check), `kernel/test/sandbox/dockerSandboxLimits.test.ts`
 (stub tier for argv, the update-inspect-start order and every refusal, real
 tier for what the daemon and the kernel applied, including out-of-range
 values, and for a container the daemon cannot update),
-`middleware/test/sandbox/sandboxLimitsConfig.test.ts` and
-`middleware/test/publish/dockerPublishRuntime.test.ts`.
+`kernel/test/sandbox/sandboxLimitsConfig.test.ts` and
+`kernel/test/publish/dockerPublishRuntime.test.ts`.
 
 ## 4. Plugin install surface
 
@@ -703,7 +703,7 @@ from a public package manager. Integrity rests on SHA-256 pinning, and there is
   is then fetched in clear with the source's bearer token attached when one
   is configured. Configure `https://` and make sure the index lists `https://`
   download URLs. Pinning the whole origin is open
-  (`middleware-agent-handoff.md` §13).
+  (`kernel-agent-handoff.md` §13).
 - **Uploads and Builder installs.** `PackageUploadService`
   (`src/plugins/packageUploadService.ts`) hashes the ZIP at ingest. The hash names the package and keys the scan
   verdict below; nothing compares it with a published value, and the service
@@ -723,7 +723,7 @@ from a public package manager. Integrity rests on SHA-256 pinning, and there is
   `signed_by: null` for every plugin (`manifestLoader.ts`, `routes/store.ts`),
   whatever the manifest says, and the store page shows "unsigned". What the
   administrator trusts is the registry and the ZIP they chose. Publisher-signed
-  packages are a roadmap item (`middleware-agent-handoff.md` §13).
+  packages are a roadmap item (`kernel-agent-handoff.md` §13).
 
 This keeps the supply chain explicit:
 
@@ -732,7 +732,7 @@ This keeps the supply chain explicit:
   filesystem). The runtime gates its `PluginContext` accessors (`ctx.http`,
   `ctx.memory`, the scratch directory, …) on that declaration
   (`src/platform/pluginContext.ts`). A plugin runs as trusted JavaScript in the
-  middleware process, so the declaration does not sandbox the global `fetch`,
+  kernel process, so the declaration does not sandbox the global `fetch`,
   `node:fs` or any other Node API.
 - A plugin's `depends_on` is a soft contract, not an automatic install
   trigger.
@@ -776,7 +776,7 @@ This keeps the supply chain explicit:
     lockfile, under the data directory on first boot and whenever that list
     changes. A Builder preview loads the draft plugin in-process against that
     template's `node_modules` (`src/plugins/builder/previewRuntime.ts`), so
-    those packages run inside the middleware during a preview, and every
+    those packages run inside the kernel during a preview, and every
     Builder build runs `npx tsc` from the template (`scripts/build-zip.mjs`).
   - The administrator-triggered vendor-CLI install
     (`src/platform/cliInstallService.ts`) installs a package whose name comes
@@ -1663,7 +1663,7 @@ Known residuals:
   other channels.
 
 All of these are pinned as known failures (`todo`, naming the issue) in the
-canary sweep under `middleware/test/memoryAccess/` (`canarySweep*.test.ts`,
+canary sweep under `kernel/test/memoryAccess/` (`canarySweep*.test.ts`,
 `canarySweep*.pg.test.ts`, `canaryHttp.test.ts`).
 
 ### Consultation: a colleague adds judgement, never access (spec 2042 §5.4, #2047)
@@ -2064,7 +2064,7 @@ one rule about what counts as a runtime.
   `AUDIT_ALLOW_REGISTRY_OUTAGE`, set by an admin for a confirmed upstream
   outage, downgrades that to a warning (§11). It is a GitHub Actions variable,
   not an application setting, so it does not belong in
-  `middleware/.env.example`. Every run archives its report as the
+  `kernel/.env.example`. Every run archives its report as the
   `npm-audit-<dir>` workflow artifact.
 - **A finding no release fixes, in development tooling only.** A high or
   critical advisory fails its leg unless `.github/scripts/audit-gate.mjs`
@@ -2109,7 +2109,7 @@ one rule about what counts as a runtime.
   Re-reviewed and renewed 2026-11-23 until 2027-02-21: botbuilder has had no
   release since 2025-08-27.
 - **Dependabot** has an npm block for every audited directory (`/desktop`,
-  `/middleware`, `/web-ui`); a new package directory gets one together with its
+  `/kernel`, `/web-ui`); a new package directory gets one together with its
   audit leg. GitHub's repository-level alerting is not counted on as a
   backstop: the audit gate and the weekly version updates are the controls,
   which is why every audit leg has to be a required check.
@@ -2121,14 +2121,14 @@ one rule about what counts as a runtime.
   Dependabot (Electron only patches its three newest majors), and the desktop's
   `@types/node` follows Electron's embedded Node (Node 24 for Electron 44), not
   the Node 22 of the server image. The release build's "Verify native modules
-  load under the Electron ABI" step is the check that the middleware's native
+  load under the Electron ABI" step is the check that the kernel's native
   modules still load under that Node.
 - **Two Node majors run the same kernel.** The server images, development and
   CI run the kernel and the web-ui on Node 22; the desktop app runs the same
   builds on Electron's embedded Node, Node 24 since Electron 44, because no
   Electron line that still gets security fixes embeds Node 22. `engines` in
-  `middleware/package.json` (an install gate through `engine-strict` in
-  `middleware/.npmrc`) and `middleware/scripts/check-node-version.mjs` pin the
+  `kernel/package.json` (an install gate through `engine-strict` in
+  `kernel/.npmrc`) and `kernel/scripts/check-node-version.mjs` pin the
   toolchain that installs, builds and tests the kernel to Node 22, the desktop
   release build included. The desktop runtime passes through neither, so
   `engines` does not list Node 24. Plain Node 24 does not stand in for it
@@ -2136,7 +2136,7 @@ one rule about what counts as a runtime.
   offers a fraction of Node's ciphers, hashes and curves. On Electron's Node
   the kernel is checked only by that native-module step and by starting a
   built app; no CI job runs its test suite there yet
-  (`docs/middleware-agent-handoff.md` §13).
+  (`docs/kernel-agent-handoff.md` §13).
 - **Windows update signatures.** electron-builder writes a `publisherName` into
   the Windows app's `app-update.yml`; the release build reads it from the
   certificate that signs the installer (Azure Trusted Signing), and
@@ -2182,7 +2182,7 @@ other tenants' keys.
 
 **No administrator session is required to open one — by design.** The people who
 click these links are channel users (Teams, Telegram) who are never logged into
-the middleware. Since Epic #470 C6 every plugin route sits behind the kernel's
+the kernel. Since Epic #470 C6 every plugin route sits behind the kernel's
 session gate by default, which made every `/documents/…` and `/diagrams/…`
 download answer `auth.missing`. Both routers therefore register with
 `auth: 'custom'` — they authenticate each request themselves via the HMAC
@@ -2193,7 +2193,7 @@ signature and expiry, exactly like a presigned S3 URL — beneath the prefixes
 it (`PUT /api/v1/admin/runtime/installed/:id/public-paths`); until then it is
 not served at all, fail-closed. A session does not open it either: `requireAuth`
 runs only under `/api`, and a non-session plugin route is never mounted
-ambiently, so the request ends in the middleware's terminal JSON
+ambiently, so the request ends in the kernel's terminal JSON
 `404 public_path.not_granted` (#1349). Under `/api` an anonymous request still
 meets `requireAuth`'s 401 first. What the link buys is
 what it always bought: whoever holds it can fetch that one object until it
@@ -2321,7 +2321,7 @@ from the descriptor.
   through the model.
 - **No server-side engine, by decision.** HyperFormula is GPL/commercial and
   excluded. Evaluation with an MIT engine is a roadmap item
-  (`middleware-agent-handoff.md` §13). Any engine would have to match Excel's
+  (`kernel-agent-handoff.md` §13). Any engine would have to match Excel's
   semantics exactly, because a wrong `<v>` under idaria's name is the defect
   this section closes.
 
@@ -2329,12 +2329,12 @@ from the descriptor.
 
 A plugin route registered with `ctx.routes.register(prefix, router)` and no
 `auth` option is a `'session'` route. Until #1596 its gate was the kernel's
-`/api` `requireAuth`, including that middleware's static public-path
+`/api` `requireAuth`, including that kernel's static public-path
 short-circuit, and the static list exempted `/p/<pluginId>/…` "for Teams
 iframes, plugins validate the Teams token themselves". None did. The Odoo HR
 agent's `/p/agent-odoo-hr/absences` (employee, department, leave type such as
 sick leave) and `/birthdays` answered anonymous `curl` with 200, on the
-middleware and through the web-UI `/p/*` proxy.
+kernel and through the web-UI `/p/*` proxy.
 
 Now:
 
@@ -3021,7 +3021,7 @@ handle in clear — that is the point, and it is a deliberate weakening relative
 - **Secret lifecycle.** `DATASET_LINK_KEY_SECRET`, or HKDF from `VAULT_KEY`
   (`omadia/dataset-link-key/v1`) when unset. Without `VAULT_KEY` the vault runs
   on the dev key file (`/data/.dev-vault.key`, refused under
-  `NODE_ENV=production`); the middleware hands that key to the dataset
+  `NODE_ENV=production`); the kernel hands that key to the dataset
   resolvers at boot (`setDatasetVaultKeyFallback`, #1546), so the default
   Compose stack gets link keys and encrypted cells as well. Rotating either re-keys every
   future import; older datasets stop linking with newer ones. No key material
@@ -3082,11 +3082,11 @@ rows imported before this change hold irreversible surrogates and pass through
 untouched. Rotating the secret (or `VAULT_KEY` when no explicit secret is set)
 makes existing ciphertexts unreadable — an operational decision to announce, not
 a silent `fly secrets set`; on the dev key file that means deleting the file.
-Without any secret (only a caller that passes none, e.g. a test; the middleware
+Without any secret (only a caller that passes none, e.g. a test; the kernel
 always has the vault key since #1546) the import falls back to irreversible
 masking with distinct surrogates. A chat upload says so in the
 `[dataset-imported]` fact; an import on `/admin/datasets` has no turn and no
-fact, which is why the middleware no longer runs without a secret. Datasets
+fact, which is why the kernel no longer runs without a secret. Datasets
 imported before #1546 on such an install keep their collapsed surrogates:
 re-import them.
 
@@ -3321,7 +3321,7 @@ adds `ToolRefusalError`: a plugin tool throws it when it did not carry the call
 out, and its message says why (a host the plugin may not reach, a precondition
 the administrator has to change). The kernel's own `ctx.http` permission errors
 count as refusals too: `HttpForbiddenError`, `HttpBlockedAddressError` and
-`HttpRateLimitError`, each thrown before a request leaves the middleware. Both
+`HttpRateLimitError`, each thrown before a request leaves the kernel. Both
 are recognised in `modelReadableToolErrorMessage` (`toolErrorNotice.ts`), the
 plugin error by `name === 'ToolRefusalError'` (a plugin bundles its own copy
 of the package, so `instanceof` would miss it), the kernel errors by name AND
@@ -3353,7 +3353,7 @@ backstop, not the guarantee.
 
 `agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the administrator API (`POST` / `PATCH /api/v1/admin/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/admin/agents`, `GET /api/v1/admin/agents/enabled`, `POST /api/v1/admin/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `AgentRuntimeDeps.privacyShield` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
 
-Since #978 a change to the value is a metadata `update` (registry row refreshed, live agent runtime kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without administrator action (open decision: `docs/middleware-agent-handoff.md` §13).
+Since #978 a change to the value is a metadata `update` (registry row refreshed, live agent runtime kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without administrator action (open decision: `docs/kernel-agent-handoff.md` §13).
 
 ### 6e. The fact check's model requests run under the turn's privacy view
 
@@ -3514,7 +3514,7 @@ administrator chose so. Why a continuation and not the in-turn snapshot used for
 fact extraction: the judge masks evidence fetched after the turn with the
 live detectors and the same map, and only an unfinalized turn still has both.
 
-Tests: `middleware/test/factCheckServicePrivacyEgress.test.ts` and
+Tests: `kernel/test/factCheckServicePrivacyEgress.test.ts` and
 `factCheckServiceStreamPrivacyEgress.test.ts` (every pass of both modes
 verified through its own view and finalized once, one receipt row per
 request — a pass that threw or that the client left included — the privacy
@@ -4428,7 +4428,7 @@ masks text only, so it reads no image block. In-tree these are:
   checks, and the Teams topic detector the messages it compares, as stored.
   The Ollama sidecar and the local adapter embed in-tenant.
 
-Masking these calls is open, embeddings included (`middleware-agent-handoff.md`
+Masking these calls is open, embeddings included (`kernel-agent-handoff.md`
 §13).
 
 ## 7. Conductor generic webhooks (#437)
@@ -4504,7 +4504,7 @@ turn it into a GET without body, as the Fetch standard says.
 delivery decides the run's *initial context*, so every key in it that the
 executor also writes and reads back as ground truth has to be stripped on the
 way in. The reserved set lives in one place,
-`middleware/src/conductor/runContext.ts`:
+`kernel/src/conductor/runContext.ts`:
 
 - `stepAttempts` — the deterministic loop budget. A seeded
   `{"stepAttempts":{"a":-5}}` made a step guarded by `lt ctx.stepAttempts.a 3`
@@ -4884,7 +4884,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   the extraction as incomplete — not that the answer holds no further claim.
   How reliably the model lists every claim is a property of the model and
   its prompt (which asks for every claim, in order); the golden-set eval
-  (`middleware/test/golden/`) runs the real extractor over known answers and
+  (`kernel/test/golden/`) runs the real extractor over known answers and
   fails when the pinned model stops finding a claim that decides the verdict.
 - **A claim nobody checked still counts.** A claim no checker accepts (an
   amount, id, date or aggregate whose source is neither Odoo nor the graph)
@@ -4958,30 +4958,30 @@ invariant cannot cover — a claim the model never lists — is stated below.
   fact check may not see behind the shield (it logs `verification skipped`
   instead). No code in the repository reads the table.
 
-Tests: `middleware/test/factCheckPipelineStates.test.ts` (including the
+Tests: `kernel/test/factCheckPipelineStates.test.ts` (including the
 production `ClaimExtractor` over a failing, a truncated and a malformed LLM
 response, and answers checked only in part),
-`middleware/test/factCheckExtractionCoverage.test.ts` (the production
+`kernel/test/factCheckExtractionCoverage.test.ts` (the production
 extractor and pipeline over a model that keeps to the claim limit: an answer
 longer than the window, and one with more claims than the cap),
-`middleware/test/factCheckExtractionVerbatim.test.ts` (claims whose text
+`kernel/test/factCheckExtractionVerbatim.test.ts` (claims whose text
 differs from the answer — whitespace drift, a stitched subject — and a list
 split over several `record_claims` calls, through the extractor, pipeline,
 badge and service),
-`middleware/test/factCheckExtractionLongClaim.test.ts` (claims longer than a
+`kernel/test/factCheckExtractionLongClaim.test.ts` (claims longer than a
 check takes — one whose tail is not in the answer, one the answer holds word
 for word, and the exact length limit — through the same stages),
-`middleware/test/factCheckClaimExtractorFailure.test.ts`,
-`middleware/test/factCheckVerdictBinding.test.ts` (injected verdicts whose
+`kernel/test/factCheckClaimExtractorFailure.test.ts`,
+`kernel/test/factCheckVerdictBinding.test.ts` (injected verdicts whose
 status, reason or latency their claims do not back, through the service into
 the stream summary and the stored row),
-`middleware/test/factCheckStoreStates.test.ts`,
-`middleware/test/factCheckServiceStates.test.ts`,
-`middleware/test/factCheckServiceResample.test.ts`,
-`middleware/test/factCheckDeterministicChecker.test.ts`,
-`middleware/test/factCheckEvidenceJudge.test.ts`,
-`middleware/test/semanticAnswerGates.test.ts`,
-`middleware/test/channelApi/chatRouterFactCheckStates.test.ts`,
+`kernel/test/factCheckStoreStates.test.ts`,
+`kernel/test/factCheckServiceStates.test.ts`,
+`kernel/test/factCheckServiceResample.test.ts`,
+`kernel/test/factCheckDeterministicChecker.test.ts`,
+`kernel/test/factCheckEvidenceJudge.test.ts`,
+`kernel/test/semanticAnswerGates.test.ts`,
+`kernel/test/channelApi/chatRouterFactCheckStates.test.ts`,
 `web-ui/app/_lib/__tests__/factCheckBadge.test.ts` and
 `web-ui/app/_components/chat/__tests__/FactCheckBadge.test.tsx`.
 
@@ -5183,19 +5183,19 @@ trace does not support.
     API-key stream and the canvas get only the live events above, so a turn
     without tool calls is silent until the verdict.
 
-Tests: `middleware/test/factCheckServiceEnforceStream.test.ts` (what a consumer
+Tests: `kernel/test/factCheckServiceEnforceStream.test.ts` (what a consumer
 holds when the fact check is asked; release, withhold and fail-closed verdicts;
 control-flow terminals, `NO_REPLY` and its trailing form; answers Privacy
 Shield rendered, degraded or not; failed turns; disclosure and locale;
 observer forwarding; `shadow` unchanged),
-`middleware/test/factCheckServiceEnforceRelease.test.ts` (the released text is
+`kernel/test/factCheckServiceEnforceRelease.test.ts` (the released text is
 `done.answer`, never a discarded response's deltas),
-`middleware/test/uiSupportFactCheckEnforce.test.ts` (the canvas skeleton),
-`middleware/test/factCheckServiceEnforceChat.test.ts` (including rendered
+`kernel/test/uiSupportFactCheckEnforce.test.ts` (the canvas skeleton),
+`kernel/test/factCheckServiceEnforceChat.test.ts` (including rendered
 first answers, resamples and retries),
-`middleware/test/factCheckBlockedText.test.ts`,
-`middleware/test/channelApi/chatRouterFactCheckEnforce.test.ts` (the public
-API-key wire), `middleware/test/chatSessionsMirrorFactCheck.test.ts`,
+`kernel/test/factCheckBlockedText.test.ts`,
+`kernel/test/channelApi/chatRouterFactCheckEnforce.test.ts` (the public
+API-key wire), `kernel/test/chatSessionsMirrorFactCheck.test.ts`,
 `web-ui/app/_lib/__tests__/chatStreamEvents.test.ts` and
 `web-ui/app/_components/chat/__tests__/FactCheckBlockedNotice.test.tsx`.
 
@@ -5382,7 +5382,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   message, which can quote a tool's or a provider's output.
 
 What the ledger does NOT guarantee: it lives in one process for one request.
-A new message, a retried HTTP call or another middleware instance runs its
+A new message, a retried HTTP call or another kernel instance runs its
 tools again, and a canvas turn is not retried on the stream. Inputs must
 match exactly after key ordering, so a re-sampled model that phrases a write
 differently is abandoned rather than matched loosely. A turn without a
@@ -5424,33 +5424,33 @@ so a value no detector recognises reaches the model as it does in the
 message; with prompt masking off (the default) nothing is masked, but the
 hint still carries no fact check evidence. The open points are in handoff §13.
 
-Tests: `middleware/test/toolReplayLedger.test.ts`,
-`middleware/test/toolReplaySeams.test.ts` (the standalone dispatcher with and
+Tests: `kernel/test/toolReplayLedger.test.ts`,
+`kernel/test/toolReplaySeams.test.ts` (the standalone dispatcher with and
 without an ambient ledger, the MCP input-card abort),
-`middleware/test/factCheckServiceWriteSafety.test.ts` (resample, chained
+`kernel/test/factCheckServiceWriteSafety.test.ts` (resample, chained
 resample and retry, abandoned re-entries, read-only misses, thrown and
 returned errors replayed through the shield),
-`middleware/test/factCheckStreamRetry.test.ts`,
-`middleware/test/factCheckReentryRecords.test.ts` (trace flag, hooks, session
+`kernel/test/factCheckStreamRetry.test.ts`,
+`kernel/test/factCheckReentryRecords.test.ts` (trace flag, hooks, session
 log, the one receipt row, Knowledge-Graph ingestion),
-`middleware/test/factCheckDeliveredTurnRecord.test.ts` (the delivered pass's
+`kernel/test/factCheckDeliveredTurnRecord.test.ts` (the delivered pass's
 row, facts, `onAfterTurn` and `done.turnId`; withheld and abandoned
-re-entries; the pass's turn scope), `middleware/test/requestTurnRecord.test.ts`,
-`middleware/test/longRunningTaskReplayLedger.test.ts` (a detached task runner
-across a re-entry), `middleware/test/factCheckHelperReplay.test.ts`,
-`middleware/test/factCheckResampleKillSwitch.test.ts`,
-`middleware/test/agentRuntime/parentLoopThrownCallRepeat.test.ts`,
-`middleware/test/factCheckReentryAttachments.test.ts` (one dataset import
+re-entries; the pass's turn scope), `kernel/test/requestTurnRecord.test.ts`,
+`kernel/test/longRunningTaskReplayLedger.test.ts` (a detached task runner
+across a re-entry), `kernel/test/factCheckHelperReplay.test.ts`,
+`kernel/test/factCheckResampleKillSwitch.test.ts`,
+`kernel/test/agentRuntime/parentLoopThrownCallRepeat.test.ts`,
+`kernel/test/factCheckReentryAttachments.test.ts` (one dataset import
 across a resample and a retry on `chat()` and the stream; a re-entry without a
-first-run ingestion), `middleware/test/mcpWriteIdempotency.test.ts` and
+first-run ingestion), `kernel/test/mcpWriteIdempotency.test.ts` and
 `toolReplaySeams.test.ts` (no transport re-send while a request ledger is
-bound, at every seam), `middleware/test/agentRuntime/internFailureFailsClosed.test.ts`
+bound, at every seam), `kernel/test/agentRuntime/internFailureFailsClosed.test.ts`
 (an uninternable result withheld, on a replay too),
-`middleware/test/factCheckCorrectionHintPrivacy.test.ts`
+`kernel/test/factCheckCorrectionHintPrivacy.test.ts`
 (a hint the masking would alter never reaches the wire, on both paths; one
 that passes reaches the retry once masked, without evidence),
-`middleware/test/correctionPromptEvidence.test.ts` and
-`middleware/test/factCheckReentryHardening.test.ts` (the failure log line, a
+`kernel/test/correctionPromptEvidence.test.ts` and
+`kernel/test/factCheckReentryHardening.test.ts` (the failure log line, a
 second ledger on one input).
 
 ### Evidence judge: a verdict counts only with a citation its request printed
@@ -5527,7 +5527,7 @@ which node the fetcher picks decides what "verified" means. The claim
 extractor attaches entity handles to each claim (`related_entities`:
 `odoo:hr.employee:7`, `hr.employee:7`, or a bare model such as
 `hr.department`), and the fetcher treats them as follows
-(`middleware/packages/harness-fact-check/src/graphEvidenceFetcher.ts`,
+(`kernel/packages/harness-fact-check/src/graphEvidenceFetcher.ts`,
 `entityHandle.ts`):
 
 - **An id-bearing handle names one record.** It is resolved with
@@ -5587,7 +5587,7 @@ Limits, stated so nobody reads more into "exact id" than it covers:
   `findEntities` returns every match in the graph's tenant and applies no
   per-user, per-chat or per-agent scope.
 
-Tests: `middleware/test/factCheckGraphEvidenceFetcher.test.ts` (fetcher and
+Tests: `kernel/test/factCheckGraphEvidenceFetcher.test.ts` (fetcher and
 judge, including a provider that ignores `id`),
 `kgFindEntitiesById.test.ts` / `kgFindEntitiesById.pg.test.ts` (the exact-id
 contract on both backends, tenant scope on Neon), and the graph cases in
@@ -5945,7 +5945,7 @@ channels the kernel listens on: `agents_changed` (agent registry) and
 limits and table rights do not help here; nothing in Postgres does.
 
 So the rule is on the receiving side, in `ReloadBus`
-(`middleware/packages/harness-agent-runtime/src/registry/reloadBus.ts`), the
+(`kernel/packages/harness-agent-runtime/src/registry/reloadBus.ts`), the
 kernel's only `LISTEN` consumer:
 
 - **The payload is never read.** A notification means "something may have
@@ -5972,8 +5972,8 @@ every authorization. The Conductor's triggers (`conductor_await_resolved`,
 **For a new listener:** a payload is at most a key to look up, never a fact.
 Use `ReloadBus` rather than a `LISTEN` of your own.
 
-Tests: `middleware/test/reloadBusNotifyHint.test.ts` (forged, empty and
-oversized payloads, flood), `middleware/test/moderatorContractGuards.pg.test.ts`
+Tests: `kernel/test/reloadBusNotifyHint.test.ts` (forged, empty and
+oversized payloads, flood), `kernel/test/moderatorContractGuards.pg.test.ts`
 ("a forged NOTIFY changes nothing", against a second kernel on a real
 Postgres).
 
@@ -6035,7 +6035,7 @@ which can run `COPY ... TO PROGRAM` as the desktop user.
   `IDARIA_DB_REQUIRE_SCRAM=1`, and every pool the kernel opens (the graph pool
   from `createNeonPool`, which plugins borrow, and core's migration pool) then
   uses `ScramOnlyClient`
-  (`middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`),
+  (`kernel/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`),
   the shell's guard as a pg Client class (a desktop test keeps the two copies
   in step). A cleartext or MD5 request, a SASL offer without SCRAM-SHA-256, or
   an AuthenticationOk or ReadyForQuery without a verified exchange fails the
@@ -6130,7 +6130,7 @@ re-confirmed before provisioning and verification),
 cleartext, MD5, no SCRAM, no authentication at all, reports ready without
 any authentication message, or forges the final signature gets no password and
 is refused, and the kernel's copy of the guard matches the shell's),
-`middleware/test/scramOnlyClient.test.ts` (the same listeners on loopback TCP
+`kernel/test/scramOnlyClient.test.ts` (the same listeners on loopback TCP
 against the kernel's pools with the variable set: no password and no query
 reach them, a SCRAM server is accepted, and without the variable pg's own
 client is in place), `desktop/test/supervisorDatabaseExit.test.mts` (a
@@ -6158,7 +6158,7 @@ to present; it authenticates with a bearer key instead.
 **Where the code lives.** All of it — mint/hash/verify, the key store, the
 per-key rate limiter, the usage audit log, and the mountable `requireApiKey`
 Express middleware — lives in the workspace package
-`middleware/packages/harness-api-key-auth` (`@idaria/api-key-auth`). Issue
+`kernel/packages/harness-api-key-auth` (`@idaria/api-key-auth`). Issue
 #438 shipped these inside the `@idaria/channel-api` plugin; issue #439 moved
 them out so the kernel can use them too. The kernel must never import a
 channel plugin, and a plugin cannot import kernel source, so a shared package
@@ -6204,7 +6204,7 @@ why a key stopped working.
 
 **Session-gate exemption stays narrow.** `POST /api/public/v1/chat` is the
 only API-key route exempted from the session middleware
-(`middleware/src/auth/publicPaths.ts`). Mounting `requireApiKey` on a new
+(`kernel/src/auth/publicPaths.ts`). Mounting `requireApiKey` on a new
 route requires adding that route to `publicPaths.ts` — add the narrowest
 regex that covers the one route, never a prefix that also catches its
 siblings. Note that omission from `publicPaths.ts` is *necessary but not
@@ -6215,20 +6215,20 @@ or provider-JWT-gated.
 
 **Key administration (`/api/public/v1/admin/keys`) — kernel-published
 `ctx.adminSession`, in addition to the broad `/api` session gate.**
-`middleware/src/index.ts` mounts `app.use('/api', requireAuth,
+`kernel/src/index.ts` mounts `app.use('/api', requireAuth,
 createChatRouter(...))` (the OB-106 hotfix) early in server boot, well
 before `pluginRouteRegistry.mountAll(app)` runs later in the same boot
 sequence. Express evaluates middleware in mount order for the whole `/api`
 prefix regardless of which router ultimately answers a given path, so
 `requireAuth` already runs in front of every `/api/*` request — including
 plugin-mounted routes — unless that specific path is listed in
-`middleware/src/auth/publicPaths.ts`'s exemption list. `/api/public/v1/admin/keys`
+`kernel/src/auth/publicPaths.ts`'s exemption list. `/api/public/v1/admin/keys`
 was never added to that list (only `.../chat` was, deliberately), so it was
 already covered by this session gate, the same mechanism that protects
 every other channel's non-exempted routes (see `publicPaths.ts`'s own doc
 comment). An earlier revision of this document instead described the admin
 routes as reachable by any anonymous caller; that was wrong — it read
-`core.registerRouter` (`middleware/src/channels/routeRegistry.ts`, which
+`core.registerRouter` (`kernel/src/channels/routeRegistry.ts`, which
 does only gate on the channel's active/inactive state) as the sole gate in
 front of the router, without accounting for the broad `/api` mount that
 Express already applies ahead of it. A minimal reproduction mirroring the
@@ -6251,15 +6251,15 @@ mounted — and publishes a reusable accessor so future plugins that need an
 admin surface don't have to rely on the same mount-order coincidence.
 
 The real fix: `PluginContext` now exposes an optional `ctx.adminSession`
-(`AdminSessionAccessor`, `middleware/packages/plugin-api/src/pluginContext.ts`),
-published by the kernel (`middleware/src/auth/adminSessionAccessor.ts`) and
+(`AdminSessionAccessor`, `kernel/packages/plugin-api/src/pluginContext.ts`),
+published by the kernel (`kernel/src/auth/adminSessionAccessor.ts`) and
 wired into every plugin-context factory
-(`middleware/src/platform/pluginContext.ts`, threaded through
+(`kernel/src/platform/pluginContext.ts`, threaded through
 `ToolPluginRuntime` and `DefaultChannelRegistry`).
 `hasValidSession(cookieHeader)` reuses `evaluateSessionToken` — the EXACT
 SAME session-verification logic `requireAuth` runs (same cookie name, same
 signing key, same whitelist rule for every provider but `local`) — extracted into
-`middleware/src/auth/requireAuth.ts` so there is exactly one code path that
+`kernel/src/auth/requireAuth.ts` so there is exactly one code path that
 decides session validity, never two that can drift apart.
 `adminKeysRouter.ts` applies this as router-level middleware ahead of every
 route: missing/invalid session → `401` (same `{code, message}` shape as
@@ -6382,14 +6382,14 @@ needs to build the deny-list rule.
 
 ## 10. Administrator surfaces vs. dev endpoints (`/api/dev`, issue #669)
 
-Everything under `/api` is gated by one line in `middleware/src/index.ts`:
+Everything under `/api` is gated by one line in `kernel/src/index.ts`:
 
 ```ts
 app.use('/api', requireAuth, createChatRouter({ … }));   // OB-106
 ```
 
 It runs for **every** `/api/*` request, whichever router ultimately answers it.
-The only way past it is an entry in `middleware/src/auth/publicPaths.ts`, and
+The only way past it is an entry in `kernel/src/auth/publicPaths.ts`, and
 every entry there is a surface that is unauthenticated until its own handler
 says otherwise.
 
@@ -6413,7 +6413,7 @@ Confirmed empirically against a deployment under our control: uncredentialed
    needs an administrator session, exactly like `/api/v1/admin/*`.
 2. The **administrator** surfaces were never dev scaffolding and no longer live
    behind the flag. They mount unconditionally under the authenticated admin
-   prefix (`middleware/src/routes/graphRouterMounts.ts`):
+   prefix (`kernel/src/routes/graphRouterMounts.ts`):
 
    | Surface | Path | Mounted when |
    |---|---|---|
@@ -6448,16 +6448,16 @@ Confirmed empirically against a deployment under our control: uncredentialed
 
 **Operating guidance.** `DEV_ENDPOINTS_ENABLED` is dev scaffolding: leave it off
 on deployed environments. It is no longer a security boundary on its own — but
-it is still extra attack surface, and on any middleware build **older than this
+it is still extra attack surface, and on any kernel build **older than this
 change** it is unsafe on any internet-reachable deployment, with no mitigation
 short of turning it off or blocking `/api/dev` upstream.
 
-Tests: `middleware/test/devEndpoints/` (one no-credentials case per route,
+Tests: `kernel/test/devEndpoints/` (one no-credentials case per route,
 including all three destructive `POST`s, plus the negative control that
 restores the old allowlist entry and requires the surface to go open again;
 #1350 adds non-loopback `403` cases for the graph and the memory browser,
 mounted through a real `PluginRouteRegistry`).
-`bash middleware/test/devEndpoints/mutation-check.sh` breaks each guard in
+`bash kernel/test/devEndpoints/mutation-check.sh` breaks each guard in
 source and requires the suite to go red.
 
 ---
@@ -6466,7 +6466,7 @@ source and requires the suite to go red.
 
 The knowledge graph keeps every tenant in the SAME physical tables —
 `graph_nodes` and `processes` carry a `tenant_id` **column**, not a schema or a
-database per tenant (`middleware/packages/harness-knowledge-graph-neon/src/migrations/0001_graph_init.sql`).
+database per tenant (`kernel/packages/harness-knowledge-graph-neon/src/migrations/0001_graph_init.sql`).
 Any `ALTER TABLE … DROP COLUMN` on them is therefore a cross-tenant statement,
 whoever triggered it.
 
@@ -6494,12 +6494,12 @@ advisory lock (`LOCK_NS_COLUMN_REBUILD`, key `vector-column-migration`) in
 addition to the tenant-scoped registry lock, because two tenants holding two
 different tenant keys could otherwise rewrite the same physical column at once.
 A hand-written migration in the `0005_turn_embeddings_768.sql` style takes
-neither lock — run it with the middleware stopped.
+neither lock — run it with the kernel stopped.
 
-Tests: `middleware/test/embeddingColumnMigrationGuard.test.ts` (fake driver:
+Tests: `kernel/test/embeddingColumnMigrationGuard.test.ts` (fake driver:
 the scoped and table-wide probes answer differently on purpose, so a regression
 changes the verdict rather than staying green) and
-`middleware/test/embeddingModelGateMigrationGuards.pg.test.ts` (real Postgres:
+`kernel/test/embeddingModelGateMigrationGuards.pg.test.ts` (real Postgres:
 an empty tenant beside a populated neighbour, and the global lock).
 
 ---
@@ -6598,9 +6598,9 @@ redeem the refresh token of the user's *next* sign-in (the refresh token is
 still keyed by email, but that old cookie is refused before any IdP call).
 Revocation's own residuals are listed in §10k.
 
-Tests: `middleware/test/auth/renewRoute.test.ts` (every refusal path, cap,
+Tests: `kernel/test/auth/renewRoute.test.ts` (every refusal path, cap,
 legacy `iat` fallback, audit-before-cookie, logout forget, revoked and stale
-`sv` refusals), `middleware/test/auth/entraProviderRevalidate.test.ts`
+`sv` refusals), `kernel/test/auth/entraProviderRevalidate.test.ts`
 (denial vs. outage classification).
 
 ---
@@ -6610,7 +6610,7 @@ legacy `iat` fallback, audit-before-cookie, logout forget, revoked and stale
 A credential ask asks the owner of a `personal` credential to let someone else
 use it, and approving one mints a real credential grant. Until #778 S1 the
 mounted `/api/v1/admin/credential-asks` router
-(`middleware/src/routes/credentialAsks.ts`) took every identity from the
+(`kernel/src/routes/credentialAsks.ts`) took every identity from the
 client: `requesterUserId` and `ownerUserId` on create, `?owner` on `/pending`,
 `?requester` on `/mine`, `resolvedBy` on approve/deny. It never compared the
 caller with the ask's owner. Any logged-in session could file an ask in
@@ -6686,10 +6686,10 @@ ask against it; since ADR-0394 it must also record that same id as `created_by`
 and let nobody store a personal credential for somebody else. And the approve-time re-check compares askability, not
 ownership: a pending ask created before S1 with a client-forged owner is not
 closed by it. No production code path creates credentials today (nothing in
-`middleware/src` calls `createCredential`), so such a row can only come from an
+`kernel/src` calls `createCredential`), so such a row can only come from an
 out-of-band insert.
 
-Tests: `middleware/test/credentialAskRoutes.test.ts` (live `app.listen(0)`
+Tests: `kernel/test/credentialAskRoutes.test.ts` (live `app.listen(0)`
 with a session stub: 401, `identity_from_session`, the non-owner approve/deny
 403 with no grant minted, 409 after revocation), `credentialAsks.test.ts`
 (in-memory store and the shared helpers) and
@@ -6707,18 +6707,18 @@ host the person signed in on (the front, through `/bot-api/*`). The web-ui
 image therefore starts through `web-ui/scripts/runtime/idaria-server.mjs`,
 which relays upgrades of exactly that path to `MIDDLEWARE_URL` before Next's
 own `upgrade` listener sees them (`canvasWsProxy.mjs`). The relay is
-transport only: the middleware's registry below authenticates the upgrade as
+transport only: the kernel's registry below authenticates the upgrade as
 it would a direct one. The relay forwards the client's headers, cookies
 included, minus hop-by-hop headers; it sets `X-Forwarded-Proto` from
 `WEB_UI_PUBLIC_SCHEME` and `X-Forwarded-Host` from the request's own `Host`,
 dropping both if the client sent them, like `/bot-api/*`. The path bypasses
 Next and its `proxy.ts` login gate on purpose: the gate's job, the session
-check, is the registry's. Like the middleware host, neither checks `Origin`;
+check, is the registry's. Like the kernel host, neither checks `Origin`;
 the SameSite cookie is what keeps a foreign page from opening the socket.
 Without a session, an upgrade at the advertised URL is answered with `401` on
 both hosts.
 
-`WebSocketRegistry` (`middleware/src/channels/webSocketRegistry.ts`) is the
+`WebSocketRegistry` (`kernel/src/channels/webSocketRegistry.ts`) is the
 process's only `upgrade` listener. It routes each upgrade through a
 path → route table, and every route authenticates **before** the handshake:
 a rejected peer gets a raw status line and a destroyed socket, never a `101`,
@@ -6744,7 +6744,7 @@ so no WebSocket is ever allocated for it. An unregistered path is `404`.
   with the stack, so a key-store outage cannot read as "credential rejected".
   All of these fail closed.
 - **The status line is fixed.** The reason phrase comes from a constant
-  table (`middleware/src/channels/webSocketUpgradeAuth.ts`, which also holds
+  table (`kernel/src/channels/webSocketUpgradeAuth.ts`, which also holds
   the deadline and the 503 mapping). An authenticator's `message` only reaches the server log, and there
   it is JSON-quoted, so a CR/LF in it can neither inject a response header
   nor forge a log line.
@@ -6758,7 +6758,7 @@ so no WebSocket is ever allocated for it. An unregistered path is `404`.
 
 **Session lifetime after the upgrade.** A channel socket stays authorised
 exactly as long as the session that opened it.
-`middleware/src/channels/channelSessionLifetime.ts` owns every accepted
+`kernel/src/channels/channelSessionLifetime.ts` owns every accepted
 channel socket:
 
 - **Expiry.** The registry keeps the token and its `exp` for each socket. The
@@ -6853,36 +6853,36 @@ a kernel route whose credential can expire or be revoked must close its own
 sockets. The satellite tunnel's credential (API key plus signed challenge) and
 its revocation of live sockets are owned by W1-2.
 
-Tests: `middleware/test/webSocketRegistry.test.ts` (exact statuses, per-route
+Tests: `kernel/test/webSocketRegistry.test.ts` (exact statuses, per-route
 auth and caps, collisions, deactivation),
-`middleware/test/webSocketRegistryHardening.test.ts` (503 on throw, deadline
+`kernel/test/webSocketRegistryHardening.test.ts` (503 on throw, deadline
 and junk result, raw status-line bytes, bounds including
 `channelSessionRecheckMs`, `channelFrameRecheckMs` and
 `channelSessionCheckTimeoutMs`, the deactivate-during-auth race),
-`middleware/test/webSocketRegistrySession.test.ts` (expiry close, tokens
+`kernel/test/webSocketRegistrySession.test.ts` (expiry close, tokens
 without `exp` or expired during the upgrade, claims without the token,
 `closeSessions`, announced and swept revocation, whitelist withdrawal, an
 outage withholds frames but keeps the socket, no timer or re-check after a
-close or a deactivation), `middleware/test/webSocketRegistryFrameGate.test.ts`
+close or a deactivation), `kernel/test/webSocketRegistryFrameGate.test.ts`
 (a revocation on another replica stops the next frame and the frames queued
 behind its check, a revocation announced during the upgrade closes before the
 handler runs, more announcements than are kept close with 1013 before the
 handler runs and the reconnect works, a failed or hung lookup withholds frames
 while the socket stays open and answers pings, a bound of 0 checks every
-frame), `middleware/test/channelSessionTracker.test.ts` (exactly at `exp`, a
+frame), `kernel/test/channelSessionTracker.test.ts` (exactly at `exp`, a
 late timer for inbound and outbound frames, the setTimeout ceiling, verdict
 mapping, one check at a time),
-`middleware/test/channelSessionFrameGate.test.ts` (the frame bound and its
+`kernel/test/channelSessionFrameGate.test.ts` (the frame bound and its
 default, order, backpressure, outage and deadline, a late refusal, the
 upgrade window and its overflow, a wall clock stepped back),
-`middleware/test/auth/liveSocketRevocation.test.ts` (through
+`kernel/test/auth/liveSocketRevocation.test.ts` (through
 the real routes: renewal keeps the socket, sign-out and disable close it),
-`middleware/test/uiChannelWebSocket.test.ts` (`sessionExpiresAt` in the ack,
-abort on close), `middleware/test/uiChannelSessionRefusal.test.ts` (what the
-canvas does with a refused frame), `middleware/test/uiChannelSessionGate.test.ts`
+`kernel/test/uiChannelWebSocket.test.ts` (`sessionExpiresAt` in the ack,
+abort on close), `kernel/test/uiChannelSessionRefusal.test.ts` (what the
+canvas does with a refused frame), `kernel/test/uiChannelSessionGate.test.ts`
 (the canvas on a real registry: a turn after a revocation elsewhere never
 starts, a turn during an outage gets `turn_error` while the socket stays) and
-`middleware/packages/canvas-core/test/canvasSocketSession.test.ts` plus
+`kernel/packages/canvas-core/test/canvasSocketSession.test.ts` plus
 `canvasSocket.test.ts` (the client's close-code policy, including a canvas
 switch after the session ended).
 
@@ -6929,8 +6929,8 @@ A backslash further into the value stays. In the path the parser turns it
 into `/`, and in the query it is a literal character that `location.search`
 keeps, so the producers above can forward one.
 
-**Server side.** The middleware checks the value again for the OIDC round
-trip (`sanitiseReturnPath` in `middleware/src/routes/auth.ts`). It applies
+**Server side.** The kernel checks the value again for the OIDC round
+trip (`sanitiseReturnPath` in `kernel/src/routes/auth.ts`). It applies
 rules 1 and 2 without the length cap and returns `null` (drop the value)
 instead of `/`. It does not normalise, because its own redirects cannot leave
 the origin: the OIDC callback redirects to `publicBaseUrl + path`, and the
@@ -6959,7 +6959,7 @@ normalisation, the "never resolves off-origin" invariant over several real
 origins, the auth-page guard), `returnPath.node.test.ts` (no `window`), the
 page tests `web-ui/app/login/__tests__/page.test.tsx` and
 `web-ui/app/setup/__tests__/page.test.tsx` (every navigation sink with a
-crafted value), and `middleware/test/auth/returnPath.test.ts` (both server
+crafted value), and `kernel/test/auth/returnPath.test.ts` (both server
 routes and the OIDC callback).
 
 ---
@@ -6968,7 +6968,7 @@ routes and the OIDC callback).
 
 The optional overlay `docker-compose.update.yaml` gives exactly one component
 Docker Engine access. An update travels this chain: administrator session →
-`POST /api/v1/admin/update` (type-to-confirm, release tags only) → middleware →
+`POST /api/v1/admin/update` (type-to-confirm, release tags only) → kernel →
 updater (`http://updater:8090`: shared bearer token, release tags only,
 protected services) → `docker-socket-proxy` (on `idaria-control` only) →
 `/var/run/docker.sock` (mounted read-only, into the proxy alone).
@@ -6979,7 +6979,7 @@ protected services) → `docker-socket-proxy` (on `idaria-control` only) →
    `/containers`. That covers creating a privileged container with host bind
    mounts (root on the host once it starts), reading and writing any
    container's files through `/containers/{id}/archive` (secrets on the
-   middleware's data volume included), and creating exec instances (`EXEC=0`
+   kernel's data volume included), and creating exec instances (`EXEC=0`
    only blocks `/exec/{id}/start`). `VOLUMES=0` restricts the `/volumes` API,
    not bind mounts. The flags therefore limit what a compromised *updater* can
    do; they cannot make the proxy safe to reach. All 27 flags of the pinned
@@ -7008,8 +7008,8 @@ protected services) → `docker-socket-proxy` (on `idaria-control` only) →
    resolve. With it, that path is closed on both runtimes. Every engine tested
    accepts the option (20.10, 24, 27, 29).
 3. **Control-plane services live on internal networks, never on `idaria`.**
-   The updater is the only service on both networks, because the middleware
-   calls it (`IDARIA_UPDATER_URL`) and its health gate calls the middleware
+   The updater is the only service on both networks, because the kernel
+   calls it (`IDARIA_UPDATER_URL`) and its health gate calls the kernel
    (`UPDATER_HEALTH_URL`). Never attach an application service to
    `idaria-control`: whatever joins it can drive the Engine. The same rule
    applies to any later overlay with Engine access; the planned dev-runner
@@ -7019,55 +7019,55 @@ protected services) → `docker-socket-proxy` (on `idaria-control` only) →
 **Why the network and not only the token.** The updater's guards (bearer
 token, release-tag check, protected services) live in the updater's own HTTP
 handler, and a direct call to the proxy never passes through them. Plugins run
-in the middleware process, and a plugin's egress allow-list is no boundary for
+in the kernel process, and a plugin's egress allow-list is no boundary for
 internal hostnames. `permissions.network.outbound` accepts any host string
 (`$config.*` entries resolve to whatever the administrator entered), and the
 static allow-list modes of `ctx.http` trust named hosts without the SSRF guard
 (`platform/httpAccessor.ts`). While the proxy sat on `idaria`, a manifest that
 named `docker-socket-proxy` got an HTTP client that could drive the Engine, no
-code-execution bug needed. Now the name does not resolve from the middleware,
+code-execution bug needed. Now the name does not resolve from the kernel,
 and the address does not route.
 
 **Residual risk, by design.**
 
 - A compromised updater is host root. It holds the only route to the proxy,
   and the flags only trim what it can send.
-- The middleware holds the updater token (`IDARIA_UPDATER_TOKEN`), and so does
-  all code running in the middleware process, in-process plugins included.
+- The kernel holds the updater token (`IDARIA_UPDATER_TOKEN`), and so does
+  all code running in the kernel process, in-process plugins included.
   With it they can read `/status` and start an update to any release tag,
   including an older release. `routes/adminUpdate.ts` only refuses the release
   that is already running, and the sidecar's `TAG_RE` checks the tag's shape;
   neither compares the target with the running version. They cannot pick an
   image repository, touch `postgres`, the updater or the proxy, or send any
   other Engine call. A not-older-than-running gate is on the roadmap
-  (`docs/middleware-agent-handoff.md` §13).
+  (`docs/kernel-agent-handoff.md` §13).
 - Nor can they relay a request through the updater. Apart from the release
-  tag, the only middleware-written input the updater acts on is the `/health`
+  tag, the only kernel-written input the updater acts on is the `/health`
   answer during the gate, and the health probe never follows a redirect
   (`sidecars/updater/src/health.mjs`). A 3xx counts as not healthy and is
   noted once in the step trail; its `Location`, for example
   `http://docker-socket-proxy:2375/…`, is never requested. Before this, the
-  probe used fetch's default `redirect: 'follow'`, and a middleware answering
+  probe used fetch's default `redirect: 'follow'`, and a kernel answering
   with such a redirect made the updater send GET requests onto
   `idaria-control`.
 - `NETWORKS=1` stays on. `recreate.mjs` attaches a container's second and
   later networks only after stop + remove, so turning it off would strand a
-  half-recreated middleware, and its rollback, on any stack that puts the
-  middleware on more than one network.
+  half-recreated kernel, and its rollback, on any stack that puts the
+  kernel on more than one network.
 
 **Assumptions.** The Docker daemon enforces all of the above. It was verified
 on stock dockerd and on OrbStack, not on rootless Docker, Podman or Docker
 Desktop, and a host firewall that rewrites Docker's chains can change it.
 Administrators check their own host with the check in `docs/upgrading.md`. It
 first proves that the updater reaches the proxy by name and by address, then
-probes the same name and address from the middleware and the web-ui. It counts
+probes the same name and address from the kernel and the web-ui. It counts
 only a failed lookup (`ENOTFOUND`) or a refused, unroutable or timed-out
 connection as blocked, and reports any other error as `INCONCLUSIVE` with a
 non-zero exit, never as a pass. The Fly.io engine has no proxy and no socket;
 it calls the Machines API with app-scoped deploy tokens, so this section does
 not apply there.
 
-Tests: `middleware/test/composeUpdateOverlay.test.ts` reads every
+Tests: `kernel/test/composeUpdateOverlay.test.ts` reads every
 `docker-compose*.yaml` at the repo root. It asserts the network membership (as
 the union compose builds when it merges files), the control network's
 `internal`, `inhibit_ipv4` and IPv6 settings, the socket mount, the absence of
@@ -7075,7 +7075,7 @@ ports and `network_mode` on the proxy, and the full flag list of the pinned
 image. CI also renders the merged overlay with
 `docker compose -f docker-compose.yaml -f docker-compose.update.yaml config --quiet`,
 which catches merge errors that a per-file parse cannot see.
-`middleware/sidecars/updater/test/health.test.mjs` answers the health probe
+`kernel/sidecars/updater/test/health.test.mjs` answers the health probe
 with 301, 302, 303, 307 and 308 redirects to a stand-in Engine endpoint and
 asserts that the gate stays closed and the stand-in receives no request.
 
@@ -7097,7 +7097,7 @@ convention. A request passes only with an `idaria_session` cookie whose JWT
 has not expired. Anything else gets `302 /login?return=<path>`, and a stale
 cookie is deleted on the way. The gate decodes the token and never verifies
 its signature. It spares the administrator a page that 401s on every call, but it
-is not the authorization boundary: the middleware's `requireAuth` (§10)
+is not the authorization boundary: the kernel's `requireAuth` (§10)
 verifies every `/api/*` call itself, including the ones proxied through
 `/bot-api/*`.
 
@@ -7107,10 +7107,10 @@ has its own reason:
 | Path | Why it needs no session |
 |---|---|
 | `/login`, `/setup` | The sign-in page and the first-user wizard. |
-| `/bot-api/v1/auth/*` | Sign-in, sign-out, OIDC callback, provider list. The middleware lists `/api/v1/auth` as public too (`auth/publicPaths.ts`). |
+| `/bot-api/v1/auth/*` | Sign-in, sign-out, OIDC callback, provider list. The kernel lists `/api/v1/auth` as public too (`auth/publicPaths.ts`). |
 | `/_next/*` | Framework assets and dev tooling. |
-| `/health`, `/favicon.ico` | Fly and Compose health checks must answer before anyone has signed in. Since #1382 `/health` also returns the build `version` (`IDARIA_VERSION`), as the middleware's `/health` already did. That exposes the running release to unauthenticated callers. We accept it: the release tags are public, the version is what an administrator's script or the updater needs to tell which image serves, and hiding it would not hide a vulnerable build from anyone probing behaviour. |
-| `/p/*` | Plugin UI iframed by Teams Tabs, where only a Teams SSO token exists. The web-ui only skips its login redirect here; the middleware enforces the session on every `auth: 'session'` plugin route (#1596, §5b), and only the static `/p/<id>/ui/` bundle and administrator-granted `auth: 'public'`/`'custom'`/`'teams-sso'` routes answer without one (`'teams-sso'` only to a verified Teams SSO token, §5b-1). |
+| `/health`, `/favicon.ico` | Fly and Compose health checks must answer before anyone has signed in. Since #1382 `/health` also returns the build `version` (`IDARIA_VERSION`), as the kernel's `/health` already did. That exposes the running release to unauthenticated callers. We accept it: the release tags are public, the version is what an administrator's script or the updater needs to tell which image serves, and hiding it would not hide a vulnerable build from anyone probing behaviour. |
+| `/p/*` | Plugin UI iframed by Teams Tabs, where only a Teams SSO token exists. The web-ui only skips its login redirect here; the kernel enforces the session on every `auth: 'session'` plugin route (#1596, §5b), and only the static `/p/<id>/ui/` bundle and administrator-granted `auth: 'public'`/`'custom'`/`'teams-sso'` routes answer without one (`'teams-sso'` only to a verified Teams SSO token, §5b-1). |
 | `/.well-known/idaria-ui`, `/pairing-discovery` | The pairing descriptor (#293), see below. |
 | `/icon.svg` (exact), `/fonts/*` | Added by the admin UI in `byte5ai/idaria-admin` (ADR-0364): the app icon and the webfont that `/login` and `/setup` render before a session exists. Static files from the UI's own `public/`; they carry no instance data. `/fonts/../…` and encoded variants normalise to a gated path or 404 (pinned in that repository's `src/proxy.test.ts`). A development build additionally opens `/design-kit/*`; a production build does not contain that route. |
 
@@ -7124,9 +7124,9 @@ defined once in `web-ui/app/_lib/pairingDiscoveryPaths.ts`, which the
 rewrite imports too. The exemption is safe because the descriptor is
 non-confidential by construction:
 
-- the middleware serves a descriptor of the same shape without
+- the kernel serves a descriptor of the same shape without
   authentication, at the same path, mounted outside the `/api` requireAuth
-  line (`buildPairingDescriptor` in `middleware/src/pairing/discovery.ts`);
+  line (`buildPairingDescriptor` in `kernel/src/pairing/discovery.ts`);
 - its provider list (id, display name, kind) is already public through
   `/bot-api/v1/auth/providers`;
 - the `wsUrl` it hands out leads to the canvas WebSocket, which
@@ -7134,7 +7134,7 @@ non-confidential by construction:
   grants nothing.
 
 The descriptor must therefore never carry a secret or session material: no
-token, no key, no per-user data. On split deployments the middleware is not
+token, no key, no per-user data. On split deployments the kernel is not
 publicly reachable, so this route is where `IDARIA_UI_INSTANCE_NAME` and
 `IDARIA_UI_PUBLIC_WS_URL` become visible from the internet. Both are
 non-secret by design, since a client needs them to connect. The handler
@@ -7144,21 +7144,21 @@ cache in front of the web-ui may not keep one caller's reflected host and
 hand it to the next; `force-dynamic` only turns off Next's own caching. Each
 cookie-less request costs one server-side read of the provider list, the
 same read `/bot-api/v1/auth/providers` already allows without a session.
-That read has a 5-second deadline, so a middleware that accepts the
+That read has a 5-second deadline, so a kernel that accepts the
 connection and never replies cannot hold discovery requests open.
 
 **An unread provider list is an error, not `none`.** The pairing protocol
 defines `auth.mode: 'none'` as "this host accepts unauthenticated connects"
-(`PairingAuth` in `middleware/src/pairing/discovery.ts`). When the handler
-cannot determine the providers (the middleware is unreachable, misses the
+(`PairingAuth` in `kernel/src/pairing/discovery.ts`). When the handler
+cannot determine the providers (the kernel is unreachable, misses the
 deadline, answers with an error status, or sends no provider list), it
 answers `503` with `Retry-After` and `{ code: 'pairing.auth_unavailable' }`
 instead of a descriptor. Reporting `none` there would tell a client during
 an outage that no sign-in is needed. Nothing would be bypassed, since
 `requireAuth` and the canvas upgrade (§10d) check the session themselves,
 but the client would be sent down the wrong path. `none` remains the answer
-only for a provider list the middleware returned empty, which is how the
-middleware's own `buildPairingDescriptor` reads that state.
+only for a provider list the kernel returned empty, which is how the
+kernel's own `buildPairingDescriptor` reads that state.
 
 **Rules for the allowlist.**
 
@@ -7167,8 +7167,8 @@ middleware's own `buildPairingDescriptor` reads that state.
    `/pairing-discovery/x` and `/.well-known/idaria-uix` stay gated.
 2. A new exemption needs a case in `web-ui/app/__tests__/proxy.test.ts` and
    a row in the table above.
-3. An exemption lifts only this gate. A path proxied to the middleware under
-   `/api` still needs its own entry in `middleware/src/auth/publicPaths.ts`
+3. An exemption lifts only this gate. A path proxied to the kernel under
+   `/api` still needs its own entry in `kernel/src/auth/publicPaths.ts`
    (§10).
 
 Tests: `web-ui/app/__tests__/proxy.test.ts` (both discovery paths pass
@@ -7216,17 +7216,17 @@ Every administrator page of the web-ui answers with:
   default.
 - **`/p`, `/p/*`, `/bot-api` and `/bot-api/*` are left untouched**
   (segment-exact, so `/bot-apix` is an administrator route). These route handlers
-  stream middleware responses, and several of those are documents that are
+  stream kernel responses, and several of those are documents that are
   framed: plugin UIs (`PluginUiFrame`, and Teams tabs load `/p/*`
   cross-origin), the store's admin panel (`/bot-api<admin_ui_path>`) and the
   builder preview (`/bot-api/v1/builder/.../preview/ui-route/...`). The
-  middleware sets their CSP, nosniff and Referrer-Policy itself
+  kernel sets their CSP, nosniff and Referrer-Policy itself
   (`pluginUiStatic.ts`, `withIframeSafeHeaders` in `harness-ui-helpers`,
   `builderPreview.ts`). Next copies proxy response headers onto the outgoing
   response before the route handler runs, and its `send-response` does not
   replace a header that is already there, so a header set by the proxy would
-  override the middleware's `frame-ancestors` and break those iframes.
-  Response headers on `/bot-api/*` stay the middleware's responsibility.
+  override the kernel's `frame-ancestors` and break those iframes.
+  Response headers on `/bot-api/*` stay the kernel's responsibility.
 - **Why `'none'` breaks nothing shipped.** No administrator page is framed by
   another administrator page; the three iframe hosts in the web-ui load `/p/*` or
   `/bot-api/*`. The Teams channel plugin's tabs (`hub`, `tab-config` and the
@@ -7242,10 +7242,10 @@ Every administrator page of the web-ui answers with:
   down because the admin UI renders no `<object>`, `<embed>` or `<base>`.
 - **The image runs unprivileged.** The web-ui image's runtime stage ends in
   `USER node` (uid 1000) and copies the build with `--chown=node:node`, so
-  `.next/` stays writable. The middleware image drops root in its entrypoint
+  `.next/` stays writable. The kernel image drops root in its entrypoint
   via gosu because it has to chown a mounted volume first; the web-ui mounts
   none, so a plain `USER` is enough. If a volume is ever mounted into it,
-  handle its ownership the way the middleware image does.
+  handle its ownership the way the kernel image does.
 
 Tests: `web-ui/app/_lib/__tests__/securityHeaders.test.ts` (header table,
 exemption, override parsing), `web-ui/app/_lib/__tests__/proxySecurityHeaders.test.ts`
@@ -7403,7 +7403,7 @@ stack. The rule now:
 **Attachments** is the one switch today. On, it sets `ATTACHMENT_STORE_DIR` to
 `<data folder>/attachments`, and the kernel publishes a filesystem store as its
 `tigrisStore` service when no S3 bucket is configured
-(`middleware/src/platform/attachmentStore.ts`; S3 keeps precedence).
+(`kernel/src/platform/attachmentStore.ts`; S3 keeps precedence).
 `/health` reports `attachments.store` as `s3`, `filesystem` or `none`. The
 store (`filesystemObjectStore.ts`) keeps keys out of paths entirely. A storage
 key is caller data (`read_attachment` takes one from the model), and an S3
@@ -7421,7 +7421,7 @@ inherited values included; the readiness check runs after the kernel is
 healthy and before the web UI), `capabilities.test.mts`,
 `wizardConfig.test.mts` (every offered checkbox reaches the payload),
 `setupState.test.mts`, `ipcRegistration.test.mts`, and
-`middleware/test/filesystemObjectStore.test.ts` (traversal keys stay inside the
+`kernel/test/filesystemObjectStore.test.ts` (traversal keys stay inside the
 store), `attachmentStore.test.ts` (selection, the `/health` projection, the
 composition-root wiring).
 
@@ -7596,24 +7596,24 @@ passes every signature-valid session, and the boot log says so.
 - An admin who resets their own password is signed out too (the UI bounces to
   /login), consistent with "a reset ends every session of that user".
 
-Tests: `middleware/test/auth/sessionRevocation.test.ts` (guard, status
+Tests: `kernel/test/auth/sessionRevocation.test.ts` (guard, status
 mapping, outage path, `ctx.adminSession`, a token without `uid` against a
 re-created row),
-`middleware/test/auth/logoutRevokesSession.test.ts` (sign-in → copy cookie →
+`kernel/test/auth/logoutRevokesSession.test.ts` (sign-in → copy cookie →
 sign-out → the copy gets 401 on `/api`, `/me` and `/renew`; stale-cookie
 logout; a failed read or write answers 503 and keeps the cookie and the
-version, and a retry after recovery revokes the copy; OIDC callback), `middleware/test/auth/userStoreSessionVersion.test.ts`
+version, and a retry after recovery revokes the copy; OIDC callback), `kernel/test/auth/userStoreSessionVersion.test.ts`
 and `.pg.test.ts` (the SQL and the migration against real Postgres, and a
 legacy cookie that gets 401 once its row is deleted and re-created),
-`middleware/test/auth/renewRoute.test.ts` (renewal binds a legacy token by
+`kernel/test/auth/renewRoute.test.ts` (renewal binds a legacy token by
 id and refuses one whose row was re-created),
-`middleware/test/auth/adminUsersRoute.test.ts` (reset, disable, re-enable,
-delete), `middleware/test/webSocketRegistry.test.ts` (401/503 on upgrade) and,
-for sockets that are already open, `middleware/test/webSocketRegistrySession.test.ts`
-and `middleware/test/auth/liveSocketRevocation.test.ts` (§10d). For open
-builder event streams, `middleware/test/builder/builderEventsSession.test.ts`
+`kernel/test/auth/adminUsersRoute.test.ts` (reset, disable, re-enable,
+delete), `kernel/test/webSocketRegistry.test.ts` (401/503 on upgrade) and,
+for sockets that are already open, `kernel/test/webSocketRegistrySession.test.ts`
+and `kernel/test/auth/liveSocketRevocation.test.ts` (§10d). For open
+builder event streams, `kernel/test/builder/builderEventsSession.test.ts`
 (expiry, a revocation on this replica and on another, outage, cleanup, on
-mocked timers) and `middleware/test/builder/builderEventsRoutes.test.ts`
+mocked timers) and `kernel/test/builder/builderEventsRoutes.test.ts`
 (the end on a real socket).
 
 ---
@@ -7621,7 +7621,7 @@ mocked timers) and `middleware/test/builder/builderEventsRoutes.test.ts`
 ## 10l. First-user setup: one admin, atomically, with administrator consent
 
 A fresh install has no administrator, so the first-user wizard
-(`POST /api/v1/auth/setup`, `middleware/src/routes/authSetup.ts`) cannot sit
+(`POST /api/v1/auth/setup`, `kernel/src/routes/authSetup.ts`) cannot sit
 behind a session. It lives under the public `/api/v1/auth/*` prefix
 (`auth/publicPaths.ts`) and authorises itself. On an install whose wizard is
 still open it is the most valuable endpoint the server has: whoever completes
@@ -7711,7 +7711,7 @@ logs a skip.
 
 **Residual risks (accepted, documented).**
 
-- The generated token sits in the middleware log, and log retention keeps it.
+- The generated token sits in the kernel log, and log retention keeps it.
   It is single-use in effect: the wizard locks with the first admin and the
   row is deleted then. Administrators who object set `ADMIN_SETUP_TOKEN`.
 - Anyone who can read the logs or the database can complete setup first.
@@ -7725,14 +7725,14 @@ logs a skip.
 - A desktop kernel on loopback accepts the wizard from any local process.
   That is the desktop trust model: the local user is the administrator.
 
-Tests: `middleware/test/auth/setupRoute.test.ts` (token order, one predicate,
-409/410 mapping), `middleware/test/auth/setupToken.test.ts` (policy including
+Tests: `kernel/test/auth/setupRoute.test.ts` (token order, one predicate,
+409/410 mapping), `kernel/test/auth/setupToken.test.ts` (policy including
 both exemption halves, constant-time match, boot wiring),
-`middleware/test/auth/userStoreFirstAdmin.test.ts` (statement sequence without
+`kernel/test/auth/userStoreFirstAdmin.test.ts` (statement sequence without
 Postgres), and against real Postgres
-`middleware/test/auth/userStoreFirstAdmin.pg.test.ts` (N-way race, same-email
+`kernel/test/auth/userStoreFirstAdmin.pg.test.ts` (N-way race, same-email
 race, uncommitted-OIDC seam, lock timeout, audit row, shared token store) and
-`middleware/test/auth/setupRouteConcurrency.pg.test.ts` (N parallel HTTP
+`kernel/test/auth/setupRouteConcurrency.pg.test.ts` (N parallel HTTP
 requests → one 200, the rest 410).
 
 ---
@@ -7835,7 +7835,7 @@ answer it, and the two paragraphs after them say what they leave open.
 
 - *The pair key.* The backoff is per (account, client), so a client only ever
   slows down its own attempts on an account.
-- *No client brake on a shared key.* Under `socket` the middleware sees one
+- *No client brake on a shared key.* Under `socket` the kernel sees one
   address for every browser behind the web-ui `/bot-api` proxy. Were that
   address braked as one client, an anonymous sender could fill it with 100
   failures on made-up emails and then take each 6-second step as it opened.
@@ -7910,12 +7910,12 @@ answer it, and the two paragraphs after them say what they leave open.
     expired, foreign or stale cookie falls back to the address key.
   - Rotating the session signing key revokes every device cookie at once,
     because their keys are derived from it. It also ends every session. The
-    key is the vault entry `core:auth/session_signing_key`; the middleware
+    key is the vault entry `core:auth/session_signing_key`; the kernel
     generates a new one at start when the entry is missing. There is no
     tooling for that yet (handoff §13).
 
 *What stays open.* Clients that share a key share its pairs. Under `socket`,
-any sender that reaches the middleware through web-ui arrives on the shared
+any sender that reaches the kernel through web-ui arrives on the shared
 address. It can fail on one account once per 2-minute wait and keep that
 account's pair shut for every browser without a device cookie for it, such as
 a first sign-in on a new browser or one whose cookies were cleared. Nothing that runs before argon2 can tell that browser from the
@@ -7975,7 +7975,7 @@ the cookie `Secure` flag does not move this key.
   `X-Forwarded-For` arrived unchanged in the left-most place. That is
   observed behaviour, not a documented guarantee, and no idaria deployment
   has been probed end to end yet (handoff §13). web-ui reaches the
-  middleware over `.internal` without another proxy hop (`fly/deploy.sh`)
+  kernel over `.internal` without another proxy hop (`fly/deploy.sh`)
   and forwards the header, so the direct and the proxied path both carry
   it. **That holds only while web-ui's `MIDDLEWARE_URL` stays on
   `.internal`.** A `.flycast` address would route web-ui's requests
@@ -8001,7 +8001,7 @@ key-rich sender either way.
 
 **A key the client can choose.** A wrong `xff:<n>`, a header the edge passes
 through instead of overwriting, or a path that reaches web-ui or the
-middleware around the trusted hop lets a client name its own address: any
+kernel around the trusted hop lets a client name its own address: any
 valid IP it makes up, a new one for every attempt if it likes. Each new key
 is a fresh client bucket and a fresh pair with five free failures, so neither
 the client nor the account layer slows it down. Against one account only the
@@ -8125,7 +8125,7 @@ Passwords stored above 1024 characters before the maximum existed are not
 migrated and keep being refused at sign-in. A password reset by another admin
 is the way back in. A sole admin in that state needs a fix in the database,
 because the `ADMIN_BOOTSTRAP_*` seed runs on an empty users table only. Tests:
-`middleware/test/auth/passwordPolicy.test.ts` (modes, units, list, context
+`kernel/test/auth/passwordPolicy.test.ts` (modes, units, list, context
 words, boot), `passwordPolicySignIn.test.ts` (the mark and its audit row),
 `userStorePasswordBelowPolicy.pg.test.ts` (migration `0004`), and per reason
 in `setupRoute.test.ts`, `adminUsersRoute.test.ts` and `bootstrap.test.ts`;
@@ -8167,13 +8167,13 @@ has already authenticated the user, so the reason is theirs to see.
 **Residual risks (accepted, documented).**
 
 - **In-memory and per process.** A restart clears every counter. With N
-  middleware replicas each one enforces its own limits, so every ceiling is N
+  kernel replicas each one enforces its own limits, so every ceiling is N
   times the configured value. It is the same accepted trade-off as the API-key
   limiter (§9). The shipped Fly deployment (`fly/deploy.sh`) runs one
-  middleware machine. A shared limiter (Redis or Postgres) is on the roadmap
-  for when the middleware runs more than one replica.
+  kernel machine. A shared limiter (Redis or Postgres) is on the roadmap
+  for when the kernel runs more than one replica.
 - **A restart is the out-of-band unlock.** If the only admin is slowed down and
-  has no device cookie, restarting the middleware (the Fly machine, the compose
+  has no device cookie, restarting the kernel (the Fly machine, the compose
   service, or quitting the desktop app) clears all limiter state. It needs no
   admin session.
 - **A shared pair.** Clients on one key share its pairs: under `socket` every
@@ -8245,57 +8245,57 @@ has already authenticated the user, so the reason is theirs to see.
 - **Passwords stored above the maximum before the shared policy.** They are
   not rewritten and cannot sign in. Recovery is an admin password reset.
 
-Tests: `middleware/test/auth/loginRateLimiter.test.ts` (every layer with a fake
+Tests: `kernel/test/auth/loginRateLimiter.test.ts` (every layer with a fake
 clock, the pinned client semantics, counting at admission, a global budget that
 refusals leave alone, the report flag, memory bounds, sweep, `clearAccount`),
-`middleware/test/auth/loginRateLimiterFairness.test.ts` (a sender on the shared
+`kernel/test/auth/loginRateLimiterFairness.test.ts` (a sender on the shared
 key never refuses another account's attempt while it keeps going, and the
 global capacity is what bounds it; device keys skip the client layer, and
 all device ids of one account share one pair and take at most its free
 budget of the reserve; many client keys fill the capacity for unknown
 browsers while a device-keyed attempt still gets in; the reserved in-flight
 slot),
-`middleware/test/auth/loginAccount.test.ts` (the account key per character
+`kernel/test/auth/loginAccount.test.ts` (the account key per character
 Postgres folds differently, and against every simulated `LOWER()` over a
 corpus of spellings; the device key),
-`middleware/test/auth/loginAccountAliases.test.ts` (through the router, over a
+`kernel/test/auth/loginAccountAliases.test.ts` (through the router, over a
 table that matches like Postgres: one budget for every spelling of an
 address, 2^k spellings included; a sign-in to one account under another
 spelling mints no known browser of a second account),
-`middleware/test/auth/loginAccountFold.pg.test.ts` (the same against real
+`kernel/test/auth/loginAccountFold.pg.test.ts` (the same against real
 Postgres, the real `UserStore` and router, and a reset that lands while a
 sign-in is being verified),
-`middleware/test/auth/loginDevices.test.ts` (the v3 cookie, the epoch it is
+`kernel/test/auth/loginDevices.test.ts` (the v3 cookie, the epoch it is
 bound to, minting for the verified account under the epoch it checked
 without a lookup and checking by device key, a fresh id per sign-in, the
 cached single-flight lookup and `forget`, a failing lookup),
-`middleware/test/auth/loginDeviceRevocation.test.ts` (through the routers: a
+`kernel/test/auth/loginDeviceRevocation.test.ts` (through the routers: a
 session alone mints no cookie; more device ids buy no more guesses or
 capacity; after a reset, a disable or a delete through the admin routes,
 earlier cookies are the address key again; a sign-in that checked the old
 password while a reset landed gets no cookie that counts),
-`middleware/test/auth/clientAddress.test.ts` (policies, the forged left-most
+`kernel/test/auth/clientAddress.test.ts` (policies, the forged left-most
 entry, fallbacks and the `shared` flag, Fly's right-most app address, IPv6
-prefixes), `middleware/test/auth/loginRoute.test.ts` (429 and 503 with
+prefixes), `kernel/test/auth/loginRoute.test.ts` (429 and 503 with
 Retry-After and no cookie, no `verify` while blocked, the always-on default,
 address policies through the router, the device cookie on a shared key
 including forged, expired, foreign, stale and old-format cookies, one audit
 row per episode, the wizard's capacity slot and its device cookie),
-`middleware/test/auth/loginLockoutDos.test.ts`
+`kernel/test/auth/loginLockoutDos.test.ts`
 (through the router: one sender cannot stop other users on the shared key; a
 device-cookie holder gets in while the capacity for unknown browsers is
 exhausted from the shared key or from many IPv6 /64s;
 `AUTH_LOGIN_IPV6_PREFIX=48`),
-`middleware/test/auth/adminUsersRoute.test.ts` (reset and re-enable unlock
+`kernel/test/auth/adminUsersRoute.test.ts` (reset and re-enable unlock
 under the account key; create, reset, status change and delete drop the
 cached device epoch under the device key),
-`middleware/test/auth/localPasswordProvider.test.ts` (the length cap; no
+`kernel/test/auth/localPasswordProvider.test.ts` (the length cap; no
 sign-in to an account whose address folds to another key; a success reports
 the epoch of the hash it compared, even when a reset lands meanwhile; a
 disabled account answers `invalid_credentials` for a wrong password and
 `user_disabled` only for the right one, stamps no last-login either way, and
 pays argon2 on the wrong-password path as an unknown address does),
-`middleware/test/auth/loginRoute.test.ts` (the issue's repro through the
+`kernel/test/auth/loginRoute.test.ts` (the issue's repro through the
 router: the disabled account's wrong-password body equals the unknown-address
 body, and the right password answers `auth.user_disabled` with no cookie),
 `web-ui/app/login/__tests__/page.test.tsx`.
@@ -8304,7 +8304,7 @@ body, and the right password answers `auth.user_disabled` with no cookie),
 
 ## 10n. Credential broker egress (#578, #778 S3a)
 
-`CredentialBroker` (`middleware/src/credentials/broker.ts`) stamps a
+`CredentialBroker` (`kernel/src/credentials/broker.ts`) stamps a
 credential that carries an egress declaration (a `service` credential, and
 since ADR-0394 a `personal` one, see §10ze) onto an outbound request so the
 caller never holds the secret. Its checks (credential, grant, host, method, path) decide whether
@@ -8430,19 +8430,19 @@ or a non-idempotent POST gets retried blindly. The default fetch is plain `globa
 match exactly, and administrators may broker to intranet hosts on purpose.
 These and the other S2/S3b preconditions (the unenforced
 `credential:broker:use` gate, the unsalted `fingerprintSecret`) are tracked
-in `docs/middleware-agent-handoff.md` §13.
+in `docs/kernel-agent-handoff.md` §13.
 
-Tests: `middleware/test/credentialBrokerEgress.test.ts` (a real local HTTP
+Tests: `kernel/test/credentialBrokerEgress.test.ts` (a real local HTTP
 upstream: echo in every encoding, a cross-origin 302, a trickling upstream,
 a 50 MB body, forged headers, a secret-bearing fetch error),
-`middleware/test/credentialBrokerEgressRequest.test.ts` (whitespace-padded
+`kernel/test/credentialBrokerEgressRequest.test.ts` (whitespace-padded
 secrets, a `'` in a query-param secret, header values undici refuses, a
 GET/HEAD body against a `once` grant, an allow-listed injectionKey),
-`middleware/test/credentialBrokerWirePath.test.ts` (percent-encoded,
+`kernel/test/credentialBrokerWirePath.test.ts` (percent-encoded,
 backslash and control-character traversal against a `once` grant; the
 audited path equals the path the upstream received),
-`middleware/test/credentialBrokerOutbound.test.ts` (the header-filter rules)
-and `middleware/test/credentialBrokerResponse.test.ts` (forms, the floor, the
+`kernel/test/credentialBrokerOutbound.test.ts` (the header-filter rules)
+and `kernel/test/credentialBrokerResponse.test.ts` (forms, the floor, the
 cap straddle).
 
 ---
@@ -8464,7 +8464,7 @@ one that wrote them, and Express decides that with a single setting:
 `trust proxy`.
 
 The app set it to `true` — trust every hop. Three values rode on that, and
-`isSecureContext` (`middleware/src/auth/sessionCookie.ts`) made the worst use
+`isSecureContext` (`kernel/src/auth/sessionCookie.ts`) made the worst use
 of it: it did not read `req.secure` at all, but `req.headers['x-forwarded-proto']`
 directly, and its result is the `Secure` flag on the session cookie
 (`setSessionCookie`), the login-device cookie (`setLoginDeviceCookie`, §10m)
@@ -8510,7 +8510,7 @@ from the real hop. That is a property of the deployment, not of the setting.
 
 ### What is enforced
 
-- **`TRUSTED_PROXY_ADDRESSES`** (`middleware/src/http/requestTrust.ts`) is the
+- **`TRUSTED_PROXY_ADDRESSES`** (`kernel/src/http/requestTrust.ts`) is the
   `trust proxy` value: a comma-separated list of addresses, `IP/bits` blocks, or
   Express's `loopback` / `linklocal` / `uniquelocal` aliases. **Empty is the
   default** — trust no hop, believe nothing forwarded. Two spellings of the trap
@@ -8550,7 +8550,7 @@ from the real hop. That is a property of the deployment, not of the setting.
   deliberately **not** a trusted hop — it declares `http`, so nothing it
   forwards needs trusting.
 - **The pairing descriptor resolves its scheme the same way, on all three
-  surfaces that serve one**: `middleware/src/pairing/discovery.ts`
+  surfaces that serve one**: `kernel/src/pairing/discovery.ts`
   `resolveScheme`, the same inline logic in `@idaria/ui-channel`'s
   `absoluteCanvasWsUrl`, and the web-ui's own
   `app/pairing-discovery/route.ts` `adminOrigin` — the browser-facing one on
@@ -8576,8 +8576,8 @@ refused to depend on it. The password sign-in limiter reads its own
 (`clientAddress.ts`, §10m); the dev-endpoint gate reads the socket peer
 (`loopbackOnly.ts`, §10). Both documented their reason as "`trust proxy` is
 `true`", which is now narrower but still not something either wants to trust.
-Nothing under `middleware/src` reads `req.ip`, `req.ips` or `req.protocol`, and
-no rate-limit or session middleware in `middleware/package.json` reads them
+Nothing under `kernel/src` reads `req.ip`, `req.ips` or `req.protocol`, and
+no rate-limit or session middleware in `kernel/package.json` reads them
 behind our backs, so `req.ip` reverting to the socket peer changes no app code.
 
 ### Residual risks
@@ -8599,18 +8599,18 @@ behind our backs, so `req.ip` reverting to the socket peer changes no app code.
   (bounded by `IDARIA_UI_PUBLIC_WS_URL`), and the `Secure` flag says nothing
   about `SameSite` or about an attacker already on the origin.
 
-Regression tests: `middleware/test/http/cookieSecure.test.ts` drives a real
+Regression tests: `kernel/test/http/cookieSecure.test.ts` drives a real
 Express listener over a real plain-HTTP connection — a hand-built `Request`
 double cannot exercise `trust proxy` — and pins the reporter's repro (forged
 header, no `Secure`), the trusted-hop case (`loopback`, `Secure`), and each
 scheme mode — for all three cookie writers, the OIDC PKCE cookie included.
-`middleware/test/http/requestTrust.test.ts` pins the hop-count rejection and
+`kernel/test/http/requestTrust.test.ts` pins the hop-count rejection and
 that a stale `always`/`never` fails boot rather than falling through to `auto`.
 `web-ui/app/_lib/__tests__/middlewareProxy.test.ts` sends the forged header on
 an `https://` request URL, so a derived implementation fails it instead of
 passing by accident, and `app/pairing-discovery/__tests__/route.test.ts` does
 the same for the browser-facing descriptor.
-`middleware/test/uiChannelCanvasUrl.test.ts` drives the channel's registered
+`kernel/test/uiChannelCanvasUrl.test.ts` drives the channel's registered
 route and asserts it reads the SAME app-setting key the kernel writes — the two
 literal spellings are what a rename would silently break, and the symptom would
 be a `ws://` URL on exactly the deployments that declared HTTPS.
@@ -8723,7 +8723,7 @@ knowledge promoted from the chat stays.
   store, and every response says `audit_unavailable`.
 
 Residual: the preview token does not survive a restart or span several
-middleware processes; the outcome (counts, `completed`/`failed`) is only in
+kernel processes; the outcome (counts, `completed`/`failed`) is only in
 `memory_purge_audit`, since `admin_audit` is append-only.
 A user purge misses a Turn whose `user_id` is a raw channel id that matches
 neither the idaria id, an AAD id nor an identity's `<kind>:<id>` (a Teams `29:`
@@ -8797,8 +8797,8 @@ still be quoted by an upstream or transport error message; a header avoids
 that. Deleting a server deletes its config secrets.
 
 **stdio trust model (ADR-0211, #1914; ADR-0270, #2306).** For transport `stdio`
-the endpoint is a command line. The middleware splits it and starts it as its
-own child process. The child never inherits the middleware's environment: it
+the endpoint is a command line. The kernel splits it and starts it as its
+own child process. The child never inherits the kernel's environment: it
 gets the MCP SDK's safe base (HOME, LOGNAME, PATH, SHELL, TERM, USER), the
 locale variables `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ` and the server's own config
 values (`stdioLaunch`).
@@ -8832,14 +8832,14 @@ is started through `sudo -n -E -H -u idaria-mcp --`. The sudoers rule
 (`/etc/sudoers.d/idaria-mcp`) lets `node` start commands as that user only,
 never as root; `SETENV` lets the config env pass through `execve`, never on the
 command line, which every user can read. The child runs under its own UID with
-its own home (`/home/idaria-mcp`, `0700`), so it cannot read the middleware's
+its own home (`/home/idaria-mcp`, `0700`), so it cannot read the kernel's
 `/proc/<pid>/environ` (`VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY`, `DATABASE_URL`,
 provider keys), and the entrypoint keeps `/data` at `0700` owned by `node` on
 every start, so the Vault, the dev vault key, uploads and CLI logins are closed
 to it. Before the first stdio spawn the connect guard probes the switch
 (`sudo … -- true`); if it fails, the connect is refused with
 `stdio_isolation_unavailable` and nothing is started. There is no fallback to
-the middleware's user.
+the kernel's user.
 
 Each server gets its own npm cache (`$HOME/.npm-cache/<hash of the server id>`,
 created under `umask 077` by a small `/bin/sh` shim between sudo and the
@@ -8848,7 +8848,7 @@ run-as UID, so a hostile stdio server can read the other stdio servers'
 `/proc/<pid>/environ` (their config values, Vault secrets of their rows
 included), files and caches (accepted in ADR-0270; one UID per server is the
 follow-up). The shim is also the child's supervisor (#2329, ADR-0317): the
-middleware cannot signal a process of another UID, and sudo cannot forward a
+kernel cannot signal a process of another UID, and sudo cannot forward a
 SIGKILL it receives itself, so the shim starts the server in its own process
 group (`setsid`) and, on SIGTERM or when its parent sudo is gone, sends TERM to
 that group and KILL after `MCP_STDIO_STOP_GRACE_S` (3 s). A server that ignores
@@ -8858,14 +8858,14 @@ API socket `/.fly/api` to `0600` when it is present (open check: not verified
 live).
 
 What stays shared, accepted in ADR-0270: the container's network namespace
-(Postgres, sidecars and the middleware's own port on loopback are reachable,
+(Postgres, sidecars and the kernel's own port on loopback are reachable,
 without their credentials), CPU and memory, and `/proc` without `hidepid`
 (other processes' command lines are visible; they carry no secrets). A
 deployment that wants more can remount `/proc` with `hidepid=2` or restrict the
 network on the host side.
 
 Without `MCP_STDIO_RUN_AS` (from-source runs, the desktop app) the child runs
-as the middleware's OS user, and the ADR-0211 trust model holds: it can read
+as the kernel's OS user, and the ADR-0211 trust model holds: it can read
 `/proc/1/environ` and the data directory and so every stored secret. For a
 command the admin typed that is the admin's own power; for a catalog entry it
 is third-party npm code with the same access. The add-server form and the
@@ -8885,8 +8885,8 @@ stdio row is refused at connect time (Discover → `502` with
 `code: stdio_disabled`, re-scans, runtime calls) without starting a process.
 The built-in default is `true`, so from-source runs, the desktop app and
 existing deployments keep working unchanged. The docker-compose stack ships
-with `MCP_STDIO_ENABLED=false` in `middleware/compose.defaults.env`; an administrator
-who wants stdio servers sets `true` in `middleware/.env` (ADR-0211).
+with `MCP_STDIO_ENABLED=false` in `kernel/compose.defaults.env`; an administrator
+who wants stdio servers sets `true` in `kernel/.env` (ADR-0211).
 
 **Residual risks.**
 
@@ -8904,11 +8904,11 @@ who wants stdio servers sets `true` in `middleware/.env` (ADR-0211).
 - The rule is only a meaningful SSRF control on an installation with
   `MCP_STDIO_ENABLED=false`: with stdio on, the same admin can start any
   process anyway.
-- With stdio on, an admin can run any command in the middleware container.
+- With stdio on, an admin can run any command in the kernel container.
   Restricting manual stdio entries to the catalog grammar unless the administrator
   opts in to free command lines is deferred.
 - With stdio on and `MCP_STDIO_RUN_AS` unset (from-source, desktop), every
-  stdio server (and every catalog package it pulls) can read the middleware's
+  stdio server (and every catalog package it pulls) can read the kernel's
   keys and so every stored secret (accepted, ADR-0211). The container image
   runs stdio children as `idaria-mcp` instead (ADR-0270); they keep the
   container's network and an unhidden `/proc`, and they share that one user,
@@ -9110,7 +9110,7 @@ agent runtime's provider keys into its vault scope
 (`mirrorProviderKeysToUiSupport`, `src/plugins/bootstrap.ts`) — a
 vault-to-vault copy, no plaintext leaves the kernel.
 
-While the plugin was bundled under `middleware/packages/`, an upload claiming
+While the plugin was bundled under `kernel/packages/`, an upload claiming
 its id was refused at ingest (`packageUploadService.ts`, bundled-id collision),
 so the scope the keys went into could only ever belong to the shipped code. The
 plugin now lives in its own repository (`byte5ai/idaria-ui-support`) and is
@@ -9122,7 +9122,7 @@ The built-in `@idaria/fast-path` target is unchanged.
 Residual: the mirror runs at boot, so a freshly installed canvas plugin gets its
 keys on the next restart, and whoever the administrator installs under that id
 receives them — the same trust any installed plugin gets for its own scope.
-Pinned by `middleware/test/uiSupportKeyMirror.test.ts`.
+Pinned by `kernel/test/uiSupportKeyMirror.test.ts`.
 
 The canvas channel (`@idaria/ui-channel`) moved to the same repository, so its
 id is not reserved either; the canvas protocol (`@idaria/canvas-core`) is a
@@ -9274,7 +9274,7 @@ the public-path mount and the `/api` gate):
 **Residual:** the shared TCP peer (`AUTH_LOGIN_CLIENT_ADDRESS=socket`) is never
 braked, because one sender would otherwise lock every administrator out; a long
 random token stays the defence there. Boot says so: with a token set and
-`socket`, the middleware warns that wrong tokens are not braked, and warns
+`socket`, the kernel warns that wrong tokens are not braked, and warns
 again when the token is shorter than 32 characters
 (`adminTokenThrottleWarnings`). On a vouched address the brake is the
 address's, not the administrator's: anyone behind the same public IPv4 (office or
@@ -9308,7 +9308,7 @@ has no user or whitelist management, so it is not a way out of an
 ## 10zd. Web-chat uploads (#2336, ADR-0310, 2026-11-27)
 
 New surface: `POST /api/chat/uploads` and `DELETE /api/chat/uploads` (behind `requireAuth`,
-`middleware/src/routes/chatUploads.ts`), plus `attachments` on `/api/chat` and
+`kernel/src/routes/chatUploads.ts`), plus `attachments` on `/api/chat` and
 `/api/chat/stream`.
 
 - **Who:** a session with an idaria account (`idaria_user_id`, else 401), in a chat the caller
@@ -9989,7 +9989,7 @@ which holds the admin UI since ADR 0364, and to every pin bump of
 - [ ] A page or route that navigates to a caller-supplied `return`/`next`
       value passes it through `sanitiseReturnPath` first — in the web UI the
       helper in `web-ui/app/_lib/returnPath.ts`, server-side the one in
-      `middleware/src/routes/auth.ts` (exactly one leading `/`, no C0/DEL)
+      `kernel/src/routes/auth.ts` (exactly one leading `/`, no C0/DEL)
       before the value is appended to `publicBaseUrl`. Appending an unchecked
       value to the bare origin can change the host (§10e). Server-supplied
       absolute targets such as IdP logout URLs are a separate boundary and not
@@ -10005,7 +10005,7 @@ which holds the admin UI since ADR 0364, and to every pin bump of
       that network `internal` with `inhibit_ipv4` set. A proxy image bump
       re-audits the full flag list. `composeUpdateOverlay.test.ts` stays
       green (§10f).
-- [ ] An updater change that reads an answer the middleware writes does not
+- [ ] An updater change that reads an answer the kernel writes does not
       follow redirects from it, as the health probe does not
       (`health.test.mjs`, §10f).
 - [ ] A new `docker run` (or `docker update`) for agent code takes its limit

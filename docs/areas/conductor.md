@@ -1,7 +1,7 @@
 # Conductor — rules (channel triggers, administrator routes, webhooks, event ids, previews, actions, discussions)
 
 <!-- Part 1 of the conductor spec; the parts are conductor.md and the files conductor-*.md beside it. Paths are
-relative to `middleware/` unless they name another top folder. -->
+relative to `kernel/` unless they name another top folder. -->
 
 **Code:** `src/conductor/` (`eventRouter`, `channelBotOwnership`, `routes`, `webhookRoutes`, `webhook*`, `realStepEffects`,
 `runExecutor`, `mcpActionInvoker`, `webhookPostAction`, `sayService`, `discussionService`, `discussionHere`, `peerPolicy`),

@@ -6,7 +6,7 @@
 | **Capabilities (manifest refs)** | `platformIdentity@1`, `crossChannelChatMemory@1` |
 | **Service-registry keys (runtime)** | `platformIdentity`, `crossChannelChatMemory` |
 | **Plugins (provider candidates)** | `@idaria/platform-identity-neon`, `@idaria/platform-identity-inmemory`, `@idaria/cross-channel-chat-memory-neon`, `@idaria/cross-channel-chat-memory-inmemory` |
-| **Owners** | idaria-middleware (providers); idaria-ui Tier-2 agent runtime (first consumer); channel-plugin maintainers (write path) |
+| **Owners** | idaria-kernel (providers); idaria-ui Tier-2 agent runtime (first consumer); channel-plugin maintainers (write path) |
 | **Depends on** | `plugin-api` PluginContext / capability resolver, `harness-channel-sdk` `ChatHistoryStore` contract, `harness-plugin-privacy-shield` (soft), `harness-agent-runtime` `TurnContextValue` extension (specified in §10) |
 
 ## 1. Context & Motivation
@@ -20,12 +20,12 @@ and treats cross-channel memory as an idaria-core responsibility.
 
 **Today's state in idaria main.**
 
-- `ChatHistoryStore` (`middleware/packages/harness-channel-sdk/src/stores.ts:29`):
+- `ChatHistoryStore` (`kernel/packages/harness-channel-sdk/src/stores.ts:29`):
   `get(scope)`, `append(scope, turn)`, optional `clear(scope)`. The
   canonical `ChatHistoryTurn` is `{ userMessage, assistantAnswer, timestampMs? }`
   (`stores.ts:15`).
 - `InMemoryChatHistoryStore`
-  (`middleware/packages/harness-channel-sdk/src/inMemoryChatHistory.ts:59`):
+  (`kernel/packages/harness-channel-sdk/src/inMemoryChatHistory.ts:59`):
   10 turns per scope, 2h TTL, 500 scopes LRU, in-process volatile,
   not concurrency-safe across processes. Does **not** formally implement
   `ChatHistoryStore` and defines its own internal
@@ -46,7 +46,7 @@ and treats cross-channel memory as an idaria-core responsibility.
   carries `turnId`, `turnDate`, optional `chatParticipants`,
   `privacyHandle`, `captureRawToolResult`. It does **not** carry
   `tenantId` or `userId`/`userRef` today. Adding those fields is part of
-  the work in §10 (and aligns with Phase 12 of the middleware roadmap).
+  the work in §10 (and aligns with Phase 12 of the kernel roadmap).
 - Slice 2.5 (cross-channel identity merging UI) is on the roadmap, not
   yet implemented.
 
@@ -260,7 +260,7 @@ binding mirror `@idaria/knowledge-graph-neon` precisely.
 - Pool: `createNeonPool(await ctx.secrets.get('database_url'))`
   (`harness-knowledge-graph-neon/src/plugin.ts:117,138`).
 - Migrations: file-based `.sql` under
-  `middleware/packages/harness-cross-channel-chat-memory-neon/src/migrations/`,
+  `kernel/packages/harness-cross-channel-chat-memory-neon/src/migrations/`,
   tracked in a `_ccm_migrations` table, applied in a transaction.
 - If `database_url` is missing the plugin publishes **no** capability
   and `activate()` returns a no-op handle, mirroring the KG plugin's
@@ -509,7 +509,7 @@ bridge is the new `DurableChatHistoryStore` adapter (§7).
 ### 7.1 Adapter overview
 
 `DurableChatHistoryStore` in
-`middleware/packages/harness-channel-sdk/src/durableChatHistory.ts`
+`kernel/packages/harness-channel-sdk/src/durableChatHistory.ts`
 implements `ChatHistoryStore` from `stores.ts` cleanly and fans
 out:
 
@@ -786,7 +786,7 @@ cross-channel read. No throw, no crash, byte-identical to today's
 behavior when CCM is not installed.
 
 Adding `tenantId` to `TurnContextValue` is also the work referenced by
-Phase 12 of `docs/middleware-agent-handoff.md` (diagram-cache tenancy).
+Phase 12 of `docs/kernel-agent-handoff.md` (diagram-cache tenancy).
 It lands as part of this RFC's PR 4 and Phase 12 absorbs it
 retroactively — no duplicate work.
 
@@ -965,7 +965,7 @@ PluginContext (`pluginContext.ts:31-147`) does **not** expose a metrics
 accessor today (it exposes `log`, `secrets`, `config`, `services`,
 `jobs`, `routes`, `notifications`, `tools`, `uiRoutes`, optional
 `scratch`/`http`/`memory`/`helper`/`knowledgeGraph`/`llm`). The
-manifest loader (`middleware/src/plugins/manifestLoader.ts:465-487`)
+manifest loader (`kernel/src/plugins/manifestLoader.ts:465-487`)
 extracts `permissions.{memory,graph,network,helpers,llm}` — there is
 **no** `permissions.routes` permission key today; `RoutesAccessor`
 (`pluginContext.ts:470-472`) registers routers with no permission gate
@@ -1079,7 +1079,7 @@ administrator must therefore install upstream providers first.
 
 | # | PR title (conventional commit) | Adds / changes | Deploy-prerequisite |
 |---|---|---|---|
-| **1** | `docs(rfc): cross-channel chat memory + platform identity` | This RFC, `middleware-agent-handoff.md` Phase 13 entry, CHANGELOG | — |
+| **1** | `docs(rfc): cross-channel chat memory + platform identity` | This RFC, `kernel-agent-handoff.md` Phase 13 entry, CHANGELOG | — |
 | 2 | `feat(harness-platform-identity-*): provide platformIdentity@1 (neon + inmemory)` | Two new packages, migrations (`_pi_migrations`, `platform_identities`), full impl | — |
 | 3 | `feat(harness-cross-channel-chat-memory-*): provide crossChannelChatMemory@1 (neon + inmemory)` | Two new packages, migrations (`_ccm_migrations`, `cross_channel_messages`, `ccm_user_quotas`, `ccm_outbox`, `ccm_audit_events`), full impl, `ccm-gc` + `ccm-outbox` jobs | PR 2 deployed first |
 | 4 | `feat(harness-channel-sdk): DurableChatHistoryStore adapter + TurnContextValue extension` | New `durableChatHistory.ts`; `TurnContextValue` gains `tenantId?`, `originatorUserRef?`, `originatorUserId?` (additive, optional fields) | PR 3 deployed if durable mode used |
@@ -1098,7 +1098,7 @@ review. End-to-end verification of the capability happens at PR 3
 AGENTS.md (lines 17-26) mandates specific doc updates per change type.
 This RFC binds the implementation PRs accordingly:
 
-| PR | `.env.example` | CHANGELOG migration IDs | `security-architecture.md` | `middleware-agent-handoff.md` |
+| PR | `.env.example` | CHANGELOG migration IDs | `security-architecture.md` | `kernel-agent-handoff.md` |
 |---|---|---|---|---|
 | 2 | `PI_DATABASE_URL`, `PI_TENANT_ID`, `PI_AUTO_MERGE_ON_EMAIL` | `pi/0001_init.sql` (platform_identities + partial unique email index) | new section on raw email retention + verified-email semantics | §3/§8 |
 | 3 | `CCM_DATABASE_URL`, `CCM_TENANT_ID`, all `CCM_*` config fields including `CCM_AUDIT_RETENTION_DAYS`, `CCM_METRICS_TOKEN` | `ccm/0001_init.sql` (cross_channel_messages + ccm_user_quotas + ccm_outbox + ccm_audit_events with CHECK constraints) | new section on raw turn retention + `redaction_state` semantics + audit events + audit retention | §3/§8 |

@@ -2,8 +2,8 @@
 
 <!-- Part 6 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/{loginRateLimiter,clientAddress,loginDeviceCookie,loginDevices,loginAccount,teamsSsoGate,teamsSsoVerifier}.ts`,
-`middleware/src/routes/authLogin.ts`, `middleware/src/http/requestTrust.ts`, `middleware/src/platform/teamsSsoAudiences.ts`,
+**Code:** `kernel/src/auth/{loginRateLimiter,clientAddress,loginDeviceCookie,loginDevices,loginAccount,teamsSsoGate,teamsSsoVerifier}.ts`,
+`kernel/src/routes/authLogin.ts`, `kernel/src/http/requestTrust.ts`, `kernel/src/platform/teamsSsoAudiences.ts`,
 `…/harness-channel-sdk/src/principal.ts`
 **Decisions:** [ADR-0109](../adr/REDIRECTS.md#0109) sign-in limiting, [ADR-0110](../adr/REDIRECTS.md#0110) principals,
 [ADR-0463](../adr/0463-a-named-set-of-people-is-a-group-in-code.md) group and member in code,

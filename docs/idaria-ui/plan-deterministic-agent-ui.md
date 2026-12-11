@@ -91,10 +91,10 @@ Tools live in two places, so dispatch tries both in order:
 
 | Layer | File | Role |
 |------|------|------|
-| Registry | `middleware/src/platform/deterministicActionRegistry.ts` | autodiscover `deterministic_action: true` (sibling of `canvasOutputRegistry`) |
-| Runtime | `middleware/src/plugins/toolPluginRuntime.ts` | register ids on activate (S3c; before, the retired agent runtime) |
-| Invoker | `middleware/src/platform/pluginToolInvoker.ts` | `invokePluginTool(tools, toolId, input)` runs one plugin-registered tool directly |
-| Wiring | `middleware/src/index.ts` | provide `deterministicActionRegistry` + `agentToolInvoker` services |
+| Registry | `kernel/src/platform/deterministicActionRegistry.ts` | autodiscover `deterministic_action: true` (sibling of `canvasOutputRegistry`) |
+| Runtime | `kernel/src/plugins/toolPluginRuntime.ts` | register ids on activate (S3c; before, the retired agent runtime) |
+| Invoker | `kernel/src/platform/pluginToolInvoker.ts` | `invokePluginTool(tools, toolId, input)` runs one plugin-registered tool directly |
+| Wiring | `kernel/src/index.ts` | provide `deterministicActionRegistry` + `agentToolInvoker` services |
 | AgentRuntime | `packages/@idaria/ui-orchestrator/src/plugin.ts` | deterministic branch: native invoke → `agentToolInvoker` fallback |
 | Consumer | `idaria-x-studio` (`load_page`, nav shell) | first agent shipping a deterministic UI |
 

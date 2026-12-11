@@ -39,7 +39,7 @@ decision of its own goes into the area spec.
 - Loosening a security, privacy or auth rule in a spec also changes the ADR that records the
   posture; tightening or clarifying a rule does not.
 
-`middleware/test/adrIndexGuard.test.ts` checks the index, the budgets, that every ADR is linked
+`kernel/test/adrIndexGuard.test.ts` checks the index, the budgets, that every ADR is linked
 from an area spec, and that every redirect resolves.
 
 ## Index
@@ -146,3 +146,4 @@ from an area spec, and that every redirect resolves.
 | 0476 | [The person who runs an instance is the admin in code; the session routes are under `/api/v1/admin`](0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) | 2026-12-11 | [auth](../areas/auth.md), [plugin-platform](../areas/plugin-platform.md), [product-docs](../areas/product-docs.md) |
 | 0477 | [Where people and agents talk is a chat in code, schema and API; the memory key keeps its literal](0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) | 2026-12-11 | [channels](../areas/channels.md), [plugin-platform](../areas/plugin-platform.md), [product-docs](../areas/product-docs.md) |
 | 0478 | [The code that runs an agent's turns is the agent runtime, the layer below it the management layer; the plugin ids stay](0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) | 2026-12-11 | [turn-pipeline](../areas/turn-pipeline.md), [memory](../areas/memory.md), [plugin-platform](../areas/plugin-platform.md), [product-docs](../areas/product-docs.md) |
+| 0479 | [The kernel's source lives in the folder `kernel/`; the names a running instance and CI hold stay](0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) | 2026-12-11 | [deployment](../areas/deployment.md), [ci-process](../areas/ci-process.md) |

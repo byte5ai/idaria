@@ -5,14 +5,14 @@ provider credentials, hints, subscription logins), models-gateway.md (model gate
 embeddings consumers, transcription, usage and pricing, aborts, rules deferred here). Rule ids are
 unique across the parts. -->
 
-**Code:** `middleware/packages/llm-provider-api`, `middleware/packages/llm-provider`,
-`middleware/packages/llm-adapter-*`, `middleware/packages/embedding-adapter-*`,
-`middleware/packages/harness-embeddings`, `middleware/src/platform/builtinLlmProviders.ts`,
+**Code:** `kernel/packages/llm-provider-api`, `kernel/packages/llm-provider`,
+`kernel/packages/llm-adapter-*`, `kernel/packages/embedding-adapter-*`,
+`kernel/packages/harness-embeddings`, `kernel/src/platform/builtinLlmProviders.ts`,
 `…/llmProviderManifest.ts`, `…/modelCatalogSync.ts`, `…/claudeCliAdapter.ts`, `…/cliBackendDetector.ts`,
 `…/cliAuthService.ts`, `…/harness-agent-runtime/src/{streaming.ts,cliSpawnGate.ts,cliChatAgent.ts,registry/modelPolicy.ts}`,
-`middleware/src/routes/adminEmbeddingProvider.ts`, `middleware/src/routes/adminProviders.ts`
+`kernel/src/routes/adminEmbeddingProvider.ts`, `kernel/src/routes/adminProviders.ts`
 **Decisions:** [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM contract,
-[ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware,
+[ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based kernel,
 [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and execution contexts
 
 ## The model contract

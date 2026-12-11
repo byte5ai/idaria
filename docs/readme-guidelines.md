@@ -3,7 +3,7 @@
 The root [`README.md`](../README.md) is idaria's landing page on GitHub. It
 sells the product to a developer or decision-maker who arrives cold, and hands
 them a working install. Everything else lives in `docs/`.
-`middleware/test/readmeShape.test.ts` enforces the measurable rules below.
+`kernel/test/readmeShape.test.ts` enforces the measurable rules below.
 
 ## Why
 
@@ -49,7 +49,7 @@ it:
   negation-reveal hook ("It's not X, it's Y").
 - Every claim stays true without its fine print. When a claim needs a limit to
   be honest, shorten the claim until it does not, and put the limit on the
-  linked page. `middleware/test/docsClaimsGuard.test.ts` lists the retired
+  linked page. `kernel/test/docsClaimsGuard.test.ts` lists the retired
   overclaims, and it scans the README too.
 
 ## Where detail goes

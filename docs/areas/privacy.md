@@ -2,10 +2,10 @@
 
 <!-- Part 1 of the privacy spec; the parts are privacy.md and the files privacy-*.md beside it. "Tested by:" lists
 the tests that check a rule (`<file> › <test>`, several tests of one file separated by " · "); "none" is the
-backlog of #2768. Test files are under `middleware/` unless named otherwise. -->
+backlog of #2768. Test files are under `kernel/` unless named otherwise. -->
 
 **Code:** `…/harness-channel-sdk/src/aiDisclosure.ts`, `…/harness-agent-runtime/src/aiDisclosurePosture.ts`,
-`middleware/src/health/disclosureHealth.ts`, `…/plugin-api/src/privacyMode.ts`, `middleware/src/plugins/privacyPosture.ts`,
+`kernel/src/health/disclosureHealth.ts`, `…/plugin-api/src/privacyMode.ts`, `kernel/src/plugins/privacyPosture.ts`,
 `…/harness-agent-runtime/src/{privacyBypassResolver,mcpPrivacyBypass}.ts`, `…/harness-agent-runtime-extras/src/jobPrivacy.ts`
 **Decisions:** [ADR-0089](../adr/0089-ai-disclosure-in-the-outgoing-contract.md) AI disclosure, [ADR-0092](../adr/0092-privacy-postures-bypass-and-org-clamp.md) privacy posture
 

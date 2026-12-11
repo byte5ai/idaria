@@ -2,7 +2,7 @@
 
 **Datum:** 2026-10-14 · **Analysierter Stand:** PAP Draft 0.1 (Seite „Updated Oct 13, 2026") · **idaria-Stand:** `main` @ `dc62f031`
 **Quelle:** <https://personalagentprotocol.org/> (Introduction, Specification, Extensions, Guides, Path to 1.0) · Lizenz Apache 2.0
-**Schwerpunkt:** Passung zum Conductor (Spec 005, `@idaria/conductor-core` + `middleware/src/conductor/`)
+**Schwerpunkt:** Passung zum Conductor (Spec 005, `@idaria/conductor-core` + `kernel/src/conductor/`)
 
 > **TL;DR** — PAP ist kein Konkurrent und kein Ersatz für irgendetwas in idaria,
 > sondern ein **Außenprotokoll für genau die Grenze, die idaria heute nicht hat**:
@@ -262,7 +262,7 @@ Drei Erweiterungen, alle innerhalb der bestehenden Seams, keine neue Engine-Sema
    Run-Trace (`transcript.ts`), nur im PAP-Schema. `POST .../cancel` ist
    `runStore.cancel` (#759 existiert). `POST .../confirm` ist `awaitStore.recordResponse`
    mit Revision-Check. Die Reihenfolge der Confirm-Prüfungen aus der Spec (Token →
-   Scope → Revision → `approved_by` → State) bildet sich auf Middleware-Guards ab.
+   Scope → Revision → `approved_by` → State) bildet sich auf Kernel-Guards ab.
 
 Der Conductor gewinnt dabei auch *ohne* PAP: **Revision-Binding** (eine Freigabe gilt
 für genau die Fassung, die der Mensch gesehen hat) und **ein kanalübergreifendes

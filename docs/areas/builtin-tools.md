@@ -1,6 +1,6 @@
 # Built-in tools — rules (generated files, diagrams, office workbooks, web search, dataset tools)
 
-<!-- Paths are relative to `middleware/`; `dg` is `packages/harness-diagrams/src`, `of` is
+<!-- Paths are relative to `kernel/`; `dg` is `packages/harness-diagrams/src`, `of` is
 `packages/harness-plugin-office/src`, `ws` is `packages/harness-plugin-web-search/src`, `orch` is
 `packages/harness-agent-runtime/src`. -->
 

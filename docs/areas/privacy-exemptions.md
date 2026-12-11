@@ -2,7 +2,7 @@
 
 <!-- Part 5 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/mcp/{publicMcpPrivacy,publicMcpServer,wirePublicMcp}.ts`,
+**Code:** `kernel/src/mcp/{publicMcpPrivacy,publicMcpServer,wirePublicMcp}.ts`,
 `…/harness-agent-runtime/src/{privacyInternPolicy,memoryNoteSurrogates,handlerPrivacyScope,toolDispatchService}.ts`
 
 ## Public MCP results

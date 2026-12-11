@@ -1,7 +1,7 @@
 # Web UI — rules (agents: the agent page, the canvas, the org chart, workforce plans)
 
 <!-- Part 3 of the web-ui spec; see web-ui.md for the parts. UI paths are relative to the idaria-admin root at the
-pinned commit, kernel paths to `middleware/`. The kernel halves are in the agent-model spec. -->
+pinned commit, kernel paths to `kernel/`. The kernel halves are in the agent-model spec. -->
 
 **Code:** idaria-admin `src/features/agents/{detail,canvas,list,shared,workforce-prompt}/`, `src/lib/core/agents.ts`
 

@@ -2,9 +2,9 @@
 
 <!-- Part 5 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/workforce`, `middleware/src/routes/adminWorkforce.ts`,
-`middleware/src/agents/broadReachGate.ts`, `middleware/src/agents/broadReachLock.ts`,
-`middleware/src/agents/agentReach.ts`, `middleware/test/workforcePlan.test.ts`
+**Code:** `kernel/src/workforce`, `kernel/src/routes/adminWorkforce.ts`,
+`kernel/src/agents/broadReachGate.ts`, `kernel/src/agents/broadReachLock.ts`,
+`kernel/src/agents/agentReach.ts`, `kernel/test/workforcePlan.test.ts`
 **Decisions:** [ADR-0016](../adr/0016-least-privilege-and-the-agent-envelope.md) least privilege and
 the envelope, [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) teams of agents,
 [ADR-0460](../adr/0460-a-skill-an-agent-works-by-is-a-working-mode-in-code-and-schema.md) working mode in

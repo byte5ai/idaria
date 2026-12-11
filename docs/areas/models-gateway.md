@@ -2,14 +2,14 @@
 
 <!-- Part 2 of the models spec; see models.md for the list of parts. -->
 
-**Code:** `middleware/packages/harness-usage-telemetry` (`modelCallMeter.ts`, `recorder.ts`, `pricing.ts`,
-`costMeter.ts`), `middleware/src/platform/modelGatewayServices.ts`, `…/kernelProviderCredentials.ts`,
-`…/providerDependents.ts`, `…/modelWorkKinds.ts`, `middleware/packages/plugin-api/src/transcription*.ts`,
-`middleware/packages/transcription-adapter-openai`, `middleware/src/routes/adminTranscriptionProvider.ts`,
-`middleware/src/routes/usage.ts`, `…/harness-agent-runtime/src/{cliChatAgent.ts,cliProfile.ts}`
+**Code:** `kernel/packages/harness-usage-telemetry` (`modelCallMeter.ts`, `recorder.ts`, `pricing.ts`,
+`costMeter.ts`), `kernel/src/platform/modelGatewayServices.ts`, `…/kernelProviderCredentials.ts`,
+`…/providerDependents.ts`, `…/modelWorkKinds.ts`, `kernel/packages/plugin-api/src/transcription*.ts`,
+`kernel/packages/transcription-adapter-openai`, `kernel/src/routes/adminTranscriptionProvider.ts`,
+`kernel/src/routes/usage.ts`, `…/harness-agent-runtime/src/{cliChatAgent.ts,cliProfile.ts}`
 **Decisions:** [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and
 execution contexts, [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM
-contract, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware
+contract, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based kernel
 
 ## Several model providers, one gateway
 

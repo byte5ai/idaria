@@ -2,8 +2,8 @@
 
 <!-- Part 2 of the builder spec; see builder.md for the list of parts. -->
 
-**Code:** `middleware/src/plugins/builder`, `middleware/src/routes/builder*.ts`,
-`middleware/assets/boilerplate/{integration,tool}`
+**Code:** `kernel/src/plugins/builder`, `kernel/src/routes/builder*.ts`,
+`kernel/assets/boilerplate/{integration,tool}`
 **Decisions:** [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) plugins are only the
 delivery form, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
 plugins run in the kernel process
@@ -13,7 +13,7 @@ plugins run in the kernel process
 <a id="bld-18"></a>**BLD-18** — A draft is data: an `AgentSpec` (Zod, JSON) and a map of slots; the model
 changes them only through `patch_spec` (RFC 6902 add, replace, remove) and `fill_slot`, the administrator's editor
 writes the same two fields, and both emit on one `SpecEventBus`. Templates live in
-`middleware/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
+`kernel/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
 `scripts/build-zip.mjs` have none. Known deviation: see [#2817](https://github.com/byte5ai/idaria/issues/2817). `template` picks the layout, `kind`

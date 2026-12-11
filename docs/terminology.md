@@ -115,7 +115,7 @@ is no orchestrator agent.
 | **idaria** | idaria | The team-first agentic OS. | | |
 | **Instance** | Instanz | One installation of idaria, run by an administrator. | Formerly also "Deployment". | `instance` |
 | **Tenant** | Tenant | The Microsoft Entra tenant people and teams are read from. | Formerly also "Mandant". | `tenant` |
-| **Kernel** | Kernel | The core software of idaria (`byte5ai/idaria`), including the management layer and the agent runtime. | Formerly "Kern", "Middleware" ("Middleware-Log" is the "Kernel-Log"). | `kernel`; open: folder `middleware/` → `kernel/`? |
+| **Kernel** | Kernel | The core software of idaria (`byte5ai/idaria`), including the management layer and the agent runtime. | Formerly "Kern", "Middleware" ("Middleware-Log" is the "Kernel-Log"). | `kernel`; folder `kernel/` (ADR 0479). Frozen deployment names keep the former word: Compose service `middleware`, volume `middleware-data`, image `idaria-middleware`, `MIDDLEWARE_URL`, the CI check names |
 | **idaria Admin** | idaria Admin | The web interface in which the administrator runs an instance (`byte5ai/idaria-admin`). In prose always under this name, without an article: "in idaria Admin", "idaria Admin shows …". | Not the administrator (the person), not the kernel. Formerly "operator UI", "admin UI", "Operator-UI", "Admin-UI". | routes under `/api/v1/admin` (ADR 0476); `admin-ui.json` stays |
 | **Management layer** | Verwaltungsebene | The deterministic part of the kernel below the agents: routing, identity, permissions, discretion, Privacy Shield, memory scoping, scheduling, audit, Conductor. Never answers, never uses a model to choose who answers. | Not an agent. Formerly "orchestrator" in the product sense. | |
 | **Agent runtime** | Agentenlaufzeit | The code that runs one agent's turns. | | `agent runtime` (ADR 0478; formerly `orchestrator`): `AgentRuntime`, package directory `harness-agent-runtime`. Frozen: the plugin ids `@idaria/orchestrator`, `@idaria/orchestrator-extras`, `@idaria/ui-orchestrator` |
@@ -287,10 +287,10 @@ of these words keeps the word it has until the point is closed.
   Area specs (`docs/areas/`) and ADRs say "administrator" now; only the feature specs under
   `specs/` (2042, 2043) and the UI texts still say "operator" and are to follow.
 - **Code names marked "open"**: `receipt` (the privacy evidence; the name stays in code and
-  is not renamed for now), `evidence` in the fact check (the excerpt), the folder
-  `middleware/`. Deferred until the code is due. Every other code name followed on
-  2026-12-11 (ADR 0459 to 0463 and 0466 to 0478); what kept its former name is a frozen
-  name, listed with its reason in the term's ADR.
+  is not renamed for now), `evidence` in the fact check (the excerpt). Deferred until the
+  code is due. Every other code name followed on 2026-12-11 (ADR 0459 to 0463 and 0466 to
+  0479, the last one the folder `kernel/`, formerly `middleware/`); what kept its former
+  name is a frozen name, listed with its reason in the term's ADR.
 - **"Provider" for a plugin.** Prose still says "provider" for a plugin that delivers a
   capability, following the code names `provides` / `provider_conflict`. No product word is
   fixed for it yet.

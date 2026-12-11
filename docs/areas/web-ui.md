@@ -4,12 +4,12 @@
 web-ui-plugins.md (plugins, plugin UI host, builder, language) and web-ui-admin.md (workflows, MCP, access, privacy,
 memory and system pages). idaria Admin lives in
 `byte5ai/idaria-admin`; its rules bind that repository at the commit `admin-ui.json` pins, and they bind the kernel
-routes the UI uses. UI paths are relative to the idaria-admin root, kernel paths to `middleware/`. -->
+routes the UI uses. UI paths are relative to the idaria-admin root, kernel paths to `kernel/`. -->
 
 **Code:** idaria-admin `src/lib/core/{api,middleware-proxy,public-scheme,session-token,security-headers}.ts`,
 `src/proxy.ts`, `scripts/runtime/{idaria-server,canvas-ws-proxy}.mjs`, `design/tokens.json`, `src/app/`,
 `src/lib/operator-capabilities.ts`; kernel `admin-ui.json`, `scripts/admin-ui-checkout.mjs`,
-`middleware/src/routes/adminCapabilities.ts`
+`kernel/src/routes/adminCapabilities.ts`
 **Decisions:** [ADR-0364](../adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md) idaria Admin in its own repository
 
 ## Repository and pin

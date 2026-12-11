@@ -1,7 +1,7 @@
 # Web UI — rules (workflows, the MCP Control Center, access, privacy, memory and system pages)
 
 <!-- Part 5 of the web-ui spec; see web-ui.md for the parts. UI paths are relative to the idaria-admin root at the
-pinned commit, kernel paths to `middleware/`. The kernel halves are in the conductor, mcp, auth, privacy and memory
+pinned commit, kernel paths to `kernel/`. The kernel halves are in the conductor, mcp, auth, privacy and memory
 specs. -->
 
 **Code:** idaria-admin `src/features/{flows,mcp,access,privacy,system,knowledge,dashboard}/`

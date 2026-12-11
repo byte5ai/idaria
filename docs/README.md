@@ -7,7 +7,7 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 1. [`/AGENTS.md`](../AGENTS.md) — Dokumentations-Policy, Kernregeln, Anti-Pattern
 2. **dieses README** — Landkarte
 3. [`architecture.md`](architecture.md): System-Überblick (Component-Map, Request-Flow), Einstieg vor dem Deep-Dive
-4. [`middleware-agent-handoff.md`](middleware-agent-handoff.md) — Vollständige Tech-Übersicht
+4. [`kernel-agent-handoff.md`](kernel-agent-handoff.md) — Vollständige Tech-Übersicht
 5. [`changelog.d/`](changelog.d/README.md) (neueste Fragmente) und [`CHANGELOG.md`](CHANGELOG.md) — Was ist zuletzt passiert
 6. [`security-architecture.md`](security-architecture.md) — Security-Design-Patterns
 
@@ -17,7 +17,7 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 |---|---|---|---|
 | [`/AGENTS.md`](../AGENTS.md) | **Policy** für Multi-Agent-Arbeit | Nur bei Regelwechsel | Jeder, der die Regeln ändert — MIT Changelog-Fragment |
 | [`architecture.md`](architecture.md) | System-Überblick: Component-Map, Request-Flow, Key-Decisions. Die **Landkarte** vor den Deep-Dive-Docs | Bei strukturellen Architektur-Änderungen | Feature-Agents |
-| [`middleware-agent-handoff.md`](middleware-agent-handoff.md) | Architektur, Layout, Commands, Config, Roadmap — der **primäre** Tech-Einstieg | Bei jeder strukturellen Änderung | Feature-Agents |
+| [`kernel-agent-handoff.md`](kernel-agent-handoff.md) | Architektur, Layout, Commands, Config, Roadmap — der **primäre** Tech-Einstieg | Bei jeder strukturellen Änderung | Feature-Agents |
 | [`upgrading.md`](upgrading.md) | Upgrade- und Migrations-Pfade pro Minor-Version (Env-Vars, Schema, Plugin-API) | Bei jedem Release mit Breaking Changes | Release-Thread |
 | [`rca/`](rca/) | Root-Cause-Analysen für operative Incidents (Template + Index) | Nach jedem Incident | Administrator / betroffener Thread |
 | [`changelog.d/`](changelog.d/README.md) | Changelog-Fragmente: ein File pro PR (`<YYYY-MM-DD>-<slug>.md`), die laufende Chronik aller signifikanten Änderungen (ADR 0380) | Nach jeder Aufgabe | Der Agent, der die Änderung macht |
@@ -45,7 +45,7 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 Werden aktiv gepflegt, müssen stimmen:
 - `AGENTS.md`
 - `docs/README.md`
-- `docs/middleware-agent-handoff.md`
+- `docs/kernel-agent-handoff.md`
 - `docs/changelog.d/` (Fragmente) und `docs/CHANGELOG.md`
 - `docs/security-architecture.md`
 

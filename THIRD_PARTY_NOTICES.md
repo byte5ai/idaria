@@ -2,7 +2,7 @@
 
 The idaria platform is licensed under the [MIT License](LICENSE). The
 notices in this file apply to upstream dependencies bundled with the
-`middleware` and `web-ui` workspaces — the upstream projects retain their
+`kernel` and `web-ui` workspaces — the upstream projects retain their
 respective licenses and copyright. Nothing below modifies the MIT terms
 that govern idaria itself.
 
@@ -21,7 +21,7 @@ dependency change see [Regenerating This File](#regenerating-this-file).
 
 | Workspace | Total packages | Permissive¹ | Weak copyleft (LGPL/MPL) | Public-domain-like² | Dual-licensed |
 |---|---:|---:|---:|---:|---:|
-| `middleware` | 500 | 497 | 1 (LGPL) | 1 (BlueOak) | 2 |
+| `kernel` | 500 | 497 | 1 (LGPL) | 1 (BlueOak) | 2 |
 | `web-ui` | 584 | 575 | 4 (LGPL ×1, MPL ×3) | 4 (CC0, CC-BY-4.0, MIT-0, BlueOak) | 2 |
 
 ¹ MIT, Apache-2.0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Python-2.0.
@@ -45,7 +45,7 @@ attribution clause.
 | `@img/sharp-libvips-linux-x64` *(installed conditionally per platform)* | LGPL-3.0-or-later | <https://github.com/lovell/sharp-libvips> |
 | `@img/sharp-libvips-linux-arm64` *(installed conditionally per platform)* | LGPL-3.0-or-later | <https://github.com/lovell/sharp-libvips> |
 
-Used in: middleware (image side-effect tooling, `sharp` direct import) and
+Used in: kernel (image side-effect tooling, `sharp` direct import) and
 web-ui (Next.js Image component runtime).
 
 ## MPL-2.0 Dependencies
@@ -58,8 +58,8 @@ source-disclosure obligation, which idaria does not perform.
 | Package | License | Project | Used in |
 |---|---|---|---|
 | `axe-core` | MPL-2.0 | <https://github.com/dequelabs/axe-core> | web-ui (a11y dev tooling) |
-| `lightningcss` | MPL-2.0 | <https://github.com/parcel-bundler/lightningcss> | web-ui (Next.js CSS pipeline); middleware devDependency via Tailwind (plugin UI stylesheet generator, not in the image) |
-| `lightningcss-darwin-arm64` *(platform-conditional)* | MPL-2.0 | <https://github.com/parcel-bundler/lightningcss> | web-ui; middleware (dev only, as above) |
+| `lightningcss` | MPL-2.0 | <https://github.com/parcel-bundler/lightningcss> | web-ui (Next.js CSS pipeline); kernel devDependency via Tailwind (plugin UI stylesheet generator, not in the image) |
+| `lightningcss-darwin-arm64` *(platform-conditional)* | MPL-2.0 | <https://github.com/parcel-bundler/lightningcss> | web-ui; kernel (dev only, as above) |
 | `dompurify` | MPL-2.0 OR Apache-2.0 — idaria elects Apache-2.0 | <https://github.com/cure53/DOMPurify> | web-ui (HTML sanitisation) |
 
 ## Other Non-Standard Licenses
@@ -81,8 +81,8 @@ After dependency updates that may change the non-permissive license set,
 re-run:
 
 ```bash
-cd middleware && npx --yes license-checker-rseidelsohn \
-  --csv --excludePrivatePackages > /tmp/middleware-licenses.csv
+cd kernel && npx --yes license-checker-rseidelsohn \
+  --csv --excludePrivatePackages > /tmp/kernel-licenses.csv
 
 # The admin UI: check out the pinned commit first
 # (node scripts/admin-ui-checkout.mjs, from the repository root).
@@ -99,5 +99,5 @@ Quick non-permissive scan:
 awk -F'","' 'NR>1 && $2 !~ /^MIT$/ && $2 !~ /^ISC$/ \
   && $2 !~ /^Apache-2\.0$/ && $2 !~ /^BSD-(2|3)-Clause$/ \
   && $2 !~ /^Unlicense$/ && $2 !~ /^0BSD$/ {print}' \
-  /tmp/middleware-licenses.csv /tmp/web-ui-licenses.csv
+  /tmp/kernel-licenses.csv /tmp/web-ui-licenses.csv
 ```

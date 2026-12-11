@@ -2,9 +2,9 @@
 
 <!-- Part 3 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/secrets` (`fileVault.ts`, `vault.ts`, `vaultWriteEvents.ts`, `vaultBackup.ts`),
-`middleware/src/credentials/crypto.ts`, `middleware/src/auth/coreAuthScope.ts`, `middleware/src/routes/vaultStatus.ts`,
-`middleware/src/services/mcpCimd.ts`
+**Code:** `kernel/src/secrets` (`fileVault.ts`, `vault.ts`, `vaultWriteEvents.ts`, `vaultBackup.ts`),
+`kernel/src/credentials/crypto.ts`, `kernel/src/auth/coreAuthScope.ts`, `kernel/src/routes/vaultStatus.ts`,
+`kernel/src/services/mcpCimd.ts`
 **Decisions:** [ADR-0112](../adr/0112-secret-vault-and-credential-keychain-two-master-keys.md) secrets at rest,
 [ADR-0007](../adr/0007-mcp-client-id-metadata-documents.md) client ID metadata documents
 

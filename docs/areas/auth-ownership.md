@@ -2,10 +2,10 @@
 
 <!-- Part 7 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/plugins/oauth`, `middleware/src/routes/{chatSessionAccess,chatSessions,adminAgents,adminCredentials}.ts`,
-`middleware/src/platform/agentIdentityStore.ts`, `middleware/src/channels/channelIdentityLinks.ts`,
-`middleware/src/directory/directoryConnectRoutes.ts`, `middleware/src/auth/{requestIdentity,signedInMounts,verifiedCaller}.ts`,
-`middleware/src/http/kernelAppStandIn.ts`
+**Code:** `kernel/src/plugins/oauth`, `kernel/src/routes/{chatSessionAccess,chatSessions,adminAgents,adminCredentials}.ts`,
+`kernel/src/platform/agentIdentityStore.ts`, `kernel/src/channels/channelIdentityLinks.ts`,
+`kernel/src/directory/directoryConnectRoutes.ts`, `kernel/src/auth/{requestIdentity,signedInMounts,verifiedCaller}.ts`,
+`kernel/src/http/kernelAppStandIn.ts`
 
 ## Plugin OAuth broker
 

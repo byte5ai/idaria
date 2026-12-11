@@ -24,7 +24,7 @@ Die Provisionierung läuft als asynchrone Kette
 Entra-App → Azure-Bot → App-Paket → Tenant-Katalog → Team-Install
 ```
 
-über die Admin-UI bzw. die Administrator-API und wird im Middleware-Kernel persistiert
+über die Admin-UI bzw. die Administrator-API und wird im Kernel persistiert
 (Tabelle `agent_teams_identities`, Core-Migration `0049`). Ein Abbruch setzt genau dort
 wieder auf, wo er stehengeblieben ist.
 
@@ -45,7 +45,7 @@ aus idaria:
 - **Bots sehen einander nicht.** Teams blockt Bot-zu-Bot by design: ein Bot empfängt
   niemals Nachrichten eines anderen Bots — auch nicht mit RSC
   `ChannelMessage.Read.Group` (die liefert Human-Messages ohne @mention).
-  Agent-zu-Agent-Koordination läuft deshalb serverseitig in der Middleware, nie über
+  Agent-zu-Agent-Koordination läuft deshalb serverseitig im Kernel, nie über
   den Kanal.
   ([Microsoft-Doku](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/chats/channel-and-group-chats))
 - **Rate-Limits gelten pro Bot.** Etwa 7 Nachrichten/s pro Thread (8 pro 2 s, 60 pro
@@ -71,7 +71,7 @@ aus idaria:
 |---|---|---|
 | `@idaria/integration-microsoft365` | **0.3.1** (für Team-Deinstallation: **0.4.0**) | stellt die Capability `teamsProvisioner@1` bereit; ab 0.3.1 zusätzlich `getCatalogApp` (Katalog-Lookup ohne Upload), ab 0.4.0 `uninstallFromTeam` (App wieder aus einem Team entfernen, siehe 5.1) |
 | `@idaria/channel-teams` | **0.21.0** | `teams_bots[]` (Multi-Bot ab 0.20.0), `teams_agent_apps[]` + Auto-Invite (0.21.0) |
-| idaria-Middleware | **v0.136.2** | ältere Versionen lehnen das Plugin-Paket von channel-teams 0.21.0 am Ingest-Gate ab (siehe Troubleshooting) |
+| idaria-Kernel | **v0.136.2** | ältere Versionen lehnen das Plugin-Paket von channel-teams 0.21.0 am Ingest-Gate ab (siehe Troubleshooting) |
 
 Beide Plugin-Versionen sind der aktuelle Stand auf `hub.idaria.ai` (Registry-Poll
 2026-08-27). „Mindestversion" heißt: neuere Versionen sind in Ordnung, ältere nicht.
@@ -80,13 +80,13 @@ Beide Plugin-Versionen sind der aktuelle Stand auf `hub.idaria.ai` (Registry-Pol
 
 | Migration | Serie | Was sie bringt |
 |---|---|---|
-| `0049_agent_teams_identities.sql` | Core (`middleware/migrations/`) | die Tabelle der Agent-Teams-Identitäten (`PRIMARY KEY (agent_id)`, `UNIQUE (bot_slug)`) |
-| `0050_agent_context_memory_flag.sql` | Core (`middleware/migrations/`) | Spalte `agents.context_memory` — der Rollout-Schalter der Memory-ACL (Default `off`, siehe Abschnitt 8) |
-| `0060_agent_teams_error_code.sql` | Core (`middleware/migrations/`) | Spalten `error_code` + `error_detail` (JSONB) auf `agent_teams_identities` — der Provisioning-Fehler strukturiert neben dem Satz in `last_error` (#897); ohne Backfill, alte Zeilen werden beim Lesen aus dem Satz klassifiziert |
-| `0031_teams_conversation_refs.sql` | Knowledge-Graph (`middleware/packages/harness-knowledge-graph-neon/src/migrations/`) | `teams_chat_refs` mit `bot_app_id` und Composite-PK `(chat_id, bot_app_id)` |
+| `0049_agent_teams_identities.sql` | Core (`kernel/migrations/`) | die Tabelle der Agent-Teams-Identitäten (`PRIMARY KEY (agent_id)`, `UNIQUE (bot_slug)`) |
+| `0050_agent_context_memory_flag.sql` | Core (`kernel/migrations/`) | Spalte `agents.context_memory` — der Rollout-Schalter der Memory-ACL (Default `off`, siehe Abschnitt 8) |
+| `0060_agent_teams_error_code.sql` | Core (`kernel/migrations/`) | Spalten `error_code` + `error_detail` (JSONB) auf `agent_teams_identities` — der Provisioning-Fehler strukturiert neben dem Satz in `last_error` (#897); ohne Backfill, alte Zeilen werden beim Lesen aus dem Satz klassifiziert |
+| `0031_teams_conversation_refs.sql` | Knowledge-Graph (`kernel/packages/harness-knowledge-graph-neon/src/migrations/`) | `teams_chat_refs` mit `bot_app_id` und Composite-PK `(chat_id, bot_app_id)` |
 
 Zu `0031` lohnt der Hintergrund: die ursprüngliche DDL lag als `0009` in
-`middleware/src/services/graph/migrations/` — einem Verzeichnis, das seit der
+`kernel/src/services/graph/migrations/` — einem Verzeichnis, das seit der
 KG-Konsolidierung **nichts mehr anwendet**. Deployments hatten die Tabelle deshalb nie,
 und der Write-Through-Cache der Teams-Chat-Refs fiel still auf Cache-only
 zurück (der Store ist best-effort, es hat nie etwas geworfen). `0031` holt die Tabelle
@@ -99,7 +99,7 @@ byte-identisch weiter.
 > könnten zwischen Bots übersprechen (Bot A präsentiert die Credentials von Bot B an
 > `continueConversationAsync`).
 
-### 2.3 Middleware-Konfiguration
+### 2.3 Kernel-Konfiguration
 
 - **`DATABASE_URL` gesetzt.** Ohne Datenbank registriert sich die Identity-Verdrahtung
   nicht; alle Teams-Identity-Endpunkte antworten `503 teams_identity_unavailable`.
@@ -173,7 +173,7 @@ https://login.microsoftonline.com/<tenant-id>/adminconsent?client_id=<applicatio
    `GET /servicePrincipals(appId='00000003-0000-0000-c000-000000000000')`.
    Kontrolle: `GET /servicePrincipals/{app-sp-object-id}/appRoleAssignments`.
 
-3. **Nach dem Consent die Middleware neu starten.** Tokens werden gecacht; neu
+3. **Nach dem Consent den Kernel neu starten.** Tokens werden gecacht; neu
    zugestimmte Rollen erscheinen erst in einem *frischen* Token. Ohne Restart (oder
    Ablauf des Tokens) bleiben die `403`s bestehen, obwohl der Consent korrekt erteilt
    ist.
@@ -227,7 +227,7 @@ Azure-Bot-Schritt schon transportseitig geblockt.
 
 ### Schritt 2 — Admin-Consent erteilen
 
-Die drei Scopes aus 2.4 hinzufügen, Admin-Consent erteilen, **Middleware neu starten**.
+Die drei Scopes aus 2.4 hinzufügen, Admin-Consent erteilen, **Kernel neu starten**.
 Kontrolle: `GET /api/v1/admin/agents/<slug>/teams-identity` liefert
 `"provisioner_installed": true`, sobald der Connector die Capability
 `teamsProvisioner@1` im Service-Registry veröffentlicht.
@@ -373,7 +373,7 @@ Plugin-Config:
 | `plugin_not_installed` | „Das Teams-Channel-Plugin ist nicht installiert …" | Plugin installieren und aktivieren; der nächste Lauf schreibt den Eintrag |
 | `unreadable` | „Im Feld `teams_bots` steht ein Wert, der sich nicht als JSON lesen lässt." | **Es wurde nichts überschrieben.** Feld von Hand reparieren |
 | `not_applicable` | „Die Bot-Konfiguration ist noch nicht vollständig …" | Warten, bis die Entra-Registrierung existiert |
-| `unknown` | „…lässt sich gerade nicht feststellen." | Ältere Middleware ohne dieses Feld, oder keine Plugin-Registry gebunden: manuell vergleichen |
+| `unknown` | „…lässt sich gerade nicht feststellen." | Älterer Kernel ohne dieses Feld, oder keine Plugin-Registry gebunden: manuell vergleichen |
 
 Unverändert gilt in jedem Zustand:
 
@@ -525,7 +525,7 @@ ARM-Bot-Handle, Katalog-`externalId`, Team-Install). Ein Resume betritt die Kett
 der persistierten Spalten wieder — nichts wird doppelt angelegt. Auch eine
 `failed`-Zeile resumt so; sie bleibt aber geparkt, bis ein Administrator erneut POSTet.
 
-Beim Middleware-Boot werden unterbrochene Läufe automatisch neu eingereiht: alle Zeilen
+Beim Kernel-Boot werden unterbrochene Läufe automatisch neu eingereiht: alle Zeilen
 mit `state NOT IN ('installed','failed')` **und** gesetzter `team_id`.
 
 **Dauer.** Der Runner arbeitet im Hintergrund. Ein manueller Spike der Kernschritte
@@ -541,7 +541,7 @@ API gewinnt gegen den Backoff, aber nie gegen den Deckel.
 
 | `last_error` beginnt mit | Zustand danach | Bedeutung | Aktion |
 |---|---|---|---|
-| `consent_missing: admin consent required for scopes [...]` | `failed` (**terminal**) | Graph/ARM antwortete 403; die genannten Scopes fehlen | Scopes vergeben, Admin-Consent (ggf. via REST `appRoleAssignments`), **Middleware neu starten**, dann POST erneut |
+| `consent_missing: admin consent required for scopes [...]` | `failed` (**terminal**) | Graph/ARM antwortete 403; die genannten Scopes fehlen | Scopes vergeben, Admin-Consent (ggf. via REST `appRoleAssignments`), **Kernel neu starten**, dann POST erneut |
 | `arm_not_configured: bot creation needs the ARM setup fields [...]` | bleibt `app_registered` (**nicht terminal**) | ARM-Felder fehlen; die App-Registrierung bleibt erhalten | ARM-Felder am Connector setzen **oder** den Azure-Bot manuell anlegen, dann POST erneut |
 | `throttled: … (gave up after N attempts; retry after Ms)` | erreichter State bleibt erhalten | 429-Drosselung, Retry-Budget erschöpft | später erneut POSTen — der Fortschritt ist echt und bleibt erhalten |
 | `… (gave up after N attempts)` | erreichter State bleibt bei „Provisioner gerade weg"; sonst `failed` | Retry-Budget erschöpft | später erneut POSTen |
@@ -557,8 +557,8 @@ wiederholt und stürzen nie ab; der erreichte Zustand bleibt stehen.
 
 **Der Normalfall braucht keinen Handgriff.** Erreicht der Provisioning-Lauf den Zustand
 `installed`, schreibt der Kernel den `teams_bot`-Eintrag selbst in das Setup-Feld
-`teams_bots` von `@idaria/channel-teams` und reaktiviert das Plugin. Damit hat die
-Middleware Adapter und Route für den neuen Bot, ohne Neustart und ohne Copy-Paste.
+`teams_bots` von `@idaria/channel-teams` und reaktiviert das Plugin. Damit hat der
+Kernel Adapter und Route für den neuen Bot, ohne Neustart und ohne Copy-Paste.
 
 Was der Schreibweg garantiert:
 
@@ -647,7 +647,7 @@ anbieten darf, statt es aus fehlgeschlagenen Requests zu lernen:
 #### Deinstallieren (ab Connector 0.4.0)
 
 **Was passiert.** Der Button steht hinter einem Bestätigungsdialog. Bestätigt man,
-ruft die Middleware `uninstallFromTeam({teamId, teamsAppId})` des Connectors auf. Der
+ruft der Kernel `uninstallFromTeam({teamId, teamsAppId})` des Connectors auf. Der
 löst die Graph-**Installations-ID** auf
 (`GET /teams/{id}/installedApps?$expand=teamsApp&$filter=teamsApp/id eq '…'`) und
 löscht sie (`DELETE /teams/{id}/installedApps/{installationId}`). Erst **danach** wird
@@ -668,7 +668,7 @@ die Zuordnung wurde aufgehoben", und die Zeile wird genauso aufgeräumt.
 UI zeigt den Button erst gar nicht aktiv an, weil `capabilities.uninstall` denselben
 Befund meldet. Der Hinweistext nennt die Lösung: *„Das Entfernen der App aus einem Team
 braucht den Microsoft-365-Connector 0.4.0 oder neuer … aktualisiere das Plugin, oder
-lass die App von einem Teams-Admin manuell entfernen."* Die Middleware spiegelt den
+lass die App von einem Teams-Admin manuell entfernen."* Der Kernel spiegelt den
 Connector-Contract strukturell statt ihn zu importieren, deshalb ist das eine
 Laufzeit-Feature-Detection (`typeof provisioner.uninstallFromTeam === 'function'`) und
 kein Versionsvergleich.
@@ -751,7 +751,7 @@ Schutzmechanismen, die man kennen sollte:
 - **Intro-Throttle** — frisch installierte Bots erhalten alle ein `membersAdded`. Ein
   Marker unterdrückt für ein kurzes TTL die Begrüßungsnachricht aller Bots außer dem,
   der den Installer ausgeführt hat. Der Marker ist prozesslokal: bei mehreren
-  Middleware-Instanzen kann in seltenen Fällen ein doppeltes Intro durchkommen.
+  Kernel-Instanzen kann in seltenen Fällen ein doppeltes Intro durchkommen.
 
 ---
 
@@ -821,7 +821,7 @@ Versionen). Der Bereich „Charakter prägen" bietet:
   (`header`, `personality`, `custom_notes`, `boundaries`, `sycophancy`, `skill`) samt
   Token-Zahl und Health-Band, mit Kopieren-Button.
 
-Die Snapshot-Ebene (`middleware/src/profileSnapshots/`) hält **unveränderliche**
+Die Snapshot-Ebene (`kernel/src/profileSnapshots/`) hält **unveränderliche**
 Profil-Snapshots — keine Änderung an `bundle_hash`, Manifest oder Asset-Bytes, nur das
 Flag `is_deploy_ready` und die Audit-Felder mutieren. Ein täglicher Drift-Sweep
 vergleicht den deploy-fähigen Snapshot gegen den Live-Stand und schreibt einen
@@ -860,7 +860,7 @@ hat drei Werte und den **Default `off`**:
 
 Unbekannte oder `NULL`-Werte lesen sich als `off` (Deny-Default), damit ein Rollback
 das Memory-Routing nicht verändert. Es gibt **keinen Flag-Day**: jede Kombination aus
-alter/neuer Middleware und altem/neuem Channel-Plugin verhält sich wie vorher, bis ein
+altem/neuem Kernel und altem/neuem Channel-Plugin verhält sich wie vorher, bis ein
 Administrator einen Agenten bewusst umschaltet.
 
 ### Wo man den Schalter umlegt
@@ -1030,7 +1030,7 @@ ohne `~` antwortet die Route `400 invalid_selector`, denn eine Danger-Zone-Geste
 nichts löscht und Erfolg meldet, ist schlimmer als ein Fehler.
 
 Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
-[`middleware-agent-handoff.md`](middleware-agent-handoff.md), Abschnitt
+[`kernel-agent-handoff.md`](kernel-agent-handoff.md), Abschnitt
 „Chat-Kontext-Memory-ACL".
 
 ---
@@ -1039,18 +1039,18 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 
 | Symptom | Ursache | Fix |
 |---|---|---|
-| Store-Update auf `@idaria/channel-teams` 0.21.0 scheitert mit `entry appPackage/manifest.json.template has a disallowed extension (.template)` | Das Plugin-Paket bringt `appPackage/manifest.json.template` mit; das Ingest-Gate älterer Middleware-Versionen kennt die Endung `.template` nicht (Deny-by-default-Allowlist) | **Middleware auf ≥ v0.136.2 bringen.** Dort ist `.template` erlaubt — bewusst nur unterhalb von `appPackage/`. Umbenennen ist keine Alternative: der Consumer liest den Dateinamen fest, ein umbenanntes Plugin würde die Agent-Factory blind machen |
+| Store-Update auf `@idaria/channel-teams` 0.21.0 scheitert mit `entry appPackage/manifest.json.template has a disallowed extension (.template)` | Das Plugin-Paket bringt `appPackage/manifest.json.template` mit; das Ingest-Gate älterer Kernel-Versionen kennt die Endung `.template` nicht (Deny-by-default-Allowlist) | **Kernel auf ≥ v0.136.2 bringen.** Dort ist `.template` erlaubt — bewusst nur unterhalb von `appPackage/`. Umbenennen ist keine Alternative: der Consumer liest den Dateinamen fest, ein umbenanntes Plugin würde die Agent-Factory blind machen |
 | `POST …/teams-identity` → `503 teams_provisioner_unavailable` | `teamsProvisioner@1` wird nicht veröffentlicht — M365-Connector fehlt, ist inaktiv oder < 0.3.1 | Connector ≥ 0.3.1 installieren **und** aktivieren; danach `GET …/teams-identity` → `provisioner_installed: true` prüfen |
-| Beide Endpunkte → `503 teams_identity_unavailable` | Identity-Store + Job-Runner sind nicht verdrahtet | `DATABASE_URL` setzen, Migration `0049` einspielen, Middleware neu starten |
-| `state: failed`, `last_error` beginnt mit `consent_missing:` | Admin-Consent fehlt für die genannten Scopes | Scopes vergeben + Admin-Consent. **Greift Portal/CLI still nicht** (Kommando meldet Erfolg, Graph antwortet weiter 403): App-Rollen per REST `POST /servicePrincipals/{app-sp-object-id}/appRoleAssignments` vergeben, ein Call pro Permission. **Danach Middleware neu starten**, dann POST erneut |
-| `403` bleibt trotz erteiltem Consent bestehen | Tokens sind gecacht; neu zugestimmte Rollen erscheinen erst in einem frischen Token | Middleware neu starten (oder Token-Ablauf abwarten) |
+| Beide Endpunkte → `503 teams_identity_unavailable` | Identity-Store + Job-Runner sind nicht verdrahtet | `DATABASE_URL` setzen, Migration `0049` einspielen, Kernel neu starten |
+| `state: failed`, `last_error` beginnt mit `consent_missing:` | Admin-Consent fehlt für die genannten Scopes | Scopes vergeben + Admin-Consent. **Greift Portal/CLI still nicht** (Kommando meldet Erfolg, Graph antwortet weiter 403): App-Rollen per REST `POST /servicePrincipals/{app-sp-object-id}/appRoleAssignments` vergeben, ein Call pro Permission. **Danach Kernel neu starten**, dann POST erneut |
+| `403` bleibt trotz erteiltem Consent bestehen | Tokens sind gecacht; neu zugestimmte Rollen erscheinen erst in einem frischen Token | Kernel neu starten (oder Token-Ablauf abwarten) |
 | Lauf bleibt bei `app_registered`, `last_error` beginnt mit `arm_not_configured:` | ARM-Setup-Felder am Connector fehlen → Registration-only-Modus | `azure_subscription_id` / `azure_resource_group` / `azure_region` (+ ggf. SP-Credentials) setzen und erneut POSTen — **oder** den Azure-Bot manuell anlegen. Die App-Registrierung bleibt in jedem Fall erhalten |
 | Bot antwortet nicht; Log zeigt einen unbekannten Bot bzw. HTTP 404 auf `/api/teams/<slug>/messages` | Der Messaging-Endpoint im Azure-Bot zeigt auf einen `botSlug`, den `teams_bots[]` nicht kennt (Tippfehler, Slug umbenannt, Eintrag nie eingepflegt) | Slug in Azure-Bot-Konfiguration und `teams_bots[]` angleichen. Es gibt bewusst **keinen** Fallback auf fremde Credentials |
 | Bot antwortet nicht, obwohl der Slug stimmt | `teams_bots[]` enthält den Eintrag nicht — der automatische Sync (#910) konnte nicht greifen | `teams_bots_sync.state` im Statusendpunkt lesen bzw. die erste Zeile über dem Block in der UI: `plugin_not_installed` → Plugin installieren; `unreadable` → Feld von Hand reparieren; `missing`/`out_of_sync` → Provisioning erneut ausführen oder den Block einfügen |
 | `last_error` beginnt mit `config_sync_failed:` | Identität ist gültig und installiert, nur der automatische `teams_bots`-Schreibvorgang lief nicht durch | Grund aus der Klammer lesen. Danach Provisioning erneut ausführen (wiederholt nur den Schreibvorgang) oder den Block manuell einfügen. In Azure ist nichts zu wiederholen |
 | `409 bot_slug_taken` beim POST | Der Slug gehört bereits einer **anderen** Agent-Identität (`UNIQUE (bot_slug)`) | Anderen `bot_slug` wählen — zwei Agenten dürfen sich niemals eine Bot-Identität und deren Credential-Namensraum teilen |
 | `409 team_install_conflict` beim POST | Retarget auf ein anderes Team, während die Zeile schon `installed` ist oder ein Lauf auf ein anderes Team fliegt | Auf den laufenden Lauf warten. Bei bereits installierter App: die alte Installation manuell in Teams entfernen — idaria führt genau ein Team pro Agent |
-| „Deinstallieren" ist ausgegraut / `501 teams_uninstall_unsupported` | der installierte M365-Connector ist älter als **0.4.0** und veröffentlicht kein `uninstallFromTeam` | `@idaria/integration-microsoft365` auf ≥ 0.4.0 aktualisieren (Middleware-Neustart nicht nötig — die Capability wird pro Request aufgelöst). Bis dahin: App im Teams-Admin manuell entfernen |
+| „Deinstallieren" ist ausgegraut / `501 teams_uninstall_unsupported` | der installierte M365-Connector ist älter als **0.4.0** und veröffentlicht kein `uninstallFromTeam` | `@idaria/integration-microsoft365` auf ≥ 0.4.0 aktualisieren (Kernel-Neustart nicht nötig — die Capability wird pro Request aufgelöst). Bis dahin: App im Teams-Admin manuell entfernen |
 | Card meldet „nicht im Teams-App-Katalog gefunden" | Weder `teamsAppId` konfiguriert noch über `getCatalogApp` auflösbar (App nicht publiziert, oder Connector 0.3.0 ohne Lookup) | App in den Org-Katalog hochladen oder `teamsAppId` in `teams_agent_apps[]` eintragen; danach „🔄 Prüfen" klicken |
 | Nachrichten landen beim falschen Bot / Chat-Refs kollidieren | Deployment ohne KG-Migration `0031` (`teams_chat_refs.bot_app_id`) | `0031` einspielen (passiert beim nächsten Boot automatisch). Bis dahin ist Multi-Bot-Betrieb nicht sauber isoliert |
 | `last_error` endet auf `(gave up after N attempts)`, State ist **nicht** `failed` | 429-Drosselung oder Connector zeitweise weg; Retry-Budget (5 Versuche) erschöpft | Später erneut POSTen. Der erreichte Fortschritt bleibt erhalten und wird nicht wiederholt |
@@ -1090,7 +1090,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
   Connectors. Antworten und Datenbank führen nur die Referenz
   `teams_bot_password:<appId>`.
 - **Prozesslokaler State beim Auto-Invite.** Consent-Negativ-Cache und Intro-Marker
-  liegen im Speicher. Bei mehreren Middleware-Instanzen kann eine zweite Instanz einen
+  liegen im Speicher. Bei mehreren Kernel-Instanzen kann eine zweite Instanz einen
   consent-losen Tenant erneut versuchen oder ein doppeltes Intro posten. Die TTLs
   begrenzen den Radius; ein globaler Lock ist das ausdrücklich nicht.
 - **`promoteMemory` ist nicht atomar.** Validierungsfehler lassen beide Tiers
@@ -1117,7 +1117,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 
 ### Was in Arbeit ist
 
-- **`TurnOrigin`-Producer in den Channel-Plugins.** Die Middleware-Seite der
+- **`TurnOrigin`-Producer in den Channel-Plugins.** Die Kernel-Seite der
   Memory-ACL ist gemergt; `idaria-channel-teams` und `idaria-channel-telegram` bauen
   ihren `TurnOrigin` in ihren **eigenen** Repos und können erst nach dem Release des
   Channel-SDK mit `TurnOrigin` gebaut werden. Bis dahin bleibt jeder Turn context-free
@@ -1135,21 +1135,21 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 
 | Was | Wo |
 |---|---|
-| Administrator-Endpunkte (Identity + Team-Zuordnung) | `middleware/src/routes/adminAgents.ts` |
-| State-Maschine + Store | `middleware/src/platform/agentTeamsIdentityStore.ts` |
-| Job-Runner + Fehlerpolitik | `middleware/src/services/teamsProvisioningJob.ts` |
-| Capability-Choke-Point + Endpoint-Builder | `middleware/src/platform/teamsProvisionerService.ts` |
-| App-Paket-Assets | `middleware/src/services/teamsAppPackageAssets.ts` |
-| `teams_bots`-Projektion + automatischer Sync (#910) | `middleware/src/services/teamsBotsConfigSync.ts` |
-| Tabelle Teams-Identitäten | `middleware/migrations/0049_agent_teams_identities.sql` |
-| Rollout-Flag Memory-ACL | `middleware/migrations/0050_agent_context_memory_flag.sql` |
-| Schalter (API) | `middleware/src/routes/adminAgents.ts` → `GET`/`PUT /:slug/context-memory` |
+| Administrator-Endpunkte (Identity + Team-Zuordnung) | `kernel/src/routes/adminAgents.ts` |
+| State-Maschine + Store | `kernel/src/platform/agentTeamsIdentityStore.ts` |
+| Job-Runner + Fehlerpolitik | `kernel/src/services/teamsProvisioningJob.ts` |
+| Capability-Choke-Point + Endpoint-Builder | `kernel/src/platform/teamsProvisionerService.ts` |
+| App-Paket-Assets | `kernel/src/services/teamsAppPackageAssets.ts` |
+| `teams_bots`-Projektion + automatischer Sync (#910) | `kernel/src/services/teamsBotsConfigSync.ts` |
+| Tabelle Teams-Identitäten | `kernel/migrations/0049_agent_teams_identities.sql` |
+| Rollout-Flag Memory-ACL | `kernel/migrations/0050_agent_context_memory_flag.sql` |
+| Schalter (API) | `kernel/src/routes/adminAgents.ts` → `GET`/`PUT /:slug/context-memory` |
 | Schalter (UI) | `web-ui/app/admin/agents/[slug]/_components/AgentContextMemory.tsx` |
-| Turn-Bindung, echter Turn | `middleware/test/agentRuntime/contextMemoryTurnBinding.test.ts` |
-| Chat-Refs pro Bot | `middleware/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
-| Memory-ACL im Detail | [`middleware-agent-handoff.md`](middleware-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
+| Turn-Bindung, echter Turn | `kernel/test/agentRuntime/contextMemoryTurnBinding.test.ts` |
+| Chat-Refs pro Bot | `kernel/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
+| Memory-ACL im Detail | [`kernel-agent-handoff.md`](kernel-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
 | Admin-UI Teams-Identität | `web-ui/app/admin/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |
-| Agent Builder (Persönlichkeit) | `web-ui/app/store/builder/[id]/`, `middleware/src/plugins/builder/`, `middleware/src/profileSnapshots/` |
+| Agent Builder (Persönlichkeit) | `web-ui/app/store/builder/[id]/`, `kernel/src/plugins/builder/`, `kernel/src/profileSnapshots/` |
 | Capability-Contract `teamsProvisioner@1` | `idaria-m365-connector/docs/teams-provisioner.md` |
 | Setup-Felder Teams-Channel | `idaria-channel-teams/manifest.yaml` |
 | App-Paket-Template | `idaria-channel-teams/appPackage/` |

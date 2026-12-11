@@ -2,10 +2,10 @@
 
 <!-- Part 2 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/credentials` (`broker.ts`, `brokerOutbound.ts`, `brokerResponse.ts`,
+**Code:** `kernel/src/credentials` (`broker.ts`, `brokerOutbound.ts`, `brokerResponse.ts`,
 `requestMatching.ts`, `brokerEligibility.ts`, `asks.ts`, `credentialBrokerTools.ts`, `credentialBrokerWiring.ts`,
-`credentialAskNotices.ts`), `middleware/src/routes/credentialAsks.ts`, `middleware/src/routes/adminCredentialGrants.ts`,
-`middleware/packages/harness-channel-sdk/src/credentials.ts`
+`credentialAskNotices.ts`), `kernel/src/routes/credentialAsks.ts`, `kernel/src/routes/adminCredentialGrants.ts`,
+`kernel/packages/harness-channel-sdk/src/credentials.ts`
 **Decisions:** [ADR-0102](../adr/0102-credential-broker-stamps-secrets-and-owner-only-asks.md) credential keychain
 
 ## Credentials and grants

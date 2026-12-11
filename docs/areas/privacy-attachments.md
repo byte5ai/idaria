@@ -3,8 +3,8 @@
 <!-- Part 6 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
 **Code:** `…/harness-agent-runtime/src/{attachmentReaderFactory,privacyInternPolicy,memoryNoteSurrogates,toolOutputHold,answerLanguage}.ts`,
-`…/harness-agent-runtime/src/discretion/toolFlow.ts`, `middleware/src/routes/{chat,chatUploads}.ts`,
-`middleware/src/audience/postgresAttachmentBindingStore.ts`, `middleware/src/platform/{boundedGraphServices,shieldedNeighbors}.ts`
+`…/harness-agent-runtime/src/discretion/toolFlow.ts`, `kernel/src/routes/{chat,chatUploads}.ts`,
+`kernel/src/audience/postgresAttachmentBindingStore.ts`, `kernel/src/platform/{boundedGraphServices,shieldedNeighbors}.ts`
 **Decisions:** [ADR-0178](../adr/0178-attachments-come-only-from-channel-adapters-and-bind-at-upload.md) stored attachments
 
 ## Stored attachments

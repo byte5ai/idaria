@@ -7,7 +7,7 @@ idaria-Worktree.
 
 | Teil | Wo | Port (nur 127.0.0.1) |
 |---|---|---|
-| Kernel (Middleware, Vault im Volume) | Docker, Compose-Projekt `idaria-dev` | 8180 |
+| Kernel (Vault im Volume) | Docker, Compose-Projekt `idaria-dev` | 8180 |
 | Postgres + pgvector | Docker, gleiches Projekt | 5442 |
 | Admin-UI | `next dev` aus einem beliebigen `idaria-admin`-Worktree | 3410 |
 | Tunnel (optional, für Teams) | Microsoft Dev Tunnel mit fester URL → Pfad-Filter `tunnel-gate.mjs` | 8181 (Filter) |
@@ -33,13 +33,13 @@ nie in einem Repository. `IDARIA_DEV_HOME` verlegt das Verzeichnis.
 
 | Datei | Inhalt |
 |---|---|
-| `dev.env` | deine Einstellungen; Zeilen `IDARIA_DEV_*` steuern die Skripte, alles andere geht als Umgebung an den Kernel (wie `middleware/.env`). Vorlage: `scripts/dev-env/dev.env.example` |
+| `dev.env` | deine Einstellungen; Zeilen `IDARIA_DEV_*` steuern die Skripte, alles andere geht als Umgebung an den Kernel (wie `kernel/.env`). Vorlage: `scripts/dev-env/dev.env.example` |
 | `admin.env` | generierter lokaler Admin (`admin@idaria-dev.local` + Passwort) |
 | `runtime.env` | bei jedem `up` erzeugt, nicht bearbeiten |
 | `kernel` | zuletzt gewählte Kernel-Quelle |
 | `teams-app-id`, `teams-app/` | feste Teams-App-ID und gerendertes App-Paket |
 
-`middleware/.env` eines Worktrees wird bewusst **nicht** gelesen: Dort steht oft eine echte
+`kernel/.env` eines Worktrees wird bewusst **nicht** gelesen: Dort steht oft eine echte
 Datenbank-URL.
 
 ## Alltag
@@ -55,7 +55,7 @@ Datenbank-URL.
 | `idaria-dev scenario [--skip-odoo] [--refresh-avatars] [--only-for <slug>=<principal>] [--lead-for-everyone] [--teams]` | Szenario „Geschäftsführung mit Team“ anlegen (idempotent), siehe unten |
 | `idaria-dev scenario --sales [--check] [--crm-read-only] [--teams] …` | Szenario „Sales-Funnel-Team“ (Vertrieb + Chancenbert) anlegen, siehe „Sales-Szenario“ |
 | `idaria-dev ui <idaria-admin-worktree>` | Admin-UI per `next dev` gegen den lokalen Kernel |
-| `idaria-dev status` / `logs [middleware]` / `psql` | Zustand, Logs, SQL-Konsole zum Lesen |
+| `idaria-dev status` / `logs [kernel]` / `psql` | Zustand, Logs, SQL-Konsole zum Lesen |
 
 Die zuletzt gewählte Kernel-Quelle merkt sich das Skript; ein späteres `up` ohne `--kernel`
 nimmt sie wieder.
@@ -73,7 +73,7 @@ Worktree `next dev`, stören sie sich am gemeinsamen `.next`; dann einen eigenen
 
 ## Schwere Läufe auf diesem Rechner
 
-`npm test`, `npm run test:pg` und `npm run build` in `middleware/` teilen sich zwei Plätze über alle
+`npm test`, `npm run test:pg` und `npm run build` in `kernel/` teilen sich zwei Plätze über alle
 Worktrees (`scripts/heavy-run.mjs`, Lock-Dateien in `~/.cache/idaria-heavy-run/`). Ein dritter Lauf
 meldet „warte auf Slot“ und startet, sobald ein Platz frei ist; Plätze toter Prozesse und solche
 älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre, und der

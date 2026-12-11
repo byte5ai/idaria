@@ -11,8 +11,8 @@ plugin-platform-data.md (plugin data after uninstall), plugin-platform-purge.md 
 reaches plugin data). Rule ids are unique across
 the parts. -->
 
-**Code:** `middleware/src/plugins`, `middleware/src/platform` (service grants, plugin context,
-egress guard), `middleware/packages/plugin-api`, `middleware/src/api/admin-v1.ts`
+**Code:** `kernel/src/plugins`, `kernel/src/platform` (service grants, plugin context,
+egress guard), `kernel/packages/plugin-api`, `kernel/src/api/admin-v1.ts`
 **Decisions:** [ADR-0001](../adr/0001-plugin-distribution-via-signed-zip.md) plugin distribution as
 SHA-256-pinned ZIPs, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md)
 capability-based kernel, [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) plugins
@@ -127,7 +127,7 @@ internal model calls run in the caller's agent turn and appear in its trace and 
 ## The removed kind `extension`
 
 <a id="plg-125"></a>**PLG-125** — `extension` is no plugin kind: it is in neither `PluginKind` nor
-`PLUGIN_KINDS` (`middleware/src/api/admin-v1.ts`), `effectiveKind` no longer exists, and every check
+`PLUGIN_KINDS` (`kernel/src/api/admin-v1.ts`), `effectiveKind` no longer exists, and every check
 compares the kind directly. The manifest loader rejects a manifest that declares it like any unknown
 kind: no catalog entry, never read as `system-function` or `model`. `retiredPluginKinds.ts` holds the one
 table of removed kinds with their successor kinds (`extension` → `system-function`, `model`; `system-module` → `system-function`, [PLG-131](#plg-131)); it is read
@@ -182,7 +182,7 @@ install: every grant and binding of the id is removed.
 *Source: ADR 0458.*
 
 <a id="plg-130"></a>**PLG-130** — A model plugin is a plugin of kind `model`. The egress guard no longer
-treats a manifest with an `llm_provider:` block as one (`middleware/src/platform/pluginEgressSource.ts`):
+treats a manifest with an `llm_provider:` block as one (`kernel/src/platform/pluginEgressSource.ts`):
 a plugin of another kind with such a block is refused at model endpoints ([PLG-12](#plg-12)), and its
 hosts are not added to the model endpoints. Registering the provider the block describes
 (`registerProviderFromPlugin`) does not depend on the kind. Accepted: breaking for an instance that still

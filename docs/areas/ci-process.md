@@ -4,13 +4,13 @@
 over the GitHub REST API. -->
 
 **Code:** `.github/workflows/`, `.github/scripts/`, `.github/audit-exceptions.json`, `.github/dependabot.yml`, `.hooks/`,
-`script/setup`, `scripts/admin-ui-checkout.mjs`, `middleware/scripts/check-*.mjs`, `middleware/test/golden/`, `middleware/test/adversarial/`
+`script/setup`, `scripts/admin-ui-checkout.mjs`, `kernel/scripts/check-*.mjs`, `kernel/test/golden/`, `kernel/test/adversarial/`
 **Decisions:** [ADR-0157](../adr/0157-spec-driven-workflow-and-worktree-discipline.md) specs, worktrees and squash-merged PRs, [ADR-0437](../adr/0437-main-lands-without-up-to-date-via-rest-squash-merge.md) landing
-without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) one long-lived branch, a code owner's approval
+without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) one long-lived branch, a code owner's approval, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) check names outlive the folder name
 
 ## Test layers
 
-<a id="cip-1"></a>**CIP-1** — CI runs these layers: the unit and route tests (`npm run test` in `middleware`, `node:test` via
+<a id="cip-1"></a>**CIP-1** — CI runs these layers: the unit and route tests (`npm run test` in `kernel`, `node:test` via
 `tsx`, no database, `--test-concurrency=4`); the desktop tests (`node --test` against a stubbed `electron` on Node 24);
 the Postgres tests (`npm run test:pg`, serial, on a real pgvector service container); the schema job, which applies
 every migration to pgvector and then applies them again as an idempotency check, skipping on the second pass the files
@@ -41,7 +41,7 @@ database can fail where a fresh CI database passes, and CI is the reference.
 *Source: ADR 0035; ADR 0375.*
 
 <a id="cip-3"></a>**CIP-3** — Debt is held by ratchets that commit a number and only move toward more checking; raising a
-baseline is a hand edit visible in the diff: `middleware/test-typecheck-baseline.json` (`npm run typecheck:test` fails on
+baseline is a hand edit visible in the diff: `kernel/test-typecheck-baseline.json` (`npm run typecheck:test` fails on
 any error beyond the baseline; `--update` only lowers it), `PG_TEST_FLOOR`, and the per-locale floors of the prompt-PII
 eval. A ratchet that reached its goal is removed (the core-decoupling ratchet was deleted on 2026-08-21). Accepted by the
 maintainers: ratchet files conflict between parallel branches.
@@ -50,7 +50,7 @@ maintainers: ratchet files conflict between parallel branches.
 ## Evals
 
 <a id="cip-4"></a>**CIP-4** — Model behaviour is gated by evals outside the unit suite. The golden set
-(`middleware/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture excerpts, fixture Odoo records,
+(`kernel/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture excerpts, fixture Odoo records,
 expected status) through a real `FactCheckPipeline` with fixture sources (no Postgres, no live Odoo, no agent runtime); it
 asserts the verdict class and optionally the producing path (`expected.via`) by majority over re-runs, pins the
 fact check's model (`FACT_CHECK_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
@@ -70,8 +70,8 @@ a repository without the key reports green without measuring anything.
 ## The dependency audit
 
 <a id="cip-5"></a>**CIP-5** — A high or critical npm advisory blocks the merge. The `audit (high+critical block)` job runs
-one leg per directory with its own `package.json` and lockfile (`middleware`, `desktop`), each a required check on
-`main`; `.github/scripts/audit-scope.test.mjs` fails when a tracked lockfile directory is missing from the matrix, and a
+one leg per directory with its own `package.json` and lockfile (`kernel`, `desktop`), each a required check on
+`main` (the `kernel` leg reports under its former name, `audit (high+critical block) (middleware)`, [DEP-16](deployment.md#dep-16)); `.github/scripts/audit-scope.test.mjs` fails when a tracked lockfile directory is missing from the matrix, and a
 new package directory needs an audit leg, a Dependabot block and, once on `main`, a required check. A registry error is
 not a result: three attempts (20 s, then 40 s backoff), then the leg fails; only the repository variable
 `AUDIT_ALLOW_REGISTRY_OUTAGE=true` (set by an admin for a confirmed outage) downgrades that to a warning, never once the
@@ -117,8 +117,9 @@ drifted and still binds as written until bumped.
 
 <a id="cip-8"></a>**CIP-8** — The kernel suite runs as parallel jobs behind one required check: `middleware-checks`
 (build, lint, typecheck, the drift and gate steps, the workspace, updater and sidecar suites), `middleware-unit` (three
-shards) and `middleware-pg` (two shards), each installing and building through `.github/actions/middleware-setup` and
-carrying the `scope` condition of CIP-9, plus the collecting job `middleware (lint + typecheck + test)`. Shards go
+shards) and `middleware-pg` (two shards), each installing and building through `.github/actions/kernel-setup` and
+carrying the `scope` condition of CIP-9, plus the collecting job `middleware (lint + typecheck + test)`. The job ids
+and check names kept the former folder name ([DEP-16](deployment.md#dep-16)); their working directory is `kernel`. Shards go
 through node (`node --test --test-shard=<i>/<n>` in `NODE_OPTIONS`; the shard count is the matrix length;
 `--test-concurrency` stays 4 per shard). Each `middleware-pg` leg has its own pgvector service, runs its share of
 `test:pg` serially, fails on `skipped > 0` or `ran = 0` and uploads one count artifact. The collecting job needs `scope`
@@ -144,8 +145,8 @@ other event, a fork, an empty file list, a second file; pushes to `main` are nev
 its three jobs), `desktop` and `schema` are skipped as jobs, and `audit` runs with its steps skipped (its two legs are
 required checks) on `main`'s lockfiles. The gated jobs run unless `scope` answered `full=false` in so many words: a
 `scope` job that fails, is cancelled late or gives no output does not turn into passed checks, and a test holds that
-condition on every job that needs `scope`. Literals both sides share are pinned in tests under `middleware/` and
-`desktop/` (`middleware/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope;
+condition on every job that needs `scope`. Literals both sides share are pinned in tests under `kernel/` and
+`desktop/` (`kernel/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope;
 `desktop/test/shellLocale.test.mts`, [DSK-5](desktop.md#dsk-5)); a bump that moves one changes those files and is no
 longer pin-only. Accepted by the owner: the pin build reports through the `audit` legs, not under its own name in branch
 protection, and every full run's `audit` starts after the pin job.

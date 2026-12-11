@@ -1,6 +1,6 @@
 # Instanz-Migration omadia → idaria (Runbook)
 
-Einmalig pro bestehender Instanz, **vor dem ersten Boot des idaria-Images**, mit **gestopptem Kernel**. Grundlage: [ADR-0362](adr/0362-product-name-is-idaria.md) (harter Schnitt, keine Kompatibilitätsschicht im Kernel). Das Werkzeug ist ein Operator-Skript, kein Boot-Code: [`scripts/rebrand/migrate-instance.mjs`](../scripts/rebrand/migrate-instance.mjs) (Module in `scripts/rebrand/instance/`, Tests in `middleware/test/rebrand/`).
+Einmalig pro bestehender Instanz, **vor dem ersten Boot des idaria-Images**, mit **gestopptem Kernel**. Grundlage: [ADR-0362](adr/0362-product-name-is-idaria.md) (harter Schnitt, keine Kompatibilitätsschicht im Kernel). Das Werkzeug ist ein Operator-Skript, kein Boot-Code: [`scripts/rebrand/migrate-instance.mjs`](../scripts/rebrand/migrate-instance.mjs) (Module in `scripts/rebrand/instance/`, Tests in `kernel/test/rebrand/`).
 
 Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwaist liegen und legt `@idaria/<x>` mit Defaults neu an: LLM-Keys, Tokens, Grants, Agent-Bindungen und die Daten des Moderators wären weg (nicht gelöscht, aber unerreichbar).
 
@@ -20,7 +20,7 @@ Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwai
 
 | Option | Bedeutung |
 |---|---|
-| `--data-dir <dir>` | Datenverzeichnis; ohne Flag wie der Kernel: Env `PLATFORM_DATA_DIR`, sonst `<middleware>/data`. Muss `installed.json` enthalten, sonst Abbruch (ein falsches Verzeichnis darf nicht wie „nichts zu tun“ aussehen) |
+| `--data-dir <dir>` | Datenverzeichnis; ohne Flag wie der Kernel: Env `PLATFORM_DATA_DIR`, sonst `<kernel>/data`. Muss `installed.json` enthalten, sonst Abbruch (ein falsches Verzeichnis darf nicht wie „nichts zu tun“ aussehen) |
 | `--database-url <url>` | Postgres der Instanz (oder Env `DATABASE_URL`); `--no-database` für eine Instanz ohne Postgres |
 | `--uploaded-packages-dir <dir>` | ohne Flag wie der Kernel: Env `UPLOADED_PACKAGES_DIR`, sonst `<Datenverzeichnis>/.uploaded-packages` |
 | `--apply` | schreiben; ohne nur Plan |
@@ -29,14 +29,14 @@ Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwai
 | `--skip-ledger-checksums <id>` | Checksums dieses Plugins unverändert lassen, wiederholbar |
 | `--map <alt>=<neu>` | zusätzliches Id-Paar, z. B. `de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst` |
 | `--plugin-id <alte id>` | Plugin-Id, die nirgends mehr gelistet ist, deren Rollen/Schema aber existieren |
-| `--middleware-dir <dir>` | gebaute idaria-Middleware, aus der die Kernel-Funktionen kommen (Default `middleware/` des Checkouts, im Image `/app`) |
+| `--kernel-dir <dir>` | gebauter idaria-Kernel, aus dem die Kernel-Funktionen kommen (Default `kernel/` des Checkouts, im Image `/app`) |
 | `--docker` | auf einem Compose-Host: Volumes veröffentlichter Apps kopieren |
 | `--strict-residue` | Exit `2`, wenn irgendeine Text-Spalte einer nicht ausgenommenen Tabelle noch einen Wert hat, der exakt eine alte Id ist (sonst nur gelistet) |
 | `--report <file>` | JSON-Report (ohne Secret-Werte) |
 
 Zu Beginn druckt das Skript die aufgelösten Pfade und woher sie kommen (Flag, Env oder Default).
 
-Namen leitet das Skript mit den Funktionen des neuen Kernels ab (`sanitizedPluginPrefix`, `blueprintDatabaseNames`, `migrationChecksum`, `listMigrationFiles`, `extractZipToDir` aus `middleware/dist`). Die **alte** Regel für Schema- und Rollennamen (Rollen-Stamm `omadia_plg_`, HMAC-Schlüssel `omadia-identifier` für Namen über 63 Zeichen) ist in `scripts/rebrand/instance/names.mjs` ausgeschrieben, weil sie im Kernel nicht mehr existiert; die Tests prüfen sie gegen Werte des Kernels vor der Umbenennung (Commit `f35435669`).
+Namen leitet das Skript mit den Funktionen des neuen Kernels ab (`sanitizedPluginPrefix`, `blueprintDatabaseNames`, `migrationChecksum`, `listMigrationFiles`, `extractZipToDir` aus `kernel/dist`). Die **alte** Regel für Schema- und Rollennamen (Rollen-Stamm `omadia_plg_`, HMAC-Schlüssel `omadia-identifier` für Namen über 63 Zeichen) ist in `scripts/rebrand/instance/names.mjs` ausgeschrieben, weil sie im Kernel nicht mehr existiert; die Tests prüfen sie gegen Werte des Kernels vor der Umbenennung (Commit `f35435669`).
 
 ## Was migriert wird
 
@@ -94,9 +94,9 @@ Brand-Spalten und der JSON-Schlüssel `omadiaUserId` gehören den regulären Mig
 
 ## Ledger und `--plugin-package`
 
-Der Migrations-Runner (`middleware/src/platform/pluginMigrations.ts`) verweigert ein Plugin, dessen angewendete Dateien sich geändert haben. Das umbenannte Plugin liefert dieselben Dateien mit neuen Tabellennamen, also ändert sich jede Checksum. Für jedes Ledger `plg_<alt>_migrations` mit Zeilen braucht `--apply` deshalb:
+Der Migrations-Runner (`kernel/src/platform/pluginMigrations.ts`) verweigert ein Plugin, dessen angewendete Dateien sich geändert haben. Das umbenannte Plugin liefert dieselben Dateien mit neuen Tabellennamen, also ändert sich jede Checksum. Für jedes Ledger `plg_<alt>_migrations` mit Zeilen braucht `--apply` deshalb:
 
-- das umbenannte Paket (`--plugin-package <zip|dir>`): Das Skript liest `manifest.yaml`, nimmt das Paket, dessen `permissions.sql.ledger` dem neuen Ledger-Namen entspricht, prüft, dass **jede angewendete Datei im Paket liegt** (sonst Abbruch: falsches Paket), und schreibt die Checksums mit `migrationChecksum` neu. Dateien, die das Paket zusätzlich liefert, wendet der Kernel beim Boot an; der Report nennt sie. Gebündelte Pakete (`middleware/packages/*`) liest das Skript selbst.
+- das umbenannte Paket (`--plugin-package <zip|dir>`): Das Skript liest `manifest.yaml`, nimmt das Paket, dessen `permissions.sql.ledger` dem neuen Ledger-Namen entspricht, prüft, dass **jede angewendete Datei im Paket liegt** (sonst Abbruch: falsches Paket), und schreibt die Checksums mit `migrationChecksum` neu. Dateien, die das Paket zusätzlich liefert, wendet der Kernel beim Boot an; der Report nennt sie. Gebündelte Pakete (`kernel/packages/*`) liest das Skript selbst.
 - oder `--skip-ledger-checksums <id>`: Checksums bleiben, der Kernel verweigert das Plugin, falls dessen Dateien sich geändert haben.
 
 Ohne beides lehnt `--apply` ab. Das Paket vom Hub: `GET https://hub.idaria.ai/registry/index.json`, Eintrag des Plugins, `download_url` der Version, die die Instanz nach der Migration installiert.
@@ -108,7 +108,7 @@ Ob ein hochgeladenes Paket weg muss, entscheidet, was es **importiert**, nicht s
 - **Alte Id** (`@omadia/<x>`): Config, Secrets und Grants liegen nach der Migration unter `@idaria/<x>`. Neu holen vom Hub: `POST /api/v1/install/source/<id url-kodiert>` (oder der Install-Knopf im Store).
 - **Id bleibt** (`de.byte5.agent.monty-python`, `de.byte5.agent.seo-dashboard`, `de.byte5.agent.x` auf der Azure-Instanz): `installed.json`-Eintrag, Config, Vault und Grants bleiben **unverändert**; der Report listet sie unter `reinstall-rebuilt` mit Id und Version. Ein gegen `@idaria/*` neu gebautes Paket hochladen: `POST /api/v1/install/packages/upload`.
 
-Was der Kernel beim Boot mit einem solchen Eintrag ohne Paket tut (`middleware/src/plugins/packagelessEntries.ts`): Er bleibt gelistet, läuft nicht, und es wird **nichts** entfernt oder gelöscht; der Kernel schreibt eine Warnzeile pro Boot („… no package and … not running … Nothing is removed automatically“). Kein Laufzeitpfad besucht den Eintrag, weil die Runtimes über die Pakete laufen, nicht über die Registry.
+Was der Kernel beim Boot mit einem solchen Eintrag ohne Paket tut (`kernel/src/plugins/packagelessEntries.ts`): Er bleibt gelistet, läuft nicht, und es wird **nichts** entfernt oder gelöscht; der Kernel schreibt eine Warnzeile pro Boot („… no package and … not running … Nothing is removed automatically“). Kein Laufzeitpfad besucht den Eintrag, weil die Runtimes über die Pakete laufen, nicht über die Registry.
 
 Der Ingest (`packageUploadService.ts`) vergleicht nur mit dem Paket-Speicher, nicht mit `installed_version`, schreibt keine Config und aktiviert das Plugin mit der vorhandenen Config, weil der Registry-Eintrag `active` ist. Der Store-Knopf ruft danach noch `createInstallJob`, der mit **409 `install.already_installed` „uninstall first“** antwortet (`installService.ts:241`). Das ist erwartet; das Plugin läuft dann schon.
 
@@ -138,7 +138,7 @@ Voraussetzung: `index.json` hat **keinen** Eintrag unter der neuen Id (ein veral
 
 > **Stand 2026-11-30:** byte5s Fly-Instanz `odoo-bot-middleware` wurde mit diesem Ablauf migriert und danach abgeschaltet (ADR-0363). Der Abschnitt bleibt als Vorlage für andere Fly-Instanzen stehen; der App-Name ist ein Beispiel.
 
-Das Skript braucht die **neue** Middleware (`/app` im idaria-Image) und das Volume. Der Kernel darf dabei nicht laufen. Deshalb: neues Image bauen, die Maschine mit diesem Image und einem Schlaf-Entrypoint starten, migrieren, dann regulär deployen.
+Das Skript braucht den **neuen** Kernel (`/app` im idaria-Image) und das Volume. Der Kernel darf dabei nicht laufen. Deshalb: neues Image bauen, die Maschine mit diesem Image und einem Schlaf-Entrypoint starten, migrieren, dann regulär deployen.
 
 Pfade auf der Maschine: ein 1-GB-Volume unter `/data` (rund 382 MB frei), `PLATFORM_DATA_DIR=/data/vault` (dort liegen `installed.json`, `vault.enc.json`, `builder/drafts.db`), `UPLOADED_PACKAGES_DIR=/data/uploaded-packages`. Das Skript liest beide aus der Maschinen-Env; `--data-dir /data/vault` steht trotzdem explizit da. Backups des Skripts bleiben unter 100 MB und liegen auf dem Volume unter `/data/_backups/` (nur die Dateien, die es ändert, keine anderen Verzeichnisse). Die Datenbank-Sicherung ist der Neon-Branch.
 
@@ -169,14 +169,14 @@ fly ssh console -a odoo-bot-middleware -C "tar xzf /tmp/rebrand.tgz -C /tmp"
 
 # 5. Dry run, dann apply (DATABASE_URL, VAULT_KEY und PLATFORM_DATA_DIR stehen in der Maschinen-Env).
 fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data/vault \
+  --kernel-dir /app --data-dir /data/vault \
   --plugin-package /tmp/idaria-agent-facilitator-1.9.0.zip \
   --plugin-package /tmp/idaria-dev-platform-0.5.0.zip \
   --plugin-package /tmp/idaria-channel-teams-0.49.0.zip \
   --map de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst \
   --report /tmp/rebrand-report-dry.json"
 fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data/vault \
+  --kernel-dir /app --data-dir /data/vault \
   --backup-dir /data/_backups/rebrand-$(date +%Y%m%d) \
   --plugin-package /tmp/idaria-agent-facilitator-1.9.0.zip \
   --plugin-package /tmp/idaria-dev-platform-0.5.0.zip \
@@ -184,7 +184,7 @@ fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-ins
   --map de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst \
   --apply --strict-residue --report /data/_backups/rebrand-report.json"
 # Zweiter Lauf muss "already migrated" melden:
-fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs --middleware-dir /app --data-dir /data/vault"
+fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs --kernel-dir /app --data-dir /data/vault"
 
 # 6. Regulär deployen (setzt Entrypoint und Command aus fly.toml zurück) und /health prüfen.
 fly deploy -a odoo-bot-middleware --build-arg IDARIA_VERSION=sha-<8>
@@ -226,10 +226,10 @@ docker compose pull middleware web-ui
 # Dry run und apply im neuen Image, ohne den Kernel zu starten:
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
   --entrypoint node middleware /rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --docker
+  --kernel-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --docker
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
   --entrypoint node middleware /rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --apply --report /data/rebrand-report.json
+  --kernel-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --apply --report /data/rebrand-report.json
 
 docker compose up -d
 ```
@@ -267,10 +267,10 @@ docker compose pull
 
 # 3. Dry run und apply im neuen Image, ohne den Kernel zu starten (VAULT_KEY und DATABASE_URL aus der .env).
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
-  --entrypoint node middleware /rebrand/migrate-instance.mjs --middleware-dir /app \
+  --entrypoint node middleware /rebrand/migrate-instance.mjs --kernel-dir /app \
   --plugin-package /pkgs/<paket>.zip
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
-  --entrypoint node middleware /rebrand/migrate-instance.mjs --middleware-dir /app \
+  --entrypoint node middleware /rebrand/migrate-instance.mjs --kernel-dir /app \
   --plugin-package /pkgs/<paket>.zip --apply --strict-residue --report /data/rebrand-report.json
 
 # 4. Updater-Container aus der neuen Compose-Datei neu anlegen: der alte zieht weiter die alten Image-Namen.

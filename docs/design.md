@@ -14,7 +14,7 @@ admin UI lives in its own repository,
 tokens there, so restyling stays a change at the token tier rather than a sweep
 through components. This repository keeps only a frozen copy of the tokens as
 the source of the stylesheet plugin UIs link
-(`middleware/assets/plugin-ui/src/`, ADR 0066 and ADR 0364).
+(`kernel/assets/plugin-ui/src/`, ADR 0066 and ADR 0364).
 
 Lume is specified in [byte5ai/idaria-ui](https://github.com/byte5ai/idaria-ui)
 under `docs/visual-spec.md`, the same language idaria's canvas app is built on.

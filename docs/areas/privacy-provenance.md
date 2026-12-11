@@ -3,8 +3,8 @@
 <!-- Part 4 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
 **Code:** `…/harness-agent-runtime/src/{agentMemoryNamespacer,datasetCellCrypto,datasetLinkKey,privacyEgress,factCheckPrivacyGate}.ts`,
-`…/harness-agent-runtime-extras/src/noteProvenance.ts`, `middleware/src/platform/shieldedNeighbors.ts`,
-`middleware/scripts/backfill-unprotected-provenance.ts`, `…/harness-fact-check/src/`
+`…/harness-agent-runtime-extras/src/noteProvenance.ts`, `kernel/src/platform/shieldedNeighbors.ts`,
+`kernel/scripts/backfill-unprotected-provenance.ts`, `…/harness-fact-check/src/`
 
 ## Unprotected content
 
@@ -61,7 +61,7 @@ Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › query_ro
 Tested by: `test/datasetLinkKey.test.ts` › is stable: the same value keys identically every time · is tolerant: case, surrounding and inner whitespace, NFKC forms · separates different values and different users · every key is a fixed-length hex token carrying a digit · adds a __k_ column right after every string column, none for number columns · a query_dataset page interns with the key column safe-cleartext, and distinct de-duplicates across files · uses the explicit secret verbatim · rejects a too-short explicit secret · derives from VAULT_KEY via HKDF with a fixed label when no explicit secret is set · explicit secret wins over VAULT_KEY
 Tested by: `test/queryDatasetTool.test.ts` › refuses a filter on a __k_ link-key column before touching the graph · refuses a filter on an encrypted column with a precise error and no ciphertext
 Tested by: `test/privacyV4Verbs.test.ts` › refuses eq/in on a `__k_*` column, like query_dataset does · refuses renaming a link key to a plain name in v4_union
-Tested by: `test/datasetImportNoSecret1546.test.ts` › derives the dataset keys from the dev master key the middleware loaded
+Tested by: `test/datasetImportNoSecret1546.test.ts` › derives the dataset keys from the dev master key the kernel loaded
 Tested by: none for "no key material in a dataset"
 
 ## Fact check egress

@@ -2,16 +2,16 @@
 
 <!-- Paths are relative to the repository root. -->
 
-**Code:** `middleware/src/update/`, `middleware/sidecars/updater/`, `docker-compose*.yaml`, `Dockerfile`,
-`docker-entrypoint.sh`, `middleware/compose.defaults.env`, `render.yaml`, `fly/`,
+**Code:** `kernel/src/update/`, `kernel/sidecars/updater/`, `docker-compose*.yaml`, `Dockerfile`,
+`docker-entrypoint.sh`, `kernel/compose.defaults.env`, `render.yaml`, `fly/`,
 `.github/workflows/{auto-release,release,publish-images}.yml`, `.github/scripts/sdk-packages.mjs`
 **Decisions:** [ADR-0150](../adr/0150-compose-minimal-core-with-opt-in-overlays-and-prebuilt-images.md) the three-service core and overlays, [ADR-0156](../adr/0156-operator-triggered-self-update-through-an-isolated-updater.md) notify-only
-self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand
+self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) the folder `kernel/` and the frozen deployment names
 
 ## Version and health
 
 <a id="dep-1"></a>**DEP-1** — A running process learns its version only from `IDARIA_VERSION` (`resolveAppVersion`,
-`middleware/src/update/version.ts`); `package.json` is never a fallback. Three kinds: `release` (a semver tag,
+`kernel/src/update/version.ts`); `package.json` is never a fallback. Three kinds: `release` (a semver tag,
 comparable against GitHub), `floating` (`latest`, `edge`, `sha-<short>`: "newer release available" is undecidable) and
 `unknown` (unstamped, reported as `unknown`). `publish-images.yml` stamps the release tag, or `sha-<short>` for an edge
 build, as build argument `IDARIA_VERSION`; both Dockerfiles turn it into image `ENV`, and an empty argument prints a
@@ -169,7 +169,7 @@ Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 ## Compose defaults
 
 <a id="dep-12"></a>**DEP-12** — The Compose stack ships stdio MCP servers off: `MCP_STDIO_ENABLED=false` in
-`middleware/compose.defaults.env`, loaded before `middleware/.env` (which overrides it) and not under the service's
+`kernel/compose.defaults.env`, loaded before `kernel/.env` (which overrides it) and not under the service's
 `environment:` key; turning stdio on by default in Compose is a separate decision, and every other target keeps the
 built-in `true` ([MCP-17](mcp-servers.md#mcp-17)); `composePublicUrls.test.ts` pins it. The local stack overrides
 `NODE_ENV` with `${NODE_ENV:-development}` so the dev key-file fallback works; its comments tell any instance beyond
@@ -209,6 +209,32 @@ or upgrade paths for customers. Accepted by the owner: no instance runs an unrel
 happens only after a release, and a merge alone produces no update; the deploy script's live checks
 (`wss://` upgrade answered 401 without a session, `Secure` cookies on both hosts) no longer run after every deploy.
 *Source: ADR 0363; ADR 0148; ADR 0012.*
+
+## The kernel folder and the names that stay
+
+<a id="dep-16"></a>**DEP-16** — The kernel's source lives in the top-level folder `kernel/` (packages, migrations, sidecars,
+scripts, tests, `kernel/.env.example`, `kernel/compose.defaults.env`); no tracked path starts with `middleware/`. The
+npm name of the workspace is `idaria-kernel`, the root constants are `KERNEL_ROOT` / `kernelRoot` / `KERNEL_DIR`, the
+log prefix is `[kernel]`, the composite action is `.github/actions/kernel-setup`, the handoff document is
+`docs/kernel-agent-handoff.md`, and the instance migration tool takes `--kernel-dir` / `REBRAND_KERNEL_DIR`. Compose
+reads the optional local environment file from `kernel/.env`; a file left at `middleware/.env` is not read and nothing
+warns about it. The image layout (`/app`) does not contain the folder name, so the move needs no migration and an
+updated instance does not notice it. Frozen, because an installed instance or branch protection holds them: the
+Compose service `middleware` with its DNS name (`http://middleware:8080`), the volume `middleware-data`, the image
+`ghcr.io/byte5ai/idaria-middleware` (with the local tags `idaria-middleware:ci-<sha>` and `idaria-dev/middleware`), the
+Render service `idaria-middleware`, the Fly apps `idaria-middleware-<suffix>` with `fly/middleware.fly.toml` and
+`IDARIA_FLY_MIDDLEWARE_TOML`, `UPDATER_SERVICES` and the `UPDATER_FLY_APP_MIDDLEWARE` / `UPDATER_FLY_TOKEN_MIDDLEWARE`
+derived from it, `MIDDLEWARE_URL` of idaria Admin, the Teams app template placeholder `MIDDLEWARE_HOST`, the bundle
+folder `idaria/middleware` of the desktop app (staged from `desktop/runtime/middleware`), the CI job ids and check names
+of [CIP-8](ci-process.md#cip-8) and [CIP-5](ci-process.md#cip-5), the build cache scope `publish-middleware-amd64` and
+the Dependabot label `middleware`. "Middleware" as a function in a request handler chain is not the product word and
+stays. Not rewritten: applied migrations, package changelogs, `docs/CHANGELOG.md`, the changelog journal, earlier
+changelog fragments, upgrade notes of released versions, `specs/`, `docs/dev-platform/`, and the file names of earlier
+ADRs; a path `middleware/…` there reads as `kernel/…`. `kernel/test/kernelFolderVocabularyGuard.test.ts` fails when a
+tracked path starts with `middleware/` or the word returns outside its allow-list, which states each reason, and pins
+the frozen names where they are set. Accepted by the owner: the word stays in the deployment names; a pull request
+opened before the move that adds a file under the old folder recreates it, and only the guard reports that.
+*Source: ADR 0479.*
 
 ## SDK packages on npm
 

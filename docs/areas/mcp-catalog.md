@@ -1,6 +1,6 @@
 # MCP — rules (the curated catalog on the idaria Hub, servers reserved for plugins)
 
-<!-- Part 6 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`. The plugin side of
+<!-- Part 6 of the mcp spec; see mcp.md for the parts. Paths are relative to `kernel/`. The plugin side of
 reserved servers (declarations, per-tool grants, consent) is PLG-88 and PLG-89; the workflow side is CON-7. -->
 
 **Code:** `src/services/{mcpCuratedCatalog,mcpGrantPolicy,mcpSourceClient}.ts`, `src/routes/mcpCatalogRoutes.ts`,

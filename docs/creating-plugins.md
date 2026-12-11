@@ -46,15 +46,15 @@ eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
 
 > **Quellen der Wahrheit (nicht halluzinieren):**
 > - Capability-Plugin (`integration` / `tool`): Referenzen
->   `middleware/packages/agent-reference-maximum/` und
->   `middleware/packages/agent-seo-analyst/`, Boilerplate
->   `middleware/assets/boilerplate/{integration,tool}/`,
+>   `kernel/packages/agent-reference-maximum/` und
+>   `kernel/packages/agent-seo-analyst/`, Boilerplate
+>   `kernel/assets/boilerplate/{integration,tool}/`,
 >   Package-Contract (10 Punkte) `…/integration/CLAUDE.md`.
-> - Channel: SDK-Contract `middleware/packages/harness-channel-sdk/src/`,
+> - Channel: SDK-Contract `kernel/packages/harness-channel-sdk/src/`,
 >   öffentliches Referenz-Plugin **`byte5ai/idaria-channel-whatsapp`**
 >   (Teams/Telegram-Quelle liegt privat). Resolver
->   `middleware/src/channels/dynamicChannelResolver.ts`.
-> - Runtime-Contract `middleware/packages/plugin-api/src/pluginContext.ts`
+>   `kernel/src/channels/dynamicChannelResolver.ts`.
+> - Runtime-Contract `kernel/packages/plugin-api/src/pluginContext.ts`
 >   (das Package `@idaria/plugin-api`).
 > - Manifest-Schema `docs/harness-platform/manifest-schema.v1.yaml`
 >   (`channel:`-Block = Section 14).
@@ -92,7 +92,8 @@ eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
   liegen nicht auf npm; was ein Plugin davon braucht, wandert ins SDK.
 - Solange die Pakete nicht auf npm liegen, oder für Repos, die noch nicht umgestellt
   sind: `@idaria/*` aus einem Geschwisterverzeichnis
-  (`../odoo-bot/middleware/packages/*`, teils `../_idaria-main/…`), also ein gebauter
+  (`../odoo-bot/kernel/packages/*`, teils `../_idaria-main/…`; vor ADR 0479 lag der Kernel
+  dort unter `middleware/`, ein Repo mit dem alten Pfad muss umstellen), also ein gebauter
   Core-Checkout an einem dauerhaften Ort. Anlegen und aktualisieren aus einem
   Core-Checkout:
 
@@ -323,9 +324,9 @@ und keinen System-Prompt; Rolle und Charakter gehören einem Agenten (Agent
 Builder), siehe Spec 2042 §5.10 und ADR-0014.
 
 ```bash
-cp -R middleware/assets/boilerplate/tool \
-      middleware/packages/<slug>
-cd middleware/packages/<slug>
+cp -R kernel/assets/boilerplate/tool \
+      kernel/packages/<slug>
+cd kernel/packages/<slug>
 ```
 
 Package-Layout (flach, am Root):
@@ -423,7 +424,7 @@ permissions:
   angeforderte Sprache → `en` → `de` → erster vorhandener Eintrag.
   Für die deutschen Texte gelten die Copy-Regeln des Projekts: keine Gedankenstriche,
   kein KI-Vokabular, ganze Sätze für Fachanwender statt Entwickler-Jargon.
-  `middleware/test/manifestDescriptionLocalized.test.ts` hält das für alle
+  `kernel/test/manifestDescriptionLocalized.test.ts` hält das für alle
   mitgelieferten Plugins fest.
 
 ---
@@ -451,8 +452,8 @@ permissions:
   `playbook:`.
 
 Details + Zod-Support-Matrix + Lifecycle-Budgets (`activate` ≤10s, `close` ≤5s):
-die 10 Punkte in `middleware/assets/boilerplate/integration/CLAUDE.md`.
-Kanonische Vorlage: `middleware/packages/agent-seo-analyst/`.
+die 10 Punkte in `kernel/assets/boilerplate/integration/CLAUDE.md`.
+Kanonische Vorlage: `kernel/packages/agent-seo-analyst/`.
 
 ```bash
 npm install
@@ -466,11 +467,11 @@ npm run lint:fix && npm run typecheck   # nicht bauen — nur prüfen
 Ein Channel ist ein **Plattform-Adapter**: er hält Transport (WebSocket /
 Webhook / Long-Poll) offen, übersetzt native Events in `IncomingTurn`, fährt den
 Agent-runtime-Turn und rendert die Antwort zurück. Quelle: `@idaria/channel-sdk`
-(`middleware/packages/harness-channel-sdk/src/`). Öffentliche Referenz:
+(`kernel/packages/harness-channel-sdk/src/`). Öffentliche Referenz:
 **`byte5ai/idaria-channel-whatsapp`**.
 
 **Export-Contract (≠ agent!).** Der Kernel-Resolver
-(`middleware/src/channels/dynamicChannelResolver.ts` → `pickChannelPlugin`)
+(`kernel/src/channels/dynamicChannelResolver.ts` → `pickChannelPlugin`)
 importiert `dist/plugin.js` und akzeptiert drei Export-Shapes, in dieser
 Priorität:
 
@@ -511,7 +512,7 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
 ```
 
 > `core.handleTurnStream(turn)` ist seit die Agentenlaufzeit-Verkabelung **real**
-> an den aktiven `chatAgent` gebunden (`middleware/src/index.ts` →
+> an den aktiven `chatAgent` gebunden (`kernel/src/index.ts` →
 > `channelDispatcher`). Vorher war der Dispatcher ein Stub, der Turns
 > still verschluckte (Log `stub dispatcher: turn ignored`) — wer darüber fuhr,
 > bekam keine Antwort. Für simple Frage→Antwort genügt
@@ -558,7 +559,7 @@ channel:
 + JSON-API), im Manifest `admin_ui_path` auf `…/index.html` zeigen → web-ui
 rendert automatisch ein `<iframe src="/bot-api{admin_ui_path}">` auf der
 Store-Detail-Page. Harte Regeln (siehe
-`middleware/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`):
+`kernel/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`):
 `fetch()` **relativ** (`api/status`), jede Antwort `{ ok, … }`, Stylesheet
 `/bot-api/_harness/admin-ui.css`, nur `var(--*)`-Tokens, keine externen Scripts/Fonts.
 
@@ -578,7 +579,7 @@ Store-Detail-Page. Harte Regeln (siehe
 
 **Der Host installiert KEINE Plugin-Dependencies.** Ein hochgeladenes Package
 wird unter `<packagesDir>/<id>/<version>/` entpackt (kein `npm install`,
-`middleware/src/plugins/packageUploadService.ts`) und zur Laufzeit per
+`kernel/src/plugins/packageUploadService.ts`) und zur Laufzeit per
 dynamischem `import()` **in-process** geladen. Bare Specifier (`import x from
 'foo'`) werden gegen das **Host-`node_modules`** aufgelöst — ein Symlink
 `<packagesDir>/node_modules → <host>/node_modules`
@@ -664,7 +665,7 @@ Der Hub (Registry `registry.idaria.ai`, Katalog im Browser unter `hub.idaria.ai`
 Artefakt + `index.json` um, **kein Redeploy**. Der nächste Index-Read enthält das
 Plugin. Versionen sind **immutable**. Contract: `app/api/publish/route.ts` im
 Hub-Repo `byte5ai/idaria-hub` (Service-Seite, eigenes Repository, kein Verzeichnis
-hier) ↔ `middleware/src/plugins/pluginSourceClient.ts` (Core-Konsum).
+hier) ↔ `kernel/src/plugins/pluginSourceClient.ts` (Core-Konsum).
 
 **Schritt für Schritt:**
 
@@ -710,15 +711,15 @@ Artefakt-URL (host-gepinnt, wird beim Read auf `HUB_PUBLIC_URL` umgeschrieben):
 
 ### In-tree-Pakete (`plugin-office`, `plugin-web-search`)
 
-Zwei Pakete unter `middleware/packages/` werden zusätzlich auf den Hub
+Zwei Pakete unter `kernel/packages/` werden zusätzlich auf den Hub
 publiziert: `@idaria/plugin-office` und `@idaria/plugin-web-search`. Ihr ZIP
 entsteht **ausschließlich** über das gemeinsame, geguardete Script
-`middleware/scripts/build-plugin-zip.mjs` — nie per Hand gezippt. Hintergrund
+`kernel/scripts/build-plugin-zip.mjs` — nie per Hand gezippt. Hintergrund
 (#1075): office 0.1.2 wurde aus einem nie committeten Working-Tree publiziert,
 der Hub trug danach einen Setup-Guide, den das Repo nicht hatte.
 
 ```bash
-cd middleware
+cd kernel
 npm ci && npm run build                     # Peers (plugin-api, …) brauchen dist/
 npm run package -w @idaria/plugin-office    # → <repo>/out/idaria-plugin-office-<version>.zip
 npm run package -w @idaria/plugin-web-search
@@ -736,7 +737,7 @@ liegt (Dry-Run nur mit `--allow-unpushed-commit`, Ausgabe dann als
 nicht im Archiv landet, oder wenn unter `dist/` ein Symlink liegt. Das ZIP ist
 flach (`manifest.yaml`, `package.json`, `dist/`) und byte-reproduzierbar; die
 Ausgabe nennt Commit-SHA und sha256.
-`middleware/test/pluginPackageVersions.test.ts` hält Manifest, `package.json`
+`kernel/test/pluginPackageVersions.test.ts` hält Manifest, `package.json`
 und den Lockfile-Workspace-Eintrag jedes Pakets mit `manifest.yaml` im CI
 synchron.
 
@@ -751,7 +752,7 @@ Vor dem Publish:
 
 > **Bundled-IDs:** Beide IDs sind auf einem Standard-Kernel mitgeliefert. Ein
 > Hub-Install derselben ID läuft durch `PackageUploadService.ingest` und wird
-> dort mit `package.id_conflict_bundled` abgelehnt (#789), außer die Middleware
+> dort mit `package.id_conflict_bundled` abgelehnt (#789), außer der Kernel
 > läuft mit `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. Das ZIP ist außerdem nicht
 > eigenständig lauffähig: office bündelt seine Runtime-`dependencies` (`docx`,
 > `exceljs`, `jszip`) nicht, sie müssen im Host-`node_modules` liegen.
@@ -803,15 +804,15 @@ lokal und startet dann den normalen Install-Job.
 
 ## Referenzen
 
-- Package-Contract Capability-Plugin (10 Punkte): `middleware/assets/boilerplate/integration/CLAUDE.md`
-- Admin-UI-Constraints: `middleware/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`
-- Kanonischer Agent: `middleware/packages/agent-seo-analyst/`
-- Channel-SDK: `middleware/packages/harness-channel-sdk/src/` (`@idaria/channel-sdk`) — inkl. `getChatAgent(ctx)`
-- API-Key-Auth (server-to-server Bearer statt Session-Cookie): `middleware/packages/harness-api-key-auth/src/` (`@idaria/api-key-auth`) — `requireApiKey(...)` als mountbare Express-Middleware, inkl. Key-Store, Scopes, Rate-Limit, Audit-Log
+- Package-Contract Capability-Plugin (10 Punkte): `kernel/assets/boilerplate/integration/CLAUDE.md`
+- Admin-UI-Constraints: `kernel/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`
+- Kanonischer Agent: `kernel/packages/agent-seo-analyst/`
+- Channel-SDK: `kernel/packages/harness-channel-sdk/src/` (`@idaria/channel-sdk`) — inkl. `getChatAgent(ctx)`
+- API-Key-Auth (server-to-server Bearer statt Session-Cookie): `kernel/packages/harness-api-key-auth/src/` (`@idaria/api-key-auth`) — `requireApiKey(...)` als mountbare Express-Middleware, inkl. Key-Store, Scopes, Rate-Limit, Audit-Log
 - Öffentliches Channel-Referenz-Plugin: `byte5ai/idaria-channel-whatsapp`
-- Runtime-Contract: `middleware/packages/plugin-api/src/pluginContext.ts` (`@idaria/plugin-api`)
+- Runtime-Contract: `kernel/packages/plugin-api/src/pluginContext.ts` (`@idaria/plugin-api`)
 - Manifest-Schema (inkl. `channel:`-Block §14): `docs/harness-platform/manifest-schema.v1.yaml`
-- Channel-Resolver (Export-Shapes): `middleware/src/channels/dynamicChannelResolver.ts`
-- Turn-Dispatcher (CoreApi → AgentRuntime): `middleware/src/channels/coreApi.ts` + `middleware/src/index.ts`
-- Dep-Resolution / Symlink-Bridge: `middleware/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
+- Channel-Resolver (Export-Shapes): `kernel/src/channels/dynamicChannelResolver.ts`
+- Turn-Dispatcher (CoreApi → AgentRuntime): `kernel/src/channels/coreApi.ts` + `kernel/src/index.ts`
+- Dep-Resolution / Symlink-Bridge: `kernel/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
 - Hub-Publish-Route (Service): `app/api/publish/route.ts` im Repo `byte5ai/idaria-hub`

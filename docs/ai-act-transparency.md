@@ -18,7 +18,7 @@ Umgesetzt in Epic #642: #643 (Carrier), #644 (Per-Turn-Auflösung), #645 (Office
 ## 1. Wo die Kennzeichnung ansetzt
 
 idaria beantwortet Turns über Kanäle, die als Plugins angebunden sind. Der Typ eines
-Kanals ist in `ChannelKind` festgelegt (`middleware/packages/plugin-api/src/knowledgeGraph.ts:1173`):
+Kanals ist in `ChannelKind` festgelegt (`kernel/packages/plugin-api/src/knowledgeGraph.ts:1173`):
 
 ```ts
 export type ChannelKind = 'teams' | 'telegram' | 'slack' | 'email' | 'web';
@@ -29,7 +29,7 @@ gemeinsam benutzt. Damit gilt sie für jeden Kanal, auch für solche, die es heu
 nicht gibt.
 
 Zwei Träger, bewusst doppelt
-(`middleware/packages/harness-channel-sdk/src/aiDisclosure.ts`):
+(`kernel/packages/harness-channel-sdk/src/aiDisclosure.ts`):
 
 | Träger | Feld | Wofür |
 |---|---|---|
@@ -37,7 +37,7 @@ Zwei Träger, bewusst doppelt
 | im Text gefaltet | `SemanticAnswer.text` | Kanäle ohne Provenienz-Slot (Teams, Telegram, Slack, WhatsApp) |
 
 `text` ist das einzige Feld, das jeder Connector rendern **muss**
-(`middleware/packages/harness-channel-sdk/src/outgoing.ts:33`: *"The assistant's prose
+(`kernel/packages/harness-channel-sdk/src/outgoing.ts:33`: *"The assistant's prose
 response. Connectors MUST render this."*). Deshalb reist die Kennzeichnung dort mit — ein
 Kanal, der die strukturierte Variante ignoriert, zeigt sie trotzdem an.
 
@@ -58,7 +58,7 @@ abgeschaltet, ohne das je zu entscheiden.
 
 Deshalb wird die Kennzeichnung **hinter dem Modell** berechnet, im Ausgangs-Contract. Der
 Code sagt das ausdrücklich: `resolveTurnDisclosure`
-(`middleware/packages/harness-agent-runtime/src/agentRuntime.ts`) liest *nichts* aus
+(`kernel/packages/harness-agent-runtime/src/agentRuntime.ts`) liest *nichts* aus
 `assistantIdentity`, dem Identitäts-Override oder dem System-Prompt.
 
 ## 3. Was maschinenlesbar markiert wird
@@ -184,7 +184,7 @@ externer Anker) — eine nachträgliche Änderung bricht die Kette sichtbar. **S
 existiert die Verifikations-Fläche**: `GET /api/v1/admin/provenance/verify`,
 signierter JSONL-Export, ein **Offline-Verifier ohne jede Abhängigkeit** (ein Auditor
 prüft den Export mit dem out-of-band erhaltenen Public Key, ohne unserem Server zu
-vertrauen — `middleware/scripts/verify-audit-export.mjs`), und die Chain-Status-Karte
+vertrauen — `kernel/scripts/verify-audit-export.mjs`), und die Chain-Status-Karte
 unter `/admin/receipts`. Mechanik, Tamper-Demo und die Grenzen (Detektion statt
 Prävention; Zeitanker = Checkpoint-Kadenz; Pre-Chain-Ära) stehen in
 `docs/provenance-verification.md`. Die Aussage „kryptographisch nachweisbar" ist damit
@@ -271,14 +271,14 @@ More about idaria: idaria.ai
 
 | Thema | Pfad | Status |
 |---|---|---|
-| Carrier + Policy + Textkomposition (#643) | `middleware/packages/harness-channel-sdk/src/aiDisclosure.ts` | auf `main` |
-| Per-Turn-Auflösung (#644) | `middleware/packages/harness-agent-runtime/src/agentRuntime.ts` | auf `main` |
-| Setup-Felder (#644) | `middleware/packages/harness-agent-runtime/src/plugin.ts` | auf `main` |
-| Office-Provenienz (#645) | `middleware/packages/harness-plugin-office/src/provenance.ts` | auf `main` |
-| PNG-Provenienz (#646) | `middleware/packages/harness-diagrams/src/pngTextChunk.ts` | auf `main` |
-| Envelope-Provenienz (#647) | `middleware/packages/harness-channel-sdk/src/provenance.ts` | auf `main` |
-| Haltung pro Kanal, `/health` + Dashboard (#648) | `middleware/packages/harness-agent-runtime/src/aiDisclosurePosture.ts`, `middleware/src/health/disclosureHealth.ts` | auf `main` (PR #686, `79a68336`) |
-| Run-Trace als Telemetrie (#684) | `middleware/packages/harness-agent-runtime/src/runTraceObservability.ts` | auf `main` (PR #685, `e859da9d`) |
+| Carrier + Policy + Textkomposition (#643) | `kernel/packages/harness-channel-sdk/src/aiDisclosure.ts` | auf `main` |
+| Per-Turn-Auflösung (#644) | `kernel/packages/harness-agent-runtime/src/agentRuntime.ts` | auf `main` |
+| Setup-Felder (#644) | `kernel/packages/harness-agent-runtime/src/plugin.ts` | auf `main` |
+| Office-Provenienz (#645) | `kernel/packages/harness-plugin-office/src/provenance.ts` | auf `main` |
+| PNG-Provenienz (#646) | `kernel/packages/harness-diagrams/src/pngTextChunk.ts` | auf `main` |
+| Envelope-Provenienz (#647) | `kernel/packages/harness-channel-sdk/src/provenance.ts` | auf `main` |
+| Haltung pro Kanal, `/health` + Dashboard (#648) | `kernel/packages/harness-agent-runtime/src/aiDisclosurePosture.ts`, `kernel/src/health/disclosureHealth.ts` | auf `main` (PR #686, `79a68336`) |
+| Run-Trace als Telemetrie (#684) | `kernel/packages/harness-agent-runtime/src/runTraceObservability.ts` | auf `main` (PR #685, `e859da9d`) |
 
 Jeder oben genannte Pfad existiert auf `main`, und jede Aussage dieses Dokuments ist
 gegen diesen Stand verifiziert. Es gibt keine Vorwärtsverweise mehr.

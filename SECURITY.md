@@ -30,7 +30,7 @@ you ask to remain anonymous.
 
 In scope:
 
-- The `idaria` platform code in this repository (middleware,
+- The `idaria` platform code in this repository (kernel,
   plugin-api, channel-sdk, agent runtime, knowledge-graph, embeddings,
   diagrams, fact check, desktop shell).
 - The admin UI (`byte5ai/idaria-admin`) as shipped in the

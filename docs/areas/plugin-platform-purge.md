@@ -2,10 +2,10 @@
 
 <!-- Part 9 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/packages/plugin-api/src/personData.ts`, `middleware/src/platform/pluginPersonData.ts`,
-`…/personDataDeclarationStore.ts`, `…/kernelPersonData.ts`, `middleware/src/services/pluginPersonDataCatalog.ts`,
+**Code:** `kernel/packages/plugin-api/src/personData.ts`, `kernel/src/platform/pluginPersonData.ts`,
+`…/personDataDeclarationStore.ts`, `…/kernelPersonData.ts`, `kernel/src/services/pluginPersonDataCatalog.ts`,
 `…/pluginPersonDataSql.ts`, `…/pluginPersonDataPurge.ts`, `…/pluginPersonPaths.ts`, `…/personIdentityValues.ts`,
-`middleware/src/routes/memoryPurgePluginData.ts`, `middleware/migrations/0149_plugin_person_data_declarations.sql`
+`kernel/src/routes/memoryPurgePluginData.ts`, `kernel/migrations/0149_plugin_person_data_declarations.sql`
 **Decisions:** [ADR-0426](../adr/0426-the-user-purge-reaches-plugin-data-through-declared-person-tables.md)
 the user purge reaches plugin data, [ADR-0425](../adr/0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md)
 plugin data outlives the uninstall

@@ -2,11 +2,11 @@
 
 <!-- Part 8 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/pluginDataInventory.ts`, `…/pluginDataAttribution.ts`,
+**Code:** `kernel/src/platform/pluginDataInventory.ts`, `…/pluginDataAttribution.ts`,
 `…/pluginDataMigrationScan.ts`, `…/pluginDataCatalogReads.ts`, `…/pluginDataPurge.ts`,
 `…/pluginDataStatements.ts`, `…/pluginDataObjects.ts`, `…/pluginDataMemory.ts`, `…/pluginKeptData.ts`,
-`…/pluginDataPreviewToken.ts`, `middleware/src/routes/pluginData.ts`,
-`middleware/src/routes/runtimeGrantsExistingData.ts`, `middleware/src/routes/install.ts`
+`…/pluginDataPreviewToken.ts`, `kernel/src/routes/pluginData.ts`,
+`kernel/src/routes/runtimeGrantsExistingData.ts`, `kernel/src/routes/install.ts`
 **Decisions:** [ADR-0425](../adr/0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md) plugin data outlives the
 uninstall,
 [ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0474](../adr/0474-what-the-store-is-fed-from-is-a-source-in-code.md) plugin source and MCP source in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code, [ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code, [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code

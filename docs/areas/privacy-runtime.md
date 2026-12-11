@@ -2,7 +2,7 @@
 
 <!-- Part 9 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-plugin-privacy-shield/src/{ownNames,storedTextScope}.ts`, `middleware/src/auth/humanNameDirectory.ts`,
+**Code:** `…/harness-plugin-privacy-shield/src/{ownNames,storedTextScope}.ts`, `kernel/src/auth/humanNameDirectory.ts`,
 `…/harness-channel-sdk/src/disclosureFrequency.ts`, `…/harness-agent-runtime/src/{cliTurnPrivacy,cliCallerPrivacy}.ts`,
 `…/harness-plugin-fast-lane/src/{exampleMasking,answerCache,storedTextPrivacy}.ts`
 

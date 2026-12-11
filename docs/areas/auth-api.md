@@ -2,9 +2,9 @@
 
 <!-- Part 5 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/{adminAuditLog,adminSessionAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
-`middleware/src/routes/{adminAudit,authSetup,authRenew,graphRouterMounts}.ts`, `middleware/src/http/{terminalHandler,uuidParam,requestFlags}.ts`,
-`middleware/test/devEndpoints/`
+**Code:** `kernel/src/auth/{adminAuditLog,adminSessionAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
+`kernel/src/routes/{adminAudit,authSetup,authRenew,graphRouterMounts}.ts`, `kernel/src/http/{terminalHandler,uuidParam,requestFlags}.ts`,
+`kernel/test/devEndpoints/`
 **Decisions:** [ADR-0100](../adr/REDIRECTS.md#0100) audit trail, [ADR-0104](../adr/REDIRECTS.md#0104) error shape,
 [ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup,
 [ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code
@@ -92,7 +92,7 @@ behind the session gate through `mountKnowledgeGraphAdmin`, whose dependencies c
 checklist says so. An address gate covers the whole `/api/dev` prefix ahead of the graph browser and later plugin routes:
 when `DEV_ENDPOINTS_LOOPBACK_ONLY` is on or `NODE_ENV` is `production`, a request not over a loopback socket
 (`127.0.0.0/8`, `::1`, `::ffff:127.x`, read from `req.socket.remoteAddress`, never forwarded headers) is `403
-dev.loopback_only`, after the 401 for a missing session. `middleware/test/devEndpoints/` holds one no-credentials case per
+dev.loopback_only`, after the 401 for a missing session. `kernel/test/devEndpoints/` holds one no-credentials case per
 route, a wiring test for the guard position, spoofing cases and a mutation check; the e2e suites may not skip silently
 when a loopback listener is refused. Accepted: with the flag on, any administrator reads raw graph state; a same-host reverse
 proxy makes everything loopback; plugin routes with `auth: 'public'` or `'custom'` run before the guard (none under

@@ -4,8 +4,8 @@
 
 **Code:** `…/harness-agent-runtime/src` (`toolCallContext.ts`, `chatPrincipal.ts`, `toolsOffTurn.ts`,
 `turnContext.ts`, `liveTurns.ts`, `turnFailure.ts`, `kernelTurnIdentity.ts`, `unattendedWork.ts`,
-`fastLaneAgent.ts`, `factCheckJudge.ts`, `factCheckScope.ts`), `middleware/packages/harness-channel-sdk/src/chatTurnError.ts`,
-`middleware/src/routes/adminTurns.ts`
+`fastLaneAgent.ts`, `factCheckJudge.ts`, `factCheckScope.ts`), `kernel/packages/harness-channel-sdk/src/chatTurnError.ts`,
+`kernel/src/routes/adminTurns.ts`
 **Decisions:** [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the kernel's
 

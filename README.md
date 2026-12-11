@@ -53,7 +53,7 @@ Three containers, one command. You need Docker 24+ with Compose v2.
 
 ```bash
 git clone https://github.com/byte5ai/idaria.git && cd idaria
-docker compose up -d                                  # postgres, middleware, admin UI
+docker compose up -d                                  # postgres, kernel, admin UI
 docker compose logs middleware | grep "setup token"   # one-time token for the first admin
 ```
 
@@ -81,7 +81,7 @@ connect your LLM under **System → LLM access** (`/system/llm`).
 
 Channels hand each turn to the management layer, which routes it to an agent;
 the agent runtime runs the turn and dispatches its tools. Everything below them is a plugin behind
-[`@idaria/plugin-api`](middleware/packages/plugin-api), and model requests
+[`@idaria/plugin-api`](kernel/packages/plugin-api), and model requests
 pass the Privacy Shield on their way to your LLM provider. The
 [architecture overview](docs/architecture.md) walks through the component map
 and request flow.
@@ -110,7 +110,7 @@ You need Node 22.22.x, Docker with Compose v2 and git.
 ```bash
 # 1. Core
 git clone https://github.com/byte5ai/idaria.git && cd idaria
-cp middleware/.env.example middleware/.env        # optional: set ANTHROPIC_API_KEY
+cp kernel/.env.example kernel/.env        # optional: set ANTHROPIC_API_KEY
 
 # 2. Admin UI at the pinned commit, checked out into ./web-ui (gitignored)
 node scripts/admin-ui-checkout.mjs

@@ -4,7 +4,7 @@
 mcp-content.md (what a result carries to a model), mcp-servers.md (server configuration, headers, stdio servers),
 mcp-oauth.md (OAuth connections), mcp-public.md (the public MCP endpoint and its key bindings) and mcp-catalog.md
 (the curated catalog and servers reserved for plugins). Paths are relative
-to `middleware/` unless they name another top folder; `orch` is `packages/harness-agent-runtime/src`. -->
+to `kernel/` unless they name another top folder; `orch` is `packages/harness-agent-runtime/src`. -->
 
 **Code:** `orch/mcp/mcpClient.ts` (`McpManager`), `orch/mcp/pendingMcpInput.ts`, `src/routes/agentBuilder.ts` (MCP
 routes), `src/services/mcpRescan.ts`, `src/services/mcpSignInMode.ts`

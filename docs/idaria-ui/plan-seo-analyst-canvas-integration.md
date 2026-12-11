@@ -38,7 +38,7 @@ So the agent runtime **already exposes every plugin capability to the main turn*
 is no capability-access gap, and no "native tool" needs inventing. Yet a live canvas
 turn against the SEO Analyst publishes **nothing**.
 
-## Live evidence (2026-06-10, middleware `idaria-test-middleware-1`)
+## Live evidence (2026-06-10, kernel `idaria-test-middleware-1`)
 
 Two back-to-back canvas turns, same session:
 
@@ -166,7 +166,7 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 2. Implement phase-by-phase; **no `npm run build`** — `lint:fix` + `typecheck` only
    (per CLAUDE.md), plus `vitest run` for the touched packages
    (`uiCanvasRefresh.test.ts`, `uiSupportComposition.test.ts`, new SEO toolkit tests).
-3. Rebuild + redeploy the **middleware** container; confirm a canvas turn against the SEO
+3. Rebuild + redeploy the **kernel** container; confirm a canvas turn against the SEO
    Analyst now logs (today it logs none of these — see Live evidence):
    - `tool=canvas_publish_rows plugin=@idaria/ui-orchestrator` for the SEO turn (skeleton
      resolves into an `issues` table), and
@@ -178,7 +178,7 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 
 ## Repo scope — idaria vs. idaria-ui
 
-**The core fix is idaria (middleware) only.** Verified:
+**The core fix is idaria (kernel) only.** Verified:
 - The client applies **generic JSON-Patch by `path`** (`canvasStore.ts`) — it can fill any
   node field. The "array/rows-only" limit lives **server-side** in `patchComposition`, not
   in the renderer.

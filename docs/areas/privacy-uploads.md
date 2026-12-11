@@ -3,7 +3,7 @@
 <!-- Part 8 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
 **Code:** `…/harness-agent-runtime/src/{uploadIngest,attachmentReaderFactory}.ts`, `…/harness-channel-sdk/src/attachmentsInfo.ts`,
-`middleware/src/routes/adminAgents.ts`; the Odoo rules in `byte5ai/idaria-integration-odoo` (`src/hrServiceAccess.ts`,
+`kernel/src/routes/adminAgents.ts`; the Odoo rules in `byte5ai/idaria-integration-odoo` (`src/hrServiceAccess.ts`,
 `src/accountingExclusions.ts`, `src/requestPolicy.ts`, `src/odooEntitySync.ts`), whose tests are the evidence
 
 ## Upload ingest

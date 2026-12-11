@@ -1,7 +1,7 @@
 # Web UI — rules (plugins: store, install and update, grants, kept data, the plugin UI host, language)
 
 <!-- Part 4 of the web-ui spec; see web-ui.md for the parts. UI paths are relative to the idaria-admin root at the
-pinned commit, kernel paths to `middleware/`. The kernel halves are in the plugin-platform and builder specs. -->
+pinned commit, kernel paths to `kernel/`. The kernel halves are in the plugin-platform and builder specs. -->
 
 **Code:** idaria-admin `src/features/plugins/`, `src/features/plugin-ui/`, `src/features/builder/`, `src/i18n/`,
 `messages/{de,en}/`, `scripts/check-i18n.mjs`

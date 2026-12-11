@@ -2,9 +2,9 @@
 
 <!-- Part 3 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/agentTeams`, `middleware/src/consultation/teamConsultation.ts`,
-`middleware/src/consultation/consultationBroker.ts`, `middleware/src/routes/adminAgentTeams.ts`,
-`middleware/src/agents/broadReachGate.ts`, `middleware/test/agentTeams.test.ts`
+**Code:** `kernel/src/agentTeams`, `kernel/src/consultation/teamConsultation.ts`,
+`kernel/src/consultation/consultationBroker.ts`, `kernel/src/routes/adminAgentTeams.ts`,
+`kernel/src/agents/broadReachGate.ts`, `kernel/test/agentTeams.test.ts`
 **Decisions:** [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) an agent may lead a team
 of agents, [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
 delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion
@@ -33,7 +33,7 @@ model gateway do not read it; discretion and the prompt only as AGT-93 and AGT-9
 rebuilds no agent and reloads no registry. A team is not an area: neither reads the other.
 *Source: ADR 0384 items 2–4; ADR 0377.*
 
-<a id="agt-82"></a>**AGT-82** — `middleware/test/agentTeams.test.ts` holds AGT-81 with a source guard:
+<a id="agt-82"></a>**AGT-82** — `kernel/test/agentTeams.test.ts` holds AGT-81 with a source guard:
 only the store, the co-invitation and coupled rooms, room access and presence, the administrator routes,
 the kernel SQL relation list, the workforce inventory and the bootstrap touch the tables or the
 store; the bootstrap hands the broker two questions ("does A lead B?", "which lead → member pairs

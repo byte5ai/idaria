@@ -2,10 +2,10 @@
 
 <!-- Part 6 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/turnUploads`, `middleware/src/directory/directoryPeopleService.ts`,
-`middleware/src/directory/directoryResolveQuota.ts`, `middleware/src/channels/adminDirectSend`,
-`middleware/src/routes/runtimeGrantsDirectMessages.ts`, `…/harness-agent-runtime/src/conductorOnlyGate.ts`,
-`…/conductorActionScope.ts`, `…/nativeToolRegistry.ts`, `middleware/packages/plugin-api/src`
+**Code:** `kernel/src/turnUploads`, `kernel/src/directory/directoryPeopleService.ts`,
+`kernel/src/directory/directoryResolveQuota.ts`, `kernel/src/channels/adminDirectSend`,
+`kernel/src/routes/runtimeGrantsDirectMessages.ts`, `…/harness-agent-runtime/src/conductorOnlyGate.ts`,
+`…/conductorActionScope.ts`, `…/nativeToolRegistry.ts`, `kernel/packages/plugin-api/src`
 (`turnUploads.ts`, `directoryPeople.ts`, `adminDirectSend.ts`, `conductorOnly.ts`)
 **Decisions:** [ADR-0415](../adr/0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md) a plugin tool
 reads the bound uploads of its turn, [ADR-0005](../adr/0005-two-phase-confirmation-for-writes.md)

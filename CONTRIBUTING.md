@@ -34,7 +34,7 @@ sprawling feature nobody asked for.
 
 Prerequisites:
 
-- Node.js **22.22.x** (pinned via `middleware/.nvmrc` — `nvm use` picks
+- Node.js **22.22.x** (pinned via `kernel/.nvmrc` — `nvm use` picks
   it up automatically). Other Node versions break the `better-sqlite3`
   native ABI; the `preinstall` hook will refuse to proceed if you're on
   the wrong version.
@@ -47,11 +47,11 @@ Bootstrap:
 ```bash
 git clone https://github.com/byte5ai/idaria.git
 cd idaria
-cp middleware/.env.example middleware/.env   # set ANTHROPIC_API_KEY
+cp kernel/.env.example kernel/.env   # set ANTHROPIC_API_KEY
 docker compose up -d postgres
 
-# Middleware (Express + plugin runtime + builder)
-cd middleware
+# Kernel (Express + plugin runtime + builder)
+cd kernel
 nvm use
 npm install
 npm run dev                                  # starts on :3979
@@ -68,7 +68,7 @@ Changes to the admin UI are made and reviewed in
 repository ships the UI commit pinned in `admin-ui.json`; bumping that pin is
 an ordinary pull request here (ADR 0364).
 
-The middleware re-builds and re-types every workspace package on `npm run
+The kernel re-builds and re-types every workspace package on `npm run
 dev`; the first cold start takes ~30 seconds, subsequent restarts are
 incremental.
 
@@ -87,7 +87,7 @@ bypass by the owner, recorded in a changelog fragment.
 ## Verification before pushing
 
 ```bash
-# In middleware/
+# In kernel/
 npm run typecheck    # TypeScript --noEmit, runs across all workspaces
 npm run lint         # ESLint flat-config + autofix; CI runs the same set
 npm test             # Node test runner against the workspace test suite
@@ -200,8 +200,8 @@ Three rules keep that from turning into a surprise at the end:
   should be auto-fixed (`npm run lint`); fail-build issues should be
   resolved before pushing rather than disabled per-line.
 - **Testing**: every new public function or API surface needs at least
-  one test. Use the Node test runner (`node:test`) for middleware; Vitest
-  is **not** a dependency in middleware.
+  one test. Use the Node test runner (`node:test`) for kernel; Vitest
+  is **not** a dependency in kernel.
 - **Comments** explain non-obvious *intent* — what's surprising about this
   code, what trade-off was made, what alternative was considered and ruled
   out. Auto-generated boilerplate (param descriptions that just restate
@@ -215,7 +215,7 @@ Three rules keep that from turning into a surprise at the end:
 
 ## Security guidelines
 
-The middleware runs plugin code and custodies administrator secrets, so a few rules
+The kernel runs plugin code and custodies administrator secrets, so a few rules
 are non-negotiable in any contribution:
 
 - Never interpolate untrusted input into a shell command. Use argument arrays

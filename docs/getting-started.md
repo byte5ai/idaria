@@ -15,8 +15,8 @@ The quickstart runs entirely in containers, so the host stays light:
 That is the whole list for running idaria. A local Node toolchain is only
 needed when you build the services from source or develop plugins:
 
-- **Node 22.x** for the middleware and admin UI outside Docker. The pinned
-  version lives in `.nvmrc`, so `nvm use` picks it up. The middleware blocks
+- **Node 22.x** for the kernel and admin UI outside Docker. The pinned
+  version lives in `.nvmrc`, so `nvm use` picks it up. The kernel blocks
   installation on a mismatched major version, because native modules are
   built against a specific ABI.
 
@@ -27,12 +27,12 @@ See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the full from-source setup.
 ```bash
 git clone https://github.com/byte5ai/idaria.git && cd idaria
 
-# 1. Bring up the minimal core: postgres + middleware + admin UI.
+# 1. Bring up the minimal core: postgres + kernel + admin UI.
 #    Images are pulled prebuilt from GHCR, so first boot is a download,
 #    not a source build. No config needed to start.
 docker compose up -d
 
-# 2. Copy the one-time setup token the middleware printed at start.
+# 2. Copy the one-time setup token the kernel printed at start.
 #    The first-admin wizard only accepts it, so nobody else can claim
 #    your fresh install.
 docker compose logs middleware | grep "setup token"
@@ -46,10 +46,10 @@ create the first admin with the setup token, connect your LLM under
 **System → LLM access** (`/system/llm`), and run your first agent team. Diagrams, embeddings, and
 object storage are opt-in (see [Optional features](#optional-features)). Prefer
 to choose the token yourself? Set `ADMIN_SETUP_TOKEN` (16+ characters) in
-`middleware/.env` before the first start.
+`kernel/.env` before the first start.
 
 Pin a specific release instead of the latest with the `IDARIA_VERSION` shell
-variable (or a project-root `.env` file, not `middleware/.env`), or build the
+variable (or a project-root `.env` file, not `kernel/.env`), or build the
 images from source instead of pulling:
 
 ```bash
@@ -96,7 +96,7 @@ what it runs.
 idaria clicks once you watch a team of agents do real work and hand you a receipt
 for it:
 
-1. Run **`docker compose up -d`**. The minimal core (postgres, middleware, admin UI) comes up together.
+1. Run **`docker compose up -d`**. The minimal core (postgres, kernel, admin UI) comes up together.
 2. **Open `http://localhost:3333`** and finish the first-admin `/setup` wizard
    with the setup token from `docker compose logs middleware`.
 3. **Start a demo agent team** from a single prompt in the web chat.
@@ -119,7 +119,7 @@ admin audit trail under **Access → Audit log** (`/access/audit`).
 
 ## Optional features
 
-The minimal core is postgres + middleware + admin UI. Diagrams, embeddings, and
+The minimal core is postgres + kernel + admin UI. Diagrams, embeddings, and
 object storage are off by default. Each is an overlay file you add with `-f`,
 which starts the sidecar and switches on the matching plugin.
 
@@ -142,7 +142,7 @@ docker compose -f docker-compose.yaml \
 ```
 
 > **Diagrams and Office files** need a signing secret. Generate one and add it to
-> `middleware/.env` as `DIAGRAM_URL_SECRET` before starting the storage and
+> `kernel/.env` as `DIAGRAM_URL_SECRET` before starting the storage and
 > diagrams overlays: `openssl rand -hex 32`. Both plugins stay inactive until it is
 > set; the boot log names any variable that is still missing. Behind a reverse
 > proxy, also set `DIAGRAM_PUBLIC_BASE_URL` there (default `http://localhost:8080`).
@@ -179,7 +179,7 @@ expires every object after 90 days, so this only affects recent ones). Once you
 no longer need it, remove the old volume with
 `docker volume ls | grep minio-data` and `docker volume rm <name>`.
 
-**Node version mismatch from source.** The middleware pins its Node major
+**Node version mismatch from source.** The kernel pins its Node major
 version in `.nvmrc` and stops `npm install` on a different one, because
 `better-sqlite3` and other native modules are compiled against a specific ABI.
 Run `nvm use` in the repository root before installing.

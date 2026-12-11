@@ -1,9 +1,9 @@
 # Product, licence and documentation — rules
 
 **Code:** `README.md`, `LICENSE`, `CITATION.cff`, `docs/`, `docs/readme-guidelines.md`,
-`docs/trust-and-privacy.md`, `scripts/rebrand/`, `middleware/scripts/check-no-old-brand.mjs`,
-`middleware/test/readmeShape.test.ts`, `middleware/test/docsClaimsGuard.test.ts`,
-`middleware/test/adrIndexGuard.test.ts`
+`docs/trust-and-privacy.md`, `scripts/rebrand/`, `kernel/scripts/check-no-old-brand.mjs`,
+`kernel/test/readmeShape.test.ts`, `kernel/test/docsClaimsGuard.test.ts`,
+`kernel/test/adrIndexGuard.test.ts`
 **Decisions:** [ADR-0002](../adr/0002-mit-license-for-oss-core.md) MIT licence for the open-source core,
 [ADR-0362](../adr/0362-product-name-is-idaria.md) the product name is idaria,
 [ADR-0451](../adr/0451-adrs-record-decisions-area-specs-hold-the-rules.md) docs state what holds,
@@ -18,7 +18,7 @@ moderation, [ADR-0457](../adr/0457-blueprint-replaces-archetype-as-the-product-t
 ## Licence
 
 <a id="doc-1"></a>**DOC-1** — The kernel is released under the MIT licence (`LICENSE`, `CITATION.cff`,
-`middleware/package.json`). The kernel's licence does not dictate plugin licensing: each plugin
+`kernel/package.json`). The kernel's licence does not dictate plugin licensing: each plugin
 declares its own licence in its manifest (`identity.license`; a manifest without one is read as
 `Unknown`).
 *Source: ADR 0002.*
@@ -73,7 +73,7 @@ the old prefix, new rows get `idaria`, and a reset (which deletes the old object
 `idaria`. Resume and reset use the stored prefix.
 *Source: ADR 0362.*
 
-<a id="doc-7"></a>**DOC-7** — The CI gate `npm run check:old-brand` (`middleware/scripts/check-no-old-brand.mjs`,
+<a id="doc-7"></a>**DOC-7** — The CI gate `npm run check:old-brand` (`kernel/scripts/check-no-old-brand.mjs`,
 job in `ci.yml`) fails on any tracked file that contains the old name outside the allowlist in
 `scripts/rebrand/rebrand-exceptions.json` (ADR 0362's own file, applied and rename migrations, the
 codemod, the kept constants, the deferred repository names) and outside `rebrand-keep:start` /
@@ -99,13 +99,13 @@ troubleshooting in `docs/getting-started.md`, cloud targets and production secre
 only when its one-sentence claim changes.
 *Source: ADR 0011 (rule 5).*
 
-<a id="doc-10"></a>**DOC-10** — `middleware/test/readmeShape.test.ts` holds the README to at most 220
+<a id="doc-10"></a>**DOC-10** — `kernel/test/readmeShape.test.ts` holds the README to at most 220
 lines, prose paragraphs of at most 75 words, sentences of at most 40 words, table cells of at most
 30 words, no fine-print markers, no em dash and no middle dot. Active verbs and outcome-first
 wording are a review rule; no test judges them.
 *Source: ADR 0011.*
 
-<a id="doc-11"></a>**DOC-11** — `middleware/test/docsClaimsGuard.test.ts` ties public security claims
+<a id="doc-11"></a>**DOC-11** — `kernel/test/docsClaimsGuard.test.ts` ties public security claims
 to the code: its positive checks read `docs/trust-and-privacy.md`, and its retired-overclaim scan
 covers the README, the trust page, `docs/architecture.md`, `docs/security-architecture.md`,
 `CITATION.cff` and ADRs 0001 and 0005.
@@ -147,7 +147,7 @@ tightening or clarifying one does not. Rule ids are never renumbered or reused.
 is history, not a source of rules.
 *Source: ADR 0451.*
 
-<a id="doc-18"></a>**DOC-18** — `middleware/test/adrIndexGuard.test.ts` enforces the shape: the
+<a id="doc-18"></a>**DOC-18** — `kernel/test/adrIndexGuard.test.ts` enforces the shape: the
 budgets, the index, that every ADR is linked from an area spec, and that every redirect resolves.
 *Source: ADR 0451.*
 
@@ -176,7 +176,7 @@ word it has.
 where a contract is touched (plugin-api, channel-sdk, manifest kinds, HTTP fields, migrations). The
 glossary's column "Code name today" marks a code name that has not followed: `changes` (decided; none
 today: the names of [DOC-30](#doc-30) and [DOC-31](#doc-31) are in the code), `open` (not decided: `receipt`
-for the privacy evidence, `evidence` for the excerpt a fact check checks against, the folder `middleware/` and
+for the privacy evidence, `evidence` for the excerpt a fact check checks against, the folder `kernel/` and
 the Builder's UI key `blueprint`), or no mark (the code name stays). Until a code name has
 changed, new code uses the code name that exists, and prose (comments, docs, UI texts, manifest labels)
 uses the product word. In a spec or ADR a retired word therefore appears only as a code name, in
@@ -221,9 +221,9 @@ party can still send one it is refused by name ([PLG-131](plugin-platform.md#plg
 [AUT-56](auth-gates.md#aut-56), [CON-40](conductor-runs.md#con-40)). Stored data is migrated; rows of
 the admin audit log keep the strings of their day, as do applied migration files, package changelogs,
 `docs/CHANGELOG.md`, earlier changelog fragments, upgrade notes of released versions and `specs/`. Four
-guard tests fail when an old name comes back in `middleware/src`, `middleware/packages` or
-`middleware/test` (the persona guard also in `middleware/assets`, the group guard also in
-`middleware/migrations`) outside an allow-list that states each reason: `systemFunctionVocabularyGuard.test.ts`
+guard tests fail when an old name comes back in `kernel/src`, `kernel/packages` or
+`kernel/test` (the persona guard also in `kernel/assets`, the group guard also in
+`kernel/migrations`) outside an allow-list that states each reason: `systemFunctionVocabularyGuard.test.ts`
 (also across a comment line break), `personaVocabularyGuard.test.ts`, `helperVocabularyGuard.test.ts`,
 `groupVocabularyGuard.test.ts`. They do not scan `docs/`: `docs/terminology.md` and the upgrade notes
 name the old words on purpose. idaria Admin and every plugin repository switch in the same release
@@ -256,7 +256,7 @@ by a later pull request, using the original from git history.
 <a id="doc-23"></a>**DOC-23** — `specs/<number>-<slug>/` holds the normative detail of a feature (early specs numbered in
 sequence, later ones by issue number; a folder may hold spec, plan, tasks, data model, contracts and acceptance). The
 division of labour: a spec says what a feature must satisfy, an ADR records one decision, the area specs in
-`docs/areas/` hold the rules, `docs/middleware-agent-handoff.md` the architecture, changelog fragments the fixes and
+`docs/areas/` hold the rules, `docs/kernel-agent-handoff.md` the architecture, changelog fragments the fixes and
 incidents, `docs/security-architecture.md` security. A change without its documentation update is not finished. How
 specs, worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
 *Source: ADR 0157; ADR 0451.*
@@ -276,7 +276,7 @@ migration files, changelogs, released upgrade notes, `specs/`, the file names an
 that stays is frozen: listed in the term's ADR with its reason and pinned by a test, so it cannot be renamed by
 accident nor used as cover for an old word. No rollback crosses these migrations: an image rollback needs the
 database backup and the snapshot of the data volume taken before the update (accepted by the owner). One guard
-test per term fails when an old spelling returns in `middleware/src`, `middleware/packages` or `middleware/test`
+test per term fails when an old spelling returns in `kernel/src`, `kernel/packages` or `kernel/test`
 outside an allow-list that states each reason: `blueprintVocabularyGuard.test.ts`,
 `moderatorVocabularyGuard.test.ts`, `privacyShieldVocabularyGuard.test.ts`, `factCheckVocabularyGuard.test.ts`,
 `botVocabularyGuard.test.ts`, `clarifyingQuestionVocabularyGuard.test.ts`, `signInModeVocabularyGuard.test.ts`,
@@ -284,6 +284,6 @@ outside an allow-list that states each reason: `blueprintVocabularyGuard.test.ts
 `adminVocabularyGuard.test.ts`, `chatVocabularyGuard.test.ts`, `agentRuntimeVocabularyGuard.test.ts`. They do not
 scan `docs/`. Refusal messages for the former blueprint and moderator names cite ADR 0457 and ADR 0456, the
 decisions on the words. Still open: `receipt` (the privacy evidence), `evidence` (the excerpt of a fact check) and
-the folder `middleware/`. idaria Admin and every plugin repository switch in the same release
+the folder `kernel/`. idaria Admin and every plugin repository switch in the same release
 (`docs/upgrading.md`).
 *Source: ADR 0466; ADR 0467; ADR 0468; ADR 0469; ADR 0470; ADR 0471; ADR 0472; ADR 0473; ADR 0474; ADR 0475; ADR 0476; ADR 0477; ADR 0478.*

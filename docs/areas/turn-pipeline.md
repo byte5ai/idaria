@@ -6,10 +6,10 @@ plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn or
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here). Rule ids are
 unique across the parts. -->
 
-**Code:** `middleware/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
+**Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
 `factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,
-`commandPolicyGuard.ts`, `securityScreener.ts`), `middleware/packages/harness-fact-check`,
-`middleware/packages/harness-plugin-fast-lane`, `middleware/packages/harness-channel-sdk/src/chatAgent.ts`
+`commandPolicyGuard.ts`, `securityScreener.ts`), `kernel/packages/harness-fact-check`,
+`kernel/packages/harness-plugin-fast-lane`, `kernel/packages/harness-channel-sdk/src/chatAgent.ts`
 **Decisions:** [ADR-0005](../adr/0005-two-phase-confirmation-for-writes.md) two-phase confirmation for
 writes, [ADR-0040](../adr/0040-one-graph-read-boundary-per-turn.md) one graph read boundary per turn,
 [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md) the fact check,

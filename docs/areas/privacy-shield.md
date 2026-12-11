@@ -4,7 +4,7 @@
 
 **Code:** `…/harness-plugin-privacy-shield/src/{service,promptMask,promptSurrogates,storedTextScope,c1Detector}.ts`,
 `…/harness-plugin-privacy-shield/src/v4/`, `…/harness-agent-runtime/src/{privacyInternPolicy,v4RenderSideChannel,promptSurrogateToolInput}.ts`,
-`middleware/src/platform/pluginLlmPrivacy.ts`, `middleware/sidecars/pii-detector/`
+`kernel/src/platform/pluginLlmPrivacy.ts`, `kernel/sidecars/pii-detector/`
 **Decisions:** [ADR-0094](../adr/0094-privacy-shield-data-plane-boundary.md) the Privacy Shield,
 [ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code
 
@@ -95,7 +95,7 @@ Tested by: none for the `storedTextMask` log line
 
 <a id="prv-8"></a>**PRV-8** — Detectors implement `PromptPiiDetector`; C0 always runs; the name detector C1 runs only when
 a URL resolves, live per call (the shield's `c1_detector_url`, else `PRIVACY_C1_DETECTOR_URL`; empty is unset). The
-sidecar `middleware/sidecars/pii-detector` is an HTTP shim around GLiNER `gliner_multi_pii-v1` (Apache-2.0), ONNX on
+sidecar `kernel/sidecars/pii-detector` is an HTTP shim around GLiNER `gliner_multi_pii-v1` (Apache-2.0), ONNX on
 CPU, the image defaulting to the FP32 export; the model is baked in at build, pinned to an exact revision, run with
 `HF_HUB_OFFLINE=1`; the compose overlay publishes no ports; it is stateless and logs lengths, counts and durations, never
 text. The kernel always asks for the labels `person,address`. Known deviation: see [#2853](https://github.com/byte5ai/idaria/issues/2853). `POST /detect`
@@ -113,7 +113,7 @@ in free text, replays, tool errors or fact-check excerpts; the sidecar is a seco
 seconds; the NL BSN is deliberately unpatterned.
 *Source: ADR 0090.*
 Tested by: `test/privacyPromptC1Detector.test.ts` › returns [] without fetching when no URL resolves · POSTs {text, labels, threshold} to <url>/detect · throws on non-200, ok:false, malformed spans, and non-JSON bodies · converts code-point offsets to UTF-16 exactly · throws when the span text does not match its offsets · turn masking (service.maskUserPrompt) goes out as interactive · stored-text masking (memory jobs, skeleton) goes out as background · degrades to C0 (masked, degraded:true) when the sidecar is unreachable
-Tested by: `middleware/sidecars/pii-detector/test_server.py` › SelfTestTests.test_rejects_the_noise_signature · SelfTestTests.test_detail_never_leaks_request_text · ChunkTextTests.test_offsets_are_code_points_with_multibyte_and_astral_chars · ParsePriorityTests.test_absent_header_is_background_for_backward_compat · ParsePriorityTests.test_unknown_value_falls_back_to_background · PriorityGateTests.test_interactive_waiters_go_before_background_fifo_within_class · PriorityGateTests.test_background_waiting_past_aging_is_served_next
+Tested by: `kernel/sidecars/pii-detector/test_server.py` › SelfTestTests.test_rejects_the_noise_signature · SelfTestTests.test_detail_never_leaks_request_text · ChunkTextTests.test_offsets_are_code_points_with_multibyte_and_astral_chars · ParsePriorityTests.test_absent_header_is_background_for_backward_compat · ParsePriorityTests.test_unknown_value_falls_back_to_background · PriorityGateTests.test_interactive_waiters_go_before_background_fifo_within_class · PriorityGateTests.test_background_waiting_past_aging_is_served_next
 Tested by: `test/privacyPromptMask.test.ts` › degrades to C0 (audited, masked) when the C1 detector throws · ${locale}: C0 flags zero PII-free negatives
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports the name detector state of the running shield · reports no name detector while the shield is off
 Tested by: none for the pinned offline model, the closed overlay ports and the locale gate
@@ -121,7 +121,7 @@ Tested by: none for the pinned offline model, the closed overlay ports and the l
 ## Code names
 
 <a id="prv-37"></a>**PRV-37** — The Privacy Shield has one name in code: package
-`middleware/packages/harness-plugin-privacy-shield`, plugin id `@idaria/plugin-privacy-shield`,
+`kernel/packages/harness-plugin-privacy-shield`, plugin id `@idaria/plugin-privacy-shield`,
 `PrivacyShieldService`, codes `install.privacy_shield_required`, `privacy_shield_not_installed` and
 `builder.privacy_shield_required`. The default of `_privacy_mode` is `shielded`, the clamp is
 `IDARIA_PRIVACY_FORCE_SHIELDED` (posture field `force_shielded`); bypass and clamp keep their meaning

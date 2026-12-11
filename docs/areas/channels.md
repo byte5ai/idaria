@@ -1,7 +1,7 @@
 # Channels — rules (reactions, question cards, bot identities, the channel contract, WebSockets, the public chat API)
 
 <!-- Part 1 of the channels spec; the parts are channels.md and the files channels-*.md beside it. Paths are relative
-to `middleware/` unless they name another top folder. Channel adapters live in their own repositories
+to `kernel/` unless they name another top folder. Channel adapters live in their own repositories
 (`byte5ai/idaria-channel-*`); rules about them bind those repositories. -->
 
 **Code:** `src/channels/` (`chatSendService`, `scopedSendService`, `questionCard`, `routeRegistry`, `scopedCoreApi`,

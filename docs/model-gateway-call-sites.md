@@ -2,8 +2,8 @@
 
 Spec 2042 §5.10 and §6 criterion 37, ADR-0017, issue #2053. Every model call
 runs in exactly one execution context, which decides whose budget it uses and
-what it may do. This page lists every place in `middleware/src` and
-`middleware/packages/*/src` that makes a model call, and the context it runs
+what it may do. This page lists every place in `kernel/src` and
+`kernel/packages/*/src` that makes a model call, and the context it runs
 in. Since the contract step (S3b) a call with no context is refused; the S3a
 kernel (expand step) admitted and logged it. The live counterpart of this page
 is `GET /api/v1/admin/model-gateway`, which lists the call sites refused since
@@ -107,7 +107,7 @@ Line numbers drift; the names are what to search for.
 
 These files contain a model call expression but only forward a call their
 caller makes, in the caller's context. They are listed so the inventory test
-(`middleware/test/modelGatewayCallSites.test.ts`) can tell them from call
+(`kernel/test/modelGatewayCallSites.test.ts`) can tell them from call
 sites.
 
 | File | Forwards |

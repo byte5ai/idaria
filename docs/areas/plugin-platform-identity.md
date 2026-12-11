@@ -3,10 +3,10 @@
 <!-- Part 5 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src/kernelTurnIdentity.ts`, `…/turnContext.ts`, `…/actingAgent.ts`,
-`…/kernelBuilt.ts`, `…/bootHandles.ts`, `…/unattendedWork.ts`, `middleware/src/channels/turnOriginGuard.ts`,
-`middleware/src/channels/handedTurn.ts`, `middleware/src/channels/scopedCoreApi.ts`,
-`middleware/src/platform/bootHandles.ts`, `middleware/src/platform/toolInvokeGate.ts`,
-`middleware/test/kernelStateBootHandles.test.ts`, `middleware/test/kernelBuiltRefusal.test.ts`
+`…/kernelBuilt.ts`, `…/bootHandles.ts`, `…/unattendedWork.ts`, `kernel/src/channels/turnOriginGuard.ts`,
+`kernel/src/channels/handedTurn.ts`, `kernel/src/channels/scopedCoreApi.ts`,
+`kernel/src/platform/bootHandles.ts`, `kernel/src/platform/toolInvokeGate.ts`,
+`kernel/test/kernelStateBootHandles.test.ts`, `kernel/test/kernelBuiltRefusal.test.ts`
 **Decisions:** [ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the
 kernel's, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
 plugins run in the kernel process
@@ -99,7 +99,7 @@ constructible for everything that writes no kernel state. A kernel-built holder 
 behind a facade. The call-audience and upload-ingest slots held by kernel modules are not yet checked.
 *Source: ADR 0447 items 1–5.*
 
-<a id="plg-73"></a>**PLG-73** — Kernel modules under `middleware/src` follow the same rule: the
+<a id="plg-73"></a>**PLG-73** — Kernel modules under `kernel/src` follow the same rule: the
 access-scope answers (`installAccessScopeAnswers()`) and the plugin egress guard (whose installer returns
 `{ apply, reset }`) are one-time handles. No production module exports a reset or replacement of state a
 kernel decision reads (MCP grant policy, egress guard, access-scope answers, pending MCP input store,
