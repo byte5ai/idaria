@@ -480,7 +480,7 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
     // #1763 — or the answer the agent's own chat agent already published
     // (subscription CLI), which passed the same emitter inside the bundle.
     stamp: 'routine delivery: publishRoutineAnswer through the agent emitter, or the chat agent\'s published answer',
-    proof: /const published = turn\.published\s*\? \{ value: turn\.published, costUsd: 0 \}\s*: await meterUsageCost\(\(\) => asAgentTurn\(\(\) => publishRoutineAnswer\(agent runtime, finished\)\)\);[\s\S]{0,400}?await sender\.send\(\{\s*conversationRef: fresh\.conversationRef,\s*message: answer,/,
+    proof: /const published = turn\.published\s*\? \{ value: turn\.published, costUsd: 0 \}\s*: await meterUsageCost\(\(\) => asAgentTurn\(\(\) => publishRoutineAnswer\(agentRuntime, finished\)\)\);[\s\S]{0,400}?await sender\.send\(\{\s*conversationRef: fresh\.conversationRef,\s*message: answer,/,
   },
   'src/credentials/credentialAskNotices.ts': {
     stamp: 'credential ask notice to the owner and decision post: speaker system (#2319)',

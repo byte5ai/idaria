@@ -195,7 +195,7 @@ describe('runtime config writes rebuild provider dependents (#1076)', () => {
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body) as DependentFailureBody;
     assert.equal(body.code, 'runtime.dependent_rebuild_failed');
-    assert.match(body.message, /agent-runtime-extras failed to rebuild/);
+    assert.match(body.message, /@idaria\/orchestrator-extras failed to rebuild/);
     assert.equal(body.dependentId, EXTRAS);
     assert.equal(body.primaryApplied, true);
     // The agent runtime was still rebuilt on the persisted config.
@@ -244,7 +244,7 @@ describe('runtime config writes rebuild provider dependents (#1076)', () => {
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body) as DependentFailureBody;
     assert.equal(body.code, 'runtime.dependent_rebuild_failed');
-    assert.match(body.message, /agent-runtime-extras failed to rebuild/);
+    assert.match(body.message, /@idaria\/orchestrator-extras failed to rebuild/);
     assert.equal(body.dependentId, EXTRAS);
     assert.equal(body.primaryApplied, true);
     // The config write itself landed.

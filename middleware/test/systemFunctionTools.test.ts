@@ -15,7 +15,7 @@ import {
 describe('ADR 0413 · model-facing tools of a system function', () => {
   it('names a system function that registers a tool', () => {
     const notice = systemFunctionToolNotice('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
-    assert.match(notice ?? '', /'@idaria\/ui-agent-runtime'.*'canvas_publish_rows'.*ADR 0413/);
+    assert.match(notice ?? '', /'@idaria\/ui-orchestrator'.*'canvas_publish_rows'.*ADR 0413/);
   });
 
   it('says nothing for capability plugins, other kinds, or an unknown kind', () => {

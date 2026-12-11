@@ -223,7 +223,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(result.ok, false);
     assert.equal(result.ok === false ? result.code : undefined, 'providers.dependent_rebuild_failed');
     const message = result.ok === false ? result.message : '';
-    assert.match(message, /@idaria\/agent-runtime-extras failed to rebuild/);
+    assert.match(message, /@idaria\/orchestrator-extras failed to rebuild/);
     assert.match(message, /extras activate\(\) exploded/);
     assert.match(message, /runs on its new provider/);
     // The envelope carries WHICH dependent is down and that the assignment
@@ -267,8 +267,8 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.doesNotMatch(message, /runs on its new provider/);
     assert.doesNotMatch(message, /rebuilt on its unchanged provider/);
     assert.match(message, /did not come back up either/);
-    assert.match(message, /@idaria\/agent runtime activate\(\) exploded/);
-    assert.match(message, /@idaria\/agent-runtime-extras failed to rebuild/);
+    assert.match(message, /@idaria\/orchestrator activate\(\) exploded/);
+    assert.match(message, /@idaria\/orchestrator-extras failed to rebuild/);
   });
 
   it('a dependent that comes back up (errored lifted by the rebuild) is not a failure', async () => {
@@ -355,7 +355,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(run.second.ok, false, JSON.stringify(run.second));
     assert.equal(run.second.ok === false ? run.second.code : undefined, 'providers.dependent_rebuild_failed');
     const secondMessage = run.second.ok === false ? run.second.message : '';
-    assert.match(secondMessage, /agent-runtime-extras failed to rebuild/);
+    assert.match(secondMessage, /@idaria\/orchestrator-extras failed to rebuild/);
     // A same-provider re-save did not move the agent runtime anywhere; the
     // message must not claim a NEW provider.
     assert.doesNotMatch(secondMessage, /new provider/);
@@ -378,7 +378,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [EXTRAS, ORCH]);
     assert.equal(result.ok, false);
     assert.equal(result.ok === false ? result.code : undefined, 'providers.dependent_rebuild_failed');
-    assert.match(result.ok === false ? result.message : '', /agent-runtime-extras activation exploded/);
+    assert.match(result.ok === false ? result.message : '', /@idaria\/orchestrator-extras activation exploded/);
   });
 
   // The primary's own rebuild can fail while every dependent comes back up.
@@ -424,7 +424,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(result.ok === false ? result.code : undefined, 'providers.rebuild_failed');
     assert.equal(result.ok === false ? result.primaryApplied : undefined, false);
     assert.equal(result.ok === false ? result.dependentId : undefined, undefined);
-    assert.match(result.ok === false ? result.message : '', /@idaria\/agent runtime activate\(\) exploded/);
+    assert.match(result.ok === false ? result.message : '', /@idaria\/orchestrator activate\(\) exploded/);
   });
 
   it('a Retry whose dependent comes back up while the agent runtime still fails is not answered ok', async () => {
@@ -572,7 +572,7 @@ describe('providerDependentsOf / reactivateAfterProviderWrite', () => {
       reactivateAfterProviderWrite({ installedRegistry: registry, reactivate }, ORCH, {
         providerChanged: true,
       }),
-      /^Error: @idaria\/agent runtime down$/,
+      /^Error: @idaria\/orchestrator down$/,
     );
   });
 

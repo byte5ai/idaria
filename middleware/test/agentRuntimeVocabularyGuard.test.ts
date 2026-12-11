@@ -12,8 +12,9 @@
  *
  *   - FROZEN_IDS: plugin ids and npm package names that key stored data
  *     (installed plugins, grants, vault scopes, memory paths of plugin data).
- *     They are removed from a line before it is checked, so they may appear
- *     anywhere; everything around them is still checked.
+ *     They are removed from a line before it is checked (also in the form a
+ *     regular-expression literal needs, with the slash escaped), so they may
+ *     appear anywhere; everything around them is still checked.
  *   - ALLOW_LIST: paths that still spell the former word, for history that is
  *     never rewritten and for the modules that refuse or move the retired
  *     names. An entry that no longer matches anything fails too, so the list
@@ -110,7 +111,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
   {
     pattern: /^src\/platform\/kernelSqlRelations\.ts$/,
     reason:
-      'the settings table of migration 0001 and the former ledger name stay protected from plugin SQL while applied migrations still name them',
+      'the settings table of migration 0001 stays protected from plugin SQL while applied migrations still name it',
   },
   {
     pattern: /^packages\/harness-agent-runtime\/src\/registry\/configStore\.ts$/,
@@ -136,9 +137,12 @@ function* walk(directory: string): Generator<string> {
   }
 }
 
+/** A frozen id as it has to be written inside a regular-expression literal. */
+const inRegExp = (id: string): string => id.replace('/', '\\/');
+
 function withoutFrozenIds(text: string): string {
   let rest = text;
-  for (const { id } of FROZEN_IDS) rest = rest.split(id).join('');
+  for (const { id } of FROZEN_IDS) rest = rest.split(id).join('').split(inRegExp(id)).join('');
   return rest;
 }
 
@@ -224,6 +228,7 @@ describe('the former word for the agent runtime stays out of the code', () => {
     assert.ok(!FORMER_WORD.test(withoutFrozenIds(`import x from '${FROZEN_IDS[2]!.id}/dist/agentRuntime.js'`)));
     assert.ok(FORMER_WORD.test(withoutFrozenIds(`import x from '${FROZEN_IDS[2]!.id}/dist/${WORD}.js'`)));
     assert.ok(!FORMER_WORD.test(withoutFrozenIds(`${FROZEN_IDS[0]!.id} and ${FROZEN_IDS[1]!.id}`)));
+    assert.ok(!FORMER_WORD.test(withoutFrozenIds(`assert.match(message, /${inRegExp(FROZEN_IDS[0]!.id)} failed/)`)));
   });
 });
 

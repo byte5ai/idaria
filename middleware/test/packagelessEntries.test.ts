@@ -88,7 +88,7 @@ describe('registry entries without a package', () => {
     warnPackagelessEntries(registry, [store()], (m) => warnings.push(m));
     assert.match(
       warnings[0]!,
-      /@idaria\/ui-channel, @idaria\/ui-agent-runtime ship outside the core image now: install from byte5ai\/idaria-ui-support\./,
+      /@idaria\/ui-channel, @idaria\/ui-orchestrator ship outside the core image now: install from byte5ai\/idaria-ui-support\./,
     );
     assert.ok(!/de\.byte5\.legacy ships/.test(warnings[0]!), 'other entries get no relocation hint');
     assert.ok(!warnings[0]!.includes('@idaria/canvas-core ship') && !warnings[0]!.includes('@idaria/canvas-core,'), 'canvas-core is a library now, not an install target');

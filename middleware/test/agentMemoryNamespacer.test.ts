@@ -49,7 +49,7 @@ test('list round-trips entries back into the model namespace', async () => {
   const entries = await nsr.list('/memories');
   const paths = entries.map((e) => e.virtualPath).sort();
   // The model only ever sees the `/memories` namespace — never the physical
-  // `agent runtimes/<slug>` prefix — and its files round-trip back out.
+  // `private/<slug>` prefix — and its files round-trip back out.
   assert.ok(paths.every((p) => p === '/memories' || p.startsWith('/memories/')));
   assert.ok(!paths.some((p) => p.includes('/private/')));
   assert.ok(paths.includes('/memories/a.md'));

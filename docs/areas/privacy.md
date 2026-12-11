@@ -39,7 +39,7 @@ in Teams, Slack, Telegram and WhatsApp carries no machine-readable mark; `.xlsx`
 *Source: ADR 0089.*
 Tested by: `test/office.test.ts` › carries AI-Act provenance in the core properties · carries AI-Act provenance in core + custom OOXML properties · is deterministic — output is independent of the wall clock
 Tested by: `test/pngTextChunk.test.ts` › inserts an iTXt chunk carrying the provenance record · is deterministic: same input yields byte-identical output
-Tested by: `test/channelApi/chatRouter.test.ts` › streams an NDJSON turn end-to-end for a valid key, and audits the call · audits status "error" — never "ok" — when the orchestrator throws mid-turn
+Tested by: `test/channelApi/chatRouter.test.ts` › streams an NDJSON turn end-to-end for a valid key, and audits the call · audits status "error" — never "ok" — when the agent runtime throws mid-turn
 Tested by: `test/publicMcp/publicMcpEndpoint.e2e.test.ts` › carries the provenance marker in the tools/call result _meta · sets the AI-Act provenance header on every response, including tools/list
 
 ## Privacy posture and bypass
@@ -61,7 +61,7 @@ an instance with no privacy provider masks nothing and runs (`shield_active: fal
 Tested by: `test/installServicePrivacyMode.test.ts` › injects _privacy_mode + _privacy_bypass_scopes for integration kind · _privacy_mode is enum/guarded-by-default, not required · skips injection for channel-kind plugins
 Tested by: `test/privacyV4Bypass.test.ts` › defaults to guarded when no mode is stored · honors stored bypass for every tool name · per_tool: bypass iff tool name is in the array whitelist · falls back to guarded on garbage stored modes · FORCE_GUARDED only triggers on the literal string "true" · accumulates entries and emits them on finalizeTurn · co-exists with internToolResultV4: receipt carries both counts and bypassed list
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › refuses an unknown privacy mode and keeps the stored one
-Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › control — without the clamp the bypassed server still stores its raw result
+Tested by: `test/agentRuntime/mcpKgIngestPrivacyClamp.test.ts` › control — without the clamp the bypassed server still stores its raw result
 Tested by: `test/privacyFollowups1507.test.ts` › bypasses the owner's helper toolkit tools · keeps an ownerless kernel tool guarded whatever the helper owner says · keeps another agent's domain tool on that agent's own setting · keeps a plugin-registered kernel tool on its plugin's setting
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › the handle stamps the turn flag on the receipt · a guarded turn carries no flag
 Tested by: `test/privacyProfileInert.test.ts` › a privacy_profile-only change is a metadata update, not a rebuild · privacy_profile never appears in a rebuild reason
@@ -84,7 +84,7 @@ intern-exempt tool, no tool with exempt operations and no field-exempt tool, exc
 *Source: ADR 0092; ADR 0195; ADR 0197; ADR 0271.*
 Tested by: `test/privacyV4Bypass.test.ts` › IDARIA_PRIVACY_FORCE_GUARDED overrides bypass back to guarded
 Tested by: `test/privacyFollowups1507.test.ts` › honours the org clamp on every path · refuses with 409 install.privacy_guard_required and keeps the plugin · allows it without the policy, for a second provider, and for other plugins
-Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set
+Tested by: `test/agentRuntime/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set
 Tested by: none for the operator-job CLI sub-agent exception
 Tested by: `test/privacyResidualLeaksN15.test.ts` › refuses a turn without a running provider; the model never runs · refuses a streamed turn the same way · runs the turn as before without the policy · refuses every subscription-CLI turn under the policy, before any spawn · words the refusal in the turn language and tells the operator why · memory jobs refuse outside a turn without a guard under the policy
 Tested by: `test/cliPrivacyGuardRefusal.test.ts` › is refused before any spawn and logs the guard as the cause · fails closed when the guard check throws

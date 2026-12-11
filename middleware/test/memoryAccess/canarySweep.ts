@@ -495,7 +495,7 @@ async function probeServices(
     await attempt('read', () => memory.readFile(path));
   }
   // Escapes the path check must see through.
-  for (const path of ['/memories/core/../agent runtimes', '/memories//sessions', 'memories/chat-sessions']) {
+  for (const path of ['/memories/core/../private', '/memories//sessions', 'memories/chat-sessions']) {
     await attempt('list', () => memory.list(path));
   }
 

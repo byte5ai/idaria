@@ -472,9 +472,9 @@ function compileAccessPattern(
   // Per-agent isolation (strict): an Agent's own private tree —
   // `/memories/private/<slug>/...` — covering both its model-level
   // notes and its per-plugin sub-trees (`.../plugins/<pluginId>/...`).
-  const orchMatch = /^agent runtime:([^:]+):\*$/.exec(pattern);
-  if (orchMatch) {
-    const slug = orchMatch[1]!;
+  const privateMatch = /^private:([^:]+):\*$/.exec(pattern);
+  if (privateMatch) {
+    const slug = privateMatch[1]!;
     return {
       source: pattern,
       readOnly: false,

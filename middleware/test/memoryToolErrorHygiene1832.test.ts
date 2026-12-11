@@ -53,7 +53,7 @@ describe('#1832 · memory tool error hygiene', () => {
     const out = await handler.handle({ command: 'str_replace', path: '/memories/nope.md', old_str: 'a', new_str: 'b' });
     assert.ok(out.startsWith('Error:'), out);
     assert.ok(out.includes('/memories/nope.md'), out);
-    assert.ok(!out.includes('agent runtimes/fallback'), out);
+    assert.ok(!out.includes('private/fallback'), out);
   });
 
   it('the namespacer rethrows the same error class', async () => {

@@ -545,7 +545,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
     const listed = (await bounded.list('/memories')).map((e) => e.virtualPath);
     assert.ok(listed.some((p) => p.startsWith('/memories/core')), listed.join(','));
     for (const p of listed) {
-      assert.doesNotMatch(p, /agent runtimes|agents|ui-prefs|sessions|contexts|loose-alice|pairings|_plugin-trees/, p);
+      assert.doesNotMatch(p, /private\/|agents|ui-prefs|sessions|contexts|loose-alice|pairings|_plugin-trees/, p);
     }
   });
 

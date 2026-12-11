@@ -68,11 +68,11 @@ Tested by: `test/privacyReceiptTruthfulness.test.ts` › counts a value of the m
 Tested by: `test/privacyV4Service.test.ts` › counts identity values the requester named in their own message · finalizeTurn returns undefined for a turn that interned nothing
 Tested by: `test/privacyRosterAgentNames.test.ts` › a job over an agent's turn books no span for the agent's name, a human stays masked
 Tested by: `test/privacyAgentOwnNames.test.ts` › leaves the agent's own name in recalled context unmasked and unbooked
-Tested by: `test/orchestrator/turnReceiptPersistence.test.ts` › a turn whose only shield activity was a withheld tool error persists its receipt · no store wired ⇒ byte-identical pre-#757 behaviour · the streaming done event carries receiptId == the persisted receipt key · a throwing store is loud but never fails the turn
+Tested by: `test/agentRuntime/turnReceiptPersistence.test.ts` › a turn whose only shield activity was a withheld tool error persists its receipt · no store wired ⇒ byte-identical pre-#757 behaviour · the streaming done event carries receiptId == the persisted receipt key · a throwing store is loud but never fails the turn
 Tested by: `test/verifierRequestReceiptRow.test.ts` › a first run with a receipt keeps the row, also when the retry closed itself first · MUTATION CHECK: a stream retry abandoned after a live read — done names the row · MUTATION CHECK: a correction retry abandoned after a live read (chat)
 Tested by: `test/turnReceipts.test.ts` › inserts one idempotent row per turn and counts the persist · serves a single receipt by turn id and 404s an unknown one · counts a storage failure and rethrows
 Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt before the spawn and restores the stream and the answer
-Tested by: `test/orchestrator/cliTurnPrivacy2239.test.ts` › releases the server-rendered answer and finalizes once
+Tested by: `test/agentRuntime/cliTurnPrivacy2239.test.ts` › releases the server-rendered answer and finalizes once
 Tested by: none for "stored-text masking books no receipt"
 
 ## The receipt chain

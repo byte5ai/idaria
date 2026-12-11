@@ -90,7 +90,7 @@ const SHIELDED_SEGMENTS = new Set(['sessions']);
  * protection, so the tree is refused like the transcripts. Matched on the
  * normalised physical path.
  */
-const SHIELDED_PHYSICAL = /^\/memories\/agent runtimes\/[^/]+\/plugins(\/|$)/;
+const SHIELDED_PHYSICAL = /^\/memories\/private\/[^/]+\/plugins(\/|$)/;
 
 /** Normalised physical path: no `.` segments, duplicate or trailing slashes. */
 function normalizePhysical(path: string): string {

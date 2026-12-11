@@ -32,8 +32,8 @@ runs at upload (one-account room); reads keep it. The route appends the `[attach
 upload. Accepted: `http-default` callers read no attachment; without Postgres bindings and ledger rows are lost on
 restart (the bucket lifecycle is the backstop); a binding is per chat, so group members read the group's uploads.
 *Source: ADR 0178; ADR 0310.*
-Tested by: `test/orchestratorVisionAttachmentIngest.test.ts` › ingests only adapter-stated uploads, never a block in the message text · binds each stated upload to the conversation before reading it
-Tested by: `test/orchestrator/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload
+Tested by: `test/agentRuntimeVisionAttachmentIngest.test.ts` › ingests only adapter-stated uploads, never a block in the message text · binds each stated upload to the conversation before reading it
+Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload
 Tested by: `test/webChatUploads2336.test.ts` › a key of another chat, a typed key or a key under a debug scope is refused before the turn · resolveTurnUploads without a binding store refuses · parses only its own layout · stores, binds to the chat and files the upload under account and chat · a turn states its uploads as storedAttachments, with the model block · without a bound ledger the upload is refused and not kept · the model block names file, type and key · a web turn that states uploads is offered them, one without is not
 Tested by: `test/attachmentScopeBinding.test.ts` › a read never binds — an unbound key (an Office report, a diagram) is refused · does not let a second room re-mint the handle for itself · reads a handle the adapter stated in this room, again and again · refuses the same handle in a different room · compares kind as well as reference · a shared, non-addressable scope neither mints nor reads · refuses a turn with no scope at all · refuses when the binding store throws
 Tested by: `test/attachmentBindingStore.pg.test.ts` › does NOT overwrite an existing binding · survives two rooms racing on the same key · removes Office and Diagrams rows and keeps uploads
@@ -56,7 +56,7 @@ not configurable; a new tool needs its own reviewed entry. Accepted: the routine
 model cannot quote a routine's prompt or a trigger's purpose.
 *Source: ADR 0241; ADR 0297.*
 Tested by: `test/privacyInternPolicy.test.ts` › hands the operational state over in clear and drops prompt/lastRunError at every depth · lists manage_routine and the trigger tools (#2339), withholding their free text · a trigger confirmation reaches the model readable, without its purpose · does not project a non-JSON result or another tool
-Tested by: `test/orchestrator/guardedToolErrorNotInterned1105.test.ts` › hands a PII-free `Error:` hint to the model unchanged, not as a digest — and receipts it · fails CLOSED with a provider that cannot redact — but kernel refusals still pass
+Tested by: `test/agentRuntime/guardedToolErrorNotInterned1105.test.ts` › hands a PII-free `Error:` hint to the model unchanged, not as a digest — and receipts it · fails CLOSED with a provider that cannot redact — but kernel refusals still pass
 Tested by: none for the seam-level projection and the smart card
 
 <a id="prv-22"></a>**PRV-22** — A stale placeholder is a reserved shape of any earlier turn: `PLATZHALTER-(CUSTOM|NAME|IDNUM)-<n>`
@@ -70,8 +70,8 @@ seams. A blocked or failing mask, or one that breaks the JSON of `query_processe
 that withholds logs `[privacy] <tool>: n stored entries withheld …`. Known deviation: see [#2861](https://github.com/byte5ai/idaria/issues/2861). Accepted: the
 per-entry cost lasts while a stale entry exists; pool person names in old notes are not detected.
 *Source: ADR 0296.*
-Tested by: `test/orchestrator/storedTextSurrogates2296.test.ts` › finds both reserved shapes, not look-alikes · counts them only when asked, also without a map · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes · still withholds one stale note as a whole (it is one entry) · handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder
-Tested by: `test/orchestrator/memoryNoteSurrogates1841.test.ts` › withholds a read when masking blocks
+Tested by: `test/agentRuntime/storedTextSurrogates2296.test.ts` › finds both reserved shapes, not look-alikes · counts them only when asked, also without a map · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes · still withholds one stale note as a whole (it is one entry) · handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder
+Tested by: `test/agentRuntime/memoryNoteSurrogates1841.test.ts` › withholds a read when masking blocks
 Tested by: none for the log line
 
 ## Tool effects, plans and streamed outputs

@@ -71,7 +71,7 @@ user's identity; verification cost grows with the number of keys.
 *Source: ADR 0101; ADR 0141.*
 Tested by: `test/channelApi/rateLimiter.test.ts` › allows up to the configured per-minute capacity, then trips · tracks each key independently
 Tested by: `test/auth/requireApiKey.test.ts` › 429s past the per-key budget and audits it, without invoking the handler · 403s a key that lacks the required scope, and audits it as forbidden · does not audit an unauthenticated call
-Tested by: `test/channelApi/chatRouter.test.ts` › 429s once a key exceeds its configured rate limit · audits status "rate_limited" for an authenticated call over quota · audits status "invalid_request" for a schema-invalid body · audits status "error" when the orchestrator throws mid-turn · audits status "error" for an in-band {type:"error"} event with no throw
+Tested by: `test/channelApi/chatRouter.test.ts` › 429s once a key exceeds its configured rate limit · audits status "rate_limited" for an authenticated call over quota · audits status "invalid_request" for a schema-invalid body · audits status "error" when the agent runtime throws mid-turn · audits status "error" for an in-band {type:"error"} event with no throw
 Tested by: `test/channelApi/auditLog.test.ts` › caps the log at MAX_ENTRIES, dropping the oldest first
 Tested by: `test/channelApi/apiKeyLifecycle.test.ts` › POST stores owner + expiry and writes an api_key.create row without the token · revoke writes one api_key.revoke row; a repeat revoke writes none · two concurrent revokes of one key write a single api_key.revoke row
 Tested by: `test/channelApi/publicPathsExemption.test.ts` › exempts the public chat route · does NOT exempt the key-admin routes · does not exempt an unrelated path that merely starts with the prefix

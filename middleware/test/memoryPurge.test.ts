@@ -90,7 +90,7 @@ describe('memoryPurge (scratch helpers)', () => {
 
   it("axis 'all' without reseed removes agents but keeps _rules", async () => {
     const preview = await previewMemoryPurge(store, 'all');
-    // agent runtimes (parent of a + b) counts once; _rules protected.
+    // private (parent of a + b) counts once; _rules protected.
     assert.equal(preview, 1);
 
     const deleted = await purgeMemory(store, 'all');
@@ -112,7 +112,7 @@ describe('memoryPurge (scratch helpers)', () => {
 
     const options = { reseedEntries: ['_rules'] };
     const preview = await previewMemoryPurge(store, 'all', undefined, options);
-    assert.equal(preview, 2); // agent runtimes + _rules
+    assert.equal(preview, 2); // private + _rules
 
     const deleted = await purgeMemory(store, 'all', undefined, options);
     assert.equal(deleted, preview, 'the purge deletes exactly what the preview counted');
@@ -290,7 +290,7 @@ describe('memoryPurge (scratch helpers)', () => {
   it("axis 'all' sweeps contexts up without naming it", async () => {
     await seedContexts();
 
-    // agent runtimes + contexts; _rules still protected.
+    // private + contexts; _rules still protected.
     const preview = await previewMemoryPurge(store, 'all');
     assert.equal(preview, 2);
     assert.equal(await purgeMemory(store, 'all'), 2);

@@ -31,9 +31,9 @@ Tested by: `test/datasetCellCrypto.test.ts` › the identity booster leaves date
 Tested by: `test/privacyV4Verbs.test.ts` › aggregate → sort → top_n equals a trusted reference ranking · rejects a predicate over a masked field · rejects grouping on a masked field
 Tested by: `test/privacyNonPersonalFields1556.test.ts` › a union with a tool the rule does not list masks the field again · union renameRight onto a listed path keeps the field masked
 Tested by: `test/privacyV4Service.test.ts` › hands the canvas-table snapshot to the side channel, not the tool_result
-Tested by: `test/orchestrator/v4RenderNoRealValuesOnWire1402.test.ts` › sends no real cell value to the model, still feeds the canvas and the user answer
-Tested by: `test/orchestrator/v4RenderSideChannel.test.ts` › routes a current guard's canvasSentinel to the side channel · moves a legacy guard's embedded snapshot off the wire
-Tested by: `test/orchestrator/internFailureFailsClosed.test.ts` › MUTATION CHECK: the model reads the withheld notice, never the raw result · MUTATION CHECK: a re-entry whose interning fails does not replay the raw result · MUTATION CHECK: its own model reads the withheld notice, flagged as an error
+Tested by: `test/agentRuntime/v4RenderNoRealValuesOnWire1402.test.ts` › sends no real cell value to the model, still feeds the canvas and the user answer
+Tested by: `test/agentRuntime/v4RenderSideChannel.test.ts` › routes a current guard's canvasSentinel to the side channel · moves a legacy guard's embedded snapshot off the wire
+Tested by: `test/agentRuntime/internFailureFailsClosed.test.ts` › MUTATION CHECK: the model reads the withheld notice, never the raw result · MUTATION CHECK: a re-entry whose interning fails does not replay the raw result · MUTATION CHECK: its own model reads the withheld notice, flagged as an error
 Tested by: `test/privacyDeclaredPiiFields.test.ts` › never clears a field, and leaves an undeclared schema untouched · a declared column stays masked even where the operator cleared it
 Tested by: none for "no second path" and "no setting turns interning off"
 
@@ -73,20 +73,20 @@ space, `-` or `_` variants are; a shorter spelling such as a first name alone is
 outside a turn are not covered.
 *Source: ADR 0095.*
 Tested by: `test/privacyReplayedAnswerMask.test.ts` › masks identity values with mask_user_prompt off · masks names through C1 and terms on the operator deny-list, with the flag off · degrades to the baseline when C1 fails, instead of blocking the replay
-Tested by: `test/orchestrator/promptMaskPipeline.test.ts` › turn N+2: a recalled answer with restored values is masked with mask_user_prompt off · turn N+1: a replayed answer is masked with mask_user_prompt off, the replayed user message is not · mid-turn steering (/chat/steer) is masked before it crosses the wire · masks main + fact-extraction LLM params, persists real values · turn N+1: a blocked replayed answer fails the turn closed before the model is called
+Tested by: `test/agentRuntime/promptMaskPipeline.test.ts` › turn N+2: a recalled answer with restored values is masked with mask_user_prompt off · turn N+1: a replayed answer is masked with mask_user_prompt off, the replayed user message is not · mid-turn steering (/chat/steer) is masked before it crosses the wire · masks main + fact-extraction LLM params, persists real values · turn N+1: a blocked replayed answer fails the turn closed before the model is called
 Tested by: `test/privacyVerifierProjection.test.ts` › masks identity values and identity shapes even with prompt masking off
 Tested by: `test/privacySurrogateShapes.test.ts` › remaskKnownValues reverses every value the restore can put in, slugs included
 Tested by: `test/privacyRoleNounNotAName.test.ts` › re-mask: a case variant only as a whole word, the exact value anywhere
 Tested by: none for a shorter spelling of an echoed value staying unmasked
 Tested by: `test/privacyStoredTextJobs.test.ts` › masks identity values with mask_user_prompt off and restores them in the output · keeps surrogates stable within a run and separate between runs · blocks when detection fails — never a pass-through · skips the run without a provider call when the scope blocks, and leaves the memory unchecked
 Tested by: `test/privacyPromptMask.test.ts` › reports disabled when the flag is off/unset · reports disabled without a readConfig · masks when the flag is on; wire text carries zero detected real values · restores surrogates in the answer and surfaces spans in the receipt · degrades to C0 (audited, masked) when the C1 detector throws · propagates the failure-closed blocked outcome
-Tested by: `test/orchestratorPrivacyEgress.test.ts` › a correction hint reaches the model only as surrogates
-Tested by: `test/orchestrator/promptMaskToolInputRestore1544.test.ts` › restores the placeholder in a native tool input, never on the LLM wire · remaskPromptValues turns an echoed user value back into its placeholder
+Tested by: `test/agentRuntimePrivacyEgress.test.ts` › a correction hint reaches the model only as surrogates
+Tested by: `test/agentRuntime/promptMaskToolInputRestore1544.test.ts` › restores the placeholder in a native tool input, never on the LLM wire · remaskPromptValues turns an echoed user value back into its placeholder
 Tested by: `test/privacySurrogateShapes.test.ts` › restores whole surrogates only, never dates, amounts or name parts
 Tested by: `test/privacyMaskingEdges.test.ts` › still blocks a real value that survives outside a placeholder · recognizes the reserved surrogate shapes, never a realistic name · a deny-list match inside an old placeholder is not masked again
-Tested by: `test/orchestrator/promptMaskBlockedBeforeHooks.test.ts` › runTurn: no onBeforeTurn, no model request, the refusal is delivered · chatStream: no onBeforeTurn, no model request, the refusal is delivered · a mask that blocks after the hook fired does not claim the message stayed unsent
+Tested by: `test/agentRuntime/promptMaskBlockedBeforeHooks.test.ts` › runTurn: no onBeforeTurn, no model request, the refusal is delivered · chatStream: no onBeforeTurn, no model request, the refusal is delivered · a mask that blocks after the hook fired does not claim the message stayed unsent
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › books a recalled / replayed answer as context with mask_user_prompt off · a replayed user message (origin context) books as context
-Tested by: `test/orchestrator/promptMaskRewrittenSurrogate.test.ts` › an upper-cased stand-in comes back as the real address in upper case · a name read out of the stand-in that restore cannot map gets the notice
+Tested by: `test/agentRuntime/promptMaskRewrittenSurrogate.test.ts` › an upper-cased stand-in comes back as the real address in upper case · a name read out of the stand-in that restore cannot map gets the notice
 Tested by: `test/pluginLlmPrivacy.test.ts` › guarded turn: system and messages are masked, answer and tool inputs restored · prompt masking off: turn values are still re-masked · blocked mask fails the call closed · no privacy handle: request and answer pass byte-identical
 Tested by: none for the `storedTextMask` log line
 

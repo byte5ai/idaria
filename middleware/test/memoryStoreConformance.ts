@@ -249,7 +249,7 @@ export function runMemoryStoreConformance(
         const entries = await store.list('/memories/private');
 
         // 2-level walk from /memories/private (depth 0):
-        //   agent runtimes            (dir, depth 0)
+        //   private                   (dir, depth 0)
         //     a                      (dir, depth 1)
         //       notes.md             (file, depth 2)
         //       sub                  (dir, depth 2 — children NOT expanded)

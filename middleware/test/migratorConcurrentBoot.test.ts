@@ -18,6 +18,7 @@ import {
   CORE_MIGRATION_LOCK_WAIT_MS,
   applyCoreMigrations,
 } from '../packages/harness-agent-runtime/src/registry/migrator.js';
+import { ADOPT_RETIRED_CORE_LEDGER_SQL } from '../packages/harness-agent-runtime/src/registry/retiredCoreLedger.js';
 import {
   AUTH_MIGRATION_LOCK_WAIT_MS,
   runAuthMigrations,
@@ -147,7 +148,7 @@ const MIGRATORS: readonly MigratorCase[] = [
     run: (pool, log) => runMemoryMigrations(pool, log),
   },
   {
-    name: 'multi-agent',
+    name: 'core',
     ledger: '_core_migrations',
     migrationsDir: join(MIDDLEWARE_DIR, 'migrations'),
     budgetMs: CORE_MIGRATION_LOCK_WAIT_MS,
@@ -222,6 +223,10 @@ function makeFake(script: FakeScript = {}): Fake {
     }
 
     if (/^\s*SET LOCAL lock_timeout/i.test(text)) return rows([]);
+
+    // The core migrator moves a ledger under its former name before it
+    // creates or reads the ledger; not a migration body.
+    if (text === ADOPT_RETIRED_CORE_LEDGER_SQL) return rows([]);
 
     if (/^\s*SELECT 1 FROM _[a-z_]+_migrations WHERE id = \$1/i.test(text)) {
       return (script.appliedUnderLock ?? []).includes(String(params?.[0])) ? rows([{}]) : rows([]);
