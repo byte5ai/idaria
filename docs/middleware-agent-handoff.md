@@ -14782,6 +14782,51 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
   (`lib/registry-v1.ts`), `idaria-dev-platform`, `idaria-ui-support`, `idaria-plugin-starter`,
   `idaria-website`.
 
+## Privacy Shield und Faktenprüfung im Code (2026-12-11)
+
+Der Code benutzt die Produktwörter der beiden Schutzfunktionen: **Privacy Shield**
+(`@idaria/plugin-privacy-shield`, `packages/harness-plugin-privacy-shield`, Modus `shielded`)
+und **Faktenprüfung** (`@idaria/fact-check`, `packages/harness-fact-check`, Schreibweisen
+`factCheck`, `fact-check`, `fact_check`, `FACT_CHECK_*`). Harter Schnitt ohne Alias.
+`test/privacyShieldVocabularyGuard.test.ts` und `test/factCheckVocabularyGuard.test.ts`
+schlagen fehl, wenn ein früheres Wort zurückkommt. Schritte für Betreiber, Plugin-Autoren und
+Clients der Public API: `docs/upgrading.md`.
+
+- **Gespeicherter Plugin-Zustand zieht vor dem Start um:** Built-ins werden über ihre Id
+  gesät. Ohne Umzug wären beide Plugins nach dem Update frisch installiert: Deny-Liste und
+  freigegebene Felder weg, eine Faktenprüfung in `enforce` wieder aus.
+  `src/plugins/safetyPluginRename.ts` läuft in `src/index.ts` direkt nach
+  `secretVault.load()` und vor dem Laden der `FileInstalledRegistry`: Eintrag und Konfiguration
+  in `installed.json` (Id, Setup-Keys `verifier_*` → `fact_check_*`, `_privacy_mode`
+  `guarded` → `shielded`), Markierung in `builtin-uninstalls.json`, Vault-Scope. Idempotent;
+  eine unlesbare `installed.json` bricht den Start ab, statt mit leerem Zustand weiterzulaufen.
+  Liegen alter und neuer Eintrag zugleich vor, behält der neue seine Buchführung und
+  übernimmt die Konfiguration des alten: den alten hat der Administrator eingestellt.
+- **Schema:** Core `0157_privacy_shield_fact_check.sql` (Plugin-Ids in `agent_plugins` und
+  den Grant-Tabellen, `_privacy_mode`-Wert, Setup-Keys in `agent_plugins.config`). KG-Serie
+  `0043_fact_check_tables.sql` (`fact_check_verdicts`, `fact_check_contradictions` samt
+  Indizes und Sequenzen, `token_usage.source` `fact-check`). Memory-Serie
+  `0002_chat_session_fact_check_keys.sql` (Nachrichten-Keys `factCheck`, `factCheckBlocked` in
+  gespeicherten Chat-Sitzungen; nur der Postgres-Store). `kernelSqlRelations.ts` schützt die
+  alten und die neuen Tabellennamen, weil KG `0012` die alten weiter anlegt.
+- **Alte Namen werden mit Namen abgelehnt:** `src/retiredSafetyEnv.ts` lässt `loadConfig`
+  scheitern (`IDARIA_PRIVACY_FORCE_GUARDED`, sieben `VERIFIER_*`),
+  `packages/harness-fact-check/src/retiredConfigKeys.ts` die Aktivierung der Faktenprüfung
+  (`config_key_retired`), `checkPrivacyConfigValue` das Schreiben des Modus `guarded`.
+- **Stream und Public API:** Event `fact-check`, Feld `factCheck`, `answerSource`
+  `fact-check-blocked`; Posture-Feld `force_shielded`; Codes
+  `install.privacy_shield_required`, `privacy_shield_not_installed`. Capability `factCheck@1`,
+  Hook `onFactCheckBlocked`, Modellrolle `factCheck`, Decision-Task
+  `fact-check.evidence-judge`, Dekoration `fact_check_badge`.
+- **Eingefroren:** der Receipt-Key `verifierEgress` (Receipts sind hash-verkettet und
+  signiert; Typ `FactCheckEgressSummary`). Audit-Zeilen behalten die alten Ids. Andere
+  „Verifier“ (PKCE, SCRAM, Teams-SSO, Credential-Prüfung, Skill- und Plugin-Scanner,
+  Receipt-Ketten-Prüfer) und generische Guards heißen weiter so.
+- **Offen (andere Repos):** `byte5ai/idaria-admin` (Posture-Feld, Moduswert, Plugin-Ids,
+  Stream-Felder, Message-Keys; muss im selben Release per Pin-Bump kommen), die Kanal-Plugins
+  (Badge und zurückgehaltene Antwort), Decision-Model-Provider (Task-Id), die Abnahmematrix
+  in `idaria-agent-facilitator`, falls sie umbenannte Tests zitiert.
+
 ## Helfer statt Sub-Agent im Code (ADR 0462, 2026-12-11)
 
 Der Code benutzt das Produktwort: was ein Agent in sich selbst laufen lässt, ist ein **Helfer**

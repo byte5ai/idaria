@@ -359,6 +359,128 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — "privacy guard" is the Privacy Shield, the "verifier" is the fact check
+
+**Breaking.** The code follows the glossary for the two safety functions, as a hard cut: the
+former names are gone from plugin ids, packages, environment variables, setup keys, HTTP
+fields, the chat stream, error codes, tables and stored values. Nothing is aliased. Where an
+ignored old name would switch protection off, the kernel refuses to start or the plugin
+refuses to activate, and the message names what to set instead.
+
+**The public API `/api/public/v1` changes with it.** Clients that read the chat stream or the
+non-streaming chat result must follow in the same release:
+
+| Before | Now |
+|---|---|
+| stream event `verifier` | stream event `fact-check` |
+| field `verifier` on `done` and on the chat result | field `factCheck` |
+| `answerSource: "verifier-blocked"` | `answerSource: "fact-check-blocked"` |
+
+A client that still compares against `verifier-blocked` treats a withheld answer as an
+ordinary one and shows the notice text as the answer. The receipt field `verifierEgress`
+keeps its name (see "Kept names" below).
+
+### What an administrator must change
+
+1. **Environment.** Rename before the update, in every place the deployment sets them
+   (`.env`, compose overlays, secrets store). The kernel refuses to boot while an old name is
+   set, also when it is set to the empty string:
+
+   | Before | Now |
+   |---|---|
+   | `IDARIA_PRIVACY_FORCE_GUARDED` | `IDARIA_PRIVACY_FORCE_SHIELDED` |
+   | `VERIFIER_ENABLED` | `FACT_CHECK_ENABLED` |
+   | `VERIFIER_MODE` | `FACT_CHECK_MODE` |
+   | `VERIFIER_MODEL` | `FACT_CHECK_MODEL` |
+   | `VERIFIER_MAX_CLAIMS` | `FACT_CHECK_MAX_CLAIMS` |
+   | `VERIFIER_AMOUNT_TOLERANCE` | `FACT_CHECK_AMOUNT_TOLERANCE` |
+   | `VERIFIER_MAX_RETRIES` | `FACT_CHECK_MAX_RETRIES` |
+   | `VERIFIER_RESAMPLE_ON_BORDERLINE` | `FACT_CHECK_RESAMPLE_ON_BORDERLINE` |
+
+2. **Back up first.** Postgres, `installed.json`, `builtin-uninstalls.json` and the vault
+   file. The update rewrites all four, and an image rollback across it is not possible: an
+   older kernel looks for its two safety plugins under the former ids and finds neither their
+   settings nor their grants. To go back, restore the backup.
+3. **Update the Operator UI in the same release** (`byte5ai/idaria-admin`, pin bump). The old
+   UI reads `force_guarded`, sends the mode `guarded` and links to the former plugin id.
+4. **Update channel plugins and other plugins in the same release** if they come from their
+   own repositories (see "Plugin authors").
+5. **Check after the update:** `GET /api/v1/operator/runtime/privacy-posture` reports
+   `shield_active: true` and your `force_shielded`; the Privacy Shield plugin shows your
+   deny-list and cleared fields; the fact check plugin shows `fact_check_mode` as before.
+
+### What the update moves by itself
+
+- **Plugin ids.** `@idaria/plugin-privacy-guard` is `@idaria/plugin-privacy-shield`,
+  `@idaria/verifier` is `@idaria/fact-check`. Before any plugin starts, the kernel moves the
+  entry in `installed.json` (with its configuration: deny-list `custom_terms`,
+  `custom_patterns`, `non_personal_fields`, `mask_user_prompt`, the detector URL), an
+  uninstall mark in `builtin-uninstalls.json`, and the vault scope. Core migration
+  `0157_privacy_shield_fact_check.sql` moves the id in the agent bindings and in every grant
+  table. A second start changes nothing.
+- **Setup keys of the fact check.** `verifier_enabled`, `verifier_mode`, `verifier_model`,
+  `verifier_max_claims`, `verifier_amount_tolerance`, `verifier_max_retries`,
+  `verifier_resample_on_borderline` and `verifier_decision_model` become `fact_check_…`, in
+  `installed.json` and in `agent_plugins.config`. An instance in `enforce` stays in `enforce`.
+  A configuration that still carries an old key afterwards (an imported profile, a hand-edited
+  file) leaves the plugin errored with `config_key_retired`; it is not read and not ignored.
+- **Privacy mode value.** The per-plugin `_privacy_mode` value `guarded` is `shielded`
+  (`bypass` and `per_tool` stay). Stored values are moved; a write of `guarded` is refused
+  with the new value in the message.
+- **Tables.** Knowledge-graph migration `0043_fact_check_tables.sql` renames
+  `verifier_verdicts` and `verifier_contradictions` to `fact_check_verdicts` and
+  `fact_check_contradictions` (rows kept) and moves `token_usage.source` from `verifier` to
+  `fact-check`. Queries and dashboards of your own that read these tables need the new names.
+- **Stored chat sessions.** Memory migration `0002_chat_session_fact_check_keys.sql` moves
+  the message keys `verifier` and `verifierBlocked` to `factCheck` and `factCheckBlocked`, so
+  earlier sessions keep their badge and a withheld answer stays marked. It runs on the
+  Postgres memory store; sessions of a file-based development store are not rewritten.
+
+### Other renamed names
+
+- **HTTP:** `GET …/runtime/privacy-posture` answers `force_shielded` (was `force_guarded`);
+  `409 install.privacy_guard_required` is `install.privacy_shield_required`;
+  `privacy_guard_not_installed` is `privacy_shield_not_installed`; chat session documents
+  (`PUT/GET /api/chat/sessions/:id`) carry `factCheck` and `factCheckBlocked`.
+- **Capability and service:** `verifier@1` is `factCheck@1`, the service name `verifier` is
+  `factCheck`, the turn hook `onVerifierBlocked` is `onFactCheckBlocked`, the model role
+  `verifier` is `factCheck`, the decision task `verifier.evidence-judge` is
+  `fact-check.evidence-judge`, the channel decoration `verifier_badge` is `fact_check_badge`.
+- **Logs:** `[verifier/…]` is `[fact-check/…]`, `[harness-verifier]` is
+  `[harness-fact-check]`, `[privacy-guard v4]` is `[privacy-shield v4]`. Adjust log filters
+  and alerts.
+
+### Plugin authors
+
+- `@idaria/plugin-api` (2.0.0, unreleased): `PrivacyGuardService` → `PrivacyShieldService`;
+  `PRIVACY_FORCE_GUARDED_ENV_VAR` → `PRIVACY_FORCE_SHIELDED_ENV_VAR`; `PRIVACY_MODE_VALUES`
+  and `resolveEffectivePrivacyMode` say `'shielded'`; `VerifierEgressSummary` →
+  `FactCheckEgressSummary`; `PrivacyEgressStage` is `'turn' | 'fact-check'`;
+  `PrivacyVerifierProjectionRequest` → `PrivacyFactCheckProjectionRequest`;
+  `projectVerifierText` → `projectFactCheckText`. A privacy provider that still implements
+  the old method name has every evidence request of the fact check blocked (fail-closed).
+- `@idaria/channel-sdk`: `VerifierResultSummary`, `VerifierSummaryReason`,
+  `VerifierWithheldCause`, `VerifierBadge`, `VerifierBlockedCause` → `FactCheck…`;
+  `ChatTurnResult.verifier`, `done.verifier` and `SemanticAnswer.verifier` → `factCheck`;
+  stream event type `'fact-check'`; `AnswerSource` value `'fact-check-blocked'`;
+  `verifierSummaryHasEvidence`, `composeVerifierBlockedText`, `verifierBlockedCause` →
+  `factCheckSummaryHasEvidence`, `composeFactCheckBlockedText`, `factCheckBlockedCause`.
+- `@idaria/llm-provider-api`: `ModelRole` member `'factCheck'`.
+- A manifest that requires `verifier@^1` must require `factCheck@^1`. A decision-model
+  provider must answer the task id `fact-check.evidence-judge`.
+
+### Kept names
+
+- **`verifierEgress` in privacy receipts.** Receipts are hash-chained and signed; stored rows
+  are never rewritten. The key keeps its name in old and new receipts, so one reader shows
+  both. Its type is `FactCheckEgressSummary`.
+- **Audit rows** (`admin_audit`) keep the former plugin ids as written. **Signed profile
+  snapshots and exported bundles** that list a former plugin id install nothing for that
+  entry: export them again after the update.
+- Other things called "verifier" are not the fact check and keep their names: the PKCE
+  `code_verifier`, the Teams SSO token check, the provider credential check, the skill and
+  plugin scanners (`verifier_version`) and the offline checker of the receipt chain.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the
