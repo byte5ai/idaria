@@ -14828,6 +14828,18 @@ Clients der Public API: `docs/upgrading.md`.
   `0002_chat_session_fact_check_keys.sql` (Nachrichten-Keys `factCheck`, `factCheckBlocked` in
   gespeicherten Chat-Sitzungen; nur der Postgres-Store). `kernelSqlRelations.ts` schützt die
   alten und die neuen Tabellennamen, weil KG `0012` die alten weiter anlegt.
+- **Nachzügler der Welle R3 (Integration):** Routinen-Serie
+  `0017_routine_run_trace_agent_names.sql` (Run-Traces), Memory-Serie
+  `0003_chat_session_fast_lane_decision.sql` (`fastLaneDecision` in gespeicherten Web-Chats),
+  Conductor `0024` (zusätzlich `pass` und `stepResult`-Filter gespeicherter Workflow-Trigger),
+  Core `0161` (Payload wartender Trigger-Occurrences und gespeicherter Einladungen). Die
+  Agent-Runtime-Namen im Knowledge Graph zieht kein Migrationsfile um, sondern ein
+  Hintergrundlauf nach dem Start (`agentRuntimeNamesBackfill.ts`, Ledger-Zeile
+  `backfill:agent_runtime_names`), weil `activate()` auf 10 s begrenzt ist. Die Liste der
+  umbenannten Admin-Routen in `docs/upgrading.md` erzeugt `middleware/scripts/http-routes.mjs`
+  (`npm run test:file -- test/upgradingRenamedRoutes.test.ts` prüft sie). Ein Hook an einem
+  Chat hört kein Event, das den Chat noch unter dem alten Payload-Key nennt
+  (`src/triggers/retiredEventPayloadKey.ts`).
 - **Alte Namen werden mit Namen abgelehnt:** `src/retiredSafetyEnv.ts` lässt `loadConfig`
   scheitern (`IDARIA_PRIVACY_FORCE_GUARDED`, sieben `VERIFIER_*`),
   `packages/harness-fact-check/src/retiredConfigKeys.ts` die Aktivierung der Faktenprüfung
