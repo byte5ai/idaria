@@ -12,20 +12,17 @@
 # of `npm ci` and the stamp at the top of the runtime stage, so every commit
 # reinstalled every dependency twice and re-uploaded ~1 GB of cache.
 
-# NODE VERSION. `.nvmrc` is the one place the Node version is written down; the
-# base images take it as build argument NODE_VERSION, and every build passes it
-# from there (publish-images.yml, build.yml, docker-compose.build.yaml,
-# scripts/dev-env/idaria-dev). A build without it stops here, so the image can
-# never drift from the Node that CI, development and `engines` use.
-#   docker build --build-arg NODE_VERSION="$(cat .nvmrc)" .
-ARG NODE_VERSION
+# NODE VERSION. Every base image is `node:<major>`, the major of `.nvmrc` and
+# `engines`: each build takes that line's newest release, so Node patches and
+# security fixes need no bump here (DEP-16). Change the major in all three
+# FROM lines, the updater sidecar's, `.nvmrc` and `engines` together.
 
 # --- manifests --------------------------------------------------------------
 # The workspace packages' package.json files and nothing else. `npm ci` needs
 # them to link the @idaria/* workspaces; with the sources next to them, any
 # code change would invalidate the install. COPY --from this stage is cached by
 # content, so it stays a hit while no manifest changes.
-FROM node:${NODE_VERSION:?pass--build-arg-NODE_VERSION-from-.nvmrc}-slim AS manifests
+FROM node:26-slim AS manifests
 WORKDIR /manifests
 COPY middleware/packages ./packages
 RUN find packages -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -rf {} +
@@ -35,7 +32,7 @@ RUN find packages -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -rf {} +
 # botbuilder (@azure/msal-node family) have post-install hooks that break on
 # Alpine's musl libc without extra build tools. Slim keeps the image small
 # while staying on glibc.
-FROM node:${NODE_VERSION:?pass--build-arg-NODE_VERSION-from-.nvmrc}-slim AS builder
+FROM node:26-slim AS builder
 ARG TARGETARCH
 WORKDIR /app
 
@@ -46,9 +43,9 @@ WORKDIR /app
 # after the install (see LAYER ORDER above).
 COPY middleware/package.json middleware/package-lock.json ./
 COPY --from=manifests /manifests/packages ./packages
-# preinstall hook from package.json requires this file; copy it BEFORE
-# `npm ci` so the hook can resolve. Full `scripts/` overlay follows after.
-COPY middleware/scripts/check-node-version.mjs ./scripts/check-node-version.mjs
+# engine-strict: `npm ci` fails when this base image's Node major is outside
+# `engines`, so a missed FROM on a Node major bump stops the build.
+COPY middleware/.npmrc ./
 # sharp ships pre-built native binaries per CPU arch. The `npm ci` above
 # already pulls the right one when the host arch matches the target — for
 # cross-platform builds (e.g. Apple Silicon building a linux-amd64 image)
@@ -89,7 +86,7 @@ COPY middleware/scripts ./scripts
 RUN npm run build:unlocked && rm -rf packages/*/node_modules
 
 # --- runtime ----------------------------------------------------------------
-FROM node:${NODE_VERSION:?pass--build-arg-NODE_VERSION-from-.nvmrc}-slim AS runtime
+FROM node:26-slim AS runtime
 ARG TARGETARCH
 WORKDIR /app
 
@@ -165,8 +162,8 @@ COPY --chown=node:node middleware/package.json middleware/package-lock.json ./
 # the compiled imports `@idaria/orchestrator` etc. resolve directly through
 # those symlinks). The compiled packages follow after the install.
 COPY --from=manifests --chown=node:node /manifests/packages ./packages
-# preinstall hook from package.json requires this file (Node-version guard).
-COPY --chown=node:node middleware/scripts/check-node-version.mjs ./scripts/check-node-version.mjs
+# engine-strict, as in the builder stage.
+COPY --chown=node:node middleware/.npmrc ./
 # See the builder stage for why `--ignore-scripts` + an explicit rebuild is
 # required here (better-sqlite3 v13 + `npm ci` ignoring `gypfile: false`).
 # esbuild is dev-only, so this stage rebuilds argon2 alone.

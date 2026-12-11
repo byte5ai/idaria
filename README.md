@@ -116,7 +116,7 @@ cp middleware/.env.example middleware/.env        # optional: set ANTHROPIC_API_
 node scripts/admin-ui-checkout.mjs
 
 # 3. Build and start both from source
-NODE_VERSION="$(cat .nvmrc)" docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 docker compose logs middleware | grep "setup token"
 ```
 

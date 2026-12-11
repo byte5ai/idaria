@@ -15,7 +15,6 @@ on:
     paths:
       - 'Dockerfile'
       - '.dockerignore'
-      - '.nvmrc'
       - 'middleware/package*.json'
       - 'middleware/src/**'
       - 'middleware/packages/**'
@@ -25,7 +24,6 @@ on:
     paths:
       - 'Dockerfile'
       - '.dockerignore'
-      - '.nvmrc'
 
 concurrency:
   group: build-${{ github.ref }}
@@ -44,12 +42,6 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # The Dockerfile takes its Node version from .nvmrc, as the release
-      # build does (publish-images.yml).
-      - name: Read the Node version
-        id: node
-        run: echo "version=$(tr -d '[:space:]' < .nvmrc)" >> "$GITHUB_OUTPUT"
-
       - name: Build middleware image
         uses: docker/build-push-action@v6
         with:
@@ -61,7 +53,6 @@ jobs:
           # The image publish-images.yml ships, so the check builds what is
           # released and can reuse its layers.
           build-args: |
-            NODE_VERSION=${{ steps.node.outputs.version }}
             INSTALL_SUBSCRIPTION_CLIS=true
           # Reads the cache of main's amd64 image leg (publish-images.yml),
           # which a pull request may read. Writes none (ADR 0374): a pull

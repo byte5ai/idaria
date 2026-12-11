@@ -140,17 +140,6 @@ jobs:
           else
             echo "stamp=sha-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           fi
-          # The in-tree images take their Node version from .nvmrc (build
-          # argument NODE_VERSION, required by both Dockerfiles). The operator
-          # UI's Dockerfile belongs to byte5ai/idaria-admin and pins its own.
-          if [ "${{ matrix.admin_ui }}" != "true" ]; then
-            node_version="$(tr -d '[:space:]' < .nvmrc)"
-            if [ -z "$node_version" ]; then
-              echo "::error title=publish-images::.nvmrc is empty; the images take their Node version from it."
-              exit 1
-            fi
-            echo "node_arg=NODE_VERSION=${node_version}" >> "$GITHUB_OUTPUT"
-          fi
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -171,12 +160,14 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
+          # The base images are `node:<major>` tags (DEP-16): always resolve
+          # them anew, so a release ships that line's newest Node patch.
+          pull: true
           # Pushed without a tag, by digest: half an image must never be
           # reachable under a version tag.
           outputs: type=image,name=${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
             IDARIA_VERSION=${{ steps.guard.outputs.stamp }}
-            ${{ steps.guard.outputs.node_arg }}
             ${{ matrix.build_args }}
           # One cache per image and architecture: without a scope the legs
           # share one entry and each build overwrites the layers of the others.

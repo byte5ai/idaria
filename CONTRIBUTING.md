@@ -34,10 +34,10 @@ sprawling feature nobody asked for.
 
 Prerequisites:
 
-- Node.js **26.x** (pinned via `.nvmrc` and `middleware/.nvmrc` — `nvm use`
-  picks it up automatically). The `preinstall` hook and `engines` refuse
-  any other major, so the kernel is installed, built and tested on one
-  Node line. The native modules (`better-sqlite3`, `argon2`, `sharp`) are
+- Node.js **26.x** (`.nvmrc` names the major — `nvm use` picks the newest
+  26 you have installed). `engines` with `engine-strict` refuses any other
+  major on `npm install`, so the kernel is installed, built and tested on
+  one Node line. The native modules (`better-sqlite3`, `argon2`, `sharp`) are
   N-API and no longer tie the install to a Node ABI.
 - Docker + Docker Compose (for the local Postgres + optional service
   sidecars).

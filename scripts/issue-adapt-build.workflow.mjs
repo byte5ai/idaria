@@ -134,7 +134,7 @@ const WORKTREE_NOTES = [
   '    ln -s ' + REPO_PATH + '/middleware/node_modules middleware/node_modules',
   '  If workspace resolution then breaks (@idaria/* not found), remove the symlink and run a real',
   '  `npm install` in that folder instead.',
-  '- If node is the wrong version: export PATH="$HOME/.nvm/versions/node/v$(cat .nvmrc)/bin:$PATH" (run from the repo root)',
+  '- If node is the wrong version: . "$HOME/.nvm/nvm.sh" && nvm use (run from the repo root; .nvmrc names the major)',
 ].join('\n')
 
 const ISSUE_READ = 'Read the issue and ALL its comments via REST: `gh api repos/' + REPO + '/issues/' + N + '` and ' +

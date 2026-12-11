@@ -3,10 +3,7 @@
 # For contributors / anyone hacking on the kernel or admin UI. Compose still
 # tags the result under the GHCR image name from docker-compose.yaml, but
 # `--build` compiles it locally from this checkout:
-#   NODE_VERSION="$(cat .nvmrc)" docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
-#
-# NODE_VERSION is the Node version of the image's base, read from .nvmrc (the
-# one place it is written down); the build stops without it.
+#   docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 #
 # The admin UI source is not part of this repository any more: it lives in
 # byte5ai/idaria-admin (ADR 0364). Check out the commit this core commit pins
@@ -20,10 +17,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        # Empty when unset, and the Dockerfile then stops with a message
-        # (not Compose, which would also refuse `down` or `logs`).
-        NODE_VERSION: ${NODE_VERSION:-}
 
   web-ui:
     build:

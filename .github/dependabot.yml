@@ -107,10 +107,7 @@ updates:
     commit-message:
       prefix: 'chore(deps,ci)'
 
-  # No `docker` ecosystem: the only base image of both in-tree Dockerfiles
-  # (the root one and middleware/sidecars/updater) is `node`, and its version
-  # is the build argument NODE_VERSION, passed from .nvmrc. Dependabot cannot
-  # follow a FROM built from an argument, so a Node release (patch or security
-  # included) is a .nvmrc bump by hand, which moves the images, CI and
-  # development together. The operator UI image's Dockerfile lives in
-  # byte5ai/idaria-admin and is updated there.
+  # No `docker` entries: both in-tree Dockerfiles build on `node:<major>`
+  # tags, which every build resolves to the newest release of that line
+  # (DEP-16), so there is no patch version to bump. The operator UI image's
+  # Dockerfile lives in byte5ai/idaria-admin and is updated there.

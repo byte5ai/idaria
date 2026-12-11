@@ -44,7 +44,7 @@ systemweit installieren.
 
 ~~~bash
 node scripts/admin-ui-checkout.mjs      # klont byte5ai/idaria-admin am Pin nach ./web-ui (gitignored)
-NODE_VERSION="$(cat .nvmrc)" docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 docker compose ps                       # middleware und web-ui müssen "healthy" werden
 curl -fsS http://localhost:8080/health  # Kernel, meldet version
 curl -fsS http://localhost:3333/health  # UI, meldet service "idaria-admin"

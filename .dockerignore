@@ -66,9 +66,6 @@ middleware/scripts
 # Re-include the build-asset copier — it runs as part of `npm run build`
 # inside the Docker builder stage.
 !middleware/scripts/copy-build-assets.mjs
-# Re-include the Node-version guard — preinstall hook from
-# middleware/package.json that runs before `npm ci` in both stages.
-!middleware/scripts/check-node-version.mjs
 middleware/test
 middleware/*.log
 

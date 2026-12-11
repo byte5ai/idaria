@@ -15,7 +15,7 @@ The quickstart runs entirely in containers, so the host stays light:
 That is the whole list for running idaria. A local Node toolchain is only
 needed when you build the services from source or develop plugins:
 
-- **Node 26.x** for the middleware and admin UI outside Docker. The pinned
+- **Node 26.x** for the middleware and admin UI outside Docker. The major
   version lives in `.nvmrc`, so `nvm use` picks it up. The middleware blocks
   installation on a mismatched major version, so the kernel is built and
   tested on the one Node line the images ship.
@@ -57,7 +57,7 @@ IDARIA_VERSION=v0.3.0 docker compose up -d                              # pin a 
 
 # build locally: fetch the admin UI source first, then build both images
 node scripts/admin-ui-checkout.mjs
-NODE_VERSION="$(cat .nvmrc)" docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 ```
 
 The admin UI source is not part of this repository: it lives in
@@ -179,10 +179,9 @@ expires every object after 90 days, so this only affects recent ones). Once you
 no longer need it, remove the old volume with
 `docker volume ls | grep minio-data` and `docker volume rm <name>`.
 
-**Node version mismatch from source.** The middleware pins its Node major
-version in `.nvmrc` and stops `npm install` on a different one, because
-`better-sqlite3` and other native modules are compiled against a specific ABI.
-Run `nvm use` in the repository root before installing.
+**Node version mismatch from source.** The middleware names its Node major
+version in `.nvmrc` and `engines`, and `npm install` stops with `EBADENGINE` on
+a different one. Run `nvm use` in the repository root before installing.
 
 **Missing secrets or a rolled-back update on a deployed instance?** See
 [Deployment troubleshooting](deployment.md#troubleshooting).

@@ -9389,14 +9389,12 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   Electrons eingebettetem Node (`ELECTRON_RUN_AS_NODE`, `desktop/src/supervisor.ts`), seit
   Electron 44 also Node 24 (Electron 45: 24.22). Server-Images, Entwicklung, CI und der
   Desktop-Release-Build, der den Kernel installiert und baut, laufen seit 2026-12-11 auf Node 26
-  (vorher Node 22; `docs/security-architecture.md` §4a). Die Version steht nur in `.nvmrc`:
-  beide Dockerfiles (Root und Updater-Sidecar) nehmen sie als Pflicht-Build-Argument
-  `NODE_VERSION`, das CI, Release-Build, `docker-compose.build.yaml` und `idaria-dev` aus
-  `.nvmrc` übergeben (DEP-16); Node-Patches kommen per `.nvmrc`-Bump, nicht per Dependabot. `engines` in
+  (vorher Node 22; `docs/security-architecture.md` §4a). `engines` in
   `middleware/package.json` ist deshalb `>=26.0.0 <27`: Mit `engine-strict`
-  (`middleware/.npmrc`) ist es ein Install-Gate für genau diese Toolchain, wie
-  `scripts/check-node-version.mjs` (prüft die Major-Version, nicht mehr die native ABI) vor
-  `npm install` und `npm test`. Die Desktop-Laufzeit geht durch keins von beiden; eine
+  (`middleware/.npmrc`, das auch der Image-Build kopiert) ist es ein Install-Gate für genau diese
+  Toolchain. `.nvmrc` nennt nur die Major-Version; die Images bauen auf `node:26-slim` bzw.
+  `node:26-alpine` und holen beim Release mit `pull: true` den neuesten Patch dieser Linie, ohne
+  Dependabot-Eintrag (DEP-16). Die Desktop-Laufzeit geht nicht durch npm; eine
   Node-24-Freigabe dort öffnete nur die Toolchain. Damit Kernel-Code keine API nutzt, die erst
   Node 26 hat, kompiliert der Kernel gegen `@types/node` 24 (Dependabot ignoriert dessen
   Majors in `/middleware`). Der Job
@@ -11154,8 +11152,8 @@ Ein frischer Checkout braucht diese `dist/`-Exports auch für Tests.
 
 ### Amp-Orbs (2026-11-10)
 
-`.agents/setup` bereitet den Snapshot vor: Node aus der Root-`.nvmrc` für
-den Kernel, Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
+`.agents/setup` bereitet den Snapshot vor: für den Kernel das neueste Release
+der Major-Version aus der Root-`.nvmrc` (verlinkt als `node-v<major>`), Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
 Lockfiles (das Operator-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Middleware-/Workspace-Build,
 native SQLite-/Sharp-Probes sowie Docker Compose und Buildx. Installationen
 nutzen auf beiden Node-Versionen das npm der Kernel-Toolchain (Node 26, npm 11.21), damit

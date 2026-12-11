@@ -2123,9 +2123,9 @@ one rule about what counts as a runtime.
   pins); the desktop app runs the same builds on Electron's embedded Node,
   Node 24 since Electron 44. `engines` in
   `middleware/package.json` (an install gate through `engine-strict` in
-  `middleware/.npmrc`) and `middleware/scripts/check-node-version.mjs` pin the
+  `middleware/.npmrc`, which the image build copies too) pins the
   toolchain that installs, builds and tests the kernel to Node 26, the desktop
-  release build included. The desktop runtime passes through neither, so
+  release build included. The desktop runtime never passes through npm, so
   `engines` does not list Node 24. Because the older major is the one the
   kernel must still run on, the kernel compiles against `@types/node` 24: an
   API that only Node 26 has fails the typecheck instead of the desktop app at
