@@ -9,5 +9,6 @@ export {
 } from './errors.js';
 export { MemoryToolHandler } from './memoryTool.js';
 export { MemorySeeder } from './seeder.js';
+export { RETIRED_SEED_TREES, RetiredSeedTreeError } from './retiredSeedTrees.js';
 export type { MemorySeedMode, SeedResult } from './seeder.js';
 export { createDevMemoryRouter } from './devMemoryRouter.js';

@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { MemoryStore } from '@idaria/plugin-api';
 
+import { assertNoRetiredSeedTree } from './retiredSeedTrees.js';
+
 export type MemorySeedMode = 'missing' | 'overwrite' | 'skip';
 
 interface SeederOptions {
@@ -59,6 +61,16 @@ export class MemorySeeder {
         action: 'skipped-missing',
       });
       return result;
+    }
+
+    // Only when the default virtual root is seeded: there a top-level folder
+    // is a memory tree.
+    if (this.virtualRoot === '/memories') {
+      const top = await fs.readdir(seedDirAbs, { withFileTypes: true });
+      assertNoRetiredSeedTree(
+        seedDirAbs,
+        top.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+      );
     }
 
     const entries = await walkFiles(seedDirAbs);
