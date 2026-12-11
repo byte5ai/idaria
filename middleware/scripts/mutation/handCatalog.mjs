@@ -75,7 +75,7 @@ export const MUTANTS = [
   { id: 'GV02', layer: 'graph view', set: 'both', what: 'user turn: memory origin-agent check dropped', file: VIEW, find: '(agentOk && owners.some(', replace: '(owners.some(' },
   { id: 'GV03', layer: 'graph view', set: 'both', what: 'team-visible memory shown without teamVisibility', file: VIEW, find: '(viewer.teamVisibility === true && shared)', replace: 'shared' },
   { id: 'GV04', layer: 'graph view', set: 'both', what: 'chat turn: every memory visible', file: VIEW, find: "case 'chat':\n        return shared;", replace: "case 'chat':\n        return true;" },
-  { id: 'GV05', layer: 'graph view', set: 'both', what: 'members turn: room owners check dropped', file: VIEW, find: 'return ownersCoverAudience(owners, canonicalOwners(bound.audience)) || administrator;', replace: 'return true;' },
+  { id: 'GV05', layer: 'graph view', set: 'both', what: 'members turn: room owners check dropped', file: VIEW, find: 'return ownersCoverAudience(owners, canonicalOwners(bound.audience)) || admin;', replace: 'return true;' },
   { id: 'GV06', layer: 'graph view', set: 'both', what: 'shielded turn: unprotected turns shown', file: VIEW, find: "if (viewer.shielded === true && node.props['unprotected'] === true) return false;", replace: '' },
   { id: 'GV07', layer: 'graph view', set: 'both', what: 'turn visible without being in a readable session', file: VIEW, find: 'return (await visibleTurns(scope))?.has(node.id) ?? false;', replace: 'return true;' },
   { id: 'GV08', layer: 'graph view', set: 'both', what: 'entity visible without a visible capturing turn', file: VIEW, find: "for (const t of await neighborsOfType(node, 'Turn')) if (await turnVisible(t)) return true;\n        return false;", replace: 'return true;' },
