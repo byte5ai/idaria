@@ -65,4 +65,4 @@ The rules that implement this decision: [DEP-13](../areas/deployment.md#dep-13),
 
 ## Changes
 
-- 2026-12-11, #PRNUM: servers, CI and development moved from Node 22 to Node 26; the decision is unchanged.
+- 2026-12-11, #2980: servers, CI and development moved from Node 22 to Node 26; the decision is unchanged.
