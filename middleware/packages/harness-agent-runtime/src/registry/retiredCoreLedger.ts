@@ -27,19 +27,29 @@ export const CORE_LEDGER = '_core_migrations';
  */
 export const ADOPT_RETIRED_CORE_LEDGER_SQL = `
 DO $$
+DECLARE
+  here CONSTANT name := current_schema();
 BEGIN
-  IF to_regclass('${RETIRED_CORE_LEDGER}') IS NULL THEN
+  -- Looked up in the schema the ledger is created in, not along the whole
+  -- search_path: the statement that creates the ledger looks there and nowhere else.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relname = '${RETIRED_CORE_LEDGER}' AND n.nspname = here AND c.relkind = 'r'
+  ) THEN
     RETURN;
   END IF;
-  IF to_regclass('${CORE_LEDGER}') IS NOT NULL THEN
-    RAISE EXCEPTION 'both ${RETIRED_CORE_LEDGER} and ${CORE_LEDGER} exist: drop the one that is not the ledger of this database before the kernel boots';
-  END IF;
-  ALTER TABLE ${RETIRED_CORE_LEDGER} RENAME TO ${CORE_LEDGER};
   IF EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relname = '${RETIRED_CORE_LEDGER}_pkey' AND n.nspname = current_schema()
+     WHERE c.relname = '${CORE_LEDGER}' AND n.nspname = here AND c.relkind = 'r'
   ) THEN
-    ALTER INDEX ${RETIRED_CORE_LEDGER}_pkey RENAME TO ${CORE_LEDGER}_pkey;
+    RAISE EXCEPTION 'both ${RETIRED_CORE_LEDGER} and ${CORE_LEDGER} exist: drop the one that is not the ledger of this database before the kernel boots';
+  END IF;
+  EXECUTE format('ALTER TABLE %I.%I RENAME TO %I', here, '${RETIRED_CORE_LEDGER}', '${CORE_LEDGER}');
+  IF EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relname = '${RETIRED_CORE_LEDGER}_pkey' AND n.nspname = here
+  ) THEN
+    EXECUTE format('ALTER INDEX %I.%I RENAME TO %I', here, '${RETIRED_CORE_LEDGER}_pkey', '${CORE_LEDGER}_pkey');
   END IF;
 END
 $$;
