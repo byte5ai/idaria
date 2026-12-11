@@ -61,6 +61,19 @@ const FROZEN: readonly FrozenName[] = [
     reason: 'the bypass reason in the privacy receipt, for the same reason as the key above',
   },
   {
+    // The root alone, closed by its quote or followed by the router it carries:
+    // `'/api/v1/<word>'`, and the line of the memory-surface inventory that names the mount.
+    pattern: new RegExp(`\\\\?/api\\\\?/v1\\\\?/${WORD}(?=['"\`]| mcpOAuthCallbackRouter)`, 'g'),
+    reason:
+      'the root the frozen callback path starts with: the kernel mounts the callback router on it and keeps it reserved, so no plugin can claim the path',
+  },
+  {
+    // The literal in quotes right after the fallback operator, as comments quote the removed tail.
+    pattern: new RegExp(`(?:\\|\\||\\?\\?) '${WORD}'|\\\`'${WORD}'\\\``, 'g'),
+    reason:
+      "comments that quote SERVICE_USER_KEY, the key of the instance's shared MCP token (frozen, see src/services/mcpSignInMode.ts)",
+  },
+  {
     pattern: new RegExp(`\\b0140_${WORD}_direct_sends\\b`, 'g'),
     reason: 'the file name of an applied migration; applied files are never renamed',
   },
@@ -126,28 +139,12 @@ const ALLOW_LIST: readonly AllowedPath[] = [
       "SERVICE_USER_KEY: the key of the instance's shared MCP token in mcp_oauth_tokens; a per-user key is an opaque identity-provider subject, so no other literal is provably free",
   },
   {
-    pattern: /^src\/(auth\/sessionIdentity|routes\/agentBuilder)\.ts$/,
-    reason: 'comments that quote that key literal',
-  },
-  {
     pattern: /^test\/(mcpOAuth|mcpOAuthDisconnect|mcpOAuthTokenState|mcpAuthDiscoveryUnavailable|mcpServerEndpointGuardRoute|agentRuntime\/mcpUserKeyProducer)\.test\.ts$/,
     reason: 'tests that store and resolve tokens under that key',
   },
   {
     pattern: /^test\/(mcpSourceSchema|mcpSignInModeBackfillMigration)\.pg\.test\.ts$/,
     reason: 'pg tests of the token table and of migration 0031, which matches that key',
-  },
-  {
-    pattern: /^src\/index\.ts$/,
-    reason: 'mounts the callback router on the root the frozen path starts with, and a comment quoting the key literal',
-  },
-  {
-    pattern: /^src\/platform\/publicPathGrants\.ts$/,
-    reason: 'keeps that root reserved, so no plugin can claim the callback path',
-  },
-  {
-    pattern: /^test\/(auth\/requestIdentity\.test|memoryAccess\/surfaceClassification)\.ts$/,
-    reason: 'mount the callback router as the kernel does',
   },
   {
     pattern: /^test\/adminFrozenNames\.test\.ts$/,
