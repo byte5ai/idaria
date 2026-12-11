@@ -1,7 +1,7 @@
 /**
  * ADR 0424 §4/§9 — a routine created in a web chat turn names the session's
  * account (`users.id`) as its originator, not the turn's User-Cluster id: a
- * real agent turn opened under `runAsWebSessionAccount`, the orchestrator's
+ * real agent turn opened under `runAsWebSessionAccount`, the agent runtime's
  * call audience, `currentOriginatorCandidate()` and the record
  * `manage_routine create` hands to the routine store.
  */
@@ -20,7 +20,7 @@ import {
 import type { RoutineRunner } from '../../src/plugins/routines/routineRunner.js';
 import type { CreateRoutineInput, Routine } from '../../src/plugins/routines/routineStore.js';
 import { runAsWebSessionAccount } from '../_helpers/kernelBootHandles.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const ACCOUNT = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 const CLUSTER = '9f8e7d6c-5b4a-4321-8fed-cba987654321';
@@ -86,7 +86,7 @@ async function createRoutineInWebTurn(session: { accountId: string; clusterId: s
     spec: manageRoutineToolSpec,
     handler: (input: unknown) => tool.handle(input),
   });
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: scriptedProvider([
       response(
         [
@@ -108,7 +108,7 @@ async function createRoutineInWebTurn(session: { accountId: string; clusterId: s
     nativeToolRegistry: registry,
   });
   await runAsWebSessionAccount(session, () =>
-    orchestrator.runTurn({ userMessage: 'make a weekly routine', userId: CLUSTER, origin: webAccountOrigin(CLUSTER), sessionScope: 's' }),
+    agentRuntime.runTurn({ userMessage: 'make a weekly routine', userId: CLUSTER, origin: webAccountOrigin(CLUSTER), sessionScope: 's' }),
   );
   return created;
 }

@@ -2,7 +2,7 @@
  * Privacy Shield v4 — Data-Plane Boundary: contract types.
  *
  * The single source of truth for the v4 surface. Every v4 module imports
- * from here; the orchestrator imports these (re-exported from the package
+ * from here; the agent runtime imports these (re-exported from the package
  * `index.ts`) through the privacy capability seam and never re-declares them.
  *
  * Design references:

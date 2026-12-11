@@ -1,7 +1,7 @@
 /**
  * #575 — durable handle→room bindings (migration 0036).
  *
- * The contract lives in `harness-orchestrator/src/attachmentBinding.ts`; this
+ * The contract lives in `harness-agent-runtime/src/attachmentBinding.ts`; this
  * is the Postgres side, built the same way as `PostgresGrantStore` and for the
  * same reasons:
  *

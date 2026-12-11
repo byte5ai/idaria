@@ -19,8 +19,8 @@ import { createDiscretionTurnState, readersOf, turnContext } from '@idaria/orche
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.js';
 import { parseQuietHours } from '../src/triggers/proactiveGate.js';
@@ -62,7 +62,7 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0094_proactive_recipient_profiles.sql'), 'utf8'));
     agentId = (await new ConfigStore(pool).createAgent({ slug: 'erika', name: 'Erika' })).id;
 

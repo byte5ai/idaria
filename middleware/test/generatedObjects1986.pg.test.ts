@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
+import { applyCoreMigrations } from '@idaria/orchestrator';
 import { Pool } from 'pg';
 
 import {
@@ -36,7 +36,7 @@ before(async () => {
   await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
   await bootstrap.end();
   pool = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${SCHEMA},public` });
-  await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+  await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
 });
 
 after(async () => {

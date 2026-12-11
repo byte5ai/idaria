@@ -28,7 +28,7 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import {
   createOperatorAgentsRouter,
@@ -258,7 +258,7 @@ describe('teams provisioning adopts the display name into the agent identity (#9
       reloads += 1;
       return Promise.resolve({ actions: [], platformChanged: false });
     },
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 
   before(async () => {
     const app = express();

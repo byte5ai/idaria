@@ -1,6 +1,6 @@
 /**
  * A single user/assistant exchange. Channels emit these as conversation
- * history; the orchestrator-extras topic-detector reads them; the kernel-
+ * history; the agent-runtime-extras topic-detector reads them; the kernel-
  * side ConversationHistoryStore stores them. The shape is the cross-package
  * contract — keep it stable.
  */

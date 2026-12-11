@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 import type { Step } from '@idaria/conductor-core';
 
 import {
@@ -43,8 +43,8 @@ interface FakeWorld {
   ran?: string[];
 }
 
-/** A registry with the real lookup semantics of `OrchestratorRegistry`. */
-function registry(world: FakeWorld): OrchestratorRegistry {
+/** A registry with the real lookup semantics of `AgentRuntimeRegistry`. */
+function registry(world: FakeWorld): AgentRuntimeRegistry {
   const entry = (slug: string) => ({
     agent: { slug, id: `id-${slug}` },
     bindings: Object.entries(world.bindings ?? {})
@@ -87,7 +87,7 @@ function registry(world: FakeWorld): OrchestratorRegistry {
     },
     get: (slug: string) => (isActive(slug) ? entry(slug) : undefined),
     list: () => world.active.map(entry),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 const defaultBotKey = (type: string): string | undefined =>

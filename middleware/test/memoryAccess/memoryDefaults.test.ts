@@ -24,8 +24,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const ORCHESTRATOR = 'packages/harness-orchestrator/src/plugin.ts';
-const EXTRAS = 'packages/harness-orchestrator-extras/src/plugin.ts';
+const AGENT_RUNTIME = 'packages/harness-agent-runtime/src/plugin.ts';
+const EXTRAS = 'packages/harness-agent-runtime-extras/src/plugin.ts';
 
 interface Pin {
   readonly name: string;
@@ -40,28 +40,28 @@ interface Pin {
 const PINS: readonly Pin[] = [
   {
     name: 'KG_ACL_AUTO_PROMOTE',
-    file: ORCHESTRATOR,
+    file: AGENT_RUNTIME,
     pattern: /process\.env\['KG_ACL_AUTO_PROMOTE'\] === undefined \? (\w+) :/,
     expected: 'true',
     meaning: 'significant turns become memories without anyone saving them (pinned, not decided)',
   },
   {
     name: 'KG_ACL_AUTO_PROMOTE_THRESHOLD',
-    file: ORCHESTRATOR,
+    file: AGENT_RUNTIME,
     pattern: /process\.env\['KG_ACL_AUTO_PROMOTE_THRESHOLD'\], ([\d.]+),/,
     expected: '0.7',
     meaning: 'significance a turn needs to be promoted',
   },
   {
     name: 'KG_DURABLE_AUTOPROMOTE',
-    file: ORCHESTRATOR,
+    file: AGENT_RUNTIME,
     pattern: /process\.env\['KG_DURABLE_AUTOPROMOTE'\] === undefined \? (\w+) :/,
     expected: 'true',
     meaning: 'high-significance reference memories become manually authored (always surfaced)',
   },
   {
     name: 'KG_DURABLE_AUTOPROMOTE_MIN_SIGNIFICANCE',
-    file: ORCHESTRATOR,
+    file: AGENT_RUNTIME,
     pattern: /process\.env\['KG_DURABLE_AUTOPROMOTE_MIN_SIGNIFICANCE'\], ([\d.]+),/,
     expected: '0.85',
     meaning: 'significance for durable auto-promotion',
@@ -112,7 +112,7 @@ const PINS: readonly Pin[] = [
   },
   {
     name: 'IDARIA_INJECTIVE_SCOPE_KEYS',
-    file: 'packages/harness-orchestrator/src/sessionLogger.ts',
+    file: 'packages/harness-agent-runtime/src/sessionLogger.ts',
     pattern: /return process\.env\['IDARIA_INJECTIVE_SCOPE_KEYS'\] === '(\w+)';/,
     expected: '1',
     meaning: "off unless '1': scope keys stay lossy (#575 Phase 2 decides)",
@@ -133,10 +133,10 @@ const PINS: readonly Pin[] = [
   },
   {
     name: 'contextMemory fallback without an agent row',
-    file: 'packages/harness-orchestrator/src/buildOrchestrator.ts',
+    file: 'packages/harness-agent-runtime/src/buildAgentRuntime.ts',
     pattern: /mode: config\.contextMemory \?\? '([\w-]+)',/,
     expected: 'off',
-    meaning: 'an orchestrator built without a context-memory mode does not bound recall (pinned, not decided)',
+    meaning: 'an agent runtime built without a context-memory mode does not bound recall (pinned, not decided)',
   },
 ];
 
@@ -197,8 +197,8 @@ describe('memory defaults (memory-ACL plan step 4c)', () => {
     }
     // ADR-0190 made the auto-merge switch a manifest field; its default is
     // pinned below, every other key must stay out of the manifests.
-    assert.deepEqual(found, ['harness-orchestrator-extras: kg_auto_merge_enabled'], 'a manifest names a memory default; pin its value here');
-    const extras = readFileSync(path.join(packages, 'harness-orchestrator-extras', 'manifest.yaml'), 'utf8');
+    assert.deepEqual(found, ['harness-agent-runtime-extras: kg_auto_merge_enabled'], 'a manifest names a memory default; pin its value here');
+    const extras = readFileSync(path.join(packages, 'harness-agent-runtime-extras', 'manifest.yaml'), 'utf8');
     assert.match(extras, /- key: "kg_auto_merge_enabled"\n(?:\s+.*\n)*?\s+default: "true"\n/, 'kg_auto_merge_enabled manifest default is on');
   });
 });

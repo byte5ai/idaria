@@ -42,7 +42,7 @@ import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
 const SLUG = 'general';
-/** A second active orchestrator, for the explicit-slug case. */
+/** A second active agent runtime, for the explicit-slug case. */
 const OTHER_SLUG = 'sales';
 const USER_ID = 'user-om82';
 
@@ -157,12 +157,12 @@ describe('OM-82 — routines principal on the HTTP chat path', () => {
       // Cold-start outreach to other people needs a channel governance source
       // the web chat does not have, so it stays closed.
       assert.equal(seen.canTargetOthers, false);
-      // #1598 — without the orchestrator's slug `manage_routine` refuses
-      // `create` whenever an orchestrator registry is wired.
+      // #1598 — without the agent runtime's slug `manage_routine` refuses
+      // `create` whenever an agent runtime registry is wired.
       assert.equal(seen.agentSlug, SLUG);
     });
 
-    it(`${route}: the principal names the orchestrator the request picked`, async () => {
+    it(`${route}: the principal names the agent runtime the request picked`, async () => {
       toolSawContext = undefined;
       sessionUser = USER_ID;
 

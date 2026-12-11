@@ -12,7 +12,7 @@ import type { ModelInfo } from '@idaria/llm-provider';
 
 import {
   ConfigValidationError,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   DEFAULT_MODEL_POLICY,
   parseModelPolicy,
@@ -23,7 +23,7 @@ import {
   MODEL_POLICY_TOOL_INCOMPATIBLE,
   validateModelPolicy,
   type ModelPolicyValidationContext,
-} from '../packages/harness-orchestrator/src/registry/modelPolicy.js';
+} from '../packages/harness-agent-runtime/src/registry/modelPolicy.js';
 
 const CATALOG: Record<string, ModelInfo> = {
   'anthropic:claude-opus-4-8': {

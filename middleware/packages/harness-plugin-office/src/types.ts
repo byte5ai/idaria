@@ -255,7 +255,7 @@ export interface RenderResult {
 }
 
 /** Payload carried inside the `NativeToolAttachment` (kind: `'file'`) that the
- *  orchestrator's attachment drain downcasts and maps onto an
+ *  agent runtime's attachment drain downcasts and maps onto an
  *  `OutgoingAttachment`. Kept structurally aligned with `OutgoingAttachment`
  *  so the mapping is a 1:1 field copy. */
 export interface OfficeFileAttachmentPayload {

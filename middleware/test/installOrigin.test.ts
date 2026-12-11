@@ -226,7 +226,7 @@ describe('#1089 · the env-driven bootstraps stamp bundled', () => {
 
 describe('#1089 · every fresh bootstrap write is stamped (source guard)', () => {
   // The runtime tests above reach only the exported installers. The other
-  // boot writes (orchestrator, orchestrator-extras, verifier, diagrams,
+  // boot writes (agent runtime, agent-runtime-extras, verifier, diagrams,
   // office) sit behind env and filesystem preconditions, so this reads bootstrap.ts
   // itself: a `registry.register({ … })` that does not start with a spread
   // creates a new entry and must say `origin: 'bundled'`; one that spreads an

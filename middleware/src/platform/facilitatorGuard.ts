@@ -189,7 +189,7 @@ export function foreignArchetypeGrants(
  * with the findings so the editor can point at them.
  */
 export function respondFacilitatorRefusal(res: Response, err: unknown): boolean {
-  // Matched on the stable `code`, not `instanceof`: the orchestrator package
+  // Matched on the stable `code`, not `instanceof`: the agent runtime package
   // can be loaded twice (source and build), and a refusal must not turn into
   // a 500 because the class came from the other copy.
   const code = (err as { code?: unknown } | null)?.code;

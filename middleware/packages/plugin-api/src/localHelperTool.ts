@@ -38,13 +38,13 @@ export interface LocalHelperToolResult {
   /**
    * Optional structured output (idaria UI, additive). Ignored by the existing
    * `string | LocalHelperToolResult` downcast in the helper runner; the
-   * canvas orchestrator (PR-9) is the first consumer that threads it.
+   * canvas agent runtime (PR-9) is the first consumer that threads it.
    */
   readonly structured?: StructuredToolOutput;
   /**
    * Optional runtime limit signal (plugin self-extension, Layer A — additive).
    * A tool that hits a structural wall (row cap, unsupported operation, …)
-   * sets this so the orchestrator can surface "this result is bounded — a
+   * sets this so the agent runtime can surface "this result is bounded — a
    * self-extension could lift it" instead of the agent treating partial data
    * as complete. Ignored by the legacy `string | LocalHelperToolResult`
    * downcast. See `./limitSignal.js`.

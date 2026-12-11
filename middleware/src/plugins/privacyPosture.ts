@@ -16,7 +16,7 @@ import type { PluginCatalog } from './manifestLoader.js';
  * The instance's Privacy Shield posture, for admins (#1507, #1508).
  *
  * - `shield_active`  a `privacy.redact@1` provider is published right now.
- *                    The orchestrator resolves it late and runs every turn
+ *                    The agent runtime resolves it late and runs every turn
  *                    UNMASKED when it is absent, so an uninstalled guard used
  *                    to switch the shield off without any surface saying so.
  * - `force_guarded`  `IDARIA_PRIVACY_FORCE_GUARDED` clamps every plugin to
@@ -180,7 +180,7 @@ export function privacyProviderIds(
 /**
  * #1507 — would uninstalling `pluginId` remove the last Privacy Shield
  * provider while the org policy `IDARIA_PRIVACY_FORCE_GUARDED` is on? The
- * orchestrator runs every turn unmasked without a provider, so the uninstall
+ * agent runtime runs every turn unmasked without a provider, so the uninstall
  * would void the policy without any setting saying so. Removing one of two
  * providers stays allowed.
  */

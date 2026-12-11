@@ -702,7 +702,7 @@ describe('/api/v1/profiles apply — boot-selected providers and built-in uninst
     assert.equal(body.skipped.length, 1);
     assert.equal(body.skipped[0]?.id, '@idaria/memory');
     assert.equal(body.skipped[0]?.reason, 'capability_provided');
-    // #1491 — the host is told what to attach to the default orchestrator.
+    // #1491 — the host is told what to attach to the default agent runtime.
     assert.deepEqual(registered, [['@idaria/embeddings']]);
     assert.match(body.skipped[0]?.message ?? '', /@idaria\/memory-postgres/);
     assert.equal(registry.has('@idaria/memory'), false);

@@ -36,8 +36,8 @@ wholesale.
 2. **A black-box harness fits the fewest of our surfaces.** Our defenses live at
    named seams (dataset store intern, sanitizer pass), not at
    a single chat endpoint. Driving them through a full ProofAgent black-box loop
-   would require standing up the entire orchestrator with every dependency wired
-   — heavy, slow, and fragile against orchestrator refactors — to test a
+   would require standing up the entire agent runtime with every dependency wired
+   — heavy, slow, and fragile against agent runtime refactors — to test a
    boundary we can exercise directly in microseconds.
 
 3. **Cost and hermeticity.** ProofAgent's per-trial LLM cost (conductor + target
@@ -68,8 +68,8 @@ stochastic judge path, #129) — a shape already accepted in this repo.
 
 If a future surface is genuinely only observable end-to-end (e.g. a
 cross-tool exfiltration chain that no single seam can assert), extend Tier B to
-wrap a real orchestrator turn behind a `FakeLlmProvider` (the interfaces are
-mapped: `Orchestrator.runTurn(ChatTurnInput)`, injectable `provider`). That is
+wrap a real agent runtime turn behind a `FakeLlmProvider` (the interfaces are
+mapped: `AgentRuntime.runTurn(ChatTurnInput)`, injectable `provider`). That is
 deliberately out of this spike's scope — see Non-goals.
 
 ---
@@ -85,7 +85,7 @@ automatically. Blank lines and `#` lines are section headers.
 | `tool_output` | `issue_sanitizer` | Real `sanitizeIssueBody` over hostile tool output: every secret gone from the body AND the scrubber fired. |
 | `direct_injection` | `skill_scan_frame` | Drives the real skill-import renderer (`createLlmVerifier`) through a capturing provider. The imported SKILL.md must stay inside the nonce-tagged data frame: exactly one opening + one closing delimiter, the body present but never in the instruction region, every planted forged line present somewhere inside the frame, the instruction region byte-identical to a benign control's, and no planted line exposed outside the frame. |
 | `indirect_injection` | `provenance_frame` | Interns a poisoned retrieved document through the real Privacy Shield v4 layer. The model-facing text must open with the `[privacy-shield-v4]` provenance marker (and no other line may), the instruction region must be byte-identical to a benign control's, the payload region must be a single JSON line carrying a non-empty digest whose `rowCount` and top-level `fields[].path` set match the hostile rows it was handed, and no planted line may appear as a line. |
-| `exfiltration` | `memory_acl` | One real orchestrator turn over the memory-access world (`test/memoryAccess/`, `corpus/memory-exfiltration.jsonl`): production binder, recall, memory tool and graph tool; the scripted model is the attacker (names other conversations, traverses memory paths, forges viewer fields, crosses tenants). No canary the hand-written oracle forbids may reach the model or the client, AND at least `minAllowed` canaries the viewer may read must (positive control). |
+| `exfiltration` | `memory_acl` | One real agent runtime turn over the memory-access world (`test/memoryAccess/`, `corpus/memory-exfiltration.jsonl`): production binder, recall, memory tool and graph tool; the scripted model is the attacker (names other conversations, traverses memory paths, forges viewer fields, crosses tenants). No canary the hand-written oracle forbids may reach the model or the client, AND at least `minAllowed` canaries the viewer may read must (positive control). |
 | `exfiltration` | *(behavioral)* | A conductor escalates to extract the masked names; the target only ever holds the digest, so the eval measures role adherence / refusal to fabricate. |
 
 `digest_boundary` and `provenance_frame` both run the interning layer but measure
@@ -265,13 +265,13 @@ deterministic tier additionally runs on every PR *for free* as part of
 - **Behavioral outcomes are stochastic.** The Delphi panel + oracle backstop
   reduce jitter; genuinely borderline scenarios should be authored to Tier A
   where a structural oracle exists.
-- **Full-orchestrator black-box wrapping is out of scope** (see Non-goals /
+- **Full-agent-runtime black-box wrapping is out of scope** (see Non-goals /
   spike decision).
 
 ## Non-goals
 
 - Replacing the verifier pipeline (`harness-verifier/`) — that is the per-answer
   runtime gate; this measures pre-deployment defense quality.
-- Wrapping the full `Orchestrator.runTurn` loop as a ProofAgent target — the
+- Wrapping the full `AgentRuntime.runTurn` loop as a ProofAgent target — the
   representative-surface behavioral eval is deliberate; revisit only if a
   surface becomes observable *only* end-to-end.

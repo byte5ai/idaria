@@ -3,7 +3,7 @@
  *
  * Phase-8 (OB-77) closes the gap between Phase-2 (implicit turn-stream capture)
  * and Phase-7 (explicit agent-driven `write_process`). After every tool_result
- * the orchestrator runs a pipeline of `NudgeProvider`s. Providers inspect the
+ * the agent runtime runs a pipeline of `NudgeProvider`s. Providers inspect the
  * turn (tool-trace, KG-state, processMemory) and may emit a single `Nudge`
  * which is appended to the tool_result content as a `<nudge>` block. The agent
  * (or the channel renderer) acts on it via the optional CTA.
@@ -12,7 +12,7 @@
  * 1. **Read-only service access** — providers receive typed read-only
  *    services (`NudgeStateReader`, optional `ProcessMemoryService` for
  *    canonical-hash lookups). They MUST NOT mutate state. Mutations go
- *    through `NudgeStateStore` (orchestrator-internal) or via the
+ *    through `NudgeStateStore` (agent-runtime-internal) or via the
  *    published Service capability the CTA invokes (e.g. `processMemory.write`).
  *    Note: deviation from the HANDOFF sketch which proposed a raw `pg.Pool` —
  *    consuming services keeps `plugin-api` driver-free, matching the
@@ -42,12 +42,12 @@ export const NUDGE_STATE_SERVICE_NAME = 'nudgeStateStore';
 export const NUDGE_STATE_CAPABILITY = 'nudgeStateStore@1';
 
 /**
- * Side-channel service for plugins that activate BEFORE the orchestrator
- * but want to contribute providers. The orchestrator pulls this list at
+ * Side-channel service for plugins that activate BEFORE the agent runtime
+ * but want to contribute providers. The agent runtime pulls this list at
  * its own activate-time and merges entries into its NudgeRegistry —
- * solves the activation-order problem (orchestrator-extras publishes
- * `contextRetriever@1` which the orchestrator needs, so extras runs
- * first; without this side-channel the orchestrator's registry would be
+ * solves the activation-order problem (agent-runtime-extras publishes
+ * `contextRetriever@1` which the agent runtime needs, so extras runs
+ * first; without this side-channel the agent runtime's registry would be
  * empty at the moment extras tries to register against it). Service
  * value is a `readonly NudgeProvider[]`.
  */
@@ -57,7 +57,7 @@ export const NUDGE_PROVIDERS_CAPABILITY = 'nudgeProviders@1';
 /**
  * Parsed shape of a `<nudge>` block, suitable for channel renderers.
  * Mirrors the on-the-wire XML emitted by `serialiseNudge` in the
- * orchestrator pipeline. Channel renderers (Web NudgeCard, Teams
+ * agent runtime pipeline. Channel renderers (Web NudgeCard, Teams
  * Adaptive-Card) consume this instead of parsing XML themselves.
  */
 export interface ParsedNudge {
@@ -208,7 +208,7 @@ export interface ReadonlyToolTraceEntry {
   readonly status: 'ok' | 'error';
   /**
    * Optional domain bucket for trigger heuristics (e.g. `'confluence'`,
-   * `'odoo'`, `'memory'`). Populated by the orchestrator when the tool's
+   * `'odoo'`, `'memory'`). Populated by the agent runtime when the tool's
    * plugin declares it; otherwise undefined.
    */
   readonly domain?: string;
@@ -291,7 +291,7 @@ export interface NudgeEvaluationInput {
   /** Typed as the read-only view; providers cannot mutate lifecycle state. */
   readonly nudgeStateStore: NudgeStateReader;
   /**
-   * Optional `processMemory@1` handle. Present when the orchestrator booted
+   * Optional `processMemory@1` handle. Present when the agent runtime booted
    * with a durable provider; absent on in-memory backends. The lead
    * heuristic uses it for canonical-query-hash + dedup-conflict probes.
    */
@@ -301,7 +301,7 @@ export interface NudgeEvaluationInput {
 /**
  * A pluggable nudge source. Stateless in itself — all persistence flows
  * through the `NudgeStateStore` capability. Implementations live in
- * extras packages (`harness-orchestrator-extras` for the built-in
+ * extras packages (`harness-agent-runtime-extras` for the built-in
  * `palaia.process-promote`); operators can publish more via plugins.
  */
 export interface NudgeProvider {
@@ -314,7 +314,7 @@ export interface NudgeProvider {
 }
 
 /**
- * Registry surface providers are published to. The orchestrator pipeline
+ * Registry surface providers are published to. The agent runtime pipeline
  * reads `list()` once per tool_result and iterates with early-exit.
  */
 export interface NudgeRegistry {
@@ -326,7 +326,7 @@ export interface NudgeRegistry {
   list(): readonly NudgeProvider[];
 }
 
-/** Default registry — published by orchestrator boot; plugins call `register`. */
+/** Default registry — published by agent runtime boot; plugins call `register`. */
 export class InMemoryNudgeRegistry implements NudgeRegistry {
   private readonly providers: NudgeProvider[] = [];
 

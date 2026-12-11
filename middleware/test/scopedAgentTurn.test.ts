@@ -386,7 +386,7 @@ describe('#2090 every provider passes the gate', () => {
     'packages/llm-adapter-openai/src/openaiProvider.ts',
     'packages/llm-adapter-openai-responses/src/responsesProvider.ts',
     'src/platform/claudeCliAdapter.ts',
-    'packages/harness-orchestrator/src/cliChatAgent.ts',
+    'packages/harness-agent-runtime/src/cliChatAgent.ts',
   ];
   const DELEGATES: Record<string, string> = {
     'packages/llm-provider-api/src/types.ts': 'the interface itself',

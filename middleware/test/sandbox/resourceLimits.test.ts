@@ -14,7 +14,7 @@ import {
 /**
  * Hard container ceilings shared by every `docker run` site (sandbox +
  * publish). The resolver is the ONE place a limit value is validated; the
- * backends and the orchestrator config reader all go through it, so these
+ * backends and the agent runtime config reader all go through it, so these
  * cases are the contract: setting > env > default per field, and a value that
  * would mean "unlimited" to Docker (0, negative, junk) never reaches argv.
  */

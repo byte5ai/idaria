@@ -12,7 +12,7 @@ import type { AgentSpeaker, Contribution } from '@idaria/plugin-api';
 import {
   contributionModelText,
   splitContributionModelText,
-} from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
+} from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
 import {
   MAX_KEPT_CONTRIBUTION_CHARS,
   MAX_KEPT_CONTRIBUTIONS,
@@ -20,8 +20,8 @@ import {
   noteReceivedContribution,
   receivedContributionsField,
   type ReceivedContributions,
-} from '../../packages/harness-orchestrator/src/consultation/receivedContributions.js';
-import { withoutAnswer } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
+} from '../../packages/harness-agent-runtime/src/consultation/receivedContributions.js';
+import { withoutAnswer } from '../../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
 
 const speaker = (displayName: string): AgentSpeaker => ({ kind: 'agent', agentId: 'h', slug: 'hr', displayName });
 const delivered = (id: string, name: string): Contribution => ({

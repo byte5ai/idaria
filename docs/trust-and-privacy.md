@@ -67,7 +67,7 @@ without a receipt.
   could not all confirm with a note saying so, and lets an answer that matched
   no pattern go out unchecked
   ([`harness-verifier`](../middleware/packages/harness-verifier),
-  [`verifierService.ts`](../middleware/packages/harness-orchestrator/src/verifierService.ts))
+  [`verifierService.ts`](../middleware/packages/harness-agent-runtime/src/verifierService.ts))
 - **Office files**: `create_xlsx` / `create_docx` build real spreadsheets and
   documents server-side, resolving dataset rows without routing them through the
   model; the spreadsheet application calculates the formulas when it opens the

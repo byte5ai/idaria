@@ -56,12 +56,12 @@ function relativeToScope(prefix: string, abs: string): string {
 }
 
 /**
- * The per-plugin, per-orchestrator scope that BOTH `ctx.memory`
+ * The per-plugin, per-agent scope that BOTH `ctx.memory`
  * (`createMemoryAccessor`) and the scoped `memory` tool view
  * (`createPluginMemoryToolStore`) resolve against. One function, so the two
  * paths cannot disagree about where a plugin's memory lives:
  *
- *   /memories/orchestrators/<agentSlug>/plugins/<pluginId>
+ *   /memories/private/<agentSlug>/plugins/<pluginId>
  *
  * The slug is resolved per call; `undefined` (no turn) ⇒ `'default'`. The
  * pre-isolation tree `/memories/agents/<pluginId>` is offered as a READ-ONLY
@@ -80,7 +80,7 @@ function pluginMemoryScope(
   const legacyPrefix = pluginWidePrefix(pluginId);
   return () => {
     const slug = resolveAgentSlug() ?? 'default';
-    const prefix = `/memories/orchestrators/${slug}/plugins/${pluginId}`;
+    const prefix = `/memories/private/${slug}/plugins/${pluginId}`;
     return slug === 'default' ? { prefix, legacyPrefix } : { prefix };
   };
 }
@@ -182,27 +182,27 @@ function createScopedMemoryAccessor(
 
 /**
  * Builds a MemoryAccessor that routes all reads/writes into a per-plugin,
- * **per-orchestrator** subtree of the host's MemoryStore:
+ * **per-agent** subtree of the host's MemoryStore:
  *
- *   /memories/orchestrators/<agentSlug>/plugins/<pluginId>/...
+ *   /memories/private/<agentSlug>/plugins/<pluginId>/...
  *
- * The owning orchestrator (Agent) is resolved at CALL time via
+ * The owning agent runtime (Agent) is resolved at CALL time via
  * `resolveAgentSlug` (backed by the turn-context Agent slug), so the same
  * plugin invoked under two different Agents writes to two disjoint trees —
- * strict per-orchestrator isolation, even for a plugin both Agents enable.
+ * strict per-agent isolation, even for a plugin both Agents enable.
  * Outside a turn (activate-time writes, ad-hoc) the slug falls back to
  * `'default'`, preserving single-agent behaviour.
  *
  * Isolation is **structural**: the accessor cannot produce an absolute path
- * outside the plugin's per-orchestrator scope. Plugins cannot see each
- * other's — or another orchestrator's — memory because the accessor they
+ * outside the plugin's per-agent scope. Plugins cannot see each
+ * other's — or another agent runtime's — memory because the accessor they
  * receive has no API to ask for it.
  *
- * Back-compat: before per-orchestrator isolation, plugin memory lived at
- * `/memories/agents/<pluginId>/...` (orchestrator-agnostic). For the default
+ * Back-compat: before per-agent isolation, plugin memory lived at
+ * `/memories/agents/<pluginId>/...` (agent-runtime-agnostic). For the default
  * Agent only, READ operations fall back to that legacy tree on a miss so
  * pre-isolation data stays reachable without a migration. Writes always go to
- * the new per-orchestrator path.
+ * the new per-agent path.
  *
  * Path rules (unchanged):
  *   - Input is relative (`notes.md`, `subdir/a.txt`).
@@ -214,7 +214,7 @@ export function createMemoryAccessor(opts: {
   pluginId: string;
   store: MemoryStore;
   /**
-   * Resolves the active orchestrator (Agent) slug for the current turn —
+   * Resolves the active agent runtime (Agent) slug for the current turn —
    * typically `() => turnContext.currentAgentSlug()`. `undefined` (no turn
    * context) falls back to the `'default'` Agent.
    */
@@ -276,8 +276,8 @@ const MEMORIES_ROOT = '/memories';
  * `ctx.tools.invoke('memory', …)` (#909): the kernel runs a
  * `MemoryToolHandler` over this view, so a plugin replaying a memory-tool
  * call gets the exact replies of the model-facing tool, but only ever inside
- * `/memories/orchestrators/<agentSlug>/plugins/<pluginId>/`. Same bijection
- * idea as `OrchestratorMemoryNamespacer` for Agents, minus the shared
+ * `/memories/private/<agentSlug>/plugins/<pluginId>/`. Same bijection
+ * idea as `AgentMemoryNamespacer` for Agents, minus the shared
  * pass-through segments — a plugin has no business in `core`/`sessions`.
  *
  * Path rules:

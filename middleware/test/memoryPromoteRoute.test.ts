@@ -51,7 +51,7 @@ const TEAM_KEY = 'teams~team-alpha-bbbb2222';
 
 const CHANNEL_ROOT = `/memories/contexts/${SLUG}/channel/${CHANNEL_KEY}`;
 const TEAM_ROOT = `/memories/contexts/${SLUG}/team/${TEAM_KEY}`;
-const AGENT_ROOT = `/memories/orchestrators/${SLUG}`;
+const AGENT_ROOT = `/memories/private/${SLUG}`;
 
 interface Harness {
   url: (slug?: string) => string;

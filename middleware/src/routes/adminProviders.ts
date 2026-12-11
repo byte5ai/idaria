@@ -2,7 +2,7 @@
  * `/api/v1/admin/providers` — the backend for the dedicated "Modelle"
  * (models/providers) admin page (S6 of the LLM-provider plan). Deliberately
  * SEPARATE from the generic settings catalog: the operator manages many
- * providers + many models here, and per-orchestrator provider/model selection
+ * providers + many models here, and per-agent provider/model selection
  * lives on this page (not buried in the per-plugin settings panel).
  *
  * GET  /                 → providers (from the global model registry, with
@@ -153,7 +153,7 @@ async function storeProviderOAuthTokens(
     Date.now(),
   );
   if (deps.reactivate) {
-    // Capture order (#1394): the orchestrator captures the verifier's and
+    // Capture order (#1394): the agent runtime captures the verifier's and
     // extras' services in its own activate(), so it is rebuilt last.
     const installed = LLM_PLUGINS.map((d) => d.id).filter((id) =>
       deps.installedRegistry.has(id),
@@ -351,10 +351,10 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
           requiresTools: p.requiresTools === true,
           // #1583 — the plugin cannot run on the subscription CLI at all.
           rejectsSubscriptionCli: p.rejectsSubscriptionCli === true,
-          // surface the orchestrator's per-turn routing flag so the page can show
+          // surface the agent runtime's per-turn routing flag so the page can show
           // /edit it directly (it gets force-disabled on a non-Anthropic switch).
           ...(p.id === '@idaria/orchestrator'
-            ? { modelRouting: readStringConfig(cfg, 'orchestrator_model_routing') ?? 'false' }
+            ? { modelRouting: readStringConfig(cfg, 'model_routing') ?? 'false' }
             : {}),
         };
       });

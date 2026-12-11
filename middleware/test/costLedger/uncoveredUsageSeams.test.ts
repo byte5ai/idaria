@@ -16,8 +16,8 @@ import {
 } from '@idaria/usage-telemetry';
 import type { Pool } from 'pg';
 
-import { completeWithFallback, streamMessageEvents } from '../../packages/harness-orchestrator/src/streaming.js';
-import { usageContextFromTurn } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { completeWithFallback, streamMessageEvents } from '../../packages/harness-agent-runtime/src/streaming.js';
+import { usageContextFromTurn } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import type { Plugin } from '../../src/api/admin-v1.js';
 import { BuilderAgent } from '../../src/plugins/builder/builderAgent.js';
 import { DraftStore } from '../../src/plugins/builder/draftStore.js';
@@ -30,7 +30,7 @@ import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 /**
  * #1390 / #1392 — LLM calls the cost ledger used to miss or could not attribute:
- *   - the orchestrator's buffered path (`completeWithFallback`, behind
+ *   - the agent runtime's buffered path (`completeWithFallback`, behind
  *     `runTurn()`: routines, scheduled runs, `ChatAgent.chat()`) wrote no row;
  *   - plugin `ctx.llm` calls only logged their token counts;
  *   - builder turns ran without a turn scope, so their rows had NULL
@@ -112,19 +112,19 @@ function rateLimitedProvider(id: string): LlmProvider {
 
 const req = (model: string): LlmRequest => ({ model, maxTokens: 16, messages: [] });
 
-describe('#1390 — the buffered orchestrator path writes a ledger row', () => {
-  it('writes one orchestrator row per successful complete(), with cache writes', async () => {
+describe('#1390 — the buffered agent runtime path writes a ledger row', () => {
+  it('writes one agent runtime row per successful complete(), with cache writes', async () => {
     setUsageContextProvider(() => ({ turnId: 'turn-r', sessionId: 'routine:abc' }));
     await completeWithFallback({
       provider: respondingProvider('anthropic'),
       request: req('claude-sonnet-5-5'),
-      streamLabel: 'orchestrator',
+      streamLabel: 'agent-runtime',
     });
 
     const rows = await flushedRows();
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.equal(row?.[COL.source], 'orchestrator');
+    assert.equal(row?.[COL.source], 'agent-runtime');
     assert.equal(row?.[COL.model], 'claude-sonnet-5-5');
     assert.equal(row?.[COL.provider], 'anthropic');
     assert.equal(row?.[COL.inputTokens], 100);
@@ -138,7 +138,7 @@ describe('#1390 — the buffered orchestrator path writes a ledger row', () => {
       provider: rateLimitedProvider('anthropic'),
       request: req('claude-sonnet-5-5'),
       fallback: { provider: respondingProvider('openai'), request: req('gpt-5.4') },
-      streamLabel: 'orchestrator',
+      streamLabel: 'agent-runtime',
     });
 
     const rows = await flushedRows();
@@ -154,7 +154,7 @@ describe('#1390 — the buffered orchestrator path writes a ledger row', () => {
       provider: respondingProvider('anthropic'),
       request: req('claude-sonnet-5-5'),
       fallback: { provider: respondingProvider('openai'), request: req('gpt-5.4'), health },
-      streamLabel: 'orchestrator',
+      streamLabel: 'agent-runtime',
     });
 
     const rows = await flushedRows();
@@ -195,7 +195,7 @@ describe('#1390 — the buffered orchestrator path writes a ledger row', () => {
     await completeWithFallback({
       provider: respondingProvider('claude-cli'),
       request: req('sonnet'),
-      streamLabel: 'orchestrator',
+      streamLabel: 'agent-runtime',
     });
     assert.equal((await flushedRows()).length, 0);
   });
@@ -335,7 +335,7 @@ describe('#1392 — builder turns carry turn_id and session_id', () => {
     await draftStore.open();
     try {
       const draft = await draftStore.create('tester@example.com', 'Usage Draft');
-      // The real provider the orchestrator plugin registers, minus its module:
+      // The real provider the agent runtime plugin registers, minus its module:
       // `usageContextFromTurn` over the turn scope the builder opens.
       setUsageContextProvider(() =>
         usageContextFromTurn(turnContext.current() as Parameters<typeof usageContextFromTurn>[0]),

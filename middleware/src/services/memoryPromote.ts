@@ -19,7 +19,7 @@ import type { MemoryStore } from '@idaria/plugin-api';
  *   (b) provenance frontmatter (`promoted-from` / `promoted-by` /
  *       `promoted-at`) in every promoted markdown file;
  *   (c) a structured `[security-audit]` log line, the idiom
- *       `buildOrchestrator.ts` already uses (there is no central audit bus).
+ *       `buildAgentRuntime.ts` already uses (there is no central audit bus).
  *
  * Like {@link file://./memoryPurge.ts}, this runs on the ROOT (undecorated)
  * `MemoryStore`: promotion crosses the scopes a `ScopedMemoryStore` enforces,
@@ -30,7 +30,7 @@ import type { MemoryStore } from '@idaria/plugin-api';
  *
  * Physical layout:
  *
- *   /memories/orchestrators/<slug>/...                 — agent tier
+ *   /memories/private/<slug>/...                 — agent tier
  *   /memories/contexts/<slug>/team/<ctxKey>/...        — team tier
  *   /memories/contexts/<slug>/channel/<ctxKey>/...     — channel tier
  *   /memories/contexts/<slug>/user/<ctxKey>/...        — user tier
@@ -118,7 +118,7 @@ export interface PromoteOptions {
 }
 
 const MEMORIES_ROOT = '/memories';
-const AGENT_TIER_ROOT = `${MEMORIES_ROOT}/orchestrators`;
+const AGENT_TIER_ROOT = `${MEMORIES_ROOT}/private`;
 const CONTEXTS_ROOT = `${MEMORIES_ROOT}/contexts`;
 
 /** Central promotion audit log (spec §6a). Shared `core` namespace. */

@@ -9,16 +9,16 @@ import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
 import {
-  type OrchestratorDeps,
-} from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
+  type AgentRuntimeDeps,
+} from '../../packages/harness-agent-runtime/src/buildAgentRuntime.js';
 
-import { agentDeps, fakeNativeToolRegistry } from './orchestratorActivateFixture.js';
-import { buildOrchestratorForAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { agentDeps, fakeNativeToolRegistry } from './agentRuntimeActivateFixture.js';
+import { buildAgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * OM-104 — the turn budget's precedence: an operator setting beats the
  * environment variable beats the built-in default. The setting is the new half
- * (the LLM-access page writes `cli_turn_seconds`, `buildOrchestratorForAgent`
+ * (the LLM-access page writes `cli_turn_seconds`, `buildAgentRuntime`
  * converts it to `spawnTimeoutMs`); these pin the resolver it feeds so a stale
  * deployment variable can never silently overrule the page.
  */
@@ -56,11 +56,11 @@ describe('OM-104 — CLI turn budget precedence', () => {
 
   it('the budget the production build installs wins over the environment', () => {
     // #1077 — this case used to recompute `Math.trunc(s * 1000)` itself, so a
-    // unit change in `buildOrchestrator.ts` left it green. It now reads the
+    // unit change in `buildAgentRuntime.ts` left it green. It now reads the
     // value the real construction path installs on the CliChatAgent and feeds
     // exactly that into the resolver the agent calls at spawn time.
-    const deps: OrchestratorDeps = {
-      provider: { id: 'claude-cli' } as unknown as OrchestratorDeps['provider'],
+    const deps: AgentRuntimeDeps = {
+      provider: { id: 'claude-cli' } as unknown as AgentRuntimeDeps['provider'],
       knowledgeGraph: {} as KnowledgeGraph,
       memoryStore: {} as MemoryStore,
       entityRefBus: {} as EntityRefBus,
@@ -69,7 +69,7 @@ describe('OM-104 — CLI turn budget precedence', () => {
       responseGuard: () => undefined,
       privacyGuard: () => undefined,
     };
-    const built = buildOrchestratorForAgent(
+    const built = buildAgentRuntime(
       {
         agentId: 'cli',
         model: 'opus-cli',

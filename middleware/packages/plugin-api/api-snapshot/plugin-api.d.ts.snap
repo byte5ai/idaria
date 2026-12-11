@@ -2147,7 +2147,7 @@ finishedAt: string;
 durationMs: number;
 status: RunStatus;
 iterations: number;
-orchestratorToolCalls: RunToolCall[];
+agentToolCalls: RunToolCall[];
 agentInvocations: RunAgentInvocation[];
 error?: string;
 model?: string;
@@ -2209,7 +2209,7 @@ export interface RunTraceView {
 turn: GraphNode;
 run: GraphNode;
 user?: GraphNode;
-orchestratorToolCalls: RunToolCallView[];
+agentToolCalls: RunToolCallView[];
 agentInvocations: RunAgentInvocationView[];
 }
 export interface SessionSummary {
@@ -4107,13 +4107,13 @@ readonly email: string;
 readonly by: 'aadObjectId';
 readonly aadObjectId: string;
 };
-export type RoutineOrchestratorProfile = 'bare' | 'inherit';
+export type RoutineAgentProfile = 'bare' | 'inherit';
 export declare const COLD_START_TARGET_KIND: "coldStart";
 export interface ColdStartTarget {
 readonly kind: typeof COLD_START_TARGET_KIND;
 readonly channel: string;
 readonly recipient: RoutineRecipient;
-readonly orchestratorProfile: RoutineOrchestratorProfile;
+readonly agentProfile: RoutineAgentProfile;
 readonly createdBy: {
 readonly tenant: string;
 readonly userId: string;
@@ -4129,7 +4129,7 @@ createdBy: {
 tenant: string;
 userId: string;
 };
-orchestratorProfile?: RoutineOrchestratorProfile;
+agentProfile?: RoutineAgentProfile;
 }): ColdStartTarget | null;
 
 // ===== routinesIntegration.d.ts =====

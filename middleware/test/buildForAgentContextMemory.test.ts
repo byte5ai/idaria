@@ -5,16 +5,16 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentRow,
   ConfigSnapshot,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   buildForAgent,
   diffSnapshots,
-} from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+} from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 
 /**
  * W5 memory-ACL — the `agents.context_memory` switch actually switching
@@ -47,7 +47,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -58,7 +58,7 @@ function deps(): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
@@ -77,13 +77,13 @@ function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
 
 const RUNTIME = { model: 'm', maxTokens: 100, maxToolIterations: 4 };
 
-/** The binder the Orchestrator was built with — the thing the mode decides.
+/** The binder the agent runtime was built with — the thing the mode decides.
  *  Same structural-cast convention as the identity and routing guards. */
 function binderModeOf(built: ReturnType<typeof buildForAgent>): unknown {
-  const orchestrator = built.orchestrator as unknown as {
+  const agentRuntime = built.agentRuntime as unknown as {
     memoryBinder?: { mode?: unknown };
   };
-  return orchestrator.memoryBinder?.mode;
+  return agentRuntime.memoryBinder?.mode;
 }
 
 test('the agent row decides the context-memory mode of the built agent', () => {

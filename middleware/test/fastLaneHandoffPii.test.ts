@@ -22,7 +22,7 @@ import {
   FAST_LANE_HANDOFF_OMITTED_OUTPUT,
   fastLaneCallOf,
   fastLaneToolResultNote,
-} from '../packages/harness-orchestrator/src/fastLaneHandoff.js';
+} from '../packages/harness-agent-runtime/src/fastLaneHandoff.js';
 
 const MAX = FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS;
 const DEPARTMENTS = ['Research', 'Sales', 'Logistics'];

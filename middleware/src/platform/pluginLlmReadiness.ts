@@ -30,7 +30,7 @@ import {
  * LLM-consuming plugins whose provider/model is operator-selectable. The
  * provider key is the standardized `llm_provider` (S4b) for all; the model key
  * differs per plugin. `extraOnSwitch` is applied when assigning — e.g. the
- * orchestrator's per-turn model routing must be OFF for a non-Anthropic
+ * agent runtime's per-turn model routing must be OFF for a non-Anthropic
  * provider, else it would emit Claude model ids to a non-Claude provider.
  */
 export interface LlmPluginDesc {
@@ -66,10 +66,10 @@ export const LLM_PLUGINS: ReadonlyArray<LlmPluginDesc> = [
   {
     id: '@idaria/orchestrator',
     label: 'Agent runtime',
-    modelKeys: ['orchestrator_model'],
+    modelKeys: ['model'],
     // Per-turn Sonnet/Opus routing only makes sense within Anthropic; the
     // default chatAgent path now accepts the subscription CLI via Shape 3.
-    extraOnNonAnthropic: { orchestrator_model_routing: 'false' },
+    extraOnNonAnthropic: { model_routing: 'false' },
   },
   {
     id: '@idaria/verifier',
@@ -79,7 +79,7 @@ export const LLM_PLUGINS: ReadonlyArray<LlmPluginDesc> = [
     // `claude-cli` before asking the kernel provider pool (ADR-0215) and never
     // publishes `verifier@1` there. The assignment is refused.
     rejectsSubscriptionCli: true,
-    // The orchestrator captures the `verifier` bundle in its own activate().
+    // The agent runtime captures the `verifier` bundle in its own activate().
     capturedBy: '@idaria/orchestrator',
   },
   {
@@ -87,10 +87,10 @@ export const LLM_PLUGINS: ReadonlyArray<LlmPluginDesc> = [
     label: 'Background-Scorer',
     modelKeys: ['fact_extractor_model', 'topic_classifier_model'],
     // OM-102 / #1076 — extras' provider candidate chain falls back to the
-    // orchestrator's assignment (`INHERITS_PROVIDER_FROM_PLUGIN_ID` in
+    // agent runtime's assignment (`INHERITS_PROVIDER_FROM_PLUGIN_ID` in
     // `@idaria/orchestrator-extras`; a drift test keeps the two equal).
     inheritsProviderFrom: '@idaria/orchestrator',
-    // ...and the orchestrator captures extras' `knowledgeGraph` (scorer
+    // ...and the agent runtime captures extras' `knowledgeGraph` (scorer
     // wrapper), `factExtractor`, `contextRetriever`, excerpt extractor and
     // `sessionBriefing` in its own activate() (#1394).
     capturedBy: '@idaria/orchestrator',
@@ -305,17 +305,17 @@ export async function resolvePluginLlmReadiness(
 
 /**
  * OM-75 / OM-78 (#1000, #1001) — WHY the agent runtime is down, for the
- * `multi_orchestrator_unavailable` 503 the readiness banner probes.
+ * `management_layer_unavailable` 503 the readiness banner probes.
  *
  * The banner used to render one fixed text ("no key or subscription yet") for
  * every 503. In the round-4 beta test that text was wrong at the moment it
  * mattered: the tester HAD a working subscription login, and what was missing
- * was the orchestrator's provider assignment (`llm_provider` still on the
+ * was the agent runtime's provider assignment (`llm_provider` still on the
  * default `anthropic`, for which no key exists). Two different remedies, one
  * message. This verdict tells them apart:
  *
  *   - `no_llm_access`  → no provider has any credential (key, OAuth, CLI login)
- *   - `no_assignment`  → some provider has access, but the one the orchestrator
+ *   - `no_assignment`  → some provider has access, but the one the agent runtime
  *                        is assigned to does not
  *   - `unknown`        → access and assignment line up; the runtime is down
  *                        for another reason (DATABASE_URL, boot, crash)
@@ -326,7 +326,7 @@ export interface RuntimeReadinessCauseInputs {
   /** Credential verdict per provider id, as `resolveProviderVerification`
    *  reports it. Any status other than `no_key` counts as "has access". */
   readonly providerStatuses: ReadonlyMap<string, ProviderVerification['status']>;
-  /** The provider the orchestrator is assigned to (`llm_provider`, defaulted). */
+  /** The provider the agent runtime is assigned to (`llm_provider`, defaulted). */
   readonly assignedProvider: string;
 }
 
@@ -349,15 +349,15 @@ export interface RuntimeReadinessCauseDeps extends PluginLlmReadinessDeps {
    *  admin derives this from `listModels()`; passing it in keeps this module
    *  free of the model registry. */
   readonly providerIds: readonly string[];
-  /** The orchestrator plugin's installed config (`llm_provider` is read from
+  /** The agent runtime plugin's installed config (`llm_provider` is read from
    *  it). `undefined` when the plugin is not installed. */
-  readonly orchestratorConfig: Record<string, unknown> | undefined;
+  readonly agentRuntimeConfig: Record<string, unknown> | undefined;
 }
 
 /**
  * I/O wrapper around `computeRuntimeReadinessCause`: resolves every provider's
  * verdict WITHOUT touching the network (cached probes, durable records, one
- * CLI detection), reads the orchestrator's assignment, and never throws — a
+ * CLI detection), reads the agent runtime's assignment, and never throws — a
  * failure inside the lookup degrades to `unknown`, because this only decorates
  * an error response that is being sent anyway.
  */
@@ -379,7 +379,7 @@ export async function resolveRuntimeReadinessCause(
       }),
     );
     const assignedProvider =
-      readStringConfig(deps.orchestratorConfig ?? {}, 'llm_provider') ??
+      readStringConfig(deps.agentRuntimeConfig ?? {}, 'llm_provider') ??
       DEFAULT_PROVIDER;
     return computeRuntimeReadinessCause({
       providerStatuses: new Map(entries),

@@ -6,7 +6,7 @@
  *
  * It implements the S3 store's contract from `@idaria/diagrams`
  * (`exists` / `put` / `getStream`), so every consumer of the `tigrisStore`
- * service (the orchestrator's attachment reader, the Teams attachment store)
+ * service (the agent runtime's attachment reader, the Teams attachment store)
  * works against it unchanged. That includes the edges: the same default
  * content type on `put`, and a miss that `isNotFound()` recognises.
  *

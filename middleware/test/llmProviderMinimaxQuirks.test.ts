@@ -97,7 +97,7 @@ test('quirks: max_completion_tokens replaces max_tokens, tool_choice dropped, ex
 test('#1211 dropToolChoice is reported as capabilities.toolChoiceNone === false', () => {
   // The quirk strips `tool_choice` from the body, so a caller asking for
   // `{ type: 'none' }` gets no suppression at all. Callers that rely on
-  // suppression for correctness (the orchestrator's finalize pass) read this
+  // suppression for correctness (the agent runtime's finalize pass) read this
   // flag and send no tools instead — so the capability must not claim support.
   const quirked = createOpenAiProvider({
     client: mockClient({}, okCompletion()),

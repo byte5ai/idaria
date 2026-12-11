@@ -10,17 +10,17 @@ import {
   absentKernelCapabilities,
   composeCliSystemPrompt,
   resolveCliSpawnTimeoutMs,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type {
   CliChatAgentDeps,
   CliSpawnLogger,
   CliTurnCards,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { CliIncompatibleError } from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
-import { KERNEL_NATIVE_TOOL_NAMES } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-orchestrator/src/replayedAnswerNote.js';
+import { CliIncompatibleError } from '../../packages/harness-agent-runtime/src/cliSpawnGate.js';
+import { KERNEL_NATIVE_TOOL_NAMES } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-agent-runtime/src/replayedAnswerNote.js';
 import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
 import { resetModelGatewayForTests, setModelCallHalts } from '../_helpers/modelGatewayHandles.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
@@ -602,7 +602,7 @@ describe('CliChatAgent CLI process boundary (OM-81, OM-83)', () => {
   });
 
   // The phrase table lives in cliChatAgent while the canonical name list lives
-  // in orchestrator.ts; nothing ties them at compile time. This guards the
+  // in agentRuntime.ts; nothing ties them at compile time. This guards the
   // drift: every kernel native must have exactly one honesty phrase, or an
   // absent capability would go unmentioned and the "Gespeichert!" lie returns.
   it('has one absence phrase per kernel-native tool', () => {
@@ -770,7 +770,7 @@ describe('StreamJsonParser foreign tool marking (OM-81)', () => {
  * Issue #1102 Stage 2b — a choice card / follow-up chips / calendar slot picker
  * scheduled by a kernel-native tool on the subscription-CLI path has to reach
  * the `done` event, or the card the model asked for never renders. The CLI owns
- * its own loop, so `streamTurn` drains the orchestrator's per-turn card state
+ * its own loop, so `streamTurn` drains the agent runtime's per-turn card state
  * (via the `drainTurnCards` dep) exactly once and merges it onto `done`.
  */
 describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
@@ -1399,7 +1399,7 @@ describe('CliChatAgent conversation memory (#1087)', () => {
       ],
     });
 
-    // A channel dispatcher (`createOrchestratorDispatcher`) `yield*`s the stream
+    // A channel dispatcher (`createChannelDispatcher`) `yield*`s the stream
     // with no turnContext wrapper, so the generator body is resumed OUTSIDE the
     // turn's context. The handle must still be found.
     let stream: AsyncGenerator<ChatStreamEvent> | undefined;

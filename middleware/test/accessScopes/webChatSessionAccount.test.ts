@@ -16,7 +16,7 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
 import { currentWebSessionAccount } from '@idaria/orchestrator';
 import type { ChatAgent, ChatStreamEvent, ChatTurnResult } from '@idaria/orchestrator';
 
-import { callAudienceForTurn } from '../../packages/harness-orchestrator/src/turnCallAudience.js';
+import { callAudienceForTurn } from '../../packages/harness-agent-runtime/src/turnCallAudience.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';

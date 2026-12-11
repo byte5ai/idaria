@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 import type { WorkflowGraph } from '@idaria/conductor-core';
 
 import { applyGraphPatches, emptyGraph } from '../src/conductor/graphPatch.js';
 import { ConductorBuilderAgent, ConductorBuilderUnavailableError, parseTurnResponse } from '../src/conductor/builderAgent.js';
 import { userTemplateVisible } from '../src/conductor/templateCatalog.js';
-import { CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE } from '../packages/harness-orchestrator/src/cliChatAgent.js';
-import { PROMPT_MASK_BLOCKED_ANSWER } from '../packages/harness-orchestrator/src/orchestrator.js';
+import { CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE } from '../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { PROMPT_MASK_BLOCKED_ANSWER } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import type { TemplateSummary } from '../src/conductor/templateCatalog.js';
 
 // Conductor US7 — conversational builder: pure patch algebra + the stateless turn (graph,message)→(graph,reply).
@@ -178,9 +178,9 @@ describe('parseTurnResponse', () => {
   });
 });
 
-// ── stub orchestrator registry ──────────────────────────────────────────────
+// ── stub agent runtime registry ──────────────────────────────────────────────
 
-function stubRegistry(responses: string[]): { registry: OrchestratorRegistry; calls: () => number; prompts: string[] } {
+function stubRegistry(responses: string[]): { registry: AgentRuntimeRegistry; calls: () => number; prompts: string[] } {
   let i = 0;
   const prompts: string[] = [];
   const registry = {
@@ -199,7 +199,7 @@ function stubRegistry(responses: string[]): { registry: OrchestratorRegistry; ca
         },
       },
     }),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
   return { registry, calls: () => i, prompts };
 }
 
@@ -702,14 +702,14 @@ describe('ADR-0012 — the builder runs on the instance default agent', () => {
           ? { built: { bundle: { agent: { chat: async () => ({ text: JSON.stringify({ reply: 'ok', patches: [] }) }) } } } }
           : undefined;
       },
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
     await agent.runTurn({ viewer: 'operator', message: 'hi' });
     assert.deepEqual([...new Set(asked)], ['assistant']);
   });
 
   it('refuses loudly when no default agent is set', async () => {
-    const registry = { instanceDefaultSlug: () => undefined, get: () => undefined } as unknown as OrchestratorRegistry;
+    const registry = { instanceDefaultSlug: () => undefined, get: () => undefined } as unknown as AgentRuntimeRegistry;
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
     await assert.rejects(() => agent.runTurn({ viewer: 'operator', message: 'hi' }), /no default agent is set/);
   });

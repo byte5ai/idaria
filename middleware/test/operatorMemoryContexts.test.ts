@@ -74,7 +74,7 @@ async function makeHarness(
     await store.createFile(`${TEAM_ROOT}/runbook.md`, 'team runbook\n');
     // Decoys the guard must never reach.
     await store.createFile(
-      `/memories/orchestrators/${SLUG}/private.md`,
+      `/memories/private/${SLUG}/private.md`,
       AGENT_TIER_SECRET,
     );
     await store.createFile('/memories/core/kernel.md', KERNEL_SECRET);
@@ -241,7 +241,7 @@ describe('operator memory-contexts scope guard', () => {
   const escapes: ReadonlyArray<{ label: string; path: string; leak: string }> = [
     {
       label: 'a traversal out of the root',
-      path: `${CONTEXTS_ROOT}/../orchestrators/${SLUG}/private.md`,
+      path: `${CONTEXTS_ROOT}/../agentRuntimes/${SLUG}/private.md`,
       leak: AGENT_TIER_SECRET,
     },
     {
@@ -256,7 +256,7 @@ describe('operator memory-contexts scope guard', () => {
     },
     {
       label: 'a sibling tree of the root',
-      path: `/memories/orchestrators/${SLUG}`,
+      path: `/memories/private/${SLUG}`,
       leak: AGENT_TIER_SECRET,
     },
     {

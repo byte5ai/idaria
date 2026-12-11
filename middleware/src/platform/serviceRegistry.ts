@@ -213,7 +213,7 @@ export class ServiceRegistry {
 
   /**
    * #1860 — names `owner` provided that another registration currently
-   * wraps (a `replace` on top of its provide, e.g. orchestrator-extras around
+   * wraps (a `replace` on top of its provide, e.g. agent-runtime-extras around
    * `knowledgeGraph`). Tearing `owner` down cannot free such a name: its
    * dispose leaves the wrapper in place, so a fresh activation hits the
    * duplicate check, and consumers keep the wrapper around the old instance.
@@ -228,7 +228,7 @@ export class ServiceRegistry {
 
   /**
    * OB-71 (palaia capture-pipeline): swap an already-registered provider
-   * for a wrapped variant. Used by the orchestrator-extras plugin to
+   * for a wrapped variant. Used by the agent-runtime-extras plugin to
    * replace `knowledgeGraph` with a `CaptureFilteringKnowledgeGraph` that
    * decorates the original. Throws if no provider exists yet (use
    * `provide` for the first registration).

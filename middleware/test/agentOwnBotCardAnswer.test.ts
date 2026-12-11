@@ -3,7 +3,7 @@
  *
  * The chain end to end with a `tg:` key and the real registry lookup:
  *   1. the agent's bot is an identity row (`agent_channel_identities`, here as
- *      a snapshot row) → `OrchestratorRegistry.channelIdentityFor` = `tg:<id>`;
+ *      a snapshot row) → `AgentRuntimeRegistry.channelIdentityFor` = `tg:<id>`;
  *   2. the agent posts a poll; Telegram declares no poll, so the kernel posts
  *      it as numbered text through exactly that bot (`asChannelKey`) and keeps
  *      the question open;
@@ -21,10 +21,10 @@ import type { ConversationSendProvider, TargetedMessage } from '@idaria/channel-
 import type { LlmProvider } from '@idaria/llm-provider';
 import { InMemoryNudgeRegistry, type EntityRefBus, type KnowledgeGraph, type MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 import { ConversationMessageHub } from '../src/channels/conversationMessages/hub.js';
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
@@ -50,7 +50,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     provider: {} as LlmProvider,
     knowledgeGraph: {} as KnowledgeGraph,
@@ -75,14 +75,14 @@ const mira: AgentRow = {
   updatedAt: new Date(0),
 };
 
-async function registryWithMiraBot(): Promise<OrchestratorRegistry> {
+async function registryWithMiraBot(): Promise<AgentRuntimeRegistry> {
   const snapshot: ConfigSnapshot = {
     agents: [mira],
     agentPlugins: [],
     channelBindings: [],
     channelIdentities: [{ channelType: 'telegram', channelKey: MIRA_BOT, agentId: MIRA_ID }],
   };
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     { loadSnapshot: () => Promise.resolve(snapshot) } as unknown as ConfigStore,
     deps(),
     { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },

@@ -122,7 +122,7 @@ export async function activate(
   // channelId)`; for this plugin's id (`@idaria/channel-api`: no dotted
   // segment, already lowercase) that is the id verbatim, and the router now
   // sets the matching `IncomingTurn.channelKey` of `key:<uuid>`. Binding a row
-  // therefore routes real turns instead of the fallback orchestrator.
+  // therefore routes real turns instead of the fallback agent runtime.
   const channelType = ctx.agentId;
   const directory = createApiChannelDirectory({
     apiKeys,

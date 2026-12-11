@@ -6,7 +6,7 @@ import type { AgentPluginBindingStore } from '../src/plugins/installService.js';
 import { createPendingBindingPurge } from '../src/plugins/pendingBindingPurge.js';
 
 /**
- * #1070 (OM-95 follow-up) — bootstrap removes plugins before the orchestrator
+ * #1070 (OM-95 follow-up) — bootstrap removes plugins before the agent runtime
  * has provided its `configStore`, so the `agent_plugins` purge is queued and
  * drained later. These tests pin the queue's contract: nothing is lost while
  * the store is absent, every id is purged exactly once when it appears, and a
@@ -93,7 +93,7 @@ describe('createPendingBindingPurge (#1070)', () => {
     assert.ok(String(log.mock.calls[0]?.arguments[0]).includes('a'));
     assert.deepEqual(calls, []);
     // The KG can still publish a graphPool from a vault-stored DSN without
-    // DATABASE_URL, so the orchestrator store may appear later on this host.
+    // DATABASE_URL, so the agent runtime store may appear later on this host.
     assert.deepEqual([...queue.pending()], ['a']);
 
     current = store;
@@ -170,7 +170,7 @@ describe('createPendingBindingPurge (#1070)', () => {
     queue.enqueue('gone');
     await queue.flush();
 
-    // The operator reinstalls one of them while the orchestrator store is
+    // The operator reinstalls one of them while the agent runtime store is
     // still missing; the bindings it gets from here on are fresh consent.
     installed.add('reinstalled');
     current = store;
@@ -190,8 +190,8 @@ describe('createPendingBindingPurge (#1070)', () => {
  * The tests above drive the queue directly, so they stay green whatever
  * `index.ts` does with it. Pin the host wiring by reading the source (same
  * style as agentIdentityBootRecompose.test.ts — importing it boots the whole
- * middleware): bootstrap enqueues, the boot flush runs after the orchestrator
- * activation, and an orchestrator (re)activation drains what is still queued.
+ * middleware): bootstrap enqueues, the boot flush runs after the agent runtime
+ * activation, and an agent runtime (re)activation drains what is still queued.
  */
 describe('#1070 boot wiring — pendingBindingPurge in index.ts', () => {
   const indexSource = (): Promise<string> =>
@@ -212,11 +212,11 @@ describe('#1070 boot wiring — pendingBindingPurge in index.ts', () => {
     }
   });
 
-  it('drains the queue on an orchestrator (re)activation and checks the registry', async () => {
+  it('drains the queue on an agent runtime (re)activation and checks the registry', async () => {
     const src = await indexSource();
     assert.match(
       src,
-      /await toolPluginRuntime\.activate\(agentId\);[^}]{0,400}?if \(agentId === ORCHESTRATOR_PLUGIN_ID\) \{\s*await pendingBindingPurge\.flush\(\);/,
+      /await toolPluginRuntime\.activate\(agentId\);[^}]{0,400}?if \(agentId === AGENT_RUNTIME_PLUGIN_ID\) \{\s*await pendingBindingPurge\.flush\(\);/,
     );
     assert.match(src, /isInstalled: \(pluginId\) => installedRegistry\.has\(pluginId\)/);
   });

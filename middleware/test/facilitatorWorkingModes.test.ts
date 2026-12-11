@@ -18,14 +18,14 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { workingModesKeepingIdentity } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
+import { workingModesKeepingIdentity } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
 import {
   ARCHETYPE_OMISSIONS,
   archetypeOmits,
-} from '../packages/harness-orchestrator/src/registry/archetype.js';
-import { FACILITATOR_NEUTRALITY_BLOCK } from '../packages/harness-orchestrator/src/registry/facilitatorNeutrality.js';
-import { findWorkingModeIdentityReplacement } from '../packages/harness-orchestrator/src/workingModeIdentity.js';
-import { routeTurnWorkingMode, withWorkingMode } from '../packages/harness-orchestrator/src/workingModes.js';
+} from '../packages/harness-agent-runtime/src/registry/archetype.js';
+import { FACILITATOR_NEUTRALITY_BLOCK } from '../packages/harness-agent-runtime/src/registry/facilitatorNeutrality.js';
+import { findWorkingModeIdentityReplacement } from '../packages/harness-agent-runtime/src/workingModeIdentity.js';
+import { routeTurnWorkingMode, withWorkingMode } from '../packages/harness-agent-runtime/src/workingModes.js';
 import { composeAgentIdentityPrompt } from '../src/services/agentIdentityPrompt.js';
 import { workingModeIssues } from '../src/services/workingModeContract.js';
 

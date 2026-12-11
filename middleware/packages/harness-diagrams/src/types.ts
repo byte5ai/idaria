@@ -1,6 +1,6 @@
 /**
  * Public types for the diagram-rendering subsystem. Kept in a separate module
- * so both the service and the Orchestrator tool can import them without pulling
+ * so both the service and the agent runtime tool can import them without pulling
  * in the AWS SDK or undici transitively.
  */
 

@@ -61,11 +61,11 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'the one module that spells the retired environment variables, to refuse boot by name',
   },
   {
-    pattern: /^packages\/harness-orchestrator\/src\/retiredConfigKeys\.ts$/,
-    reason: 'the one module that spells the retired orchestrator config key, to refuse activation by name',
+    pattern: /^packages\/harness-agent-runtime\/src\/retiredConfigKeys\.ts$/,
+    reason: 'the one module that spells the retired agent runtime config key, to refuse activation by name',
   },
   {
-    pattern: /^packages\/harness-orchestrator\/src\/cliSpawnGate\.ts$/,
+    pattern: /^packages\/harness-agent-runtime\/src\/cliSpawnGate\.ts$/,
     reason: "the Claude Code CLI's own tool name on the deny list and the comment about it: a third-party concept",
   },
   {

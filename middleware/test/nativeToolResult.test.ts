@@ -10,7 +10,7 @@
  *    carries it again.
  *  - `structured` — never reaches the model.
  *
- * Drives the REAL `Orchestrator` under the REAL `VerifierService`. All values
+ * Drives the REAL `AgentRuntime` under the REAL `VerifierService`. All values
  * are synthetic.
  */
 
@@ -25,7 +25,7 @@ import {
   type NativeToolResult,
 } from '@idaria/plugin-api';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { invokePluginTool } from '../src/platform/pluginToolInvoker.js';
 import {
   REQUEST,
@@ -129,7 +129,7 @@ describe('a native tool’s structured result in a turn', () => {
 
     const terminal = doneOf(await drain(t.service.chatStream(REQUEST)));
 
-    const calls = terminal?.runTrace?.orchestratorToolCalls ?? [];
+    const calls = terminal?.runTrace?.agentToolCalls ?? [];
     assert.deepEqual(calls.map((c) => c.postcondition), [{ issues: ['partner: missing'] }]);
   });
 

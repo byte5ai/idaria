@@ -41,8 +41,8 @@ import type { ChannelProviderRegistry } from './sessionCapabilities/providerRegi
 import type { ConversationSendRegistry } from './conversationSendRegistry.js';
 
 /**
- * Orchestrator adapter the CoreApi delegates to. Intentionally narrow — we
- * don't leak the full Orchestrator class into channels. Slice 2.3 can widen
+ * Agent runtime adapter the CoreApi delegates to. Intentionally narrow — we
+ * don't leak the full AgentRuntime class into channels. Slice 2.3 can widen
  * this when Teams actually needs tool-trace or verifier data.
  */
 export interface TurnDispatcher {
@@ -62,7 +62,7 @@ export interface TurnDispatcher {
     /**
      * US7 per-binding routing — the `channel_bindings.channel_key` for this
      * turn (defaulted to the conversation id by the core). Paired with
-     * `channelType` to look up the bound Agent's scoped orchestrator.
+     * `channelType` to look up the bound Agent's scoped agent runtime.
      */
     channelKey?: string;
     userRef: ChannelUserRef;
@@ -71,7 +71,7 @@ export interface TurnDispatcher {
     /**
      * idaria UI: the TargetRef of the element a structured UI action
      * originated from (protocol 1.0 §5.1). Untyped at this layer; the
-     * canvas-aware orchestrator narrows it. Classic channels never set it.
+     * canvas-aware agent runtime narrows it. Classic channels never set it.
      */
     target?: unknown;
   }): AsyncIterable<ChatStreamEvent>;
@@ -244,7 +244,7 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
   const api: CoreApi = {
     ...(opts.channelIdentityLinks ? { channelIdentityLinks: opts.channelIdentityLinks } : {}),
     handleTurnStream(turn: IncomingTurn): AsyncIterable<ChatStreamEvent> {
-      // Scope the orchestrator turn by the channel-specific conversation id.
+      // Scope the agent runtime turn by the channel-specific conversation id.
       // v1 strategy: `${channelId}::${conversationId}` — stable, unique per
       // chat thread per channel, survives restarts (same mapping yields the
       // same scope, so memory/graph continue to accumulate context).
@@ -515,7 +515,7 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
 }
 
 /**
- * #1086 — run an orchestrator stream inside the routines principal.
+ * #1086 — run an agent runtime stream inside the routines principal.
  *
  * `routineTurnContext.run()` does not drop in around the call: this method
  * returns an AsyncIterable, not a promise, so wrapping the call would only
@@ -553,7 +553,7 @@ function withRoutineTurnScope(
       });
     },
     // A consumer that breaks early (the canvas channel does) must still close
-    // the orchestrator stream, or its `finally` cleanup never runs. Closing
+    // the agent runtime stream, or its `finally` cleanup never runs. Closing
     // happens inside the scope too: that cleanup is still part of the turn and
     // may touch the same per-turn state the body did. Closing or throwing
     // BEFORE the first pull opens nothing — there is no turn to scope, and
@@ -582,7 +582,7 @@ function withRoutineTurnScope(
 
   // ONE iterator, handed out on every `[Symbol.asyncIterator]()` call — an
   // async generator returns `this` too. Building fresh state per call would
-  // turn a second `for await` over the same value into a SECOND orchestrator
+  // turn a second `for await` over the same value into a SECOND agent runtime
   // turn (a second model run, a second reply) where the dispatcher's own
   // generator would have reported `done` immediately.
   return { [Symbol.asyncIterator]: () => iterator };

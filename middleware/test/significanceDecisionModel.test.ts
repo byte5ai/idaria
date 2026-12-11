@@ -1,7 +1,7 @@
 /**
  * Significance scorer on `decisionModel@1`: one batch (`significant` yes/no →
  * score, `entry_type` choice) instead of the LLM call; the LLM stays the
- * fallback. Plus the orchestrator-extras kill switches
+ * fallback. Plus the agent-runtime-extras kill switches
  * (`recall_decision_model`, `significance_decision_model`) through the real
  * `activate()`.
  */
@@ -14,8 +14,8 @@ import YAML from 'yaml';
 import type { LlmProvider, LlmProviderPool, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import type { DecisionBatchRequest, DecisionModelService } from '@idaria/plugin-api';
 
-import { activate } from '../packages/harness-orchestrator-extras/src/plugin.js';
-import { createHaikuSignificanceScorer } from '../packages/harness-orchestrator-extras/src/significanceScorer.js';
+import { activate } from '../packages/harness-agent-runtime-extras/src/plugin.js';
+import { createHaikuSignificanceScorer } from '../packages/harness-agent-runtime-extras/src/significanceScorer.js';
 import { fakePluginContext } from './_helpers/fakePluginContext.js';
 
 function recordingLlm(reply = '{"score":0.3,"entry_type":"memory"}'): LlmProvider & {
@@ -124,7 +124,7 @@ describe('significance scorer · decisionModel@1', () => {
   });
 });
 
-describe('orchestrator-extras · decision model kill switches', () => {
+describe('agent-runtime-extras · decision model kill switches', () => {
   function kernelPool(complete: (req: LlmRequest) => Promise<LlmResponse>): LlmProviderPool {
     return {
       get: async (id: string) => (id === 'anthropic' ? ({ id, complete } as unknown as LlmProvider) : undefined),
@@ -185,7 +185,7 @@ describe('orchestrator-extras · decision model kill switches', () => {
 
   it('the manifest declares decisionModel@1 and both switches (boolean, default on)', () => {
     const manifest = YAML.parse(
-      readFileSync(new URL('../packages/harness-orchestrator-extras/manifest.yaml', import.meta.url), 'utf8'),
+      readFileSync(new URL('../packages/harness-agent-runtime-extras/manifest.yaml', import.meta.url), 'utf8'),
     ) as {
       optional_requires: string[];
       setup: { fields: Array<{ key: string; type: string; default?: string; label: Record<string, string>; help: Record<string, string> }> };

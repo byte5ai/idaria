@@ -11,9 +11,9 @@ import {
   CALLER_PRIVACY_HELPER_DIRECTIVE,
   callerPrivacyTools,
   withCallerPrivacyDispatch,
-} from '../../packages/harness-orchestrator/src/cliCallerPrivacy.js';
-import type { LoopbackDispatch } from '../../packages/harness-orchestrator/src/cliMemoryTool.js';
-import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
+} from '../../packages/harness-agent-runtime/src/cliCallerPrivacy.js';
+import type { LoopbackDispatch } from '../../packages/harness-agent-runtime/src/cliMemoryTool.js';
+import type { PrivacyTurnHandle } from '../../packages/harness-agent-runtime/src/privacyHandle.js';
 
 const REAL = 'Marc Demo';
 const SURROGATE = 'PLATZHALTER-NAME-1';

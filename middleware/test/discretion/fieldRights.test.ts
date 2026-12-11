@@ -10,7 +10,7 @@
  *  - `deliver_data` delivers no rows.
  *
  * Each case runs against the same room without the denial as its control.
- * Built orchestrator with the REAL privacy-guard service, scripted models.
+ * Built agent runtime with the REAL privacy-guard service, scripted models.
  */
 
 import assert from 'node:assert/strict';
@@ -54,7 +54,7 @@ import { firingFieldClasses, roomFieldClasses } from '../../src/triggers/kernelE
 import { text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
 import { runWithSeededDiscretion } from '../_helpers/kernelBootHandles.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const PERSONAL = fieldCapability('personal');
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */
@@ -132,8 +132,8 @@ function readingModel(requests: string[]): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function hrOrchestrator(provider: LlmProvider, denied?: string, extra: Record<string, unknown> = {}): Orchestrator {
-  return new Orchestrator({
+function hrAgentRuntime(provider: LlmProvider, denied?: string, extra: Record<string, unknown> = {}): AgentRuntime {
+  return new AgentRuntime({
     provider,
     model: 'test',
     maxTokens: 1024,
@@ -209,8 +209,8 @@ describe('field rights per audience member: pure parts', () => {
 
 const SALARY = 'Jana Beispiel verdient E13';
 
-/** An orchestrator whose recall brings back a turn labelled `classification:personal`. */
-function recallingOrchestrator(denied?: string): Orchestrator {
+/** An agent runtime whose recall brings back a turn labelled `classification:personal`. */
+function recallingAgentRuntime(denied?: string): AgentRuntime {
   const recalled: LabelSet = unionLabels([
     { kind: 'context', key: 'telegram:group-1', readers: readersOf(MEMBERS) },
     { kind: 'classification', class: 'personal' },
@@ -221,7 +221,7 @@ function recallingOrchestrator(denied?: string): Orchestrator {
     persistLabels: async () => undefined,
     audit: () => undefined,
   };
-  return new Orchestrator({
+  return new AgentRuntime({
     provider: echoingProvider([], () => `Kurz: ${SALARY}`),
     model: 'test',
     maxTokens: 1024,
@@ -249,7 +249,7 @@ describe('field rights per audience member: through a real turn (criterion 18)',
   it('criterion 18: under an operator bypass the model gets the field only when every member may know it', async () => {
     const withheld: string[] = [];
     const resultWithheld = await inGroup(() =>
-      hrOrchestrator(readingModel(withheld), 'c').chat(groupInput('Wie lautet die E-Mail von Jana?')),
+      hrAgentRuntime(readingModel(withheld), 'c').chat(groupInput('Wie lautet die E-Mail von Jana?')),
     );
     assert.ok(withheld.length >= 2, 'the model read the record and answered');
     assert.ok(withheld.every((r) => !r.includes(RAW_EMAIL)), 'mask at entry: the bypass did not apply');
@@ -258,7 +258,7 @@ describe('field rights per audience member: through a real turn (criterion 18)',
     // Control: nobody denied — the operator's bypass applies as before.
     const allowed: string[] = [];
     const resultAllowed = await inGroup(() =>
-      hrOrchestrator(readingModel(allowed), undefined).chat(groupInput('Wie lautet die E-Mail von Jana?')),
+      hrAgentRuntime(readingModel(allowed), undefined).chat(groupInput('Wie lautet die E-Mail von Jana?')),
     );
     assert.ok(allowed.some((r) => r.includes(RAW_EMAIL)), 'the bypass applies when everyone may know it');
     assert.match(resultAllowed.text, new RegExp(RAW_EMAIL.replace(/\./g, '\\.')));
@@ -266,7 +266,7 @@ describe('field rights per audience member: through a real turn (criterion 18)',
 
   it('criterion 18: prompt surrogates are restored only when every member may know the field', async () => {
     const build = (denied?: string) =>
-      new Orchestrator({
+      new AgentRuntime({
         provider: echoingProvider([], (email) => `Notiert: ${email}`),
         model: 'test',
         maxTokens: 1024,
@@ -287,15 +287,15 @@ describe('field rights per audience member: through a real turn (criterion 18)',
   });
 
   it('criterion 18: an answer carrying the classification label is refused as a whole for such a room', async () => {
-    const refused = await inGroup(() => recallingOrchestrator('c').chat(groupInput('Was verdient Jana?')));
+    const refused = await inGroup(() => recallingAgentRuntime('c').chat(groupInput('Was verdient Jana?')));
     assert.equal(refused.text.includes('E13'), false, 'nothing of it reaches the room');
-    const answered = await inGroup(() => recallingOrchestrator(undefined).chat(groupInput('Was verdient Jana?')));
+    const answered = await inGroup(() => recallingAgentRuntime(undefined).chat(groupInput('Was verdient Jana?')));
     assert.match(answered.text, /E13/);
   });
 
   it('criterion 18: on the streaming path the done event is refused as a whole too', async () => {
     const doneOf = async (denied?: string) => {
-      const events = await inGroup(() => drain(recallingOrchestrator(denied).chatStream(groupInput('Was verdient Jana?'))));
+      const events = await inGroup(() => drain(recallingAgentRuntime(denied).chatStream(groupInput('Was verdient Jana?'))));
       const done = events.find((e) => e.type === 'done');
       assert.ok(done && done.type === 'done');
       return done;
@@ -372,7 +372,7 @@ describe('field rights travel with a trigger (criterion 18)', () => {
     ...(fieldClasses ? { fieldClasses } : {}),
   });
   const firing = () =>
-    new Orchestrator({
+    new AgentRuntime({
       provider: echoingProvider([], (email) => `Erinnerung: ${email}`),
       model: 'test',
       maxTokens: 1024,
@@ -441,7 +441,7 @@ describe('a firing reads field rights now, never wider than at creation (criteri
   });
 
   it('criterion 18: the firing turn does not restore a field a reader lost since the trigger was set', async () => {
-    const firing = new Orchestrator({
+    const firing = new AgentRuntime({
       provider: echoingProvider([], (email) => `Erinnerung: ${email}`),
       model: 'test',
       maxTokens: 1024,
@@ -479,7 +479,7 @@ describe('contribution header by provenance (spec §5.4 step 4)', () => {
       },
       classifyError: () => ({ retryable: false, kind: 'other' as const }),
     } as unknown as LlmProvider;
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider,
       model: 'test',
       maxTokens: 1024,
@@ -497,7 +497,7 @@ describe('contribution header by provenance (spec §5.4 step 4)', () => {
       agentId: 'mira',
       privacyGuard: () => countingService().service,
     } as never);
-    await orchestrator.chat({ userMessage: 'Frag nach', sessionScope: 's', userId: 'a' } as never);
+    await agentRuntime.chat({ userMessage: 'Frag nach', sessionScope: 's', userId: 'a' } as never);
     assert.ok(requests.length >= 2);
     assert.ok(requests.every((r) => !r.includes(RAW_EMAIL)), 'the forged header was masked like any result');
   });

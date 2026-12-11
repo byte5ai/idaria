@@ -23,7 +23,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import { RunTraceCollector } from '../packages/harness-orchestrator/src/runTraceCollector.js';
+import { RunTraceCollector } from '../packages/harness-agent-runtime/src/runTraceCollector.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
 import { NodePropsSchemaByType } from '../packages/harness-knowledge-graph-neon/src/schema.js';
 import type { RunTrace } from '../packages/plugin-api/src/knowledgeGraph.js';
@@ -40,7 +40,7 @@ function baseTrace(over: Partial<RunTrace> = {}): RunTrace {
     durationMs: 2000,
     status: 'success',
     iterations: 1,
-    orchestratorToolCalls: [],
+    agentToolCalls: [],
     agentInvocations: [],
     ...over,
   };

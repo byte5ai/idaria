@@ -2,7 +2,7 @@ import type { TurnRecord } from './turnRecords.js';
 /**
  * Shared type definitions for the answer-verifier pipeline.
  *
- * The pipeline consumes an orchestrator answer + run-trace, extracts
+ * The pipeline consumes an agent runtime answer + run-trace, extracts
  * factual claims, and produces a Verdict that decides whether the answer
  * is released, blocked for retry, or released with a disclaimer.
  *
@@ -48,7 +48,7 @@ export interface OdooRecordRef {
 export type Aggregation = 'sum' | 'count' | 'avg' | 'max' | 'min';
 
 /**
- * A single factual claim extracted from the orchestrator answer.
+ * A single factual claim extracted from the agent runtime answer.
  *
  * `value` is the structured representation (number, ISO date, id) when we
  * could parse one out of `text`; otherwise it stays undefined and the
@@ -253,7 +253,7 @@ export type VerifierSkipReason =
 export type VerifierUnavailableReason = 'extractor_error' | 'pipeline_error' | 'privacy_shield';
 
 /**
- * Aggregated result the orchestrator consumes. Bound to evidence:
+ * Aggregated result the agent runtime consumes. Bound to evidence:
  *  - `approved` — every extracted claim was checked and is `verified`, at
  *    least one (the claim list is typed non-empty, so an empty `approved`
  *    cannot be built).
@@ -318,7 +318,7 @@ export interface VerifierInput {
   /**
    * Names of every tool / helper actually invoked in THIS turn.
    * Example: ["query_odoo_accounting", "memory"]. Used by the trace-cross-
-   * check rule: if the orchestrator makes an Odoo-numeric claim without
+   * check rule: if the agent runtime makes an Odoo-numeric claim without
    * having called any `query_odoo_*` tool in the same turn, the claim is
    * a context-block replay (or hallucination) and we flag it as
    * contradicted — not merely unverified.
@@ -464,7 +464,7 @@ export type VerifierBadge =
  *  - a disclaimer without a single verified claim — it confirms nothing and
  *    is badged `unverified` / `unavailable`, not `partial`;
  *  - `skipped` / `unavailable` — nothing checkable is not uncertainty.
- * A resample is a second paid orchestrator turn, so the gate stays narrow.
+ * A resample is a second paid agent runtime turn, so the gate stays narrow.
  * The VerifierService and tests share this one definition.
  */
 export function isBorderlineVerdict(verdict: VerifierVerdict): boolean {

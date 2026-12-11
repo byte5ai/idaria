@@ -13,7 +13,7 @@ import type { Severity } from './skillVerdict.js';
  * content_hash (the ingested ZIP's sha256) + verifier_version, cached
  * cache-aside so re-installing the same bytes never re-scans. The graph-
  * backed implementation lives in
- * `middleware/packages/harness-orchestrator/src/registry/agentGraphStore.ts`.
+ * `middleware/packages/harness-agent-runtime/src/registry/agentGraphStore.ts`.
  *
  * Advisory-only v1: `scheduleScan` runs strictly AFTER a successful ingest,
  * never inline, and never throws — a scanner outage degrades to a

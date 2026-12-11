@@ -134,7 +134,7 @@ Netz für alles, was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe 
 
 **Agentenmodell (verbindlich):** Wer Agenten, Plugins, Kanäle, Modelle, Routing, Memory,
 Trigger oder Antwortdarstellung anfasst, liest vorher `docs/terminology.md` und die ADRs
-0012–0022 in `docs/adr/` (virtuelle Mitarbeiter, kein Orchestrator-Agent, Plugins nur als
+0012–0022 in `docs/adr/` (virtuelle Mitarbeiter, keine Agentenlaufzeit-Agent, Plugins nur als
 Lieferform, Archetypen, Model-Gateway, Konsultation, Diskretion, Trigger, Deterministic
 first, native Facilitators). Wer Facilitator-Sitzungen anfasst, liest zusätzlich ADR-0026
 (Lesetabelle und Link-Anfrage liegen im Kernel, Sprechererkennung setzt nie Autorschaft). Änderungen zahlen auf diese Konzepte ein; wer eine andere

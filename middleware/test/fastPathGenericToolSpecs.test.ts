@@ -11,9 +11,9 @@
  *   4. router — the generic tool's one-line purpose;
  *   5. service — chat triage plans + runs a generic tool, never a write tool,
  *      never a tool the agent does not offer; the canvas whitelist learns it;
- *   6. orchestrator — the triage gets the Agent's own plugin read-tool
+ *   6. agent runtime — the triage gets the Agent's own plugin read-tool
  *      definitions (no kernel tools, no write-capable tools);
- *   7. helper tools — the operator allow-list, the orchestrator offers
+ *   7. helper tools — the operator allow-list, the agent runtime offers
  *      them with `via`, `agentId` and a direct invoke;
  *   8. an itemsPath that resolves to nothing uses the one record array.
  *
@@ -60,13 +60,13 @@ import {
   type ChatTriageRequest,
 } from '../packages/harness-plugin-fast-path/src/service.js';
 import { withRouterPlanner, type ForcedCall } from './_helpers/fastPathRouterPlanner.js';
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { createDomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { FastPathTriagePort } from '../packages/harness-agent-runtime/src/fastPathAgent.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import { createDomainTool } from '../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { markKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 import { parseAgentToolAllowList } from '../packages/harness-plugin-fast-path/src/service.js';
 
@@ -430,7 +430,7 @@ describe('generic tool specs — chat triage service', () => {
   });
 });
 
-// ── 6. orchestrator wiring ────────────────────────────────────────────────
+// ── 6. agent runtime wiring ────────────────────────────────────────────────
 
 interface Entry {
   name: string;
@@ -447,10 +447,10 @@ const entry = (def: FastPathToolDefinition, over: Partial<Entry> = {}): Entry =>
   ...over,
 });
 
-function orchestratorDeps(fastPath: () => FastPathTriagePort, nativeEntries: readonly Entry[]): OrchestratorDeps {
+function agentRuntimeDeps(fastPath: () => FastPathTriagePort, nativeEntries: readonly Entry[]): AgentRuntimeDeps {
   const names = new Set<string>();
   return {
-    provider: { id: 'fake', complete: () => Promise.reject(new Error('no network')) } as unknown as OrchestratorDeps['provider'],
+    provider: { id: 'fake', complete: () => Promise.reject(new Error('no network')) } as unknown as AgentRuntimeDeps['provider'],
     knowledgeGraph: {} as KnowledgeGraph,
     memoryStore: {} as MemoryStore,
     entityRefBus: {} as EntityRefBus,
@@ -494,7 +494,7 @@ async function collect(stream: AsyncGenerator<ChatStreamEvent>): Promise<ChatStr
   return out;
 }
 
-describe('generic tool specs — orchestrator wiring', () => {
+describe('generic tool specs — agent runtime wiring', () => {
   it("the triage gets the Agent's plugin tool definitions (no kernel, no write-capable tools)", async () => {
     const seen: ChatTriageRequest[] = [];
     const port: FastPathTriagePort = {
@@ -512,7 +512,7 @@ describe('generic tool specs — orchestrator wiring', () => {
         writeCapabilities: [{ kind: 'mutate' }],
       }),
     ];
-    const built = buildForAgent(AGENT_ROW, orchestratorDeps(() => port, entries), RUNTIME);
+    const built = buildForAgent(AGENT_ROW, agentRuntimeDeps(() => port, entries), RUNTIME);
     const defs = built.bundle.agent.offeredToolDefinitions?.() ?? [];
     assert.deepEqual(
       defs.map((d) => d.name),
@@ -533,7 +533,7 @@ describe('generic tool specs — orchestrator wiring', () => {
 
 const AGENT_ID = '@idaria/agent-crm';
 const VIA = 'query_crm';
-/** the helper's own read tool, as the orchestrator offers it */
+/** the helper's own read tool, as the agent runtime offers it */
 const viaDef = (invoked: string[]): FastPathToolDefinition => ({
   ...DYNAMICS_QUERY,
   via: VIA,
@@ -575,13 +575,13 @@ describe('helper tools — the operator allow-list', () => {
   });
 });
 
-describe('helper tools — orchestrator wiring', () => {
+describe('helper tools — agent runtime wiring', () => {
   it("an offered domain tool's own tools come with `via`, `agentId` and a direct invoke", async () => {
     const port: FastPathTriagePort = {
       channelEnabled: () => true,
       triageChatTurn: () => Promise.resolve({ kind: 'agent', reason: 'test', ms: 0 }),
     };
-    const built = buildForAgent(AGENT_ROW, orchestratorDeps(() => port, []), RUNTIME);
+    const built = buildForAgent(AGENT_ROW, agentRuntimeDeps(() => port, []), RUNTIME);
     const asked: string[] = [];
     const handled: unknown[] = [];
     built.bundle.raw.registerDomainTool(
@@ -605,7 +605,7 @@ describe('helper tools — orchestrator wiring', () => {
     assert.ok(offered.has(VIA), 'the domain tool is offered');
     assert.equal(offered.has('dynamics_query'), false, 'the inner tool is NOT offered to the model');
     // #1876 — the fast lane plans only the agent's OWN read tools: the
-    // wrapper leaves a helper's inner tool out; the raw orchestrator
+    // wrapper leaves a helper's inner tool out; the raw agent runtime
     // still describes it (with `via`) for its other readers.
     assert.equal(
       (built.bundle.agent.offeredToolDefinitions?.() ?? []).some((d) => d.name === 'dynamics_query'),
@@ -678,7 +678,7 @@ describe('#1876 fast lane — the agent\'s own, switchable, under its identity',
 
   it('a fast-lane answer carries the agent\'s AI disclosure and keys the cache by the agent', async () => {
     const seen: ChatTriageRequest[] = [];
-    const built = buildForAgent(AGENT_ROW, orchestratorDeps(() => answering(seen), []), RUNTIME);
+    const built = buildForAgent(AGENT_ROW, agentRuntimeDeps(() => answering(seen), []), RUNTIME);
     const answer = await built.bundle.agent.chat(turn);
     assert.ok(answer.text.startsWith('3 offene Posten'));
     assert.ok(answer.aiDisclosure, 'the structured carrier');
@@ -694,7 +694,7 @@ describe('#1876 fast lane — the agent\'s own, switchable, under its identity',
 
   it('with the fast lane off for this agent, no fast-path answer occurs', async () => {
     const seen: ChatTriageRequest[] = [];
-    const built = buildForAgent({ ...AGENT_ROW, fastLane: false }, orchestratorDeps(() => answering(seen), []), RUNTIME);
+    const built = buildForAgent({ ...AGENT_ROW, fastLane: false }, agentRuntimeDeps(() => answering(seen), []), RUNTIME);
     await built.bundle.agent.chat(turn).catch(() => undefined);
     assert.equal(seen.length, 0, 'the triage is never asked');
   });

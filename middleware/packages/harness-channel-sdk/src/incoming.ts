@@ -14,7 +14,7 @@ export interface IncomingTurn {
    * Routing selector — the `channel_bindings.channel_type` this turn belongs
    * to (e.g. `"teams"`, `"telegram"`). Additive (US7 per-binding routing): a
    * channel adapter MAY set it so the core routes the turn to the bound
-   * Agent's scoped orchestrator. When absent, the core derives it from
+   * Agent's scoped agent runtime. When absent, the core derives it from
    * `channelId` (manifest `channel.channel_type`, else the last dotted segment
    * of the id). Classic adapters that never set it keep dispatching to the
    * shared `chatAgent`.
@@ -140,10 +140,10 @@ export interface IncomingAttachment {
   /**
    * Optional pre-fetched bytes, base64-encoded. Channel adapters that
    * own a token-protected file URL (Telegram's bot-API getFile path,
-   * for example) populate this so the kernel orchestrator never has to
-   * see the channel-specific token. When present, the orchestrator
+   * for example) populate this so the kernel agent runtime never has to
+   * see the channel-specific token. When present, the agent runtime
    * uses this directly for vision-API calls; when absent, the
-   * orchestrator fetches `url` instead.
+   * agent runtime fetches `url` instead.
    *
    * Stability: additive in S+7.7. Channels that don't pre-fetch (e.g.
    * Teams via Graph) leave this undefined.

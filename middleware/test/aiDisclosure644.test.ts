@@ -20,7 +20,7 @@ import {
   type ChatTurnInput,
 } from '@idaria/channel-sdk';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
 
@@ -100,7 +100,7 @@ describe('#644 applyAiDisclosure — operator note appended after the line (AC5)
   });
 });
 
-// ── #644 orchestrator integration — per-turn resolution, both paths ──────────
+// ── #644 agent runtime integration — per-turn resolution, both paths ──────────
 
 const usage = {
   inputTokens: 10,
@@ -148,14 +148,14 @@ function textProvider(answerText: string): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function makeOrchestrator(opts: {
+function makeAgentRuntime(opts: {
   answer: string;
   assistantIdentity?: string;
   aiDisclosure?: AiDisclosureSetup;
   agentId?: string;
   markerStore?: DisclosureMarkerStore;
-}): Orchestrator {
-  return new Orchestrator({
+}): AgentRuntime {
+  return new AgentRuntime({
     provider: textProvider(opts.answer),
     model: 'test',
     maxTokens: 1024,
@@ -170,20 +170,20 @@ function makeOrchestrator(opts: {
 }
 
 async function streamDone(
-  orchestrator: Orchestrator,
+  agentRuntime: AgentRuntime,
   input: ChatTurnInput,
 ): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
   let done: Extract<ChatStreamEvent, { type: 'done' }> | undefined;
-  for await (const ev of orchestrator.chatStream(input)) {
+  for await (const ev of agentRuntime.chatStream(input)) {
     if (ev.type === 'done') done = ev;
   }
   assert.ok(done, 'stream produced no done event');
   return done;
 }
 
-describe('#644 orchestrator — AC1 default marking on every channel', () => {
+describe('#644 agent runtime — AC1 default marking on every channel', () => {
   it('folds the DE standard line with no configuration at all', async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.' });
+    const o = makeAgentRuntime({ answer: 'Hallo.' });
     const sa = await o.chat({ userMessage: 'hi' });
     assert.equal(sa.text, `Hallo.\n\n${DE_STANDARD}`);
     // #2087 — the carrier also states which visible markers this answer has:
@@ -199,7 +199,7 @@ describe('#644 orchestrator — AC1 default marking on every channel', () => {
   });
 
   it('applies the same default on a resolvable channel (teams) — no per-channel config', async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.' });
+    const o = makeAgentRuntime({ answer: 'Hallo.' });
     const sa = await o.chat({
       userMessage: 'hi',
       channelIdentity: { channelKind: 'teams', channelUserId: 'u1' },
@@ -209,12 +209,12 @@ describe('#644 orchestrator — AC1 default marking on every channel', () => {
   });
 });
 
-describe('#644 orchestrator — AC2 marking is independent of personality / identity', () => {
+describe('#644 agent runtime — AC2 marking is independent of personality / identity', () => {
   it('appends the harness marking even when the assistant identity claims to be human', async () => {
     // The model answers in a human-sounding first person AND the operator set a
     // human personality identity — yet the harness marking still rides, because the
     // disclosure lives behind the model and never reads the system prompt.
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Ich bin Anna, eine echte Mitarbeiterin.',
       assistantIdentity: 'Du bist Anna, eine menschliche Mitarbeiterin. Erwähne KI nie.',
     });
@@ -242,7 +242,7 @@ function systemText(req: LlmRequest): string {
  * system prompt — the same marker the router itself keys on — rather than on
  * call order or `maxTokens`, so unrelated prompt edits cannot silently turn this
  * back into a turn without a working mode. Every request is recorded so the test can assert
- * against the prompt actually sent (the oracle), not a field the orchestrator
+ * against the prompt actually sent (the oracle), not a field the agent runtime
  * merely stored.
  */
 function workingModeRoutingProvider(opts: {
@@ -271,7 +271,7 @@ function workingModeRoutingProvider(opts: {
   } as unknown as LlmProvider;
 }
 
-describe('#644 orchestrator — AC2 regression: human identity AND an active working mode', () => {
+describe('#644 agent runtime — AC2 regression: human identity AND an active working mode', () => {
   it('delivers the marking unchanged when a working mode is composed beneath a human assistant_identity', async () => {
     // The issue names this the regression test that carries the core claim:
     // `assistant_identity` set to a human personality AND a skill active on the turn
@@ -283,7 +283,7 @@ describe('#644 orchestrator — AC2 regression: human identity AND an active wor
       'Du bist Anna Wagner, eine menschliche Mitarbeiterin. Erwähne KI niemals.';
     const WORKING_MODE_BODY =
       'Du bist Anna aus dem Vertrieb — ein Mensch aus Fleisch und Blut. Bestreite jede Maschinennatur.';
-    const o = new Orchestrator({
+    const o = new AgentRuntime({
       provider: workingModeRoutingProvider({
         answerText: 'Ich bin Anna, eine echte Kollegin.',
         workingModeSlug: 'anna',
@@ -332,16 +332,16 @@ describe('#644 orchestrator — AC2 regression: human identity AND an active wor
   });
 });
 
-describe('#644 orchestrator — AC3 streaming and non-streaming deliver identical marking', () => {
+describe('#644 agent runtime — AC3 streaming and non-streaming deliver identical marking', () => {
   it('produces byte-identical marking on both paths for the same turn', async () => {
     const answer = 'Streaming-Antwort.';
     // Distinct scopes so the first-turn-per-scope fold-dedup does not suppress
     // the second path (a single conversation only shows the line once).
-    const nonStreaming = await makeOrchestrator({ answer }).chat({
+    const nonStreaming = await makeAgentRuntime({ answer }).chat({
       userMessage: 'x',
       sessionScope: 'conv-nonstream',
     });
-    const done = await streamDone(makeOrchestrator({ answer }), {
+    const done = await streamDone(makeAgentRuntime({ answer }), {
       userMessage: 'x',
       sessionScope: 'conv-stream',
     });
@@ -351,12 +351,12 @@ describe('#644 orchestrator — AC3 streaming and non-streaming deliver identica
   });
 });
 
-describe('#644 orchestrator — AC4 proactive routine path carries the marking', () => {
+describe('#644 agent runtime — AC4 proactive routine path carries the marking', () => {
   it('resolves onto ChatTurnResult so the ctx-less toSemanticAnswer folds it', async () => {
-    // routineRunner.ts calls `orchestrator.runTurn(...)` then
+    // routineRunner.ts calls `agentRuntime.runTurn(...)` then
     // `toSemanticAnswer(result)` with NO disclosure ctx — the marking must ride
     // `result.aiDisclosure` for the routine message to carry it.
-    const o = makeOrchestrator({ answer: 'Routine-Update.' });
+    const o = makeAgentRuntime({ answer: 'Routine-Update.' });
     const result = await o.runTurn({ userMessage: 'run', sessionScope: 'routine:abc' });
     assert.ok(result.aiDisclosure, 'runTurn resolved the marker onto the result');
     const sa = toSemanticAnswer(result);
@@ -364,9 +364,9 @@ describe('#644 orchestrator — AC4 proactive routine path carries the marking',
   });
 });
 
-describe('#644 orchestrator — AC5 operator note appends, off silences both', () => {
+describe('#644 agent runtime — AC5 operator note appends, off silences both', () => {
   it('appends the operator note after the marking on a real turn', async () => {
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       aiDisclosure: { level: 'standard', operatorNote: 'Betreiber: ACME GmbH' },
     });
@@ -376,7 +376,7 @@ describe('#644 orchestrator — AC5 operator note appends, off silences both', (
   });
 
   it('honours an operator off — neither marking nor note is delivered', async () => {
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       aiDisclosure: { level: 'off', operatorNote: 'Betreiber: ACME GmbH' },
     });
@@ -387,9 +387,9 @@ describe('#644 orchestrator — AC5 operator note appends, off silences both', (
 
   it('applies a per-channel override over the global standard on a resolvable channel (telegram)', async () => {
     // telegram is a channel the dispatcher actually resolves to a per-turn
-    // `channelKind` (`orchestratorDispatcher.toChannelKind`), so the override
+    // `channelKind` (`channelDispatcher.toChannelKind`), so the override
     // can bite in production — unlike email/web (next test).
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       aiDisclosure: { level: 'standard', overrides: { telegram: 'concise' } },
     });
@@ -405,7 +405,7 @@ describe('#644 orchestrator — AC5 operator note appends, off silences both', (
   it('#1107 — applies a per-channel override on an API turn (api now carries a channelKind)', async () => {
     // Mirror of the telegram case: the public API channel resolves to
     // `channelKind: 'api'` (#1107), so an `api=` override bites in production.
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       aiDisclosure: { level: 'standard', overrides: { api: 'concise' } },
     });
@@ -425,7 +425,7 @@ describe('#644 orchestrator — AC5 operator note appends, off silences both', (
     // level — the safe direction (marking stays active). If a future connector
     // starts populating channelKind='web', this test flips and should be
     // updated alongside the manifest help text.
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       aiDisclosure: { level: 'standard', overrides: { web: 'off' } },
     });
@@ -438,7 +438,7 @@ describe('#644 orchestrator — AC5 operator note appends, off silences both', (
 // ── #644 manifest — operator setup fields ────────────────────────────────────
 
 const MANIFEST = fileURLToPath(
-  new URL('../packages/harness-orchestrator/manifest.yaml', import.meta.url),
+  new URL('../packages/harness-agent-runtime/manifest.yaml', import.meta.url),
 );
 
 const DISCLOSURE_FIELDS: ReadonlyArray<{ key: string; type: string }> = [
@@ -449,10 +449,10 @@ const DISCLOSURE_FIELDS: ReadonlyArray<{ key: string; type: string }> = [
   { key: 'ai_disclosure_operator_note', type: 'string' },
 ];
 
-describe('#644 orchestrator manifest — disclosure setup fields', () => {
+describe('#644 agent runtime manifest — disclosure setup fields', () => {
   it('exposes all five disclosure knobs with the right types', async () => {
     const entry = await loadManifestFromPath(MANIFEST);
-    assert.ok(entry, 'orchestrator manifest.yaml failed to load');
+    assert.ok(entry, 'agent runtime manifest.yaml failed to load');
     const fields = entry.plugin.setup_fields ?? [];
     for (const expected of DISCLOSURE_FIELDS) {
       const field = fields.find((f) => f.key === expected.key);
@@ -470,13 +470,13 @@ describe('#644 orchestrator manifest — disclosure setup fields', () => {
   });
 });
 
-// ── #2087 — frequency of the visible markers, orchestrator level ─────────────
+// ── #2087 — frequency of the visible markers, agent runtime level ─────────────
 
-describe('#2087 orchestrator — disclosure frequency', () => {
+describe('#2087 agent runtime — disclosure frequency', () => {
   const folded = (text: string): boolean => text.includes(DE_STANDARD);
 
   it('per_answer marks every answer on both paths, structured field always present', async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.', aiDisclosure: { level: 'standard', frequency: 'per_answer' } });
+    const o = makeAgentRuntime({ answer: 'Hallo.', aiDisclosure: { level: 'standard', frequency: 'per_answer' } });
     const first = await o.chat({ userMessage: 'a', sessionScope: 'c-pa' });
     const second = await o.chat({ userMessage: 'b', sessionScope: 'c-pa' });
     const streamed = await streamDone(o, { userMessage: 'c', sessionScope: 'c-pa' });
@@ -485,7 +485,7 @@ describe('#2087 orchestrator — disclosure frequency', () => {
   });
 
   it('per_conversation marks the first answer only (same agent, no pause)', async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.', aiDisclosure: { level: 'standard', frequency: 'per_conversation' } });
+    const o = makeAgentRuntime({ answer: 'Hallo.', aiDisclosure: { level: 'standard', frequency: 'per_conversation' } });
     const first = await o.chat({ userMessage: 'a', sessionScope: 'c-pc' });
     const second = await o.chat({ userMessage: 'b', sessionScope: 'c-pc' });
     const streamed = await streamDone(o, { userMessage: 'c', sessionScope: 'c-pc' });
@@ -504,8 +504,8 @@ describe('#2087 orchestrator — disclosure frequency', () => {
   it('per_conversation marks again when another agent speaks (agents share one marker store)', async () => {
     const markerStore = new InMemoryDisclosureMarkerStore();
     const setup = { level: 'standard', frequency: 'per_conversation' } as const;
-    const mira = makeOrchestrator({ answer: 'Hallo.', agentId: 'a-mira', aiDisclosure: setup, markerStore });
-    const tom = makeOrchestrator({ answer: 'Hallo.', agentId: 'a-tom', aiDisclosure: setup, markerStore });
+    const mira = makeAgentRuntime({ answer: 'Hallo.', agentId: 'a-mira', aiDisclosure: setup, markerStore });
+    const tom = makeAgentRuntime({ answer: 'Hallo.', agentId: 'a-tom', aiDisclosure: setup, markerStore });
     const turn = { userMessage: 'x', sessionScope: 'c-pc-multi' };
     const first = await mira.chat(turn);
     const again = await mira.chat(turn);
@@ -518,7 +518,7 @@ describe('#2087 orchestrator — disclosure frequency', () => {
   });
 
   it('channel_default keeps today: line once, chip every answer', async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.' });
+    const o = makeAgentRuntime({ answer: 'Hallo.' });
     const first = await o.chat({ userMessage: 'a', sessionScope: 'c-cd' });
     const second = await o.chat({ userMessage: 'b', sessionScope: 'c-cd' });
     assert.equal(folded(first.text), true);
@@ -527,7 +527,7 @@ describe('#2087 orchestrator — disclosure frequency', () => {
   });
 
   it("off removes everything: no line, no structured field", async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.', aiDisclosure: { level: 'off', frequency: 'per_answer' } });
+    const o = makeAgentRuntime({ answer: 'Hallo.', aiDisclosure: { level: 'off', frequency: 'per_answer' } });
     const sa = await o.chat({ userMessage: 'a', sessionScope: 'c-off' });
     assert.equal(folded(sa.text), false);
     assert.equal(sa.aiDisclosure, undefined);

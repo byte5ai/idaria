@@ -26,9 +26,9 @@ import {
   describeAiDisclosurePosture,
   formatDisclosureBootWarning,
   resolveDisclosureLevelForChannel,
-} from '../packages/harness-orchestrator/src/aiDisclosurePosture.js';
+} from '../packages/harness-agent-runtime/src/aiDisclosurePosture.js';
 import { buildDisclosureHealth } from '../src/health/disclosureHealth.js';
-import type { AiDisclosureSetup } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { AiDisclosureSetup } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 
 const ASSISTANT_NAME = 'Heinemann-Assistent';
 const OPERATOR_NOTE = 'Bei Rückfragen wenden Sie sich an service@example.invalid';
@@ -178,7 +178,7 @@ describe('#648 — resolved AI-marking posture', () => {
   });
 
   it('does not report an unreadable posture as the delivered state', () => {
-    // No orchestrator active. "We could not read it" and "it is at the
+    // No agent runtime active. "We could not read it" and "it is at the
     // delivered state" are different facts, and only one of them is
     // reassuring — the same lie the KG snapshot next door exists to prevent.
     const health = buildDisclosureHealth(undefined);
@@ -190,7 +190,7 @@ describe('#648 — resolved AI-marking posture', () => {
   });
 
   it('resolves a channel level with override > global > shipped precedence', () => {
-    // The single derivation the Orchestrator's per-turn path also calls. A
+    // The single derivation the agent runtime's per-turn path also calls. A
     // channel with no `channelKind` falls back to the global level — the safe
     // direction, because the marking stays active.
     const setup: AiDisclosureSetup = {

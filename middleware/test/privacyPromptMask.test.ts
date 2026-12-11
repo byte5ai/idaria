@@ -4,7 +4,7 @@
  * Covers the detection/substitution engine (`promptMask.ts`), the typed
  * prompt-surrogate map (`v4/pseudonym.ts#createPromptPseudonymMap`), the
  * service policy surface (`maskUserPrompt` / `restorePromptPseudonyms` —
- * default-off flag, degrade-to-C0, failure-closed), and the orchestrator's
+ * default-off flag, degrade-to-C0, failure-closed), and the agent runtime's
  * `PrivacyTurnHandle` delegation incl. feature-detection on providers that
  * predate the contract.
  */

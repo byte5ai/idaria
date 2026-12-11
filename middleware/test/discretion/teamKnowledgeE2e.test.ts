@@ -1,5 +1,5 @@
 /**
- * ADR-0387 item 9, end to end through a REAL orchestrator: a lead's earlier
+ * ADR-0387 item 9, end to end through a REAL agent runtime: a lead's earlier
  * turn holds figures a member of its team read for it.
  *
  *  - while a direct member holds that system, the turn is recalled and the
@@ -36,7 +36,7 @@ import {
 
 import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandles.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const LEDGER = '@idaria/agent-odoo-accounting';
 const TEAM_TURN = 'turn:board:2026-12-01';
@@ -104,7 +104,7 @@ function management(opts: { reachable: () => string[]; retrieverAsks: boolean; a
   };
   const requests: LlmRequest[] = [];
   let teamLookups = 0;
-  const agent = new Orchestrator({
+  const agent = new AgentRuntime({
     provider: scripted([textResponse(opts.answer)], requests),
     model: 'test',
     maxTokens: 1024,

@@ -3,7 +3,7 @@ import { PLAN_STEP_ANSWER_EVIDENCE, type KnowledgeGraph } from '@idaria/plugin-a
 /**
  * #133 (plan-as-data) slice E3 — in-turn progress tracking.
  *
- * The plan is advisory: the orchestrator's tool loop is driven by the LLM,
+ * The plan is advisory: the agent runtime's tool loop is driven by the LLM,
  * not by the plan. We map tool activity to plan steps with a simple
  * sequential cursor — the i-th successful work call advances the i-th step.
  * This is a heuristic (one tool ≈ one step), good enough to surface live

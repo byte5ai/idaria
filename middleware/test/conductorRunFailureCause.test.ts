@@ -396,7 +396,7 @@ describe('ConductorRunExecutor — a dry run says why too (#1699)', () => {
     // failure is the preview's reason, as before #2007.
     const { executor } = makeHarness(agentStepGraph, {
       agent: () => {
-        throw new Error('Agent \'doesnotexist\' is not active in the orchestrator registry');
+        throw new Error('Agent \'doesnotexist\' is not active in the agent runtime registry');
       },
     });
     const preview = await executor.previewRun('wf', {});

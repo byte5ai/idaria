@@ -4,7 +4,7 @@
  *
  * Live 2026-11-23: Dark Clippy's blocked draft ("if I introduced myself as …
  * that was wrong") was recorded as a turn, and every following "wer bist du"
- * turn recalled and repeated it. The orchestrator writes the record inside the
+ * turn recalled and repeated it. The agent runtime writes the record inside the
  * turn, before the guard (outermost) decides; the record gate settles the
  * verdict first.
  */
@@ -16,12 +16,12 @@ import type { ChatAgent, ChatStreamEvent, SemanticAnswer } from '@idaria/channel
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { AgentSpeaker, TurnAmend } from '@idaria/plugin-api';
 
-import { withoutAnswer } from '../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
-import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
-import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
-import type { SessionLogEntry, SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
+import { withoutAnswer } from '../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
+import type { GuardDirectoryEntry } from '../packages/harness-agent-runtime/src/identityGuard/deterministic.js';
+import { IdentityGuard, type IdentityJudge } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { AgentAnswerEmitter } from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
+import type { SessionLogEntry, SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { TurnRecordWriter } from '../packages/harness-agent-runtime/src/turnRecordWriter.js';
 import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const clippy: AgentSpeaker = { kind: 'agent', agentId: 'id-clippy', slug: 'clippy', displayName: 'Dark Clippy' };
@@ -36,7 +36,7 @@ interface Harness {
   readonly judgeCalls: () => number;
 }
 
-/** An agent whose turn writes its record (as the orchestrator does) before
+/** An agent whose turn writes its record (as the agent runtime does) before
  *  its answer leaves, wrapped by the identity guard. */
 function harness(answer: string, verdict: 'pass' | 'block' = 'pass', recordFirst = false): Harness {
   // `rows` holds each turn as the graph ends up with it: written, then

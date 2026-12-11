@@ -13,11 +13,11 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { InMemoryMemoryStore } from '@idaria/memory';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 
-import type { ConsultOutcome, ConsultationPort } from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
-import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
-import type { LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
-import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
+import type { ConsultOutcome, ConsultationPort } from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
+import type { DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
+import type { LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { MemberBaselineGrantStore } from '../../packages/harness-agent-runtime/src/memberBaselineGrantStore.js';
+import { SessionLogger } from '../../packages/harness-agent-runtime/src/sessionLogger.js';
 import { text, toolCalls, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
 
@@ -66,7 +66,7 @@ describe('ADR-0390: the delivered pass of a re-entered request keeps the contrib
       // correction retry): the model calls consult again, which is replayed.
       responses: [ask, text('Das sind 13.'), ask, text('Das sind 12.')],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         agentId: 'ceo',
         knowledgeGraph: graph,
         audienceGrants: new MemberBaselineGrantStore(new InMemoryGrantStore()),

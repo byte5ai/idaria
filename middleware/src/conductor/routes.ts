@@ -89,7 +89,7 @@ export interface ConductorRouterDeps {
   eventRouter: ConductorEventRouter;
   /** Read model of declared emittable events (US4) — powers the Designer's event-trigger picker. */
   eventCatalog?: { list(): string[]; byPluginId(): Record<string, string[]> };
-  /** Live orchestrator slugs + names — powers the Designer's agent-step picker (dropdown). */
+  /** Live agent runtime slugs + names — powers the Designer's agent-step picker (dropdown). */
   agentCatalog?: () => Array<{ slug: string; name: string }>;
   /** Registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) — powers the
    *  Designer's action-step picker. May be async: the MCP part reads the server store. */
@@ -415,7 +415,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
   });
 
-  // Agent catalog — live orchestrator slugs + names for the Designer's agent-step dropdown.
+  // Agent catalog — live agent runtime slugs + names for the Designer's agent-step dropdown.
   // Before '/:slug' so the catch-all workflow route doesn't swallow it.
   router.get('/agents', (_req: Request, res: Response): void => {
     try {
@@ -505,7 +505,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   router.post('/builder/turn', async (req: Request, res: Response): Promise<void> => {
     const operator = signedInSub(req);
     if (!deps.builderAgent) {
-      res.status(503).json({ code: 'conductor.builder_unavailable', message: 'conversational builder is not wired (no orchestrator registry)' });
+      res.status(503).json({ code: 'conductor.builder_unavailable', message: 'conversational builder is not wired (no agent runtime registry)' });
       return;
     }
     const body = asObject(req.body);

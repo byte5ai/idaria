@@ -10,11 +10,11 @@ import { describe, it } from 'node:test';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import type { DecisionBatchRequest, DecisionModelService } from '@idaria/plugin-api';
 
-import { createJobPrivacy } from '../packages/harness-orchestrator-extras/src/jobPrivacy.js';
+import { createJobPrivacy } from '../packages/harness-agent-runtime-extras/src/jobPrivacy.js';
 import {
   createRecallRelevanceJudge,
   type RecallCandidate,
-} from '../packages/harness-orchestrator-extras/src/recallRelevanceJudge.js';
+} from '../packages/harness-agent-runtime-extras/src/recallRelevanceJudge.js';
 
 const CANDIDATES: RecallCandidate[] = [
   { id: 'plan:a', kind: 'plan', text: 'weekly course list for Kurse' },

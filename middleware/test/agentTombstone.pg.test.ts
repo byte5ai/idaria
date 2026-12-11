@@ -18,9 +18,9 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { AgentGraphStore } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
-import { ConfigStore, ConfigValidationError } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { ConfigStore, ConfigValidationError } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'agentTombstone',
@@ -64,7 +64,7 @@ describe('agent tombstones (pg, migration 0072)', { skip: !pgAvailable }, () => 
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 3, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     // The CI schema job applies everything twice. 0081 (#2055) redefines the
     // guard 0072 creates (the fallback setting it read is gone), so a second
     // pass reapplies both, in order, like the job does.

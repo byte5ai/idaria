@@ -42,7 +42,7 @@ import {
   speakerFor,
   withAgentTurnExecution,
   type ChatAgent,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 import {
   currentExecutionContext,
@@ -51,12 +51,12 @@ import {
   type ModelExecutionContext,
 } from '@idaria/usage-telemetry';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { FastPathTriagePort } from '../packages/harness-agent-runtime/src/fastPathAgent.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import type { DefaultAgentEntryRow } from '../packages/harness-agent-runtime/src/registry/routingTables.js';
 import { type WebRouteRequest, type WebRouteResult } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { ChannelResolver } from './_helpers/kernelBuiltHolders.js';
@@ -130,7 +130,7 @@ function modelBackedAgent(slug: string): ChatAgent {
 }
 
 /** (U, Teams) → M, (Teams) → N, instance off. */
-function registry(): OrchestratorRegistry {
+function registry(): AgentRuntimeRegistry {
   const rows = [agentRow('m'), agentRow('n')];
   const snapshot: ConfigSnapshot = {
     agents: rows,
@@ -150,7 +150,7 @@ function registry(): OrchestratorRegistry {
     routingView: () => view,
     getById: (id: string) => active.get(id),
     size: () => active.size,
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 async function drain(agent: ChatAgent): Promise<Record<string, unknown> | undefined> {
@@ -300,7 +300,7 @@ function scriptedProvider(): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function builtAgentDeps(fastPath: FastPathTriagePort): OrchestratorDeps {
+function builtAgentDeps(fastPath: FastPathTriagePort): AgentRuntimeDeps {
   const names = new Set<string>();
   return {
     provider: scriptedProvider(),
@@ -321,7 +321,7 @@ function builtAgentDeps(fastPath: FastPathTriagePort): OrchestratorDeps {
     privacyGuard: () => undefined,
     fastPath: () => fastPath,
     markKernelBuilt: markSrcKernelBuilt,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 describe('criterion 8 — every model call of an addressed turn runs in the addressed agent', () => {

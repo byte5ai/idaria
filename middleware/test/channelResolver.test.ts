@@ -2,7 +2,7 @@
  * US7 / T032 — channel routing acceptance tests.
  *
  *  1. SC-008 — a bound channel key routes to its owning Agent's
- *     `BuiltOrchestrator`; another bound key routes to a different Agent.
+ *     `BuiltAgentRuntime`; another bound key routes to a different Agent.
  *  2. #2055 — there is no fallback agent: an unbound key routes to the
  *     instance entry of the default-agent table, and is rejected with a
  *     `no_agent` notice when that entry is `off` or missing.
@@ -24,15 +24,15 @@ import type {
   MemoryStore,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   type AgentRow,
   type ConfigSnapshot,
   type ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
-import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
+import type { DefaultAgentEntryRow } from '../packages/harness-agent-runtime/src/registry/routingTables.js';
 import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
@@ -46,7 +46,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -129,8 +129,8 @@ async function noticeAnswerOf(chatAgent: ChatAgent): Promise<Record<string, unkn
   return events[0];
 }
 
-async function buildRegistry(snap: ConfigSnapshot): Promise<OrchestratorRegistry> {
-  const r = new OrchestratorRegistry(fakeStore(snap), deps(), {
+async function buildRegistry(snap: ConfigSnapshot): Promise<AgentRuntimeRegistry> {
+  const r = new AgentRuntimeRegistry(fakeStore(snap), deps(), {
     defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
   });
   await r.start();
@@ -382,7 +382,7 @@ test('#2088: a conversation bound to a deleted agent is refused; the default age
 
 test('ADR-0433: a bound route states the agent’s upload_ingest, read when called; the chat agent exposes its decider', async () => {
   const settings = new Map<string, 'on' | 'off'>([['public', 'off'], ['general', 'on']]);
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     fakeStore(twoAgentSnap),
     { ...deps(), readUploadIngest: (slug: string) => Promise.resolve(settings.get(slug)) },
     { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },
@@ -399,7 +399,7 @@ test('ADR-0433: a bound route states the agent’s upload_ingest, read when call
   assert.equal(await telegram.uploadIngest?.(), 'off');
   // The finished chat agent (all outer layers are proxies) exposes the decider,
   // which the routine runner and the public MCP endpoint use.
-  const { uploadIngestDeciderOf } = await import('../packages/harness-orchestrator/src/uploadIngest.js');
+  const { uploadIngestDeciderOf } = await import('../packages/harness-agent-runtime/src/uploadIngest.js');
   assert.equal(await uploadIngestDeciderOf(teams.agent?.built.bundle.agent)?.(), 'off');
   // A reject states nothing.
   const rejected = new ChannelResolver({ registry: await buildRegistry({ ...twoAgentSnap, defaultEntries: [] }) }).resolve('teams', '28:unbound');

@@ -5,7 +5,7 @@
  * `approved` / `verified` — and must not put its error text there.
  *
  * Drives the REAL `createApiChatRouter` over a REAL `VerifierService`; only the
- * orchestrator (one scripted `done`) and the pipeline (the verdict source) are
+ * agent runtime (one scripted `done`) and the pipeline (the verdict source) are
  * stubbed.
  */
 
@@ -21,7 +21,7 @@ import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog
 import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateLimiter.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
-import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import { createInProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
 import { VerifierService } from '../_helpers/kernelBuiltHoldersSrc.js';
@@ -31,15 +31,15 @@ async function verifierEventOnTheWire(
 ): Promise<{ verifier: Record<string, unknown> | undefined; body: string }> {
   const secrets = createFakeSecrets();
   const apiKeys = createApiKeyStore(secrets);
-  const orchestrator = {
+  const agentRuntime = {
     agentId: 'default',
     async *chatStream(): AsyncGenerator<ChatStreamEvent> {
       await Promise.resolve();
       yield { type: 'done', answer: 'Die Rechnung beträgt 1.234,56 €.', toolCalls: 1, iterations: 1 };
     },
-  } as unknown as Orchestrator;
+  } as unknown as AgentRuntime;
   const service = new VerifierService({
-    orchestrator,
+    agentRuntime,
     pipeline: { verify } as unknown as VerifierPipeline,
     enabled: true,
     mode: 'shadow',

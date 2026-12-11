@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { Step } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 import type { StepMeta } from '../src/conductor/stepEffects.js';
@@ -14,7 +14,7 @@ import { workflowRunOrigin } from '../src/conductor/workflowTriggerSource.js';
  * `triggerSource.origin` of a `'workflow'` run as the second line behind the router.
  */
 
-function registry(ran: string[]): OrchestratorRegistry {
+function registry(ran: string[]): AgentRuntimeRegistry {
   const entryFor = (slug: string) => ({
     agent: { slug, id: `id-${slug}` },
     built: { bundle: { agent: { chat: async () => { ran.push(slug); return { text: `answered by ${slug}` }; } } } },
@@ -24,7 +24,7 @@ function registry(ran: string[]): OrchestratorRegistry {
     identityOwnerFor: () => undefined,
     resolveByChannel: () => undefined,
     get: (slug: string) => entryFor(slug),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 const step = (agentId: string): Step => ({ id: 'remind', kind: 'agent', agentId, prompt: 'remind' }) as unknown as Step;

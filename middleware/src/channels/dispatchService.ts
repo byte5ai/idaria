@@ -6,8 +6,8 @@ import type { ChannelManifestBlock } from '../api/admin-v1.js';
  * Resolve the bare service-registry key a channel's turns dispatch to.
  *
  * A channel manifest may declare `channel.dispatch_service` to route its turns
- * to an alternate orchestrator (idaria UI's `canvasChatAgent`). When absent —
- * every classic channel — turns dispatch to the shared `chatAgent` orchestrator,
+ * to an alternate agent runtime (idaria UI's `canvasChatAgent`). When absent —
+ * every classic channel — turns dispatch to the shared `chatAgent` agent runtime,
  * exactly as before. The returned value is a BARE registry key: the service
  * registry looks up by exact string and does not strip an `@N` suffix (that
  * lives only in the provider's `provides:`/`requires:` capability list), so a

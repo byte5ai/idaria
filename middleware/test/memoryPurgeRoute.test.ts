@@ -42,13 +42,13 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
       try {
         const res = await preview(h, { axis: 'agent', selector: 'a' });
         assert.equal(res.status, 200, JSON.stringify(res.body));
-        // Targets, not files: `/memories/orchestrators/a` + `/memories/contexts/a`.
+        // Targets, not files: `/memories/private/a` + `/memories/contexts/a`.
         assert.equal(res.body['scratchCount'], 2);
         assert.equal(res.body['kgCount'], 1);
         // Two turns of agent a, 8 nodes each, plus their shared Session.
         assert.equal(res.body['conversationCount'], 17);
         assert.equal(typeof res.body['previewToken'], 'string');
-        assert.equal(await h.store.fileExists('/memories/orchestrators/a/x.md'), true);
+        assert.equal(await h.store.fileExists('/memories/private/a/x.md'), true);
       } finally {
         await h.close();
       }
@@ -66,7 +66,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal((await h.kg.countConversationHistory({ tenantId: 'default' })).count, 9);
         assert.equal(await h.store.directoryExists('/memories/contexts/a'), false);
         assert.equal(await h.store.fileExists(`/memories/contexts/b/team/${TEAM_KEY}/n.md`), true);
-        assert.equal(await h.store.fileExists('/memories/orchestrators/b/y.md'), true);
+        assert.equal(await h.store.fileExists('/memories/private/b/y.md'), true);
         assert.equal(await h.store.fileExists('/memories/_rules/r.md'), true);
         assert.equal((await h.kg.countMemorableKnowledge({ tenantId: 'default', originAgent: 'b' })).count, 1);
         assert.equal((await h.kg.countMemorableKnowledge({ tenantId: 'default', originAgent: 'a' })).count, 0);
@@ -195,7 +195,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assertPreviewMatches(r.preview, r.body);
         assert.equal(r.body['conversationDeleted'], 26);
         assert.equal((await h.kg.countConversationHistory({ tenantId: 'default' })).count, 0);
-        assert.equal(await h.store.fileExists('/memories/orchestrators/a/x.md'), false);
+        assert.equal(await h.store.fileExists('/memories/private/a/x.md'), false);
         assert.equal(await h.store.directoryExists('/memories/contexts'), false);
         for (const kept of ['_rules/r.md', 'chat-sessions/u1/tabs.json', 'sessions/scope-1/log.md', 'ui-prefs/u1.json']) {
           assert.equal(await h.store.fileExists(`/memories/${kept}`), true, kept);
@@ -266,7 +266,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         const r = await previewAndPurge(h, { axis: 'agent', selector: 'a' }, 'WRONG');
         assert.equal(r.status, 400);
         assert.equal(r.body['error'], 'confirmation_mismatch');
-        assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+        assert.equal(await h.store.directoryExists('/memories/private/a'), true);
       } finally {
         await h.close();
       }
@@ -290,7 +290,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         const res = await call(h.baseUrl, 'DELETE', { axis: 'agent', selector: 'a', confirm: 'a' });
         assert.equal(res.status, 409, JSON.stringify(res.body));
         assert.equal(res.body['error'], 'preview_required');
-        assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+        assert.equal(await h.store.directoryExists('/memories/private/a'), true);
       } finally {
         await h.close();
       }
@@ -333,7 +333,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
           previewToken: pb.body['previewToken'],
         });
         assert.equal(late.status, 409, 'expired');
-        assert.equal(await h.store.directoryExists('/memories/orchestrators/b'), true);
+        assert.equal(await h.store.directoryExists('/memories/private/b'), true);
       } finally {
         await h.close();
       }
@@ -344,7 +344,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
       try {
         const r = await previewAndPurge(h, { axis: 'agent', selector: 'a' });
         assert.equal(r.status, 401, JSON.stringify(r.body));
-        assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+        assert.equal(await h.store.directoryExists('/memories/private/a'), true);
       } finally {
         await h.close();
       }
@@ -361,7 +361,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         assert.equal(r.status, 500, JSON.stringify(r.body));
         assert.equal(r.body['error'], 'audit_write_failed');
         assert.doesNotMatch(JSON.stringify(r.body), /db down/);
-        assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+        assert.equal(await h.store.directoryExists('/memories/private/a'), true);
         assert.equal(await turnCount(h.kg, 'a::teams::group'), 2);
       } finally {
         await h.close();

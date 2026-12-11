@@ -1,7 +1,7 @@
 /**
  * Outbound semantic contracts. Connector plugins translate these to their
  * native wire format (AdaptiveCard for Teams, Block Kit for Slack, inline
- * keyboards for Telegram, HTML for email, …). The orchestrator emits these
+ * keyboards for Telegram, HTML for email, …). The agent runtime emits these
  * shapes channel-agnostically — no Teams / Slack / Telegram leakage leaks
  * back into the core.
  *
@@ -64,7 +64,7 @@ export type { AiDisclosure } from './aiDisclosure.js';
 export type AnswerSource = 'model' | 'privacy-render' | 'verifier-blocked';
 
 /**
- * The top-level shape the orchestrator hands to a connector for rendering.
+ * The top-level shape the agent runtime hands to a connector for rendering.
  * Every field except `text` is optional; a plain text reply is a valid
  * SemanticAnswer. Connectors that cannot render a richer primitive (e.g. a
  * Telegram bot without inline-keyboards for a SlotPicker) SHOULD degrade
@@ -176,7 +176,7 @@ export interface SemanticAnswer {
    *   - Teams: render an OAuthCard sidecar so the user can grant the scopes
    *     in one click via the Bot-Framework `userTokenClient` flow.
    *   - Telegram / plain-web: no OBO equivalent — connectors should render
-   *     the `text` answer unchanged (the orchestrator already wrote a
+   *     the `text` answer unchanged (the agent runtime already wrote a
    *     `sso_unavailable`-style explanation in `text`).
    * Sidecar — does NOT short-circuit the turn.
    */
@@ -191,7 +191,7 @@ export interface SemanticAnswer {
   mcpConnectRequired?: readonly { readonly serverId: string; readonly serverName: string }[];
 
   /**
-   * Palaia capture-disclosure (OB-81) — what the orchestrator persisted into
+   * Palaia capture-disclosure (OB-81) — what the agent runtime persisted into
    * the knowledge graph for this turn. Surfaced as an expandable section by
    * connectors that can render disclosure UI (Teams Adaptive Card
    * ToggleVisibility section, inline-chat collapsible row). Omitted when the
@@ -293,7 +293,7 @@ export interface SemanticAnswer {
    * the deterministic run-trace's helper invocations, built by the HARNESS
    * (not the LLM) from the choke-point trace. Lets EVERY channel — including
    * Teams / Telegram, which never see the raw `runTrace` — show which
-   * specialist(s) were actually consulted this turn. If the orchestrator only
+   * specialist(s) were actually consulted this turn. If the agent runtime only
    * *claims* "I asked the Strategist" but never invoked the tool, this array is
    * empty and the contradiction is visible. Omitted when no helper ran.
    * Sidecar — does NOT short-circuit the answer.
@@ -319,7 +319,7 @@ export interface SemanticAnswer {
 /**
  * #332 Layer 1 — one curated entry per helper invocation this turn.
  * Derived from the deterministic `runTrace.agentInvocations` (the choke-point
- * record), NEVER from the orchestrator's prose. Carries only what a footer
+ * record), NEVER from the agent runtime's prose. Carries only what a footer
  * needs; the raw run-trace stays behind the connector boundary.
  */
 export interface AgentConsultation {
@@ -331,7 +331,7 @@ export interface AgentConsultation {
   status: 'success' | 'error';
   /** Wall-clock duration of the invocation, when recorded. */
   durationMs?: number;
-  /** COUNT of tool calls the helper made — never the orchestrator's prose. */
+  /** COUNT of tool calls the helper made — never the agent runtime's prose. */
   toolCalls?: number;
 }
 
@@ -388,7 +388,7 @@ export type OutgoingInteractive =
 /**
  * Mid-call input request from an MCP tool (#544 W2-1). Connector renders a form
  * of free-text fields; the submitted values ride back as the next user message
- * in the `MCP_INPUT_REPLY_PREFIX` envelope, which the orchestrator resolves.
+ * in the `MCP_INPUT_REPLY_PREFIX` envelope, which the agent runtime resolves.
  *
  * Distinct from {@link OutgoingChoiceCard} because the shapes genuinely differ:
  * N free-text fields demanded by a third party, versus 2-4 mutually exclusive
@@ -452,7 +452,7 @@ export interface OutgoingSlotPicker {
 }
 
 /**
- * Topic-scope disambiguation. Used when the orchestrator wants the user
+ * Topic-scope disambiguation. Used when the agent runtime wants the user
  * to confirm which subject the answer should target (e.g. multiple matches
  * in company enrichment). Semantically a choice-card with a topic context.
  */
@@ -465,7 +465,7 @@ export interface OutgoingTopicAsk {
 /**
  * Routine-list smart card. Rendered when the agent answers a "show me my
  * routines" intent via `manage_routine.list` — the tool stores this on
- * its instance, the orchestrator drains it at turn end, and the channel
+ * its instance, the agent runtime drains it at turn end, and the channel
  * renders one row per routine with inline Pause/Resume/Löschen actions.
  *
  * `filter` is the active server-applied filter (the card lets the user

@@ -358,7 +358,7 @@ describe('Slice 1b · InMemory resolveOrCreateChannelIdentity', () => {
         durationMs: 1,
         status: 'success',
         iterations: 1,
-        orchestratorToolCalls: [],
+        agentToolCalls: [],
         agentInvocations: [],
       }),
       /User-Cluster.*not found/,

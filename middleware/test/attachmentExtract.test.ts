@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import {
   checkVisionEmbeddable,
   extractAttachmentText,
-} from '../packages/harness-orchestrator/src/attachmentExtract.js';
+} from '../packages/harness-agent-runtime/src/attachmentExtract.js';
 
 describe('extractAttachmentText', () => {
   it('passes through markdown via contentType', async () => {
@@ -134,7 +134,7 @@ describe('extractAttachmentText', () => {
   });
 });
 
-// #504/#505 — the vision-embed guard used by `Orchestrator.ingestAttachments`
+// #504/#505 — the vision-embed guard used by `AgentRuntime.ingestAttachments`
 // to decide whether a fetched image can become a base64 vision content-block.
 describe('checkVisionEmbeddable', () => {
   const ONE_KB = 1024;

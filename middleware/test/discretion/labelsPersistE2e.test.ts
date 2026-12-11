@@ -1,11 +1,11 @@
 /**
  * Spec 2042 §5.11 / §6 criterion 27 — labels persist, end to end through a
- * REAL orchestrator and the REAL consultation broker:
+ * REAL agent runtime and the REAL consultation broker:
  *
  *  1. an HR 1:1 turn reads an HR record (restricted source) and is
  *     summarised into a memorable; the memorable keeps the turn's labels
  *     through `labelSubjectWithTurn` — the function the kernel's promotion
- *     hooks call (`buildOrchestrator.ts` `onPromoted`, `labelMemorable`);
+ *     hooks call (`buildAgentRuntime.ts` `onPromoted`, `labelMemorable`);
  *  2. weeks later a sales-group turn recalls that memorable: consulting a
  *     colleague is refused (discretion) before the colleague runs, the CRM
  *     write carrying it is refused before it runs, and the answer to the
@@ -40,7 +40,7 @@ import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const HR = '@idaria/odoo-hr';
 const CRM = '@idaria/crm';
@@ -200,7 +200,7 @@ describe('labels persist through a summary (criterion 27)', () => {
       textResponse('P. Muster geht zum 31.12., das habe ich ins CRM geschrieben.'),
     ];
     let promoting = false;
-    const anna = new Orchestrator({
+    const anna = new AgentRuntime({
       provider: scripted(responses, requests),
       model: 'test',
       maxTokens: 1024,

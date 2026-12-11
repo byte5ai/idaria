@@ -301,7 +301,7 @@ läuft.
 | Symptom | Ursache und Abhilfe |
 |---|---|
 | `port 8180 … is taken by another process` | anderer Dienst auf dem Port: `IDARIA_DEV_KERNEL_PORT` (bzw. `_PG_PORT`, `_UI_PORT`) in `dev.env` ändern |
-| Seed: `503 multi_orchestrator_unavailable` / `no_llm_access` | kein LLM-Key: `ANTHROPIC_API_KEY` in `dev.env`, dann `seed` erneut |
+| Seed: `503 management_layer_unavailable` / `no_llm_access` | kein LLM-Key: `ANTHROPIC_API_KEY` in `dev.env`, dann `seed` erneut |
 | Seed: `409 default_agent_base_only` | ein Agent mit Freigaben soll Instanz-Standard werden (ADR 0366); nur pro Kanal möglich |
 | Seed: Routine fehlt nach dem Turn | LLM-Antwort ohne Werkzeugaufruf; `seed` erneut oder Routine im Web-Chat mit Karen anlegen |
 | Routine pausiert: „web chat conversation 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |

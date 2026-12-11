@@ -29,7 +29,7 @@ import { nativeToolResultText, type SearchTurnsOptions } from '@idaria/plugin-ap
 
 import { boundTurnSearch } from '../src/platform/pluginContext.js';
 import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'Kranich Budget 4,2 Mio';
 
@@ -49,7 +49,7 @@ async function graphWithSecret(): Promise<InMemoryKnowledgeGraph> {
 
 function agent(graph: InMemoryKnowledgeGraph, mode: ContextMemoryMode): NativeToolRegistry {
   const registry = new NativeToolRegistry();
-  new Orchestrator({
+  new AgentRuntime({
     provider: {} as LlmProvider,
     model: 'test',
     maxTokens: 1,
@@ -59,7 +59,7 @@ function agent(graph: InMemoryKnowledgeGraph, mode: ContextMemoryMode): NativeTo
     agentId: 'agent-x',
     knowledgeGraph: graph,
     memoryBinder: new MemoryBinder({ agentSlug: 'agent-x', root: new InMemoryMemoryStore(), mode }),
-  } as unknown as ConstructorParameters<typeof Orchestrator>[0]);
+  } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
   return registry;
 }
 

@@ -22,7 +22,7 @@ export const PLUGIN_TREE_OWNERS_TREE = '_plugin-trees';
  * records. A plugin reads its own notes through `ctx.memory`.
  */
 export const PRIVATE_TREES: ReadonlySet<string> = new Set([
-  'orchestrators',
+  'private',
   'agents',
   'contexts',
   'sessions',

@@ -9,17 +9,17 @@ import {
   SANDBOX_LIMIT_CONFIG_KEYS,
   describeSandboxResourceLimits,
   readSandboxResourceLimits,
-} from '../../packages/harness-orchestrator/src/sandboxLimitsConfig.js';
+} from '../../packages/harness-agent-runtime/src/sandboxLimitsConfig.js';
 
 /**
- * The orchestrator's setup fields for the sandbox container ceilings. Both
+ * The agent runtime's setup fields for the sandbox container ceilings. Both
  * Docker paths (`execute` and `publish`) are built from ONE reading of these
  * keys in `plugin.ts`, so this mapping is what an operator's setting reaches.
  * Precedence per field: setup field > `IDARIA_SANDBOX_*` env > built-in
  * default, the same order `cli_turn_seconds` uses (OM-104).
  */
 
-const MANIFEST = fileURLToPath(new URL('../../packages/harness-orchestrator/manifest.yaml', import.meta.url));
+const MANIFEST = fileURLToPath(new URL('../../packages/harness-agent-runtime/manifest.yaml', import.meta.url));
 
 function configGetter(config: Record<string, unknown>): (key: string) => unknown {
   return (key) => config[key];
@@ -63,10 +63,10 @@ describe('readSandboxResourceLimits', () => {
   });
 });
 
-describe('orchestrator manifest — sandbox limit setup fields', () => {
+describe('agent runtime manifest — sandbox limit setup fields', () => {
   it('declares all three keys as optional string fields, so operators can edit them', async () => {
     const entry = await loadManifestFromPath(MANIFEST);
-    assert.ok(entry, 'orchestrator manifest.yaml failed to load');
+    assert.ok(entry, 'agent runtime manifest.yaml failed to load');
     const fields = entry.plugin.setup_fields ?? [];
     for (const key of Object.values(SANDBOX_LIMIT_CONFIG_KEYS)) {
       const field = fields.find((f) => f.key === key);

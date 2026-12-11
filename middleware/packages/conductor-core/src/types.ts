@@ -186,13 +186,13 @@ export interface CanvasPosition {
 export interface Step {
   id: string;
   kind: StepKind;
-  /** required when kind='agent'. The **slug of an Agent (orchestrator instance)** in the
-   *  multi-orchestrator registry (e.g. "fallback") — NOT a helper or a bare model. The
-   *  Conductor resolves it live via the registry and runs a real turn on that orchestrator. */
+  /** required when kind='agent'. The **slug of an Agent (agent runtime instance)** in the
+   *  multi-agent registry (e.g. "fallback") — NOT a helper or a bare model. The
+   *  Conductor resolves it live via the registry and runs a real turn on that agent runtime. */
   agentId?: string;
   /** required when kind='action'. The deterministic-action / connector tool id to invoke. */
   actionId?: string;
-  /** kind='agent': the message sent to the orchestrator turn. Supports `{{ctx.path}}` /
+  /** kind='agent': the message sent to the agent runtime turn. Supports `{{ctx.path}}` /
    *  `{{steps.stepId.field}}` interpolation against the run context; an unresolved
    *  token renders as a visible dash. */
   prompt?: string;

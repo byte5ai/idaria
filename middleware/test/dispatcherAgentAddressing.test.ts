@@ -9,7 +9,7 @@ import { currentRoutedSender, type RoutedSender } from '@idaria/orchestrator';
 
 import type { ChannelManifestBlock } from '../src/api/admin-v1.js';
 import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
-import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
+import { createChannelDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 /**
  * #2059 — a canvas turn that names an agent reaches THAT agent's envelope,
@@ -50,11 +50,11 @@ const turnFor = (canvas: string, metadata: Record<string, unknown>) => ({
   metadata,
 });
 
-describe('createOrchestratorDispatcher — explicit agent addressing (#2059)', () => {
+describe('createChannelDispatcher — explicit agent addressing (#2059)', () => {
   const agents = { 'id-mira': agentSaying('mira'), 'id-jonas': agentSaying('jonas') } as const;
 
   function build(calls: { bundles: string[]; resolved: Array<Record<string, unknown>> }) {
-    return createOrchestratorDispatcher({
+    return createChannelDispatcher({
       getChannelBlock: () => canvasBlock,
       getAgentBundle: (service) => {
         calls.bundles.push(service);
@@ -104,7 +104,7 @@ describe('createOrchestratorDispatcher — explicit agent addressing (#2059)', (
 
   it('a platform that cannot address by id refuses the turn', async () => {
     const calls = { bundles: [] as string[], resolved: [] as Array<Record<string, unknown>> };
-    const dispatcher = createOrchestratorDispatcher({
+    const dispatcher = createChannelDispatcher({
       getChannelBlock: () => canvasBlock,
       getAgentBundle: (s) => {
         calls.bundles.push(s);
@@ -118,7 +118,7 @@ describe('createOrchestratorDispatcher — explicit agent addressing (#2059)', (
 
   it('a reject answers through the resolver agent with its system notice', async () => {
     const seen: string[] = [];
-    const dispatcher = createOrchestratorDispatcher({
+    const dispatcher = createChannelDispatcher({
       getChannelBlock: () => canvasBlock,
       getAgentBundle: () => undefined,
       resolveAgent: () => ({ decision: 'reject', chatAgent: agentSaying('Mira is disabled.', seen) }),
@@ -145,7 +145,7 @@ describe('createOrchestratorDispatcher — explicit agent addressing (#2059)', (
   });
 });
 
-describe('createOrchestratorDispatcher — the canvas service takes an addressed turn (agentId)', () => {
+describe('createChannelDispatcher — the canvas service takes an addressed turn (agentId)', () => {
   /** a service that records what it was handed, and a resolver that binds or rejects */
   function harness(opts: { decision?: 'bound' | 'reject'; service?: boolean } = {}) {
     const serviceInputs: ChatTurnInput[] = [];
@@ -168,7 +168,7 @@ describe('createOrchestratorDispatcher — the canvas service takes an addressed
         yield { type: 'done', answer: 'agent', toolCalls: 0, iterations: 1 };
       },
     } as ChatAgent;
-    const dispatcher = createOrchestratorDispatcher({
+    const dispatcher = createChannelDispatcher({
       getChannelBlock: () => canvasBlock,
       getAgentBundle: (name) => (name === 'canvasChatAgent' && opts.service !== false ? { agent: service } : undefined),
       channelTypeFor: () => 'canvas',
@@ -268,7 +268,7 @@ describe('createOrchestratorDispatcher — the canvas service takes an addressed
   });
 });
 
-describe('createOrchestratorDispatcher — the canvas helper runs in the addressed agent turn (spec 2042 §5.10)', () => {
+describe('createChannelDispatcher — the canvas helper runs in the addressed agent turn (spec 2042 §5.10)', () => {
   afterEach(() => resetModelGatewayForTests());
 
   /** A helper like the canvas one: its own model calls (skeleton, fast lane,
@@ -291,7 +291,7 @@ describe('createOrchestratorDispatcher — the canvas helper runs in the address
   it('three addressed canvas turns: every helper model call is the agent turn, none is outside a context', async () => {
     setModelGatewayMode('enforce');
     const contexts: Array<string | undefined> = [];
-    const dispatcher = createOrchestratorDispatcher({
+    const dispatcher = createChannelDispatcher({
       getChannelBlock: () => canvasBlock,
       getAgentBundle: () => ({ agent: helperCallingModels(contexts) }),
       channelTypeFor: () => 'canvas',
@@ -314,7 +314,7 @@ describe('createOrchestratorDispatcher — the canvas helper runs in the address
   it('an unaddressed turn opens no agent turn for the service', async () => {
     setModelGatewayMode('observe');
     const contexts: Array<string | undefined> = [];
-    const dispatcher = createOrchestratorDispatcher({
+    const dispatcher = createChannelDispatcher({
       getChannelBlock: () => canvasBlock,
       getAgentBundle: () => ({ agent: helperCallingModels(contexts) }),
     });

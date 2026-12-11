@@ -386,7 +386,7 @@ export function createOpenAiResponsesProvider(
       forcedToolChoice: true,
       parallelToolCalls: true,
       // One-or-the-other per completion has not been disproven live; stay
-      // conservative so the orchestrator compensates with its post-turn pass.
+      // conservative so the agent runtime compensates with its post-turn pass.
       interleavedToolUse: false,
     },
     stream: (req: LlmRequest) => streamImpl(req),

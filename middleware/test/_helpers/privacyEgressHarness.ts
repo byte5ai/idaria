@@ -1,6 +1,6 @@
 /**
  * Shared harness for the verifier's privacy hand-over tests against the REAL
- * Orchestrator and the REAL privacy-guard service: a recording provider for
+ * AgentRuntime and the REAL privacy-guard service: a recording provider for
  * the turn's own model, a finalize-counting privacy service and a turn
  * receipt store that records what it persists.
  */
@@ -20,7 +20,7 @@ import type {
   TurnReceiptRecordInput,
 } from '@idaria/plugin-api';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
-import { Orchestrator } from './kernelBuiltHolders.js';
+import { AgentRuntime } from './kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,
@@ -75,7 +75,7 @@ export function textResponse(text: string): LlmResponse {
 
 /**
  * The turn's model: answers with `reply(email)` for the first e-mail it
- * finds in its own request — i.e. the surrogate when the orchestrator masked
+ * finds in its own request — i.e. the surrogate when the agent runtime masked
  * the prompt. `find` picks another value to echo instead. Every serialized
  * request is pushed to `requests` before `reply` runs.
  */
@@ -107,19 +107,19 @@ export function echoingProvider(
   return provider as unknown as LlmProvider;
 }
 
-type OrchestratorOptions = ConstructorParameters<typeof Orchestrator>[0];
+type AgentRuntimeOptions = ConstructorParameters<typeof AgentRuntime>[0];
 
 const sessionLogger = {
   log: async (): Promise<{ turnExternalId: string }> => ({ turnExternalId: 'turn:s:t1' }),
-} as unknown as OrchestratorOptions['sessionLogger'];
+} as unknown as AgentRuntimeOptions['sessionLogger'];
 
 export function buildOrch(opts: {
   readonly service: PrivacyGuardService;
   readonly provider: LlmProvider;
   readonly recorded?: TurnReceiptRecordInput[];
-  readonly domainTools?: OrchestratorOptions['domainTools'];
-}): Orchestrator {
-  return new Orchestrator({
+  readonly domainTools?: AgentRuntimeOptions['domainTools'];
+}): AgentRuntime {
+  return new AgentRuntime({
     provider: opts.provider,
     model: 'test-model',
     maxTokens: 1024,

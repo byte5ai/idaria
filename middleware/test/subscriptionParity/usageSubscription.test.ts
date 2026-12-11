@@ -87,7 +87,7 @@ describe('OM-103 — subscription turns reach the cost ledger', () => {
     captured.length = 0;
 
     recordUsage({
-      source: 'orchestrator',
+      source: 'agent-runtime',
       model: 'claude-sonnet-5',
       inputTokens: 10,
       outputTokens: 5,

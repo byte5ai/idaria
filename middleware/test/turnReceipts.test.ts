@@ -1,7 +1,7 @@
 /**
  * #757 — persistent per-turn receipts: kernel store, retention reaper, and
- * operator read API. The orchestrator-side wiring (receipt reaches the store
- * on a real turn) lives in `test/orchestrator/turnReceiptPersistence.test.ts`;
+ * operator read API. The agent-runtime-side wiring (receipt reaches the store
+ * on a real turn) lives in `test/agentRuntime/turnReceiptPersistence.test.ts`;
  * here the units are exercised against a fake pg pool.
  */
 

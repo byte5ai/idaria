@@ -2,7 +2,7 @@
  * #1094 — the user-facing wording for a DEGRADED turn: one where a tool call
  * committed a real side effect and a later step of the same turn threw.
  *
- * The orchestrator itself composes no prose. It puts a neutral, language-free
+ * The agent runtime itself composes no prose. It puts a neutral, language-free
  * marker (`<turn-incomplete tools="…" ref="…"></turn-incomplete>`) in the
  * answer and persists THAT, so the session log and the KG turn node stay
  * language-free and no consumer is handed a fake success. The wording is

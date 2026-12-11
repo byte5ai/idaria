@@ -185,7 +185,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
   async function agentOr404(req: Request, res: Response, param = 'slug'): Promise<AgentRow | undefined> {
     const store = options.getConfigStore();
     if (!store) {
-      res.status(503).json({ error: 'multi_orchestrator_unavailable' });
+      res.status(503).json({ error: 'management_layer_unavailable' });
       return undefined;
     }
     const slug = req.params[param];
@@ -267,7 +267,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
     try {
       const store = options.getConfigStore();
       if (!store) {
-        res.status(503).json({ error: 'multi_orchestrator_unavailable' });
+        res.status(503).json({ error: 'management_layer_unavailable' });
         return;
       }
       const [edges, agents] = await Promise.all([options.teamStore.listEdges(), store.listAgents()]);
@@ -364,7 +364,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
       }
       const store = options.getConfigStore();
       if (!store) {
-        res.status(503).json({ error: 'multi_orchestrator_unavailable' });
+        res.status(503).json({ error: 'management_layer_unavailable' });
         return;
       }
       // Checked before the revision is claimed, so a refused add moves no
@@ -452,7 +452,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
       if (!member) return;
       const store = options.getConfigStore();
       if (!store) {
-        res.status(503).json({ error: 'multi_orchestrator_unavailable' });
+        res.status(503).json({ error: 'management_layer_unavailable' });
         return;
       }
       const edges = await options.teamStore.membersOf(lead.id);

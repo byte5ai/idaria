@@ -127,7 +127,7 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
   async function inventoryOr503(res: Response): Promise<WorkforceInventory | undefined> {
     const inventory = await options.readInventory();
     if (!inventory) {
-      res.status(503).json({ error: 'multi_orchestrator_unavailable', code: 'workforce.unavailable' });
+      res.status(503).json({ error: 'management_layer_unavailable', code: 'workforce.unavailable' });
     }
     return inventory;
   }

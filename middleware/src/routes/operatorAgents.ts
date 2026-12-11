@@ -52,7 +52,7 @@ import {
   type ConfigStore,
   type ContextMemoryMode,
   type AgentRow,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   isKernelCapabilityGrantId,
   kernelCapabilityEntries,
   tombstoneSlug,
@@ -217,7 +217,7 @@ interface AgentPluginCatalogEntry {
 }
 
 /**
- * Operator-UI backend for the multi-orchestrator runtime (US9 / T037).
+ * Operator-UI backend for the multi-agent runtime (US9 / T037).
  *
  * Read + write surface for the operator-facing Agents dashboard at
  * `web-ui/app/operator/agents/(index)/page.tsx`. Mounted under `/api/v1` so the
@@ -302,7 +302,7 @@ const AgentPatchSchema = z.object({
  * that makes a security switch look enabled while changing nothing.
  *
  * The assignment below is a compile-time pin: it stops compiling the moment
- * this runtime union drifts from the type the orchestrator actually consumes.
+ * this runtime union drifts from the type the agent runtime actually consumes.
  */
 export const CONTEXT_MEMORY_MODES = ['off', 'enforce', 'enforce-strict', 'members'] as const;
 
@@ -816,7 +816,7 @@ export interface OperatorTeamsProvisioningEventRecord {
  *
  * Derived from the BOT slug, because that is the name the package carries into
  * the Teams catalogue — an operator comparing a download against what is live
- * matches on that, not on the orchestrator's slug.
+ * matches on that, not on the agent runtime's slug.
  *
  * Sanitised rather than trusted: the value lands in a `Content-Disposition`
  * header, where a quote or a newline is a header-injection primitive. The bot
@@ -1601,7 +1601,7 @@ function logEnqueueFailurePersistError(slug: string, err: unknown): void {
  */
 async function adoptProvisionedDisplayName(
   identity: OperatorAgentIdentityDeps | undefined,
-  registry: OrchestratorRegistry,
+  registry: AgentRuntimeRegistry,
   agent: { readonly id: string; readonly slug: string },
   displayName: string,
 ): Promise<void> {
@@ -1697,7 +1697,7 @@ const AgentIdentitySchema = z.object({
     .string()
     .regex(/^#[0-9A-Fa-f]{6}$/, 'expected a #RRGGBB colour')
     .nullish(),
-  // The closed five-step scale from the orchestrator package — the same list
+  // The closed five-step scale from the agent runtime package — the same list
   // the manifest enum and the migration's CHECK use. `null` = inherit the
   // installation-wide `answer_verbosity`.
   verbosity: z.enum(ANSWER_VERBOSITY_LEVELS).nullish(),
@@ -1760,7 +1760,7 @@ export interface AgentIdentityRuntimeView {
 
 /** The runtime's view of `agent` for {@link projectAgentIdentity}. */
 function identityRuntimeView(
-  registry: OrchestratorRegistry,
+  registry: AgentRuntimeRegistry,
   agent: AgentPersonalityFamilySource & { readonly slug: string },
 ): AgentIdentityRuntimeView {
   const family = agentPersonalityFamilies(agent, registry.runModelFor(agent))[0] ?? UNKNOWN_PERSONALITY_FAMILY;
@@ -1842,7 +1842,7 @@ export function projectAgentIdentity(
     // #1890 — the assembled identity section exactly as the running agent
     // speaks it (base identity, compiled sections, description, name,
     // identity rules, language and answer-size lines). `null` while the agent
-    // is not built (disabled, or the orchestrator is inactive).
+    // is not built (disabled, or the agent runtime is inactive).
     identity_prompt: runtime?.identityPrompt ?? null,
     // #1893 / ADR-0217 — sliders are target levels measured against this
     // baseline; the editor draws it as the "model default" and an unset axis
@@ -1949,12 +1949,12 @@ export interface OperatorAgentsRouterOptions {
   releaseChannelIdentities?:
     | ((agentId: string) => Promise<{ ok: boolean; failed: readonly string[]; notReleased: readonly string[] }>)
     | undefined;
-  /** Late-bound lookups so the router survives orchestrator-plugin
-   *  re-activation. Each returns undefined when the orchestratorRegistry
+  /** Late-bound lookups so the router survives agent-runtime-plugin
+   *  re-activation. Each returns undefined when the agentRuntimeRegistry
    *  service is not currently published (no DATABASE_URL / first boot
    *  before migrations) — routes 503 in that case. */
   readonly getConfigStore: () => ConfigStore | undefined;
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   /**
    * #2088 — end of service (`platform/agentEndOfService.ts`): what ends
    * before an agent is disabled or deleted. Absent (minimal mounts, unit
@@ -2004,7 +2004,7 @@ export interface OperatorAgentsRouterOptions {
   readonly getAgentIdentity?: () => OperatorAgentIdentityDeps | undefined;
   /**
    * #1033 — what the model-policy write path validates against: the model
-   * catalogue and whether a provider is keyed, plus the orchestrator's active
+   * catalogue and whether a provider is keyed, plus the agent runtime's active
    * provider for the read-out. Late-bound like the others; the policy routes
    * 503 while it returns undefined.
    */
@@ -2017,7 +2017,7 @@ export interface OperatorAgentsRouterOptions {
     | undefined;
   /** OM-75 / OM-78 (#1000, #1001) — why the runtime is down. The readiness
    *  banner probes `GET /` and reads `cause` off the 503 so it can name the
-   *  actual remedy (add access vs. assign the orchestrator). Optional: tests
+   *  actual remedy (add access vs. assign the agent runtime). Optional: tests
    *  and minimal mounts omit it and the 503 carries no `cause`. Must not
    *  throw; a rejection degrades to `unknown`. */
   readonly getReadinessCause?: () => Promise<RuntimeReadinessCause>;
@@ -2141,7 +2141,7 @@ async function loadDirectoryEntries(
  * needs a second bot, and a personal chat never has one.
  */
 async function listPeerChatCandidates(
-  live: { store: ConfigStore; registry: OrchestratorRegistry },
+  live: { store: ConfigStore; registry: AgentRuntimeRegistry },
   agentId: string,
   directory: BotPresenceStore | undefined,
   names: ChatNameSources = {},
@@ -2388,7 +2388,7 @@ export function createOperatorAgentsRouter(
 
   function svc(): {
     store: ConfigStore;
-    registry: OrchestratorRegistry;
+    registry: AgentRuntimeRegistry;
   } | undefined {
     const store = options.getConfigStore();
     const registry = options.getRegistry();
@@ -2398,9 +2398,9 @@ export function createOperatorAgentsRouter(
 
   function unavailable(res: Response): void {
     const body = {
-      error: 'multi_orchestrator_unavailable',
+      error: 'management_layer_unavailable',
       message:
-        'orchestratorRegistry@1 is not published — DATABASE_URL must be set and the orchestrator plugin must be active.',
+        'agentRuntimeRegistry@1 is not published — DATABASE_URL must be set and the agent runtime plugin must be active.',
     };
     const readinessCause = options.getReadinessCause;
     if (readinessCause === undefined) {
@@ -4036,7 +4036,7 @@ export function createOperatorAgentsRouter(
       const before = await deps.store.getByAgentId(agent.id);
       const personality = (body.personality ?? null) as PersonalityConfig | null;
       const quality = (body.quality ?? null) as QualityConfig | null;
-      // Compile HERE, on the write path: the orchestrator package cannot
+      // Compile HERE, on the write path: the agent runtime package cannot
       // import the middleware's compilers, so the prompt an agent speaks
       // with is stored alongside the settings it was built from. The family
       // comes from the agent's own model routing — personality axes are deltas
@@ -4088,7 +4088,7 @@ export function createOperatorAgentsRouter(
       // so a saved edit that never reaches the running registry would be a
       // change the operator can see and the agent never speaks. Same reload
       // contract as every other write on this router; the diff decides whether
-      // an Orchestrator is actually rebuilt.
+      // an agent runtime is actually rebuilt.
       // Normalised on both sides: a first save has no `before` at all, and
       // `undefined !== null` would rebuild every Agent over a value that did
       // not actually move.
@@ -4112,7 +4112,7 @@ export function createOperatorAgentsRouter(
         (before?.longDescription ?? '').trim() !==
           (body.long_description ?? '').trim();
       // The answer-size level is spliced into the system prompt by
-      // `buildOrchestratorForAgent` (it replaces the installation default for
+      // `buildAgentRuntime` (it replaces the installation default for
       // this Agent), so it is on this list for the same reason as the name.
       const verbosityChanged =
         (before?.verbosity ?? null) !== (body.verbosity ?? null);
@@ -4527,7 +4527,7 @@ export function createOperatorAgentsRouter(
       }
       if (!deps.isProvisionerInstalled()) {
         // Mirror of unavailable(): the mount-level 503 shape, for the
-        // provisioner capability instead of the orchestrator registry.
+        // provisioner capability instead of the agent runtime registry.
         res.status(503).json({
           error: 'teams_provisioner_unavailable',
           message:
@@ -5987,9 +5987,9 @@ export function createOperatorAgentsRouter(
 /**
  * Deny-default narrowing for the persisted rollout mode (#899).
  *
- * Mirrors `parseContextMemoryMode` in the orchestrator's ConfigStore: an
+ * Mirrors `parseContextMemoryMode` in the agent runtime's ConfigStore: an
  * absent, NULL, or unrecognised value reads as `'off'`. Duplicated rather
- * than imported because the orchestrator keeps it private, and because the
+ * than imported because the agent runtime keeps it private, and because the
  * read surface must never be the place where an unknown value gets promoted
  * into something the operator sees as "on".
  */

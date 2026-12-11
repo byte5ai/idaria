@@ -4,7 +4,7 @@
  * `createHelper` / `updateHelper` accept a free-form `model: string | null`.
  * `null` (or empty) means "inherit parent agent" and skips validation; a
  * non-empty value must resolve via `@idaria/llm-provider` for the same reason
- * orchestrator routing does — an unknown id would 404 at every turn the
+ * agent runtime routing does — an unknown id would 404 at every turn the
  * helper runs.
  *
  * Pool is stubbed: the validator throws BEFORE any SQL is sent, so unknown ids
@@ -23,8 +23,8 @@ import {
   type ModelInfo,
 } from '@idaria/llm-provider';
 
-import { AgentGraphStore } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
-import { ConfigValidationError } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { ConfigValidationError } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const OPUS: ModelInfo = {
   id: 'anthropic:claude-opus-4-8',

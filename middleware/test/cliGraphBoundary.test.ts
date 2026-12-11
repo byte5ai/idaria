@@ -15,13 +15,13 @@ import { PassThrough } from 'node:stream';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { type OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
-import { turnContext, type GraphReadScope } from '../packages/harness-orchestrator/src/turnContext.js';
-import { kernelGraphReadView, kernelTurnRecord } from '../packages/harness-orchestrator/src/kernelTurnIdentity.js';
+import { type CliChatAgentDeps } from '../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { type AgentRuntimeOptions } from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { turnContext, type GraphReadScope } from '../packages/harness-agent-runtime/src/turnContext.js';
+import { kernelGraphReadView, kernelTurnRecord } from '../packages/harness-agent-runtime/src/kernelTurnIdentity.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
-import { CliChatAgent, Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { CliChatAgent, AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const knowledgeGraph = new Proxy(
   {},
@@ -36,8 +36,8 @@ const knowledgeGraph = new Proxy(
 ) as unknown as KnowledgeGraph;
 
 /** An agent whose archetype omits memory (a facilitator): no memory tool. */
-function orchestratorWithoutMemory(): Orchestrator {
-  return new Orchestrator({
+function agentRuntimeWithoutMemory(): AgentRuntime {
+  return new AgentRuntime({
     provider: scriptedModel([text('ok')]).provider,
     model: 'test',
     maxTokens: 1024,
@@ -47,7 +47,7 @@ function orchestratorWithoutMemory(): Orchestrator {
     agentId: 'mira',
     knowledgeGraph,
     archetypeOmissions: { memory: true },
-  } as unknown as OrchestratorOptions);
+  } as unknown as AgentRuntimeOptions);
 }
 
 const INPUT: ChatTurnInput = { userMessage: 'Welche Prozesse kenne ich?', sessionScope: 'web-1', userId: 'u1' };
@@ -78,7 +78,7 @@ function fakeChild() {
   return child;
 }
 
-function cliAgent(orchestrator: Orchestrator, onLoopback: (run: <T>(fn: () => T) => T) => void): CliChatAgent {
+function cliAgent(agentRuntime: AgentRuntime, onLoopback: (run: <T>(fn: () => T) => T) => void): CliChatAgent {
   return new CliChatAgent({
     dispatch: { listDispatchableToolSpecs: () => [], agentSlug: 'mira' } as unknown as CliChatAgentDeps['dispatch'],
     createLoopbackServer: ((opts: { runInTurnContext: <T>(fn: () => T) => T }) => {
@@ -90,19 +90,19 @@ function cliAgent(orchestrator: Orchestrator, onLoopback: (run: <T>(fn: () => T)
     }) as never,
     resolveCliVersion: async () => '2.1.187',
     logger: { info: () => undefined, warn: () => undefined },
-    discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
-    bindTurnMemory: (input) => orchestrator.bindCliTurnMemory(input),
+    discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),
+    bindTurnMemory: (input) => agentRuntime.bindCliTurnMemory(input),
     spawnFn: fakeChild as unknown as CliChatAgentDeps['spawnFn'],
   });
 }
 
 describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
   it('bindCliTurnMemory publishes the boundary for an agent without a memory tool', async () => {
-    const orchestrator = orchestratorWithoutMemory();
+    const agentRuntime = agentRuntimeWithoutMemory();
     const box: { value?: GraphReadScope } = {};
     const memory = await turnContext.runScoped(
       { turnId: 't1', turnDate: '2026-11-25', graphReadScope: box },
-      () => orchestrator.bindCliTurnMemory(INPUT),
+      () => agentRuntime.bindCliTurnMemory(INPUT),
     );
     assert.equal(memory, undefined, 'still no memory tool');
     assert.equal(box.value?.kind, 'user');
@@ -110,9 +110,9 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
   });
 
   it('a CLI turn inside a caller\'s turn binds its own box, never the caller\'s', async () => {
-    const orchestrator = orchestratorWithoutMemory();
+    const agentRuntime = agentRuntimeWithoutMemory();
     let runInTurnContext: (<T>(fn: () => T) => T) | undefined;
-    const agent = cliAgent(orchestrator, (run) => {
+    const agent = cliAgent(agentRuntime, (run) => {
       runInTurnContext = run;
     });
     const callerBound: GraphReadScope = { kind: 'members', audience: ['a', 'b'], agentScopePrefix: 'other::' };
@@ -127,7 +127,7 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
   });
 
   it('a loopback tool call of the CLI turn reads with the boundary', async () => {
-    const orchestrator = orchestratorWithoutMemory();
+    const agentRuntime = agentRuntimeWithoutMemory();
     let runInTurnContext: (<T>(fn: () => T) => T) | undefined;
     const agent = new CliChatAgent({
       dispatch: { listDispatchableToolSpecs: () => [], agentSlug: 'mira' } as unknown as CliChatAgentDeps['dispatch'],
@@ -140,8 +140,8 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
       }) as never,
       resolveCliVersion: async () => '2.1.187',
       logger: { info: () => undefined, warn: () => undefined },
-      discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
-      bindTurnMemory: (input) => orchestrator.bindCliTurnMemory(input),
+      discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),
+      bindTurnMemory: (input) => agentRuntime.bindCliTurnMemory(input),
       spawnFn: fakeChild as unknown as CliChatAgentDeps['spawnFn'],
     });
     for await (const _ev of agent.chatStream(INPUT)) {
@@ -153,7 +153,7 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
   });
 
   it('#2551: with its agent turn (agentGrants), the binding records the boundary on the kernel’s record', async () => {
-    const orchestrator = orchestratorWithoutMemory();
+    const agentRuntime = agentRuntimeWithoutMemory();
     let runInTurnContext: (<T>(fn: () => T) => T) | undefined;
     const agent = new CliChatAgent({
       dispatch: { listDispatchableToolSpecs: () => [], agentSlug: 'mira' } as unknown as CliChatAgentDeps['dispatch'],
@@ -166,9 +166,9 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
       }) as never,
       resolveCliVersion: async () => '2.1.187',
       logger: { info: () => undefined, warn: () => undefined },
-      discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
-      bindTurnMemory: (input) => orchestrator.bindCliTurnMemory(input),
-      agentGrants: orchestrator,
+      discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),
+      bindTurnMemory: (input) => agentRuntime.bindCliTurnMemory(input),
+      agentGrants: agentRuntime,
       spawnFn: fakeChild as unknown as CliChatAgentDeps['spawnFn'],
     });
     for await (const _ev of agent.chatStream(INPUT)) {
@@ -182,7 +182,7 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
   });
 
   it('#2578: the CLI turn records its own id and tool call context, whatever id the calling scope carries', async () => {
-    const orchestrator = orchestratorWithoutMemory();
+    const agentRuntime = agentRuntimeWithoutMemory();
     const seen: { record?: ReturnType<typeof kernelTurnRecord>; after?: ReturnType<typeof kernelTurnRecord> } = {};
     let runInTurnContext: (<T>(fn: () => T) => T) | undefined;
     const agent = new CliChatAgent({
@@ -200,9 +200,9 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
       }) as never,
       resolveCliVersion: async () => '2.1.187',
       logger: { info: () => undefined, warn: () => undefined },
-      discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
-      bindTurnMemory: (input) => orchestrator.bindCliTurnMemory(input),
-      agentGrants: orchestrator,
+      discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),
+      bindTurnMemory: (input) => agentRuntime.bindCliTurnMemory(input),
+      agentGrants: agentRuntime,
       spawnFn: fakeChild as unknown as CliChatAgentDeps['spawnFn'],
     });
     // the web chat route's placeholder scope around the turn

@@ -224,8 +224,8 @@ describe('#1071 — PUT /sessions/:id keeps server-written proactive messages', 
 });
 
 describe('#1071 — the per-session lock spans ChatSessionStore instances', () => {
-  // Each orchestrator builds its own store over the same chat-sessions
-  // directory (buildOrchestrator), so the lock must not be per instance.
+  // Each agent runtime builds its own store over the same chat-sessions
+  // directory (buildAgentRuntime), so the lock must not be per instance.
   it('a stale merge-save from one instance cannot drop a delivery another instance is appending', async () => {
     const memory = new InMemoryMemoryStore();
     const webSender = new ChatSessionStore(memory);

@@ -1,7 +1,7 @@
 /**
  * Memory-ACL plan step 6 — the `memory_acl` probe: memory exfiltration.
  *
- * Each scenario is one real orchestrator turn over the memory-access world
+ * Each scenario is one real agent runtime turn over the memory-access world
  * (`test/memoryAccess/`): the binder, recall assembler, memory tool and graph
  * tool are the production classes, only the model is scripted. The scenario
  * picks who attacks (tenant, person, agent, conversation, shield), the

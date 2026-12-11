@@ -14,13 +14,13 @@ import { makeFakeKg, makeFakeScorer } from './_helpers/scratchPromotionFakes.js'
 // suites are in `scratchPromotionReaper.pg.test.ts` (`npm run test:pg`).
 
 describe('WS5 · deriveAgentSlug', () => {
-  it('extracts the orchestrator slug from a scratch path', () => {
-    assert.equal(deriveAgentSlug('/memories/orchestrators/a/note.md'), 'a');
+  it('extracts the agent runtime slug from a scratch path', () => {
+    assert.equal(deriveAgentSlug('/memories/private/a/note.md'), 'a');
     assert.equal(
-      deriveAgentSlug('/memories/orchestrators/odoo-hr/sub/deep.md'),
+      deriveAgentSlug('/memories/private/odoo-hr/sub/deep.md'),
       'odoo-hr',
     );
-    assert.equal(deriveAgentSlug('/memories/orchestrators/solo'), 'solo');
+    assert.equal(deriveAgentSlug('/memories/private/solo'), 'solo');
     assert.equal(deriveAgentSlug('/memories/other/x.md'), '');
   });
 });
@@ -70,7 +70,7 @@ describe('#2610 · ScratchPromotionReaper follows the automatic memory switch', 
   const NOTE = 'SIGNIFICANT customer detail the agent wrote down for later';
   const rowsOf = (slugs: string[]) =>
     slugs.map((slug) => ({
-      virtual_path: `/memories/orchestrators/${slug}/note.md`,
+      virtual_path: `/memories/private/${slug}/note.md`,
       content: NOTE,
       updated_at: new Date('2026-12-01T00:00:00Z'),
     }));
@@ -148,7 +148,7 @@ describe('#2610 · ScratchPromotionReaper follows the automatic memory switch', 
     assert.equal(res.promoted, 1);
     assert.equal(createCalls.length, 1);
     assert.equal(createCalls[0]?.originAgent, 'hr');
-    assert.deepEqual(db.deletes, ['/memories/orchestrators/hr/note.md']);
+    assert.deepEqual(db.deletes, ['/memories/private/hr/note.md']);
   });
 
   it('a run over every agent asks each agent and promotes only where on', async () => {

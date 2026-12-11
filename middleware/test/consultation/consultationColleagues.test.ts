@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { diffSnapshots } from '../../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow, ConfigSnapshot } from '../../packages/harness-orchestrator/src/registry/configStore.js';
-import { consultableColleaguesOf } from '../../packages/harness-orchestrator/src/registry/consultationColleagues.js';
-import { identityRules } from '../../packages/harness-orchestrator/src/management/agentIdentityPrompt.js';
+import { diffSnapshots } from '../../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow, ConfigSnapshot } from '../../packages/harness-agent-runtime/src/registry/configStore.js';
+import { consultableColleaguesOf } from '../../packages/harness-agent-runtime/src/registry/consultationColleagues.js';
+import { identityRules } from '../../packages/harness-agent-runtime/src/management/agentIdentityPrompt.js';
 
 const ANNA = '00000000-0000-0000-0000-000000000001';
 const BEN = '00000000-0000-0000-0000-000000000002';

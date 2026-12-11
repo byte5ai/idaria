@@ -459,7 +459,7 @@ export function validateSpec(
     }
   });
 
-  // Multi-orchestrator runtime (US2) — manifest extension validation.
+  // Multi-agent runtime (US2) — manifest extension validation.
   // Zod's schema enforces field types + the privacy_class enum + the
   // multi_instance boolean at parse time; this linter adds the semantic
   // rule that a `multi_instance: false` declaration requires a non-empty

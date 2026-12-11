@@ -7,7 +7,7 @@ import type {
   CliChatAgentDeps,
   CliChatHooks,
   CliUsage,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type {
   ChatStreamEvent,
   ChatTurnInput,
@@ -15,7 +15,7 @@ import type {
 import type {
   AskObserver,
   AskOptions,
-} from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+} from '../../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
 import { createCliHelper } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 describe('createCliHelper', () => {

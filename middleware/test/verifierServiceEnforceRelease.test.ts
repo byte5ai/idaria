@@ -1,6 +1,6 @@
 /**
  * What `enforce` releases as text. The verifier judges `done.answer`; the
- * text deltas the orchestrator streamed can say more than that answer. A
+ * text deltas the agent runtime streamed can say more than that answer. A
  * response it discards and re-runs — a pure-text answer that skipped an
  * obligatory helper consult (#332 layer 3), a file it announced but did
  * not build — has already been streamed as deltas when it is discarded, and
@@ -29,7 +29,7 @@ import {
 } from './_helpers/verifierStreamScript.js';
 import type { DoneEvent } from './_helpers/verifierStreamScript.js';
 
-/** The figure of the response the orchestrator discarded. */
+/** The figure of the response the agent runtime discarded. */
 const DISCARDED = '7.000.000 €';
 
 const FINAL = `Laut Buchhaltung beträgt der Umsatz im dritten Quartal ${AMOUNT_TEXT}.`;
@@ -58,7 +58,7 @@ const verifierEventOf = (events: readonly ChatStreamEvent[]) =>
   events.find((e): e is Extract<ChatStreamEvent, { type: 'verifier' }> => e.type === 'verifier');
 
 describe('VerifierService.chatStream — enforce releases the text the verdict is about', () => {
-  it('a response the orchestrator discarded never reaches the client, even when the final answer is approved', async () => {
+  it('a response the agent runtime discarded never reaches the client, even when the final answer is approved', async () => {
     const script = rerunTurn(done({}, FINAL));
     const { events, h } = await runEnforced([approved()], script);
     assert.equal(h.verifyInputs[0]?.answer, FINAL, 'the verdict is about the final answer');

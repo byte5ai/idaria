@@ -6,7 +6,7 @@
  * from its module instead.
  */
 
-import { createOrchestratorDispatcher as kernelCreateOrchestratorDispatcher } from '../../src/channels/orchestratorDispatcher.js';
+import { createChannelDispatcher as kernelCreateChannelDispatcher } from '../../src/channels/channelDispatcher.js';
 import {
   chatAgentBundleFor as kernelChatAgentBundleFor,
   channelResolverFor as kernelChannelResolverFor,
@@ -19,8 +19,8 @@ import { createKernelExecutors as kernelCreateKernelExecutors } from '../../src/
 import { wireTriggers as kernelWireTriggers } from '../../src/triggers/wiring.js';
 import { markKernelBuilt } from './kernelBootHandles.js';
 
-export const createOrchestratorDispatcher: typeof kernelCreateOrchestratorDispatcher = (deps) =>
-  kernelCreateOrchestratorDispatcher({ markKernelBuilt, ...deps });
+export const createChannelDispatcher: typeof kernelCreateChannelDispatcher = (deps) =>
+  kernelCreateChannelDispatcher({ markKernelBuilt, ...deps });
 
 export const createChatRouter: typeof kernelCreateChatRouter = (options) =>
   kernelCreateChatRouter({ markKernelBuilt, ...options });

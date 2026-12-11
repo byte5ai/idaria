@@ -18,7 +18,7 @@ import { Pool } from 'pg';
 
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
-import { runMultiOrchestratorMigrations } from '../../packages/harness-orchestrator/src/registry/migrator.js';
+import { applyCoreMigrations } from '../../packages/harness-agent-runtime/src/registry/migrator.js';
 
 import { EXIT, runMigration } from '../../../scripts/rebrand/instance/index.mjs';
 
@@ -63,7 +63,7 @@ describe('ADR-0362 instance migration on an older schema', { skip: !pgAvailable 
     for (const f of (await readdir(CORE)).filter((n) => /^\d{4}_.*\.sql$/.test(n) && Number(n.slice(0, 4)) < CUT)) {
       await copyFile(join(CORE, f), join(dir, f));
     }
-    await runMultiOrchestratorMigrations(admin, () => undefined, dir);
+    await applyCoreMigrations(admin, () => undefined, dir);
     const agent = (await admin.query<{ id: string }>(`INSERT INTO agents (slug, name) VALUES ('mira', 'Mira') RETURNING id`)).rows[0]!.id;
     await admin.query(`INSERT INTO agent_plugins (agent_id, plugin_id) VALUES ($1, '@omadia/x')`, [agent]);
     await admin.query(`INSERT INTO channel_bindings (channel_type, channel_key, agent_id) VALUES ('@omadia/channel-api', 'k', $1)`, [agent]);

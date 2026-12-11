@@ -4,19 +4,19 @@ import assert from 'node:assert/strict';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 
 /**
  * OM-104 / #1077 — the registry path must carry the CLI turn budget.
  *
  * `buildForAgent` hand-lists the runtime knobs it forwards into
- * `buildOrchestratorForAgent`. `cliTurnSeconds` was missing from that list, so
+ * `buildAgentRuntime`. `cliTurnSeconds` was missing from that list, so
  * with a database (every agent — including the web chat's fallback agent — is
  * built by the registry) the operator's "time limit per turn" had no effect;
- * only the ENV override or the 600 s default applied. `buildOrchestrator.test.ts`
+ * only the ENV override or the 600 s default applied. `buildAgentRuntime.test.ts`
  * covers the conversion to `spawnTimeoutMs`; this file pins the forward.
  */
 
@@ -31,7 +31,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function cliDeps(): OrchestratorDeps {
+function cliDeps(): AgentRuntimeDeps {
   return {
     knowledgeGraph: {} as KnowledgeGraph,
     memoryStore: {} as MemoryStore,
@@ -42,7 +42,7 @@ function cliDeps(): OrchestratorDeps {
     privacyGuard: () => undefined,
     // Only `id` is read at construction time; the CLI runtime owns the turn
     // loop, so nothing calls stream()/complete() on this provider.
-    provider: { id: 'claude-cli' } as unknown as OrchestratorDeps['provider'],
+    provider: { id: 'claude-cli' } as unknown as AgentRuntimeDeps['provider'],
   };
 }
 
@@ -71,8 +71,8 @@ function assertCliAgent(built: ReturnType<typeof buildForAgent>): void {
   // assertions below inspect the wrong object and prove nothing.
   assert.notEqual(
     built.bundle.agent,
-    built.orchestrator,
-    'the claude-cli provider must produce a CliChatAgent, not the orchestrator',
+    built.agentRuntime,
+    'the claude-cli provider must produce a CliChatAgent, not the agent runtime',
   );
 }
 

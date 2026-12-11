@@ -602,7 +602,7 @@ describe('issuesRouter (device flow)', () => {
 });
 
 // #1083 — the per-agent model select keeps class refs, and bootstrap seeds
-// `class:frontier`. The default reformulation path reads `orchestrator_model`
+// `class:frontier`. The default reformulation path reads `model`
 // and must hand the adapter a concrete vendor id: adapters send `model` raw,
 // so a class ref would be a vendor 404 on every "Create Issue" preview.
 describe('issuesRouter (default LLM resolution)', () => {
@@ -614,7 +614,7 @@ describe('issuesRouter (default LLM resolution)', () => {
     clearExternalModels();
   });
 
-  async function previewModelFor(orchestratorModel: string): Promise<string | undefined> {
+  async function previewModelFor(agentRuntimeModel: string): Promise<string | undefined> {
     const sent: string[] = [];
     // The test process never boots the app, so the anthropic wire format has
     // no real adapter here: a capturing fake stands in for it.
@@ -641,7 +641,7 @@ describe('issuesRouter (default LLM resolution)', () => {
       installed_version: '0.1.0',
       installed_at: new Date().toISOString(),
       status: 'active',
-      config: { llm_provider: 'anthropic', orchestrator_model: orchestratorModel },
+      config: { llm_provider: 'anthropic', model: agentRuntimeModel },
     });
     const h = await boot({ vault, installedRegistry, resolveLlm: undefined });
     try {
@@ -658,14 +658,14 @@ describe('issuesRouter (default LLM resolution)', () => {
     }
   }
 
-  it('resolves a class-ref orchestrator_model to a concrete model id', async () => {
+  it('resolves a class-ref model to a concrete model id', async () => {
     const model = await previewModelFor('class:frontier');
     const expected = modelForClass('frontier', 'anthropic')?.modelId;
     assert.ok(expected, 'the anthropic built-ins serve a frontier model');
     assert.equal(model, expected);
   });
 
-  it('sends a pinned concrete orchestrator_model unchanged', async () => {
+  it('sends a pinned concrete model unchanged', async () => {
     const pinned = modelForClass('fast', 'anthropic')?.modelId;
     assert.ok(pinned);
     assert.equal(await previewModelFor(pinned), pinned);

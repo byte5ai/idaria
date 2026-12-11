@@ -15,7 +15,7 @@ import {
   isAgentToAgentEnabled,
   archetypeOmits,
   type AgentChannelPolicyRow,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 
 /** `(channelType, conversationId, agentSlug) → may this agent talk to peers here?` */
@@ -26,7 +26,7 @@ export type PeerGate = (
 ) => Promise<boolean>;
 
 export interface PeerPolicyDeps {
-  getRegistry: () => Pick<OrchestratorRegistry, 'get'> | undefined;
+  getRegistry: () => Pick<AgentRuntimeRegistry, 'get'> | undefined;
   /** The policy rows for one chat, or undefined when no store is wired. */
   listChannelPeerPolicies?: (
     channelType: string,

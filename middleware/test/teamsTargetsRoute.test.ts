@@ -20,7 +20,7 @@ import { after, before, describe, it } from 'node:test';
 
 import express from 'express';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
@@ -57,7 +57,7 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
             getAgentBySlug: (slug: string) =>
               Promise.resolve(slug === 'mona' ? { id: 'agent-1', slug: 'mona', name: 'Mona' } : undefined),
           }) as unknown as ConfigStore,
-        getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as OrchestratorRegistry,
+        getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => undefined,
         // A NEW object on every call: exactly what src/index.ts does.
         getTeamsIdentity: () => {

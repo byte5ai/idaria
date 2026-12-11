@@ -12,12 +12,12 @@ import type {
 import {
   createExecuteHandler,
   type ExecuteToolAuditEvent,
-} from '../../packages/harness-orchestrator/src/tools/executeTool.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/tools/executeTool.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import {
   getCommandPolicyMetrics,
   resetCommandPolicyMetrics,
-} from '../../packages/harness-orchestrator/src/commandPolicyMetrics.js';
+} from '../../packages/harness-agent-runtime/src/commandPolicyMetrics.js';
 import { runInPluginSandbox } from '../_helpers/kernelBootHandlesSrc.js';
 
 /**

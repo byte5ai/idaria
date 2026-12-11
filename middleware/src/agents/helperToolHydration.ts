@@ -1,11 +1,11 @@
 /**
- * Agent Builder P2/P4 — hydrate an agent's orchestrator with the DomainTools
+ * Agent Builder P2/P4 — hydrate an agent's agent runtime with the DomainTools
  * built from its DB-defined helpers (`agent_helpers` + `agent_tool_grants`
  * + `skills`).
  *
  * Bridges the registry's `ActiveAgent` graph slices into
  * `buildHelperDomainTools` and registers the result on the built
- * orchestrator — the same `registerDomainTool` seam the kernel uses for
+ * agent runtime — the same `registerDomainTool` seam the kernel uses for
  * plugin-provided domain agents. Adapters here turn:
  *   - a `mcp_servers` row → an `McpServerConfig` (header coercion), and
  *   - a native registry entry → a `LocalHelperTool` (so a helper can call
@@ -49,15 +49,15 @@ import {
 } from '@idaria/orchestrator';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
-/** Minimal structural view of a BuiltOrchestrator's domain-tool surface. */
+/** Minimal structural view of a BuiltAgentRuntime's domain-tool surface. */
 interface DomainToolHost {
-  readonly orchestrator: {
+  readonly agentRuntime: {
     /** #1598 — owner of the deferred native tools registered below. */
     readonly agentId?: string;
     /** #1598 — the parent's plugin-assignment check; a helper's `native`
      *  grant may only name a tool the parent itself is granted. */
-    isToolGranted?(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
-    /** #2050 — the subset rule for a helper's native grant (see `Orchestrator`). */
+    isToolGranted?(name: string, pluginId: string | undefined, agentScope?: string): boolean;
+    /** #2050 — the subset rule for a helper's native grant (see `AgentRuntime`). */
     holdsNativeTool?(name: string): boolean;
     /** #2050 — the agent's other tools, which a helper tool name must not shadow. */
     listDomainTools?(): readonly { readonly name: string; readonly helper?: unknown }[];
@@ -163,10 +163,10 @@ export function parentHoldsGrant(
 
 /** Names a helper's `ask_<name>` must not take: the agent's other tools. */
 function reservedToolNamesOf(built: DomainToolHost): ReadonlySet<string> {
-  const domain = (built.orchestrator.listDomainTools?.() ?? [])
+  const domain = (built.agentRuntime.listDomainTools?.() ?? [])
     .filter((t) => t.helper === undefined)
     .map((t) => t.name);
-  return new Set([...domain, ...(built.orchestrator.listNativeToolNames?.() ?? [])]);
+  return new Set([...domain, ...(built.agentRuntime.listNativeToolNames?.() ?? [])]);
 }
 
 interface RequiredToolContract {
@@ -328,7 +328,7 @@ export function mcpRowToConfig(row: McpServerRow): McpServerConfig {
 /**
  * The production resolver: the memory handler bound to the turn that is
  * delegating to this helper right now, installed by
- * `Orchestrator.dispatchToolInner` around the domain-tool dispatch. Outside a
+ * `AgentRuntime.dispatchToolInner` around the domain-tool dispatch. Outside a
  * delegation it returns `undefined` and the memory tool refuses the call.
  */
 export const turnScopedMemoryResolver: HelperMemoryResolver = () =>
@@ -341,7 +341,7 @@ export const turnScopedMemoryResolver: HelperMemoryResolver = () =>
  * The `memory` grant must never be served from `registry` — that entry is the
  * memory provider plugin's handler on the UNDECORATED root store, and a
  * helper dispatching through it reads and writes outside its parent agent's
- * `orchestrator:<slug>:*` subtree and, with the chat-context ACL on, outside
+ * `private:<slug>:*` subtree and, with the chat-context ACL on, outside
  * its team's and channel's tiers too. A required parameter means a new call
  * site that forgets to thread the scoped store fails `typecheck` instead of
  * silently degrading to the unscoped one — the same hardening #903 applied to
@@ -451,7 +451,7 @@ function untruncatedMcpName(serverName: string, toolName: string): string {
  * Adapt one top-level MCP tool grant into a per-agent DomainTool (epic #459
  * W0, issue #457). Composes the previously-unwired adapters: spec via
  * `mcpToolToNativeSpec`, dispatch via `mcpNativeHandler` → `McpManager.callTool`.
- * Registered on the agent's own orchestrator, NOT the process-wide
+ * Registered on the agent's own agent runtime, NOT the process-wide
  * `NativeToolRegistry` — per-agent isolation and rebuild idempotency come from
  * the DomainTool seam (`hasDomainTool` skip guard), see the scoping decision
  * recorded on #457.
@@ -474,7 +474,7 @@ export function mcpGrantToDomainTool(
       name: spec.name,
       description: spec.description,
       // MCP schemas are JSON-Schema-shaped but looser than DomainToolSpec's
-      // property map; the orchestrator forwards specs verbatim to the LLM, so
+      // property map; the agent runtime forwards specs verbatim to the LLM, so
       // the structural cast is safe here.
       input_schema: spec.input_schema as DomainToolSpec['input_schema'],
     },
@@ -515,10 +515,10 @@ export function registerDbHelperTools(
   // `holdsNativeTool` leaves native grants to the plugin check below.
   const snapshotParent: LiveParentView = {
     toolGrants: slice.toolGrants,
-    holdsNativeTool: (name) => built.orchestrator.holdsNativeTool?.(name) ?? true,
+    holdsNativeTool: (name) => built.agentRuntime.holdsNativeTool?.(name) ?? true,
   };
   const currentParent = deps.liveParent ?? ((): LiveParentView => snapshotParent);
-  const parentBudget = built.orchestrator.turnBudget?.();
+  const parentBudget = built.agentRuntime.turnBudget?.();
   const tools: DomainTool[] =
     slice.helpers.length === 0
       ? []
@@ -539,11 +539,11 @@ export function registerDbHelperTools(
             const reg = deps.nativeToolRegistry.get(ref);
             if (
               reg &&
-              built.orchestrator.isToolGranted &&
-              !built.orchestrator.isToolGranted(ref, reg.agentId, reg.orchestratorScope)
+              built.agentRuntime.isToolGranted &&
+              !built.agentRuntime.isToolGranted(ref, reg.agentId, reg.agentScope)
             ) {
               deps.log?.(
-                `helperToolHydration: native grant "${ref}" refused — its plugin is not assigned to this orchestrator`,
+                `helperToolHydration: native grant "${ref}" refused — its plugin is not assigned to this agent runtime`,
               );
               return undefined;
             }
@@ -589,7 +589,7 @@ export function registerDbHelperTools(
   // `buildHelperDomainTools` correctly skips them (they belong to no
   // helper bucket). Register each MCP grant as a per-agent DomainTool.
   // `toolKind='native'` top-level grants stay a no-op: native tools are
-  // process-wide and already reachable by the orchestrator.
+  // process-wide and already reachable by the agent runtime.
   const topLevelSeen = new Set<string>();
   for (const g of slice.toolGrants) {
     if (g.helperId !== null) continue;
@@ -748,10 +748,10 @@ export function registerDbHelperTools(
           handler: r.handler,
           spec: r.spec,
           promptDoc: r.promptDoc,
-          // #1598 — the registry is kernel-wide; only THIS orchestrator may
+          // #1598 — the registry is kernel-wide; only THIS agent runtime may
           // see or run its deferred helper tools.
-          ...(built.orchestrator.agentId !== undefined
-            ? { orchestratorScope: built.orchestrator.agentId }
+          ...(built.agentRuntime.agentId !== undefined
+            ? { agentScope: built.agentRuntime.agentId }
             : {}),
         });
         registeredNew += 1;
@@ -768,14 +768,14 @@ export function registerDbHelperTools(
 
   let n = 0;
   for (const t of tools) {
-    if (!built.orchestrator.hasDomainTool(t.name)) {
-      built.orchestrator.registerDomainTool(t);
+    if (!built.agentRuntime.hasDomainTool(t.name)) {
+      built.agentRuntime.registerDomainTool(t);
       n += 1;
     } else if (t.helper !== undefined) {
-      // Re-hydrating the same orchestrator finds its own helper again — fine.
+      // Re-hydrating the same agent runtime finds its own helper again — fine.
       // Anything else under that name is a collision the reserved-name check
       // should have caught; never shadow it silently (#2050).
-      const existing = built.orchestrator
+      const existing = built.agentRuntime
         .listDomainTools?.()
         .find((d) => d.name === t.name)?.helper as { helperId?: string } | undefined;
       if (existing?.helperId !== t.helper.helperId) {

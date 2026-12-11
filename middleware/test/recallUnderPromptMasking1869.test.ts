@@ -3,14 +3,14 @@
  * masked value, and the model still sees only the surrogate.
  *
  * Stored turns hold real values (the wire mask is never persisted). The
- * orchestrator used to hand the retriever the pseudonymised message, so term
+ * agent runtime used to hand the retriever the pseudonymised message, so term
  * extraction, the query embedding and the full-text query searched for the
  * surrogate and missed every turn about the masked value. Now every search leg
  * runs on the real message; only the relevance judge (a model call) reads the
  * wire variant, and the recalled block is masked through the turn's map before
  * it reaches the model.
  *
- * Drives the REAL `Orchestrator` and the REAL `ContextRetriever` over the
+ * Drives the REAL `AgentRuntime` and the REAL `ContextRetriever` over the
  * in-memory graph; only the model and the privacy service are scripted. All
  * values are synthetic.
  */
@@ -21,17 +21,17 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { LlmRequest } from '@idaria/llm-provider';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
-  type OrchestratorOptions,
-} from '../packages/harness-orchestrator/src/orchestrator.js';
+  type AgentRuntimeOptions,
+} from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   ContextRetriever,
   type AssembleForBudgetInput,
 } from '@idaria/orchestrator-extras';
 import { promptMaskingPrivacy, surrogate } from './_helpers/promptMaskingPrivacy.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
-import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const ADDRESS = 'falkenstein@kunde.example';
 const USER = 'user-1869';
@@ -63,7 +63,7 @@ async function setup() {
   };
   const privacy = promptMaskingPrivacy();
   const model = scriptedModel([text(`${surrogate(1)} gehört zu Vertrieb Nord.`)]);
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
@@ -72,20 +72,20 @@ async function setup() {
     nativeToolRegistry: new NativeToolRegistry(),
     contextRetriever: retriever,
     privacyGuard: () => privacy.service,
-  } as OrchestratorOptions);
-  return { orchestrator, model, seen };
+  } as AgentRuntimeOptions);
+  return { agentRuntime, model, seen };
 }
 
 describe('recall under prompt masking (#1869)', () => {
   it('searches with the real message and puts only the surrogate on the wire', async () => {
-    const { orchestrator, model, seen } = await setup();
+    const { agentRuntime, model, seen } = await setup();
     const input: ChatTurnInput = {
       userMessage: `Was weißt du über ${ADDRESS} aus früheren Gesprächen?`,
       sessionScope: 'chat-now',
       userId: USER,
     };
 
-    const result = await orchestrator.chat(input);
+    const result = await agentRuntime.chat(input);
 
     assert.equal(seen.length, 1, 'the turn recalled once');
     assert.equal(seen[0]!.userMessage, input.userMessage, 'the search legs read the real message');

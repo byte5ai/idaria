@@ -5,7 +5,7 @@
  * This module is the verification-friendly core of that exposure: the tool
  * specs (name + description + JSON input schema), a robust dispatcher that
  * parses LLM-provided input and routes to the Verb engine, and the parser for
- * the final-answer render directive. The thin orchestrator registration wires
+ * the final-answer render directive. The thin agent runtime registration wires
  * these in.
  *
  * Contract: specs/001-privacy-shield-v4/contracts/verb-api.md
@@ -205,7 +205,7 @@ export const VERB_TOOL_SPECS: ReadonlyArray<V4ToolSpec> = [
   },
 ];
 
-/** The terminal render tool — the LLM's final answer. The orchestrator
+/** The terminal render tool — the LLM's final answer. The agent runtime
  *  intercepts this, materializes server-side, and the rendered output (real
  *  values) becomes the channel answer; it never returns through the LLM. */
 export const RENDER_TOOL_SPEC: V4ToolSpec = {

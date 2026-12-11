@@ -32,7 +32,7 @@ import {
   type PendingMcpInput,
 } from '@idaria/orchestrator';
 
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 const TOOL = 'create_ticket';
@@ -152,7 +152,7 @@ async function inTurn<T>(turnId: string, fn: () => Promise<T>): Promise<T> {
   );
 }
 
-/** Park a call and claim the card the way the orchestrator does. */
+/** Park a call and claim the card the way the agent runtime does. */
 async function park(
   h: { store: InMemoryPendingMcpInputStore; manager: McpManager },
   turnId: string,

@@ -9,7 +9,7 @@
  * no separate first/last-name columns), so an agent "Karen" stays masked once
  * "Karen Müller" or "Müller, Karen" is a user.
  *
- * The orchestrator reads the names synchronously, once per turn, so this
+ * The agent runtime reads the names synchronously, once per turn, so this
  * directory serves a snapshot. The kernel creates and publishes it before
  * plugin activation; the users table is attached (`attach`) once the database
  * is up, which starts the first load. It reloads after every user change

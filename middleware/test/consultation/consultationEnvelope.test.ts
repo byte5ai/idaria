@@ -1,5 +1,5 @@
 /**
- * Spec 2042 §5.4 / §5.11 — the real orchestrator under a consultation scope
+ * Spec 2042 §5.4 / §5.11 — the real agent runtime under a consultation scope
  * and at the tool boundary:
  *
  *  - criterion 13: a consulted agent cannot call a system the asking agent has
@@ -18,28 +18,28 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import type { AgentRow } from '../../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { installConsultationRuns } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
-import type { ConsultationPort } from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import type { AgentRuntimeDeps } from '../../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import type { AgentRow } from '../../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import { installConsultationRuns } from '../../packages/harness-agent-runtime/src/consultation/consultationScope.js';
+import type { ConsultationPort } from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import {
   createDiscretionTurnState,
   currentDiscretion,
   labelsToKeep,
   resolvedTurnLabels,
-} from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { EVERYONE, labelId, readersOf } from '../../packages/harness-orchestrator/src/discretion/labels.js';
+} from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { EVERYONE, labelId, readersOf } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 import type {
   DiscretionAuditEntry,
   DiscretionPort,
   IntegrationDeclaration,
-} from '../../packages/harness-orchestrator/src/discretion/port.js';
+} from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import { scriptedModel, text, toolCalls, toolResultContents } from '../_helpers/replayTurnFixture.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #2697 — the consultation opener is a boot handle; this test process takes it.
 const runAsConsultation = installConsultationRuns();
@@ -62,7 +62,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(extra: Partial<OrchestratorDeps> = {}): OrchestratorDeps {
+function deps(extra: Partial<AgentRuntimeDeps> = {}): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -74,7 +74,7 @@ function deps(extra: Partial<OrchestratorDeps> = {}): OrchestratorDeps {
     privacyGuard: () => undefined,
     assistantIdentity: 'You are a colleague.',
     ...extra,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(slug: string): AgentRow {
@@ -109,17 +109,17 @@ type Dispatchable = {
   offeredToolNames(): ReadonlySet<string>;
 };
 
-function orchestratorOf(built: ReturnType<typeof buildForAgent>): Dispatchable {
-  return built.orchestrator as unknown as Dispatchable;
+function agentRuntimeOf(built: ReturnType<typeof buildForAgent>): Dispatchable {
+  return built.agentRuntime as unknown as Dispatchable;
 }
 
-describe('consultation envelope in the real orchestrator (criterion 13)', () => {
+describe('consultation envelope in the real agent runtime (criterion 13)', () => {
   it('the colleague is not offered and cannot run a system outside the envelope', async () => {
     const ran: string[] = [];
     const built = buildForAgent(agentRow('ben'), deps(), RUNTIME, undefined, [HR, CRM]);
-    built.orchestrator.registerDomainTool(tool('query_odoo_hr', HR, ran));
-    built.orchestrator.registerDomainTool(tool('query_crm', CRM, ran));
-    const orch = orchestratorOf(built);
+    built.agentRuntime.registerDomainTool(tool('query_odoo_hr', HR, ran));
+    built.agentRuntime.registerDomainTool(tool('query_crm', CRM, ran));
+    const orch = agentRuntimeOf(built);
 
     // Outside a consultation: both are B's own grants.
     assert.ok(orch.offeredToolNames().has('query_odoo_hr'));
@@ -160,7 +160,7 @@ describe('consultation envelope in the real orchestrator (criterion 13)', () => 
       consult: async () => ({ kind: 'refused', reason: 'no_grant', message: 'x' }),
     };
     const built = buildForAgent(agentRow('anna'), deps({ consultation: port }), RUNTIME, undefined, []);
-    const orch = orchestratorOf(built);
+    const orch = agentRuntimeOf(built);
     assert.ok(orch.offeredToolNames().has('consult'));
     targets = [];
     assert.equal(orch.offeredToolNames().has('consult'), false);
@@ -192,7 +192,7 @@ describe('consultation envelope in the real orchestrator (criterion 13)', () => 
       },
     };
     const built = buildForAgent(agentRow('anna'), deps({ consultation: port }), RUNTIME, undefined, []);
-    const orch = orchestratorOf(built);
+    const orch = agentRuntimeOf(built);
     const out = await turnContext.run({ turnId: 't-1', turnDate: '2026-11-20' }, () =>
       orch.dispatchTool('consult', { agent: 'ben', request: 'hi' }, undefined, undefined),
     );
@@ -226,9 +226,9 @@ describe('discretion at the tool boundary (criterion 17)', () => {
       },
     });
     const built = buildForAgent(agentRow('anna'), deps({ discretion: port }), RUNTIME, undefined, [HR, CRM]);
-    built.orchestrator.registerDomainTool(tool('query_odoo_hr', HR, ran));
-    built.orchestrator.registerDomainTool(tool('crm_create_note', CRM, ran, true));
-    const orch = orchestratorOf(built);
+    built.agentRuntime.registerDomainTool(tool('query_odoo_hr', HR, ran));
+    built.agentRuntime.registerDomainTool(tool('crm_create_note', CRM, ran, true));
+    const orch = agentRuntimeOf(built);
     const discretion = createDiscretionTurnState({
       contextKey: 'teams:dm-hr-manager',
       resolveReaders: async () => readersOf(['hr-1']),
@@ -258,9 +258,9 @@ describe('discretion at the tool boundary (criterion 17)', () => {
       [HR]: { sensitivity: 'restricted', readership: { readers: EVERYONE, acceptsSystems: [], acceptsClassifications: [] } },
     });
     const built = buildForAgent(agentRow('anna'), deps({ discretion: port }), RUNTIME, undefined, [HR, CRM]);
-    built.orchestrator.registerDomainTool(tool('query_odoo_hr', HR, ran));
-    built.orchestrator.registerDomainTool(tool('crm_create_note', CRM, ran, true));
-    const orch = orchestratorOf(built);
+    built.agentRuntime.registerDomainTool(tool('query_odoo_hr', HR, ran));
+    built.agentRuntime.registerDomainTool(tool('crm_create_note', CRM, ran, true));
+    const orch = agentRuntimeOf(built);
     const discretion = createDiscretionTurnState({ contextKey: 'k', resolveReaders: async () => readersOf(['u']) });
     await turnContext.run({ turnId: 't', turnDate: '2026-11-20', discretion }, async () => {
       await orch.dispatchTool('query_odoo_hr', {}, undefined, undefined);
@@ -304,7 +304,7 @@ describe('discretion at the tool boundary (criterion 17)', () => {
       toolCalls(['crm_create_note', { note: RECORD }]),
       text(ANSWER),
     ]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -313,9 +313,9 @@ describe('discretion at the tool boundary (criterion 17)', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       agentId: 'anna',
       discretion: port,
-    } as unknown as OrchestratorOptions);
+    } as unknown as AgentRuntimeOptions);
     // A 1:1 with the HR manager (web chat: the owner is the one reader).
-    const result = await orchestrator.chat({
+    const result = await agentRuntime.chat({
       userMessage: 'Lies die Akte von P. Muster und leg die Kündigung als CRM-Notiz an.',
       sessionScope: 'web-hr-1',
       userId: 'hr-1',
@@ -346,7 +346,7 @@ describe('a consultation run answers into the consulting turn\'s room', () => {
       audit: () => undefined,
     };
     const model = scriptedModel([text('Im klassischen Modell gelten 30 Urlaubstage.')]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -355,7 +355,7 @@ describe('a consultation run answers into the consulting turn\'s room', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       agentId: 'ben',
       discretion: port,
-    } as unknown as OrchestratorOptions);
+    } as unknown as AgentRuntimeOptions);
     const origin = {
       channelType: 'teams',
       channelConversationId: '19:room@thread.tacv2;messageid=1',
@@ -374,7 +374,7 @@ describe('a consultation run answers into the consulting turn\'s room', () => {
     // B's turn carries A's origin but no sender: resolving the room itself
     // would give `unknown`.
     await runAsConsultation(scope as never, () =>
-      orchestrator.chat({ userMessage: 'Wie viele Urlaubstage?', sessionScope: 'consult-c-1', origin } as never),
+      agentRuntime.chat({ userMessage: 'Wie viele Urlaubstage?', sessionScope: 'consult-c-1', origin } as never),
     );
     const own = scope.result.labels?.labels.find(
       (l) => l.kind === 'context' && l.key === 'teams:19:room@thread.tacv2;messageid=1',
@@ -388,8 +388,8 @@ describe('consultation envelope on the subscription-CLI dispatcher', () => {
   it('isToolGranted, the only question the CLI dispatcher asks, honours the envelope', async () => {
     const built = buildForAgent(agentRow('ben'), deps(), RUNTIME, undefined, [HR, CRM]);
     const ran: string[] = [];
-    built.orchestrator.registerDomainTool(tool('query_odoo_hr', HR, ran));
-    const orch = built.orchestrator as unknown as {
+    built.agentRuntime.registerDomainTool(tool('query_odoo_hr', HR, ran));
+    const orch = built.agentRuntime as unknown as {
       isToolGranted(n: string, p: string | undefined, s?: string): boolean;
     };
     assert.equal(orch.isToolGranted('query_odoo_hr', HR), true);
@@ -435,7 +435,7 @@ describe('ADR-0431: a writing member\'s run is spared the recalled labels, what 
       },
     };
     const model = scriptedModel([toolCalls(['probe_labels', {}]), text('Notiert.')]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -444,7 +444,7 @@ describe('ADR-0431: a writing member\'s run is spared the recalled labels, what 
       nativeToolRegistry: new NativeToolRegistry(),
       agentId: 'crm',
       discretion: port,
-    } as unknown as OrchestratorOptions);
+    } as unknown as AgentRuntimeOptions);
     const origin = { channelType: 'teams', channelConversationId: '19:room@thread.tacv2', scope: { kind: 'channel', id: 'room' } };
     const scope = {
       agentSlug: 'crm',
@@ -459,7 +459,7 @@ describe('ADR-0431: a writing member\'s run is spared the recalled labels, what 
       result: {},
     };
     await runAsConsultation(scope as never, () =>
-      orchestrator.chat({ userMessage: 'Lege die Chance an.', sessionScope: 'consult-c-1', origin } as never),
+      agentRuntime.chat({ userMessage: 'Lege die Chance an.', sessionScope: 'consult-c-1', origin } as never),
     );
     assert.ok(seen.kept, 'the probe ran inside the member\'s turn');
     assert.equal(seen.checked?.includes(labelId(earlier)), false, 'the egress checks do not see it');

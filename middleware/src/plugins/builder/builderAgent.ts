@@ -32,7 +32,7 @@ import {
   stoppedTurnEvent,
 } from './turnStop.js';
 import type { BuildStatusSnapshot } from './buildPipeline.js';
-import type { SmokeStatusSnapshot } from './runtimeSmokeOrchestrator.js';
+import type { SmokeStatusSnapshot } from './runtimeSmokeRunner.js';
 import type { SlotTypecheckService } from './slotTypecheckPipeline.js';
 import type { SpecEventBus } from './specEventBus.js';
 import type { UserChoiceCoordinator } from './userChoiceCoordinator.js';
@@ -347,7 +347,7 @@ export interface BuilderAgentDeps {
    * Issue #227 — pull-accessor for the last runtime-smoke result of a draft,
    * threaded into `BuilderToolContext.lastSmokeStatus` for the
    * `runtime_smoke_status` tool. Wired to
-   * `RuntimeSmokeOrchestrator.getLastSmokeStatus`.
+   * `RuntimeSmokeRunner.getLastSmokeStatus`.
    */
   lastSmokeStatus?: (draftId: string) => SmokeStatusSnapshot | undefined;
   /**

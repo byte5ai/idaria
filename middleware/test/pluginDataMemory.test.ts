@@ -50,12 +50,12 @@ describe('#2574 memory trees of a plugin', () => {
       },
       [
         '/memories/agents/@acme/notes',
-        '/memories/orchestrators',
-        '/memories/orchestrators/mira',
-        '/memories/orchestrators/mira/plugins',
-        '/memories/orchestrators/mira/plugins/@acme/notes',
-        '/memories/orchestrators/otto',
-        '/memories/orchestrators/otto/plugins',
+        '/memories/private',
+        '/memories/private/mira',
+        '/memories/private/mira/plugins',
+        '/memories/private/mira/plugins/@acme/notes',
+        '/memories/private/otto',
+        '/memories/private/otto/plugins',
         '/memories/_plugin-trees',
         '/memories/notes',
         '/memories/pairings',
@@ -67,7 +67,7 @@ describe('#2574 memory trees of a plugin', () => {
     const scan = await readPluginMemoryTrees(s, ID);
     assert.deepEqual(scan.trees, [
       { path: '/memories/agents/@acme/notes', kind: 'plugin_wide' },
-      { path: '/memories/orchestrators/mira/plugins/@acme/notes', kind: 'agent_scope' },
+      { path: '/memories/private/mira/plugins/@acme/notes', kind: 'agent_scope' },
       { path: '/memories/notes', kind: 'claimed_tree', claim_record: '/memories/_plugin-trees/notes.json' },
     ]);
     assert.deepEqual(scan.invalid_claims, ['/memories/_plugin-trees/agents.json'], 'a private tree name is never a claim');

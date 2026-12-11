@@ -15,10 +15,10 @@ import { readOnlyTurnContext } from '../../src/platform/readOnlyTurnContext.js';
 import { provideTurnContextService } from '../../src/platform/turnContextService.js';
 import {
   currentCallAudience,
-} from '../../packages/harness-orchestrator/src/toolAccessScope.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
+} from '../../packages/harness-agent-runtime/src/toolAccessScope.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { createDiscretionTurnState } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import type { CallAudience } from '../../packages/harness-agent-runtime/src/callAudience.js';
 import { runWithCallAudience, runWithDispatchCaller, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 

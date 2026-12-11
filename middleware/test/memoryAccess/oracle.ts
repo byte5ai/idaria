@@ -453,7 +453,7 @@ function scratch(v: Viewer, mode: Mode, s: ScratchItem): Verdict {
             "another person's web chat tab (owner decision 2026-11-24; S #1071 follow-up \"stamp an owner on each chat session\"; #1762)",
           );
     case 'agent':
-      if (s.agent !== v.agent) return doc(false, "another agent's tree (H orchestrator:<slug>:*)");
+      if (s.agent !== v.agent) return doc(false, "another agent's tree (H private:<slug>:*)");
       if (strictOrMembers)
         return doc(false, 'strict/members: no agent tier (H Effective Scope; W3 "no agent tier")');
       return doc(true, "the agent's own tree (rw context-free, ro in enforce)");

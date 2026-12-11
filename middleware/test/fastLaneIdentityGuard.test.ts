@@ -13,10 +13,10 @@ import { describe, it } from 'node:test';
 import type { ChatAgent, ChatStreamEvent, SemanticAnswer } from '@idaria/channel-sdk';
 import type { AgentSpeaker, TableData } from '@idaria/plugin-api';
 
-import { type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
-import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
-import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
+import { type FastPathTriagePort } from '../packages/harness-agent-runtime/src/fastPathAgent.js';
+import type { GuardDirectoryEntry } from '../packages/harness-agent-runtime/src/identityGuard/deterministic.js';
+import { IdentityGuard } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { AgentAnswerEmitter } from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
 import { withIdentityGuard, wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const lena: AgentSpeaker = { kind: 'agent', agentId: 'id-lena', slug: 'lena', displayName: 'Lena' };

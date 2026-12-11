@@ -1,17 +1,17 @@
 import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   createPrivacyTurnHandle,
   type PrivacyTurnHandle,
-} from '../../packages/harness-orchestrator/src/privacyHandle.js';
+} from '../../packages/harness-agent-runtime/src/privacyHandle.js';
 import {
   type ToolDispatchCallerContext,
-} from '../../packages/harness-orchestrator/src/toolDispatchService.js';
-import { currentDispatchCaller } from '../../packages/harness-orchestrator/src/toolCallerContext.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+} from '../../packages/harness-agent-runtime/src/toolDispatchService.js';
+import { currentDispatchCaller } from '../../packages/harness-agent-runtime/src/toolCallerContext.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import type { DomainTool } from '../../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
 // Imported from SOURCE (like privacyV4Bypass.test.ts): the real classifier is
 // what the thrown-exception case below pins, so a change in `src/` must turn
 // it red without a rebuild.
@@ -24,7 +24,7 @@ import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
  * `ToolDispatchService` is what the loopback MCP server dispatches through, and
  * what a public MCP endpoint would dispatch through. Before this work it applied
  * NO privacy masking: the chat path masks tool results via
- * `Orchestrator.dispatchToolDeadlined`, but that code reads its handle from
+ * `AgentRuntime.dispatchToolDeadlined`, but that code reads its handle from
  * `turnContext`, which this dispatcher runs entirely outside of. A caller reaching
  * tools here got PII in clear.
  *
@@ -227,7 +227,7 @@ describe('ToolDispatchService — privacy data-plane boundary (#542 prerequisite
     assert.match(result.content, /\[masked:email\]/);
   });
 
-  it('leaves the result UNCHANGED when no privacy provider is installed (parity with the orchestrator)', async () => {
+  it('leaves the result UNCHANGED when no privacy provider is installed (parity with the agent runtime)', async () => {
     const service = new ToolDispatchService({
       nativeTools: registryWith('odoo_read_partner', PII_RESULT),
       domainTools: [],
@@ -289,7 +289,7 @@ describe('ToolDispatchService — privacy data-plane boundary (#542 prerequisite
     const result = await service.dispatch('odoo_read_partner', {});
     warn.mock.restore();
 
-    // `Orchestrator.dispatchToolDeadlined` withholds a result it could not
+    // `AgentRuntime.dispatchToolDeadlined` withholds a result it could not
     // intern, and so does this path: the raw values never leave the
     // dispatcher, and the caller learns the call ran but its result is gone.
     assert.equal(result.content.includes(EMAIL), false, 'the email left the dispatcher raw');

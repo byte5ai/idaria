@@ -17,8 +17,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../../packages/harness-agent-runtime/src/registry/migrator.js';
 import { ConsultationStore } from '../../src/consultation/consultationStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -42,7 +42,7 @@ describe('migration 0100: grants for configured discussions', { skip: !pgAvailab
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     const config = new ConfigStore(pool);
     consultation = new ConsultationStore(() => pool);
     for (const slug of ['hr', 'sales', 'acct', 'fac', 'gone', 'solo']) {

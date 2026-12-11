@@ -1,5 +1,5 @@
 /**
- * Drives a REAL `VerifierService` over a scripted orchestrator and a stubbed
+ * Drives a REAL `VerifierService` over a scripted agent runtime and a stubbed
  * verifier pipeline, and records what the service hands each collaborator.
  *
  * For the stream path it also records which events the consumer had already
@@ -22,8 +22,8 @@ import type {
   ChatTurnInput,
   ChatTurnResult,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import type { TurnHookRunner } from '../../packages/harness-orchestrator/src/turnHooks.js';
+import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import type { TurnHookRunner } from '../../packages/harness-agent-runtime/src/turnHooks.js';
 import { VerifierService } from './kernelBuiltHoldersSrc.js';
 
 /** A verdict the stub pipeline returns, or an error it rejects with. */
@@ -32,9 +32,9 @@ export type ScriptedVerdict = VerifierVerdict | Error;
 export interface VerifierHarnessOptions {
   mode: 'shadow' | 'enforce';
   enabled?: boolean;
-  /** One event script per `orchestrator.chatStream` call; the last repeats. */
+  /** One event script per `agentRuntime.chatStream` call; the last repeats. */
   streams?: readonly (readonly ChatStreamEvent[])[];
-  /** One result per `orchestrator.runTurn` call; the last repeats. */
+  /** One result per `agentRuntime.runTurn` call; the last repeats. */
   results?: readonly ChatTurnResult[];
   /** One verdict per `pipeline.verify` call; the last repeats. */
   verdicts: readonly ScriptedVerdict[];
@@ -45,7 +45,7 @@ export interface VerifierHarnessOptions {
    *  a consumer outside the harness (a wrapping agent) to snapshot what it
    *  holds at that moment. */
   onVerify?: () => void;
-  /** ADR 0424 — the orchestrator hands out a verification context per pass
+  /** ADR 0424 — the agent runtime hands out a verification context per pass
    *  input (recorded in `takenContexts`). */
   verificationContexts?: boolean;
 }
@@ -110,7 +110,7 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
   const streams = opts.streams ?? [];
   const results = opts.results ?? [];
 
-  const orchestrator = {
+  const agentRuntime = {
     agentId: 'default',
     ...(opts.verificationContexts
       ? {
@@ -154,7 +154,7 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
       runTurnInputs.push(input);
       return Promise.resolve(result);
     },
-  } as unknown as Orchestrator;
+  } as unknown as AgentRuntime;
 
   const pipeline = {
     verify(input: VerifierInput): Promise<VerifierVerdict> {
@@ -190,7 +190,7 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
   };
 
   const service = new VerifierService({
-    orchestrator,
+    agentRuntime,
     pipeline,
     store,
     enabled: opts.enabled ?? true,

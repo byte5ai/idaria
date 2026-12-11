@@ -2,7 +2,7 @@
  * OM-75 / OM-78 (#1000, #1001) — the readiness banner's `cause`.
  *
  * Round-4 beta test: the tester had a working subscription login and every
- * operator surface still 503ed, because the orchestrator was assigned to the
+ * operator surface still 503ed, because the agent runtime was assigned to the
  * default `anthropic` provider for which no key existed. The banner told him to
  * "add a key or subscription", which he had already done. These tests pin the
  * verdict that lets the banner name the actual remedy.
@@ -57,7 +57,7 @@ test('computeRuntimeReadinessCause: an empty provider list is no access, not unk
   );
 });
 
-test('computeRuntimeReadinessCause: CLI logged in, orchestrator still on anthropic → no_assignment (the round-4 case)', () => {
+test('computeRuntimeReadinessCause: CLI logged in, agent runtime still on anthropic → no_assignment (the round-4 case)', () => {
   assert.equal(
     computeRuntimeReadinessCause({
       providerStatuses: statuses([
@@ -138,7 +138,7 @@ test('resolveRuntimeReadinessCause: fresh install, nothing configured → no_llm
   __clearVerificationCache();
   const cause = await resolveRuntimeReadinessCause({
     providerIds: ['anthropic', 'claude-cli'],
-    orchestratorConfig: {},
+    agentRuntimeConfig: {},
     vault: new InMemorySecretVault(),
     llmProviderCatalog: catalog,
     detectCli: async () => snapshot([{ id: 'claude', loggedIn: 'no' }]),
@@ -150,7 +150,7 @@ test('resolveRuntimeReadinessCause: CLI logged in, llm_provider unset (defaults 
   __clearVerificationCache();
   const cause = await resolveRuntimeReadinessCause({
     providerIds: ['anthropic', 'claude-cli'],
-    orchestratorConfig: {},
+    agentRuntimeConfig: {},
     vault: new InMemorySecretVault(),
     llmProviderCatalog: catalog,
     detectCli: async () => snapshot([{ id: 'claude', loggedIn: 'yes' }]),
@@ -162,7 +162,7 @@ test('resolveRuntimeReadinessCause: CLI logged in AND assigned → unknown', asy
   __clearVerificationCache();
   const cause = await resolveRuntimeReadinessCause({
     providerIds: ['anthropic', 'claude-cli'],
-    orchestratorConfig: { llm_provider: 'claude-cli' },
+    agentRuntimeConfig: { llm_provider: 'claude-cli' },
     vault: new InMemorySecretVault(),
     llmProviderCatalog: catalog,
     detectCli: async () => snapshot([{ id: 'claude', loggedIn: 'yes' }]),
@@ -180,7 +180,7 @@ test('resolveRuntimeReadinessCause: a stored anthropic key on the default assign
   );
   const cause = await resolveRuntimeReadinessCause({
     providerIds: ['anthropic', 'claude-cli'],
-    orchestratorConfig: {},
+    agentRuntimeConfig: {},
     vault,
     llmProviderCatalog: catalog,
     detectCli: async () => snapshot([{ id: 'claude', loggedIn: 'no' }]),
@@ -234,7 +234,7 @@ test('resolveRuntimeReadinessCause: a throwing lookup degrades to unknown instea
   __clearVerificationCache();
   const cause = await resolveRuntimeReadinessCause({
     providerIds: ['anthropic'],
-    orchestratorConfig: {},
+    agentRuntimeConfig: {},
     vault: {
       get: async () => {
         throw new Error('vault exploded');

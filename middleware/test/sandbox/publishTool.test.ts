@@ -6,9 +6,9 @@ import { resolveAgentComputerProfile } from '../../packages/harness-sandbox/src/
 import type { Sandbox, SandboxBackend } from '../../packages/harness-sandbox/src/sandbox.js';
 import { InMemoryPublishStore } from '../../packages/harness-publish/src/publishStore.js';
 import type { PublishRuntime } from '../../packages/harness-publish/src/publish.js';
-import { createPublishHandler } from '../../packages/harness-orchestrator/src/tools/publishTool.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { getCommandPolicyMetrics, resetCommandPolicyMetrics } from '../../packages/harness-orchestrator/src/commandPolicyMetrics.js';
+import { createPublishHandler } from '../../packages/harness-agent-runtime/src/tools/publishTool.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { getCommandPolicyMetrics, resetCommandPolicyMetrics } from '../../packages/harness-agent-runtime/src/commandPolicyMetrics.js';
 
 /**
  * Issue #581 P2 — `publish` tool tests, same shape as `executeTool.test.ts`

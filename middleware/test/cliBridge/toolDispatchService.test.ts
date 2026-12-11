@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { DomainTool } from '../../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 describe('ToolDispatchService', () => {

@@ -6,11 +6,11 @@ import { getChatAgent } from './chatAgentService.js';
 /**
  * Per-binding channel routing seam (US7).
  *
- * The platform's multi-orchestrator registry builds one *scoped* orchestrator
+ * The platform's multi-agent registry builds one *scoped* agent runtime
  * per Agent — each carrying only the domain tools its enabled plugins grant.
  * Inbound channel turns must reach the Agent the operator *bound* to their
  * `(channel_type, channel_key)`, not the shared, fully-tooled `chatAgent`
- * singleton. The orchestrator plugin publishes a {@link ChannelBindingResolver}
+ * singleton. The agent runtime plugin publishes a {@link ChannelBindingResolver}
  * under {@link CHANNEL_RESOLVER_SERVICE} that does exactly that lookup.
  *
  * A channel adapter that holds a *single* agent across many conversations
@@ -19,11 +19,11 @@ import { getChatAgent } from './chatAgentService.js';
  * `getChatAgent(ctx)` once at activate(). {@link resolveChatAgentForChannel}
  * is the blessed way to do that: it consults the resolver and degrades to the
  * shared singleton when no binding (and no platform fallback Agent) matches, so
- * deployments without the multi-orchestrator registry behave exactly as before.
+ * deployments without the multi-agent registry behave exactly as before.
  */
 
 /**
- * Service-registry key under which the orchestrator plugin publishes its
+ * Service-registry key under which the agent runtime plugin publishes its
  * channel resolver. Stable contract — channels resolve it by this name.
  */
 export const CHANNEL_RESOLVER_SERVICE = 'channelResolver';
@@ -128,7 +128,7 @@ export interface ChannelResolveResult {
 }
 
 /**
- * Structural view of the orchestrator's `ChannelResolver` — the only surface a
+ * Structural view of the agent runtime's `ChannelResolver` — the only surface a
  * channel plugin consumes. Kept structural so the SDK does not take a build
  * dependency on `@idaria/orchestrator`.
  */
@@ -151,12 +151,12 @@ export interface ChannelBindingResolver {
  * Resolve the {@link ChatAgent} bound to a given `(channelType, channelKey)`
  * via the platform {@link CHANNEL_RESOLVER_SERVICE}, falling back to the shared
  * singleton agent ({@link getChatAgent}) only when the resolver service is not
- * published (no multi-orchestrator registry — e.g. a Postgres-less minimal
- * deployment, where the singleton IS the deployment's orchestrator).
+ * published (no multi-agent registry — e.g. a Postgres-less minimal
+ * deployment, where the singleton IS the deployment's agent runtime).
  *
  * byte5ai/idaria#1598 — a resolver REJECT (no binding and no platform
  * fallback Agent, or a provisioned bot whose Agent is not servable) returns
- * `undefined`: the turn is refused, never answered by an orchestrator nobody
+ * `undefined`: the turn is refused, never answered by an agent runtime nobody
  * bound to this key.
  *
  * Call this **per turn**. A channel adapter that caches the result at
@@ -164,15 +164,15 @@ export interface ChannelBindingResolver {
  * point of the seam.
  *
  * Returns `undefined` when the resolver rejects, or when no singleton is
- * available (orchestrator plugin inactive); callers SHOULD surface a clear
- * "no orchestrator for this conversation" message rather than silently
+ * available (agent runtime plugin inactive); callers SHOULD surface a clear
+ * "no agent runtime for this conversation" message rather than silently
  * dropping the turn.
  *
  * @example
  * // Teams: channelType is constant for the plugin; channelKey is the
  * // conversation id the operator binds in the dashboard.
  * const agent = resolveChatAgentForChannel(ctx, 'teams', conversationId);
- * if (!agent) throw new Error('orchestrator unavailable');
+ * if (!agent) throw new Error('agent runtime unavailable');
  * const answer = await agent.chat({ userMessage, sessionScope, userId });
  */
 export function resolveChatAgentForChannel(

@@ -21,7 +21,7 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore, ConfigValidationError } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { ConfigStore, ConfigValidationError } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'managementLayerTables',

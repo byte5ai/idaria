@@ -24,15 +24,15 @@ import {
 describe('descendantsLikePattern', () => {
   it('leaves a plain path alone and appends the descendant wildcard', () => {
     assert.equal(
-      descendantsLikePattern('/memories/orchestrators/default'),
-      '/memories/orchestrators/default/%',
+      descendantsLikePattern('/memories/private/default'),
+      '/memories/private/default/%',
     );
   });
 
   it('escapes `_`, `%` and `\\` so the prefix is matched literally', () => {
     assert.equal(
-      descendantsLikePattern('/memories/orchestrators/x/plugins/@omadi_/agent'),
-      '/memories/orchestrators/x/plugins/@omadi\\_/agent/%',
+      descendantsLikePattern('/memories/private/x/plugins/@omadi_/agent'),
+      '/memories/private/x/plugins/@omadi\\_/agent/%',
     );
     assert.equal(descendantsLikePattern('/memories/a%b'), '/memories/a\\%b/%');
     assert.equal(descendantsLikePattern('/memories/a\\b'), '/memories/a\\\\b/%');

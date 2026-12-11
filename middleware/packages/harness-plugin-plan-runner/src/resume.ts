@@ -3,9 +3,9 @@ import { isEvidencedPlanStepDone, type KnowledgeGraph } from '@idaria/plugin-api
 /**
  * #133 (plan-as-data) slice E5 — resume semantics.
  *
- * In this advisory model the orchestrator drives the turn and the plan tracks
+ * In this advisory model the agent runtime drives the turn and the plan tracks
  * it, so a plugin cannot inject synthetic tool_results back into the
- * orchestrator's message loop. What it CAN do — and what `buildResumePlan`
+ * agent runtime's message loop. What it CAN do — and what `buildResumePlan`
  * provides — is a resume DESCRIPTOR for an interrupted turn:
  *   - which steps are already `done` (with their cached evidence),
  *   - the first step to resume from (first `pending`/`in_progress` by order —
@@ -15,7 +15,7 @@ import { isEvidencedPlanStepDone, type KnowledgeGraph } from '@idaria/plugin-api
  *   - a context block a resumed turn can take as a system hint so it does not
  *     redo completed work.
  *
- * Full orchestrator-level replay (feeding completed-step outputs back into a
+ * Full agent-runtime-level replay (feeding completed-step outputs back into a
  * fresh turn) is a later integration; this is the data it would build on.
  */
 

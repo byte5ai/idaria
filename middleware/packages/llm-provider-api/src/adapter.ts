@@ -23,7 +23,7 @@ export interface LlmAdapterBuildOptions {
   /** API base URL. Omitted only for the literal `openai` provider (its SDK
    *  defaults to api.openai.com); every other id carries one. */
   readonly baseURL?: string;
-  /** SDK auto-retry count (the orchestrator uses 5; others keep the SDK default). */
+  /** SDK auto-retry count (the agent runtime uses 5; others keep the SDK default). */
   readonly maxRetries?: number;
   /** Provider id to stamp on the built `LlmProvider` for non-default
    *  openai-compatible providers (e.g. `mistral`, `minimax`). */

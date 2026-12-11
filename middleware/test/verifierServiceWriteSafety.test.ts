@@ -11,7 +11,7 @@
  * runs only when the tool is read-only, and a re-entry that needs any other
  * call is abandoned before it runs.
  *
- * Drives the REAL `Orchestrator` under the REAL `VerifierService`; only the
+ * Drives the REAL `AgentRuntime` under the REAL `VerifierService`; only the
  * model, the verifier pipeline and the verdict store are scripted. The
  * assertions are MUTATION CHECKS on the handler's execution log and on the
  * tool results the model was handed, never on internal state. All values are
@@ -21,8 +21,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRuntimeOptions } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   EMAIL,
   REQUEST,
@@ -169,14 +169,14 @@ describe('VerifierService.chat — a re-entry replays the first run, it never re
         text(ANSWER),
       ],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         memoryToolHandler: {
           handle: (input: unknown) => {
             memoryReads.push(input);
             return Promise.resolve('K-1001: Zahlungsziel 14 Tage');
           },
         },
-      } as unknown as Partial<OrchestratorOptions>,
+      } as unknown as Partial<AgentRuntimeOptions>,
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -193,14 +193,14 @@ describe('VerifierService.chat — a re-entry replays the first run, it never re
     const t = verifiedTurn({
       responses: [...once(), ...once()],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         memoryToolHandler: {
           handle: (input: unknown) => {
             memoryReads.push(input);
             return Promise.resolve("Here's the content of /memories/kunden.md: Zahlungsziel 14 Tage");
           },
         },
-      } as unknown as Partial<OrchestratorOptions>,
+      } as unknown as Partial<AgentRuntimeOptions>,
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -227,7 +227,7 @@ describe('VerifierService.chat — a re-entry replays the first run, it never re
       registry,
       responses: [...both(), ...both()],
       verdicts: [blocked(), approved()],
-      orchestrator: { privacyGuard: () => privacy.service },
+      agentRuntime: { privacyGuard: () => privacy.service },
     });
 
     await t.service.chat(REQUEST);
@@ -258,7 +258,7 @@ describe('VerifierService.chat — the ledger lives as long as the request', () 
     });
 
     await t.service.chat(REQUEST);
-    await t.orchestrator.runTurn(REQUEST);
+    await t.agentRuntime.runTurn(REQUEST);
 
     assert.equal(invoice.inputs.length, 2, 'one write per request');
   });

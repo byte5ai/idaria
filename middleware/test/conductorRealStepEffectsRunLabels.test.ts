@@ -9,7 +9,7 @@ import {
   type DiscretionAuditEntry,
   type DiscretionPort,
   type LabelSet,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   type Readers,
 } from '@idaria/orchestrator';
 
@@ -52,8 +52,8 @@ interface Seen {
   scopeLabels: Array<LabelSet | undefined>;
 }
 
-/** An agent whose turn hands back `handBack` (undefined = nothing), like the orchestrator hook. */
-function registry(seen: Seen, handBack: LabelSet | undefined): OrchestratorRegistry {
+/** An agent whose turn hands back `handBack` (undefined = nothing), like the agent runtime hook. */
+function registry(seen: Seen, handBack: LabelSet | undefined): AgentRuntimeRegistry {
   const entryFor = (slug: string) => ({
     agent: { slug, id: `id-${slug}` },
     built: {
@@ -77,7 +77,7 @@ function registry(seen: Seen, handBack: LabelSet | undefined): OrchestratorRegis
     identityOwnerFor: (channelType: string, key: string) => identityForChannel(channelType, key)?.agent.id,
     resolveByChannel: (channelType: string, key: string) => identityForChannel(channelType, key),
     get: (slug: string) => entryFor(slug),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 function harness(opts: {

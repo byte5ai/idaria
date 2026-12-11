@@ -1,7 +1,7 @@
 /**
  * #131 — `[ref:<id>]` citation markers are verifier input, never user text.
  *
- * The orchestrator's model attributes knowledge-graph-grounded statements with
+ * The agent runtime's model attributes knowledge-graph-grounded statements with
  * them, the answer verifier checks them, and every channel must remove them
  * before a person reads the answer. Real ids carry `:` and `.`
  * (`turn:<scope>:<ISO time>`, `odoo:res.partner:42`), so a marker's id is

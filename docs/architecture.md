@@ -17,7 +17,7 @@ failed one is logged and not retried
 | Component | What it does |
 |---|---|
 | **Middleware kernel** | The Node process that boots everything, loads plugins, and exposes the HTTP API. Runs on `:3333` in the default compose setup. |
-| **Orchestrator** | Routes each conversation turn to the right agent, dispatches tool calls, and streams the result back. Records a per-run trace. |
+| **AgentRuntime** | Routes each conversation turn to the right agent, dispatches tool calls, and streams the result back. Records a per-run trace. |
 | **Plugin runtime** | Loads agents, tools, capability providers, and integrations behind one stable contract, [`@idaria/plugin-api`](../middleware/packages/plugin-api). Plugins ship as ZIPs pinned by SHA-256. A ZIP can bundle its dependencies, and whatever it does not bundle resolves from the idaria image. There is no publisher signature yet. |
 | **Knowledge graph** | The agent memory substrate. pgvector on Postgres in production, with an in-memory alternative for tests. |
 | **Embeddings** | Turns content into vectors for retrieval. Local Ollama or an external API, opt-in via a compose overlay. |
@@ -31,7 +31,7 @@ failed one is logged and not retried
 A single turn travels one path:
 
 ```
-channel  ->  orchestrator  ->  plugin (agent / tool)  ->  knowledge graph / vault
+channel  ->  agent runtime  ->  plugin (agent / tool)  ->  knowledge graph / vault
             (routes turn)     (does the work)            (memory + secrets)
    ^                                                            |
    |____________________  response + trace  _____________________|
@@ -39,7 +39,7 @@ channel  ->  orchestrator  ->  plugin (agent / tool)  ->  knowledge graph / vaul
 
 1. A message arrives on a **channel** and is handed to the kernel through the
    ChannelSDK as a `SemanticAnswer` request.
-2. The **orchestrator** picks the agent for the turn and passes it a
+2. The **agent runtime** picks the agent for the turn and passes it a
    `PluginContext` (`ctx`): memory access, tool dispatch, vault reads, and
    logging.
 3. The **agent** runs, calling **tools** and **capability providers** as

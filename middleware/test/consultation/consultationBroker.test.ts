@@ -1,10 +1,10 @@
 /**
  * Spec 2042 §5.4 / §6 criteria 4, 13, 16, 38 — the consultation broker.
  *
- * The colleague's "orchestrator" is a scripted `chat()` that does what the
+ * The colleague's "agent-runtime" is a scripted `chat()` that does what the
  * real one does under a consultation scope: it reads the scope, reports the
  * labels of what it read into `scope.result`, and answers. The real
- * orchestrator's narrowing is pinned in `consultationEnvelope.test.ts`.
+ * agent runtime's narrowing is pinned in `consultationEnvelope.test.ts`.
  */
 
 import assert from 'node:assert/strict';
@@ -269,7 +269,7 @@ describe('consultation broker', () => {
       broker.consult(request({ userId: 'u-sales-1' })),
     );
     assert.equal(out.kind, 'answered');
-    // The orchestrator bounds a consultation run by exactly this provider
+    // The agent runtime bounds a consultation run by exactly this provider
     // (`audienceFloorFor`); without it B's one-reader room had no owner.
     assert.equal(seen[0]!.audienceFloor, askersFloor);
     assert.equal(seen[0]!.input.userId, undefined);
@@ -1149,7 +1149,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     const everyone = [{ email: 'anna@example.com' }, { email: 'bob@example.com' }, { kind: 'agent' as const }];
     const mixed = team();
     await mixed.broker.refresh();
-    // What the orchestrator asks before the turn lists its tools.
+    // What the agent runtime asks before the turn lists its tools.
     assert.equal(await mixed.teamRoom('management', SHARED, { roster: everyone }), false, 'bob may not use management');
     assert.equal(await mixed.teamRoom('management', SHARED), false, 'no roster');
     assert.equal(await mixed.teamRoom('management', PERSONAL_ORIGIN), true);

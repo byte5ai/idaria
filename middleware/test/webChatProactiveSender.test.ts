@@ -104,8 +104,8 @@ describe('#1071 — web chat proactive sender', () => {
     assert.equal((await store.get(SESSION_ID))?.messages.length, 2);
   });
 
-  // The orchestrator's default answer for a routine with nothing to report is
-  // `NO_REPLY` (orchestrator.ts system prompt). Every other routine channel
+  // The agent runtime's default answer for a routine with nothing to report is
+  // `NO_REPLY` (agentRuntime.ts system prompt). Every other routine channel
   // drops it; delivered here it would post the literal sentinel into the chat.
   for (const [label, text] of [
     ['the strict NO_REPLY answer', 'NO_REPLY'],

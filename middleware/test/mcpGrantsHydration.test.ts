@@ -6,12 +6,12 @@ import {
   mcpNativeToolName,
   mcpNativeToolNameCollision,
   type McpServerConfig,
-} from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import type { ToolGrantRow } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
+} from '../packages/harness-agent-runtime/src/mcp/mcpClient.js';
+import type { ToolGrantRow } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
 import {
   mcpToolNameFromRef,
   resolveHelperTools,
-} from '../packages/harness-orchestrator/src/registry/helperTools.js';
+} from '../packages/harness-agent-runtime/src/registry/helperTools.js';
 import { persistDiscoveredTools } from '../src/services/mcpDiscoveryPersist.js';
 import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 

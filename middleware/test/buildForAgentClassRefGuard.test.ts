@@ -3,7 +3,7 @@
  *
  * `buildForAgent` resolved its three model tiers and then fell through to the
  * raw trimmed ref (`resolveConfiguredModel(ref) ?? ref.trim()`), with
- * `DEFAULT_ORCHESTRATOR_MODEL` (`class:frontier`) as the last resort. That is
+ * `DEFAULT_AGENT_RUNTIME_MODEL` (`class:frontier`) as the last resort. That is
  * correct for an id the curated registry simply does not list (a custom vendor
  * id, a bare CLI alias) and wrong for a class ref: when the active provider
  * serves no model at all — its catalog entry was unregistered because a
@@ -11,7 +11,7 @@
  * yielded `undefined` and the Agent was published with `effectiveModel:
  * 'class:frontier'`, which 404s on the vendor API on every turn.
  *
- * Seam: `buildForAgent` → `BuiltOrchestrator.effectiveModel`, the id the turn
+ * Seam: `buildForAgent` → `BuiltAgentRuntime.effectiveModel`, the id the turn
  * loop actually sends.
  */
 import assert from 'node:assert/strict';
@@ -21,10 +21,10 @@ import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 import { clearExternalModels, type LlmProvider } from '@idaria/llm-provider';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import { registerBuiltinProvidersIntoOverlay } from './_helpers/builtinProviders.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
@@ -38,7 +38,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     provider: { id: 'anthropic' } as unknown as LlmProvider,
     knowledgeGraph: {} as KnowledgeGraph,
@@ -92,7 +92,7 @@ test('a class ref no provider can serve fails the build instead of publishing cl
       // The platform tier failed, so the error names the platform setting.
       // The Agent itself is named by the caller's log line, which carries the
       // slug next to this message (`registry: diff action FAILED`).
-      assert.match(err.message, /ORCHESTRATOR_MODEL/);
+      assert.match(err.message, /AGENT_RUNTIME_MODEL/);
       return true;
     },
     'the Agent must not be published with a class ref as its model',

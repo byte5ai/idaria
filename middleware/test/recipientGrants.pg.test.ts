@@ -21,8 +21,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.js';
@@ -118,7 +118,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     agentId = (await new ConfigStore(pool).createAgent({ slug: 'hanna', name: 'Hanna' })).id;
 
     const senders = new InMemoryProactiveSenderRegistry();

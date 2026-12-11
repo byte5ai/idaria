@@ -259,7 +259,7 @@ export function scrubMcpInputEnvelopes(session: ClientSession): ClientSession {
 
 interface ChatSessionDeps {
   /** Live resolver for the chat session store. Returns `undefined` while the
-   *  orchestrator plugin has not published it yet (no ANTHROPIC_API_KEY) — the
+   *  agent runtime plugin has not published it yet (no ANTHROPIC_API_KEY) — the
    *  handlers then 503 instead of the kernel hard-failing at boot. Set via the
    *  key save on the LLM access page reactivates the plugin and makes this
    *  resolve non-null. */
@@ -523,7 +523,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         return;
       }
       // #1753 — the chat's transcripts (`/memories/sessions/<id>/`) go with it:
-      // the orchestrator is told to look there for earlier conversations.
+      // the agent runtime is told to look there for earlier conversations.
       let transcriptsPurged = false;
       if (deps.purgeTranscripts) {
         // ADR-0323 — the graph side keeps to the deleting person's turns: the

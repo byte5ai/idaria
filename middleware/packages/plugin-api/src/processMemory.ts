@@ -1,7 +1,7 @@
 /**
  * `processMemory@1` — capability contract for structured workflows.
  *
- * Phase 7 of the Palaia integration (OB-76). The Orchestrator gets four
+ * Phase 7 of the Palaia integration (OB-76). The agent runtime gets four
  * native tools (`write_process`, `edit_process`, `query_processes`,
  * `run_stored_process`) that run against this service surface. The goal
  * is for agents to learn workflows ONCE, find + execute them — instead

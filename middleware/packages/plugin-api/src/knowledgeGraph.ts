@@ -139,7 +139,7 @@ export interface KnowledgeGraph {
     /**
      * Restrict recall to plans whose `scope` begins with this agent prefix
      * (`<agentSlug>::`). Omit for the legacy global view. See
-     * {@link agentScopePrefix} — per-orchestrator KG isolation.
+     * {@link agentScopePrefix} — per-agent KG isolation.
      */
     agentScopePrefix?: string;
     /**
@@ -152,7 +152,7 @@ export interface KnowledgeGraph {
   }): Promise<GraphNode[]>;
   /**
    * Structured run-subgraph for a single Turn: Run node + AgentInvocations
-   * with their ToolCalls + orchestrator-level ToolCalls + produced entities.
+   * with their ToolCalls + agent-runtime-level ToolCalls + produced entities.
    * Returns `null` when no Run has been ingested yet for the given turn.
    */
   getRunForTurn(turnExternalId: string): Promise<RunTraceView | null>;
@@ -1015,7 +1015,7 @@ export interface MemorableKnowledgeSearchOptions {
    */
   sharedOnly?: boolean;
   /**
-   * Per-orchestrator isolation — the recalling Agent's slug. When set,
+   * Per-agent isolation — the recalling Agent's slug. When set,
    * owner-gated MK is additionally constrained to rows the viewing Agent
    * produced (`origin_agent = viewerAgentSlug`); MK with no `origin_agent`
    * (legacy / single-agent) stays visible to the owner. team/public rows
@@ -1092,7 +1092,7 @@ export interface ExcerptSearchOptions {
    */
   sharedOnly?: boolean;
   /**
-   * Per-orchestrator isolation — mirrors
+   * Per-agent isolation — mirrors
    * {@link MemorableKnowledgeSearchOptions.viewerAgentSlug}. Constrains the
    * owner branch to the parent MK's `origin_agent`. Omit on legacy callers.
    */
@@ -1514,7 +1514,7 @@ export interface ResolveOrCreateChannelIdentityResult {
    *
    * Returned from THIS call rather than a follow-up lookup because the
    * per-turn channel path already pays for exactly one identity round-trip
-   * and deliberately avoids a second (see `orchestrator.ts`'s `mcpUserKey`
+   * and deliberately avoids a second (see `agentRuntime.ts`'s `mcpUserKey`
    * producer).
    *
    * Cluster-level, not identity-level: the subject typically belongs to a
@@ -1646,7 +1646,7 @@ export interface MemorableKnowledgeIngest {
    */
   visibility?: Visibility;
   /**
-   * Per-orchestrator isolation — the Agent slug that produced this MK,
+   * Per-agent isolation — the Agent slug that produced this MK,
    * stamped as the `origin_agent` property. Recall default-isolates by
    * origin agent (an Agent only sees its own MK) while team/public-promoted
    * MK stays shareable across Agents. Omit on legacy / single-agent boots →
@@ -2035,7 +2035,7 @@ export interface TurnIngest {
   speaker?: string;
   /**
    * Palaia (OB-71) — optional Capture-Pipeline classification result. When
-   * the orchestrator-extras `CaptureFilter` runs ahead of the write, it
+   * the agent-runtime-extras `CaptureFilter` runs ahead of the write, it
    * routes its `CaptureFilterDecision` through these fields. Backends MUST
    * fall through to the schema defaults (`memory`/`team`/`null`) when
    * undefined so legacy callers stay unchanged.
@@ -2047,7 +2047,7 @@ export interface TurnIngest {
    * #1096 — session-continuity record only. Set by the capture filter for a
    * turn whose significance fell below the capture threshold: the turn is
    * still part of the conversation, so it MUST remain visible to
-   * `getSession()` (and thus to the orchestrator's context tail), but it is
+   * `getSession()` (and thus to the agent runtime's context tail), but it is
    * NOT knowledge. Backends that honour the flag:
    *   - write no embedding for the turn,
    *   - exclude it from cross-session recall (`searchTurns`,
@@ -2155,12 +2155,12 @@ export interface TurnIngestResult {
 // Slim, channel-agnostic projection of the Phase-2 (OB-71) `CaptureFilter`
 // decision plus the resulting graph-write outcome. Surfaced to chat clients
 // (Teams Adaptive Card, inline-chat React UI) so users can audit what the
-// orchestrator actually persisted into Palaia / the knowledge graph for any
+// agent runtime actually persisted into Palaia / the knowledge graph for any
 // given turn.
 //
 // `CaptureFilteringKnowledgeGraph` projects its decision onto
 // `TurnIngestResult.captureDisclosure`; the session logger hands it to the
-// orchestrator, which puts it on the stream's `done` event. A turn without an
+// agent runtime, which puts it on the stream's `done` event. A turn without an
 // active capture-pipeline simply omits the object.
 // ---------------------------------------------------------------------------
 
@@ -2230,13 +2230,13 @@ export interface CaptureDisclosure {
 export type RunStatus = 'success' | 'error';
 
 export interface RunToolCall {
-  /** Unique id within the turn — orchestrator tool_use id or nanoid from the
+  /** Unique id within the turn — agent runtime tool_use id or nanoid from the
    * helper. Becomes part of the ToolCall node's external id. */
   callId: string;
   toolName: string;
   durationMs: number;
   isError: boolean;
-  /** Orchestrator-level tool: 'orchestrator'. Helper tool: the agent name. */
+  /** Agent-runtime-level tool: 'agent-runtime'. Helper tool: the agent name. */
   agentContext: string;
   /** External ids of entities produced by this call (odoo://…, confluence://…).
    * Wired by the entity-ref bus, same source as TurnIngest.entityRefs. */
@@ -2311,8 +2311,8 @@ export interface RunTrace {
   durationMs: number;
   status: RunStatus;
   iterations: number;
-  /** Top-level tool calls the orchestrator issued directly (memory, graph, …). */
-  orchestratorToolCalls: RunToolCall[];
+  /** Top-level tool calls the agent runtime issued directly (memory, graph, …). */
+  agentToolCalls: RunToolCall[];
   /** One entry per helper invocation in invocation-order. */
   agentInvocations: RunAgentInvocation[];
   error?: string;
@@ -2444,7 +2444,7 @@ export interface RunTraceView {
   turn: GraphNode;
   run: GraphNode;
   user?: GraphNode;
-  orchestratorToolCalls: RunToolCallView[];
+  agentToolCalls: RunToolCallView[];
   agentInvocations: RunAgentInvocationView[];
 }
 
@@ -2491,7 +2491,7 @@ export interface SearchTurnsOptions {
   /**
    * Restrict to turns whose `scope` begins with this agent prefix
    * (`<agentSlug>::`). Omit for the legacy cross-agent view. See
-   * {@link agentScopePrefix} — per-orchestrator KG isolation.
+   * {@link agentScopePrefix} — per-agent KG isolation.
    */
   agentScopePrefix?: string;
   /**
@@ -2538,7 +2538,7 @@ export interface SearchTurnsByEmbeddingOptions {
   /**
    * Restrict to turns whose `scope` begins with this agent prefix
    * (`<agentSlug>::`). Omit for the legacy cross-agent view. See
-   * {@link agentScopePrefix} — per-orchestrator KG isolation.
+   * {@link agentScopePrefix} — per-agent KG isolation.
    */
   agentScopePrefix?: string;
   /** Hard cap on returned hits. Defaults to 5. */
@@ -2694,17 +2694,17 @@ export interface EntityCapturedTurnsHit {
 }
 
 // ---------------------------------------------------------------------------
-// Per-orchestrator KG scope qualification.
+// Per-agent KG scope qualification.
 //
-// Each Agent (orchestrator) owns a slice of the single-tenant graph. We carry
+// Each Agent (agent runtime) owns a slice of the single-tenant graph. We carry
 // the Agent identity inside the existing free-string `scope` (reusing the
 // `(tenant_id, scope, type)` index — no schema migration) by prefixing the
 // conversation scope with `<agentSlug>::`. Reads then constrain to
-// `scope LIKE '<agentSlug>::%'`, so Orchestrator A never recalls Orchestrator
+// `scope LIKE '<agentSlug>::%'`, so AgentRuntime A never recalls AgentRuntime
 // B's turns/plans while WITHIN-agent cross-conversation recall still works
 // (the current conversation is dropped via `excludeScope`).
 //
-// CRITICAL: qualify exactly ONCE, at the orchestrator boundary. `turnNodeId`
+// CRITICAL: qualify exactly ONCE, at the agent runtime boundary. `turnNodeId`
 // / `sessionNodeId` derive node ids FROM the scope, so an unqualified scope at
 // any write/read site silently breaks recall (no error, just misses).
 // ---------------------------------------------------------------------------
@@ -2778,7 +2778,7 @@ export function planStepNodeId(stepId: string): string {
 export const PLAN_STEP_ANSWER_EVIDENCE = "answer: completed by the turn's answer";
 
 /** #1502 — tools that serve the turn itself (memory directory, rendered
- *  answer, follow-up and choice cards), not a plan step. The orchestrator
+ *  answer, follow-up and choice cards), not a plan step. The agent runtime
  *  flags their calls `toolIsBookkeeping`; their evidence never proves work. */
 export const PLAN_BOOKKEEPING_TOOL_NAMES: readonly string[] = [
   'memory',

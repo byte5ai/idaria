@@ -2,7 +2,7 @@
  * ADR 0424 §8/§9/§12 — the kernel's side of a scoped tool call: whether the
  * people a call is for hold the scope, whether an unattended run's originator
  * does, and the `access_scope.unattended_use` row. Installed into the
- * orchestrator package as its `ToolAccessAuthority`.
+ * agent runtime package as its `ToolAccessAuthority`.
  *
  * A reader or originator is a person the kernel names by keys it holds:
  *

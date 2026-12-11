@@ -11,7 +11,7 @@ import {
  * binding store (`configStore`) is only provided by `@idaria/orchestrator`
  * inside its `activate()`. So at every bootstrap removal the store is absent:
  * the id is queued here and purged at the host's flush points (after the tool
- * runtime has activated, and again whenever the orchestrator is (re)activated,
+ * runtime has activated, and again whenever the agent runtime is (re)activated,
  * e.g. after the LLM key is entered on a fresh host).
  *
  * The queue is in memory only. Ids still pending when the process exits are
@@ -54,7 +54,7 @@ export function createPendingBindingPurge(
       return;
     }
     // Snapshot + clear BEFORE awaiting, so a concurrent flush (boot flush vs.
-    // an orchestrator reactivation) never purges the same id twice.
+    // an agent runtime reactivation) never purges the same id twice.
     const ids = [...queue];
     queue.clear();
     for (const id of ids) {
@@ -80,7 +80,7 @@ export function createPendingBindingPurge(
 function reportMissingStore(ids: readonly string[], hasDatabase: boolean): void {
   const list = ids.join(', ');
   if (hasDatabase) {
-    // Expected before /setup: the orchestrator skips providing `configStore`
+    // Expected before /setup: the agent runtime skips providing `configStore`
     // without an LLM key. Not an error, but the ids must stay visible.
     console.warn(
       `[bootstrap] agent-plugin binding purge DEFERRED for ${list} — no configStore yet; retries when @idaria/orchestrator activates`,
@@ -89,7 +89,7 @@ function reportMissingStore(ids: readonly string[], hasDatabase: boolean): void 
   }
   // No DATABASE_URL: normally no `agent_plugins` table at all. The ids are
   // still kept, because the KG can publish a graphPool from a vault-stored
-  // DSN, in which case the orchestrator store appears later on this host.
+  // DSN, in which case the agent runtime store appears later on this host.
   console.log(
     `[bootstrap] agent-plugin binding purge pending for ${list} — no configStore (no DATABASE_URL); retries if @idaria/orchestrator provides one`,
   );

@@ -1,5 +1,5 @@
 /**
- * US7 × strict per-orchestrator isolation (#201) — integration.
+ * US7 × strict per-agent isolation (#201) — integration.
  *
  * Proves the two features compose: a turn that arrives on a *bound* channel is
  * routed by the `ChannelResolver` to its owning Agent (US7), and a memory write
@@ -18,14 +18,14 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentRow,
   ConfigSnapshot,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const A_ID = '00000000-0000-0000-0000-00000000000a';
@@ -48,7 +48,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
 function deps(
   memoryStore: InMemoryMemoryStore,
   knowledgeGraph: KnowledgeGraph,
-): OrchestratorDeps {
+): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph,
@@ -96,13 +96,13 @@ const snapshot: ConfigSnapshot = {
 };
 
 async function harness(): Promise<{
-  registry: OrchestratorRegistry;
+  registry: AgentRuntimeRegistry;
   resolver: ChannelResolver;
   graph: InMemoryKnowledgeGraph;
 }> {
   const store = new InMemoryMemoryStore();
   const graph = new InMemoryKnowledgeGraph();
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     { loadSnapshot: () => Promise.resolve(snapshot) } as unknown as ConfigStore,
     deps(store, graph),
     { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },

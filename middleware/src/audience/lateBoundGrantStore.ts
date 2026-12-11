@@ -3,7 +3,7 @@
  *
  * ## Why this indirection has to exist
  *
- * The orchestrator plugin reads the services it consumes at **activation**, and
+ * The agent runtime plugin reads the services it consumes at **activation**, and
  * `index.ts` publishes those before `toolPluginRuntime.activateAllInstalled()`
  * for exactly that reason. But `graphPool` is published BY a plugin — the
  * knowledge-graph one — during that same activation pass, and is only readable
@@ -84,7 +84,7 @@ export function createLateBoundGrantStore(
 
 /**
  * The same forward reference for #575's handle→room bindings, which the
- * orchestrator plugin also consumes at activation.
+ * agent runtime plugin also consumes at activation.
  *
  * Unhydrated throws here too, and the consequence is the mirror image of the
  * grant case: the reader wrapper turns a throwing binding store into a

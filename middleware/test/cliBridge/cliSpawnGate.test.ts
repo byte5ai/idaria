@@ -20,8 +20,8 @@ import {
   parseCliVersion,
   resolveCliVersion,
   supportsRestrictedFlag,
-} from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
-import type { CliVersionExec } from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
+} from '../../packages/harness-agent-runtime/src/cliSpawnGate.js';
+import type { CliVersionExec } from '../../packages/harness-agent-runtime/src/cliSpawnGate.js';
 import { mineCliToolInventory } from '../_helpers/cliToolInventory.js';
 
 /**

@@ -11,7 +11,7 @@ import { join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { AGENT_CONFIG_RESOURCES } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { AGENT_CONFIG_RESOURCES } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import { closesTeamCycle, leadsByMember, type TeamEdge } from '../src/agentTeams/agentTeamStore.js';
 import { teamViewOf } from '../src/agentTeams/teamView.js';
 import { CoupledRooms } from '../src/agentTeams/coupledRooms.js';
@@ -116,7 +116,7 @@ describe('agent teams: who reads the relation', () => {
 
   it('the router reads no team: it asks one installed question about a room', async () => {
     for (const file of ['routing/managementRouter.ts', 'routing/channelResolver.ts']) {
-      const text = await readFile(join(MIDDLEWARE, 'packages/harness-orchestrator/src', file), 'utf8');
+      const text = await readFile(join(MIDDLEWARE, 'packages/harness-agent-runtime/src', file), 'utf8');
       assert.ok(!TEAM_ACCESS.some((pattern) => pattern.test(text)), file);
     }
     const index = await readFile(join(MIDDLEWARE, 'src/index.ts'), 'utf8');
@@ -299,7 +299,7 @@ describe('room access: who reads it (ADR-0389)', () => {
     assert.match(index, /mayGive: \(agentId, sender\) => isAgentAvailableTo\(agentId, sender\)/);
     // The co-invitation of a team (ADR-0386 item 2) asks the same own availability.
     assert.doesNotMatch(await readFile(join(MIDDLEWARE, 'src/agentTeams/teamCoInvite.ts'), 'utf8'), /hasRoomAccess|giversOf/);
-    const router = await readFile(join(MIDDLEWARE, 'packages/harness-orchestrator/src/routing/managementRouter.ts'), 'utf8');
+    const router = await readFile(join(MIDDLEWARE, 'packages/harness-agent-runtime/src/routing/managementRouter.ts'), 'utf8');
     // The giver check inside the router is `isAvailable`, never room access again.
     assert.match(router, /if \(this\.isAvailable\(agent, \{ channelType: request\.channelType, principal: giver\.givenBy \}\)\) return true;/);
   });

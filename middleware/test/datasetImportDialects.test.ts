@@ -9,12 +9,12 @@ import { describe, it } from 'node:test';
 import {
   buildDatasetFromCsv,
   parseCsv,
-} from '../packages/harness-orchestrator/src/datasetImport.js';
-import { sniffCsvDelimiter, uniqueHeaders } from '../packages/harness-orchestrator/src/datasetCsvDialect.js';
+} from '../packages/harness-agent-runtime/src/datasetImport.js';
+import { sniffCsvDelimiter, uniqueHeaders } from '../packages/harness-agent-runtime/src/datasetCsvDialect.js';
 import {
   dateOrderForColumn,
   normaliseDateCell,
-} from '../packages/harness-orchestrator/src/datasetDates.js';
+} from '../packages/harness-agent-runtime/src/datasetDates.js';
 import { createBaselineDetector, maskTableCells } from '@idaria/plugin-privacy-guard';
 
 const csv = (text: string): Buffer => Buffer.from(text, 'utf8');

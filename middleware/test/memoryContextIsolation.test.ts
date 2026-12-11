@@ -27,11 +27,11 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import {
   MemoryBinder,
   type BoundTurnMemory,
-} from '../packages/harness-orchestrator/src/memoryBinder.js';
+} from '../packages/harness-agent-runtime/src/memoryBinder.js';
 import {
   MemoryScopeViolation,
   ScopedMemoryStore,
-} from '../packages/harness-orchestrator/src/registry/scopedMemoryStore.js';
+} from '../packages/harness-agent-runtime/src/registry/scopedMemoryStore.js';
 import type { TurnOrigin } from '../packages/harness-channel-sdk/src/turnOrigin.js';
 
 const AGENT = 'acme-bot';
@@ -83,7 +83,7 @@ test('a note written in team A is physically confined to team A\'s channel tier'
   assert.equal(await root.readFile(physical), 'team A only');
   assert.match(physical, new RegExp(`^/memories/contexts/${AGENT}/channel/teams~`));
   // The legacy agent tree is untouched — this is the whole point of the wave.
-  assert.equal(await root.fileExists(`/memories/orchestrators/${AGENT}/secret.md`), false);
+  assert.equal(await root.fileExists(`/memories/private/${AGENT}/secret.md`), false);
 });
 
 test('team B sees nothing of team A: soft-deny through the tool, hard violation at the store', async () => {
@@ -120,7 +120,7 @@ test('team B sees nothing of team A: soft-deny through the tool, hard violation 
 
 test('the agent tier is readable but not writable from a context turn', async () => {
   const { root, binder } = fixture();
-  await root.createFile(`/memories/orchestrators/${AGENT}/legacy.md`, 'pre-existing');
+  await root.createFile(`/memories/private/${AGENT}/legacy.md`, 'pre-existing');
 
   const a = binder.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a'));
 
@@ -133,18 +133,18 @@ test('the agent tier is readable but not writable from a context turn', async ()
   const reply = await createNote(a, '/memories/~agent/global.md', 'leak');
   // #1832 — the refusal names the model-facing path, not the agent or the physical tree.
   assert.equal(reply, 'Error: The path /memories/~agent/global.md is not available to the memory tool.');
-  assert.equal(await root.fileExists(`/memories/orchestrators/${AGENT}/global.md`), false);
+  assert.equal(await root.fileExists(`/memories/private/${AGENT}/global.md`), false);
 });
 
 test('a context-free turn keeps today\'s stack and cannot reach the context trees', async () => {
   const { root, binder } = fixture();
-  await root.createFile(`/memories/orchestrators/${AGENT}/legacy.md`, 'pre-existing');
+  await root.createFile(`/memories/private/${AGENT}/legacy.md`, 'pre-existing');
 
   const a = binder.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a'));
   await createNote(a, '/memories/secret.md', 'team A only');
 
   const free = binder.forOrigin(undefined);
-  assert.deepEqual(free.scope, ['core', `orchestrator:${AGENT}:*`]);
+  assert.deepEqual(free.scope, ['core', `private:${AGENT}:*`]);
   assert.equal(free.axes.isContextFree, true);
 
   // Reads the agent tier at the plain root, exactly as before the wave.
@@ -171,7 +171,7 @@ test('a system scope and an unscoped turn fail closed onto the context-free stac
 
   for (const bound of [system, unscoped]) {
     assert.equal(bound.axes.isContextFree, true);
-    assert.deepEqual(bound.scope, ['core', `orchestrator:${AGENT}:*`]);
+    assert.deepEqual(bound.scope, ['core', `private:${AGENT}:*`]);
   }
 });
 
@@ -379,14 +379,14 @@ test("mode 'off' is byte-identical to today for every origin", async () => {
     for (const origin of origins) {
       const bound = binder.forOrigin(origin);
       assert.equal(bound.axes.isContextFree, true);
-      assert.deepEqual(bound.scope, ['core', `orchestrator:${AGENT}:*`]);
+      assert.deepEqual(bound.scope, ['core', `private:${AGENT}:*`]);
     }
   }
 
   // And the notes land where they land today: the agent tree, not a context one.
   const bound = off.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a'));
   await createNote(bound, '/memories/note.md', 'as before');
-  assert.equal(await root.readFile(`/memories/orchestrators/${AGENT}/note.md`), 'as before');
+  assert.equal(await root.readFile(`/memories/private/${AGENT}/note.md`), 'as before');
   assert.equal(await root.directoryExists('/memories/contexts'), false);
 });
 
@@ -394,11 +394,11 @@ test("enforce-strict quarantines the agent tier entirely", async () => {
   // Coordinator decision 3 / design §10 Q3: in strict mode a context turn
   // cannot even READ the agent tier, so no pre-W5 note is quotable in a chat.
   const root = new InMemoryMemoryStore();
-  await root.createFile(`/memories/orchestrators/${AGENT}/legacy.md`, 'pre-existing');
+  await root.createFile(`/memories/private/${AGENT}/legacy.md`, 'pre-existing');
   const binder = new MemoryBinder({ agentSlug: AGENT, root, mode: 'enforce-strict' });
 
   const a = binder.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a'));
-  assert.ok(!a.scope.some((p) => p.includes(`orchestrator:${AGENT}`)), a.scope.join(', '));
+  assert.ok(!a.scope.some((p) => p.includes(`private:${AGENT}`)), a.scope.join(', '));
   assert.equal(await a.store.fileExists('/memories/~agent/legacy.md'), false);
   await assert.rejects(
     () => a.store.readFile('/memories/~agent/legacy.md'),

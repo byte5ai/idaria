@@ -3,7 +3,7 @@
  *
  * WHY THIS EXISTS: auth.openai.com ROTATES refresh tokens (a rotated-away
  * token later reused is a terminal `refresh_token_reused` error). The three
- * LLM plugins (orchestrator / verifier / orchestrator-extras) each hold a
+ * LLM plugins (agent runtime / verifier / agent-runtime-extras) each hold a
  * scope-bound vault copy of the tokens; if each refreshed independently, the
  * first rotation would kill the other two copies. So:
  *

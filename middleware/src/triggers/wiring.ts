@@ -290,7 +290,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
 
   // #2085 — the side channel inside a person's turn (spec 2042 §5.13). Not
   // tied to TRIGGERS_ENABLED: it is how an answer shows data, not a trigger.
-  // Offered on every orchestrator turn (the only place a collector exists);
+  // Offered on every agent runtime turn (the only place a collector exists);
   // an agent without own read tools gets an honest refusal from the handler.
   disposers.push(
     deps.registerNativeTool(DELIVER_DATA_TOOL_NAME, createDeliverDataHandler({ dataActions }), {

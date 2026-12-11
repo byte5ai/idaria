@@ -71,11 +71,11 @@ export interface JobSchedulerLike {
 }
 
 /**
- * Structural subset of `Orchestrator` the runner depends on. Identical
+ * Structural subset of `AgentRuntime` the runner depends on. Identical
  * pattern to `JobSchedulerLike` — keeps the runner free of a hard import
  * from `@idaria/orchestrator` and lets tests swap in a stub that
  * returns a synthetic `ChatTurnResult` (with run-trace) without spinning
- * up the real orchestrator.
+ * up the real agent runtime.
  */
 /**
  * #1774 (ADR-0182) — a web routine runs in its owner's one-person room, like
@@ -89,7 +89,7 @@ export function routineOrigin(routine: Pick<Routine, 'channel' | 'userId'>): { o
     : {};
 }
 
-export interface OrchestratorLike {
+export interface AgentRuntimeLike {
   runTurn(input: ChatTurnInput): Promise<ChatTurnResult>;
   /**
    * ADR-0404 — turns a degraded `runTurn` result's marker into the notice in
@@ -110,7 +110,7 @@ export interface OrchestratorLike {
    * #1763 — present when the agent's tool loop runs outside the kernel (the
    * subscription CLI): the run goes through the agent's own chat agent, like
    * a chat turn on it, instead of `runTurn` on its tool-less in-process
-   * orchestrator. Its answer is already published (identity guard, speaker),
+   * agent runtime. Its answer is already published (identity guard, speaker),
    * so the runner does not pass it through the emitter again. The run keeps
    * no run trace on this path; tool calls and iterations stay unknown.
    */
@@ -123,14 +123,14 @@ export interface OrchestratorLike {
  * notice instead.
  */
 export async function publishRoutineAnswer(
-  orchestrator: OrchestratorLike,
+  agentRuntime: AgentRuntimeLike,
   result: ChatTurnResult,
 ): Promise<SemanticAnswer> {
   const answer = toSemanticAnswer(result);
   // #1877 — the turn did not run (`model_unavailable`): the management
   // layer's notice goes out as it is, never stamped as the agent's prose.
   if (result.systemNotice) return answer;
-  const { emitter, speaker } = orchestrator;
+  const { emitter, speaker } = agentRuntime;
   // ADR-0404 — a degraded turn's notice is the harness's text about the
   // agent's turn: the agent's answer, not prose for its guard to rewrite.
   if (result.degraded === true) return speaker ? { ...answer, speaker } : answer;
@@ -333,12 +333,12 @@ export interface RoutineRunnerOptions {
    * `runTrace` for the call-stack viewer.
    */
   /**
-   * #1598 — called with the routine's `agentSlug` (the orchestrator that
-   * created it; `null` = the standard orchestrator). The host resolves that
-   * orchestrator so the run has exactly its plugin grants; `undefined` when it
+   * #1598 — called with the routine's `agentSlug` (the agent runtime that
+   * created it; `null` = the standard agent runtime). The host resolves that
+   * agent runtime so the run has exactly its plugin grants; `undefined` when it
    * no longer exists records an `error` run.
    */
-  getOrchestrator: (agentSlug: string | null) => OrchestratorLike | undefined;
+  getAgentRuntime: (agentSlug: string | null) => AgentRuntimeLike | undefined;
   senderRegistry: ProactiveSenderRegistry;
   /**
    * Spec 2042 §5.3 — why a routine's delivery may not go out (its ref names a
@@ -349,7 +349,7 @@ export interface RoutineRunnerOptions {
   /**
    * #1744 / #1745 — which agent runs a routine (bound by id), or why none
    * may (`routineAgentBinding.ts`). Absent = no binding check (registry-less
-   * boot, tests): the slug alone resolves the orchestrator.
+   * boot, tests): the slug alone resolves the agent runtime.
    */
   resolveAgent?: (routine: Pick<Routine, 'agentSlug' | 'agentId'>) => RoutineAgentResolution;
   /**
@@ -415,7 +415,7 @@ export class RoutineRunner {
   private readonly store: RoutineStore;
   private readonly runsStore: RoutineRunsStore;
   private readonly scheduler: JobSchedulerLike;
-  private readonly getOrchestrator: (agentSlug: string | null) => OrchestratorLike | undefined;
+  private readonly getAgentRuntime: (agentSlug: string | null) => AgentRuntimeLike | undefined;
   private readonly deliveryRefusal: RoutineRunnerOptions['deliveryRefusal'];
   private readonly resolveAgent: RoutineRunnerOptions['resolveAgent'];
   private readonly bookManualRunCost: RoutineRunnerOptions['bookManualRunCost'];
@@ -442,7 +442,7 @@ export class RoutineRunner {
     this.store = opts.store;
     this.runsStore = opts.runsStore;
     this.scheduler = opts.scheduler;
-    this.getOrchestrator = opts.getOrchestrator;
+    this.getAgentRuntime = opts.getAgentRuntime;
     this.senders = opts.senderRegistry;
     this.deliveryRefusal = opts.deliveryRefusal;
     this.resolveAgent = opts.resolveAgent;
@@ -554,7 +554,7 @@ export class RoutineRunner {
     const agentProblem = this.agentProblemOf(routine);
     if (agentProblem !== undefined) throw new ToolRefusalError(agentProblem);
     if (!this.chatAgentAvailable(routine.agentSlug ?? null)) {
-      throw new ToolRefusalError('no chat agent can run this routine right now (its orchestrator is gone or no LLM key is configured)');
+      throw new ToolRefusalError('no chat agent can run this routine right now (its agent runtime is gone or no LLM key is configured)');
     }
     await this.assertManualRunAllowed(id);
     // The run's slot is taken here, before answering: a second run_now (a
@@ -602,8 +602,8 @@ export class RoutineRunner {
    * visible in run history.
    */
   chatAgentAvailable(agentSlug: string | null = null): boolean {
-    // #1598 — asked for the routine's OWN orchestrator, the one its run uses.
-    return this.getOrchestrator(agentSlug) !== undefined;
+    // #1598 — asked for the routine's OWN agent runtime, the one its run uses.
+    return this.getAgentRuntime(agentSlug) !== undefined;
   }
 
   /** #1744 — why no agent may run the routine, or undefined when its agent can. */
@@ -1009,8 +1009,8 @@ export class RoutineRunner {
           this.log(`[routines/runner] binding routine ${fresh.id} to agent ${bound.agent.id} failed: ${errMsg(err)}`);
         });
       }
-      const orchestrator = this.getOrchestrator(fresh.agentSlug ?? null);
-      if (!orchestrator) {
+      const agentRuntime = this.getAgentRuntime(fresh.agentSlug ?? null);
+      if (!agentRuntime) {
         throw new ChatAgentUnavailableError();
       }
 
@@ -1039,13 +1039,13 @@ export class RoutineRunner {
       // scope, the turn, the emitter's guard) is the turn of the agent that
       // actually runs it, scheduled or "run now", whatever context the
       // caller had: charged to that agent and stopped by its kill switch.
-      const slug = orchestrator.speaker?.slug;
+      const slug = agentRuntime.speaker?.slug;
       const asAgentTurn = <T>(work: () => Promise<T>): Promise<T> =>
         slug ? runInExecutionContext({ kind: 'agent_turn', ownerId: slug, agentSlug: slug }, work) : work();
       // A turn that throws still spent what it spent: measured around the catch.
       const metered = await meterUsageCost(async () => {
         try {
-          return { turn: await asAgentTurn(() => this.runTurnWithOptionalCapture(fresh, orchestrator, signal)) };
+          return { turn: await asAgentTurn(() => this.runTurnWithOptionalCapture(fresh, agentRuntime, signal)) };
         } catch (err) {
           return { failed: err };
         }
@@ -1093,7 +1093,7 @@ export class RoutineRunner {
       const finished = result;
       const published = turn.published
         ? { value: turn.published, costUsd: 0 }
-        : await meterUsageCost(() => asAgentTurn(() => publishRoutineAnswer(orchestrator, finished)));
+        : await meterUsageCost(() => asAgentTurn(() => publishRoutineAnswer(agentRuntime, finished)));
       costUsd += published.costUsd;
       const answer = published.value;
       // A withheld answer is a notice: the template's card must not go out
@@ -1203,7 +1203,7 @@ export class RoutineRunner {
    * Phase C.2 / C.5 — Run a routine turn, branching on whether the row
    * carries an `output_template`.
    *
-   * **Non-templated** (`outputTemplate === null`): plain `orchestrator.runTurn`
+   * **Non-templated** (`outputTemplate === null`): plain `agentRuntime.runTurn`
    * with the routine prompt verbatim. Byte-identical pre-C.2 behaviour.
    *
    * **Templated** (`outputTemplate !== null`): server-side template
@@ -1213,7 +1213,7 @@ export class RoutineRunner {
    *      the LLM is contracted to emit a JSON `{slots:{…}}` response
    *      instead of free-form markdown (C.3).
    *   2. Install a `Map<toolName, unknown>` raw-tool-result capture in
-   *      both `routineTurnContext` and the orchestrator's `turnContext`,
+   *      both `routineTurnContext` and the agent runtime's `turnContext`,
    *      so every tool dispatched during the turn stashes its
    *      pre-tokenisation result into the map (C.2).
    *   3. After `runTurn` resolves, parse the LLM's textual answer as a
@@ -1221,7 +1221,7 @@ export class RoutineRunner {
    *      the template's data sections from the captured raw results +
    *      the LLM's narrative slots (C.4).
    *   4. Replace `result.answer` with the rendered markdown. The
-   *      orchestrator's privacy pipeline already operated on the slot
+   *      agent runtime's privacy pipeline already operated on the slot
    *      JSON — restored tokens land in slot values for narrative
    *      sections, while data sections come from the raw, never-
    *      tokenised tool output. Privacy property: real PII for data
@@ -1244,9 +1244,9 @@ export class RoutineRunner {
   private async runTurnWithOptionalCapture(
     routine: Routine,
     // The instance `runOnce` resolved for this fire — passed down (not
-    // re-resolved) so one run never straddles two orchestrator instances
+    // re-resolved) so one run never straddles two agent runtime instances
     // across a mid-run key rotation.
-    orchestrator: OrchestratorLike,
+    agentRuntime: AgentRuntimeLike,
     // #1747 — reaches the turn through `turnContext.abortSignal`, so a
     // timeout, pause or delete stops the tool loop at its next iteration.
     signal: AbortSignal,
@@ -1272,7 +1272,7 @@ export class RoutineRunner {
     }
     if (routine.outputTemplate === null) {
       // The scope is deliberate, and it must match the templated branch below.
-      // `orchestrator.runTurn` reads `turnContext.current()` as its parent and
+      // `agentRuntime.runTurn` reads `turnContext.current()` as its parent and
       // inherits `mcpUserKey` from it. Without a fresh scope here, a routine
       // fired while an ambient turn is open would run under the INVOKING user's
       // MCP identity rather than its own owner's (`routine.userId`) — and the
@@ -1284,7 +1284,7 @@ export class RoutineRunner {
         runAsUnattendedWork(() =>
           turnContext.run(
             { ...routineTurnScope(routine), abortSignal: signal },
-            () => runAgentTurn(orchestrator, input(routine.prompt), routine),
+            () => runAgentTurn(agentRuntime, input(routine.prompt), routine),
           ),
         ),
       );
@@ -1310,7 +1310,7 @@ export class RoutineRunner {
       () =>
         runAsUnattendedWork(() => turnContext.run(
           {
-            // Placeholder turnId/turnDate — `orchestrator.runTurn`
+            // Placeholder turnId/turnDate — `agentRuntime.runTurn`
             // builds its own child scope; it inherits our
             // `captureRawToolResult` callback (parent ALS forwarding,
             // analogous to `chatParticipants` + `privacyHandle`).
@@ -1318,7 +1318,7 @@ export class RoutineRunner {
             captureRawToolResult,
             abortSignal: signal,
           },
-          () => runAgentTurn(orchestrator, input(augmentedPrompt), routine),
+          () => runAgentTurn(agentRuntime, input(augmentedPrompt), routine),
         )),
     ));
 
@@ -1482,7 +1482,7 @@ function isWithheld(answer: SemanticAnswer): boolean {
 
 /**
  * #1763 — the agent's full turn: its chat agent where the tool loop runs
- * outside the kernel (subscription CLI), else `runTurn` on its orchestrator,
+ * outside the kernel (subscription CLI), else `runTurn` on its agent runtime,
  * which keeps the run trace.
  */
 /** ADR 0424 §10 — the audience of each routine object's last run, so the
@@ -1496,7 +1496,7 @@ function lastRunCarriedScopedData(routine: object): boolean {
 }
 
 async function runAgentTurn(
-  orchestrator: OrchestratorLike,
+  agentRuntime: AgentRuntimeLike,
   input: ChatTurnInput,
   routine: Pick<Routine, 'id' | 'originator'>,
 ): Promise<RoutineTurn> {
@@ -1513,15 +1513,15 @@ async function runAgentTurn(
   };
   runAudiences.set(routine, audience);
   const stated = <T>(fn: () => T): T => runWithCallAudience(audience, () => runWithLiveTurnOrigin(origin, fn));
-  const { chat } = orchestrator;
+  const { chat } = agentRuntime;
   if (!chat) {
-    const result = await stated(() => orchestrator.runTurn(input));
+    const result = await stated(() => agentRuntime.runTurn(input));
     // ADR-0404 — the marker becomes the notice before anything reads it.
     return {
-      result: result.degraded === true ? (orchestrator.expandDegraded?.(result, input) ?? result) : result,
+      result: result.degraded === true ? (agentRuntime.expandDegraded?.(result, input) ?? result) : result,
     };
   }
-  const published = await stated(() => chat.call(orchestrator, input));
+  const published = await stated(() => chat.call(agentRuntime, input));
   return {
     result: {
       answer: published.text,

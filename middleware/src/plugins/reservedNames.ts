@@ -17,7 +17,7 @@
 import { isReservedKernelToolName } from '../platform/reservedKernelToolNames.js';
 
 const exactReserved = new Set<string>([
-  // Orchestrator native tools
+  // Agent runtime native tools
   'query_knowledge_graph',
   'query_memory',
   'query_calendar',
@@ -25,7 +25,7 @@ const exactReserved = new Set<string>([
   'chat_agent',
   'verifier',
   'memory',
-  // Orchestrator-extras tools
+  // Agent-runtime-extras tools
   'extract_facts',
   'detect_topic',
   'retrieve_context',

@@ -5,8 +5,8 @@ import {
   guardToolCommands,
   extractCommandArguments,
   type CommandPolicyProvider,
-} from '../packages/harness-orchestrator/src/commandPolicyGuard.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/commandPolicyGuard.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import {
   defaultCommandPolicy,
   MAX_SUBSTITUTION_DEPTH,

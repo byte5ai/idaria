@@ -599,7 +599,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         // prop; ordinary Q&A turns never carry it.
         ...(turn.speaker !== undefined ? { speaker: turn.speaker } : {}),
         // #1096 — session-continuity record: readable through getSession (the
-        // orchestrator's context tail), filtered out of every recall query
+        // agent runtime's context tail), filtered out of every recall query
         // below. Written unconditionally, including the `false`: upsert MERGES
         // properties, so an omitted flag would leave a stale `true` on a turn
         // that a replay (capture_level=off) or a backfill re-ingests as real
@@ -1535,7 +1535,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       }
 
       const totalToolCalls =
-        trace.orchestratorToolCalls.length +
+        trace.agentToolCalls.length +
         trace.agentInvocations.reduce(
           (acc, inv) => acc + inv.toolCalls.length,
           0,
@@ -1623,9 +1623,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         }
       };
 
-      for (const call of trace.orchestratorToolCalls) {
+      for (const call of trace.agentToolCalls) {
         await writeToolCall(
-          { ...call, agentContext: 'orchestrator' },
+          { ...call, agentContext: 'agent-runtime' },
           runUuid,
         );
       }
@@ -1971,7 +1971,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         WHERE p.tenant_id = $1
           AND p.type = 'Plan'
           AND ($2::text IS NULL OR p.user_id = $2)
-          -- Per-orchestrator isolation: Plan.scope is the qualified
+          -- Per-agent isolation: Plan.scope is the qualified
           -- agentSlug::conversation (top-level column). Restrict to the
           -- active Agent; the 'default::' branch keeps legacy plans reachable.
           AND ($5::text IS NULL
@@ -2041,7 +2041,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     );
 
     // Fetch ALL tool calls descended from this run in one shot (both direct
-    // Run→ToolCall for orchestrator-level, and AgentInvocation→ToolCall).
+    // Run→ToolCall for agent-runtime-level, and AgentInvocation→ToolCall).
     const parentIds = [runRow.id, ...invocationRows.rows.map((r) => r.id)];
     const toolCallRows = await this.pool.query<NodeRow & { parent_uuid: string }>(
       `SELECT e.from_node AS parent_uuid,
@@ -2085,7 +2085,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       toolCallViewsByParent.set(row.parent_uuid, list);
     }
 
-    const orchestratorToolCalls = toolCallViewsByParent.get(runRow.id) ?? [];
+    const agentToolCalls = toolCallViewsByParent.get(runRow.id) ?? [];
 
     const agentInvocations: RunAgentInvocationView[] = invocationRows.rows.map(
       (row) => ({
@@ -2098,7 +2098,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       turn: rowToNode(turnRow),
       run: rowToNode(runRow),
       ...(userRow.rows[0] ? { user: rowToNode(userRow.rows[0]) } : {}),
-      orchestratorToolCalls,
+      agentToolCalls,
       agentInvocations,
     };
   }
@@ -2153,7 +2153,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         -- #1096 — tail-only turns are conversation, not knowledge: the
         -- session tail reads them, cross-session recall must not.
         AND COALESCE((properties->>'tailOnly')::boolean, FALSE) = FALSE
-        -- Per-orchestrator isolation: when a prefix is given, restrict to the
+        -- Per-agent isolation: when a prefix is given, restrict to the
         -- Agent's own scopes. The 'default::' branch also admits legacy
         -- unqualified rows (no '::' separator) so pre-isolation data stays
         -- reachable for the default Agent without a migration.
@@ -2264,7 +2264,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     //   $11 weight process
     //   $12 weight task
     //   $13 LIMIT (overshoot)
-    //   $14 agentScopePrefix (nullable) — per-orchestrator isolation
+    //   $14 agentScopePrefix (nullable) — per-agent isolation
     //   $15 audienceOwners (nullable jsonb) — member-scoped memory
     //   $16 excludeUnprotected (boolean) — #1507, skip `unprotected` turns
     const sql = `
@@ -2310,7 +2310,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
           -- #1096 — see searchTurns. Tail-only turns carry no embedding
           -- either, so this only guards the lexical leg.
           AND COALESCE((properties->>'tailOnly')::boolean, FALSE) = FALSE
-          -- Per-orchestrator isolation (see searchTurns): own prefix, plus
+          -- Per-agent isolation (see searchTurns): own prefix, plus
           -- legacy unqualified rows for the default Agent.
           AND ($14::text IS NULL
             OR scope LIKE $14 || '%'
@@ -2879,7 +2879,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         ...(input.significance !== undefined
           ? { significance: input.significance }
           : {}),
-        // Per-orchestrator isolation: stamp the producing Agent so recall can
+        // Per-agent isolation: stamp the producing Agent so recall can
         // default-isolate by origin (team/public visibility still shares).
         ...(input.originAgent ? { origin_agent: input.originAgent } : {}),
         // #1536 — holds values no shield masked; recall under a shield skips it.
@@ -4236,7 +4236,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
             ($5::boolean AND COALESCE(visibility, 'team') IN ('team', 'public'))
             OR (
               properties->'acl_owners' @> jsonb_build_array($3::text)
-              -- Per-orchestrator isolation: owner-gated MK is additionally
+              -- Per-agent isolation: owner-gated MK is additionally
               -- constrained to the viewing Agent. Legacy MK without an
               -- origin_agent stays visible to the owner.
               AND (
@@ -4321,7 +4321,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
             ($5::boolean AND COALESCE(mk.visibility, 'team') IN ('team', 'public'))
             OR (
               mk.properties->'acl_owners' @> jsonb_build_array($3::text)
-              -- Per-orchestrator isolation against the parent MK's origin_agent.
+              -- Per-agent isolation against the parent MK's origin_agent.
               AND (
                 $6::text IS NULL
                 OR COALESCE(mk.properties->>'origin_agent', '') = ''
@@ -6307,7 +6307,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
           -- #1096 — see searchTurns. A tail-only ingest writes no entityRefs,
           -- so this only guards backfilled or legacy CAPTURED edges.
           AND COALESCE((t.properties->>'tailOnly')::boolean, FALSE) = FALSE
-          -- Per-orchestrator isolation: the entity NODE stays global (shared
+          -- Per-agent isolation: the entity NODE stays global (shared
           -- vocabulary), but entity-anchored recall only surfaces turns of
           -- the active Agent. Closes the cross-agent entity-recall leak.
           AND ($6::text IS NULL

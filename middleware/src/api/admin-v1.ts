@@ -595,7 +595,7 @@ export interface ChannelManifestBlock {
   adapters: ChannelAdapter[];
   /**
    * idaria UI (additive): the bare service-registry key this channel's turns
-   * dispatch to. Absent → the shared 'chatAgent' orchestrator (classic
+   * dispatch to. Absent → the shared 'chatAgent' agent runtime (classic
    * behaviour). The canvas channel sets `canvasChatAgent`. NOTE: a bare key,
    * not `name@N` — the service registry does not strip versions; `@N` lives
    * only in the provider's `provides:`/`requires:` capability list.
@@ -620,7 +620,7 @@ export interface ChannelManifestBlock {
    * message to another idaria bot in the same chat.
    *
    *   `'none'`   — DEFAULT. Teams, Telegram, WhatsApp: the platform never
-   *                delivers bot→bot, so the orchestrator-internal relay is
+   *                delivers bot→bot, so the agent-runtime-internal relay is
    *                the only path and nothing needs suppressing inbound.
    *   `'native'` — Slack, Discord: peers' messages DO arrive natively. The
    *                channel's inbound handler must then drop messages authored
@@ -826,7 +826,7 @@ export interface Plugin {
    * #1481 — present only for a package that ships inside the middleware image.
    * `persistent`: an uninstall sticks across restarts (the boot no longer
    * re-seeds it). `reinstalled_at_boot`: a provider the boot selects from the
-   * environment (orchestrator, memory, knowledge graph, embeddings) — the next
+   * environment (agent runtime, memory, knowledge graph, embeddings) — the next
    * restart installs it again, with default settings, if this host needs it.
    * Absent for uploaded/Hub packages, which an uninstall simply removes.
    */
@@ -959,7 +959,7 @@ export interface Plugin {
    */
   conductor_only_tools?: string[];
   /**
-   * Multi-orchestrator runtime — may this plugin be activated for more
+   * Multi-agent runtime — may this plugin be activated for more
    * than one Agent in a single process? Defaults to `true` (the loader
    * fills it); a plugin that genuinely cannot sets `multi_instance: false`
    * in its `manifest.yaml` and supplies `multi_instance_justification`.

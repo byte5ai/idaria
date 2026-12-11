@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  createOrchestratorToolRebinder,
+  createAgentToolRebinder,
   hydrateAgentRegistry,
 } from '../src/agents/runtimeToolPropagation.js';
 
@@ -52,7 +52,7 @@ test('rebinder: a re-activation hydrates the LIVE registry, not the boot one', (
   const boot = fakeRegistry(['fallback']);
   let live = boot;
   const logs: string[] = [];
-  const rebinder = createOrchestratorToolRebinder({ getRegistry: () => live, log: (m) => logs.push(m) });
+  const rebinder = createAgentToolRebinder({ getRegistry: () => live, log: (m) => logs.push(m) });
   rebinder.setRegistryHydrator((reg) => {
     hydrateAgentRegistry(reg, { hydrateHelperTools: helperTools, log: () => undefined });
   });
@@ -62,13 +62,13 @@ test('rebinder: a re-activation hydrates the LIVE registry, not the boot one', (
 
   assert.deepEqual(live.entries[0]?.built.tools, ['ask_fallback_helper']);
   assert.deepEqual(boot.entries[0]?.built.tools, []);
-  assert.equal(logs.at(-1), 'orchestrator re-activated — agent tools re-bound (registry=yes)');
+  assert.equal(logs.at(-1), 'agent runtime re-activated — agent tools re-bound (registry=yes)');
 });
 
 test('rebinder: without a registry (key-less boot) a rebind is a logged no-op', () => {
   const logs: string[] = [];
-  const rebinder = createOrchestratorToolRebinder({ getRegistry: () => undefined, log: (m) => logs.push(m) });
+  const rebinder = createAgentToolRebinder({ getRegistry: () => undefined, log: (m) => logs.push(m) });
   rebinder.setRegistryHydrator(() => assert.fail('nothing to hydrate'));
   rebinder.rebind();
-  assert.equal(logs.at(-1), 'orchestrator re-activated — agent tools re-bound (registry=no)');
+  assert.equal(logs.at(-1), 'agent runtime re-activated — agent tools re-bound (registry=no)');
 });

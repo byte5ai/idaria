@@ -8,11 +8,11 @@
  *     stored-text scope and skipped under the force-guarded policy; the
  *     channel filter; the shared learned store feeds the triage and books
  *     executions; the previous query of a conversation rides along;
- *   - wrapper (harness-orchestrator): a hit streams text_delta + done, is
+ *   - wrapper (harness-agent-runtime): a hit streams text_delta + done, is
  *     recorded through the session logger and never calls the inner agent;
  *     an agent decision passes the route as `routeHint`; commands,
  *     attachments, canvas/system turns pass through untriaged;
- *   - orchestrator: a `routeHint` replaces the router's own classifier call.
+ *   - agent runtime: a `routeHint` replaces the router's own classifier call.
  */
 
 import { strict as assert } from 'node:assert';
@@ -32,16 +32,16 @@ import { parseFastPathChannels, renderChatAnswer } from '../packages/harness-plu
 import { createLearnedPlanStore, type LearnedPlanStore } from '../packages/harness-plugin-fast-path/src/learnedPlanStore.js';
 import { createFastPathService, type ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src/service.js';
 import { parseTriage, withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
 import {
   channelOfTurn,
   passThroughReason,
   type FastPathTriagePort,
-} from '../packages/harness-orchestrator/src/fastPathAgent.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { SessionLogEntry } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+} from '../packages/harness-agent-runtime/src/fastPathAgent.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { SessionLogEntry } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import { markKernelBuilt, wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ──────────────────────────────────────────────────────────────
@@ -499,7 +499,7 @@ describe('fast-path chat triage — wrapper', () => {
   });
 });
 
-// ── orchestrator wiring ───────────────────────────────────────────────────
+// ── agent runtime wiring ───────────────────────────────────────────────────
 
 const ODOO_QUERY_ENTRY = {
   name: 'odoo_query',
@@ -507,10 +507,10 @@ const ODOO_QUERY_ENTRY = {
   handler: () => Promise.resolve('{}'),
 };
 
-function orchestratorDeps(
+function agentRuntimeDeps(
   fastPath?: () => FastPathTriagePort | undefined,
   nativeEntries: ReadonlyArray<typeof ODOO_QUERY_ENTRY> = [],
-): OrchestratorDeps {
+): AgentRuntimeDeps {
   const names = new Set<string>();
   return {
     // never called: the classifier would be the only provider use, and the
@@ -518,7 +518,7 @@ function orchestratorDeps(
     provider: {
       id: 'fake',
       complete: () => Promise.reject(new Error('no network in tests')),
-    } as unknown as OrchestratorDeps['provider'],
+    } as unknown as AgentRuntimeDeps['provider'],
     knowledgeGraph: {} as KnowledgeGraph,
     memoryStore: {} as MemoryStore,
     entityRefBus: {} as EntityRefBus,
@@ -556,7 +556,7 @@ const RUNTIME = {
   modelRouting: { classifierModel: 'haiku', simpleModel: 'sonnet', complexModel: 'opus' },
 };
 
-describe('fast-path chat triage — orchestrator wiring', () => {
+describe('fast-path chat triage — agent runtime wiring', () => {
   it("the triage gets exactly the Agent's own tool list", async () => {
     const seen: Array<ReadonlySet<string>> = [];
     const recording: FastPathTriagePort = {
@@ -566,8 +566,8 @@ describe('fast-path chat triage — orchestrator wiring', () => {
         return Promise.resolve(HIT);
       },
     };
-    const withOdoo = buildForAgent(AGENT_ROW, orchestratorDeps(() => recording, [ODOO_QUERY_ENTRY]), RUNTIME);
-    const without = buildForAgent(AGENT_ROW, orchestratorDeps(() => recording, []), RUNTIME);
+    const withOdoo = buildForAgent(AGENT_ROW, agentRuntimeDeps(() => recording, [ODOO_QUERY_ENTRY]), RUNTIME);
+    const without = buildForAgent(AGENT_ROW, agentRuntimeDeps(() => recording, []), RUNTIME);
     await collect(withOdoo.bundle.agent.chatStream({ userMessage: 'Geburtstage?', sessionScope: 'tab_1' }));
     await collect(without.bundle.agent.chatStream({ userMessage: 'Geburtstage?', sessionScope: 'tab_1' }));
     assert.equal(seen[0]?.has('odoo_query'), true);
@@ -576,7 +576,7 @@ describe('fast-path chat triage — orchestrator wiring', () => {
   });
 
   it('every built bundle agent answers a hit itself (outside the verifier)', async () => {
-    const built = buildForAgent(AGENT_ROW, orchestratorDeps(() => port(HIT)), RUNTIME);
+    const built = buildForAgent(AGENT_ROW, agentRuntimeDeps(() => port(HIT)), RUNTIME);
     const events = await collect(built.bundle.agent.chatStream({ userMessage: 'Geburtstage?', sessionScope: 'tab_1' }));
     // #2046 — the identity guard releases the text sentence by sentence, so
     // the one fast-lane delta may arrive in several; together they are it.
@@ -588,10 +588,10 @@ describe('fast-path chat triage — orchestrator wiring', () => {
       (done?.type === 'done' ? done.answer : '').startsWith(HIT.kind === 'answer' ? HIT.text : '-'),
       'the rows ride done (then the AI disclosure)',
     );
-    const bare = buildForAgent(AGENT_ROW, orchestratorDeps(), RUNTIME);
+    const bare = buildForAgent(AGENT_ROW, agentRuntimeDeps(), RUNTIME);
     // No fast path dep → no fast-lane wrapper: a hit question goes to the
-    // model loop (the agent is the orchestrator behind speaker and guard).
-    assert.equal(bare.bundle.raw, bare.orchestrator);
+    // model loop (the agent is the agent runtime behind speaker and guard).
+    assert.equal(bare.bundle.raw, bare.agentRuntime);
   });
 
   it('criterion 6 / 28: a fast-lane hit speaks as the agent with AI disclosure; a miss reaches the same agent', async () => {
@@ -605,9 +605,9 @@ describe('fast-path chat triage — orchestrator wiring', () => {
     const answerText = 'Das schaue ich mir genauer an.';
     const response = { content: [{ type: 'text', text: answerText }], finishReason: 'stop', model: 'm', usage: { inputTokens: 1, outputTokens: 1 } };
     const deps = {
-      ...orchestratorDeps(() => counting),
+      ...agentRuntimeDeps(() => counting),
       // The agent loop of a miss runs for real: no entity collection here.
-      entityRefBus: undefined as unknown as OrchestratorDeps['entityRefBus'],
+      entityRefBus: undefined as unknown as AgentRuntimeDeps['entityRefBus'],
       provider: {
         id: 'anthropic',
         capabilities: { tools: true, vision: false, streaming: true, promptCaching: false, forcedToolChoice: true, parallelToolCalls: false },
@@ -620,7 +620,7 @@ describe('fast-path chat triage — orchestrator wiring', () => {
           },
         }),
         classifyError: () => ({ retryable: false, kind: 'other' }),
-      } as unknown as OrchestratorDeps['provider'],
+      } as unknown as AgentRuntimeDeps['provider'],
     };
     const built = buildForAgent({ ...AGENT_ROW, identityName: 'Klara' } as AgentRow, deps, { ...RUNTIME, modelRouting: undefined });
 
@@ -655,21 +655,21 @@ describe('fast-path chat triage — orchestrator wiring', () => {
   });
 
   it('a routeHint replaces the router classifier call', async () => {
-    const built = buildForAgent(AGENT_ROW, orchestratorDeps(), RUNTIME);
+    const built = buildForAgent(AGENT_ROW, agentRuntimeDeps(), RUNTIME);
     const resolve = (
-      built.orchestrator as unknown as {
+      built.agentRuntime as unknown as {
         resolveTurnModel(m: string, h?: 'simple' | 'complex'): Promise<{ model: string; routing?: { bucket: string } }>;
       }
-    ).resolveTurnModel.bind(built.orchestrator);
+    ).resolveTurnModel.bind(built.agentRuntime);
     // the classifier would need the network — the hint must short-circuit it
     assert.deepEqual(await resolve('Hallo', 'simple'), {
       model: 'sonnet',
       routing: { bucket: 'simple', classifierModel: 'haiku', model: 'sonnet' },
     });
     assert.equal((await resolve('Plane X', 'complex')).model, 'opus');
-    const unrouted = buildForAgent(AGENT_ROW, orchestratorDeps(), { ...RUNTIME, modelRouting: undefined });
+    const unrouted = buildForAgent(AGENT_ROW, agentRuntimeDeps(), { ...RUNTIME, modelRouting: undefined });
     const r = await (
-      unrouted.orchestrator as unknown as { resolveTurnModel(m: string, h?: string): Promise<{ model: string }> }
+      unrouted.agentRuntime as unknown as { resolveTurnModel(m: string, h?: string): Promise<{ model: string }> }
     ).resolveTurnModel('Hallo', 'simple');
     assert.equal(r.model, 'm', 'routing off → the hint is ignored');
   });

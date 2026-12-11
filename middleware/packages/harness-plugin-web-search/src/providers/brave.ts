@@ -175,7 +175,7 @@ function hostnameOf(url: string): string {
 }
 
 /** Brave occasionally returns `<strong>`-wrapped fragments in `title` /
- *  `description` to highlight matches. Strip them — the orchestrator-side
+ *  `description` to highlight matches. Strip them — the agent-runtime-side
  *  formatting already covers emphasis, and raw HTML in tool results is a
  *  prompt-injection vector when the LLM later quotes the snippet verbatim. */
 function stripHtmlTags(text: string): string {

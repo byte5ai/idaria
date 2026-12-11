@@ -1,6 +1,6 @@
 // Contract-suite harness (#2068, kernel half): the kernel's facilitator
 // surface composed from the REAL modules over Postgres — config store,
-// orchestrator registry and agent build, native tool registry, service
+// agent runtime registry and agent build, native tool registry, service
 // registry with per-caller services, CoreApi, the archetype registry, the
 // execution authorization (scopes and reservations), message hub, send
 // services, agentTurn, readiness and session capabilities, and the operator
@@ -39,9 +39,9 @@ import {
   FACILITATOR_ARCHETYPE,
   getArchetype,
   NativeToolRegistry,
-  OrchestratorRegistry,
+  AgentRuntimeRegistry,
   type FacilitatorRuntimeLookup,
-  type OrchestratorDeps,
+  type AgentRuntimeDeps,
 } from '@idaria/orchestrator';
 import {
   AGENT_TURN_V2_SERVICE_NAME,
@@ -133,7 +133,7 @@ export interface HarnessOptions {
 
 export interface FacilitatorKernel {
   readonly store: ConfigStore;
-  readonly registry: OrchestratorRegistry;
+  readonly registry: AgentRuntimeRegistry;
   readonly services: ServiceRegistry;
   readonly nativeTools: NativeToolRegistry;
   readonly model: ScriptedModel;
@@ -251,8 +251,8 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     isFacilitationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
     // ADR 0447 rule 2 — the agents this registry builds are kernel-built holders.
     markKernelBuilt,
-  } as unknown as OrchestratorDeps;
-  const registry = new OrchestratorRegistry(store, deps, {
+  } as unknown as AgentRuntimeDeps;
+  const registry = new AgentRuntimeRegistry(store, deps, {
     defaultRuntimeConfig: { model: 'm', maxTokens: 512, maxToolIterations: 6 },
     pluginLookup: {
       isMultiInstance: () => true,
@@ -266,7 +266,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   archetypeSources.pool = pool;
   await archetypeRegistry.sync();
   await registry.start();
-  const getRegistry = (): OrchestratorRegistry => registry;
+  const getRegistry = (): AgentRuntimeRegistry => registry;
 
   // ── channel-side registries and hubs ─────────────────────────────────────
   const eventHub = new ConversationEventHub();

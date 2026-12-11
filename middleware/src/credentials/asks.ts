@@ -27,7 +27,7 @@
  * ## What this phase does NOT include
  *
  * Routing an ask into the requester's or owner's live chat thread requires
- * touching the orchestrator/channel messaging surface, which the binding
+ * touching the agent runtime/channel messaging surface, which the binding
  * surface separation for this issue keeps out of reach (`agentBuilder.ts`,
  * existing skill routes). This phase delivers the full request → approve /
  * deny → grant lifecycle as a tested store + HTTP route; a human currently

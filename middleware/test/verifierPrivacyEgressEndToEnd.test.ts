@@ -1,5 +1,5 @@
 /**
- * The answer verifier wrapped around the REAL Orchestrator and the REAL
+ * The answer verifier wrapped around the REAL agent runtime and the REAL
  * privacy-guard service: every request the verifier's own model receives
  * falls under the verified turn's privacy policy, and one receipt covers
  * the turn and its verifier. Also pins where the verifier does NOT run:
@@ -16,7 +16,7 @@ import {
 } from '@idaria/llm-adapter-anthropic';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import {
-  type Orchestrator,
+  type AgentRuntime,
 } from '@idaria/orchestrator';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type {
@@ -37,9 +37,9 @@ import {
 } from '@idaria/verifier';
 
 import {
-  type OrchestratorDeps,
-} from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry as NativeToolRegistryType } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+  type AgentRuntimeDeps,
+} from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry as NativeToolRegistryType } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   RAW_EMAIL,
   SURROGATE_EMAIL,
@@ -50,8 +50,8 @@ import {
   echoingProvider,
 } from './_helpers/privacyEgressHarness.js';
 import { BLOCKED, BORDERLINE, verdicts } from './_helpers/verifierEgressStub.js';
-import { VerifierService } from '../packages/harness-orchestrator/src/verifierService.js';
-import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+import { VerifierService } from '../packages/harness-agent-runtime/src/verifierService.js';
+import { buildAgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 import { VerifierService as BuiltVerifierService } from './_helpers/kernelBuiltHolders.js';
 
 const REAL_NAME = 'Jana Beispielfrau';
@@ -110,7 +110,7 @@ function wrapped(opts: {
   readonly overrides?: Partial<PrivacyGuardService>;
   readonly domainTools?: Parameters<typeof buildOrch>[0]['domainTools'];
   readonly enabled?: boolean;
-}): { agent: BuiltVerifierService; orch: Orchestrator; finalizeCalls: () => number } {
+}): { agent: BuiltVerifierService; orch: AgentRuntime; finalizeCalls: () => number } {
   const { service, finalizeCalls } = countingService(opts.maskUserPrompt ?? true, opts.overrides);
   const orch = buildOrch({
     service,
@@ -130,7 +130,7 @@ function wrapped(opts: {
     log: () => undefined,
   });
   const agent = new BuiltVerifierService({
-    orchestrator: orch,
+    agentRuntime: orch,
     pipeline,
     enabled: opts.enabled ?? true,
     mode: 'shadow',
@@ -283,9 +283,9 @@ describe('end to end — a date placeholder the model rewrote never reaches the 
       return `S1234 ist bestätigt; Termin ist ${iso}.`;
     };
     const { service } = countingService(true);
-    const orchestrator = buildOrch({ service, provider: echoingProvider(requests, reply, SEEN_DATE) });
+    const agentRuntime = buildOrch({ service, provider: echoingProvider(requests, reply, SEEN_DATE) });
     const agent = new BuiltVerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline: verdicts(sequence).pipeline,
       enabled: true,
       mode: 'enforce',
@@ -376,7 +376,7 @@ describe('verifier wrapping — subscription-CLI runtime', () => {
     } as unknown as NativeToolRegistryType;
   }
 
-  function deps(provider: OrchestratorDeps['provider']): OrchestratorDeps {
+  function deps(provider: AgentRuntimeDeps['provider']): AgentRuntimeDeps {
     return {
       provider,
       knowledgeGraph: {} as KnowledgeGraph,
@@ -395,17 +395,17 @@ describe('verifier wrapping — subscription-CLI runtime', () => {
   }
 
   it('never wraps a claude-cli agent, while an API-key agent with the same bundle is wrapped', () => {
-    const cli = buildOrchestratorForAgent(
+    const cli = buildAgentRuntime(
       { agentId: 'cli', model: 'opus-cli', maxTokens: 100, maxToolIterations: 4 },
-      deps({ id: 'claude-cli' } as unknown as OrchestratorDeps['provider']),
+      deps({ id: 'claude-cli' } as unknown as AgentRuntimeDeps['provider']),
     );
-    const api = buildOrchestratorForAgent(
+    const api = buildAgentRuntime(
       { agentId: 'api', model: 'm', maxTokens: 100, maxToolIterations: 4 },
       deps(createAnthropicProvider({ client: createAnthropicClient({ apiKey: 'test-key' }) })),
     );
 
     assert.equal(cli.bundle.agent instanceof VerifierService, false);
-    assert.notEqual(cli.bundle.agent, cli.orchestrator);
+    assert.notEqual(cli.bundle.agent, cli.agentRuntime);
     assert.equal(api.bundle.agent instanceof VerifierService, true);
   });
 });

@@ -8,16 +8,16 @@
 import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
   carriedScopedData,
   type ToolAccessAuthority,
   type UnattendedUse,
-} from '../../packages/harness-orchestrator/src/toolAccessScope.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
+} from '../../packages/harness-agent-runtime/src/toolAccessScope.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { createDiscretionTurnState } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import type { CallAudience } from '../../packages/harness-agent-runtime/src/callAudience.js';
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PLUGIN = '@acme/hr';

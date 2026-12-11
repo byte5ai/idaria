@@ -476,7 +476,7 @@ describe('admin providers route — POST /:id/verify', () => {
 
   it('reflects a configured assignment', async () => {
     h = await makeHarness([
-      { id: ORCH, config: { llm_provider: 'openai', orchestrator_model: 'gpt-5.5' } },
+      { id: ORCH, config: { llm_provider: 'openai', model: 'gpt-5.5' } },
       { id: VERIFIER },
       { id: EXTRAS },
     ]);
@@ -492,7 +492,7 @@ describe('admin providers route — POST /:id/verify', () => {
   // page can show both the intent and the effective model.
   it('reports what a stored class ref resolves to', async () => {
     h = await makeHarness([
-      { id: ORCH, config: { llm_provider: 'anthropic', orchestrator_model: 'class:fast' } },
+      { id: ORCH, config: { llm_provider: 'anthropic', model: 'class:fast' } },
       { id: VERIFIER },
       { id: EXTRAS },
     ]);
@@ -506,7 +506,7 @@ describe('admin providers route — POST /:id/verify', () => {
 
   it('resolves a legacy alias, and reports null when no model is stored', async () => {
     h = await makeHarness([
-      { id: ORCH, config: { llm_provider: 'anthropic', orchestrator_model: 'opus' } },
+      { id: ORCH, config: { llm_provider: 'anthropic', model: 'opus' } },
       { id: VERIFIER },
       { id: EXTRAS },
     ]);
@@ -609,9 +609,9 @@ describe('admin providers route — POST /assignment', () => {
     __clearVerificationCache();
   });
 
-  it('sets provider + model, disables routing for the orchestrator, rebuilds extras then the orchestrator', async () => {
+  it('sets provider + model, disables routing for the agent runtime, rebuilds extras then the agent runtime', async () => {
     h = await makeHarness([
-      { id: ORCH, config: { orchestrator_model: 'claude-opus-4-8', orchestrator_model_routing: 'true' } },
+      { id: ORCH, config: { model: 'claude-opus-4-8', model_routing: 'true' } },
       { id: VERIFIER },
       { id: EXTRAS },
     ]);
@@ -623,12 +623,12 @@ describe('admin providers route — POST /assignment', () => {
     assert.equal(status, 200, JSON.stringify(json));
     const cfg = h.registry.get(ORCH)?.config ?? {};
     assert.equal(cfg['llm_provider'], 'openai');
-    assert.equal(cfg['orchestrator_model'], 'gpt-5.5');
+    assert.equal(cfg['model'], 'gpt-5.5');
     // non-anthropic → per-turn routing forced off
-    assert.equal(cfg['orchestrator_model_routing'], 'false');
-    // #1076 — extras inherits the orchestrator's provider and resolves it once
+    assert.equal(cfg['model_routing'], 'false');
+    // #1076 — extras inherits the agent runtime's provider and resolves it once
     // per activate(), so a provider change must rebuild it too. Extras FIRST:
-    // the orchestrator captures extras' services eagerly in its own activate().
+    // the agent runtime captures extras' services eagerly in its own activate().
     assert.deepEqual(h.reactivated, [EXTRAS, ORCH]);
   });
 
@@ -646,12 +646,12 @@ describe('admin providers route — POST /assignment', () => {
     assert.equal(body.code, 'providers.dependent_rebuild_failed');
     assert.equal(body.dependentId, EXTRAS);
     assert.equal(body.primaryApplied, true);
-    // The assignment itself landed and the orchestrator was rebuilt on it.
+    // The assignment itself landed and the agent runtime was rebuilt on it.
     assert.equal(h.registry.get(ORCH)?.config['llm_provider'], 'openai');
     assert.deepEqual(h.reactivated, [EXTRAS, ORCH]);
   });
 
-  it('answers primaryApplied: false when the orchestrator is left errored too', async () => {
+  it('answers primaryApplied: false when the agent runtime is left errored too', async () => {
     h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
       reactivateLeavesErrored: [EXTRAS, ORCH],
     });
@@ -675,7 +675,7 @@ describe('admin providers route — POST /assignment', () => {
     assert.equal(h.registry.get(ORCH)?.config['llm_provider'], 'openai');
   });
 
-  it('answers rebuild_failed with primaryApplied: false when only the orchestrator is left errored', async () => {
+  it('answers rebuild_failed with primaryApplied: false when only the agent runtime is left errored', async () => {
     h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
       reactivateLeavesErrored: [ORCH],
     });
@@ -708,7 +708,7 @@ describe('admin providers route — POST /assignment', () => {
 
   it('keeps anthropic routing untouched on an anthropic assignment', async () => {
     h = await makeHarness([
-      { id: ORCH, config: { orchestrator_model_routing: 'true' } },
+      { id: ORCH, config: { model_routing: 'true' } },
       { id: VERIFIER },
       { id: EXTRAS },
     ]);
@@ -719,7 +719,7 @@ describe('admin providers route — POST /assignment', () => {
     });
     assert.equal(status, 200);
     const cfg = h.registry.get(ORCH)?.config ?? {};
-    assert.equal(cfg['orchestrator_model_routing'], 'true');
+    assert.equal(cfg['model_routing'], 'true');
   });
 
   it('rejects a model that belongs to a different provider', async () => {
@@ -748,7 +748,7 @@ describe('admin providers route — POST /assignment', () => {
 
   it('assigns a Mistral model by class ref, keeps the ref, disables routing', async () => {
     h = await makeHarness([
-      { id: ORCH, config: { orchestrator_model_routing: 'true' } },
+      { id: ORCH, config: { model_routing: 'true' } },
       { id: VERIFIER },
       { id: EXTRAS },
     ]);
@@ -765,9 +765,9 @@ describe('admin providers route — POST /assignment', () => {
     assert.equal(json['resolvedModel'], 'mistral-large-latest');
     const cfg = h.registry.get(ORCH)?.config ?? {};
     assert.equal(cfg['llm_provider'], 'mistral');
-    assert.equal(cfg['orchestrator_model'], 'class:frontier');
+    assert.equal(cfg['model'], 'class:frontier');
     // non-anthropic → per-turn Claude routing forced off
-    assert.equal(cfg['orchestrator_model_routing'], 'false');
+    assert.equal(cfg['model_routing'], 'false');
   });
 
   it('rejects a Mistral model assigned to the wrong provider', async () => {
@@ -786,8 +786,8 @@ describe('admin providers route — POST /assignment', () => {
       {
         id: ORCH,
         config: {
-          orchestrator_model: 'claude-opus-4-8',
-          orchestrator_max_tokens: '8192',
+          model: 'claude-opus-4-8',
+          max_tokens: '8192',
           assistant_identity: 'Lucy',
         },
       },
@@ -797,9 +797,9 @@ describe('admin providers route — POST /assignment', () => {
     const { status } = await assign(h, { pluginId: ORCH, provider: 'openai', model: 'gpt-5.5' });
     assert.equal(status, 200);
     const cfg = h.registry.get(ORCH)?.config ?? {};
-    assert.equal(cfg['orchestrator_max_tokens'], '8192', 'max_tokens dropped');
+    assert.equal(cfg['max_tokens'], '8192', 'max_tokens dropped');
     assert.equal(cfg['assistant_identity'], 'Lucy', 'identity dropped');
-    assert.equal(cfg['orchestrator_model'], 'gpt-5.5');
+    assert.equal(cfg['model'], 'gpt-5.5');
     assert.equal(cfg['llm_provider'], 'openai');
   });
 
@@ -807,16 +807,16 @@ describe('admin providers route — POST /assignment', () => {
     h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
     // provider-qualified id
     const qualified = await assign(h, { pluginId: ORCH, provider: 'openai', model: 'openai:gpt-5.5' });
-    assert.equal(h.registry.get(ORCH)?.config['orchestrator_model'], 'gpt-5.5');
+    assert.equal(h.registry.get(ORCH)?.config['model'], 'gpt-5.5');
     assert.equal(qualified.json['resolvedModel'], 'gpt-5.5');
     // #1083 — a class ref is stored as chosen; it resolves at runtime
     const cls = await assign(h, { pluginId: ORCH, provider: 'openai', model: 'class:frontier' });
     assert.equal(cls.status, 200, JSON.stringify(cls.json));
-    assert.equal(h.registry.get(ORCH)?.config['orchestrator_model'], 'class:frontier');
+    assert.equal(h.registry.get(ORCH)?.config['model'], 'class:frontier');
     assert.equal(cls.json['resolvedModel'], 'gpt-5.5');
     // legacy alias under anthropic
     await assign(h, { pluginId: ORCH, provider: 'anthropic', model: 'opus' });
-    assert.equal(h.registry.get(ORCH)?.config['orchestrator_model'], 'claude-opus-5');
+    assert.equal(h.registry.get(ORCH)?.config['model'], 'claude-opus-5');
   });
 
   it('writes a class ref to BOTH model keys of the extras plugin', async () => {
@@ -842,7 +842,7 @@ describe('admin providers route — POST /assignment', () => {
     });
     assert.equal(status, 400, JSON.stringify(json));
     assert.equal(json['code'], 'providers.model_class_unavailable');
-    assert.equal(h.registry.get(ORCH)?.config['orchestrator_model'], undefined);
+    assert.equal(h.registry.get(ORCH)?.config['model'], undefined);
     assert.deepEqual(h.reactivated, []);
   });
 

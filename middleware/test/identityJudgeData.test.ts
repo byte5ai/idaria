@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { asJudgeData } from '../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
+import { asJudgeData } from '../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
 
 describe('#2459 N7 — asJudgeData', () => {
   it('neutralises the exact titles and their variants', () => {

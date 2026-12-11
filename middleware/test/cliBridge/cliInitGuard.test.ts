@@ -6,13 +6,13 @@ import {
   StreamJsonParser,
   buildGatedCliEnv,
   checkCliInit,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type {
   CliChatAgentDeps,
   CliSpawnLogger,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { turnFailureCauseOf } from '../../packages/harness-agent-runtime/src/turnFailure.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 

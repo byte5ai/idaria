@@ -15,15 +15,15 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 
-import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
+import { LocalHelper } from '../packages/harness-agent-runtime/src/localHelper.js';
 import {
   helperEffortFor,
   type HelperEffortFor,
-} from '../packages/harness-orchestrator/src/helperEffort.js';
+} from '../packages/harness-agent-runtime/src/helperEffort.js';
 import {
   turnContext,
-  type OrchestratorExecution,
-} from '../packages/harness-orchestrator/src/turnContext.js';
+  type AgentRuntimeExecution,
+} from '../packages/harness-agent-runtime/src/turnContext.js';
 import { useBuiltinProviders } from './_helpers/builtinProviders.js';
 
 const CAPS = {
@@ -64,7 +64,7 @@ function recording(servedModel: string, seen: Array<{ model: string; effort: Eff
   } as unknown as LlmProvider;
 }
 
-function ask(provider: LlmProvider, model: string, effortFor: HelperEffortFor | undefined, exec?: OrchestratorExecution) {
+function ask(provider: LlmProvider, model: string, effortFor: HelperEffortFor | undefined, exec?: AgentRuntimeExecution) {
   const agent = new LocalHelper({
     name: 'odoo-accounting',
     provider,
@@ -76,7 +76,7 @@ function ask(provider: LlmProvider, model: string, effortFor: HelperEffortFor | 
     ...(effortFor !== undefined ? { effortFor } : {}),
   });
   return turnContext.run(
-    { turnId: 't1', turnDate: '2026-10-30', orchestratorExecution: exec ? { value: exec } : {} },
+    { turnId: 't1', turnDate: '2026-10-30', agentRuntimeExecution: exec ? { value: exec } : {} },
     () => agent.ask('Offene Posten?'),
   );
 }

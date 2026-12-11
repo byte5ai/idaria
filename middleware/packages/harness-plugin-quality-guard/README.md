@@ -2,7 +2,7 @@
 
 Response-quality core plugin. Publishes the `responseGuard@1` capability:
 sycophancy levels (`off`/`low`/`medium`/`high`) plus a boundary-preset
-library. The orchestrator splices the returned `prependRules` block into the
+library. The agent runtime splices the returned `prependRules` block into the
 system prompt **ahead of** the body prose as its own cache element; profiles
 without quality frontmatter inherit the global defaults configured here.
 
@@ -28,7 +28,7 @@ filesystem access (all permission allow-lists are explicit-empty).
 
 Per agent the sources **override** each other: the agent's own setting
 (agent editor "Boundaries" tab, or AGENT.md `quality` frontmatter) →
-`agent_overrides` → these defaults. The orchestrator sends the guard the
+`agent_overrides` → these defaults. The agent runtime sends the guard the
 agent's slug and its own settings on every turn (#1569).
 
 The agent's own level and boundaries are already compiled into its own

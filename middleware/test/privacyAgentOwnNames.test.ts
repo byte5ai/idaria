@@ -32,10 +32,10 @@ import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/ind
 import {
   agentOwnNames,
   type AgentRuntimeConfig,
-  type OrchestratorDeps,
-} from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+  type AgentRuntimeDeps,
+} from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { buildAgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const TURN = { sessionId: 's-own-name', turnId: 't-own-name' };
 const AGENT = 'Dark Clippy';
@@ -313,10 +313,10 @@ describe('PrivacyTurnHandle — the agent\'s own names', () => {
 /**
  * The WIRING pin: the production build path hands the agent's names to the
  * turn's privacy handle. Dropping the `ownNames` forward in
- * `buildOrchestrator.ts` (or in `buildPrivacyHandle`) must fail here.
+ * `buildAgentRuntime.ts` (or in `buildPrivacyHandle`) must fail here.
  */
-describe('buildOrchestratorForAgent — own names reach the privacy handle', () => {
-  function deps(service: PrivacyGuardService): OrchestratorDeps {
+describe('buildAgentRuntime — own names reach the privacy handle', () => {
+  function deps(service: PrivacyGuardService): AgentRuntimeDeps {
     return {
       provider: createAnthropicProvider({ client: createAnthropicClient({ apiKey: 'test-key' }) }),
       knowledgeGraph: {} as KnowledgeGraph,
@@ -345,9 +345,9 @@ describe('buildOrchestratorForAgent — own names reach the privacy handle', () 
         return { outcome: 'disabled' };
       },
     };
-    const built = buildOrchestratorForAgent(config, deps(service));
+    const built = buildAgentRuntime(config, deps(service));
     const handle = (
-      built.orchestrator as unknown as {
+      built.agentRuntime as unknown as {
         buildPrivacyHandle(s: PrivacyGuardService, sessionId: string, turnId: string): {
           maskUserPrompt(text: string): Promise<unknown>;
         };

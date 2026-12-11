@@ -495,7 +495,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         await auditPrivacyChange(deps, req, id, installed.config, nextConfig);
         await auditPluginConfigChange(deps, req, id, installed.config, nextConfig);
         // #1076 — an `llm_provider` change also rebuilds the plugins that
-        // inherit it (extras from the orchestrator), dependents first.
+        // inherit it (extras from the agent runtime), dependents first.
         await reactivateAfterProviderWrite(providerWriteDeps(deps), id, {
           providerChanged: isEffectiveProviderChange(installed.config, nextConfig),
           providerWritten: Object.hasOwn(patch, 'llm_provider'),
@@ -1337,7 +1337,7 @@ async function applySetupValues(
   try {
     // #1468 — a delete goes wherever the key actually is. Classifying it by
     // the manifest alone sent a vault key the manifest does not declare (an
-    // orphaned `provider:<id>/api_key` in the orchestrator scope, written by
+    // orphaned `provider:<id>/api_key` in the agent runtime scope, written by
     // the settings page for a provider that is gone) to the config branch,
     // which answered 200 and left the secret in the vault.
     const storedVaultKeys = new Set(
@@ -1419,7 +1419,7 @@ async function applySetupValues(
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the
-    // orchestrator's editor) is read by every LLM plugin: rebuild them all.
+    // agent runtime's editor) is read by every LLM plugin: rebuild them all.
     const kernelCredentialWritten =
       id === KERNEL_PROVIDER_CREDENTIAL_SCOPE &&
       [...Object.keys(vaultSet), ...vaultDelete].some(isProviderApiKeyVaultKey);

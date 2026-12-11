@@ -14,7 +14,7 @@
  * prompt map. A re-entry that finds no first-run ingestion to reuse is
  * abandoned rather than importing.
  *
- * Drives the REAL `Orchestrator` under the REAL `VerifierService`; only the
+ * Drives the REAL `AgentRuntime` under the REAL `VerifierService`; only the
  * model, the attachment store, the knowledge graph's dataset insert, the
  * pipeline and the verdict store are scripted. All values are synthetic.
  */
@@ -26,8 +26,8 @@ import type { LlmRequest } from '@idaria/llm-provider';
 import type { DatasetIngest, KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { AttachmentReader } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
-import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
+import type { AttachmentReader } from '../packages/harness-agent-runtime/src/tools/readAttachmentTool.js';
+import { ToolReplayLedger } from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
 import { REQUEST, doneOf, drain, text, verifiedTurn } from './_helpers/replayTurnFixture.js';
 import { approved, blocked, borderline } from './_helpers/verifierVerdictFixtures.js';
 
@@ -99,7 +99,7 @@ describe('verifier re-entries reuse the first run’s attachment ingestion', () 
     const t = verifiedTurn({
       responses: [text(ANSWER), text(ANSWER), text(ANSWER)],
       verdicts: [borderline(), blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         attachmentReader: world.attachmentReader,
         knowledgeGraph: world.knowledgeGraph,
       },
@@ -123,7 +123,7 @@ describe('verifier re-entries reuse the first run’s attachment ingestion', () 
     const t = verifiedTurn({
       responses: [text(ANSWER), text(ANSWER)],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         attachmentReader: world.attachmentReader,
         knowledgeGraph: world.knowledgeGraph,
       },
@@ -142,7 +142,7 @@ describe('verifier re-entries reuse the first run’s attachment ingestion', () 
     const t = verifiedTurn({
       responses: [text(ANSWER)],
       verdicts: [approved()],
-      orchestrator: {
+      agentRuntime: {
         attachmentReader: world.attachmentReader,
         knowledgeGraph: world.knowledgeGraph,
       },
@@ -151,9 +151,9 @@ describe('verifier re-entries reuse the first run’s attachment ingestion', () 
     // the shape a re-entry would have if the first run had not ingested.
     const ledger = new ToolReplayLedger();
     ledger.beginReentry();
-    const release = t.orchestrator.bindToolReplayLedger(UPLOAD, ledger);
+    const release = t.agentRuntime.bindToolReplayLedger(UPLOAD, ledger);
     try {
-      await assert.rejects(t.orchestrator.runTurn(UPLOAD), { name: 'ToolReplayAbortError' });
+      await assert.rejects(t.agentRuntime.runTurn(UPLOAD), { name: 'ToolReplayAbortError' });
     } finally {
       release();
     }
@@ -166,17 +166,17 @@ describe('verifier re-entries reuse the first run’s attachment ingestion', () 
     const t = verifiedTurn({
       responses: [text(ANSWER)],
       verdicts: [approved()],
-      orchestrator: {
+      agentRuntime: {
         attachmentReader: world.attachmentReader,
         knowledgeGraph: world.knowledgeGraph,
       },
     });
     const ledger = new ToolReplayLedger();
     ledger.beginReentry();
-    const release = t.orchestrator.bindToolReplayLedger(UPLOAD, ledger);
+    const release = t.agentRuntime.bindToolReplayLedger(UPLOAD, ledger);
     let events;
     try {
-      events = await drain(t.orchestrator.chatStream(UPLOAD));
+      events = await drain(t.agentRuntime.chatStream(UPLOAD));
     } finally {
       release();
     }
@@ -191,14 +191,14 @@ describe('verifier re-entries reuse the first run’s attachment ingestion', () 
     const t = verifiedTurn({
       responses: [text(ANSWER), text(ANSWER)],
       verdicts: [approved()],
-      orchestrator: {
+      agentRuntime: {
         attachmentReader: world.attachmentReader,
         knowledgeGraph: world.knowledgeGraph,
       },
     });
 
-    await t.orchestrator.runTurn(UPLOAD);
-    await t.orchestrator.runTurn({ ...UPLOAD });
+    await t.agentRuntime.runTurn(UPLOAD);
+    await t.agentRuntime.runTurn({ ...UPLOAD });
 
     assert.equal(world.imports.length, 2, 'two separate messages import twice');
   });

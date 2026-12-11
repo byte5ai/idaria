@@ -3,7 +3,7 @@ import type { EntityRef } from './entityRef.js';
 
 /**
  * In-memory pub/sub for EntityRefs observed at tool-execution time. Odoo /
- * Confluence core helpers publish; the Orchestrator opens a collection for
+ * Confluence core helpers publish; the agent runtime opens a collection for
  * the duration of a single chat turn and drains the captured refs into the
  * session transcript.
  *
@@ -38,7 +38,7 @@ export class EntityRefBus {
   /**
    * Opens a collection handle for a single turn. Subscribes to the bus and
    * accumulates every `publish` whose turnId matches. The caller must invoke
-   * `drain()` exactly once — the `finally` in the orchestrator ensures that
+   * `drain()` exactly once — the `finally` in the agent runtime ensures that
    * even on thrown errors.
    */
   beginCollection(turnId: string): EntityRefCollection {

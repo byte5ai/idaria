@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Express, RequestHandler } from 'express';
 import type { Pool } from 'pg';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 import type { ConductorActionOpener, WorkflowStepTurnOpener } from './actionScope.js';
 import {
   addressedAgentForEvent,
@@ -262,8 +262,8 @@ export async function wireConductor(deps: {
   conversationReservations?: DiscussionReservations;
   app: Express;
   requireAuth: RequestHandler;
-  /** resolves an Agent (orchestrator instance) by slug for agent steps. */
-  getRegistry: () => OrchestratorRegistry | undefined;
+  /** resolves an Agent (agent runtime instance) by slug for agent steps. */
+  getRegistry: () => AgentRuntimeRegistry | undefined;
   /** The deployment's configured default bot per channel type (Teams:
    *  `28:<appId>` of the Microsoft 365 integration), read per call. Lets a
    *  run started through that bot reach its agent and speak back through it

@@ -14,7 +14,7 @@ import {
 
 /**
  * Cache writes bill by TTL (Anthropic pricing): 5-minute writes at 1.25× the
- * input rate, 1-hour writes at 2×. The orchestrator writes its stable prefix
+ * input rate, 1-hour writes at 2×. The agent runtime writes its stable prefix
  * with `ttl: '1h'` (#1634), but the ledger priced every write at 1.25× — cost
  * too low, cache saving too high. The split travels from the response's
  * `usage.cache_creation.ephemeral_1h_input_tokens` to the ledger.

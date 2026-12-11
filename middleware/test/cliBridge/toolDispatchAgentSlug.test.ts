@@ -1,14 +1,14 @@
 /**
- * The CLI runtime opens no orchestrator turn scope, so the dispatcher is what
+ * The CLI runtime opens no agent runtime turn scope, so the dispatcher is what
  * tells a tool (`manage_routine` on a channel turn) which Agent it serves.
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 
-import { currentDispatchCaller } from '../../packages/harness-orchestrator/src/toolCallerContext.js';
-import type { ToolDispatchCallerContext } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
+import { currentDispatchCaller } from '../../packages/harness-agent-runtime/src/toolCallerContext.js';
+import type { ToolDispatchCallerContext } from '../../packages/harness-agent-runtime/src/toolDispatchService.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 function probe(agentSlug?: string) {

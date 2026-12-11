@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { wireConversationContextHint } from '../packages/harness-orchestrator/src/orchestrator.js';
+import { wireConversationContextHint } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 
 type Handle = Parameters<typeof wireConversationContextHint>[0];
 

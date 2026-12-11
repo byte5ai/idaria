@@ -7,7 +7,7 @@ import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.j
  * Phase C.2 — `routineTurnContext` raw-tool-result ALS.
  *
  * The runner installs a `Map<toolName, unknown>` in this storage so the
- * orchestrator's dispatchTool capture callback can stash pre-tokenisation
+ * agent runtime's dispatchTool capture callback can stash pre-tokenisation
  * results into it, and later template rendering (C.4/C.5) can read it
  * back. These tests pin the ALS semantics so the runner / future template
  * renderer can rely on them.

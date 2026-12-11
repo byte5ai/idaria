@@ -3,7 +3,7 @@
  * axes that follow from it (design: issue #870 §2, §5).
  *
  * Agent memory is isolated per AGENT today (`ScopedMemoryStore` over
- * `['core', 'orchestrator:<slug>:*']`) but not per CHAT CONTEXT: what an agent
+ * `['core', 'private:<slug>:*']`) but not per CHAT CONTEXT: what an agent
  * learns in Teams team A lands in the agent-global tree and is quotable in team
  * B on the next turn. Closing that hole needs one thing the kernel does not have
  * yet — a typed statement of WHERE a turn came from, carried on the single

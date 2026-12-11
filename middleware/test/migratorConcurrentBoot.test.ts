@@ -16,8 +16,8 @@ import {
 } from '../packages/harness-memory-postgres/src/migrator.js';
 import {
   MULTI_ORCH_MIGRATION_LOCK_WAIT_MS,
-  runMultiOrchestratorMigrations,
-} from '../packages/harness-orchestrator/src/registry/migrator.js';
+  applyCoreMigrations,
+} from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import {
   AUTH_MIGRATION_LOCK_WAIT_MS,
   runAuthMigrations,
@@ -147,12 +147,12 @@ const MIGRATORS: readonly MigratorCase[] = [
     run: (pool, log) => runMemoryMigrations(pool, log),
   },
   {
-    name: 'multi-orchestrator',
-    ledger: '_multi_orchestrator_migrations',
+    name: 'multi-agent',
+    ledger: '_core_migrations',
     migrationsDir: join(MIDDLEWARE_DIR, 'migrations'),
     budgetMs: MULTI_ORCH_MIGRATION_LOCK_WAIT_MS,
     run: (pool, log) =>
-      runMultiOrchestratorMigrations(pool, log, join(MIDDLEWARE_DIR, 'migrations')),
+      applyCoreMigrations(pool, log, join(MIDDLEWARE_DIR, 'migrations')),
   },
 ];
 

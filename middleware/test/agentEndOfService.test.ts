@@ -20,7 +20,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import express from 'express';
 
 import type { AgentEndOfServiceReason, ArchetypeProcessesService } from '@idaria/plugin-api';
-import type { AgentTombstone, ConfigStore, OrchestratorRegistry, SystemNoticeRequest } from '@idaria/orchestrator';
+import type { AgentTombstone, ConfigStore, AgentRuntimeRegistry, SystemNoticeRequest } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAgentEndOfService } from '../src/platform/agentEndOfService.js';
@@ -438,7 +438,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
         return Promise.resolve(had);
       },
     } as unknown as ConfigStore;
-    const registry = { reload: () => Promise.resolve({ actions: [] }), get: () => undefined } as unknown as OrchestratorRegistry;
+    const registry = { reload: () => Promise.resolve({ actions: [] }), get: () => undefined } as unknown as AgentRuntimeRegistry;
     const app = express();
     app.use(express.json());
     app.use(signedInAs());

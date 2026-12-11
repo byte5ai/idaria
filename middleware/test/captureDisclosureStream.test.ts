@@ -19,16 +19,16 @@ import type { CaptureDisclosure, KnowledgeGraph, TurnIngestResult } from '@idari
 
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
-import { CaptureFilter, type CaptureLevel } from '../packages/harness-orchestrator-extras/src/captureFilter.js';
-import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.js';
-import { RequestTurnRecord } from '../packages/harness-orchestrator/src/requestTurnRecord.js';
-import { SessionLogger, type SessionLogEntry } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
-import { withheldDone } from '../packages/harness-orchestrator/src/verifierDelivery.js';
-import { finishRequestDone } from '../packages/harness-orchestrator/src/verifierReentry.js';
-import type { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
+import { CaptureFilter, type CaptureLevel } from '../packages/harness-agent-runtime-extras/src/captureFilter.js';
+import { CaptureFilteringKnowledgeGraph } from '../packages/harness-agent-runtime-extras/src/captureFilteringKnowledgeGraph.js';
+import { RequestTurnRecord } from '../packages/harness-agent-runtime/src/requestTurnRecord.js';
+import { SessionLogger, type SessionLogEntry } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { TurnRecordWriter } from '../packages/harness-agent-runtime/src/turnRecordWriter.js';
+import { withheldDone } from '../packages/harness-agent-runtime/src/verifierDelivery.js';
+import { finishRequestDone } from '../packages/harness-agent-runtime/src/verifierReentry.js';
+import type { ToolReplayLedger } from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
 import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 type DoneEvent = Extract<ChatStreamEvent, { type: 'done' }>;
 
@@ -251,8 +251,8 @@ describe('`done` carries the disclosure', () => {
     return done;
   }
 
-  it('on an orchestrator turn that wrote its row', async () => {
-    const orchestrator = new Orchestrator({
+  it('on an agent runtime turn that wrote its row', async () => {
+    const agentRuntime = new AgentRuntime({
       provider: provider('Antwort.'),
       model: 'test',
       maxTokens: 1024,
@@ -261,14 +261,14 @@ describe('`done` carries the disclosure', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger: loggerOver(filtered('normal', 0.8)) as never,
     });
-    const done = await streamDone(orchestrator, { userMessage: 'Frage', sessionScope: SCOPE });
+    const done = await streamDone(agentRuntime, { userMessage: 'Frage', sessionScope: SCOPE });
     assert.ok(done.turnId, 'the row was written inside the turn');
     assert.equal(done.captureDisclosure?.persisted, true);
     assert.equal(done.captureDisclosure?.significance, 0.8);
   });
 
   it('not on a turn without a session scope: no row, nothing to disclose', async () => {
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: provider('Antwort.'),
       model: 'test',
       maxTokens: 1024,
@@ -277,12 +277,12 @@ describe('`done` carries the disclosure', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger: loggerOver(filtered('normal', 0.8)) as never,
     });
-    const done = await streamDone(orchestrator, { userMessage: 'Frage' });
+    const done = await streamDone(agentRuntime, { userMessage: 'Frage' });
     assert.equal(done.captureDisclosure, undefined);
   });
 
   it('on the record of a subscription-CLI turn', async () => {
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: provider('unused'),
       model: 'test',
       maxTokens: 1024,
@@ -291,7 +291,7 @@ describe('`done` carries the disclosure', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger: loggerOver(filtered('minimal', undefined)) as never,
     });
-    const record = await orchestrator.recordCliTurn(
+    const record = await agentRuntime.recordCliTurn(
       { userMessage: 'Frage', sessionScope: SCOPE },
       {
         turnId: 'cli-turn',
@@ -305,7 +305,7 @@ describe('`done` carries the disclosure', () => {
           durationMs: 1000,
           status: 'success',
           iterations: 1,
-          orchestratorToolCalls: [],
+          agentToolCalls: [],
           agentInvocations: [],
         },
       },

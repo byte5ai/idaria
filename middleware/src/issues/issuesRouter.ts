@@ -68,7 +68,7 @@ import {
 } from './issueReformulator.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
-const ORCHESTRATOR_ID = '@idaria/orchestrator';
+const AGENT_RUNTIME_ID = '@idaria/orchestrator';
 const DEFAULT_PROVIDER_ID = 'anthropic';
 const MAX_TEXT_LEN = 5000;
 const MAX_TITLE_LEN = 120;
@@ -416,26 +416,26 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
 async function defaultResolveLlm(
   deps: IssuesRouterDeps,
 ): Promise<{ provider: LlmProvider; model: string } | null> {
-  const cfg = deps.installedRegistry.get(ORCHESTRATOR_ID)?.config ?? {};
+  const cfg = deps.installedRegistry.get(AGENT_RUNTIME_ID)?.config ?? {};
   const providerId =
     (typeof cfg['llm_provider'] === 'string' && cfg['llm_provider']) ||
     DEFAULT_PROVIDER_ID;
-  // `orchestrator_model` may hold a class ref (`class:frontier` — the bootstrap
+  // `model` may hold a class ref (`class:frontier` — the bootstrap
   // default, and what the per-agent model select now keeps, #1083) or a legacy
   // alias. Adapters send `model` raw, so resolve it to the concrete vendor id
   // first; an unresolvable ref falls back to the provider's default.
-  const rawModel = cfg['orchestrator_model'];
+  const rawModel = cfg['model'];
   const resolved =
     typeof rawModel === 'string' ? resolveConfiguredModel(rawModel, providerId) : undefined;
   const model = resolved || defaultModelFor(providerId);
   if (typeof rawModel === 'string' && rawModel !== '' && !resolved) {
     console.warn(
-      `[issues] orchestrator_model '${rawModel}' does not resolve for provider '${providerId}' — reformulating with '${model}'`,
+      `[issues] model '${rawModel}' does not resolve for provider '${providerId}' — reformulating with '${model}'`,
     );
   }
   const provider = await resolveLlmProvider({
     providerId,
-    getSecret: (k) => deps.vault.get(ORCHESTRATOR_ID, k),
+    getSecret: (k) => deps.vault.get(AGENT_RUNTIME_ID, k),
     catalog: deps.llmProviderCatalog,
     maxRetries: 3,
   });

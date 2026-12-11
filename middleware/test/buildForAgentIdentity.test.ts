@@ -5,16 +5,16 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentRow,
   ConfigSnapshot,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   buildForAgent,
   diffSnapshots,
-} from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+} from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 
 /**
  * #914 — the agent's authored behaviour text reaching the running Agent.
@@ -26,13 +26,13 @@ import {
  * looks exactly like a working feature until someone talks to the bot.
  *
  * Two halves, both required:
- *  - `buildForAgent` puts the text in the Orchestrator's identity slot,
+ *  - `buildForAgent` puts the text in the agent runtime's identity slot,
  *    overriding the platform-wide one, and leaves it alone when unauthored;
  *  - `diffSnapshots` calls a changed text a REBUILD, because the registry
- *    keeps serving the old Orchestrator otherwise.
+ *    keeps serving the old agent runtime otherwise.
  */
 
-import { identityRules } from '../packages/harness-orchestrator/src/management/agentIdentityPrompt.js';
+import { identityRules } from '../packages/harness-agent-runtime/src/management/agentIdentityPrompt.js';
 
 const PLATFORM_IDENTITY = 'You are the platform assistant.';
 
@@ -47,7 +47,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -58,7 +58,7 @@ function deps(): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: PLATFORM_IDENTITY,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
@@ -75,10 +75,10 @@ function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
   };
 }
 
-/** The Orchestrator's private identity slot — same structural-cast
+/** The agent runtime's private identity slot — same structural-cast
  *  convention as the working-modes and routing guards. */
 function rawIdentityOf(built: ReturnType<typeof buildForAgent>): unknown {
-  return (built.orchestrator as unknown as { assistantIdentity?: unknown })
+  return (built.agentRuntime as unknown as { assistantIdentity?: unknown })
     .assistantIdentity;
 }
 
@@ -235,9 +235,9 @@ test('an agent without an authored name keeps the platform identity byte-for-byt
   );
 });
 
-/** The level the built Orchestrator will splice into its prompt. */
+/** The level the built AgentRuntime will splice into its prompt. */
 function verbosityOf(built: ReturnType<typeof buildForAgent>): unknown {
-  return (built.orchestrator as unknown as { answerVerbosity?: unknown })
+  return (built.agentRuntime as unknown as { answerVerbosity?: unknown })
     .answerVerbosity;
 }
 
@@ -251,7 +251,7 @@ test('the agent row forwards its answer-size level into the build', () => {
 });
 
 test('an agent without its own level inherits the installation default', () => {
-  const platformDeps = { ...deps(), answerVerbosity: 'max' } as OrchestratorDeps;
+  const platformDeps = { ...deps(), answerVerbosity: 'max' } as AgentRuntimeDeps;
   assert.equal(
     verbosityOf(buildForAgent(agentRow(), deps(), RUNTIME)),
     'standard',
@@ -531,7 +531,7 @@ test('#1878 — a per-family variant keeps the platform identity and the name', 
     deps(),
     RUNTIME,
   );
-  const byFamily = (built.orchestrator as unknown as {
+  const byFamily = (built.agentRuntime as unknown as {
     identityByFamily?: Record<string, string>;
   }).identityByFamily;
   const opus = byFamily?.['opus'] ?? '';
@@ -568,12 +568,12 @@ test('#1890 — identityPrompt is the identity section plus language and answer-
 
 test('#1890 — the stable system prompt opens with exactly the previewed text', () => {
   const built = buildForAgent(agentRow({ identityName: 'Nova' }), deps(), RUNTIME);
-  const orchestrator = built.orchestrator as unknown as {
+  const agentRuntime = built.agentRuntime as unknown as {
     nativeTools: { listWithHandler: () => unknown[]; get: () => undefined };
     getSystemPrompt: () => string;
   };
-  orchestrator.nativeTools.listWithHandler = () => [];
-  orchestrator.nativeTools.get = () => undefined;
-  const prompt = orchestrator.getSystemPrompt();
+  agentRuntime.nativeTools.listWithHandler = () => [];
+  agentRuntime.nativeTools.get = () => undefined;
+  const prompt = agentRuntime.getSystemPrompt();
   assert.ok(prompt.startsWith(`${built.identityPrompt}\n`));
 });

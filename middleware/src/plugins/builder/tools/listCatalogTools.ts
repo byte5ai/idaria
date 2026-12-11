@@ -14,7 +14,7 @@ interface Result {
 export const listCatalogToolsTool: BuilderTool<Input, Result> = {
   id: 'list_catalog_tools',
   description:
-    'Return all built-in catalog tool names (orchestrator-native + reserved-' +
+    'Return all built-in catalog tool names (agent-runtime-native + reserved-' +
     'prefix matches). Call before naming a new tool to avoid shadowing a ' +
     'platform tool.',
   input: InputSchema,

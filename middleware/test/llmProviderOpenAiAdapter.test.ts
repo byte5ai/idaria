@@ -174,7 +174,7 @@ test('complete() uses legacy max_tokens for a first-class mistral provider', asy
 });
 
 test('complete() emits a valid empty parameters schema for a no-inputSchema tool (Mistral 422 guard)', async () => {
-  // A tool whose inputSchema is absent at runtime (the orchestrator's `memory`
+  // A tool whose inputSchema is absent at runtime (the agent runtime's `memory`
   // tool) must still send a valid JSON Schema object. OpenAI tolerates an
   // omitted `parameters`, but stricter compatible servers (Mistral) reject a
   // function with no parameters object with a bare 422 (no body).
@@ -192,7 +192,7 @@ test('complete() emits a valid empty parameters schema for a no-inputSchema tool
         name: 'memory',
         description: 'no-arg tool',
         // Simulates the runtime reality: the neutral type says inputSchema is
-        // required, but the orchestrator seam passes undefined for a tool that
+        // required, but the agent runtime seam passes undefined for a tool that
         // declared no input_schema.
         inputSchema: undefined as unknown as Record<string, unknown>,
       },
@@ -254,7 +254,7 @@ test('complete() maps tool_calls to tool_calls finishReason + parsed ToolCallPar
 
 test('complete() forces tool_calls finishReason even if server reports stop', async () => {
   // Some OpenAI-compatible servers emit finish_reason:'stop' alongside tool
-  // calls; the orchestrator loop keys off finishReason, so we normalise.
+  // calls; the agent runtime loop keys off finishReason, so we normalise.
   const provider = createOpenAiProvider({
     client: mockClient(
       {},

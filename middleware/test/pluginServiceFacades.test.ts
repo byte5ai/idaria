@@ -62,7 +62,7 @@ const input = { userMessage: 'hi', sessionScope: 's' } as unknown as ChatTurnInp
 /** A kernel-like agent: SDK members plus internals a plugin must not reach. */
 function kernelAgent() {
   const calls: string[] = [];
-  const internals = { built: { orchestrator: { secret: true } }, registry: { getById: () => 'raw' } };
+  const internals = { built: { agentRuntime: { secret: true } }, registry: { getById: () => 'raw' } };
   const agent = {
     ...internals,
     legacy: { chat: () => 'unguarded' },

@@ -127,7 +127,7 @@ export function createHttpAccessor(opts: {
   /**
    * #575 — "may the CURRENT ROOM reach this host at all", asked per request.
    *
-   * Passed in rather than read from the orchestrator's turn context directly,
+   * Passed in rather than read from the agent runtime's turn context directly,
    * so this module keeps knowing nothing about turns; the caller that builds a
    * plugin context owns that wiring.
    *

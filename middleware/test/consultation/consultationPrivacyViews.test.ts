@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.4 step 3 / §6 criterion 3 — the two views of a consultation
- * with the privacy shield active, end to end: a REAL consulting orchestrator
- * (A) and a REAL consulted orchestrator (B), each with the REAL privacy-guard
+ * with the privacy shield active, end to end: a REAL consulting agent runtime
+ * (A) and a REAL consulted agent runtime (B), each with the REAL privacy-guard
  * service, joined by the REAL consultation broker.
  *
  *  - the user view (`contributions[]`) carries the value restored for the user;
@@ -44,7 +44,7 @@ import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 import { runAsRoutedSender } from '../_helpers/kernelBootHandles.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */
 function user(id: string): Principal {
@@ -145,7 +145,7 @@ async function consultation(
   } = {},
 ) {
   const bRequests: string[] = [];
-  const ben = new Orchestrator({
+  const ben = new AgentRuntime({
     provider: echoingProvider(
       bRequests,
       opts.memberAnswer ?? ((email) => `Ich kenne ${email} aus dem Vertrieb, das sind 68 Vorgänge`),
@@ -160,7 +160,7 @@ async function consultation(
     knowledgeGraph,
     audienceGrants: grants(opts.denied),
   } as never);
-  const entry = (id: string, slug: string, name: string, orch?: Orchestrator): ConsultRegistryEntry => ({
+  const entry = (id: string, slug: string, name: string, orch?: AgentRuntime): ConsultRegistryEntry => ({
     agent: { id, slug, name, identityLanguage: 'de' },
     plugins: [],
     built: { bundle: { agent: { chat: (input) => (orch ? orch.chat(input) : Promise.reject(new Error('n/a'))) } } },
@@ -199,7 +199,7 @@ async function consultation(
     },
   };
   const aRequests: string[] = [];
-  const anna = new Orchestrator({
+  const anna = new AgentRuntime({
     provider: consultingProvider(aRequests),
     model: 'test',
     maxTokens: 1024,

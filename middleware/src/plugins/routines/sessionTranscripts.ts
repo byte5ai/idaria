@@ -1,6 +1,6 @@
 /**
  * #1753 — a deleted routine or chat takes its markdown transcripts with it
- * (`/memories/sessions/<scope>/`): the orchestrator is told to look there for
+ * (`/memories/sessions/<scope>/`): the agent runtime is told to look there for
  * earlier conversations, and the graph backfill replays those files.
  *
  * ADR-0323 — and its conversation history in the knowledge graph (Turns,

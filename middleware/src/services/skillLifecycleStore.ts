@@ -3,9 +3,9 @@
  * by `migrations/0040_skill_ownership_lifecycle.sql`.
  *
  * Deliberately a THIN, standalone store over raw SQL rather than a new method
- * on `AgentGraphStore` (`packages/harness-orchestrator`): the ownership +
+ * on `AgentGraphStore` (`packages/harness-agent-runtime`): the ownership +
  * lifecycle surface is owned by #577 end-to-end (model, migration, store),
- * and staying out of the orchestrator package keeps this phase's blast radius
+ * and staying out of the agent runtime package keeps this phase's blast radius
  * to `src/services/skill*` — see the #577 phase-cut's binding surface
  * separation from the parallel #578 (Keychain) session. `computeSkillHash` is
  * still reused from `@idaria/orchestrator` (same hash the import pipeline

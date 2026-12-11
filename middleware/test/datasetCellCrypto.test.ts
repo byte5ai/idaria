@@ -35,13 +35,13 @@ import {
   encryptCell,
   isEncryptedCell,
   resolveDatasetCellKey,
-} from '../packages/harness-orchestrator/src/datasetCellCrypto.js';
-import { LINK_KEY_SECRET_ENV } from '../packages/harness-orchestrator/src/datasetLinkKey.js';
-import { buildDatasetFromCsv } from '../packages/harness-orchestrator/src/datasetImport.js';
-import { importTabularDataset } from '../packages/harness-orchestrator/src/datasetImportTabular.js';
-import { QueryDatasetTool } from '../packages/harness-orchestrator/src/tools/queryDatasetTool.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import type { PrivacyTurnHandle } from '../packages/harness-orchestrator/src/privacyHandle.js';
+} from '../packages/harness-agent-runtime/src/datasetCellCrypto.js';
+import { LINK_KEY_SECRET_ENV } from '../packages/harness-agent-runtime/src/datasetLinkKey.js';
+import { buildDatasetFromCsv } from '../packages/harness-agent-runtime/src/datasetImport.js';
+import { importTabularDataset } from '../packages/harness-agent-runtime/src/datasetImportTabular.js';
+import { QueryDatasetTool } from '../packages/harness-agent-runtime/src/tools/queryDatasetTool.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import type { PrivacyTurnHandle } from '../packages/harness-agent-runtime/src/privacyHandle.js';
 import { createDatasetsRouter } from '../src/routes/datasets.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signIn } from './_helpers/requestIdentity.js';

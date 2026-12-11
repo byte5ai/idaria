@@ -3,7 +3,7 @@
  *
  *  - Uninstalling the LAST Privacy Shield provider is refused while the org
  *    policy `IDARIA_PRIVACY_FORCE_GUARDED=true` is on: without a provider the
- *    orchestrator runs every turn unmasked, which voids the policy.
+ *    agent runtime runs every turn unmasked, which voids the policy.
  *  - The bypass resolver: a tool that already has an owner is decided by that
  *    owner alone. A helper owner's `bypass` / `per_tool` setting reaches its
  *    helper's toolkit tools, never an ownerless kernel tool or another
@@ -13,7 +13,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyBypassResolver } from '../packages/harness-orchestrator/src/privacyBypassResolver.js';
+import { createPrivacyBypassResolver } from '../packages/harness-agent-runtime/src/privacyBypassResolver.js';
 import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';

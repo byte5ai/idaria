@@ -19,14 +19,14 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
 import {
   ManagementRouter,
   type RouteOutcome,
   type RouteRequest,
-} from '../packages/harness-orchestrator/src/routing/managementRouter.js';
+} from '../packages/harness-agent-runtime/src/routing/managementRouter.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'routingAfterRestart',
@@ -60,7 +60,7 @@ describe('routing after a restart (pg)', { skip: !pgAvailable }, () => {
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 3, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
 
     // The instance before the restart: written through its own store.
     const before = new ConfigStore(pool);

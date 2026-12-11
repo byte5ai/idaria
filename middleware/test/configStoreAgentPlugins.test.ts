@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import type { Pool } from 'pg';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 interface QueryCall {
   sql: string;

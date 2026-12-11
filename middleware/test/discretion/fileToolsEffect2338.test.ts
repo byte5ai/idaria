@@ -13,11 +13,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
 import { CREATE_DOCX_TOOL_NAME, CREATE_XLSX_TOOL_NAME } from '../../packages/harness-plugin-office/src/officeTool.js';
-import { readersOf, unionLabels, type DiscretionLabel } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
-import { guardIntegrationEgress } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
-import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { readersOf, unionLabels, type DiscretionLabel } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
+import { guardIntegrationEgress } from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
+import { createDiscretionTurnState } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { loadManifestFromPath } from '../../src/plugins/manifestLoader.js';
 import { declaredToolEffect } from '../../src/plugins/toolSideEffects.js';
 

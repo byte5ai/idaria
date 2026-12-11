@@ -9,7 +9,7 @@
  *                       (`reapOrphanedSandboxes`); persistent ones are never reaped
  *   POST /teardown    → `{ scopeKey }`: tear down one sandbox, persistent or not
  *
- * The orchestrator plugin records its Docker containers in the registry only
+ * The agent runtime plugin records its Docker containers in the registry only
  * when the graph pool exists; without it this router answers 503
  * `sandbox_admin.unavailable`. No reaper runs on a schedule — the sweep is
  * an operator action, written to the admin audit trail (`sandbox.reap`,

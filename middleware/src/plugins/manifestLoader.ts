@@ -902,7 +902,7 @@ export function adaptManifestV1(
     );
   }
 
-  // Multi-orchestrator runtime (US1) — multi-instance safety + privacy
+  // Multi-agent runtime (US1) — multi-instance safety + privacy
   // class. Both default permissively so a manifest without them still
   // loads; invalid values warn and fall back, matching this loader's
   // graceful-degradation contract.

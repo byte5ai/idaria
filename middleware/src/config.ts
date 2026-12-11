@@ -53,7 +53,7 @@ export const ConfigSchema = z.object({
   // Anthropic SDK — optional since OB-61: the operator can supply the key
   // after boot on the LLM access page (/admin/providers, vault-stored per
   // plugin), so an empty ENV is now a valid state. When unset AND the vault
-  // has no key either, the orchestrator + verifier + orchestrator-extras
+  // has no key either, the agent runtime + verifier + agent-runtime-extras
   // plugins register but their LLM-bound capabilities stay unpublished until
   // the operator connects a provider there, or PATCHes a key via
   // /api/v1/admin/runtime/installed/:id/secrets. (Pre-S4 this said the /setup
@@ -62,13 +62,13 @@ export const ConfigSchema = z.object({
   // A CLASS ref by default (resolved against the live model catalog at build
   // time), so a fresh install follows the vendor's current frontier model
   // instead of a version baked into the code. A concrete id still works.
-  ORCHESTRATOR_MODEL: z.string().min(1).default('class:frontier'),
+  AGENT_RUNTIME_MODEL: z.string().min(1).default('class:frontier'),
   // #1210 — thinking counts toward `max_tokens` on always-thinking models, so
   // size this for thinking PLUS the reply, not for the reply alone. 32_000 is
-  // the frontier class's registry `maxTokens`; the orchestrator plugin also
+  // the frontier class's registry `maxTokens`; the agent runtime plugin also
   // floors an older installed config at this value, and the provider seam
   // clamps it back down to whatever the resolved model actually accepts.
-  ORCHESTRATOR_MAX_TOKENS: z.coerce.number().int().positive().default(32_000),
+  AGENT_RUNTIME_MAX_TOKENS: z.coerce.number().int().positive().default(32_000),
   // Live model discovery: how often each connected provider's list-models API
   // is re-read into the catalog (0 = boot only, never periodically).
   LLM_MODEL_DISCOVERY_INTERVAL_MS: z.coerce
@@ -79,12 +79,12 @@ export const ConfigSchema = z.object({
 
   // Per-turn Sonnet/Opus routing (opt-in). When ON, a cheap Haiku classifier
   // picks the model per turn: simple → ROUTING_SIMPLE_MODEL, complex →
-  // ROUTING_COMPLEX_MODEL. Seeded into the orchestrator plugin config so it is
+  // ROUTING_COMPLEX_MODEL. Seeded into the agent runtime plugin config so it is
   // also editable at runtime via /api/v1/admin/settings. The *_MODEL overrides
-  // are optional — the orchestrator falls back to sensible defaults (classifier
+  // are optional — the agent runtime falls back to sensible defaults (classifier
   // → TOPIC_CLASSIFIER_MODEL/haiku, simple → HELPER_MODEL/sonnet, complex →
-  // ORCHESTRATOR_MODEL) when they're unset.
-  ORCHESTRATOR_MODEL_ROUTING: z
+  // AGENT_RUNTIME_MODEL) when they're unset.
+  AGENT_RUNTIME_MODEL_ROUTING: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .default(false),
@@ -94,10 +94,10 @@ export const ConfigSchema = z.object({
 
   // Helper runtime (Odoo Accounting, Odoo HR, Confluence Playbook). These
   // helpers run locally inside the middleware; skill markdown lives under
-  // SKILLS_DIR. Model default matches the orchestrator; override to run
-  // helpers cheaper (Sonnet/Haiku) while keeping the orchestrator on Opus.
+  // SKILLS_DIR. Model default matches the agent runtime; override to run
+  // helpers cheaper (Sonnet/Haiku) while keeping the agent runtime on Opus.
   HELPER_MODEL: z.string().min(1).default('class:frontier'),
-  // Half the orchestrator budget (#1210): a helper answers one delegated
+  // Half the agent runtime budget (#1210): a helper answers one delegated
   // question rather than composing the turn, but it runs on the same
   // always-thinking class by default, so 4096 bought thinking and nothing else.
   HELPER_MAX_TOKENS: z.coerce.number().int().positive().default(16_000),
@@ -626,7 +626,7 @@ export const ConfigSchema = z.object({
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
   TELEGRAM_PUBLIC_BASE_URL: z.string().url().optional(),
 
-  // Orchestrator safety rails
+  // Agent runtime safety rails
   MAX_TOOL_ITERATIONS: z.coerce.number().int().positive().default(12),
 
   // Confluence credentials. When set, the Confluence helper is enabled.
@@ -645,7 +645,7 @@ export const ConfigSchema = z.object({
   ODOO_PROXY_MAX_BYTES: z.coerce.number().int().positive().default(500_000),
 
   // Diagram rendering (Kroki + Tigris/SeaweedFS). When all required fields are
-  // present, the orchestrator exposes `render_diagram` and the middleware
+  // present, the agent runtime exposes `render_diagram` and the middleware
   // mounts the HMAC-signed image-proxy at /diagrams/dl/<key>. Missing values
   // disable the feature cleanly — the rest of the middleware is unaffected.
   KROKI_BASE_URL: optionalNonEmpty(z.string().url()),
@@ -777,7 +777,7 @@ export const ConfigSchema = z.object({
     .positive()
     .default(60 * 60 * 24 * 7), // 7 days — covers memory-based branding reuse across sessions
 
-  // Answer verifier. When VERIFIER_ENABLED=true, every orchestrator reply is
+  // Answer verifier. When VERIFIER_ENABLED=true, every agent runtime reply is
   // classified by the trigger router and — if it carries numeric/ID/date
   // claims — re-checked against Odoo + knowledge-graph. VERIFIER_MODE picks
   // the blast radius:

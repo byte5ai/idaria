@@ -22,7 +22,7 @@ import {
 import {
   RoutineRunner,
   type JobSchedulerLike,
-  type OrchestratorLike,
+  type AgentRuntimeLike,
 } from '../src/plugins/routines/routineRunner.js';
 import type {
   InsertRoutineRunInput,
@@ -42,7 +42,7 @@ import type {
  *
  * End-to-end smoke for the templated-routine pipeline against the
  * reference HR template at `seed/routine-templates/hr-daily-summary.json`.
- * Stubs the orchestrator to simulate what a real HR helper run would
+ * Stubs the agent runtime to simulate what a real HR helper run would
  * produce:
  *
  *   - tool dispatch fires `captureRawToolResult('query_odoo_hr', '<text + JSON block>')`
@@ -273,7 +273,7 @@ async function loadReferenceTemplate(): Promise<RoutineOutputTemplate> {
   return parsed.value;
 }
 
-function makeHrOrchestrator(): OrchestratorLike {
+function makeHrAgentRuntime(): AgentRuntimeLike {
   return {
     async runTurn(_input: ChatTurnInput): Promise<ChatTurnResult> {
       const capture = turnContext.current()?.captureRawToolResult;
@@ -299,12 +299,12 @@ async function makeRunner(template: RoutineOutputTemplate): Promise<{
   const sender = new StubSender();
   const senderRegistry = new InMemoryProactiveSenderRegistry();
   senderRegistry.register(sender);
-  const hrOrchestrator = makeHrOrchestrator();
+  const hrAgentRuntime = makeHrAgentRuntime();
   const runner = new RoutineRunner({
     store: store as unknown as RoutineStore,
     runsStore: runsStore as unknown as RoutineRunsStore,
     scheduler,
-    getOrchestrator: () => hrOrchestrator,
+    getAgentRuntime: () => hrAgentRuntime,
     senderRegistry,
     log: () => {},
   });
@@ -457,7 +457,7 @@ describe('Phase C.8 — HR routine end-to-end with reference template', () => {
 
   it('graceful degradation: malformed helper JSON falls back to empty-data sections, not a crash', async () => {
     const template = await loadReferenceTemplate();
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         const capture = turnContext.current()?.captureRawToolResult;
         // No JSON block at all in the helper answer.
@@ -475,7 +475,7 @@ describe('Phase C.8 — HR routine end-to-end with reference template', () => {
       store: store as unknown as RoutineStore,
       runsStore: runsStore as unknown as RoutineRunsStore,
       scheduler,
-      getOrchestrator: () => orchestrator,
+      getAgentRuntime: () => agentRuntime,
       senderRegistry,
       log: () => {},
     });

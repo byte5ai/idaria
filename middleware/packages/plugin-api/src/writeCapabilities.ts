@@ -10,7 +10,7 @@
  *
  * This module ships the TYPES + the pure derivation helper. Wiring (manifest-
  * loader parsing into the tool spec + system-prompt emission) lands with the
- * canvas orchestrator (PR-9), which is the first consumer.
+ * canvas agent runtime (PR-9), which is the first consumer.
  */
 
 export type WriteOperation = 'update' | 'create' | 'delete' | 'reorder';

@@ -506,7 +506,7 @@ test('toolChoice disableParallel maps to disable_parallel_tool_use', async () =>
 });
 
 test('#1211 declares toolChoiceNone and sends tool_choice none with the tools intact', async () => {
-  // The orchestrator's finalize pass only keeps the tool list (and with it the
+  // The agent runtime's finalize pass only keeps the tool list (and with it the
   // cached prefix) for providers that opt in; without the flag it sends none.
   const captured: Captured = {};
   const provider = createAnthropicProvider({
@@ -759,7 +759,7 @@ test('legacy plugin wrapper preserves stop_sequence', async () => {
   assert.equal(res.stopReason, 'stop_sequence');
 });
 
-test('legacy plugin wrapper reports a refusal as refusal, with its category only (#1219)', async () => {
+test('legacy plugin wrapper reports a refusal, with its category only (#1219)', async () => {
   const lines: string[] = [];
   const provider = createAnthropicLlmProvider({
     client: mockClient(
@@ -1336,7 +1336,7 @@ test('supportsThinkingReplay: only models whose default is adaptive thinking', (
 
 /** The tool-loop history a primary always-thinking model left behind: its
  *  thinking block ahead of a tool call, then the tool result. Exactly what the
- *  orchestrator's fallback hop re-sends to a different model. */
+ *  agent runtime's fallback hop re-sends to a different model. */
 function replayedHistory() {
   return [
     { role: 'user' as const, content: [{ type: 'text' as const, text: 'Rechne' }] },
@@ -1413,7 +1413,7 @@ for (const path of ['complete', 'stream'] as const) {
   });
 
   test(`a fallback model without default thinking gets the blocks stripped (${path})`, async () => {
-    // The orchestrator's fallback hop re-sends the primary's history verbatim:
+    // The agent runtime's fallback hop re-sends the primary's history verbatim:
     // these models must see neither the blocks nor a `thinking` field (which
     // would switch thinking on, or be a 400 on Haiku 4.5) nor the beta.
     for (const model of [
@@ -1513,7 +1513,7 @@ for (const path of ['complete', 'stream'] as const) {
 //
 // Without a client timeout, the SDK refuses a non-streaming `messages.create`
 // whose `max_tokens` implies more than 10 minutes of generation (> 21 333
-// tokens) and throws before sending anything. The orchestrator budget is
+// tokens) and throws before sending anything. The agent runtime budget is
 // 32 000, so `complete()` must stream there. These tests drive a REAL SDK
 // client over a stubbed `fetch`, so the SDK's own guard is what is exercised.
 // ---------------------------------------------------------------------------

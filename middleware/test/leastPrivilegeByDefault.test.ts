@@ -8,7 +8,7 @@
  * (`ensureFallbackAgent` + `attachAllPlugins`; the seed itself is gone with
  * #2055), and every later kernel install
  * path (Hub install, upload, store reinstall, profile apply, built-ins the
- * boot seeded) attached the new plugin to it (`attachToDefaultOrchestrator`,
+ * boot seeded) attached the new plugin to it (`attachToDefaultAgentRuntime`,
  * `pendingDefaultAttach`). Whoever reached that agent held the master key to
  * every connected system.
  *
@@ -256,7 +256,7 @@ describe('#2054 — spec 2042 §6.9: no super-agent out of the box', () => {
 function hostOnPluginInstalled(_store: InMemoryAgentStore, _pluginId: string): void {}
 
 function kernelSources(): string[] {
-  const roots = [join(MIDDLEWARE_ROOT, 'src'), join(MIDDLEWARE_ROOT, 'packages', 'harness-orchestrator', 'src')];
+  const roots = [join(MIDDLEWARE_ROOT, 'src'), join(MIDDLEWARE_ROOT, 'packages', 'harness-agent-runtime', 'src')];
   const out: string[] = [];
   const walk = (d: string): void => {
     for (const name of readdirSync(d)) {
@@ -279,10 +279,10 @@ describe('#2054 — no install path attaches a plugin to an agent', () => {
     for (const name of [
       'attachAllPlugins',
       'attachNewPluginsToFallbackAgent',
-      'attachToDefaultOrchestrator',
+      'attachToDefaultAgentRuntime',
       'pendingDefaultAttach',
       'createPendingDefaultAttach',
-      'defaultOrchestratorAttach',
+      'defaultAgentRuntimeAttach',
     ]) {
       const hits = files.filter((f) => f.text.includes(name)).map((f) => f.path);
       assert.deepEqual(hits, [], `${name} is still referenced`);

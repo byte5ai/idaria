@@ -188,7 +188,7 @@ describe('facilitator fixed answers carry the agent AI disclosure (#2043)', () =
       throw new Error('the model must not run');
     },
   };
-  /** What an orchestrator's `discloseCliAnswer` does: resolve, fold once per scope. */
+  /** What an agent runtime's `discloseCliAnswer` does: resolve, fold once per scope. */
   function agentWithDisclosure(off = false) {
     const disclosure = resolveAiDisclosure({ locale: 'en', assistantName: 'Mara' })!;
     const seen = new InMemoryDisclosureSeenStore();

@@ -30,9 +30,9 @@ import { ROUTINE_TURN_OWNER_GUARD_SERVICE } from '@idaria/orchestrator/dist/plug
 import { ROUTINE_TURN_OWNER_GUARD_SERVICE_NAME } from '../src/plugins/routines/index.js';
 
 const MIDDLEWARE_ROOT = path.resolve(import.meta.dirname, '..');
-const ORCHESTRATOR_MANIFEST = path.join(
+const AGENT_RUNTIME_MANIFEST = path.join(
   MIDDLEWARE_ROOT,
-  'packages/harness-orchestrator/manifest.yaml',
+  'packages/harness-agent-runtime/manifest.yaml',
 );
 
 /** Every capability name the manifest declares, in any of the three blocks. */
@@ -60,22 +60,22 @@ describe('routineTurnOwnerGuard service grant (#1016)', () => {
     assert.equal(
       ROUTINE_TURN_OWNER_GUARD_SERVICE,
       ROUTINE_TURN_OWNER_GUARD_SERVICE_NAME,
-      'the orchestrator package and the kernel must name the same service',
+      'the agent runtime package and the kernel must name the same service',
     );
   });
 
-  it('the orchestrator manifest declares the guard service', () => {
-    const declared = declaredCapabilityNames(ORCHESTRATOR_MANIFEST);
+  it('the agent runtime manifest declares the guard service', () => {
+    const declared = declaredCapabilityNames(AGENT_RUNTIME_MANIFEST);
     assert.ok(
       declared.has(ROUTINE_TURN_OWNER_GUARD_SERVICE),
-      `harness-orchestrator/manifest.yaml must declare "${ROUTINE_TURN_OWNER_GUARD_SERVICE}" — ` +
+      `harness-agent-runtime/manifest.yaml must declare "${ROUTINE_TURN_OWNER_GUARD_SERVICE}" — ` +
         'without it the grant gate throws ServiceNotDeclaredError out of activate() ' +
         `and chatAgent@1 is never published. Declared: ${[...declared].sort().join(', ')}`,
     );
   });
 
   it('declares it as optional, so a host without the service still boots', () => {
-    const doc = parseDocument(readFileSync(ORCHESTRATOR_MANIFEST, 'utf8'));
+    const doc = parseDocument(readFileSync(AGENT_RUNTIME_MANIFEST, 'utf8'));
     const optional = (doc.get('optional_requires') as { toJSON?: () => unknown } | null)?.toJSON?.();
     assert.ok(Array.isArray(optional), 'optional_requires must be a list');
     const names = (optional as string[]).map((ref) => parseCapabilityRef(ref).name);
@@ -88,7 +88,7 @@ describe('routineTurnOwnerGuard service grant (#1016)', () => {
 
   it('resolves the guard with getOptional, the verb optional_requires pairs with', () => {
     const source = readFileSync(
-      path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'),
+      path.join(MIDDLEWARE_ROOT, 'packages/harness-agent-runtime/src/plugin.ts'),
       'utf8',
     );
     // `get` would advertise a hard prerequisite for a name the manifest marks
@@ -108,7 +108,7 @@ describe('routineTurnOwnerGuard service grant (#1016)', () => {
 
   it('does not hardcode the service name at the call site', () => {
     const source = readFileSync(
-      path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'),
+      path.join(MIDDLEWARE_ROOT, 'packages/harness-agent-runtime/src/plugin.ts'),
       'utf8',
     );
     // One literal, in the exported constant, so this test can compare it to

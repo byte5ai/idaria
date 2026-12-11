@@ -31,10 +31,10 @@ import type {
   ChatTurnResult,
   VerifierResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   badgeFor,
-} from '../packages/harness-orchestrator/src/verifierService.js';
+} from '../packages/harness-agent-runtime/src/verifierService.js';
 import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** "1.234,56 €"-style amounts: what the stub model recognises as a claim. */
@@ -235,7 +235,7 @@ describe('verifier coverage — an extractor that reports no coverage', () => {
 
 describe('verifier coverage — what the turn reports', () => {
   function serviceOver(answer: string): VerifierService {
-    const orchestrator = {
+    const agentRuntime = {
       agentId: 'default',
       async *chatStream(): AsyncGenerator<ChatStreamEvent> {
         await Promise.resolve();
@@ -243,9 +243,9 @@ describe('verifier coverage — what the turn reports', () => {
       },
       runTurn: (): Promise<ChatTurnResult> =>
         Promise.resolve({ answer, toolCalls: 1, iterations: 1 }),
-    } as unknown as Orchestrator;
+    } as unknown as AgentRuntime;
     return new VerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline: pipelineOver([]),
       enabled: true,
       mode: 'shadow',

@@ -13,7 +13,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { directAddressFor } from '../packages/harness-knowledge-graph-neon/src/sessionConnection.js';
-import { directDatabaseUrl, isPooledDatabaseUrl } from '../packages/harness-orchestrator/src/registry/reloadBus.js';
+import { directDatabaseUrl, isPooledDatabaseUrl } from '../packages/harness-agent-runtime/src/registry/reloadBus.js';
 
 const POOLED = 'postgres://app:pw@ep-cool-moon-123456-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require';
 const DIRECT = 'postgres://app:pw@ep-cool-moon-123456.eu-central-1.aws.neon.tech/neondb?sslmode=require';

@@ -14,14 +14,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   FACILITATOR_NEUTRALITY_BLOCK,
   withFacilitatorNeutrality,
-} from '../packages/harness-orchestrator/src/registry/facilitatorNeutrality.js';
+} from '../packages/harness-agent-runtime/src/registry/facilitatorNeutrality.js';
 import type { AgentIdentityRecord } from '../src/platform/agentIdentityStore.js';
 import {
   composeAgentIdentityPrompt,
@@ -145,7 +145,7 @@ describe('facilitator neutrality block', () => {
 });
 
 describe('facilitator neutrality in the built agent', () => {
-  function deps(): OrchestratorDeps {
+  function deps(): AgentRuntimeDeps {
     return {
       client: new Anthropic({ apiKey: 'test-key' }),
       knowledgeGraph: {} as KnowledgeGraph,
@@ -156,7 +156,7 @@ describe('facilitator neutrality in the built agent', () => {
       responseGuard: () => undefined,
       privacyGuard: () => undefined,
       assistantIdentity: 'You are the platform assistant.',
-    } as unknown as OrchestratorDeps;
+    } as unknown as AgentRuntimeDeps;
   }
   const RUNTIME = { model: 'm', maxTokens: 100, maxToolIterations: 4 };
   function row(overrides: Partial<AgentRow>): AgentRow {
@@ -173,7 +173,7 @@ describe('facilitator neutrality in the built agent', () => {
     };
   }
   const identityOf = (built: ReturnType<typeof buildForAgent>): string =>
-    (built.orchestrator as unknown as { assistantIdentity: string }).assistantIdentity;
+    (built.agentRuntime as unknown as { assistantIdentity: string }).assistantIdentity;
 
   it('appends the block after name and self-description, also without a stored identity', () => {
     const bare = identityOf(buildForAgent(row({ archetype: 'facilitator' }), deps(), RUNTIME, undefined, []));

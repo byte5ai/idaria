@@ -2,8 +2,8 @@
  * OM-79 (#994) — subscription-login hand-off.
  *
  * After a successful `claude auth login`, everything needed to run the
- * orchestrator on the subscription already exists except the assignment:
- * `llm_provider` still points at `anthropic`, the orchestrator asks the vault
+ * agent runtime on the subscription already exists except the assignment:
+ * `llm_provider` still points at `anthropic`, the agent runtime asks the vault
  * for a key, finds none and never publishes chatAgent@1. `autoAssignSubscriptionCli`
  * flips that assignment to the CLI provider — but ONLY where there is nothing to
  * lose: the plugin still sits on the platform default (`llm_provider` unset or
@@ -79,7 +79,7 @@ describe('autoAssignSubscriptionCli (OM-79)', () => {
     clearExternalModels();
   });
 
-  it('assigns the CLI when the orchestrator sits on the default provider without a credential', async () => {
+  it('assigns the CLI when the agent runtime sits on the default provider without a credential', async () => {
     const { registry, reactivated, deps } = await makeDeps([
       { id: ORCH, config: {} }, // llm_provider unset → default anthropic, no key
     ]);
@@ -91,9 +91,9 @@ describe('autoAssignSubscriptionCli (OM-79)', () => {
     assert.equal(cfg['llm_provider'], SUBSCRIPTION_CLI_PROVIDER);
     const model = defaultSubscriptionCliModel();
     assert.ok(model, 'expected a default CLI model to exist');
-    assert.equal(cfg['orchestrator_model'], model.modelId);
+    assert.equal(cfg['model'], model.modelId);
     // Per-turn model routing must be forced off for a non-Anthropic provider.
-    assert.equal(cfg['orchestrator_model_routing'], 'false');
+    assert.equal(cfg['model_routing'], 'false');
     assert.deepEqual(reactivated, [ORCH]);
   });
 
@@ -200,18 +200,18 @@ describe('autoAssignSubscriptionCli (OM-79)', () => {
     // Extras has two model keys; both must be set.
     assert.equal(registry.get(EXTRAS)?.config?.['fact_extractor_model'], model.modelId);
     assert.equal(registry.get(EXTRAS)?.config?.['topic_classifier_model'], model.modelId);
-    // #1076 — plugins with provider dependents go LAST, so the orchestrator's
-    // cascade (extras, then orchestrator) runs after extras has its own final
-    // assignment. The orchestrator therefore ends up holding an extras instance
+    // #1076 — plugins with provider dependents go LAST, so the agent runtime's
+    // cascade (extras, then agent runtime) runs after extras has its own final
+    // assignment. The agent runtime therefore ends up holding an extras instance
     // built from extras' final config, not an intermediate one.
     assert.deepEqual(reactivated, [EXTRAS, EXTRAS, ORCH]);
-    assert.equal(reactivated.at(-1), ORCH, 'the orchestrator is rebuilt last');
+    assert.equal(reactivated.at(-1), ORCH, 'the agent runtime is rebuilt last');
   });
 
-  // #1394 — the orchestrator captures extras' services. When the hand-off
-  // switches extras but skips the orchestrator itself (here: an explicit
-  // provider), the orchestrator must still be rebuilt, once, at the end.
-  it('rebuilds a skipped orchestrator once after switching the extras it captures', async () => {
+  // #1394 — the agent runtime captures extras' services. When the hand-off
+  // switches extras but skips the agent runtime itself (here: an explicit
+  // provider), the agent runtime must still be rebuilt, once, at the end.
+  it('rebuilds a skipped agent runtime once after switching the extras it captures', async () => {
     const { reactivated, deps } = await makeDeps([
       { id: ORCH, config: { llm_provider: 'openai' } },
       { id: EXTRAS, config: {} },
@@ -235,10 +235,10 @@ describe('autoAssignSubscriptionCli (OM-79)', () => {
     );
   });
 
-  // #1076 — the orchestrator's switch rebuilds extras first. If only extras
-  // fails, the orchestrator's config IS persisted and rebuilt on the CLI, so it
+  // #1076 — the agent runtime's switch rebuilds extras first. If only extras
+  // fails, the agent runtime's config IS persisted and rebuilt on the CLI, so it
   // counts as assigned; reporting it as skipped would claim it never moved.
-  it('counts the orchestrator as assigned when only its dependent fails to rebuild', async () => {
+  it('counts the agent runtime as assigned when only its dependent fails to rebuild', async () => {
     const { registry, reactivated, deps } = await makeDeps(
       [
         { id: ORCH, config: {} },

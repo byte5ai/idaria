@@ -15,7 +15,7 @@ import {
   RoutineNotFoundError,
   RoutineRunner,
   type JobSchedulerLike,
-  type OrchestratorLike,
+  type AgentRuntimeLike,
   type RoutineActorScope,
 } from '../src/plugins/routines/routineRunner.js';
 import { RoutineStore } from '../src/plugins/routines/routineStore.js';
@@ -210,12 +210,12 @@ function makeHarness(
   const store = new ScopedStoreStub();
   const scheduler = new TrackingScheduler();
   const runs: string[] = [];
-  const orchestrator: OrchestratorLike = {
+  const agentRuntime: AgentRuntimeLike = {
     async runTurn(input: { userMessage: string }) {
       runs.push(input.userMessage);
       return { text: 'ok' };
     },
-  } as unknown as OrchestratorLike;
+  } as unknown as AgentRuntimeLike;
   const senderRegistry = new InMemoryProactiveSenderRegistry();
   senderRegistry.register({
     channel: 'teams',
@@ -235,7 +235,7 @@ function makeHarness(
       },
     } as unknown as RoutineRunsStore,
     scheduler,
-    getOrchestrator: () => orchestrator,
+    getAgentRuntime: () => agentRuntime,
     senderRegistry,
     log: () => {},
   });
@@ -463,7 +463,7 @@ describe('#1025 routineStore — the owner predicate is in the SQL, not just the
 
 /**
  * THE CARD PATH. The Teams adapter dispatches card clicks out-of-band
- * (`handleMessage` returns before `runOrchestratorTurn`, so
+ * (`handleMessage` returns before `runAgentRuntimeTurn`, so
  * `captureRoutineTurn` never fires) and the card payload carries only the
  * routine id. So the principal is the channel's `actor` or nothing — and
  * nothing is a refusal. #1029 briefly let "nothing" run UNSCOPED, which meant

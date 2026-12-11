@@ -4,8 +4,8 @@ import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
 import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src/service.js';
-import { currentActingAgent } from '../packages/harness-orchestrator/src/actingAgent.js';
-import type { AgentTurnGrants } from '../packages/harness-orchestrator/src/turnContext.js';
+import { currentActingAgent } from '../packages/harness-agent-runtime/src/actingAgent.js';
+import type { AgentTurnGrants } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**

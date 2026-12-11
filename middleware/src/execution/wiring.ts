@@ -2,7 +2,7 @@
 // expired scopes swept, and hands the kernel the store's revocation and
 // reservation operations.
 
-import { archetypeOf, getArchetype, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { archetypeOf, getArchetype, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 import {
   EXECUTION_AUTHORIZATION_SERVICE_NAME,
   EXECUTION_GRANTS_SERVICE_NAME,
@@ -34,7 +34,7 @@ export interface ExecutionWiring {
 export interface ExecutionWiringDeps {
   readonly pool: Pool;
   readonly serviceRegistry: ServiceRegistry;
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   readonly configuringMaxHours: number;
   readonly sweepIntervalMs: number;
   /** #2089 — a reservation was released or a scope ended (by the plugin or by

@@ -57,7 +57,7 @@ import { AgentAnswerEmitter } from '@idaria/orchestrator/dist/management/answerE
 import { managementChatAgent } from '@idaria/orchestrator/dist/management/managementChatAgent.js';
 import { McpManager, type McpServerConfig } from '@idaria/orchestrator/dist/mcp/mcpClient.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
+import { AgentRuntime, type AgentRuntimeOptions } from '@idaria/orchestrator/dist/agentRuntime.js';
 import { ToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
 import { wrapChatAgentWithUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
 import { createDiscretionTurnState } from '@idaria/orchestrator/dist/discretion/turnLabels.js';
@@ -68,7 +68,7 @@ import {
 } from '@idaria/orchestrator/dist/verifierScope.js';
 import { VerifierService } from '@idaria/orchestrator/dist/verifierService.js';
 
-import { createOrchestratorDispatcher } from '../src/channels/orchestratorDispatcher.js';
+import { createChannelDispatcher } from '../src/channels/channelDispatcher.js';
 import {
   createOriginTypeCheck,
   guardChatAgent,
@@ -209,7 +209,7 @@ describe('ADR-0447 rules 1 and 4 — the mark and the refusal', () => {
 });
 
 describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the marker', () => {
-  it('Orchestrator: the agent-turn opener refuses its turn', async (t) => {
+  it('Agent runtime: the agent-turn opener refuses its turn', async (t) => {
     const watch = watchErrors(t);
     const model = scriptedModel();
     model.script({ text: 'Hallo.' });
@@ -220,26 +220,26 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
       maxToolIterations: 1,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-    } as unknown as OrchestratorOptions;
-    const unmarked = new Orchestrator(options);
+    } as unknown as AgentRuntimeOptions;
+    const unmarked = new AgentRuntime(options);
     await assert.rejects(
       unmarked.chat({ userMessage: 'Hallo', sessionScope: 'refusal-orch' }),
       (err: unknown) => {
         // ADR-0404 — a failed turn rejects with the fixed sentence; the refusal is its cause.
         assert.ok(isChatTurnError(err), `expected a ChatTurnError, got ${String(err)}`);
-        return refusalOf('orchestrator')(causeOf(err));
+        return refusalOf('agent-runtime')(causeOf(err));
       },
     );
     assert.equal(model.requests.length, 0, 'no model call for a refused turn');
-    assertAudited(watch.audit(), 'orchestrator');
+    assertAudited(watch.audit(), 'agent-runtime');
 
-    const marked = markKernelBuilt(new Orchestrator(options));
+    const marked = markKernelBuilt(new AgentRuntime(options));
     const answer = await marked.chat({ userMessage: 'Hallo', sessionScope: 'refusal-orch-marked' });
-    assert.equal(model.requests.length, 1, 'the marked orchestrator reaches its model');
+    assert.equal(model.requests.length, 1, 'the marked agent runtime reaches its model');
     assert.ok(answer.text.includes('Hallo'));
   });
 
-  it('Orchestrator: the agent-turn opener refuses its streamed turn', async (t) => {
+  it('Agent runtime: the agent-turn opener refuses its streamed turn', async (t) => {
     const watch = watchErrors(t);
     const model = scriptedModel();
     model.script({ text: 'Hallo.' });
@@ -250,21 +250,21 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
       maxToolIterations: 1,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-    } as unknown as OrchestratorOptions;
-    const unmarked = new Orchestrator(options);
+    } as unknown as AgentRuntimeOptions;
+    const unmarked = new AgentRuntime(options);
     const refused = await streamOutcome(
       unmarked.chatStream({ userMessage: 'Hallo', sessionScope: 'refusal-orch-stream' }),
     );
-    assert.ok(refusalOf('orchestrator')(refused.failure), 'the refusal ends the stream');
+    assert.ok(refusalOf('agent-runtime')(refused.failure), 'the refusal ends the stream');
     assert.equal(model.requests.length, 0, 'no model call for a refused turn');
-    assertAudited(watch.audit(), 'orchestrator');
+    assertAudited(watch.audit(), 'agent-runtime');
 
-    const marked = markKernelBuilt(new Orchestrator(options));
+    const marked = markKernelBuilt(new AgentRuntime(options));
     const passed = await streamOutcome(
       marked.chatStream({ userMessage: 'Hallo', sessionScope: 'refusal-orch-stream-marked' }),
     );
     assert.equal(passed.failure, undefined);
-    assert.equal(model.requests.length, 1, 'the marked orchestrator reaches its model');
+    assert.equal(model.requests.length, 1, 'the marked agent runtime reaches its model');
     assert.ok(passed.events.some((event) => event.type === 'done'));
   });
 
@@ -371,7 +371,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
         discretion: createDiscretionTurnState({}),
         turn: { turnId: 'turn-refusal', agentSlug: 'hr', turnDate: '2026-12-09' },
       };
-      const orchestrator = {
+      const agentRuntime = {
         agentId: 'hr',
         offeredToolNames: () => new Set([HR_RECORDS_TOOL]),
         takeVerificationContext: () => context,
@@ -391,7 +391,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
             iterations: 1,
           } as ChatStreamEvent;
         },
-      } as unknown as Orchestrator;
+      } as unknown as AgentRuntime;
       const pipeline = {
         verify: async (input: { hrReader?: OdooReader }) => {
           try {
@@ -408,7 +408,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
         },
       } as unknown as VerifierPipeline;
       const service = new VerifierService({
-        orchestrator,
+        agentRuntime,
         pipeline,
         enabled: true,
         mode: 'shadow',
@@ -591,7 +591,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
 });
 
 describe('ADR-0447 rule 10 — the kernel factories under src/ built without the marker', () => {
-  it('createOrchestratorDispatcher: the channel attestation refuses the turn', async (t) => {
+  it('createChannelDispatcher: the channel attestation refuses the turn', async (t) => {
     const watch = watchErrors(t);
     const inner = countingAgent();
     const deps = {
@@ -605,14 +605,14 @@ describe('ADR-0447 rule 10 — the kernel factories under src/ built without the
       channelId: 'de.byte5.channel.teams',
     };
     await assert.rejects(
-      drain(createOrchestratorDispatcher(deps).streamTurn(turn)),
+      drain(createChannelDispatcher(deps).streamTurn(turn)),
       refusalOf('channel dispatcher'),
     );
     assert.equal(inner.turns(), 0);
     assertAudited(watch.audit(), 'channel dispatcher');
 
     const events = await drain(
-      createOrchestratorDispatcher({ ...deps, markKernelBuilt }).streamTurn(turn),
+      createChannelDispatcher({ ...deps, markKernelBuilt }).streamTurn(turn),
     );
     assert.equal(events.at(-1)?.type, 'done');
     assert.equal(inner.turns(), 1);
@@ -828,7 +828,7 @@ describe('ADR-0447 rule 10 — the kernel factories under src/ built without the
         id === 'agent-1'
           ? {
               agent: { id, status: 'enabled', slug: 'nora' },
-              built: { orchestrator: grants as never },
+              built: { agentRuntime: grants as never },
             }
           : undefined,
     };

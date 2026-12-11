@@ -242,7 +242,7 @@ export interface PlanItem {
  *
  *  - `core`: `/memories/core/…`, shared by every agent.
  *  - `rules`: `/memories/_rules/…` (durable rules, a top-level `_*` tree).
- *  - `agent`: the agent's own tree `/memories/orchestrators/<slug>/…`.
+ *  - `agent`: the agent's own tree `/memories/private/<slug>/…`.
  *  - `transcript`: a session transcript `/memories/sessions/<scope>/…`,
  *    written by the middleware for a turn in `context`.
  *  - `chat-session`: `/memories/chat-sessions/…` for a turn in `context`.

@@ -52,15 +52,15 @@ describe('#1389 — resolvePrices', () => {
 
   it('counts unpriced calls on the totals and their rows, and keeps them out of the costs', () => {
     const groups: ZeroCostGroup[] = [
-      { model: 'llama3.3:70b', sourceKey: 'orchestrator', calls: 3 },
+      { model: 'llama3.3:70b', sourceKey: 'agent-runtime', calls: 3 },
       { model: 'llama3.3:70b', sourceKey: 'fact-extractor', calls: 2 },
-      { model: 'mystery-model', sourceKey: 'orchestrator', calls: 1 },
+      { model: 'mystery-model', sourceKey: 'agent-runtime', calls: 1 },
     ];
     const r = resolvePrices(
       {
         totalsCostUsd: 1.5,
         byModel: [row('claude-sonnet-5-5', 1.5, 4), row('llama3.3:70b', 0, 5), row('mystery-model', 0, 1)],
-        bySource: [row('orchestrator', 1.5, 8), row('fact-extractor', 0, 2)],
+        bySource: [row('agent-runtime', 1.5, 8), row('fact-extractor', 0, 2)],
         timeSeries: [{ bucket: T0, costUsd: 1.5, calls: 10 }],
       },
       groups,
@@ -72,7 +72,7 @@ describe('#1389 — resolvePrices', () => {
     assert.equal(r.byModel.find((m) => m.key === 'llama3.3:70b')?.unpricedCalls, 5);
     assert.equal(r.byModel.find((m) => m.key === 'mystery-model')?.unpricedCalls, 1);
     assert.equal(r.byModel.find((m) => m.key === 'claude-sonnet-5-5')?.unpricedCalls, undefined);
-    assert.equal(r.bySource.find((s) => s.key === 'orchestrator')?.unpricedCalls, 4);
+    assert.equal(r.bySource.find((s) => s.key === 'agent-runtime')?.unpricedCalls, 4);
     assert.equal(r.bySource.find((s) => s.key === 'fact-extractor')?.unpricedCalls, 2);
     assert.deepEqual(r.timeSeries, [{ bucket: T0, costUsd: 1.5, calls: 10 }]);
   });

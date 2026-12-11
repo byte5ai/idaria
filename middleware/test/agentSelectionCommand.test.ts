@@ -2,10 +2,10 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { parseAgentCommand } from '../packages/harness-channel-sdk/src/agentCommand.js';
-import { KernelAgentSelectionService } from '../packages/harness-orchestrator/src/management/agentSelection.js';
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import type { AgentSelectionRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+import { KernelAgentSelectionService } from '../packages/harness-agent-runtime/src/management/agentSelection.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import type { AgentSelectionRow } from '../packages/harness-agent-runtime/src/registry/routingTables.js';
 import { managementChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
@@ -158,7 +158,7 @@ describe('managementChatAgent — the ChatAgent a channel gets from routing', ()
   });
 
   it('on a refusal it answers with the notice from system, and /agent still works', async () => {
-    const { buildSystemNotice } = await import('../packages/harness-orchestrator/src/management/systemNotices.js');
+    const { buildSystemNotice } = await import('../packages/harness-agent-runtime/src/management/systemNotices.js');
     const h = harness([agent('mira', 'Mira')]);
     const refused = managementChatAgent(undefined, { ...context, selection: h.service }, buildSystemNotice('no_agent'));
     const answer = await refused.chat({ userMessage: 'Hallo?' });

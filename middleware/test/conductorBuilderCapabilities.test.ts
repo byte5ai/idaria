@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 import type { WorkflowGraph } from '@idaria/conductor-core';
 
 import { ConductorBuilderAgent } from '../src/conductor/builderAgent.js';
@@ -108,9 +108,9 @@ describe('collectPersonSuggestions', () => {
   });
 });
 
-// ── end-to-end through the agent seam (stub orchestrator) ───────────────────
+// ── end-to-end through the agent seam (stub agent runtime) ───────────────────
 
-function registryReturning(text: string, calls: string[] = []): () => OrchestratorRegistry {
+function registryReturning(text: string, calls: string[] = []): () => AgentRuntimeRegistry {
   const entry = {
     agent: { slug: 'fallback', name: 'Fallback' },
     built: { bundle: { agent: { chat: async (args: { userMessage: string }) => { calls.push(args.userMessage); return { text }; } } } },
@@ -120,7 +120,7 @@ function registryReturning(text: string, calls: string[] = []): () => Orchestrat
       instanceDefaultSlug: () => 'fallback',
       get: (slug: string) => (slug === 'fallback' ? entry : undefined),
       list: () => [entry],
-    }) as unknown as OrchestratorRegistry;
+    }) as unknown as AgentRuntimeRegistry;
 }
 
 describe('ConductorBuilderAgent capability + people fields', () => {

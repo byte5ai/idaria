@@ -2,7 +2,7 @@
  * #1863 — an entry a user corrected on `/memories` reaches recall as the
  * user's latest word: it carries the day of the correction and the
  * "vom Nutzer korrigiert" marker, other entries carry their date, and the
- * orchestrator's trust rules let the corrected entry outrank older turns and
+ * agent runtime's trust rules let the corrected entry outrank older turns and
  * notes. Only a content change stamps the correction.
  */
 import { strict as assert } from 'node:assert';

@@ -203,9 +203,9 @@ COPY --chown=node:node middleware/src/profileSnapshots/migrations ./dist/profile
 # Conductor migrations (Spec 005) — tsc skips .sql, so copy them next to the
 # compiled migrator (runConductorMigrations scans dist/conductor/migrations).
 COPY --chown=node:node middleware/src/conductor/migrations ./dist/conductor/migrations
-# Multi-orchestrator runtime migrations — runMultiOrchestratorMigrations
+# Multi-agent runtime migrations — applyCoreMigrations
 # (in @idaria/orchestrator) scans this dir. Top-level location matches the
-# spec convention (specs/001-multi-orchestrator-runtime/data-model.md); the
+# spec convention (specs/001-multi-agent-runtime/data-model.md); the
 # runner's defaultMigrationsDir resolves ../../../../migrations relative to
 # the compiled migrator.js, which lands here in the Docker layout.
 COPY --chown=node:node middleware/migrations ./migrations

@@ -266,7 +266,7 @@ describe('#1096 configurable tail size', () => {
 });
 
 describe('#1096 tail size is reachable from the plugin store', () => {
-  const PKG_ROOT = new URL('../packages/harness-orchestrator-extras/', import.meta.url);
+  const PKG_ROOT = new URL('../packages/harness-agent-runtime-extras/', import.meta.url);
 
   it('declares context_tail_size in the manifest it reads', async () => {
     // The tail length decides how much of the running conversation the model
@@ -316,7 +316,7 @@ describe('#1096 tail size is reachable from the plugin store', () => {
     const provided = new Map<string, unknown>();
     const ctx = {
       agentId: '@idaria/orchestrator-extras',
-      domain: 'orchestrator',
+      domain: 'agent-runtime',
       smokeMode: false,
       secrets: { get: async (): Promise<undefined> => undefined },
       config: { get: (key: string): unknown => config[key] },

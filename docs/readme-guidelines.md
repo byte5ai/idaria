@@ -38,7 +38,7 @@ it:
 - Lead with what the reader gets, as an active verb addressed to them: "Follow a
   run step by step", "Connect Microsoft 365 …", "Describe an agent in plain
   words, and the Builder …". Avoid opening with a technical subject
-  ("`create_xlsx` writes …", "An orchestrator routes …") or a bare noun list.
+  ("`create_xlsx` writes …", "An agent runtime routes …") or a bare noun list.
 - Encode a default as an action, not a qualifier: "Switch it on, and idaria
   checks …" rather than "Optional and off by default. Once switched on, it
   checks …" or a trailing "Opt-in.".

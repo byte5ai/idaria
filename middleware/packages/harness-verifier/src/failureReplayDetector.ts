@@ -1,7 +1,7 @@
 import type { Claim, ClaimVerdict, VerifierInput } from './claimTypes.js';
 
 /**
- * Catches a class of orchestrator failures that the extractor+checker path
+ * Catches a class of agent runtime failures that the extractor+checker path
  * misses: the bot reads its own prior-failure phrases out of the FTS /
  * context block and replays them in the current turn, without actually
  * attempting the operation.
@@ -52,7 +52,7 @@ import type { Claim, ClaimVerdict, VerifierInput } from './claimTypes.js';
  *
  * Every synthesised verdict refers to a pseudo-Claim with
  * `expectedSource: 'unknown'` and the matched phrase as `text`, so the
- * aggregator / correction-prompt can still quote it back to the orchestrator.
+ * aggregator / correction-prompt can still quote it back to the agent runtime.
  */
 
 /**

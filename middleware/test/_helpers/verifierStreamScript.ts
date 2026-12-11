@@ -1,5 +1,5 @@
 /**
- * Scripted orchestrator turns for the `enforce` stream tests: live telemetry
+ * Scripted agent runtime turns for the `enforce` stream tests: live telemetry
  * interleaved with content that states the figure the fixture verdicts are
  * about (`AMOUNT_TEXT`), ending in a `done`. Shared by the stream suites so
  * they assert against one script.
@@ -30,7 +30,7 @@ export const DISCLOSURE = {
   operatorNote: 'Bei Fragen: Support-Team.',
 };
 
-/** The block the orchestrator folds into a first turn's `done.answer`. */
+/** The block the agent runtime folds into a first turn's `done.answer`. */
 export const DISCLOSURE_BLOCK = `${DISCLOSURE.text}\n\n${DISCLOSURE.operatorNote}`;
 
 export function done(extra: Partial<DoneEvent> = {}, answer = ANSWER): DoneEvent {

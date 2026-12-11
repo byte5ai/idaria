@@ -28,8 +28,8 @@ import { strict as assert } from 'node:assert';
 
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
-import { SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { RunTraceOutcomeStats } from '../packages/harness-orchestrator/src/runTraceObservability.js';
+import { SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { RunTraceOutcomeStats } from '../packages/harness-agent-runtime/src/runTraceObservability.js';
 import type { RunTracePayload } from '../packages/harness-channel-sdk/src/chatAgent.js';
 
 function payload(over: Partial<RunTracePayload> = {}): RunTracePayload {
@@ -40,7 +40,7 @@ function payload(over: Partial<RunTracePayload> = {}): RunTracePayload {
     durationMs: 2000,
     status: 'success',
     iterations: 1,
-    orchestratorToolCalls: [],
+    agentToolCalls: [],
     agentInvocations: [],
     model: 'claude-sonnet-4-5-20250929',
     provider: 'anthropic',
@@ -197,7 +197,7 @@ describe('#684 — run-trace ingest is best-effort, and every drop is observable
     const store = new InMemoryMemoryStore();
     const logger = new SessionLogger(store, undefined, undefined, undefined, stats);
 
-    // No `runTrace`: the orchestrator collected nothing. That is not telemetry
+    // No `runTrace`: the agent runtime collected nothing. That is not telemetry
     // loss, and counting it would make the drop total meaningless.
     await logger.log(ENTRY);
 

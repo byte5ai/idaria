@@ -55,7 +55,7 @@ describe('OM-100b — last-turn outcome', () => {
     );
     assert.equal(
       classifyTurnError(new Error('provider exploded')).errorCode,
-      'orchestrator_failure',
+      'agent_runtime_failure',
     );
   });
 
@@ -90,7 +90,7 @@ describe('OM-100b — last-turn outcome', () => {
     assert.equal(getLastTurnOutcome()?.status, 'ok');
     recordTurnFailure(new Error('provider exploded'));
     assert.equal(getLastTurnOutcome()?.status, 'failed');
-    assert.equal(getLastTurnOutcome()?.errorCode, 'orchestrator_failure');
+    assert.equal(getLastTurnOutcome()?.errorCode, 'agent_runtime_failure');
   });
 
   it('serves null over HTTP before any turn and the outcome afterwards', async () => {

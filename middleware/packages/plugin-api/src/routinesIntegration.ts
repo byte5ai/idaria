@@ -121,7 +121,7 @@ export interface RoutinesIntegration {
    * the first turn's principal (#1016 guards the resulting staleness on the
    * subscription-CLI path). Prefer {@link RoutinesIntegration.beginRoutineTurn}
    * whenever the caller can wrap the turn body; this entry point exists for
-   * adapters that hand control to the orchestrator and cannot.
+   * adapters that hand control to the agent runtime and cannot.
    */
   captureRoutineTurn(info: RoutineTurnInput): void;
 

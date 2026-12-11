@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 
-import { ToolOutputHold } from '../packages/harness-orchestrator/src/toolOutputHold.js';
+import { ToolOutputHold } from '../packages/harness-agent-runtime/src/toolOutputHold.js';
 
 const result = (id: string, output: string): ChatStreamEvent => ({ type: 'tool_result', id, output, durationMs: 1 });
 const sub = (parentId: string, id: string, output: string): ChatStreamEvent => ({

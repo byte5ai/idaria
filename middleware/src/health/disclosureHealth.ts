@@ -31,7 +31,7 @@
 /**
  * ServiceRegistry name `@idaria/orchestrator` publishes the posture under.
  * Structural contract — the literal is spelled in
- * `packages/harness-orchestrator/src/aiDisclosurePosture.ts` too; keep the two
+ * `packages/harness-agent-runtime/src/aiDisclosurePosture.ts` too; keep the two
  * in sync.
  */
 export const AI_DISCLOSURE_POSTURE_SERVICE = 'aiDisclosurePosture';
@@ -51,7 +51,7 @@ export interface DisclosureChannelPosture {
   readonly effective: boolean;
 }
 
-/** The posture object the orchestrator plugin publishes. */
+/** The posture object the agent runtime plugin publishes. */
 export interface AiDisclosurePostureStatus {
   readonly source: 'default' | 'operator';
   readonly defaultLevel: DisclosureLevel;
@@ -67,7 +67,7 @@ export interface AiDisclosurePostureStatus {
 
 /** The `/health` projection. */
 export interface DisclosureHealth {
-  /** `false` when no orchestrator is active to publish a posture — reported
+  /** `false` when no agent runtime is active to publish a posture — reported
    *  rather than guessed, since "we could not read it" and "it is at the
    *  delivered state" are different facts and only one of them is reassuring. */
   known: boolean;
@@ -96,7 +96,7 @@ const UNKNOWN: DisclosureHealth = {
   inertOverrides: [],
   frequency: 'channel_default',
   warnings: [
-    'no orchestrator is active, so the AI-marking posture could not be read',
+    'no agent runtime is active, so the AI-marking posture could not be read',
   ],
 };
 
@@ -105,7 +105,7 @@ const UNKNOWN: DisclosureHealth = {
  *
  * A missing service is NOT reported as healthy. That is the specific lie the
  * neighbouring KG snapshot exists to prevent, and repeating it here would mean
- * an instance with no orchestrator answers "marking at the delivered state"
+ * an instance with no agent runtime answers "marking at the delivered state"
  * when in truth nothing was asked.
  */
 export function buildDisclosureHealth(

@@ -7,7 +7,7 @@
  *
  * Nothing here deploys or rolls back: a rollback is the `publish_rollback`
  * tool with its owner/grant check (`publishAccess.ts`). Postgres only — the
- * in-memory store lives inside the orchestrator plugin's process state and
+ * in-memory store lives inside the agent runtime plugin's process state and
  * is not readable from here; without a pool both routes answer 503
  * `publish_admin.unavailable`.
  */

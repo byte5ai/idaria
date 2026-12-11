@@ -15,8 +15,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { currentExecutionContext, recordUsage, type ModelExecutionContext } from '../packages/harness-usage-telemetry/src/index.js';
 import { batchContextId, createBatchTriggerSync, KernelBatchJobRegistry } from '../src/triggers/batchJobs.js';
 import { DEFAULT_TRIGGER_LIMITS, parseActions } from '../src/triggers/triggerPolicy.js';
@@ -101,7 +101,7 @@ describe('#2082 batch jobs as agent batch triggers (pg)', { skip: !pgAvailable }
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     const config = new ConfigStore(pool);
     for (const slug of ['erika', 'otto']) agents.push({ id: (await config.createAgent({ slug, name: slug })).id, slug });
     unregister = registry.register(job);

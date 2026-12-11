@@ -2,7 +2,7 @@
  * ADR 0413 — a system function brings no model-facing tools.
  *
  * A tool reaches an agent only through a grant of its owning plugin
- * (`Orchestrator.isToolGranted`, ADR 0366), and only capability plugins can be
+ * (`AgentRuntime.isToolGranted`, ADR 0366), and only capability plugins can be
  * granted (`not_a_capability_plugin`, #2054). A tool a system function registers
  * through `ctx.tools.register` is therefore offered to no base-only agent and to
  * no agent with a grant set, except one that still carries a grant row for the

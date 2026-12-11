@@ -4,21 +4,21 @@ import { after, describe, it } from 'node:test';
 import { shutdownUsageRecorder } from '@idaria/usage-telemetry';
 import { Pool } from 'pg';
 
-import { activate } from '../../packages/harness-orchestrator/src/plugin.js';
+import { activate } from '../../packages/harness-agent-runtime/src/plugin.js';
 import { fakePluginContext } from '../_helpers/fakePluginContext.js';
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
-import { agentDeps, cliOrchestratorConfig, orchestratorKernelServices } from './orchestratorActivateFixture.js';
+import { agentDeps, cliAgentRuntimeConfig, agentRuntimeKernelServices } from './agentRuntimeActivateFixture.js';
 
 /**
  * OM-104 / #1077 — the registry half of the `cli_turn_seconds` forward.
  *
- * With a Postgres pool the orchestrator plugin also builds the multi-agent
- * `OrchestratorRegistry`, and hands it the platform runtime defaults every
+ * With a Postgres pool the agent runtime plugin also builds the multi-agent
+ * `AgentRuntimeRegistry`, and hands it the platform runtime defaults every
  * registry-built Agent inherits. `cli_turn_seconds` is one of them
  * (`plugin.ts`, the registry `defaultRuntimeConfig`). This drives the REAL
  * `activate()` against a real database — it applies the core migration ledger
- * itself — reads the value back off the published `orchestratorRegistry@1`,
+ * itself — reads the value back off the published `agentRuntimeRegistry@1`,
  * and then checks the `spawnTimeoutMs` of an Agent the registry actually
  * builds from an `agents` row. With a database every Agent, the web chat's
  * fallback included, is built there; until #1077 `registry/applyDiff.ts`
@@ -71,15 +71,15 @@ async function observeRegistry(cliTurnSeconds: string): Promise<RegistryObservat
     options: `-c search_path=${SCHEMA}`,
   });
   const { ctx, provided, logs } = fakePluginContext({
-    config: cliOrchestratorConfig({ cli_turn_seconds: cliTurnSeconds }),
-    services: { ...orchestratorKernelServices(), graphPool },
+    config: cliAgentRuntimeConfig({ cli_turn_seconds: cliTurnSeconds }),
+    services: { ...agentRuntimeKernelServices(), graphPool },
   });
   const handle = await activate(ctx);
   try {
-    const registry = provided.get('orchestratorRegistry') as RegistryUnderTest | undefined;
+    const registry = provided.get('agentRuntimeRegistry') as RegistryUnderTest | undefined;
     assert.ok(
       registry,
-      `orchestratorRegistry@1 must be published; plugin said: ${logs.filter((l) => l.includes('Registry')).join(' | ')}`,
+      `agentRuntimeRegistry@1 must be published; plugin said: ${logs.filter((l) => l.includes('Registry')).join(' | ')}`,
     );
     // `activate()` applied the migrations, so the table exists now. A fresh
     // schema has no agents; add one and let the registry build it.
@@ -101,7 +101,7 @@ async function observeRegistry(cliTurnSeconds: string): Promise<RegistryObservat
   }
 }
 
-describe('OM-104 — cli_turn_seconds reaches the orchestrator registry', () => {
+describe('OM-104 — cli_turn_seconds reaches the agent runtime registry', () => {
   it('hands the configured budget to the registry defaults and the agents it builds', {
     skip: pgAvailable ? false : 'no test Postgres reachable',
   }, async () => {
@@ -110,7 +110,7 @@ describe('OM-104 — cli_turn_seconds reaches the orchestrator registry', () => 
     // The sibling budget travels the same way; a regression that dropped the
     // whole spread would show here too.
     assert.equal(defaults['model'], 'opus-cli');
-    // `deps` only exists on the CliChatAgent; on the orchestrator it is
+    // `deps` only exists on the CliChatAgent; on the agent runtime it is
     // undefined and this assertion would fail rather than pass vacuously.
     assert.ok(builtAgentDeps, 'the registry-built agent must be the CLI runtime');
     assert.equal(builtAgentDeps['spawnTimeoutMs'], 240_000);

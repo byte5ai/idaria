@@ -1,5 +1,5 @@
 // A scripted model at the provider seam: records every request the
-// orchestrator sends and answers from a queue (text, or one tool call).
+// agent runtime sends and answers from a queue (text, or one tool call).
 
 import { admitModelCall, type LlmProvider, type LlmRequest, type LlmResponse } from '@idaria/llm-provider';
 

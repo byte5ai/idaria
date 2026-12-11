@@ -38,7 +38,7 @@ import {
   type HelperOutOfService,
   type McpServerRow,
   DEFAULT_MODEL_POLICY,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   type WorkingModeLinkRow,
   type ScheduleRow,
   type SkillRow,
@@ -204,8 +204,8 @@ export interface AgentBuilderRouterOptions {
    *  change is logged only. */
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
   readonly getGraphStore: () => AgentGraphStore | undefined;
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
-  /** The orchestrator's single configured LLM provider id (live-read from the
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
+  /** The agent runtime's single configured LLM provider id (live-read from the
    *  installed `@idaria/orchestrator` config, default `anthropic`). Scopes
    *  per-Agent / helper model writes to this provider so a cross-provider
    *  pick is rejected instead of silently dropped at build (issue #296). */
@@ -391,7 +391,7 @@ export interface AgentBuilderRouterOptions {
 interface Live {
   readonly config: ConfigStore;
   readonly graph: AgentGraphStore;
-  readonly registry: OrchestratorRegistry | undefined;
+  readonly registry: AgentRuntimeRegistry | undefined;
 }
 
 interface SkillVerdictField {
@@ -402,7 +402,7 @@ interface SkillVerdictField {
 
 const EMPTY_SKILL_VERDICTS = new Map<string, SkillVerdictRow>();
 
-/** Adapter from the orchestrator's model-scoped verdict methods to the
+/** Adapter from the agent runtime's model-scoped verdict methods to the
  *  `LlmVerdictStore` port `skillVerdictLlmVerifier.ts` depends on. */
 function llmVerdictStoreFor(l: Live): LlmVerdictStore {
   return {
@@ -487,7 +487,7 @@ export function createAgentBuilderRouter(
       : {}),
     ...(options.mcpCallGuard ? { guard: options.mcpCallGuard } : {}),
     // Resolve Vault-backed config (stdio env + http secret headers) and OAuth
-    // tokens at connect time — the SAME provider the orchestrator's manager
+    // tokens at connect time — the SAME provider the agent runtime's manager
     // gets. Without it, discover/test-call spawn stdio servers with NO env, so
     // a server needing credentials dies with "-32000 Connection closed" even
     // though its config is saved (epic #459).
@@ -818,7 +818,7 @@ export function createAgentBuilderRouter(
     const config = options.getConfigStore();
     const graph = options.getGraphStore();
     if (!config || !graph) {
-      res.status(503).json({ error: 'multi_orchestrator_unavailable' });
+      res.status(503).json({ error: 'management_layer_unavailable' });
       return undefined;
     }
     return { config, graph, registry: options.getRegistry() };
@@ -1282,7 +1282,7 @@ export function createAgentBuilderRouter(
           return;
         }
         assertWorkingModeAllowed(agent, skill);
-        // A working mode drives the TOP-LEVEL orchestrator with its full
+        // A working mode drives the TOP-LEVEL agent runtime with its full
         // tool access — a bigger blast radius than a scoped helper skill
         // grant. Re-scan at attach time (not just import time), same
         // warn-only guard as Wave 5; the UI surfaces `risks` before the
@@ -1966,7 +1966,7 @@ export function createAgentBuilderRouter(
   });
 
   /** Enable/disable a server (issue #460). Disabling does not delete grants;
-   *  the registry reload drops the server's tools from live orchestrators. */
+   *  the registry reload drops the server's tools from live agent runtimes. */
   router.patch('/mcp-servers/:id', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -3072,30 +3072,30 @@ export function createAgentBuilderRouter(
     }
   });
 
-  // ── orchestrator MCP grants from the Control Center (epic #459 W8) ────────
+  // ── agent runtime MCP grants from the Control Center (epic #459 W8) ────────
   // The missing "make it usable" step: registering + scanning a server only
   // makes its tools available; they still have to be GRANTED to the
-  // orchestrator that handles a chat. This is the same grant the Builder
+  // agent runtime that handles a chat. This is the same grant the Builder
   // canvas creates (same fail-closed gate), reachable without the canvas.
 
-  router.get('/mcp-orchestrators', async (_req: Request, res: Response) => {
+  router.get('/mcp-agent-runtimes', async (_req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
       const agents = await l.config.listAgents();
-      res.json({ orchestrators: agents.map((a) => ({ id: a.id, slug: a.slug, name: a.name })) });
+      res.json({ agentRuntimes: agents.map((a) => ({ id: a.id, slug: a.slug, name: a.name })) });
     } catch (err) {
       fail(res, err);
     }
   });
 
-  /** Grant one server tool to an orchestrator (top-level agent), or — with
+  /** Grant one server tool to an agent runtime (top-level agent), or — with
    *  `toolNames: string[]` — replace the agent's whole tool allowlist for that
    *  server (issue #862). The allowlist IS the set of `agent_tool_grants` rows
    *  for the (agent, server) pair; there is no separate allowlist storage.
    *  Every tool that would be granted runs the same fail-closed verdict gate
    *  as the canvas BEFORE any row is written; one rejection aborts the whole
-   *  edit. Then reloads so the orchestrator picks the change up on its next
+   *  edit. Then reloads so the agent runtime picks the change up on its next
    *  turn.
    *
    *  `delegation` (optional, 'service' | 'per_user') sets the SERVER's
@@ -3131,7 +3131,7 @@ export function createAgentBuilderRouter(
       }
       const agent = (await l.config.listAgents()).find((a) => a.slug === agentSlug);
       if (!agent) {
-        res.status(404).json({ error: 'orchestrator_not_found', agentSlug });
+        res.status(404).json({ error: 'agent_not_found', agentSlug });
         return;
       }
       assertArchetypeAllows(agent, 'tool_grant');
@@ -4024,10 +4024,10 @@ async function assertMcpToolAllowed(
 
 // ── helpers (#2050) ─────────────────────────────────────────────────
 
-/** The built orchestrator of `agent`, when the registry holds it (an enabled,
+/** The built agent runtime of `agent`, when the registry holds it (an enabled,
  *  activated agent). The capability and tool-name checks need it. */
-function builtOrchestratorOf(l: Live, agent: AgentRow) {
-  return l.registry?.get(agent.slug)?.built.orchestrator;
+function builtAgentRuntimeOf(l: Live, agent: AgentRow) {
+  return l.registry?.get(agent.slug)?.built.agentRuntime;
 }
 
 /**
@@ -4037,7 +4037,7 @@ function builtOrchestratorOf(l: Live, agent: AgentRow) {
  * in which case the runtime check refuses a collision when it is.
  */
 function reservedToolNamesFor(l: Live, agent: AgentRow): ReadonlySet<string> {
-  const orch = builtOrchestratorOf(l, agent);
+  const orch = builtAgentRuntimeOf(l, agent);
   if (!orch) return new Set();
   return new Set([
     ...orch
@@ -4104,7 +4104,7 @@ async function assertHelperGrantHeldByAgent(
     }
     return;
   }
-  const orch = builtOrchestratorOf(l, agent);
+  const orch = builtAgentRuntimeOf(l, agent);
   if (orch && !orch.holdsNativeTool(grant.toolRef)) {
     throw new HelperRefusalError(
       'helper_grant_not_held_by_agent',
@@ -4318,7 +4318,7 @@ function assembleGraph(
   grants: readonly ToolGrantRow[],
   servers: readonly McpServerRow[],
   schedules: readonly ScheduleRow[],
-  registry: OrchestratorRegistry | undefined,
+  registry: AgentRuntimeRegistry | undefined,
   workingModeLinks: readonly WorkingModeLinkRow[] = [],
   outOfService: ReadonlyMap<string, HelperOutOfService> = new Map(),
 ) {
@@ -4411,8 +4411,8 @@ function assembleGraph(
  * tests so the `effectiveModel` surface stays covered without spinning up
  * the express app.
  */
-export function agentNode(a: AgentRow, registry: OrchestratorRegistry | undefined) {
-  // Issue #296 acceptance #4 — surface the orchestrator model the registry
+export function agentNode(a: AgentRow, registry: AgentRuntimeRegistry | undefined) {
+  // Issue #296 acceptance #4 — surface the agent runtime model the registry
   // actually resolved for this Agent (per-Agent overlay applied to the
   // platform default). Absent when the registry has not yet built the Agent
   // (in-memory bootstrap / Agent disabled); UI then shows just the persisted

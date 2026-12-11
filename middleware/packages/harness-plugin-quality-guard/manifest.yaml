@@ -27,7 +27,7 @@ lifecycle:
 
 # ---------------------------------------------------------------------------
 # Setup fields. The operator can configure GLOBAL defaults — these apply when
-# the orchestrator calls `responseGuard.getRules` without a profile-quality
+# the agent runtime calls `responseGuard.getRules` without a profile-quality
 # override. Per-profile overrides land via AGENT.md frontmatter (Phase 2.1)
 # or via the legacy `agent_overrides` map below.
 #

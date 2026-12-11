@@ -17,29 +17,29 @@ import { PassThrough } from 'node:stream';
 import type { KnowledgeGraph, ProcessMemoryService, ProcessRecord, RecalledContext } from '@idaria/plugin-api';
 
 import type { ChatStreamEvent, ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { type CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionAuditEntry, DiscretionPort, LabelSubjectKind } from '../../packages/harness-orchestrator/src/discretion/port.js';
+import { type CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionAuditEntry, DiscretionPort, LabelSubjectKind } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import {
   addTurnLabels,
   createDiscretionTurnState,
   currentTurnLabels,
-} from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
+} from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
 import {
   createEditProcessHandler,
   createQueryProcessesHandler,
   createWriteProcessHandler,
-} from '../../packages/harness-orchestrator/src/tools/processMemoryTool.js';
-import { labelProcessMemory } from '../../packages/harness-orchestrator/src/discretion/labelledProcessMemory.js';
+} from '../../packages/harness-agent-runtime/src/tools/processMemoryTool.js';
+import { labelProcessMemory } from '../../packages/harness-agent-runtime/src/discretion/labelledProcessMemory.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
-import { enforcedVerifiedStream } from '../../packages/harness-orchestrator/src/verifierDelivery.js';
-import { answerWithheldText } from '../../packages/harness-orchestrator/src/discretion/disclosure.js';
+import { enforcedVerifiedStream } from '../../packages/harness-agent-runtime/src/verifierDelivery.js';
+import { answerWithheldText } from '../../packages/harness-agent-runtime/src/discretion/disclosure.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurnSrc.js';
-import { CliChatAgent, Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { CliChatAgent, AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_DM = 'teams:dm-hr';
 const hrReaders = readersOf(['hr-mgr', 'p']);
@@ -115,10 +115,10 @@ interface Setup {
   readonly seed?: Array<[LabelSubjectKind, string, LabelSet]>;
 }
 
-function build(setup: Setup, extra: Partial<OrchestratorOptions> = {}) {
+function build(setup: Setup, extra: Partial<AgentRuntimeOptions> = {}) {
   const { port, audits } = fakePort(setup.seed);
   const model = scriptedModel([text(ANSWER)]);
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
@@ -138,8 +138,8 @@ function build(setup: Setup, extra: Partial<OrchestratorOptions> = {}) {
       }),
     },
     ...extra,
-  } as unknown as OrchestratorOptions);
-  return { orchestrator, audits };
+  } as unknown as AgentRuntimeOptions);
+  return { agentRuntime, audits };
 }
 
 const planFromHr: Setup = {
@@ -158,12 +158,12 @@ function isRecallCard(e: { type: string; channel?: string }): boolean {
   return e.type === 'turn_annotation' && e.channel === 'kg_recall';
 }
 
-async function streamInProcess(setup: Setup, members: string[], extra: Partial<OrchestratorOptions> = {}) {
-  const { orchestrator } = build(setup, extra);
+async function streamInProcess(setup: Setup, members: string[], extra: Partial<AgentRuntimeOptions> = {}) {
+  const { agentRuntime } = build(setup, extra);
   const { input, participants } = groupTurn(members);
   const events: ChatStreamEvent[] = [];
   await turnContext.runWithChatParticipants(participants as never, async () => {
-    for await (const ev of orchestrator.chatStream(input)) events.push(ev);
+    for await (const ev of agentRuntime.chatStream(input)) events.push(ev);
   });
   return events;
 }
@@ -177,9 +177,9 @@ describe('recalled plans and processes carry discretion labels (#2194)', () => {
     assert.equal(done.answer.includes('Aufhebungsvertrag'), false, 'the answer is withheld');
 
     // The buffered path (Teams) drops the card with the withheld answer.
-    const { orchestrator, audits } = build(planFromHr);
+    const { agentRuntime, audits } = build(planFromHr);
     const { input, participants } = groupTurn(['hr-mgr', 's1']);
-    const result = await turnContext.runWithChatParticipants(participants as never, () => orchestrator.chat(input));
+    const result = await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
     assert.equal(result.text.includes('Aufhebungsvertrag'), false);
     assert.equal((result as { recalled?: unknown }).recalled, undefined);
     assert.ok(audits.some((a) => a.egress === 'people' && !a.allowed));
@@ -327,7 +327,7 @@ const CLI_TOOL_LINES = [
 let cliLines: readonly string[] = CLI_LINES;
 
 function cliAgentFor(
-  orchestrator: Orchestrator,
+  agentRuntime: AgentRuntime,
   wired: boolean,
   extra: Partial<CliChatAgentDeps> = {},
 ): CliChatAgent {
@@ -340,12 +340,12 @@ function cliAgentFor(
       }) as never,
     resolveCliVersion: async () => '2.1.187',
     logger: { info: () => undefined, warn: () => undefined },
-    recallContext: (input) => orchestrator.recallCliContext(input),
+    recallContext: (input) => agentRuntime.recallCliContext(input),
     ...(wired
       ? {
-          discretionTurnFields: (input: ChatTurnInput) => orchestrator.cliDiscretionTurnFields(input),
-          guardAnswer: (answer: string, input: ChatTurnInput) => orchestrator.guardCliAnswer(answer, input),
-          egressRefusesNow: () => orchestrator.egressRefusesNow(),
+          discretionTurnFields: (input: ChatTurnInput) => agentRuntime.cliDiscretionTurnFields(input),
+          guardAnswer: (answer: string, input: ChatTurnInput) => agentRuntime.guardCliAnswer(answer, input),
+          egressRefusesNow: () => agentRuntime.egressRefusesNow(),
         }
       : {}),
     spawnFn: (() => {
@@ -374,8 +374,8 @@ function cliAgentFor(
 }
 
 async function streamCli(setup: Setup, members: string[], wired = true, extra: Partial<CliChatAgentDeps> = {}) {
-  const { orchestrator } = build(setup);
-  const agent = cliAgentFor(orchestrator, wired, extra);
+  const { agentRuntime } = build(setup);
+  const agent = cliAgentFor(agentRuntime, wired, extra);
   const { input, participants } = groupTurn(members);
   const events: ChatStreamEvent[] = [];
   await turnContext.runWithChatParticipants(participants as never, async () => {
@@ -414,7 +414,7 @@ describe('a CLI turn runs with the in-process discretion state (#2194)', () => {
   });
 
   it('ADR-0379: a CLI turn knows where it runs for a consultation and carries its contributions', async () => {
-    const { orchestrator } = build(planFromHr);
+    const { agentRuntime } = build(planFromHr);
     const contribution = {
       id: 'c1',
       speaker: { kind: 'agent', agentId: 'b', slug: 'ben', displayName: 'Ben' },
@@ -422,9 +422,9 @@ describe('a CLI turn runs with the in-process discretion state (#2194)', () => {
       status: 'delivered',
     } as const;
     const origins: unknown[] = [];
-    const agent = cliAgentFor(orchestrator, true, {
+    const agent = cliAgentFor(agentRuntime, true, {
       discretionTurnFields: async (input) => {
-        const fields = await orchestrator.cliDiscretionTurnFields(input);
+        const fields = await agentRuntime.cliDiscretionTurnFields(input);
         origins.push(fields.consultation?.origin);
         fields.consultation?.contributions.push(contribution);
         return fields;
@@ -443,8 +443,8 @@ describe('a CLI turn runs with the in-process discretion state (#2194)', () => {
   });
 
   it('chat() of a CLI turn returns the withheld line too', async () => {
-    const { orchestrator } = build(planFromHr);
-    const agent = cliAgentFor(orchestrator, true);
+    const { agentRuntime } = build(planFromHr);
+    const agent = cliAgentFor(agentRuntime, true);
     const { input, participants } = groupTurn(['hr-mgr', 's1']);
     const answer = await turnContext.runWithChatParticipants(participants as never, () => agent.chat(input));
     assert.equal(answer.text.includes('Aufhebungsvertrag'), false);

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+import type { CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 

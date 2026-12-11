@@ -1,6 +1,6 @@
 /**
  * #1079 — `resolveModelRefStrict`: the one resolver every call site shares.
- * A class ref is resolved through the orchestrator's `resolveConfiguredModel`,
+ * A class ref is resolved through the agent runtime's `resolveConfiguredModel`,
  * falls back to a pinned class default when the registry knows nothing, and
  * otherwise fails fast naming the config key — it is NEVER returned raw. Non-
  * class refs keep `coerceModelToProvider` behaviour byte-for-byte.
@@ -18,7 +18,7 @@ import {
   UnresolvedModelRefError,
   type LlmProviderDescriptor,
 } from '@idaria/llm-provider';
-import { resolveConfiguredModel as orchestratorResolveConfiguredModel } from '@idaria/orchestrator';
+import { resolveConfiguredModel as agentRuntimeResolveConfiguredModel } from '@idaria/orchestrator';
 
 const fixture: LlmProviderDescriptor[] = [
   {
@@ -65,8 +65,8 @@ afterEach(() => {
 
 const opts = { configKey: 'HELPER_MODEL' };
 
-test('the orchestrator re-exports the identical resolver', () => {
-  assert.equal(orchestratorResolveConfiguredModel, resolveConfiguredModel);
+test('the agent runtime re-exports the identical resolver', () => {
+  assert.equal(agentRuntimeResolveConfiguredModel, resolveConfiguredModel);
 });
 
 test('class:frontier on anthropic → the frontier model', () => {

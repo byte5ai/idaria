@@ -3,7 +3,7 @@
  * is refused by name, never aliased and never dropped silently:
  *
  *   - an old environment variable refuses boot and names the new one;
- *   - an old config key of the orchestrator refuses its activation;
+ *   - an old config key of the agent runtime refuses its activation;
  *   - a manifest that still declares the permission a plugin used to ask an
  *     agent with is rejected on load and on upload.
  */
@@ -20,7 +20,7 @@ import {
   assertNoRetiredConfigKey,
   RETIRED_CONFIG_KEYS,
   RetiredConfigKeyError,
-} from '../packages/harness-orchestrator/src/retiredConfigKeys.js';
+} from '../packages/harness-agent-runtime/src/retiredConfigKeys.js';
 import { ConfigSchema } from '../src/config.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { loadManifestFromPath, loadRetiredPermissionOf } from '../src/plugins/manifestLoader.js';
@@ -85,7 +85,7 @@ describe('ADR 0462 — a retired environment variable refuses boot', () => {
   });
 });
 
-describe('ADR 0462 — a retired config key refuses the orchestrator activation', () => {
+describe('ADR 0462 — a retired config key refuses the agent runtime activation', () => {
   it('throws a named error that says which key to set instead', () => {
     assert.deepEqual([...RETIRED_CONFIG_KEYS.values()], ['helper_model']);
     const [retired] = [...RETIRED_CONFIG_KEYS.keys()];

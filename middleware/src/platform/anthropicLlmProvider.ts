@@ -11,7 +11,7 @@
  * plain-string plugin messages into neutral content parts and maps the
  * neutral `finishReason` back onto the legacy `stopReason` union the
  * v1 plugin contract promises. The surface stays narrow (no streaming, no
- * tool loop — the orchestrator handles tool-loops itself); tools exist only
+ * tool loop — the agent runtime handles tool-loops itself); tools exist only
  * for structured output by a forced call (plugin-api 1.44.0).
  */
 import {

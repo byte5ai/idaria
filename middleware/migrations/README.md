@@ -14,16 +14,16 @@ Forward-only SQL migrations for the idaria middleware (Neon Postgres).
 
 ## Runner
 
-`runMultiOrchestratorMigrations` in
-`middleware/packages/harness-orchestrator/src/registry/migrator.ts` applies
-this directory, and the harness-orchestrator plugin calls it during activation
+`applyCoreMigrations` in
+`middleware/packages/harness-agent-runtime/src/registry/migrator.ts` applies
+this directory, and the harness-agent-runtime plugin calls it during activation
 — so these migrations run automatically at boot, they are not operator-applied.
 The Docker image gets the directory via `COPY middleware/migrations ./migrations`
 (tsc does not bundle `.sql`), which is the path the runner's
 `defaultMigrationsDir()` resolves to.
 
 > This section previously said the runner was still to come with
-> `specs/001-multi-orchestrator-runtime` task T027. It landed; the note was
+> `specs/001-multi-agent-runtime` task T027. It landed; the note was
 > stale, and #432 depended on knowing which way round it is — an operator-facing
 > one-click update needs to know whether a version bump also migrates.
 

@@ -1,5 +1,5 @@
 /**
- * #1018 W1 — `chatPeerAgents@1` is a kernel-published service the orchestrator
+ * #1018 W1 — `chatPeerAgents@1` is a kernel-published service the agent runtime
  * plugin resolves per call. `ctx.services.getOptional` is declaration-gated on
  * the same terms as `get`: an undeclared name throws `ServiceNotDeclaredError`
  * out of the tool call. So the literal the plugin resolves and the manifest's
@@ -14,15 +14,15 @@ import { test } from 'node:test';
 import { parseDocument } from 'yaml';
 import { parseCapabilityRef } from '@idaria/plugin-api';
 
-import { CHAT_PEER_AGENTS_SERVICE } from '../packages/harness-orchestrator/src/plugin.js';
+import { CHAT_PEER_AGENTS_SERVICE } from '../packages/harness-agent-runtime/src/plugin.js';
 
 const MANIFEST = path.resolve(
   import.meta.dirname,
   '..',
-  'packages/harness-orchestrator/manifest.yaml',
+  'packages/harness-agent-runtime/manifest.yaml',
 );
 
-test('the orchestrator manifest declares chatPeerAgents@1 as optional_requires', () => {
+test('the agent runtime manifest declares chatPeerAgents@1 as optional_requires', () => {
   const doc = parseDocument(readFileSync(MANIFEST, 'utf8'));
   const raw = doc.get('optional_requires');
   const list = (raw as { toJSON: () => unknown }).toJSON() as unknown[];

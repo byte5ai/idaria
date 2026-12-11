@@ -49,7 +49,7 @@ class FakeLayer implements PluginPersonDataLayer {
   }
   async execute(): Promise<PluginDataOutcome> {
     // Runs before every other layer: the person's scratch is still there.
-    assert.equal(await this.store?.directoryExists('/memories/orchestrators/a'), true);
+    assert.equal(await this.store?.directoryExists('/memories/private/a'), true);
     this.executed += 1;
     if (this.failWith) throw this.failWith;
     return {
@@ -180,7 +180,7 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(d.body['error'], 'plugin_data_purge_failed');
       assert.match(String(d.body['message']), /plg_acme_tool_votes.*23503/);
       // Every other layer is untouched.
-      assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+      assert.equal(await h.store.directoryExists('/memories/private/a'), true);
       assert.equal(await h.store.fileExists(`/memories/acme/people/${ALICE}.json`), true);
       assert.equal(audit.outcomes[0]?.status, 'failed');
       assert.equal(audit.outcomes[0]?.deleted.scratch, 0);
@@ -201,7 +201,7 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(d.status, 409);
       assert.equal(d.body['error'], 'plugin_data_busy');
       assert.match(String(d.body['message']), /@acme\/tool.*ledger lock.*55P03.*try again/);
-      assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+      assert.equal(await h.store.directoryExists('/memories/private/a'), true);
       assert.equal(audit.outcomes[0]?.status, 'failed');
       assert.match(audit.outcomes[0]?.error ?? '', /ledger lock/);
     } finally {

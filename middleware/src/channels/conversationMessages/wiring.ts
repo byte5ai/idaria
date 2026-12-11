@@ -5,7 +5,7 @@
 import { archetypeAdds, conversationPrincipal } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
-import { ReloadBus, type ConfigStore, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { ReloadBus, type ConfigStore, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 import {
   CONVERSATION_MESSAGES_V2_SERVICE_NAME,
   perCallerService,
@@ -108,7 +108,7 @@ export function createSubscriptionGroundCheck(deps: {
 export interface ConversationMessagesWiringDeps {
   readonly pool: Pool;
   readonly serviceRegistry: ServiceRegistry;
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   readonly invites: Pick<ObservedConversationInvites, 'get'>;
   readonly botPresence?: Pick<BotPresenceStore, 'botAppIdsIn'>;
   readonly engineSources: () => FacilitationEngineSources;

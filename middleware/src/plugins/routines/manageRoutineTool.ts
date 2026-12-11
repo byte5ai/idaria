@@ -50,7 +50,7 @@ export const MANAGE_ROUTINE_TOOL_NAME = 'manage_routine';
  * adapter that calls the `chatAgent` capability directly (Telegram, Slack,
  * Discord, WhatsApp as of 2026-09) does not. There is nothing an operator can
  * configure for that, so say what is true and point at the path that works.
- * Keeps the `Error:` prefix: it is the tool-error convention the orchestrator
+ * Keeps the `Error:` prefix: it is the tool-error convention the agent runtime
  * and the privacy shield key on.
  */
 export const ROUTINE_NO_CONTEXT_ERROR =
@@ -118,8 +118,8 @@ export interface ManageRoutineContext {
    */
   timeZone?: string;
   /**
-   * #1598 — slug of the orchestrator handling the creating turn. Stored on the
-   * routine so it runs with that orchestrator's plugin grants.
+   * #1598 — slug of the agent runtime handling the creating turn. Stored on the
+   * routine so it runs with that agent runtime's plugin grants.
    */
   agentSlug?: string;
   /**
@@ -200,8 +200,8 @@ export interface ManageRoutineToolOptions {
   runner: RoutineRunner;
   resolveContext: ManageRoutineContextResolver;
   /**
-   * #1598 — `true` when a routine must name the orchestrator that runs it (an
-   * orchestrator registry exists). A create on a turn whose orchestrator is
+   * #1598 — `true` when a routine must name the agent runtime that runs it (an
+   * agent runtime registry exists). A create on a turn whose agent runtime is
    * unknown is then refused instead of silently running on another one.
    */
   requiresAgentSlug?: () => boolean;
@@ -274,7 +274,7 @@ export class ManageRoutineTool {
       return ROUTINE_NO_CONTEXT_ERROR;
     }
     if (!ctx.agentSlug && this.requiresAgentSlug()) {
-      return 'Error: a routine cannot be created on this turn — the orchestrator that would run it is unknown.';
+      return 'Error: a routine cannot be created on this turn — the agent runtime that would run it is unknown.';
     }
 
     // Cold-start 1:1 outreach: when the caller names another person via
@@ -340,7 +340,7 @@ export class ManageRoutineTool {
       paused: rows.filter((r) => r.status === 'paused').length,
     };
     // The `_pendingRoutineList` marker piggybacks on the JSON return so the
-    // orchestrator (parseToolEmittedRoutineList) can lift it into a
+    // agent runtime (parseToolEmittedRoutineList) can lift it into a
     // sidecar smart-card without us needing a kernel-internal tool ref.
     // #1768 / ADR 0241 — the model gets this result in clear minus the
     // user-entered free text (`prompt`, `lastRunError`) and the sidecar

@@ -131,7 +131,7 @@ import {
 } from '@idaria/plugin-api';
 
 /**
- * Per-orchestrator KG isolation parity with the Neon backend's
+ * Per-agent KG isolation parity with the Neon backend's
  * `scope LIKE $prefix || '%' OR ($prefix='default::' AND scope NOT LIKE '%::%')`
  * clause. Returns true when the scope belongs to the Agent identified by
  * `prefix` (`<agentSlug>::`). `undefined` prefix = legacy cross-agent view
@@ -431,7 +431,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       // Nullable axes (accessedAt/contentHash/taskStatus) stay null. From
       // OB-71 the optional `entryType`/`visibility`/`significance` fields
       // on `TurnIngest` carry the CaptureFilter verdict; we fall back to
-      // the legacy defaults when the orchestrator skipped the filter.
+      // the legacy defaults when the agent runtime skipped the filter.
       entryType: turn.entryType ?? 'memory',
       visibility: turn.visibility ?? 'team',
       tier: 'HOT',
@@ -514,14 +514,14 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       return out;
     };
 
-    const orchestratorToolCalls: RunToolCallView[] = [];
+    const agentToolCalls: RunToolCallView[] = [];
     const agentInvocationIds: string[] = [];
     for (const edge of this.edges.values()) {
       if (edge.from !== runId) continue;
       if (edge.type === 'INVOKED_TOOL') {
         const tc = this.nodes.get(edge.to);
         if (tc) {
-          orchestratorToolCalls.push({
+          agentToolCalls.push({
             node: tc,
             producedEntities: collectProduced(edge.to),
           });
@@ -560,7 +560,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       turn,
       run,
       ...(user ? { user } : {}),
-      orchestratorToolCalls,
+      agentToolCalls,
       agentInvocations,
     };
   }
@@ -741,7 +741,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
         status: trace.status,
         iterations: trace.iterations,
         toolCalls:
-          trace.orchestratorToolCalls.length +
+          trace.agentToolCalls.length +
           trace.agentInvocations.reduce(
             (acc, inv) => acc + inv.toolCalls.length,
             0,
@@ -766,7 +766,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     this.addEdge({ type: 'EXECUTED', from: trace.turnId, to: runId });
 
     const toolCallIds: string[] = [];
-    for (const call of trace.orchestratorToolCalls) {
+    for (const call of trace.agentToolCalls) {
       const tcId = toolCallNodeId(trace.turnId, call.callId);
       toolCallIds.push(tcId);
       this.upsertNode({
@@ -777,7 +777,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
           toolName: call.toolName,
           durationMs: call.durationMs,
           isError: call.isError,
-          agentContext: 'orchestrator',
+          agentContext: 'agent-runtime',
         },
       });
       this.addEdge({ type: 'INVOKED_TOOL', from: runId, to: tcId });
@@ -2218,7 +2218,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       const owners = Array.isArray(node.props['acl_owners'])
         ? (node.props['acl_owners'] as string[])
         : [];
-      // Per-orchestrator isolation: owner-gated MK is additionally constrained
+      // Per-agent isolation: owner-gated MK is additionally constrained
       // to the viewing Agent. Legacy MK with no origin_agent stays visible to
       // the owner; team/public bypasses (cross-agent sharing preserved).
       const originAgent = node.props['origin_agent'];
@@ -2287,7 +2287,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       const owners = Array.isArray(parent.props['acl_owners'])
         ? (parent.props['acl_owners'] as string[])
         : [];
-      // Per-orchestrator isolation against the parent MK's origin_agent.
+      // Per-agent isolation against the parent MK's origin_agent.
       const originAgent = parent.props['origin_agent'];
       const agentMatch =
         opts.viewerAgentSlug === undefined ||

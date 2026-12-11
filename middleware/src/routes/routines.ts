@@ -357,7 +357,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         res.status(503).json({
           code: 'routines.chat_unavailable',
           message:
-            'chat agent unavailable — the routine\'s orchestrator is gone, no standard orchestrator is set, or the LLM API key is not configured',
+            'chat agent unavailable — the routine\'s agent runtime is gone, no standard agent runtime is set, or the LLM API key is not configured',
         });
         return;
       }

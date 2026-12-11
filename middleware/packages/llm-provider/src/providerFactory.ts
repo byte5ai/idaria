@@ -11,7 +11,7 @@
  * at boot — so THIS package imports no vendor SDK and contains no provider switch.
  *
  * It returns the RAW provider; callers keep their own concerns on top (e.g.
- * `withProviderUsageTracking`, or the orchestrator recording usage itself). It
+ * `withProviderUsageTracking`, or the agent runtime recording usage itself). It
  * returns `undefined` when no API key is configured for the provider, so the
  * caller skips publishing its capability exactly as the Anthropic-only path did.
  *
@@ -59,7 +59,7 @@ export interface ResolveLlmProviderOptions {
   /** Base URL for OpenAI-compatible servers (Mistral/Ollama/vLLM/Azure).
    *  Overrides a catalog descriptor's `baseURL` when both are present. */
   readonly baseURL?: string;
-  /** SDK auto-retry count (the orchestrator uses 5; others keep the SDK default). */
+  /** SDK auto-retry count (the agent runtime uses 5; others keep the SDK default). */
   readonly maxRetries?: number;
   /** Plugin-contributed provider catalog. When `providerId` is found here, its
    *  `wireFormat` + `baseURL` + quirks drive resolution — this is how a

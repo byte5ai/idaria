@@ -8,7 +8,7 @@ import {
   importCsvDataset,
   parseCsv,
   MAX_DATASET_ROWS,
-} from '../packages/harness-orchestrator/src/datasetImport.js';
+} from '../packages/harness-agent-runtime/src/datasetImport.js';
 
 describe('parseCsv', () => {
   it('parses header + rows into header-keyed string records', () => {

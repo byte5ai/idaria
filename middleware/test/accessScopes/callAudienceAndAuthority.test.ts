@@ -7,12 +7,12 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
-import { callAudienceForTurn } from '../../packages/harness-orchestrator/src/turnCallAudience.js';
+import { callAudienceForTurn } from '../../packages/harness-agent-runtime/src/turnCallAudience.js';
 import {
   scopeEgressFor,
-} from '../../packages/harness-orchestrator/src/toolAccessScope.js';
-import { unionLabels } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { ChatParticipant, ChatParticipantsProvider } from '../../packages/harness-orchestrator/src/chatParticipants.js';
+} from '../../packages/harness-agent-runtime/src/toolAccessScope.js';
+import { unionLabels } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { ChatParticipant, ChatParticipantsProvider } from '../../packages/harness-agent-runtime/src/chatParticipants.js';
 import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';

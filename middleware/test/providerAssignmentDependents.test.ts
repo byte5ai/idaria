@@ -1,17 +1,17 @@
 /**
- * #1076 (OM-102 follow-up) — re-assigning the orchestrator's `llm_provider`
+ * #1076 (OM-102 follow-up) — re-assigning the agent runtime's `llm_provider`
  * must rebuild `@idaria/orchestrator-extras`, and it must rebuild it FIRST.
  *
  * Extras resolves its provider once per `activate()`, and its candidate chain
- * falls back to the orchestrator's assignment. Before this fix only the
- * orchestrator was reactivated, so the background memory features kept the old
+ * falls back to the agent runtime's assignment. Before this fix only the
+ * agent runtime was reactivated, so the background memory features kept the old
  * provider until a restart.
  *
- * The order is not cosmetic. The orchestrator captures extras' `factExtractor`,
+ * The order is not cosmetic. The agent runtime captures extras' `factExtractor`,
  * `contextRetriever` and `sessionBriefing` instances eagerly in its own
  * `activate()`, and nothing re-runs that capture after an extras teardown. So
- * rebuilding extras AFTER the orchestrator would leave chat-turn fact
- * extraction on the old instance. Extras first, then the orchestrator — the
+ * rebuilding extras AFTER the agent runtime would leave chat-turn fact
+ * extraction on the old instance. Extras first, then the agent runtime — the
  * same order as at boot.
  */
 import { strict as assert } from 'node:assert';
@@ -80,7 +80,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     clearExternalModels();
   });
 
-  it('rebuilds extras BEFORE the orchestrator when the orchestrator provider changes', async () => {
+  it('rebuilds extras BEFORE the agent runtime when the agent runtime provider changes', async () => {
     const { reactivated, deps } = await makeDeps([
       { id: ORCH, config: { llm_provider: 'anthropic' } },
       { id: EXTRAS },
@@ -94,7 +94,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [EXTRAS, ORCH]);
   });
 
-  it('only rebuilds the orchestrator when extras is not installed', async () => {
+  it('only rebuilds the agent runtime when extras is not installed', async () => {
     const { reactivated, deps } = await makeDeps([
       { id: ORCH, config: { llm_provider: 'anthropic' } },
     ]);
@@ -107,9 +107,9 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [ORCH]);
   });
 
-  it('a model-only change on the same provider rebuilds only the orchestrator', async () => {
+  it('a model-only change on the same provider rebuilds only the agent runtime', async () => {
     const { reactivated, deps } = await makeDeps([
-      { id: ORCH, config: { llm_provider: 'openai', orchestrator_model: 'gpt-5.5' } },
+      { id: ORCH, config: { llm_provider: 'openai', model: 'gpt-5.5' } },
       { id: EXTRAS },
     ]);
     const result = await applyProviderAssignment(deps, {
@@ -135,12 +135,12 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [ORCH]);
   });
 
-  // #1394 case 1 — the orchestrator captures extras' and the verifier's
+  // #1394 case 1 — the agent runtime captures extras' and the verifier's
   // services in its own activate(). A direct extras (Background-Scorer) or
   // verifier assignment used to rebuild only that plugin, so the running
-  // orchestrator kept the old instances: background calls stayed on the old
+  // agent runtime kept the old instances: background calls stayed on the old
   // provider although the UI and the extras log said otherwise.
-  it('assigning extras or the verifier directly rebuilds it, then the orchestrator that captures it (#1394)', async () => {
+  it('assigning extras or the verifier directly rebuilds it, then the agent runtime that captures it (#1394)', async () => {
     const { reactivated, deps } = await makeDeps([
       { id: ORCH },
       { id: VERIFIER },
@@ -164,7 +164,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [VERIFIER, ORCH]);
   });
 
-  it('an extras assignment without an installed orchestrator rebuilds only extras', async () => {
+  it('an extras assignment without an installed agent runtime rebuilds only extras', async () => {
     const { reactivated, deps } = await makeDeps([{ id: EXTRAS }]);
     const extras = await applyProviderAssignment(deps, {
       pluginId: EXTRAS,
@@ -175,7 +175,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [EXTRAS]);
   });
 
-  it('rebuildOrder puts the capturing orchestrator last and adds it when missing (#1394)', () => {
+  it('rebuildOrder puts the capturing agent runtime last and adds it when missing (#1394)', () => {
     const all = (): boolean => true;
     assert.deepEqual(rebuildOrder([ORCH, VERIFIER, EXTRAS], all), [VERIFIER, EXTRAS, ORCH]);
     assert.deepEqual(rebuildOrder([EXTRAS], all), [EXTRAS, ORCH]);
@@ -187,12 +187,12 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(capturingPluginOf(ORCH), undefined);
   });
 
-  it('a dependent the production reactivate leaves errored still rebuilds the orchestrator, then reports dependent_rebuild_failed', async () => {
+  it('a dependent the production reactivate leaves errored still rebuilds the agent runtime, then reports dependent_rebuild_failed', async () => {
     // The REAL `InstallService.reactivate`, the function production's
     // `reactivateAgent` awaits. It never throws on an activation failure: it
     // records `markActivationFailed`, flips the entry to `errored` and
     // returns. The helper must read that status, or a failed extras rebuild
-    // would leave the orchestrator without its memory services behind a 200.
+    // would leave the agent runtime without its memory services behind a 200.
     const { registry, deps } = await makeDeps([
       { id: ORCH, config: { llm_provider: 'anthropic' } },
       { id: EXTRAS },
@@ -223,7 +223,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(result.ok, false);
     assert.equal(result.ok === false ? result.code : undefined, 'providers.dependent_rebuild_failed');
     const message = result.ok === false ? result.message : '';
-    assert.match(message, /@idaria\/orchestrator-extras failed to rebuild/);
+    assert.match(message, /@idaria\/agent-runtime-extras failed to rebuild/);
     assert.match(message, /extras activate\(\) exploded/);
     assert.match(message, /runs on its new provider/);
     // The envelope carries WHICH dependent is down and that the assignment
@@ -232,7 +232,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(result.ok === false ? result.primaryApplied : undefined, true);
   });
 
-  it('when the orchestrator is left errored too, primaryApplied is false and the message does not claim it runs', async () => {
+  it('when the agent runtime is left errored too, primaryApplied is false and the message does not claim it runs', async () => {
     // Both rebuilds fail the way production fails: the real
     // `InstallService.reactivate` records the error and flips `errored`.
     const { registry, deps } = await makeDeps([
@@ -267,8 +267,8 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.doesNotMatch(message, /runs on its new provider/);
     assert.doesNotMatch(message, /rebuilt on its unchanged provider/);
     assert.match(message, /did not come back up either/);
-    assert.match(message, /@idaria\/orchestrator activate\(\) exploded/);
-    assert.match(message, /@idaria\/orchestrator-extras failed to rebuild/);
+    assert.match(message, /@idaria\/agent runtime activate\(\) exploded/);
+    assert.match(message, /@idaria\/agent-runtime-extras failed to rebuild/);
   });
 
   it('a dependent that comes back up (errored lifted by the rebuild) is not a failure', async () => {
@@ -301,7 +301,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
 
   // After a failed extras rebuild the UI offers a Retry button that re-sends
   // the same assignment. That second save carries the SAME provider, so
-  // without the errored-retry rule it would rebuild only the orchestrator and
+  // without the errored-retry rule it would rebuild only the agent runtime and
   // answer ok while extras stays down. Both variants run through the real InstallService.
   async function saveTwiceWithExtrasFailing(extrasFailures: number) {
     const { registry, deps } = await makeDeps([
@@ -355,8 +355,8 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(run.second.ok, false, JSON.stringify(run.second));
     assert.equal(run.second.ok === false ? run.second.code : undefined, 'providers.dependent_rebuild_failed');
     const secondMessage = run.second.ok === false ? run.second.message : '';
-    assert.match(secondMessage, /orchestrator-extras failed to rebuild/);
-    // A same-provider re-save did not move the orchestrator anywhere; the
+    assert.match(secondMessage, /agent-runtime-extras failed to rebuild/);
+    // A same-provider re-save did not move the agent runtime anywhere; the
     // message must not claim a NEW provider.
     assert.doesNotMatch(secondMessage, /new provider/);
     assert.match(secondMessage, /unchanged provider/);
@@ -365,7 +365,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(run.registry.get(EXTRAS)?.status, 'errored');
   });
 
-  it('a throwing dependent still rebuilds the orchestrator, then reports dependent_rebuild_failed', async () => {
+  it('a throwing dependent still rebuilds the agent runtime, then reports dependent_rebuild_failed', async () => {
     const { reactivated, deps } = await makeDeps(
       [{ id: ORCH, config: { llm_provider: 'anthropic' } }, { id: EXTRAS }],
       { throwFor: EXTRAS },
@@ -378,7 +378,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [EXTRAS, ORCH]);
     assert.equal(result.ok, false);
     assert.equal(result.ok === false ? result.code : undefined, 'providers.dependent_rebuild_failed');
-    assert.match(result.ok === false ? result.message : '', /orchestrator-extras activation exploded/);
+    assert.match(result.ok === false ? result.message : '', /agent-runtime-extras activation exploded/);
   });
 
   // The primary's own rebuild can fail while every dependent comes back up.
@@ -410,7 +410,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     return { registry, withService };
   }
 
-  it('the orchestrator left errored on its own answers rebuild_failed, not ok', async () => {
+  it('the agent runtime left errored on its own answers rebuild_failed, not ok', async () => {
     const { registry, withService } = await withFailingActivations((id) => id === ORCH);
     const result = await applyProviderAssignment(withService, {
       pluginId: ORCH,
@@ -424,12 +424,12 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.equal(result.ok === false ? result.code : undefined, 'providers.rebuild_failed');
     assert.equal(result.ok === false ? result.primaryApplied : undefined, false);
     assert.equal(result.ok === false ? result.dependentId : undefined, undefined);
-    assert.match(result.ok === false ? result.message : '', /@idaria\/orchestrator activate\(\) exploded/);
+    assert.match(result.ok === false ? result.message : '', /@idaria\/agent runtime activate\(\) exploded/);
   });
 
-  it('a Retry whose dependent comes back up while the orchestrator still fails is not answered ok', async () => {
+  it('a Retry whose dependent comes back up while the agent runtime still fails is not answered ok', async () => {
     // First save: both fail (primaryApplied: false). Retry: extras recovers,
-    // the orchestrator keeps failing — the case that used to turn "saved".
+    // the agent runtime keeps failing — the case that used to turn "saved".
     const { registry, withService } = await withFailingActivations(
       (id, attempt) => id === ORCH || attempt === 1,
     );
@@ -447,7 +447,7 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
 });
 
 describe('providerDependentsOf / reactivateAfterProviderWrite', () => {
-  it('names extras as the only dependent of the orchestrator', () => {
+  it('names extras as the only dependent of the agent runtime', () => {
     assert.deepEqual(providerDependentsOf(ORCH), [EXTRAS]);
     assert.deepEqual(providerDependentsOf(EXTRAS), []);
     assert.deepEqual(providerDependentsOf(VERIFIER), []);
@@ -572,7 +572,7 @@ describe('providerDependentsOf / reactivateAfterProviderWrite', () => {
       reactivateAfterProviderWrite({ installedRegistry: registry, reactivate }, ORCH, {
         providerChanged: true,
       }),
-      /^Error: @idaria\/orchestrator down$/,
+      /^Error: @idaria\/agent runtime down$/,
     );
   });
 
@@ -611,7 +611,7 @@ describe('#1583 — the verifier is not assignable to the subscription CLI', () 
     assert.deepEqual(reactivated, []);
   });
 
-  it('still lets the orchestrator run on claude-cli', async () => {
+  it('still lets the agent runtime run on claude-cli', async () => {
     const { deps } = await makeDeps([{ id: ORCH, config: { llm_provider: 'anthropic' } }]);
     const result = await applyProviderAssignment(deps, {
       pluginId: ORCH,

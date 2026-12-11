@@ -189,7 +189,7 @@ export const PERSONALITY_TEMPLATES: readonly PersonalityTemplate[] = [
   {
     id: 'team-lead',
     labelKey: 'template.team-lead',
-    description: 'Orchestrator, der Delegation, Eskalation und Teamstruktur steuert.',
+    description: 'Agent runtime, der Delegation, Eskalation und Teamstruktur steuert.',
     axes: {
       formality: 55,
       directness: 50,

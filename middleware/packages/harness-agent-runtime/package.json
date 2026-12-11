@@ -1,0 +1,47 @@
+{
+  "name": "@idaria/orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "description": "Core chat agent runtime for idaria. Bundles the agent runtime class (agentic tool-loop against Anthropic Claude), the seven native tools (memory, query_knowledge_graph, chat_participants, ask_user_choice, suggest_follow_ups, find_free_slots, book_meeting), the chat-API HTTP route, the VerifierService wrapper that couples the verifier@1 pipeline with the live agent runtime + toSemanticAnswer converter, and TurnHookRegistry consumers (ContextRetriever onBeforeTurn, FactExtractor onAfterTurn). Consumes the kernel capabilities knowledgeGraph, memoryStore, embeddingClient, entityRefBus, contextRetriever, factExtractor, topicDetector, verifier (all soft) plus microsoft365.graph (optional, for calendar tools) via ctx.services.get and publishes chatAgent@1 as a bundle { agent: ChatAgent, raw: Agent runtime } for channel adapters.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@idaria/channel-sdk": "*",
+    "@idaria/embeddings": "*",
+    "@idaria/fast-path": "*",
+    "@idaria/llm-provider": "*",
+    "@idaria/memory": "*",
+    "@idaria/orchestrator-extras": "*",
+    "@idaria/plugin-api": "*",
+    "@idaria/plugin-privacy-guard": "*",
+    "@idaria/publish": "*",
+    "@idaria/sandbox": "*",
+    "@idaria/usage-telemetry": "*",
+    "@idaria/verifier": "*",
+    "pg": "^8.13.0",
+    "zod": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/core": "^2.4.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "csv-parse": "^7.0.3",
+    "exceljs": "^4.4.0",
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^2.4.5"
+  },
+  "devDependencies": {
+    "@types/pdf-parse": "^1.1.5"
+  }
+}

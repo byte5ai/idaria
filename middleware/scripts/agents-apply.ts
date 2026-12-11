@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node --import tsx
 /**
- * agents:apply — local E2E CLI for the multi-orchestrator runtime (US4 / T017).
+ * agents:apply — local E2E CLI for the multi-agent runtime (US4 / T017).
  *
  * Reads a YAML config file describing the desired Agent set and applies it
  * to the live Postgres so the next process boot (or US5 hot-reload) picks
@@ -43,7 +43,7 @@ import { Pool } from 'pg';
 
 import {
   ConfigStore,
-  runMultiOrchestratorMigrations,
+  applyCoreMigrations,
   type AgentInput,
   type AgentPluginInput,
   type ChannelBindingInput,
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
 
   const pool = new Pool({ connectionString: databaseUrl });
   try {
-    await runMultiOrchestratorMigrations(pool, (m) => console.log(m));
+    await applyCoreMigrations(pool, (m) => console.log(m));
     const store = new ConfigStore(pool);
     await applyConfig(store, parsed, prune, (m) => console.log(m));
     console.log('agents-apply: done');

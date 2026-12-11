@@ -1,5 +1,5 @@
 import type { JsonObject } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 /**
  * WHICH AGENT IS A BOT, AND WHICH BOT IS AN AGENT — for the Conductor.
@@ -17,7 +17,7 @@ import type { OrchestratorRegistry } from '@idaria/orchestrator';
  * configured DEFAULT bot (the Microsoft 365 integration's app id — the bot
  * that serves `/api/messages`). It has no identity row; normal chat routes it
  * through `channel_bindings`, then the platform fallback agent
- * (`OrchestratorRegistry.resolveByChannel`), and the Conductor now resolves it
+ * (`AgentRuntimeRegistry.resolveByChannel`), and the Conductor now resolves it
  * the same way. Before, the Conductor knew only provisioned identities, so a
  * workflow triggered through the default bot was refused at its first agent
  * step and could not have spoken back either.
@@ -34,7 +34,7 @@ import type { OrchestratorRegistry } from '@idaria/orchestrator';
  */
 
 type BotRegistry = Pick<
-  OrchestratorRegistry,
+  AgentRuntimeRegistry,
   'identityForChannel' | 'identityOwnerFor' | 'resolveByChannel' | 'channelIdentityFor' | 'list'
 >;
 

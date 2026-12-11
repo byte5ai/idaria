@@ -484,11 +484,11 @@ describe('W0c schema-fit gate — delegation stays per-server (#860)', () => {
     // delegation with ZERO migrations — the one widening no SQL scan can see.
     // The convention (recorded on `McpDelegation` in agentGraphStore.ts) is
     // that storing any `config.delegation*` key on a grant row is forbidden;
-    // this scan enforces it across the middleware and the orchestrator
+    // this scan enforces it across the middleware and the agent runtime
     // package. Comment lines are stripped so prose may explain the rule.
     const SRC_ROOTS = [
       new URL('../src/', import.meta.url),
-      new URL('../packages/harness-orchestrator/src/', import.meta.url),
+      new URL('../packages/harness-agent-runtime/src/', import.meta.url),
     ];
     const FORBIDDEN = [
       // config.delegation / config?.delegation / config['delegation'] / config["delegation"]

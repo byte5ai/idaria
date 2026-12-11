@@ -1,12 +1,12 @@
 /**
- * `ContextMemoryNamespacer` — the per-context variant of the orchestrator
+ * `ContextMemoryNamespacer` — the per-context variant of the agent runtime
  * memory bijection. The model still only ever sees `/memories/...`, but the
  * bare root is physically backed by the NARROWEST tier of the turn
  * (`/memories/contexts/<slug>/channel/<key>` or `.../user/<key>`), while two
  * reserved model-facing segments address the wider tiers:
  *
  *   /memories/~team/...  → /memories/contexts/<slug>/team/<teamKey>/...
- *   /memories/~agent/... → /memories/orchestrators/<slug>/...
+ *   /memories/~agent/... → /memories/private/<slug>/...
  *
  * Shared namespaces (`core`, `sessions`, `chat-sessions`, `_*`) pass through
  * untouched, and `list` never emits a physical `contexts/...` path.
@@ -22,14 +22,14 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 
 import {
   ContextMemoryNamespacer,
-  OrchestratorMemoryNamespacer,
-} from '../packages/harness-orchestrator/src/orchestratorMemoryNamespacer.js';
+  AgentMemoryNamespacer,
+} from '../packages/harness-agent-runtime/src/agentMemoryNamespacer.js';
 
 const SLUG = 'public';
 const CHANNEL_KEY = 'teams~19-abc-thread-tacv2-a1b2c3d4e5f60718';
 const TEAM_KEY = 'teams~team-a-0011223344556677';
 
-const AGENT_ROOT = `/memories/orchestrators/${SLUG}`;
+const AGENT_ROOT = `/memories/private/${SLUG}`;
 const CHANNEL_ROOT = `/memories/contexts/${SLUG}/channel/${CHANNEL_KEY}`;
 const TEAM_ROOT = `/memories/contexts/${SLUG}/team/${TEAM_KEY}`;
 const USER_ROOT = `/memories/contexts/${SLUG}/user/teams~aad-1234`;
@@ -165,7 +165,7 @@ test('list never emits a physical contexts/... path', async () => {
   const paths = (await nsr.list('/memories')).map((e) => e.virtualPath).sort();
   assert.ok(paths.every((p) => p === '/memories' || p.startsWith('/memories/')));
   assert.ok(!paths.some((p) => p.includes('/contexts/')));
-  assert.ok(!paths.some((p) => p.includes('/orchestrators/')));
+  assert.ok(!paths.some((p) => p.includes('/agentRuntimes/')));
   assert.ok(paths.includes('/memories/a.md'));
   assert.ok(paths.includes('/memories/sub'));
 });
@@ -197,7 +197,7 @@ test('two contexts of one agent do not collide at the same model path', async ()
 
 test('context-free construction matches the legacy namespacer on non-reserved paths', async () => {
   const legacyStore = new InMemoryMemoryStore();
-  const legacy = new OrchestratorMemoryNamespacer(SLUG, legacyStore);
+  const legacy = new AgentMemoryNamespacer(SLUG, legacyStore);
   const ctxStore = new InMemoryMemoryStore();
   // No team/agent root → no reserved segment is bound, so every NON-reserved
   // path behaves like today: privatized into the Agent tree, shared segments
@@ -223,11 +223,11 @@ test('the reserved segments are where the two namespacers deliberately diverge',
   // The legacy class privatizes `~team` like any other segment; the context
   // class always reserves it, so an UNBOUND `~team` stays in the outer
   // namespace and is denied by the ScopedMemoryStore underneath. This is why
-  // MemoryBinder routes context-free turns through OrchestratorMemoryNamespacer
+  // MemoryBinder routes context-free turns through AgentMemoryNamespacer
   // rather than through ContextMemoryNamespacer with the agent root — an agent
   // holding a top-level `~team` entry must not silently lose access to it.
   const legacyStore = new InMemoryMemoryStore();
-  const legacy = new OrchestratorMemoryNamespacer(SLUG, legacyStore);
+  const legacy = new AgentMemoryNamespacer(SLUG, legacyStore);
   const ctxStore = new InMemoryMemoryStore();
   const ctx = new ContextMemoryNamespacer({ privateRoot: AGENT_ROOT }, ctxStore);
 

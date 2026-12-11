@@ -1,5 +1,5 @@
 /**
- * ADR-0390, end to end through a REAL orchestrator, session logger, graph
+ * ADR-0390, end to end through a REAL agent runtime, session logger, graph
  * and context retriever: a lead asks a member of its team in one round, and
  * in the next round of the same conversation its model sees what the member
  * delivered, as the member's message.
@@ -12,7 +12,7 @@
  *  - the identity judge gets the shown context as its reference (item 10);
  *  - without kept labels nothing is stored, and nothing is shown.
  *
- * Every orchestrator symbol comes from `packages/.../src` (one module graph,
+ * Every agent runtime symbol comes from `packages/.../src` (one module graph,
  * one turn context).
  */
 
@@ -24,25 +24,25 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { InMemoryMemoryStore } from '@idaria/memory';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 
-import { ContextRetriever } from '../../packages/harness-orchestrator-extras/src/contextRetriever.js';
+import { ContextRetriever } from '../../packages/harness-agent-runtime-extras/src/contextRetriever.js';
 import type {
   ConsultOutcome,
   ConsultationPort,
   ContributionModelView,
-} from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
-import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
-import type { LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import { TEAM_KNOWLEDGE_LEFT_OUT_NOTICE } from '../../packages/harness-orchestrator/src/discretion/teamKnowledge.js';
+} from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
+import type { DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
+import type { LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { TEAM_KNOWLEDGE_LEFT_OUT_NOTICE } from '../../packages/harness-agent-runtime/src/discretion/teamKnowledge.js';
 import {
   AnswerRecordGate,
-} from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
-import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
+} from '../../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
+import { MemberBaselineGrantStore } from '../../packages/harness-agent-runtime/src/memberBaselineGrantStore.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { SessionLogger } from '../../packages/harness-agent-runtime/src/sessionLogger.js';
 import { RAW_EMAIL, countingService } from '../_helpers/privacyEgressHarness.js';
 import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_SYSTEM = '@idaria/agent-odoo-hr';
 const member: AgentSpeaker = { kind: 'agent', agentId: 'l', slug: 'lohnbert', displayName: 'Lohnbert' };
@@ -85,7 +85,7 @@ function lead(opts: {
   };
   const graph = new InMemoryKnowledgeGraph();
   const model = scriptedModel([ASK, text('Lohnbert hat geantwortet.'), text('Seit 2019.')]);
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
@@ -102,10 +102,10 @@ function lead(opts: {
     ...(opts.shielded === true ? { privacyGuard: () => countingService(false).service } : {}),
   } as never);
   const rounds = async (between: () => void = () => undefined) => {
-    await orchestrator.runTurn(ROUND_1);
+    await agentRuntime.runTurn(ROUND_1);
     between();
     const gate = new AnswerRecordGate();
-    const second = await runWithAnswerRecordGate(gate, () => orchestrator.runTurn(ROUND_2));
+    const second = await runWithAnswerRecordGate(gate, () => agentRuntime.runTurn(ROUND_2));
     return { second, gate, sent: JSON.stringify(model.requests[2]) };
   };
   const storedTurns = async () => (await graph.getSession('ceo::chat-1'))?.turns.map((t) => t.turn.props) ?? [];

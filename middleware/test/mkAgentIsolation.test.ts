@@ -1,5 +1,5 @@
 /**
- * Per-orchestrator isolation of curated MemorableKnowledge (in-memory KG).
+ * Per-agent isolation of curated MemorableKnowledge (in-memory KG).
  *
  * Owner-gated MK is additionally constrained to the producing Agent
  * (`origin_agent`): Agent A does not recall Agent B's MK even for the same

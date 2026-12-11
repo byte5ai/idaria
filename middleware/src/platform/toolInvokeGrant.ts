@@ -28,10 +28,10 @@
 
 import { kernelCapabilityOfTool } from '@idaria/orchestrator';
 
-/** The grant check of one agent, as its `Orchestrator` answers it. */
+/** The grant check of one agent, as its `AgentRuntime` answers it. */
 export interface AgentToolGrants {
-  isToolGranted(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
-  /** Whether the agent holds the plugin (`Orchestrator.holdsPlugin`). */
+  isToolGranted(name: string, pluginId: string | undefined, agentScope?: string): boolean;
+  /** Whether the agent holds the plugin (`AgentRuntime.holdsPlugin`). */
   holdsPlugin(pluginId: string): boolean;
 }
 
@@ -39,8 +39,8 @@ export interface ToolInvokeTarget {
   readonly name: string;
   /** The plugin that registered the tool; `undefined` for a kernel tool. */
   readonly ownerPluginId: string | undefined;
-  /** The one orchestrator a tool belongs to (`NativeToolEntry.orchestratorScope`). */
-  readonly orchestratorScope: string | undefined;
+  /** The one agent runtime a tool belongs to (`NativeToolEntry.agentScope`). */
+  readonly agentScope: string | undefined;
   /** A kernel tool whose registry handler runs on one agent's own instances. */
   readonly boundToAgentInstance: boolean;
 }
@@ -149,7 +149,7 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   }
   // ADR-0407 — the one exception to "no kernel tool without an agent": a
   // kernel capability the operator granted this plugin. Only a kernel tool
-  // of that capability, never one scoped to an orchestrator; agent-bound
+  // of that capability, never one scoped to an agent runtime; agent-bound
   // tools were refused above.
   if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
   // A system function is refused like every other plugin; its refusal says what
@@ -162,7 +162,7 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
 
 /** ADR-0407 — the capability of a kernel tool the operator granted the caller. */
 export function operatorGrantableCapabilityOf(tool: ToolInvokeTarget): string | undefined {
-  if (tool.ownerPluginId !== undefined || tool.orchestratorScope !== undefined) return undefined;
+  if (tool.ownerPluginId !== undefined || tool.agentScope !== undefined) return undefined;
   if (tool.boundToAgentInstance) return undefined;
   return kernelCapabilityOfTool(tool.name);
 }
@@ -173,7 +173,7 @@ function isOperatorGrantedKernelTool(req: ToolInvokeRequest): boolean {
 }
 
 function decideForAgent(grants: AgentToolGrants, tool: ToolInvokeTarget): ToolInvokeDecision {
-  return grants.isToolGranted(tool.name, tool.ownerPluginId, tool.orchestratorScope)
+  return grants.isToolGranted(tool.name, tool.ownerPluginId, tool.agentScope)
     ? allow('agent_grant')
     : refuse('agent_not_granted');
 }

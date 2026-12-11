@@ -24,10 +24,10 @@ import { PassThrough } from 'node:stream';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
-import { runAsPluginInvokedHandler } from '../packages/harness-orchestrator/src/kernelTurnIdentity.js';
-import { currentToolCallContext } from '../packages/harness-orchestrator/src/toolCallContext.js';
-import type { AgentTurnGrants } from '../packages/harness-orchestrator/src/turnContext.js';
+import { type CliChatAgentDeps } from '../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { runAsPluginInvokedHandler } from '../packages/harness-agent-runtime/src/kernelTurnIdentity.js';
+import { currentToolCallContext } from '../packages/harness-agent-runtime/src/toolCallContext.js';
+import type { AgentTurnGrants } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandlesSrc.js';
 import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 

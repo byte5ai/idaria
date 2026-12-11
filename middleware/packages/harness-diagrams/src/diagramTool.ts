@@ -99,14 +99,14 @@ export const diagramToolSpec = {
 };
 
 /**
- * Orchestrator-side wrapper around the DiagramService. Follows the exact
+ * Agent-runtime-side wrapper around the DiagramService. Follows the exact
  * shape of `KnowledgeGraphTool` (class with a string-returning `handle`) so
- * the Orchestrator can dispatch it alongside the memory + graph tools without
+ * the agent runtime can dispatch it alongside the memory + graph tools without
  * a special-case code path.
  *
  * Returns a compact JSON object: `{ url, kind, cacheHit, title? }`. The LLM
  * only needs the URL to mention the diagram by reference; the full RenderOutput
- * surfaces via {@link DiagramTool.takeRenders} so the orchestrator can attach
+ * surfaces via {@link DiagramTool.takeRenders} so the agent runtime can attach
  * an Image element to the outgoing card without re-parsing the tool-result
  * string.
  *
@@ -156,7 +156,7 @@ export class DiagramTool {
       // Auto-lookup: if the spec uses the `brand://logo` placeholder but
       // Claude didn't pass the storage key, fetch it from the brand
       // memory-file ourselves. Keeps the logo flow working even when the
-      // orchestrator's §13 compliance slips (happens especially right
+      // agent runtime's §13 compliance slips (happens especially right
       // after a prompt update while the cache is still warm).
       if (
         !renderInput.brandLogoStorageKey &&

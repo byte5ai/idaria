@@ -23,8 +23,8 @@ const DeleteBodySchema = z.object({
 interface AdminDeps {
   store: MemoryStore;
   token: string;
-  /** #1082 — the orchestrator's shared run-trace tally, resolved per request
-   *  (`undefined` while no orchestrator is active). Read-only view: the route
+  /** #1082 — the agent runtime's shared run-trace tally, resolved per request
+   *  (`undefined` while no agent runtime is active). Read-only view: the route
    *  never records. */
   runTraceStats?: () =>
     | Pick<RunTraceOutcomeStats, 'snapshot' | 'droppedTotal' | 'captureTailOnlyTurns'>
@@ -32,7 +32,7 @@ interface AdminDeps {
 }
 
 /**
- * Admin endpoints for priming and inspecting memory from outside the orchestrator.
+ * Admin endpoints for priming and inspecting memory from outside the agent runtime.
  * Auth: `Authorization: Bearer <ADMIN_TOKEN>`. Mounted only when ADMIN_TOKEN is set.
  */
 export function createAdminRouter(deps: AdminDeps): Router {
@@ -76,7 +76,7 @@ export function createAdminRouter(deps: AdminDeps): Router {
    * not only as log lines. `captureTailOnlyTurns` counts turns the capture
    * filter judged below the threshold and wrote for session continuity only;
    * it is a separate dimension, not part of `droppedTotal` (their traces are
-   * `recorded`). Process-scoped, reset on restart or orchestrator reactivation.
+   * `recorded`). Process-scoped, reset on restart or agent runtime reactivation.
    */
   router.get('/run-trace', (_req: Request, res: Response) => {
     const stats = deps.runTraceStats?.();

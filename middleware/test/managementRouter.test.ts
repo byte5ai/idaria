@@ -5,13 +5,13 @@ import {
   ManagementRouter,
   installRouterLookups,
   type RouteOutcome,
-} from '../packages/harness-orchestrator/src/routing/managementRouter.js';
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
+} from '../packages/harness-agent-runtime/src/routing/managementRouter.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
 import type {
   AgentRow,
   ConfigSnapshot,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import type { DefaultAgentEntryRow } from '../packages/harness-agent-runtime/src/registry/routingTables.js';
 
 // #2697 — the lookup setters are a boot handle; this test process takes it.
 const { setGroupMembership } = installRouterLookups();

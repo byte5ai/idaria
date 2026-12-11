@@ -21,7 +21,7 @@ import type { ProviderId, SearchResponse } from './types.js';
  *   3. Build the {@link SearchProvider} via the registry factory.
  *   4. Wrap it in a {@link WebSearchService} (cache + normalisation).
  *   5. Publish the service as `webSearch@1` for other plugins to consume.
- *   6. Register `web_search` as a native tool on the orchestrator.
+ *   6. Register `web_search` as a native tool on the agent runtime.
  *
  * Required permissions in manifest:
  *   - `permissions.network.outbound`: the host(s) of the active provider.

@@ -18,7 +18,7 @@ import type {
 import type { WorkaroundStateStore } from './workaroundStateStore.js';
 
 /**
- * Install-Commit Orchestrator (B.6-1).
+ * Install-Commit AgentRuntime (B.6-1).
  *
  * Drives the end-to-end install pipeline for a builder draft:
  *

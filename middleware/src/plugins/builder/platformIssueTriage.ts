@@ -85,7 +85,7 @@ export interface TriageContext {
 /**
  * Minimal contract for the LLM triage client. Implementations route to
  * Anthropic / Bedrock / a fixture. Returning a confidence < 0 or
- * NaN is normalized to 0 by the orchestrator.
+ * NaN is normalized to 0 by the agent runtime.
  */
 export interface TriageLlmClient {
   classify(input: {

@@ -33,7 +33,7 @@ interface OptOutFile {
 }
 
 /**
- * #1481 — memory, knowledge-graph, embeddings and the orchestrator are
+ * #1481 — memory, knowledge-graph, embeddings and the agent runtime are
  * selected by the boot from the environment (`bootstrap*FromEnv` in `bootstrap.ts`): the host
  * needs them to run, so an operator uninstall of one of them does NOT stick —
  * the next boot installs the selected provider again. The store tells the

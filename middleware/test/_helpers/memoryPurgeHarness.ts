@@ -45,9 +45,9 @@ export const ALICE = '7f1b8a52-0000-4000-8000-00000000a11c';
 export const BOB = '7f1b8a52-0000-4000-8000-000000000b0b';
 
 export async function seedScratch(store: InMemoryMemoryStore): Promise<void> {
-  await store.createFile('/memories/orchestrators/a/x.md', 'ax');
-  await store.createFile('/memories/orchestrators/a/notes/deep.md', 'deep');
-  await store.createFile('/memories/orchestrators/b/y.md', 'by');
+  await store.createFile('/memories/private/a/x.md', 'ax');
+  await store.createFile('/memories/private/a/notes/deep.md', 'deep');
+  await store.createFile('/memories/private/b/y.md', 'by');
   await store.createFile('/memories/_rules/r.md', 'rule');
   // Team ALPHA lives in BOTH agents — a context purge has to cross them.
   await store.createFile(`/memories/contexts/a/team/${TEAM_KEY}/n.md`, 'a-team');

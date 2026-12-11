@@ -84,9 +84,9 @@ before(async () => {
   }
   initUsageRecorder(pool);
   // A priced call, recorded at its price.
-  row('orchestrator', 'claude-opus-5', 5);
+  row('agent-runtime', 'claude-opus-5', 5);
   // Two calls of a model with no price entry, recorded at $0.
-  row('orchestrator', 'llama3.3:70b', 0);
+  row('agent-runtime', 'llama3.3:70b', 0);
   row('fact-extractor', 'llama3.3:70b', 0);
   // A Sonnet 5.5 call written at $0 before the model had a price: 1M input at
   // today's $2/MTok.
@@ -120,7 +120,7 @@ describe('#1389 — price unknown, resolved at read time', () => {
     assert.equal(llama?.calls, 3, 'the tokenless probe row still counts as a call');
     assert.equal(llama?.costUsd, 0);
     assert.equal(byModel.find((m) => m.key === 'mystery-cli-model')?.unpricedCalls, undefined);
-    assert.equal(bySource.find((s) => s.key === 'orchestrator')?.unpricedCalls, 1);
+    assert.equal(bySource.find((s) => s.key === 'agent-runtime')?.unpricedCalls, 1);
     assert.equal(bySource.find((s) => s.key === 'fact-extractor')?.unpricedCalls, 1);
     assert.equal(bySource.find((s) => s.key === 'claude-cli')?.unpricedCalls, undefined);
   });

@@ -37,7 +37,7 @@ export function normalizeLocalized(
 
 /**
  * Resolve a localized map to a single display string for a server path that has
- * NO request locale (validation-error templates, orchestrator prompt headers).
+ * NO request locale (validation-error templates, agent runtime prompt headers).
  * Tries `preferred` first, then the same `en → de → any` fallback the web-ui's
  * `pickLocalized` uses, so the two sides pick the same string when they can.
  * Returns undefined when the map is empty or absent.

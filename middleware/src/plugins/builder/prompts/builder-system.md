@@ -703,7 +703,7 @@ liefert nur Daten als Tool-Ergebnis zurück. Es gibt dafür weder einen
 ### `ctx.llm` — Host-LLM für NL-Tasks
 
 Kostenneutral für den Plugin (Host zahlt). Für strukturierte Extraktion,
-Summarisation, Rephrasing — NICHT als zweiter Orchestrator. Vertrauliche
+Summarisation, Rephrasing — NICHT als zweite Agentenlaufzeit. Vertrauliche
 Modell-Whitelist + Per-Call Token-Cap zwingend.
 
 ```typescript

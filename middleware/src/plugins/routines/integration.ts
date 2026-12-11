@@ -130,7 +130,7 @@ export function createRoutinesIntegration(
      *
      * The principal is the channel's `actor` and nothing else. Card clicks
      * are dispatched out-of-band (#1029: `handleMessage` returns before
-     * `runOrchestratorTurn`), so there is no turn context to scope by here —
+     * `runAgentRuntimeTurn`), so there is no turn context to scope by here —
      * only, at worst, a stale one. A click that names no usable principal is
      * refused with `RoutineActorRequiredError` before any row is read
      * (`cardActorScope`), and it is never run as `{ kind: 'operator' }`:

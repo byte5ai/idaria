@@ -47,7 +47,7 @@ describe('ConductorRunResumeWorker.tick', () => {
     await new Promise((r) => setImmediate(r));
 
     assert.deepEqual(resumed.map((r) => r.runId).sort(), ['a', 'b']);
-    assert.equal(claimArgs!.staleMs, 900_000); // default 15 min ≫ orchestrator wall-clock cap
+    assert.equal(claimArgs!.staleMs, 900_000); // default 15 min ≫ agent runtime wall-clock cap
     // The fencing lease the worker claimed with must be the same token it drives each run under.
     assert.ok(claimArgs!.lease.length > 0);
     assert.ok(resumed.every((r) => r.lease === claimArgs!.lease));

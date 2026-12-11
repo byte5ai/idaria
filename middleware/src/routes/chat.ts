@@ -84,7 +84,7 @@ const ChatRequestSchema = z.object({
   /** Optional free-form scope for transcript bucketing — e.g. 'cli-john'. */
   scope: z.string().min(1).max(120).optional(),
   /**
-   * Optional persisted chat-tab id. When present it becomes the orchestrator's
+   * Optional persisted chat-tab id. When present it becomes the agent runtime's
    * sessionScope directly (no `http-` prefix), so the knowledge graph maps each
    * tab to exactly one Session node. Explicit `scope` still wins if both are
    * set — the caller is overriding session correlation for debug reasons.
@@ -127,7 +127,7 @@ const ChatRequestSchema = z.object({
 );
 
 /**
- * The orchestrator `sessionScope` for an HTTP turn.
+ * The agent runtime `sessionScope` for an HTTP turn.
  *
  * W5 memory-ACL (#860), coordinator decision 1 — the scope is never a memory
  * partition. Since #1774 (ADR-0182) the turn's origin comes from the signed-in
@@ -281,7 +281,7 @@ function webSessionAccountOf(req: Request): WebSessionAccount | undefined {
  * `delegationBlockedMessage`. New servers default to `per_user`, so every
  * newly-created server was broken out of the box.
  *
- * The scope established here is the OUTER one; the orchestrator opens its own
+ * The scope established here is the OUTER one; the agent runtime opens its own
  * turn scope and carries `mcpUserKey` over from this parent.
  *
  * Two deliberate non-decisions:
@@ -317,9 +317,9 @@ function chatTurnContext(
   return {
     // #2336 — the turn's own uploads, so `read_attachment` and
     // `transcribe_recording` are offered on this web turn (both runtimes read
-    // it from here; the orchestrator also sets it on its inner scope).
+    // it from here; the agent runtime also sets it on its inner scope).
     ...(uploads.length > 0 ? { turnUploadKeys: new Set(uploads.map((u) => u.storageKey)) } : {}),
-    // Placeholder ids: the orchestrator overwrites both in its own inner turn
+    // Placeholder ids: the agent runtime overwrites both in its own inner turn
     // scope and carries only `mcpUserKey` across. Kept descriptive so a stray
     // log line from this scope is still attributable.
     turnId: `http-chat-${sessionScope}`,
@@ -390,9 +390,9 @@ function uploadTurnFields(stored: readonly StoredTurnAttachment[]): { storedAtta
  * delivers its output into the chat it was created in. Without Postgres the
  * routines feature — and so `manage_routine` — is not wired at all.
  *
- * #1598 — `agentSlug` is the orchestrator the turn resolved to (pinned
+ * #1598 — `agentSlug` is the agent runtime the turn resolved to (pinned
  * snapshot, request slug or platform fallback). `manage_routine` refuses
- * `create` without it whenever an orchestrator registry is wired, which is
+ * `create` without it whenever an agent runtime registry is wired, which is
  * every real deployment — so omitting it made web-chat routines impossible.
  */
 function httpRoutineContext(
@@ -494,14 +494,14 @@ export interface CreateChatRouterOptions {
    *  turn of a session. */
   chatSessionStore?: ChatSessionStore;
   /** Live resolver for the chat session store. Preferred over the static
-   *  `chatSessionStore` so the store is picked up when the orchestrator
+   *  `chatSessionStore` so the store is picked up when the agent runtime
    *  plugin publishes it post-boot (LLM-access-page key entry) without a
    *  restart. Falls back to `chatSessionStore` when absent. */
   getChatSessionStore?: () => ChatSessionStore | undefined;
   /** #1762 — owner of chats written before owners existed (`chatSessionAccess.ts`). */
   legacyChatOwner?: LegacyChatOwner;
   /** Phase A — builds a SessionConfigSnapshot for a given Agent slug.
-   *  Same shape as `OrchestratorRegistry.snapshotForAgent`. */
+   *  Same shape as `AgentRuntimeRegistry.snapshotForAgent`. */
   snapshotForAgent?: (slug: string) =>
     | {
         agentSlug: string;
@@ -812,14 +812,14 @@ export function createChatRouter(
       // outside the turn; the original stays in the server log.
       const failure = publicFailure(err);
       console.error(
-        `[chat] orchestrator failure (correlationId=${failure.correlationId}):`,
+        `[chat] agent runtime failure (correlationId=${failure.correlationId}):`,
         err,
       );
       // OM-100b: classify before responding so the status card can name the
       // remedy (e.g. `cli_incompatible` → update the CLI) instead of echoing.
       const outcome = recordTurnFailure(err);
       res.status(500).json({
-        error: 'orchestrator_failure',
+        error: 'agent_runtime_failure',
         code: outcome.errorCode,
         message: failure.message,
         stage: failure.stage,
@@ -1001,7 +1001,7 @@ export function createChatRouter(
       safeWrite({ type: 'agent_bound', slug: effectiveSlug, speaker });
 
       // OM-82: `run`, not `enter`. `turnContext` needs `runGenerator` because
-      // ITS generator is created inside the orchestrator and resumed by
+      // ITS generator is created inside the agent runtime and resumed by
       // whoever calls `.next()`; this one is created AND drained right here,
       // inside the scope below, so a plain `run` covers every `.next()` and
       // still exits cleanly. `enterWith` would leave the principal on this
@@ -1019,7 +1019,7 @@ export function createChatRouter(
       // W4-1: `runGenerator`, NOT `run`/`enter`. `enterWith` binds the store to
       // the async resource executing at that instant, and an async generator is
       // resumed in the async context of whoever called `.next()` — so the
-      // identity would be gone the moment the orchestrator yielded its first
+      // identity would be gone the moment the agent runtime yielded its first
       // event, which is before any tool (and therefore any MCP call) runs. See
       // the warning on `turnContext.enter`.
       const iterator = turnContext.runGenerator(
@@ -1042,11 +1042,11 @@ export function createChatRouter(
           )),
       );
       // Keep draining the generator even after the client disconnects so the
-      // orchestrator's 'done' path fires — that's where sessionLogger.log()
+      // agent runtime's 'done' path fires — that's where sessionLogger.log()
       // persists the turn. Otherwise a reload mid-stream loses the answer.
       // #1896 — a bare NO_REPLY ends as a silent `done`, never as text.
       for await (const event of suppressNoReplyStream(iterator)) {
-        // Track activity + counters from the events the orchestrator yields
+        // Track activity + counters from the events the agent runtime yields
         // directly. The observer covers the streamed-from-Anthropic side;
         // these cover the tool-loop side.
         if (event.type === 'iteration_start') {
@@ -1110,7 +1110,7 @@ export function createChatRouter(
     } catch (err) {
       const failure = publicFailure(err);
       console.error(
-        `[chat/stream] orchestrator failure (correlationId=${failure.correlationId}):`,
+        `[chat/stream] agent runtime failure (correlationId=${failure.correlationId}):`,
         err,
       );
       const outcome = recordTurnFailure(err);
@@ -1131,7 +1131,7 @@ export function createChatRouter(
 
   /**
    * Mid-turn steering — inject a user message into a turn that is currently
-   * streaming. The orchestrator's iteration loop drains it at the next
+   * streaming. The agent runtime's iteration loop drains it at the next
    * iteration boundary and folds it into the conversation (see
    * `steeringBus`). Returns 202 when buffered for a live turn, or 409 when no
    * turn is in flight for the session (the caller should then send the message

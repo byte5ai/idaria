@@ -1,7 +1,7 @@
 /**
  * #1540 path 4 — mark legacy notes, rule promotions, raw MCP results and
  * stored processes that hold a value the Privacy Shield would mask
- * (`runProvenanceBackfill`, `harness-orchestrator-extras/src/provenanceBackfill.ts`).
+ * (`runProvenanceBackfill`, `harness-agent-runtime-extras/src/provenanceBackfill.ts`).
  *
  * Detection: the guard's C0 identity baseline (e-mail, IBAN, phone, address,
  * ID number) plus, when `PRIVACY_C1_DETECTOR_URL` is set, C1 spans that look

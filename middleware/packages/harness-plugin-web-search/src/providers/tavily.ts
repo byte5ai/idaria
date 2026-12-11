@@ -32,7 +32,7 @@ export interface TavilyProviderOptions {
   fetch: FetchFn;
   /** Hard cancel per call. Default 15 s. Tavily's p95 is ~1.5 s but the
    *  long-tail under load can spike past 5 s, so 15 s is a forgiving cap
-   *  that still prevents an indefinite hang in the orchestrator turn. */
+   *  that still prevents an indefinite hang in the agent runtime turn. */
   timeoutMs?: number;
 }
 

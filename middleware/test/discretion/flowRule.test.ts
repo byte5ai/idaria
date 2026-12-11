@@ -16,14 +16,14 @@ import {
   serializeLabelSet,
   unionLabels,
   type DiscretionLabel,
-} from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import { checkFlow, violationSummary } from '../../packages/harness-orchestrator/src/discretion/flowRule.js';
+} from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { checkFlow, violationSummary } from '../../packages/harness-agent-runtime/src/discretion/flowRule.js';
 import {
   decideDisclosure,
   existenceText,
   levelFor,
   parseDisclosurePolicy,
-} from '../../packages/harness-orchestrator/src/discretion/disclosure.js';
+} from '../../packages/harness-agent-runtime/src/discretion/disclosure.js';
 
 const hrChat: DiscretionLabel = {
   kind: 'context',

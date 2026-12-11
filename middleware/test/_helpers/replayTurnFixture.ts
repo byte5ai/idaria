@@ -1,12 +1,12 @@
 /**
- * A REAL `Orchestrator` wrapped by a REAL `VerifierService`, for the tests that
+ * A REAL `AgentRuntime` wrapped by a REAL `VerifierService`, for the tests that
  * prove a verifier re-entry (borderline resample, correction retry, stream
  * retry) never runs a tool handler twice for one user request.
  *
  * Only the model (a scripted provider), the verifier pipeline and the verdict
  * store are stubbed. Every runtime symbol comes from `packages/.../src`, never
  * from a built entry point: the replay ledger travels through `turnContext`'s
- * AsyncLocalStorage, and a `dist/` Orchestrator next to a `src/`
+ * AsyncLocalStorage, and a `dist/` AgentRuntime next to a `src/`
  * VerifierService would be two module graphs with two ALS instances — a test
  * that looks green and proves nothing (see `mcpWriteIdempotency.test.ts`).
  *
@@ -33,12 +33,12 @@ import type {
   ChatStreamEvent,
   ChatTurnInput,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
-  type OrchestratorOptions,
-} from '../../packages/harness-orchestrator/src/orchestrator.js';
+  type AgentRuntimeOptions,
+} from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import type { WriteCapability } from '../../packages/plugin-api/src/writeCapabilities.js';
-import { Orchestrator, VerifierService } from './kernelBuiltHoldersSrc.js';
+import { AgentRuntime, VerifierService } from './kernelBuiltHoldersSrc.js';
 
 export const usage = {
   inputTokens: 10,
@@ -94,7 +94,7 @@ export function text(answer: string): LlmResponse {
 
 export interface ScriptedModel {
   readonly provider: LlmProvider;
-  /** Every request the orchestrator sent, in order (buffered and streamed). */
+  /** Every request the agent runtime sent, in order (buffered and streamed). */
   readonly requests: LlmRequest[];
 }
 
@@ -210,12 +210,12 @@ export interface VerifiedTurnOptions {
   readonly mode?: 'shadow' | 'enforce';
   readonly maxRetries?: number;
   readonly resampleOnBorderline?: boolean;
-  /** Extra orchestrator options (privacy guard, hooks, session logger, …). */
-  readonly orchestrator?: Partial<OrchestratorOptions>;
+  /** Extra agent runtime options (privacy guard, hooks, session logger, …). */
+  readonly agentRuntime?: Partial<AgentRuntimeOptions>;
 }
 
 export interface VerifiedTurn {
-  readonly orchestrator: Orchestrator;
+  readonly agentRuntime: AgentRuntime;
   readonly service: VerifierService;
   readonly model: ScriptedModel;
   readonly verifyInputs: VerifierInput[];
@@ -224,18 +224,18 @@ export interface VerifiedTurn {
   readonly logs: string[];
 }
 
-/** Builds the real orchestrator + verifier wrapper over a scripted model. */
+/** Builds the real agent runtime + verifier wrapper over a scripted model. */
 export function verifiedTurn(options: VerifiedTurnOptions): VerifiedTurn {
   const model = scriptedModel(options.responses);
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
     maxToolIterations: 4,
     domainTools: [],
     nativeToolRegistry: options.registry ?? new NativeToolRegistry(),
-    ...options.orchestrator,
-  } as OrchestratorOptions);
+    ...options.agentRuntime,
+  } as AgentRuntimeOptions);
   const { pipeline, inputs } = scriptedPipeline(options.verdicts);
   const persisted: PersistedVerdict[] = [];
   const store = {
@@ -245,9 +245,9 @@ export function verifiedTurn(options: VerifiedTurnOptions): VerifiedTurn {
     },
   } as unknown as VerifierStore;
   const logs: string[] = [];
-  const turnHookRegistry = options.orchestrator?.turnHookRegistry;
+  const turnHookRegistry = options.agentRuntime?.turnHookRegistry;
   const service = new VerifierService({
-    orchestrator,
+    agentRuntime,
     pipeline,
     store,
     enabled: true,
@@ -256,13 +256,13 @@ export function verifiedTurn(options: VerifiedTurnOptions): VerifiedTurn {
     ...(options.resampleOnBorderline !== undefined
       ? { resampleOnBorderline: options.resampleOnBorderline }
       : {}),
-    // One hook runner for both, as `buildOrchestrator` wires it.
+    // One hook runner for both, as `buildAgentRuntime` wires it.
     ...(turnHookRegistry ? { turnHookRegistry } : {}),
     log: (line: string) => {
       logs.push(line);
     },
   });
-  return { orchestrator, service, model, verifyInputs: inputs, persisted, logs };
+  return { agentRuntime, service, model, verifyInputs: inputs, persisted, logs };
 }
 
 /** A personal value tool data and errors in these tests carry. */
@@ -275,7 +275,7 @@ export interface MaskingPrivacy {
 }
 
 /**
- * The REAL `privacyGuard` seam the orchestrator builds its per-turn handle
+ * The REAL `privacyGuard` seam the agent runtime builds its per-turn handle
  * from. Interns for real (the digest masks {@link EMAIL}), redacts returned
  * `Error:` text, and emits a per-turn receipt from what it saw in that turn:
  * the datasets it interned, the bypasses and the tool errors recorded.

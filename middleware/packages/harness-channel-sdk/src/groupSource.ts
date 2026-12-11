@@ -75,7 +75,7 @@ export type GroupLookup =
  * Mirrors `AuthProvider`: a stable `id` the registry keys on, a `displayName`
  * for operator surfaces, and one async method. Implementations live outside
  * this package (`middleware/src`), so this file stays dependency-free and
- * importable from the orchestrator, the kernel and the middleware alike.
+ * importable from the agent runtime, the kernel and the middleware alike.
  */
 export interface GroupSource {
   readonly id: string;

@@ -31,9 +31,9 @@ import {
   linkKeyColumnName,
   normalizeLinkValue,
   resolveDatasetLinkKeySecret,
-} from '../packages/harness-orchestrator/src/datasetLinkKey.js';
-import { buildDatasetFromCsv } from '../packages/harness-orchestrator/src/datasetImport.js';
-import { importTabularDataset } from '../packages/harness-orchestrator/src/datasetImportTabular.js';
+} from '../packages/harness-agent-runtime/src/datasetLinkKey.js';
+import { buildDatasetFromCsv } from '../packages/harness-agent-runtime/src/datasetImport.js';
+import { importTabularDataset } from '../packages/harness-agent-runtime/src/datasetImportTabular.js';
 
 const SECRET = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8');
 const TOKEN = new RegExp(`^[0-9a-f]{${String(LINK_KEY_LENGTH)}}$`);
@@ -269,7 +269,7 @@ describe('importTabularDataset — link keys end to end', () => {
     const pageB = await graph.queryDatasetRows(b.result.datasetId, 'user-1', { limit: 10 });
     assert.ok(pageA && pageB);
 
-    // Exactly what the orchestrator does with a `query_dataset` result: the
+    // Exactly what the agent runtime does with a `query_dataset` result: the
     // JSON string is interned; the store promotes `{rows:[…]}` to row shape.
     const classify = createShapeClassifier();
     const store = createDatasetStore({ classify, buildDigest, turnId: 'turn-test' });

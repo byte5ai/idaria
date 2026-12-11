@@ -242,14 +242,14 @@ export function runMemoryStoreConformance(
 
     it('list of a populated tree matches the FS 2-level walk ordering', () =>
       withStore(async (store) => {
-        await store.createFile('/memories/orchestrators/a/notes.md', 'notes');
-        await store.createFile('/memories/orchestrators/a/sub/deep.md', 'deep');
-        await store.createFile('/memories/orchestrators/b/x.md', 'x');
+        await store.createFile('/memories/private/a/notes.md', 'notes');
+        await store.createFile('/memories/private/a/sub/deep.md', 'deep');
+        await store.createFile('/memories/private/b/x.md', 'x');
 
-        const entries = await store.list('/memories/orchestrators');
+        const entries = await store.list('/memories/private');
 
-        // 2-level walk from /memories/orchestrators (depth 0):
-        //   orchestrators            (dir, depth 0)
+        // 2-level walk from /memories/private (depth 0):
+        //   agent runtimes            (dir, depth 0)
         //     a                      (dir, depth 1)
         //       notes.md             (file, depth 2)
         //       sub                  (dir, depth 2 — children NOT expanded)
@@ -261,17 +261,17 @@ export function runMemoryStoreConformance(
         }));
 
         assert.deepEqual(shape, [
-          { virtualPath: '/memories/orchestrators', isDirectory: true },
-          { virtualPath: '/memories/orchestrators/a', isDirectory: true },
-          { virtualPath: '/memories/orchestrators/a/notes.md', isDirectory: false },
-          { virtualPath: '/memories/orchestrators/a/sub', isDirectory: true },
-          { virtualPath: '/memories/orchestrators/b', isDirectory: true },
-          { virtualPath: '/memories/orchestrators/b/x.md', isDirectory: false },
+          { virtualPath: '/memories/private', isDirectory: true },
+          { virtualPath: '/memories/private/a', isDirectory: true },
+          { virtualPath: '/memories/private/a/notes.md', isDirectory: false },
+          { virtualPath: '/memories/private/a/sub', isDirectory: true },
+          { virtualPath: '/memories/private/b', isDirectory: true },
+          { virtualPath: '/memories/private/b/x.md', isDirectory: false },
         ]);
 
         // File sizeBytes must still be reported accurately.
         const notes = entries.find(
-          (e: MemoryEntry) => e.virtualPath === '/memories/orchestrators/a/notes.md',
+          (e: MemoryEntry) => e.virtualPath === '/memories/private/a/notes.md',
         );
         assert.ok(notes);
         assert.equal(notes.sizeBytes, 5);

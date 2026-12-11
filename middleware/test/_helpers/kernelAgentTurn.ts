@@ -3,10 +3,10 @@
  * with the identity of the given turn scope, and inside that scope. Readers
  * that decide reach or ownership read the agent turn's identity, not the
  * turn scope; a test that stands in for a turn has to open both, as the
- * orchestrator does.
+ * agent runtime does.
  *
  * #2551 — a graph read boundary in `scope` (`graphReadScope.value`) is also
- * recorded on the agent turn, as the orchestrator's memory binding does:
+ * recorded on the agent turn, as the agent runtime's memory binding does:
  * the boundary readers ask the kernel's record, not the scope.
  */
 import {

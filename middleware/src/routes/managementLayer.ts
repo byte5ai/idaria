@@ -22,7 +22,7 @@ import {
   ManagementRouter,
   type ConfigStore,
   type DefaultAgentEntryRow,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   type RoutingAgentRecord,
 } from '@idaria/orchestrator';
 
@@ -38,7 +38,7 @@ import { assertSignedIn } from '../auth/signedInUser.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   readonly audit?: (entry: AuditEntryInput) => Promise<void>;
   /** #2054 — what an agent's reach is computed from (spec 2042 §5.7):
    *  making an agent with every connected system a default agent needs the
@@ -65,7 +65,7 @@ const DirectoryQuerySchema = z.object({
 
 interface Live {
   readonly store: ConfigStore;
-  readonly registry: OrchestratorRegistry;
+  readonly registry: AgentRuntimeRegistry;
 }
 
 function live(options: ManagementLayerRouterOptions): Live | undefined {
@@ -76,8 +76,8 @@ function live(options: ManagementLayerRouterOptions): Live | undefined {
 
 function unavailable(res: Response): void {
   res.status(503).json({
-    error: 'multi_orchestrator_unavailable',
-    message: 'orchestratorRegistry / configStore not available — DATABASE_URL must be set and the agent runtime must be active.',
+    error: 'management_layer_unavailable',
+    message: 'agentRuntimeRegistry / configStore not available — DATABASE_URL must be set and the agent runtime must be active.',
   });
 }
 
@@ -98,7 +98,7 @@ function badRequest(res: Response, err: unknown): void {
   answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'management-layer');
 }
 
-function entryDto(entry: DefaultAgentEntryRow, registry: OrchestratorRegistry): Record<string, unknown> {
+function entryDto(entry: DefaultAgentEntryRow, registry: AgentRuntimeRegistry): Record<string, unknown> {
   const agent = entry.agentId ? registry.routingView().agentById(entry.agentId) : undefined;
   return {
     id: entry.id,

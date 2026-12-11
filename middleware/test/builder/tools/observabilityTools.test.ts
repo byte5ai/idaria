@@ -10,7 +10,7 @@ import { runtimeSmokeStatusTool } from '../../../src/plugins/builder/tools/runti
 import { _resetCacheForTests } from '../../../src/plugins/builder/boilerplateSource.js';
 import { _resetServiceTypeRegistryForTests } from '../../../src/plugins/builder/serviceTypeRegistry.js';
 import type { BuildStatusSnapshot } from '../../../src/plugins/builder/buildPipeline.js';
-import type { SmokeStatusSnapshot } from '../../../src/plugins/builder/runtimeSmokeOrchestrator.js';
+import type { SmokeStatusSnapshot } from '../../../src/plugins/builder/runtimeSmokeRunner.js';
 import type { AgentSpecSkeleton } from '../../../src/plugins/builder/types.js';
 import {
   createBuilderToolHarness,

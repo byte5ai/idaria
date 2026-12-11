@@ -86,12 +86,12 @@ import { assertLedgerName, PLUGIN_LEDGER_NAMESPACE } from './pluginSqlGrants.js'
  * on this side of the boundary deliberately — the plugin supplies its own
  * filenames and its own witnesses, which is knowledge only the plugin has.
  *
- * `_multi_orchestrator_migrations` is the ledger of the migrator that owns
- * `middleware/migrations/` (`runMultiOrchestratorMigrations`). A test asserts
+ * `_core_migrations` is the ledger of the migrator that owns
+ * `middleware/migrations/` (`applyCoreMigrations`). A test asserts
  * this string still appears in that migrator, so a rename there fails here
  * rather than silently seeding nothing.
  */
-export const CORE_MIGRATION_DONOR_LEDGER = '_multi_orchestrator_migrations';
+export const CORE_MIGRATION_DONOR_LEDGER = '_core_migrations';
 
 /** Column in {@link CORE_MIGRATION_DONOR_LEDGER} holding the filename. */
 export const CORE_MIGRATION_DONOR_ID_COLUMN = 'id';

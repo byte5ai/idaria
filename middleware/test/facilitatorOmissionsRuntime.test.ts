@@ -16,7 +16,7 @@ import type { ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
+import type { AgentRuntimeDeps } from '@idaria/orchestrator/dist/buildAgentRuntime.js';
 import {
   facilitationNotSetUpText,
   facilitatorRefusalText,
@@ -30,7 +30,7 @@ import type {
   AgentPluginRow,
   AgentRow,
 } from '@idaria/orchestrator/dist/registry/configStore.js';
-import { OrchestratorRegistry } from '@idaria/orchestrator/dist/registry/index.js';
+import { AgentRuntimeRegistry } from '@idaria/orchestrator/dist/registry/index.js';
 import { markKernelBuilt, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import { createPeerGate } from '../src/conductor/peerPolicy.js';
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
@@ -54,7 +54,7 @@ function row(overrides: Partial<AgentRow> = {}): AgentRow {
   };
 }
 
-function setup(): { registry: NativeToolRegistry; calls: string[]; deps: OrchestratorDeps; fastPathAsked: { value: number } } {
+function setup(): { registry: NativeToolRegistry; calls: string[]; deps: AgentRuntimeDeps; fastPathAsked: { value: number } } {
   const registry = new NativeToolRegistry();
   const calls: string[] = [];
   const tool = (name: string, agentId: string | undefined): void => {
@@ -101,7 +101,7 @@ function setup(): { registry: NativeToolRegistry; calls: string[]; deps: Orchest
       fastPathAsked.value += 1;
       return undefined;
     },
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
   return { registry, calls, deps, fastPathAsked };
 }
 
@@ -111,9 +111,9 @@ interface Probe {
   isToolGranted(name: string, pluginId: string | undefined): boolean;
   bindCliTurnMemory(input: ChatTurnInput): Promise<unknown>;
 }
-const probe = (built: ReturnType<typeof buildForAgent>): Probe => built.orchestrator as unknown as Probe;
+const probe = (built: ReturnType<typeof buildForAgent>): Probe => built.agentRuntime as unknown as Probe;
 const field = (built: ReturnType<typeof buildForAgent>, name: string): unknown =>
-  (built.orchestrator as unknown as Record<string, unknown>)[name];
+  (built.agentRuntime as unknown as Record<string, unknown>)[name];
 
 const WORKING_MODE = [{ skillId: 's1', slug: 'mara-coach', name: 'Coach', description: '', body: 'Be a coach.' }];
 const IDENTITY_SKILL = [{ skillId: 's2', slug: 'max', name: 'Max', description: '', body: 'Your name is Max.' }];
@@ -206,7 +206,7 @@ describe('facilitator runtime omissions', () => {
 
   it('kernel tools: no choice card, follow-up chips, roster or attachment tool on either tool loop', () => {
     const { deps } = setup();
-    const withReader = { ...deps, attachmentReader: {} } as OrchestratorDeps;
+    const withReader = { ...deps, attachmentReader: {} } as AgentRuntimeDeps;
     const fac = buildForAgent(row(), withReader, RUNTIME, undefined, [ENGINE]);
     const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), withReader, RUNTIME, undefined, []);
     for (const name of ['askUserChoiceTool', 'suggestFollowUpsTool', 'chatParticipantsTool', 'attachmentReader', 'readAttachmentTool']) {
@@ -216,7 +216,7 @@ describe('facilitator runtime omissions', () => {
     const offered = [...probe(fac).offeredToolNames()];
     assert.deepEqual(offered, ['facilitation_start'], 'exactly the engine plugin tools');
     // What the subscription-CLI loop could dispatch: no kernel-native handler.
-    const cli = fac.orchestrator as unknown as { kernelNativeHandler(name: string): unknown };
+    const cli = fac.agentRuntime as unknown as { kernelNativeHandler(name: string): unknown };
     for (const name of ['ask_user_choice', 'suggest_follow_ups']) {
       assert.equal(cli.kernelNativeHandler(name), undefined, name);
     }
@@ -232,8 +232,8 @@ describe('facilitator runtime omissions', () => {
 
   it('plugin grants: the registry drops rows that are not the engine', () => {
     const { deps } = setup();
-    const make = (grantable: readonly string[] | undefined): OrchestratorRegistry =>
-      new OrchestratorRegistry({} as never, deps, {
+    const make = (grantable: readonly string[] | undefined): AgentRuntimeRegistry =>
+      new AgentRuntimeRegistry({} as never, deps, {
         defaultRuntimeConfig: RUNTIME,
         ...(grantable !== undefined
           ? { pluginLookup: { isMultiInstance: () => true, facilitatorGrantable: () => grantable } }
@@ -243,7 +243,7 @@ describe('facilitator runtime omissions', () => {
       { agentId: 'a', pluginId: ENGINE, config: {}, enabled: true, createdAt: new Date(0) },
       { agentId: 'a', pluginId: ODOO, config: {}, enabled: true, createdAt: new Date(0) },
     ] satisfies AgentPluginRow[];
-    const grantsFor = (reg: OrchestratorRegistry, agent: AgentRow): string[] =>
+    const grantsFor = (reg: AgentRuntimeRegistry, agent: AgentRow): string[] =>
       (reg as unknown as { grantedPluginIdsFor(a: AgentRow, p: AgentPluginRow[]): string[] }).grantedPluginIdsFor(agent, rows);
     assert.deepEqual(grantsFor(make([ENGINE]), row()), [ENGINE]);
     assert.deepEqual(grantsFor(make([]), row()), [], 'no engine installed');
@@ -267,7 +267,7 @@ describe('facilitator runtime omissions', () => {
       platformSettings: { fallbackAgentId: null, updatedAt: new Date(0) },
     };
     let grantable: readonly string[] = [];
-    const reg = new OrchestratorRegistry({ loadSnapshot: () => Promise.resolve(snapshot) } as never, deps, {
+    const reg = new AgentRuntimeRegistry({ loadSnapshot: () => Promise.resolve(snapshot) } as never, deps, {
       defaultRuntimeConfig: RUNTIME,
       pluginLookup: { isMultiInstance: () => true, facilitatorGrantable: () => grantable },
     } as never);

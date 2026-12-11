@@ -163,7 +163,7 @@ export interface RuntimeSmokeOptions {
   toolTimeoutMs?: number;
   /** Per-admin-route budget. Default 5s. */
   adminRouteTimeoutMs?: number;
-  /** Replaces `previewRuntime.activate` (the orchestrator, tests). */
+  /** Replaces `previewRuntime.activate` (the agent runtime, tests). */
   activate?: (opts: PreviewActivateOptions) => Promise<PreviewHandle>;
 }
 

@@ -6,13 +6,13 @@
  * instance its modules come from (each instance has its own mark).
  */
 
-import { Orchestrator as KernelOrchestrator } from '@idaria/orchestrator/dist/orchestrator.js';
+import { AgentRuntime as KernelAgentRuntime } from '@idaria/orchestrator/dist/agentRuntime.js';
 import { CliChatAgent as KernelCliChatAgent } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import { ToolDispatchService as KernelToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
 import { VerifierService as KernelVerifierService } from '@idaria/orchestrator/dist/verifierService.js';
 import { McpManager as KernelMcpManager } from '@idaria/orchestrator/dist/mcp/mcpClient.js';
 import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '@idaria/orchestrator/dist/routing/channelResolver.js';
-import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '@idaria/orchestrator/dist/buildOrchestrator.js';
+import { buildAgentRuntime as kernelBuildAgentRuntime } from '@idaria/orchestrator/dist/buildAgentRuntime.js';
 import { createCliHelper as kernelCreateCliHelper } from '@idaria/orchestrator/dist/cliHelper.js';
 import { wrapChatAgentWithFastPath as kernelWrapChatAgentWithFastPath } from '@idaria/orchestrator/dist/fastPathAgent.js';
 import { withIdentityGuard as kernelWithIdentityGuard } from '@idaria/orchestrator/dist/identityGuard/guardedChatAgent.js';
@@ -22,8 +22,8 @@ import { markKernelBuilt } from './kernelBootHandles.js';
 
 export { markKernelBuilt };
 
-export class Orchestrator extends KernelOrchestrator {
-  constructor(...args: ConstructorParameters<typeof KernelOrchestrator>) {
+export class AgentRuntime extends KernelAgentRuntime {
+  constructor(...args: ConstructorParameters<typeof KernelAgentRuntime>) {
     super(...args);
     markKernelBuilt(this);
   }
@@ -63,8 +63,8 @@ export class ChannelResolver extends KernelChannelResolver {
   }
 }
 
-export const buildOrchestratorForAgent: typeof kernelBuildOrchestratorForAgent = (config, deps) =>
-  kernelBuildOrchestratorForAgent(config, { markKernelBuilt, ...deps });
+export const buildAgentRuntime: typeof kernelBuildAgentRuntime = (config, deps) =>
+  kernelBuildAgentRuntime(config, { markKernelBuilt, ...deps });
 
 export const createCliHelper: typeof kernelCreateCliHelper = (options) =>
   kernelCreateCliHelper({ markKernelBuilt, ...options });

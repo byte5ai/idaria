@@ -17,7 +17,7 @@
  *
  * 1. **`turnContext` must be imported the way the module under test imports
  *    it.** `audienceHostPolicy` resolves `@idaria/orchestrator` (the built
- *    package); a test importing `../packages/harness-orchestrator/src/…` gets a
+ *    package); a test importing `../packages/harness-agent-runtime/src/…` gets a
  *    DIFFERENT AsyncLocalStorage instance, so the provider it installs is
  *    invisible to the code under test and every verdict silently becomes "no
  *    provider ⇒ not enforced". The tests still pass wherever `false` is the

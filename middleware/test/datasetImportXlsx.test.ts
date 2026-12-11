@@ -10,13 +10,13 @@ import {
   parseXlsxFirstSheet,
   MAX_SHEETS,
   MAX_XLSX_BYTES,
-} from '../packages/harness-orchestrator/src/datasetImportXlsx.js';
-import { importTabularDataset } from '../packages/harness-orchestrator/src/datasetImportTabular.js';
+} from '../packages/harness-agent-runtime/src/datasetImportXlsx.js';
+import { importTabularDataset } from '../packages/harness-agent-runtime/src/datasetImportTabular.js';
 import {
   detectTabularFormat,
   isTabularAttachment,
   isCsvAttachment,
-} from '../packages/harness-orchestrator/src/attachmentExtract.js';
+} from '../packages/harness-agent-runtime/src/attachmentExtract.js';
 
 const XLSX_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

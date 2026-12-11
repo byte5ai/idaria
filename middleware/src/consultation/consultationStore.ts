@@ -98,7 +98,7 @@ export class ConsultationStore {
   /**
    * `pool` may be late-bound: the kernel's Postgres pool is published by the
    * knowledge-graph plugin during plugin activation, after the services the
-   * orchestrator reads are published. A call before it exists throws.
+   * agent runtime reads are published. A call before it exists throws.
    */
   constructor(private readonly poolRef: Pool | (() => Pool | undefined)) {}
 

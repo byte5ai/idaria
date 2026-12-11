@@ -8,15 +8,15 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
 import {
   ManagementRouter,
   type RoomAccess,
   type RouteOutcome,
   type RouteRequest,
   type TeamRoomAccess,
-} from '../packages/harness-orchestrator/src/routing/managementRouter.js';
+} from '../packages/harness-agent-runtime/src/routing/managementRouter.js';
 import { RoomAccessIndex } from '../src/agentTeams/roomAccessIndex.js';
 import type { RoomAccessRow } from '../src/agentTeams/roomAccessStore.js';
 

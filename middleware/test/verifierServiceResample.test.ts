@@ -6,12 +6,12 @@
  *   - `mergeBorderlineVerdicts` for every relevant first/second pair.
  *
  * The borderline/merge helpers carry the decision logic. End-to-end runs
- * of `VerifierService` over a scripted orchestrator and pipeline live in
+ * of `VerifierService` over a scripted agent runtime and pipeline live in
  * `verifierServiceStates.test.ts`, `verifierServiceEnforceChat.test.ts` and
  * `verifierServiceEnforceStream.test.ts` (harness:
  * `_helpers/verifierServiceHarness.ts`). That a resample re-generates the
  * answer over the first run's tool results — never running a tool twice —
- * is driven through a REAL orchestrator in `verifierServiceWriteSafety.test.ts`.
+ * is driven through a REAL agent runtime in `verifierServiceWriteSafety.test.ts`.
  */
 
 import { describe, it } from 'node:test';
@@ -25,10 +25,10 @@ import {
 } from '@idaria/verifier';
 
 import type { ChatStreamEvent } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   mergeBorderlineVerdicts,
-} from '../packages/harness-orchestrator/src/verifierService.js';
+} from '../packages/harness-agent-runtime/src/verifierService.js';
 import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const VERIFIED_CLAIM: ClaimVerdict = {
@@ -94,7 +94,7 @@ describe('isBorderlineVerdict', () => {
     assert.equal(isBorderlineVerdict(approved()), false);
     assert.equal(isBorderlineVerdict(borderline()), true);
     assert.equal(isBorderlineVerdict(blocked()), false);
-    // A resample is a second paid orchestrator turn. Nothing checkable
+    // A resample is a second paid agent runtime turn. Nothing checkable
     // (`skipped`) or a verifier that could not run (`unavailable`) must never
     // buy one — otherwise every small-talk turn would run twice.
     assert.equal(isBorderlineVerdict(skipped()), false);
@@ -155,13 +155,13 @@ describe('VerifierService.chatStream — #1094 degraded turn', () => {
     verifyCalls: number;
   }> {
     let verifyCalls = 0;
-    const orchestrator = {
+    const agentRuntime = {
       agentId: 'default',
       async *chatStream(): AsyncGenerator<ChatStreamEvent> {
         await Promise.resolve();
         yield done;
       },
-    } as unknown as Orchestrator;
+    } as unknown as AgentRuntime;
     const pipeline = {
       verify: async (): Promise<VerifierVerdict> => {
         verifyCalls += 1;
@@ -169,7 +169,7 @@ describe('VerifierService.chatStream — #1094 degraded turn', () => {
       },
     } as unknown as VerifierPipeline;
     const service = new VerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'shadow',

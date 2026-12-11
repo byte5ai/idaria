@@ -15,9 +15,9 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { AgentGraphStore } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { recordUsage } from '../packages/harness-usage-telemetry/src/index.js';
 import { createScheduleTriggerScheduler, type ScheduleTriggerScheduler } from '../src/triggers/scheduleTriggers.js';
 import { DEFAULT_TRIGGER_LIMITS } from '../src/triggers/triggerPolicy.js';
@@ -54,7 +54,7 @@ describe('#2082 Agent Builder schedules as triggers (pg)', { skip: !pgAvailable 
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     agentId = (await new ConfigStore(pool).createAgent({ slug: 'erika', name: 'Erika' })).id;
     graph = new AgentGraphStore(pool);
 

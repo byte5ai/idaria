@@ -26,7 +26,7 @@ import type { Server } from 'node:http';
 import express from 'express';
 import sharp from 'sharp';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import {
   createOperatorAgentsRouter,
@@ -311,7 +311,7 @@ describe('operator agent identity routes (#914)', () => {
       builtPrompts.has(slug)
         ? { built: { identityPrompt: builtPrompts.get(slug), effectiveModel: 'claude-opus-5' } }
         : undefined,
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 
   before(async () => {
     const app = express();
@@ -783,7 +783,7 @@ describe('operator agent identity routes (#914)', () => {
       body: JSON.stringify({ personality: { axes: { directness: 95 } } }),
     });
     // Without this the edit would be stored, reported as saved, and never
-    // spoken: the registry keeps serving the Orchestrator it already built.
+    // spoken: the registry keeps serving the agent runtime it already built.
     assert.equal(reloads, 1);
   });
 

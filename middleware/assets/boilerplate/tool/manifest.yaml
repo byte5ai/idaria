@@ -36,7 +36,7 @@ compat:
   core: ">=2.0 <3.0"
   node: ">=20"
 
-# Multi-orchestrator runtime — may the plugin be activated for >1 Agent
+# Multi-agent runtime — may the plugin be activated for >1 Agent
 # in one process? Builder-generated plugins default to multi-instance.
 multi_instance: true
 

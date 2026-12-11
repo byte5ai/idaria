@@ -2,7 +2,7 @@
  * #2042 follow-up — the WIRING pin for `humanNames` on the registry path: the
  * plugin's per-turn lookup of the kernel's `humanNames@1` (`kernelHumanNames`,
  * plugin.ts) and its forward through `buildForAgent` (applyDiff.ts) into the
- * Orchestrator's per-turn `ownNames`. Dropping either must fail here.
+ * AgentRuntime's per-turn `ownNames`. Dropping either must fail here.
  */
 
 import { strict as assert } from 'node:assert';
@@ -12,17 +12,17 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   HUMAN_NAMES_SERVICE,
   kernelHumanNames,
   type HumanNamesProvider,
-} from '../packages/harness-orchestrator/src/plugin.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/plugin.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   const names = new Set<string>();
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
@@ -39,7 +39,7 @@ function deps(): OrchestratorDeps {
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 const KAREN: AgentRow = {
@@ -63,7 +63,7 @@ function services(provider?: HumanNamesProvider): { getOptional<T>(name: string)
   };
 }
 
-/** The own names Karen's Orchestrator hands its privacy handle this turn. */
+/** The own names Karen's AgentRuntime hands its privacy handle this turn. */
 function ownNamesOfKaren(provider?: HumanNamesProvider): readonly string[] | undefined {
   const built = buildForAgent(KAREN, deps(), {
     model: 'claude-sonnet-4-5',
@@ -71,7 +71,7 @@ function ownNamesOfKaren(provider?: HumanNamesProvider): readonly string[] | und
     maxToolIterations: 4,
     humanNames: kernelHumanNames(services(provider)),
   });
-  return (built.orchestrator as unknown as { ownNames?: () => readonly string[] }).ownNames?.();
+  return (built.agentRuntime as unknown as { ownNames?: () => readonly string[] }).ownNames?.();
 }
 
 describe('kernelHumanNames — the plugin\'s per-turn lookup', () => {
@@ -107,7 +107,7 @@ describe('buildForAgent — humanNames reach the turn\'s own names', () => {
       maxToolIterations: 4,
       humanNames: kernelHumanNames(services(() => names)),
     });
-    const ownNames = (built.orchestrator as unknown as { ownNames: () => readonly string[] }).ownNames;
+    const ownNames = (built.agentRuntime as unknown as { ownNames: () => readonly string[] }).ownNames;
     assert.deepEqual(ownNames(), []);
     names = [];
     assert.deepEqual(ownNames(), ['Karen', 'karen']);

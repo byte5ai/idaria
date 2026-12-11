@@ -1,6 +1,6 @@
 /**
  * Helper model fallback: a `LocalHelper` whose configured model the
- * provider does not serve continues on the orchestrator's model of the turn
+ * provider does not serve continues on the agent runtime's model of the turn
  * instead of failing the delegation, and skips the broken model on the
  * following runs for the cooldown.
  */
@@ -10,16 +10,16 @@ import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 
-import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
+import { LocalHelper } from '../packages/harness-agent-runtime/src/localHelper.js';
 import {
   PrimaryModelCooldown,
-  orchestratorFallbackFor,
-} from '../packages/harness-orchestrator/src/helperModelFallback.js';
+  agentRuntimeFallbackFor,
+} from '../packages/harness-agent-runtime/src/helperModelFallback.js';
 import {
   turnContext,
-  type OrchestratorExecution,
+  type AgentRuntimeExecution,
   type TurnContextValue,
-} from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/turnContext.js';
 
 const CAPS = {
   tools: true,
@@ -113,17 +113,17 @@ function helper(provider: LlmProvider, model: string, withTool = false): LocalHe
   });
 }
 
-function inTurn<T>(exec: OrchestratorExecution | undefined, fn: () => Promise<T>): Promise<T> {
+function inTurn<T>(exec: AgentRuntimeExecution | undefined, fn: () => Promise<T>): Promise<T> {
   const ctx: TurnContextValue = {
     turnId: 't1',
     turnDate: '2026-10-15',
-    orchestratorExecution: exec ? { value: exec } : {},
+    agentRuntimeExecution: exec ? { value: exec } : {},
   };
   return turnContext.run(ctx, fn);
 }
 
 describe('LocalHelper model fallback', () => {
-  it('continues on the orchestrator model when its own model is not found', async () => {
+  it('continues on the agent runtime model when its own model is not found', async () => {
     const calls: string[] = [];
     const provider = serving('seibertgpt', 'deepseek-v41', calls);
     const agent = helper(provider, 'claude-sonnet-4-5');
@@ -143,7 +143,7 @@ describe('LocalHelper model fallback', () => {
     assert.deepEqual(calls, ['seibertgpt:deepseek-v41']);
   });
 
-  it('still fails outside an orchestrator turn (no fallback to hop to)', async () => {
+  it('still fails outside an agent runtime turn (no fallback to hop to)', async () => {
     const calls: string[] = [];
     const provider = serving('seibertgpt', 'deepseek-v41', calls);
     const agent = helper(provider, 'claude-sonnet-4-5');
@@ -153,10 +153,10 @@ describe('LocalHelper model fallback', () => {
   it('does not hop to another provider after the first iteration', async () => {
     const calls: string[] = [];
     const primary = failingAfterToolCall('anthropic', 'model_not_found', calls);
-    const orchestrator = serving('seibertgpt', 'deepseek-v41', calls);
+    const agentRuntime = serving('seibertgpt', 'deepseek-v41', calls);
     const agent = helper(primary, 'claude-sonnet-4-5', true);
     await assert.rejects(
-      () => inTurn({ provider: orchestrator, model: 'deepseek-v41' }, () => agent.ask('OPOS?')),
+      () => inTurn({ provider: agentRuntime, model: 'deepseek-v41' }, () => agent.ask('OPOS?')),
       /model_not_found/,
     );
     assert.ok(!calls.includes('seibertgpt:deepseek-v41'), `unexpected hop: ${calls.join(', ')}`);
@@ -214,9 +214,9 @@ describe('LocalHelper model fallback', () => {
         },
       }),
     } as unknown as LlmProvider;
-    const orchestrator = serving('seibertgpt', 'deepseek-v41', calls);
+    const agentRuntime = serving('seibertgpt', 'deepseek-v41', calls);
     const agent = helper(primary, 'claude-sonnet-4-5');
-    const exec = { provider: orchestrator, model: 'deepseek-v41' };
+    const exec = { provider: agentRuntime, model: 'deepseek-v41' };
     assert.equal(await inTurn(exec, () => agent.ask('first')), 'answer from deepseek-v41');
     calls.length = 0;
     // The next run starts on the primary again.
@@ -225,19 +225,19 @@ describe('LocalHelper model fallback', () => {
   });
 });
 
-describe('orchestratorFallbackFor', () => {
+describe('agentRuntimeFallbackFor', () => {
   const provider = serving('p', 'm', []);
 
   it('is the turn execution when it differs from the primary', async () => {
     const fb = await inTurn({ provider, model: 'other' }, async () =>
-      orchestratorFallbackFor({ provider, model: 'm' }),
+      agentRuntimeFallbackFor({ provider, model: 'm' }),
     );
     assert.equal(fb?.model, 'other');
   });
 
   it('is withheld when it is the same provider and model', async () => {
     const fb = await inTurn({ provider, model: 'm' }, async () =>
-      orchestratorFallbackFor({ provider, model: 'm' }),
+      agentRuntimeFallbackFor({ provider, model: 'm' }),
     );
     assert.equal(fb, undefined);
   });

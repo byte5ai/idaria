@@ -9,7 +9,7 @@
 // that makes it this agent's turn applies without being repeated here: the
 // identity prompt with the neutrality block, the model policy, the Privacy
 // Shield and its receipt, the verifier, the tool grants. `engineContext`
-// travels as the turn's system hint, which the orchestrator places AFTER the
+// travels as the turn's system hint, which the agent runtime places AFTER the
 // identity and masks like any other wire content.
 //
 // Who may ask: the instance's facilitation engine plugin, for a
@@ -36,7 +36,7 @@ import {
   turnFailureDetail,
   turnIncompleteMarker,
   type EngineTurnRunner,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   runAsUnattendedWork,
 } from '@idaria/orchestrator';
 import type {
@@ -81,7 +81,7 @@ export function inboundEventIsAttended(event: Pick<ConversationMessageRecord, 'r
 }
 
 export interface AgentTurnServiceDeps {
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   /** #2697 / ADR 0442 — the one opener of engine turns, the boot handle
    *  `src/index.ts` takes (`installEngineTurns`). */
   readonly engineTurns: EngineTurnRunner;
@@ -204,7 +204,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
   const now = deps.now ?? Date.now;
 
   /** The registry entry when the caller may run this agent, else a refusal. */
-  function bound(agentSlug: string): { entry: NonNullable<ReturnType<OrchestratorRegistry['get']>> } | AgentTurnOutcome {
+  function bound(agentSlug: string): { entry: NonNullable<ReturnType<AgentRuntimeRegistry['get']>> } | AgentTurnOutcome {
     const { callerPluginId } = deps;
     if (callerPluginId !== undefined && !deps.isEngine()) {
       return refused('not_bound', 'only the facilitation engine plugin may run an agent turn');

@@ -12,7 +12,7 @@ import {
   ManagementRouter,
   archetypeOf,
   speakerFor,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 
 import type { PluginKind } from '../api/admin-v1.js';
@@ -31,7 +31,7 @@ import type { PluginKind } from '../api/admin-v1.js';
  * `principal` there; `default_agent` is what an unaddressed message reaches.
  */
 export function buildAgentDirectory(
-  registry: OrchestratorRegistry,
+  registry: AgentRuntimeRegistry,
   query: { readonly channel: string; readonly principal?: string },
 ): AgentDirectoryView {
   const { channel, principal } = query;
@@ -97,7 +97,7 @@ export function directoryPrincipal(request: AgentDirectoryRequest): string | und
 
 /** The service for a registry that may not be there yet (resolved per call). */
 export function createAgentDirectoryService(
-  registry: () => OrchestratorRegistry | undefined,
+  registry: () => AgentRuntimeRegistry | undefined,
 ): AgentDirectoryService {
   return {
     listAvailable(request: AgentDirectoryRequest): Promise<AgentDirectoryView> {
@@ -116,7 +116,7 @@ export function createAgentDirectoryService(
 /** The service as the registry publishes it: per caller, channel plugins only. */
 export function agentDirectoryService(
   kindOf: (pluginId: string) => PluginKind | undefined,
-  registry: () => OrchestratorRegistry | undefined,
+  registry: () => AgentRuntimeRegistry | undefined,
 ): PerCallerFactory<AgentDirectoryService> {
   const service = createAgentDirectoryService(registry);
   return perCallerService((caller) => {

@@ -103,12 +103,12 @@ function makeDeps(
 
 function host(): {
   registered: Map<string, { handle: (i: unknown) => Promise<string> }>;
-  orchestrator: { hasDomainTool(n: string): boolean; registerDomainTool(t: unknown): void };
+  agentRuntime: { hasDomainTool(n: string): boolean; registerDomainTool(t: unknown): void };
 } {
   const registered = new Map<string, { handle: (i: unknown) => Promise<string> }>();
   return {
     registered,
-    orchestrator: {
+    agentRuntime: {
       hasDomainTool: (n: string) => registered.has(n),
       registerDomainTool: (t: unknown) =>
         registered.set(

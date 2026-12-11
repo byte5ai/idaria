@@ -13,7 +13,7 @@ import {
   uploadsWithheldFromModel,
 } from '@idaria/orchestrator';
 import type { ChatAgent } from '@idaria/channel-sdk';
-import type { DomainTool, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { DomainTool, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import {
   callResultText,
@@ -158,11 +158,11 @@ function hrDomainTool(
 }
 
 /** The agent registry the production resolver reads, holding one domain tool. */
-function registryWith(tool: DomainTool, agent: unknown = {}): () => OrchestratorRegistry {
+function registryWith(tool: DomainTool, agent: unknown = {}): () => AgentRuntimeRegistry {
   const registry = {
     get: (agentId: string) =>
-      agentId === 'hr' ? { built: { orchestrator: { listDomainTools: () => [tool], isToolGranted: () => true }, bundle: { agent } } } : undefined,
-  } as unknown as OrchestratorRegistry;
+      agentId === 'hr' ? { built: { agentRuntime: { listDomainTools: () => [tool], isToolGranted: () => true }, bundle: { agent } } } : undefined,
+  } as unknown as AgentRuntimeRegistry;
   return () => registry;
 }
 

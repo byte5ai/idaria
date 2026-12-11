@@ -14,8 +14,8 @@ import { runGraphMigrations } from '@idaria/knowledge-graph-neon/dist/migrator.j
 import {
   ProvenanceDetectorError,
   runProvenanceBackfill,
-} from '../packages/harness-orchestrator-extras/src/provenanceBackfill.js';
-import { isUnprotectedNote } from '../packages/harness-orchestrator-extras/src/noteProvenance.js';
+} from '../packages/harness-agent-runtime-extras/src/provenanceBackfill.js';
+import { isUnprotectedNote } from '../packages/harness-agent-runtime-extras/src/noteProvenance.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const TENANT = 'provenance-backfill-1540';
@@ -28,11 +28,11 @@ const detect = async (text: string): Promise<string | undefined> =>
 const NOTES: Array<[string, string, string]> = [
   ['/memories/_rules/hr-approver.md', `# Genehmiger ${NAME}`, OLD],
   ['/memories/_rules/opos.md', '# OPOS-Konvention', OLD],
-  ['/memories/orchestrators/a/customers/x.md', `Kontakt ${NAME}`, OLD],
-  ['/memories/orchestrators/a/plugins/crm/cache.md', `Kontakt ${NAME}`, OLD],
+  ['/memories/private/a/customers/x.md', `Kontakt ${NAME}`, OLD],
+  ['/memories/private/a/plugins/crm/cache.md', `Kontakt ${NAME}`, OLD],
   ['/memories/sessions/s/2026-10-01.md', `**User:** ${NAME}`, OLD],
-  ['/memories/orchestrators/a/members.json', `{"owners":["${NAME}"]}`, OLD],
-  ['/memories/orchestrators/a/new.md', `Kontakt ${NAME}`, '2026-10-28T17:00:00Z'],
+  ['/memories/private/a/members.json', `{"owners":["${NAME}"]}`, OLD],
+  ['/memories/private/a/new.md', `Kontakt ${NAME}`, '2026-10-28T17:00:00Z'],
   ['/memories/agents/crm/notes.md', `Kontakt ${NAME}`, OLD],
   ['/memories/_brand/logo.md', `logo ${NAME}`, OLD],
 ];
@@ -58,7 +58,7 @@ async function seed(p: Pool): Promise<void> {
   }
   // A legacy note a protected turn edited after the cutoff: still legacy.
   await p.query(`UPDATE memory_files SET updated_at = '2026-10-28T17:30:00Z' WHERE virtual_path = $1`, [
-    '/memories/orchestrators/a/customers/x.md',
+    '/memories/private/a/customers/x.md',
   ]);
   const node = async (id: string, props: Record<string, unknown>, at = OLD) =>
     p.query(
@@ -100,7 +100,7 @@ describe('#1540 · provenance backfill (real PG)', () => {
     const dry = await runProvenanceBackfill({ ...opts, apply: false });
     assert.deepEqual([...dry.notes.flagged].sort(), [
       '/memories/_rules/hr-approver.md',
-      '/memories/orchestrators/a/customers/x.md',
+      '/memories/private/a/customers/x.md',
     ]);
     assert.deepEqual([...dry.ruleMemories.flagged].sort(), ['mk:odd', 'mk:rule-name']);
     assert.deepEqual(dry.mcpMemories.flagged, ['mk:mcp']);
@@ -118,7 +118,7 @@ describe('#1540 · provenance backfill (real PG)', () => {
       [NOTES.map((n) => n[0])],
     );
     const marked = notes.rows.filter((r) => isUnprotectedNote(r.content)).map((r) => r.virtual_path).sort();
-    assert.deepEqual(marked, ['/memories/_rules/hr-approver.md', '/memories/orchestrators/a/customers/x.md']);
+    assert.deepEqual(marked, ['/memories/_rules/hr-approver.md', '/memories/private/a/customers/x.md']);
     const stamped = await pool.query<{ external_id: string }>(
       `SELECT external_id FROM graph_nodes WHERE tenant_id = $1 AND (properties->>'unprotected')::boolean ORDER BY 1`,
       [TENANT],

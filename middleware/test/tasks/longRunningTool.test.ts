@@ -288,7 +288,7 @@ describe('tasks/defineLongRunningTool — card streaming', () => {
 describe('tasks/deferred-result privacy (criterion 6)', () => {
   it('a card carries NO result and NO input — the shield boundary holds', async () => {
     // Load-bearing. Cards are rendered client-side from the tool result / stream
-    // event and never pass through Orchestrator.dispatchTool, so anything
+    // event and never pass through AgentRuntime.dispatchTool, so anything
     // sensitive placed on a card escapes the Privacy Shield data plane entirely.
     const secret = 'IBAN DE89370400440532013000';
     const { handle } = buildTool(async () => secret);

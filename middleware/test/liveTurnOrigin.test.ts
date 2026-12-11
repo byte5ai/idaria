@@ -19,7 +19,7 @@ import {
   turnContext,
   unionLabels,
   type ConsultRequest,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 
 import { withAgentTurnExecution } from '@idaria/orchestrator/dist/agentTurnExecution.js';
@@ -234,7 +234,7 @@ describe('live turn origin: consultation', () => {
     } as const;
     const request: ConsultRequest = {
       fromAgentSlug: 'origin-anna',
-      fromTurnId: 'orchestrator-turn-1',
+      fromTurnId: 'agent-runtime-turn-1',
       toAgentSlug: 'origin-ben',
       request: 'What do you think?',
       callsThisTurn: 0,
@@ -252,7 +252,7 @@ describe('live turn origin: consultation', () => {
           annaTurn = currentLiveTurnId();
           return turnContext.run(
             {
-              turnId: 'orchestrator-turn-1',
+              turnId: 'agent-runtime-turn-1',
               turnDate: '2026-12-03',
               audienceFloor: async () => ({ capabilities: new Set<string>() }) as never,
             },
@@ -320,7 +320,7 @@ describe('live turn origin: Conductor step', () => {
     const agent = recordingAgent(slug, seen);
     const registry = {
       get: (s: string) => (s === slug ? { agent: { slug, id: `id-${slug}` }, built: { bundle: { agent } } } : undefined),
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
     return new RealStepEffects({ getRegistry: () => registry });
   }
   const step = (agentId: string): Step => ({ id: 'ask', kind: 'agent', agentId, prompt: 'do it' }) as unknown as Step;

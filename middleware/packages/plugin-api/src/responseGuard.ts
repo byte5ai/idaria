@@ -1,7 +1,7 @@
 /**
  * `responseGuard@1` — capability contract for response-quality plugins.
  *
- * Phase-1 of the Kemia integration. The host orchestrator looks up the
+ * Phase-1 of the Kemia integration. The host agent runtime looks up the
  * service once per turn (`ctx.services.get<ResponseGuardService>('responseGuard')`)
  * and splices the returned `prependRules` into the system prompt as its
  * own cache-eligible block, ahead of the body prose. Plugins not installed
@@ -44,7 +44,7 @@ export interface ProfileQualityConfig {
   };
 }
 
-/** Per-turn input the orchestrator hands the provider. The host pre-builds
+/** Per-turn input the agent runtime hands the provider. The host pre-builds
  *  the stable system prompt and passes it for cache-shape stability — v1
  *  providers do not edit it, but a later revision could. */
 export interface ResponseGuardRequest {
@@ -65,9 +65,9 @@ export interface ResponseGuardRequest {
 }
 
 export interface ResponseGuardResult {
-  /** Rules block spliced into the system prompt by the orchestrator,
+  /** Rules block spliced into the system prompt by the agent runtime,
    *  ahead of the body prose. Empty string when no rules apply
-   *  (sycophancy=off + no boundaries). The orchestrator skips the splice
+   *  (sycophancy=off + no boundaries). The agent runtime skips the splice
    *  for an empty-string result so cache shape stays stable. */
   readonly prependRules: string;
 }

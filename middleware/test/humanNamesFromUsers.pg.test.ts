@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
-import { agentOwnNames } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
+import { agentOwnNames } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
 import {
   createUserHumanNameDirectory,
   type HumanNameDirectory,

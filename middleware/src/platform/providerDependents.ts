@@ -1,24 +1,24 @@
 /**
  * #1076 (OM-102 follow-up) — provider dependents.
  *
- * `@idaria/orchestrator-extras` falls back to the orchestrator's `llm_provider`
- * and resolves it ONCE per activate(). A change to the orchestrator's provider
+ * `@idaria/orchestrator-extras` falls back to the agent runtime's `llm_provider`
+ * and resolves it ONCE per activate(). A change to the agent runtime's provider
  * therefore has to rebuild extras too — on the writing side, the lesson of #989
  * (a capability-relevant change is a rebuild, not an update). Doing it inside
- * extras as a lazy lookup is ruled out: the orchestrator captures extras'
+ * extras as a lazy lookup is ruled out: the agent runtime captures extras'
  * `factExtractor` / `contextRetriever` / `sessionBriefing` instances eagerly in
  * its own activate(), so the instances themselves must be replaced.
  *
  * That capture is also why the ORDER matters: dependents first, then the plugin
- * itself — the boot order. Rebuilding extras after the orchestrator would leave
- * the running orchestrator holding the old extras instances.
+ * itself — the boot order. Rebuilding extras after the agent runtime would leave
+ * the running agent runtime holding the old extras instances.
  *
  * Every writer of `llm_provider` runs {@link reactivateAfterProviderWrite}:
  * `applyProviderAssignment` (providerAssignment.ts) and the generic config /
  * secrets writes in routes/runtime.ts.
  *
  * #1394 — the capture also runs the other way: a write to extras (or the
- * verifier) rebuilds that plugin, and the orchestrator then still holds the
+ * verifier) rebuilds that plugin, and the agent runtime then still holds the
  * torn-down instances. So the plugin that captures a rebuilt one is rebuilt
  * after it ({@link rebuildOrder}); the settings PATCH, which reactivates
  * several scopes at once, sorts by the same rule.
@@ -77,7 +77,7 @@ export function rebuildOrder(
  * #1891 — the installed LLM plugins that may run on `providerId`, in rebuild
  * order. The agent runtime always: any agent's model policy may pin that
  * provider. Another plugin when its own `llm_provider` (default Anthropic)
- * names it; a plugin that inherits (orchestrator-extras, OM-102) also when
+ * names it; a plugin that inherits (agent-runtime-extras, OM-102) also when
  * the parent's names it or it is Anthropic, which its candidate chain always
  * contains.
  */
@@ -145,7 +145,7 @@ export interface PrimaryRebuildOutcome {
 }
 
 /**
- * A provider dependent (extras, for the orchestrator) did not come back up
+ * A provider dependent (extras, for the agent runtime) did not come back up
  * after the rebuild a provider write triggered. The primary's config is
  * persisted and the primary was rebuilt on it, re-capturing whatever the
  * dependent left published, so the features the dependent serves (memory
@@ -232,7 +232,7 @@ export interface ProviderWriteFacts {
   readonly providerWritten?: boolean;
   /**
    * #2240 / ADR-0215 — the write changed a provider API key in the kernel
-   * scope (the orchestrator's own secret editor). Every installed LLM plugin
+   * scope (the agent runtime's own secret editor). Every installed LLM plugin
    * built a provider from that scope, so all of them are rebuilt, as for a
    * key change under LLM access.
    */
@@ -268,7 +268,7 @@ function dependentsToRebuild(
  * Reactivate `pluginId` after a config write, rebuilding its installed
  * provider dependents first (see {@link dependentsToRebuild} for which), and
  * the installed plugin that captures `pluginId`'s services last (#1394: a
- * Background-Scorer assignment rebuilt only extras, and the orchestrator kept
+ * Background-Scorer assignment rebuilt only extras, and the agent runtime kept
  * the old extras instances). A failing dependent does not stop the primary
  * from being rebuilt. Afterwards the first dependent failure is thrown as a
  * {@link ProviderDependentRebuildError}; a dependent counts as failed when

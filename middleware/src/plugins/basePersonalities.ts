@@ -12,7 +12,7 @@
  * runtime routing, or any inference call. The registry is a data asset
  * prepared for future multi-provider expansion. Since #1893 the runtime uses
  * it: `inferFamilyFromModel` maps a non-Anthropic model to its family here
- * (the id list lives in the orchestrator package, `VENDOR_PERSONALITY_FAMILIES`).
+ * (the id list lives in the agent runtime package, `VENDOR_PERSONALITY_FAMILIES`).
  *
  * Key adaptation: kemia uses camelCase axis keys (`riskTolerance`),
  * idaria uses snake_case (`risk_tolerance`). The conversion is mechanical

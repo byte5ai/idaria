@@ -154,7 +154,7 @@ describe('fast-path — learned plans persist (ctx.memory)', () => {
     await outside.load();
     assert.equal(outside.get(id)?.successes, 2, 'agent-b extended the plan agent-a learned');
     assert.ok(await store.fileExists('/memories/agents/@idaria/fast-path/fastpath/plans.json'));
-    assert.equal(await store.directoryExists('/memories/orchestrators'), false, 'nothing under any Agent');
+    assert.equal(await store.directoryExists('/memories/private'), false, 'nothing under any Agent');
     // the per-Agent view stays per Agent
     slug = 'agent-a';
     await accessor.writeFile('x.txt', 'a');

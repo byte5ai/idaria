@@ -29,7 +29,7 @@ import {
 } from '@idaria/orchestrator';
 import type {
   NativeToolRegistry,
-  OrchestratorRegistry,
+  AgentRuntimeRegistry,
   PrivacyTurnHandle,
 } from '@idaria/orchestrator';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
@@ -157,10 +157,10 @@ export interface WirePublicMcpDeps {
    *  endpoint is NOT mounted: without bindings every key reaches nothing, and
    *  without the audit trail a public write would be unattributable. */
   readonly graphPool: Pool | undefined;
-  /** Resolved LIVE, not captured: the orchestrator plugin republishes the
+  /** Resolved LIVE, not captured: the agent runtime plugin republishes the
    *  registry on reactivation, so a boot-time value would pin a stale set.
    *  Only read when `resolveDispatcher` is not supplied. */
-  readonly getRegistry?: () => OrchestratorRegistry | undefined;
+  readonly getRegistry?: () => AgentRuntimeRegistry | undefined;
   /** The process-wide native tool registry. Shared across agents by design —
    *  which is precisely why per-agent reach is decided by the binding row and
    *  the agent's OWN `listDomainTools()`, not by this registry. Only read when
@@ -174,7 +174,7 @@ export interface WirePublicMcpDeps {
 
   // ── Test seams. Production supplies none of these. ────────────────────────
   // Each one substitutes an INFRASTRUCTURE dependency (a pool, a vault, the
-  // orchestrator registry), never a GATE: the allowlist check, the scope
+  // agent runtime registry), never a GATE: the allowlist check, the scope
   // checks, the rate limits and the audit calls all run exactly as they do in
   // production, which is what lets the e2e tests assert on real refusals.
   readonly bindings?: PublicMcpKeyBindingStore;
@@ -197,9 +197,9 @@ export interface WirePublicMcpDeps {
 /**
  * Builds the per-agent dispatcher.
  *
- * Mirrors the `ToolDispatchService` construction in `buildOrchestrator.ts`'s
+ * Mirrors the `ToolDispatchService` construction in `buildAgentRuntime.ts`'s
  * claude-cli branch, with ONE difference that carries all the isolation:
- * `domainToolsProvider` reads THIS agent's orchestrator. Native tools come from
+ * `domainToolsProvider` reads THIS agent's agent runtime. Native tools come from
  * the process-wide registry (there is no per-agent native registry in idaria),
  * so a shared native tool is reachable by any agent — and is kept out of reach
  * of a given KEY by the binding allowlist, which is checked before dispatch is
@@ -241,11 +241,11 @@ function makeDispatcherResolver(
 
     const dispatch = markBuilt(new ToolDispatchService({
       nativeTools: nativeToolRegistry,
-      domainToolsProvider: () => entry.built.orchestrator.listDomainTools(),
+      domainToolsProvider: () => entry.built.agentRuntime.listDomainTools(),
       // #1598 — a key binding names exact tools, but only tools of plugins
       // assigned to the bound agent are reachable, as in its own chat.
       isToolGranted: (name, agentId, scope) =>
-        entry.built.orchestrator.isToolGranted(name, agentId, scope),
+        entry.built.agentRuntime.isToolGranted(name, agentId, scope),
       // Explicit, NOT the ambient `turnContext` fallback: this endpoint runs
       // outside any turn, so the ambient handle is always `undefined` here and
       // relying on it would ship an unmasked public endpoint. The dispatcher

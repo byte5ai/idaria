@@ -31,7 +31,7 @@ evidence, fixture Odoo records, expected status)` tuple run through a **real**
 `VerifierPipeline` — real `ClaimExtractor` + real `EvidenceJudge` +
 real `DeterministicChecker` on the Anthropic adapter — with **fixture-backed**
 sources (an in-memory `FixtureOdooReader`, no Postgres, no live Odoo, no
-orchestrator). That keeps the job hermetic and cheap while still exercising the
+agent runtime). That keeps the job hermetic and cheap while still exercising the
 stochastic stages that actually drift.
 
 Since v2 (#639) an entry may also assert the **path** that produced the class,
@@ -51,7 +51,7 @@ so a soft (judge) or synthetic verdict does not satisfy it.
 
 All corpus paths pin **`VERIFIER_MODEL`** (default `claude-haiku-4-5-20251001`)
 — the model the stochastic `ClaimExtractor`/`EvidenceJudge` actually run on.
-Asserting against the orchestrator model would be dishonest; those stages never
+Asserting against the agent runtime model would be dishonest; those stages never
 call it. The deterministic checker is **pure code** (no model), so the v2
 paths still pin only `VERIFIER_MODEL` (for the extractor that produces the
 claim).
@@ -77,11 +77,11 @@ claim).
   with a scripted extractor stub — no key, no jitter — rather than trusting the
   live model to populate `value`.
 - **v2 (#639), Gap 3 — still open:** a full-turn eval
-  (`userMessage → live orchestrator answer → verdict`) pinned to
-  `ORCHESTRATOR_MODEL`/`HELPER_MODEL`. Deliberately deferred: it needs a
+  (`userMessage → live agent runtime answer → verdict`) pinned to
+  `AGENT_RUNTIME_MODEL`/`HELPER_MODEL`. Deliberately deferred: it needs a
   headless turn runner that does not yet exist, and it is the larger lift called
   out as its own slice in #639. Until it lands, a model/prompt regression in the
-  orchestrator itself (e.g. it stops calling a domain tool) is out of scope
+  agent runtime itself (e.g. it stops calling a domain tool) is out of scope
   here — the corpus evaluates the verifier on frozen answers, it does not
   generate them.
 
@@ -299,6 +299,6 @@ written. The robust, model-independent choice is the synthetic
    real `eval:golden` run.
 
 4. The `agent` id in `trace.agent` is free-form here (it flows into
-   `VerifierInput.agent`); use the same id the orchestrator tags that agent with,
+   `VerifierInput.agent`); use the same id the agent runtime tags that agent with,
    so a `git grep` for the agent id turns up both its code and its golden
    coverage.

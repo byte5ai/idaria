@@ -8,7 +8,7 @@ import type {
 /**
  * Thin persistence layer for the verifier's telemetry tables (knowledge-graph
  * migrations 0012 and 0034). Inserts are fire-and-forget from the
- * orchestrator's point of view: a failing write logs on stderr but never
+ * agent runtime's point of view: a failing write logs on stderr but never
  * blocks the reply.
  */
 

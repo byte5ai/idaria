@@ -39,7 +39,7 @@ import type {
   SoftClaim,
   VerifierPrivacy,
 } from '../packages/harness-verifier/src/index.js';
-import { summarise } from '../packages/harness-orchestrator/src/verifierVerdicts.js';
+import { summarise } from '../packages/harness-agent-runtime/src/verifierVerdicts.js';
 import { composeVerifierBlockedText } from '../packages/harness-channel-sdk/src/verifierBlocked.js';
 
 // --- fixtures -----------------------------------------------------------
@@ -429,7 +429,7 @@ describe('pipeline — a repaired extraction is checked like any other', () => {
 
   it('each attempt is a fresh, forced record_claims call — no tool results, no turn history', async () => {
     // The agent's turn and its tools are re-run by neither attempt (the
-    // end-to-end proof against the real orchestrator is in
+    // end-to-end proof against the real agent runtime is in
     // `verifierExtractorRepairEgress.test.ts`); here: the repair carries no
     // tool result and no prior turn, only the extraction prompt.
     const run = pipelineOver([call({ claims: 7 }), VALID], (c) => ({

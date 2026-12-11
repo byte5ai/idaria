@@ -3,7 +3,7 @@
  * `CliChatAgent`.
  *
  * The two other tests cover the halves (the guard's decision table, and the
- * fact that `buildOrchestratorForAgent` forwards it). This one proves the
+ * fact that `buildAgentRuntime` forwards it). This one proves the
  * pieces compose: a stale `routineTurnContext` chain reaches the loopback
  * server's `assertTurnOwner` hook and refuses, instead of dispatching under
  * the previous principal.
@@ -20,7 +20,7 @@ import { PassThrough } from 'node:stream';
 
 import {
   type CliChatAgentDeps,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import { routineTurnContext } from '../../src/plugins/routines/routineTurnContext.js';
 import {
   TurnOwnerMismatchError,

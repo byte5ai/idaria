@@ -4,7 +4,7 @@
  *
  *   - `/memories/agents/<id>`: the plugin-wide tree, also the legacy prefix
  *     of the default agent's scope (`memoryAccessor.ts`);
- *   - `/memories/orchestrators/<slug>/plugins/<id>` for every agent slug;
+ *   - `/memories/private/<slug>/plugins/<id>` for every agent slug;
  *   - top-level trees the plugin claimed (ADR-0256): the claim record
  *     `/memories/_plugin-trees/<tree>.json` names the plugin, or a row of
  *     `LEGACY_MEMORY_TREE_OWNERS_2026_11_26` does. The record goes with the
@@ -24,7 +24,7 @@ import {
 } from './memoryTrees.js';
 
 const MEMORIES_ROOT = '/memories';
-const ORCHESTRATORS_ROOT = `${MEMORIES_ROOT}/orchestrators`;
+const AGENT_PRIVATE_ROOT = `${MEMORIES_ROOT}/private`;
 const TREE_OWNERS_ROOT = `${MEMORIES_ROOT}/${PLUGIN_TREE_OWNERS_TREE}`;
 
 export type MemoryTreeKind = 'plugin_wide' | 'agent_scope' | 'claimed_tree';
@@ -100,8 +100,8 @@ export async function readPluginMemoryTrees(store: MemoryStore, pluginId: string
   const trees: PluginMemoryTree[] = [];
   const pluginWide = `${MEMORIES_ROOT}/agents/${pluginId}`;
   if (await store.directoryExists(pluginWide)) trees.push({ path: pluginWide, kind: 'plugin_wide' });
-  for (const slug of (await childDirectories(store, ORCHESTRATORS_ROOT)).sort()) {
-    const scoped = `${ORCHESTRATORS_ROOT}/${slug}/plugins/${pluginId}`;
+  for (const slug of (await childDirectories(store, AGENT_PRIVATE_ROOT)).sort()) {
+    const scoped = `${AGENT_PRIVATE_ROOT}/${slug}/plugins/${pluginId}`;
     if (await store.directoryExists(scoped)) trees.push({ path: scoped, kind: 'agent_scope' });
   }
   const claimed = await claimedTrees(store, pluginId);

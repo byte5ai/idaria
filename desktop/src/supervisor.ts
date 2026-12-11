@@ -561,7 +561,7 @@ export class Supervisor extends EventEmitter {
       // master key; the kernel fail-hards in production without it. Missing
       // here = dead fresh install (found the hard way on v0.115.0).
       CREDENTIAL_KEYCHAIN_KEY: credentialKeychainKey(),
-      // Core migrations (#802): the orchestrator's default path walk assumes
+      // Core migrations (#802): the agent runtime's default path walk assumes
       // the monorepo/Docker layout and lands in `node_modules/migrations` in
       // the packaged app — second fresh-install killer found on v0.115.0.
       // The explicit override removes the guesswork entirely.

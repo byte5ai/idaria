@@ -20,10 +20,10 @@ import {
 } from '@idaria/plugin-api';
 import { turnContext, TurnDataCollector } from '@idaria/orchestrator';
 
-import { createDataPlanGuard } from '../packages/harness-orchestrator/src/dataPlanGuard.js';
+import { createDataPlanGuard } from '../packages/harness-agent-runtime/src/dataPlanGuard.js';
 import { createAnswerCache, type AnswerCache } from '../packages/harness-plugin-fast-path/src/answerCache.js';
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { diffSnapshots } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import type { PlannedQuery } from '../packages/harness-plugin-fast-path/src/index.js';
 import { PERSON_CANARY } from '../packages/harness-plugin-fast-path/src/exampleMasking.js';
 import { describeRefreshSource } from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';

@@ -13,14 +13,14 @@ import {
 import type { LlmProvider, LlmRequest, LlmStreamEvent } from '@idaria/llm-provider';
 import type { Pool } from 'pg';
 
-import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
-import { routeTurnModel } from '../../packages/harness-orchestrator/src/modelRouter.js';
-import { routeTurnWorkingMode } from '../../packages/harness-orchestrator/src/workingModes.js';
-import { streamMessageEvents } from '../../packages/harness-orchestrator/src/streaming.js';
+import type { CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { routeTurnModel } from '../../packages/harness-agent-runtime/src/modelRouter.js';
+import { routeTurnWorkingMode } from '../../packages/harness-agent-runtime/src/workingModes.js';
+import { streamMessageEvents } from '../../packages/harness-agent-runtime/src/streaming.js';
 import {
   currentUsageContext,
   turnContext,
-} from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
@@ -28,7 +28,7 @@ import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
  * real point in time: no write site passed ids, there was no `turn_id` column,
  * and `created_at` recorded the 5s flush tick (DEFAULT NOW() at flush) rather
  * than the call. These tests pin the fix at the recorder seam:
- *   - turn attribution is read from the ambient turn context the orchestrator
+ *   - turn attribution is read from the ambient turn context the agent runtime
  *     registers via `setUsageContextProvider`;
  *   - the call time (`occurredAt`) is frozen at `recordUsage()` and written to
  *     `created_at`, so it survives the buffered flush;
@@ -109,7 +109,7 @@ describe('#1098 — cost-ledger rows carry turn attribution and call time', () =
   it('writes a turn with session_id and turn_id from the ambient context', async () => {
     setUsageContextProvider(() => ({ turnId: 'turn-1', sessionId: 'sess-1' }));
 
-    metered('orchestrator');
+    metered('agent-runtime');
     await flushUsageRecorder();
 
     const row = captured[0];
@@ -124,7 +124,7 @@ describe('#1098 — cost-ledger rows carry turn attribution and call time', () =
     // Both rows land in ONE flush — the exact case where created_at collides
     // and only turn_id can tell them apart.
     setUsageContextProvider(() => ({ turnId: 'turn-A', sessionId: 'sess-A' }));
-    metered('orchestrator');
+    metered('agent-runtime');
     setUsageContextProvider(() => ({ turnId: 'turn-B', sessionId: 'sess-B' }));
     metered('extras');
 
@@ -145,7 +145,7 @@ describe('#1098 — cost-ledger rows carry turn attribution and call time', () =
     // recorder would have to drop this, and the column would carry flush time.
     const callTime = new Date('2026-01-02T03:04:05.678Z');
     recordUsage({
-      source: 'orchestrator',
+      source: 'agent-runtime',
       model: 'claude-sonnet-5',
       inputTokens: 10,
       outputTokens: 5,
@@ -165,7 +165,7 @@ describe('#1098 — cost-ledger rows carry turn attribution and call time', () =
     // No production caller passes `occurredAt`, so this default is the path
     // that matters. Record, let the clock move past it, then flush.
     const before = Date.now();
-    metered('orchestrator');
+    metered('agent-runtime');
     const recordedBy = Date.now();
     await new Promise((resolve) => setTimeout(resolve, 25));
     const flushStart = Date.now();
@@ -187,7 +187,7 @@ describe('#1098 — cost-ledger rows carry turn attribution and call time', () =
     // inside a route's outer scope.
     setUsageContextProvider(() => ({ turnId: 'ctx-t', sessionId: 'ctx-s' }));
     recordUsage({
-      source: 'orchestrator',
+      source: 'agent-runtime',
       model: 'claude-sonnet-5',
       inputTokens: 1,
       outputTokens: 1,
@@ -222,8 +222,8 @@ describe('#1098 — cost-ledger rows carry turn attribution and call time', () =
       setUsageContextProvider(() => {
         throw new Error('ctx boom');
       });
-      assert.doesNotThrow(() => metered('orchestrator'));
-      metered('orchestrator');
+      assert.doesNotThrow(() => metered('agent-runtime'));
+      metered('agent-runtime');
 
       const rows = await flushedRows();
       assert.equal(rows.length, 2);
@@ -326,7 +326,7 @@ describe('#1098 — each capture seam names the provider that generated the cost
   });
 });
 
-describe('#1098 — a streaming orchestrator turn writes an attributed row', () => {
+describe('#1098 — a streaming agent runtime turn writes an attributed row', () => {
   afterEach(() => {
     setUsageContextProvider(undefined);
     captured.length = 0;
@@ -372,7 +372,7 @@ describe('#1098 — a streaming orchestrator turn writes an attributed row', () 
         ...args,
         observer: undefined,
         iteration: 0,
-        streamLabel: 'orchestrator',
+        streamLabel: 'agent-runtime',
       }),
     );
     for await (const _ev of gen) {
@@ -386,7 +386,7 @@ describe('#1098 — a streaming orchestrator turn writes an attributed row', () 
     assert.equal(rows.length, 1);
     const [row] = rows;
     assert.ok(row);
-    assert.equal(row[COL.source], 'orchestrator');
+    assert.equal(row[COL.source], 'agent-runtime');
     assert.equal(row[COL.turnId], 't-stream');
     assert.equal(row[COL.sessionId], 's-stream');
     assert.equal(row[COL.provider], 'prim');
@@ -460,8 +460,8 @@ describe('#1098 — claude-cli turns carry their own turn id', () => {
   }
 
   it("does not inherit the route's placeholder id, and two turns stay separable", async () => {
-    // Production wiring: the orchestrator's provider is registered, and the
-    // CLI runs inside chat.ts's outer scope — never inside an orchestrator one.
+    // Production wiring: the agent runtime's provider is registered, and the
+    // CLI runs inside chat.ts's outer scope — never inside an agent runtime one.
     setUsageContextProvider(currentUsageContext);
     const agent = cliAgent();
 

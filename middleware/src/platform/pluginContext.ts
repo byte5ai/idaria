@@ -211,9 +211,9 @@ const pluginSandboxFor = installPluginSandbox('pluginContext');
 
 /**
  * #2611 / ADR-0428 — the agents' automatic memory switch as the bounded
- * `knowledgeGraph@1` reads it for plan step summaries: the orchestrator's
+ * `knowledgeGraph@1` reads it for plan step summaries: the agent runtime's
  * `configStore` (`ConfigStore.readAutoMemory`), resolved at each read, since
- * it appears only once the orchestrator is active. No store = `undefined`
+ * it appears only once the agent runtime is active. No store = `undefined`
  * (not readable, so no result text). One reader per registry, so the bounded
  * wrapper's cache keeps one wrapper per plugin.
  */
@@ -665,10 +665,10 @@ export function createPluginContext(
   // Memory accessor: present when the manifest declares memory permissions
   // AND the memory provider plugin (`@idaria/memory`) has published its store
   // into the service registry. The accessor is scoped per-plugin AND
-  // per-orchestrator to /memories/orchestrators/<agentSlug>/plugins/<pluginId>/
+  // per-agent to /memories/private/<agentSlug>/plugins/<pluginId>/
   // — the active Agent slug is resolved from the turn context at call time, so
   // the same plugin invoked under two Agents writes to two disjoint trees.
-  // Plugins cannot see each other's — or another orchestrator's — memory.
+  // Plugins cannot see each other's — or another agent runtime's — memory.
   // #2637 — what the plugin writes there keeps the turn's discretion labels,
   // and what it reads adds them to the turn, as for `memoryStore@1`.
   const rawMemoryStore = serviceRegistry.get<MemoryStore>(
@@ -890,7 +890,7 @@ export function createPluginContext(
     pluginId: agentId,
     installedKind: catalogEntry?.plugin.kind,
     dependsOn: chain.filter((id) => id !== agentId),
-    agentRegistry: () => serviceRegistry.get<AgentGrantsRegistry>(ORCHESTRATOR_REGISTRY_SERVICE),
+    agentRegistry: () => serviceRegistry.get<AgentGrantsRegistry>(AGENT_RUNTIME_REGISTRY_SERVICE),
     warn: (line) => console.warn(line),
   });
 
@@ -931,7 +931,7 @@ export function createPluginContext(
         handler,
         domain: resolvedDomain,
         // Slice 2.5 — carry plugin ownership AND a config-reader closure
-        // into the registry so the orchestrator dispatch hook can resolve
+        // into the registry so the agent runtime dispatch hook can resolve
         // `_privacy_mode` / `_privacy_bypass_scopes` for this tool at
         // dispatch time. `config.get(...)` resolves through the plugin's
         // own ConfigAccessor chain, so an operator setting saved via the
@@ -960,9 +960,9 @@ export function createPluginContext(
           ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
           : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
-        // discretion integration egress (`Orchestrator.toolSystemOf`).
+        // discretion integration egress (`AgentRuntime.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
-        // #1346 — per-turn availability; the orchestrator reads it when it
+        // #1346 — per-turn availability; the agent runtime reads it when it
         // builds the tool list and prompt docs (`isOfferedThisTurn`).
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
@@ -1012,9 +1012,9 @@ export function createPluginContext(
           ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
           : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
-        // discretion integration egress (`Orchestrator.toolSystemOf`).
+        // discretion integration egress (`AgentRuntime.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
-        // #1346 — per-turn availability; the orchestrator reads it when it
+        // #1346 — per-turn availability; the agent runtime reads it when it
         // builds the tool list and prompt docs (`isOfferedThisTurn`).
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
@@ -1967,7 +1967,7 @@ interface LlmPermissions {
  * The LLM provider that serves THIS plugin's `ctx.llm`. Resolution order:
  *  1. the plugin's OWN `llm_provider` config (per-plugin pinning, written by the
  *     provider-admin `/assignment` endpoint),
- *  2. the global default — the orchestrator's `llm_provider` config, exactly as
+ *  2. the global default — the agent runtime's `llm_provider` config, exactly as
  *     the kernel's dynamic helper wiring reads it (`hostProviderId()` in
  *     src/index.ts),
  *  3. `'anthropic'` when neither is set, so the default path is unchanged.
@@ -2179,7 +2179,7 @@ function createLlmAccessor(
       // maps to that provider's same-class model; a concrete id the provider
       // already owns is returned unchanged (Anthropic default is idempotent —
       // byte-identical to before). Unknown/custom ids pass through. A `class:*`
-      // ref goes through the orchestrator's resolver (nearest class, then the
+      // ref goes through the agent runtime's resolver (nearest class, then the
       // pinned seed) and is NEVER delivered raw — it throws instead (#1079).
       const model = resolveModelRefStrict(req.model, activeProvider, {
         configKey: `model requested by plugin '${callerAgentId}'`,
@@ -2312,8 +2312,8 @@ function isPathUnderPrefix(child: string, parent: string): boolean {
   return child.startsWith(withSlash);
 }
 
-/** The registry key of the `MultiOrchestratorRegistry` (published in `index.ts`). */
-const ORCHESTRATOR_REGISTRY_SERVICE = 'orchestratorRegistry';
+/** The registry key of the `AgentRuntimeRegistry` (published in `index.ts`). */
+const AGENT_RUNTIME_REGISTRY_SERVICE = 'agentRuntimeRegistry';
 
 function memoryDeclared(agentId: string, catalog: PluginCatalog): boolean {
   const entry = catalog.get(agentId);

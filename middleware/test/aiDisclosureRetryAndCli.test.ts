@@ -6,9 +6,9 @@ import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idar
 import { NativeToolRegistry, ToolReplayLedger } from '@idaria/orchestrator';
 import type { ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
 
-import type { CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import type { CliChatAgentDeps } from '../packages/harness-agent-runtime/src/cliChatAgent.js';
 import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #1578 — the first answer a user receives in a conversation carries the AI
@@ -50,8 +50,8 @@ function textProvider(answerText: string): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function orchestrator(answer = 'Antwort.'): Orchestrator {
-  return new Orchestrator({
+function agentRuntime(answer = 'Antwort.'): AgentRuntime {
+  return new AgentRuntime({
     provider: textProvider(answer),
     model: 'test',
     maxTokens: 1024,
@@ -62,7 +62,7 @@ function orchestrator(answer = 'Antwort.'): Orchestrator {
 }
 
 async function streamDone(
-  o: Orchestrator,
+  o: AgentRuntime,
   input: ChatTurnInput,
 ): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
   let done: Extract<ChatStreamEvent, { type: 'done' }> | undefined;
@@ -75,7 +75,7 @@ async function streamDone(
 
 /** One verifier request: a first pass and a correction retry on one ledger. */
 async function firstPassAndRetry(
-  o: Orchestrator,
+  o: AgentRuntime,
   scope: string,
 ): Promise<{ first: string; retry: string }> {
   const input: ChatTurnInput = { userMessage: 'Frage', sessionScope: scope };
@@ -93,14 +93,14 @@ async function firstPassAndRetry(
 
 describe('#1578 — a verifier retry of the first turn keeps the disclosure line', () => {
   it('folds the line into the retry answer the user receives', async () => {
-    const o = orchestrator();
+    const o = agentRuntime();
     const { first, retry } = await firstPassAndRetry(o, 'conv-1578-a');
     assert.ok(first.endsWith(LINE), first);
     assert.ok(retry.endsWith(LINE), `retry answer lacks the line: ${retry}`);
   });
 
   it('still shows the line only on the first turn of the conversation', async () => {
-    const o = orchestrator();
+    const o = agentRuntime();
     await firstPassAndRetry(o, 'conv-1578-b');
     const next = await streamDone(o, { userMessage: 'ok', sessionScope: 'conv-1578-b' });
     assert.equal(next.answer.includes(LINE), false, next.answer);
@@ -108,7 +108,7 @@ describe('#1578 — a verifier retry of the first turn keeps the disclosure line
   });
 
   it('adds no line to a retry of a later turn', async () => {
-    const o = orchestrator();
+    const o = agentRuntime();
     await streamDone(o, { userMessage: 'hallo', sessionScope: 'conv-1578-c' });
     const { first, retry } = await firstPassAndRetry(o, 'conv-1578-c');
     assert.equal(first.includes(LINE), false);
@@ -161,7 +161,7 @@ function cliAgent(extra: Partial<CliChatAgentDeps>): CliChatAgent {
 
 describe('#1582 — subscription-CLI turns carry the AI disclosure', () => {
   it('folds the line on the first streamed turn and attaches the carrier on every turn', async () => {
-    const o = orchestrator();
+    const o = agentRuntime();
     const recorded: string[] = [];
     const agent = cliAgent({
       discloseAnswer: (answer, input) => o.discloseCliAnswer(answer, input),
@@ -184,7 +184,7 @@ describe('#1582 — subscription-CLI turns carry the AI disclosure', () => {
   });
 
   it('folds the line on the non-streaming path too', async () => {
-    const o = orchestrator();
+    const o = agentRuntime();
     const agent = cliAgent({ discloseAnswer: (answer, input) => o.discloseCliAnswer(answer, input) });
     const answer = await agent.chat({ userMessage: 'Hauptstadt?', sessionScope: 'cli-1582-chat' });
     assert.equal(answer.text, `Paris.\n\n${LINE}`);

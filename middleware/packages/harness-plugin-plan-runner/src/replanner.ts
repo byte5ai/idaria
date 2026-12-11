@@ -14,7 +14,7 @@ import { parsePlanSteps } from './materializer.js';
 
 export const REPLAN_MODEL = 'claude-haiku-4-5';
 
-/** The orchestrator formats failed tool results as a leading "Error:". This
+/** The agent runtime formats failed tool results as a leading "Error:". This
  *  mirrors that convention so the plugin doesn't need a separate error flag
  *  on the hook payload. */
 export function isToolFailure(toolResult: string | undefined): boolean {

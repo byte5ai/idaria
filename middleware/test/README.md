@@ -88,7 +88,7 @@ Queries are batched under the 50-row cap; a full batch is split again, so the
 cap never hides a row.
 
 `memoryAccess/canarySweep.ts` runs one real turn per viewer and mode: the agent
-is built by `buildOrchestratorForAgent`, and only the model is scripted
+is built by `buildAgentRuntime`, and only the model is scripted
 (`_helpers/scriptedModel.ts`, with a responder that follows what the tools
 list). The probe names every conversation and entity, views every memory path
 and every graph query, then follows every file and session it is shown. Any

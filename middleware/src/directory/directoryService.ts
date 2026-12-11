@@ -189,7 +189,7 @@ export class DirectoryService {
     }
   }
 
-  /** `turnIdentityDirectory@1` — what the orchestrator asks per turn. */
+  /** `turnIdentityDirectory@1` — what the agent runtime asks per turn. */
   turnIdentityDirectory(): TurnIdentityDirectory {
     return {
       isAccountActive: async (userId) => (await this.deps.accountStatus(userId)) === 'active',

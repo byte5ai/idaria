@@ -20,8 +20,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'contextMemoryOffToMembers',
@@ -48,7 +48,7 @@ describe('migration 0122 — context memory off → members (#2290)', { skip: !p
     for (const f of readdirSync(MIGRATIONS_DIR)) {
       if (f.endsWith('.sql') && f < MIGRATION) copyFileSync(join(MIGRATIONS_DIR, f), join(beforeDir, f));
     }
-    await runMultiOrchestratorMigrations(pool, () => undefined, beforeDir);
+    await applyCoreMigrations(pool, () => undefined, beforeDir);
 
     await pool.query(
       `INSERT INTO agents (slug, name, context_memory) VALUES
@@ -61,7 +61,7 @@ describe('migration 0122 — context memory off → members (#2290)', { skip: !p
        VALUES ('mara', 'Mara', 'off', 'facilitator')`,
     );
 
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
   });
 
   after(async () => {

@@ -1,7 +1,7 @@
 // Publishes 'agentTurn@2' (#2043, #2090) as a per-caller service: the kernel
 // knows which plugin asks, and only the facilitation engine is answered.
 
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 import {
   AGENT_TURN_V2_SERVICE_NAME,
   perCallerService,
@@ -24,7 +24,7 @@ import {
 
 export function publishAgentTurnService(deps: {
   serviceRegistry: ServiceRegistry;
-  getRegistry: () => OrchestratorRegistry | undefined;
+  getRegistry: () => AgentRuntimeRegistry | undefined;
   /** #2697 — the boot handle that opens engine turns. */
   engineTurns: AgentTurnServiceDeps['engineTurns'];
   messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;

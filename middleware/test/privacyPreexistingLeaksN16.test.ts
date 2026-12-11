@@ -32,31 +32,31 @@ import type {
   WriteProcessResult,
 } from '@idaria/plugin-api';
 
-import { createJobPrivacy } from '../packages/harness-orchestrator-extras/src/jobPrivacy.js';
-import { createHaikuSignificanceScorer } from '../packages/harness-orchestrator-extras/src/significanceScorer.js';
-import { createScratchPromotionReaper } from '../packages/harness-orchestrator-extras/src/scratchPromotionReaper.js';
-import { promoteRuleFileToDurable } from '../packages/harness-orchestrator-extras/src/promoteDurableRule.js';
+import { createJobPrivacy } from '../packages/harness-agent-runtime-extras/src/jobPrivacy.js';
+import { createHaikuSignificanceScorer } from '../packages/harness-agent-runtime-extras/src/significanceScorer.js';
+import { createScratchPromotionReaper } from '../packages/harness-agent-runtime-extras/src/scratchPromotionReaper.js';
+import { promoteRuleFileToDurable } from '../packages/harness-agent-runtime-extras/src/promoteDurableRule.js';
 import {
   isUnprotectedNote,
   markUnprotectedNote,
   stripUnprotectedNoteMarker,
   UNPROTECTED_NOTE_MARKER,
-} from '../packages/harness-orchestrator-extras/src/noteProvenance.js';
+} from '../packages/harness-agent-runtime-extras/src/noteProvenance.js';
 import {
   ContextMemoryNamespacer,
   MemoryPathDenied,
-  OrchestratorMemoryNamespacer,
+  AgentMemoryNamespacer,
   TURN_NOTE_PROVENANCE,
   type NoteProvenance,
-} from '../packages/harness-orchestrator/src/orchestratorMemoryNamespacer.js';
+} from '../packages/harness-agent-runtime/src/agentMemoryNamespacer.js';
 import {
   createEditProcessHandler,
   createQueryProcessesHandler,
   createRunStoredProcessHandler,
   createWriteProcessHandler,
-} from '../packages/harness-orchestrator/src/tools/processMemoryTool.js';
+} from '../packages/harness-agent-runtime/src/tools/processMemoryTool.js';
 // The modules above are imported from source, so their turn context is too.
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { neighborsForPlugin } from '../src/platform/shieldedNeighbors.js';
 import {
   PREVIEW_PRIVACY_REFUSED_CODE,
@@ -182,10 +182,10 @@ describe('#1540 · note provenance helpers', () => {
 
 describe('#1540 · memory tool and unprotected notes', () => {
   const NOTE = '/memories/customers/lilium.md';
-  const PHYSICAL = '/memories/orchestrators/agent-a/customers/lilium.md';
+  const PHYSICAL = '/memories/private/agent-a/customers/lilium.md';
 
   function namespacer(inner: InMemoryMemoryStore, shield: { on: boolean }) {
-    return new OrchestratorMemoryNamespacer('agent-a', inner, () => shield.on, TURN_NOTE_PROVENANCE);
+    return new AgentMemoryNamespacer('agent-a', inner, () => shield.on, TURN_NOTE_PROVENANCE);
   }
 
   it('a note written without a shield is marked, and refused to a shielded turn', async () => {
@@ -241,7 +241,7 @@ describe('#1540 · memory tool and unprotected notes', () => {
     await inTurn(BYPASSED, () => ns.writeFile(NOTE, 'a'));
     assert.ok(isUnprotectedNote(await inner.readFile(PHYSICAL)));
     await ns.writeFile('/memories/x.md', 'b');
-    assert.ok(isUnprotectedNote(await inner.readFile('/memories/orchestrators/agent-a/x.md')));
+    assert.ok(isUnprotectedNote(await inner.readFile('/memories/private/agent-a/x.md')));
   });
 
   it('the context namespacer applies the same rule (shared _rules/ included)', async () => {
@@ -261,24 +261,24 @@ describe('#1540 · memory tool and unprotected notes', () => {
   it('without injected provenance a marked note is still refused under the shield', async () => {
     const inner = new InMemoryMemoryStore();
     await inner.writeFile(PHYSICAL, markUnprotectedNote(REAL));
-    const ns = new OrchestratorMemoryNamespacer('agent-a', inner, () => true);
+    const ns = new AgentMemoryNamespacer('agent-a', inner, () => true);
     await assert.rejects(() => ns.readFile(NOTE), MemoryPathDenied);
     await ns.writeFile('/memories/y.md', 'plain');
-    assert.equal(await inner.readFile('/memories/orchestrators/agent-a/y.md'), 'plain');
+    assert.equal(await inner.readFile('/memories/private/agent-a/y.md'), 'plain');
   });
 });
 
 describe('#1540 · plugin memory is refused to the memory tool under a shield', () => {
   it('blocks /memories/plugins and ~agent/plugins while the shield is active', async () => {
     const inner = new InMemoryMemoryStore();
-    await inner.writeFile('/memories/orchestrators/agent-a/plugins/crm/cache.json', REAL);
+    await inner.writeFile('/memories/private/agent-a/plugins/crm/cache.json', REAL);
     const shield = { on: true };
-    const ns = new OrchestratorMemoryNamespacer('agent-a', inner, () => shield.on);
+    const ns = new AgentMemoryNamespacer('agent-a', inner, () => shield.on);
     await assert.rejects(() => ns.readFile('/memories/plugins/crm/cache.json'), MemoryPathDenied);
     await assert.rejects(() => ns.list('/memories/plugins'), MemoryPathDenied);
     await assert.rejects(() => ns.readFile('/memories/x/../plugins/crm/cache.json'), MemoryPathDenied);
     const ctxNs = new ContextMemoryNamespacer(
-      { privateRoot: '/memories/contexts/agent-a/channel/k', agentRoot: '/memories/orchestrators/agent-a', shieldActive: () => shield.on },
+      { privateRoot: '/memories/contexts/agent-a/channel/k', agentRoot: '/memories/private/agent-a', shieldActive: () => shield.on },
       inner,
     );
     await assert.rejects(() => ctxNs.readFile('/memories/~agent/plugins/crm/cache.json'), MemoryPathDenied);
@@ -312,7 +312,7 @@ describe('#1540 · raw-store readers carry the mark over', () => {
   it('the scratch reaper scores without the marker and stamps the memory', async () => {
     const body = `SIGNIFICANT: ${REAL} bekommt Rechnungen am 1. des Monats, netto 14 Tage, als PDF an die Buchhaltung.`;
     const rows = [
-      { virtual_path: '/memories/orchestrators/a/note.md', content: markUnprotectedNote(body) },
+      { virtual_path: '/memories/private/a/note.md', content: markUnprotectedNote(body) },
     ];
     // Plugin storage (`…/plugins/<id>/`) is excluded by the scan itself
     // (#1829); scratchPromotionReaper.pg.test.ts covers that on real SQL.
@@ -481,7 +481,7 @@ describe('#1540 · process provenance in the process tools', () => {
 
 describe('#1540 · plan-runner reuses no unprotected process under a shield', () => {
   it('passes excludeUnprotected inside a shielded turn', async () => {
-    // The plan-runner imports turnContext from the orchestrator's dist, so the
+    // The plan-runner imports turnContext from the agent runtime's dist, so the
     // turn is opened through that layer here.
     const { turnContext: distTurnContext } = await import('@idaria/orchestrator');
     const { pickReusableProcess } = await import('@idaria/plugin-plan-runner/dist/plugin.js');

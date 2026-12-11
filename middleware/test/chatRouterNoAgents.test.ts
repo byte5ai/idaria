@@ -1,5 +1,5 @@
 /**
- * OM-76 (#996) — "no orchestrator at all" vs "this one is gone".
+ * OM-76 (#996) — "no agent runtime at all" vs "this one is gone".
  *
  * Two states the chat UI must tell apart:
  *   - NO agent is active (none exists or is enabled, or no LLM provider is

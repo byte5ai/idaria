@@ -17,11 +17,11 @@ import { describe, it } from 'node:test';
 import {
   ToolReplayAbortError,
   ToolReplayLedger,
-} from '../packages/harness-orchestrator/src/toolReplayLedger.js';
+} from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
 import {
   REENTRY_FAILED,
   reentryFailureLine,
-} from '../packages/harness-orchestrator/src/verifierReentry.js';
+} from '../packages/harness-agent-runtime/src/verifierReentry.js';
 import { REQUEST, verifiedTurn } from './_helpers/replayTurnFixture.js';
 import { approved } from './_helpers/verifierVerdictFixtures.js';
 
@@ -52,16 +52,16 @@ describe('the log line of a re-entry that threw', () => {
 
 describe('binding a request ledger to an input', () => {
   it('refuses a second ledger on an input that carries one, and re-binds the same one', () => {
-    const { orchestrator } = verifiedTurn({ responses: [], verdicts: [approved()] });
+    const { agentRuntime } = verifiedTurn({ responses: [], verdicts: [approved()] });
     const input = { ...REQUEST };
     const first = new ToolReplayLedger();
-    const release = orchestrator.bindToolReplayLedger(input, first);
+    const release = agentRuntime.bindToolReplayLedger(input, first);
 
-    assert.throws(() => orchestrator.bindToolReplayLedger(input, new ToolReplayLedger()), /already bound/);
+    assert.throws(() => agentRuntime.bindToolReplayLedger(input, new ToolReplayLedger()), /already bound/);
     // A resample re-enters with the request's own input and ledger.
-    assert.doesNotThrow(() => orchestrator.bindToolReplayLedger(input, first));
+    assert.doesNotThrow(() => agentRuntime.bindToolReplayLedger(input, first));
 
     release();
-    assert.doesNotThrow(() => orchestrator.bindToolReplayLedger(input, new ToolReplayLedger()));
+    assert.doesNotThrow(() => agentRuntime.bindToolReplayLedger(input, new ToolReplayLedger()));
   });
 });

@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 
 import type { Pool } from 'pg';
 
-import { ReloadBus } from '../packages/harness-orchestrator/src/registry/reloadBus.js';
+import { ReloadBus } from '../packages/harness-agent-runtime/src/registry/reloadBus.js';
 
 const CHANNEL = 'agents_changed';
 

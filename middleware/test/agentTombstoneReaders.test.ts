@@ -60,23 +60,23 @@ const FILTERED = [/ofLiveAgent\(/, /liveAgentRow\(/, /LIVE_AGENT/];
  * an entry cannot silently cover a different query in the same file.
  */
 const DELIBERATE: Record<string, string> = {
-  'packages/harness-orchestrator/src/registry/configStore.ts::channel_bindings::ORDER BY channel_type, channel_key':
+  'packages/harness-agent-runtime/src/registry/configStore.ts::channel_bindings::ORDER BY channel_type, channel_key':
     'a conversation bound to a deleted agent must be seen as bound: routing refuses it instead of handing it to the default agent',
-  'packages/harness-orchestrator/src/registry/configStore.ts::channel_bindings::channel_type = $1':
+  'packages/harness-agent-runtime/src/registry/configStore.ts::channel_bindings::channel_type = $1':
     'a binding is addressed by its channel key; one that points to a deleted agent is refused by routing',
-  'packages/harness-orchestrator/src/registry/configStore.ts::agent_teams_identities::app_id IS NOT NULL':
+  'packages/harness-agent-runtime/src/registry/configStore.ts::agent_teams_identities::app_id IS NOT NULL':
     "a deleted agent's bot must stay known as an agent's own bot: it goes quiet, it never falls back to another agent",
-  'packages/harness-orchestrator/src/registry/configStore.ts::agents::a.deleted_at IS NOT NULL':
+  'packages/harness-agent-runtime/src/registry/configStore.ts::agents::a.deleted_at IS NOT NULL':
     'the list of tombstones itself',
-  'packages/harness-orchestrator/src/registry/configStore.ts::agent_identities::a.deleted_slug':
+  'packages/harness-agent-runtime/src/registry/configStore.ts::agent_identities::a.deleted_slug':
     'the list of tombstones itself, with the name each one wore',
-  'packages/harness-orchestrator/src/registry/tombstones.ts::agents::deleted_at':
+  'packages/harness-agent-runtime/src/registry/tombstones.ts::agents::deleted_at':
     'the tombstone condition itself',
   'src/channels/conversationMessages/pgStore.ts::conversation_message_subscriptions::channel_type = $1':
     'a subscription is addressed by conversation and identity; it was ended when its agent was deleted',
-  'packages/harness-orchestrator/src/registry/routingTables.ts::agent_default_entries::ORDER BY principal NULLS LAST':
+  'packages/harness-agent-runtime/src/registry/routingTables.ts::agent_default_entries::ORDER BY principal NULLS LAST':
     'a default-agent entry that names a deleted agent keeps naming it: the message gets "<name> was deleted", never another agent (#2055, spec 2042 §5.10)',
-  'packages/harness-orchestrator/src/registry/routingTables.ts::agent_selections::conversation_key, principal, agent_id, selected_at':
+  'packages/harness-agent-runtime/src/registry/routingTables.ts::agent_selections::conversation_key, principal, agent_id, selected_at':
     'a selection that names a deleted agent keeps naming it until the user chooses again: "<name> was deleted", never another agent (#2055)',
   'src/channels/conversationMessages/pgStore.ts::conversation_message_subscriptions::ended_at IS NOT NULL':
     'the purge of ended subscriptions, whoever they belonged to',

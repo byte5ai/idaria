@@ -20,7 +20,7 @@ import {
   ConfigValidationError,
   validateModelRef,
   validateModelRoutingShape,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const OPUS: ModelInfo = {
   id: 'anthropic:claude-opus-4-8',
@@ -203,7 +203,7 @@ test('validateModelRef rejects empty / whitespace (callers should skip instead)'
 
 // ── active-provider scoping (issue #296 MAJOR#3) ─────────────────────────
 // The picker lists every connected provider's models, so a cross-provider ref
-// (`openai:gpt-5.5` under an anthropic orchestrator) can reach the validator.
+// (`openai:gpt-5.5` under an anthropic agent runtime) can reach the validator.
 // At build it resolves to the wrong provider and is silently dropped to the
 // platform default — the Agent never runs on the picked model. Reject it at
 // write time so the operator gets an error instead of a phantom pick.
@@ -221,7 +221,7 @@ test('validateModelRef with activeProvider rejects a cross-provider ref', () => 
     (err) =>
       err instanceof ConfigValidationError &&
       /resolves to provider 'openai'/.test(err.message) &&
-      /orchestrator runs on 'anthropic'/.test(err.message),
+      /agent runtime runs on 'anthropic'/.test(err.message),
   );
 });
 

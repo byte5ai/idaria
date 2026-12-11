@@ -15,16 +15,16 @@ import type { AddressInfo } from 'node:net';
 // from `dist` while importing `ToolDispatchService` from `src` gives two separate
 // module graphs, hence two separate ALS instances, and the scope silently never
 // reaches the transport layer. That failure looks exactly like a broken feature.
-import { LoopbackMcpServer } from '../packages/harness-orchestrator/src/loopbackMcpServer.js';
+import { LoopbackMcpServer } from '../packages/harness-agent-runtime/src/loopbackMcpServer.js';
 import {
   mcpNativeHandler,
   type McpCallLogEntry,
   type McpServerConfig,
-} from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolIdempotencyStore } from '../packages/harness-orchestrator/src/toolIdempotency.js';
-import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/mcp/mcpClient.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { ToolIdempotencyStore } from '../packages/harness-agent-runtime/src/toolIdempotency.js';
+import { ToolReplayLedger } from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import type { WriteCapability } from '../packages/plugin-api/src/writeCapabilities.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
 import { McpManager, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';

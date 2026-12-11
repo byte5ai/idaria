@@ -22,8 +22,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { SessionCapabilityHub } from '../src/channels/sessionCapabilities/hub.js';
 import { ChannelProviderRegistry } from '../src/channels/sessionCapabilities/providerRegistry.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
@@ -145,7 +145,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 8, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0094_proactive_recipient_profiles.sql'), 'utf8'));
     const config = new ConfigStore(pool);
     for (const [slug, displayName] of [['moderator', 'Mia'], ['expenses', 'Erik'], ['hr', 'Hanna'], ['sales', 'Sam']] as const) {

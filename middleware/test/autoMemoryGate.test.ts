@@ -19,9 +19,9 @@ import {
   autoMemoryGate,
   settledGate,
   type AutoMemoryReader,
-} from '../packages/harness-orchestrator/src/autoMemoryGate.js';
-import type { SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
+} from '../packages/harness-agent-runtime/src/autoMemoryGate.js';
+import type { SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { TurnRecordWriter } from '../packages/harness-agent-runtime/src/turnRecordWriter.js';
 
 const quiet = (): void => {};
 
@@ -183,7 +183,7 @@ describe('TurnRecordWriter.startFactExtraction (ADR-0428)', () => {
 
 describe('the session logger hands the tail-only stamp to the graph (ADR-0428)', () => {
   it('a tail-only row carries the flag and no entity anchors', async () => {
-    const { SessionLogger: Logger } = await import('../packages/harness-orchestrator/src/sessionLogger.js');
+    const { SessionLogger: Logger } = await import('../packages/harness-agent-runtime/src/sessionLogger.js');
     const { InMemoryMemoryStore } = await import('@idaria/memory');
     const ingests: Array<{ tailOnly?: boolean; entityRefs: unknown[] }> = [];
     const graph = new Proxy(

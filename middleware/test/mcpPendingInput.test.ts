@@ -627,7 +627,7 @@ function harness(): Harness {
   return { store, manager, audit, sidecars };
 }
 
-/** Claim a card the way the orchestrator does: from the sentinel string. */
+/** Claim a card the way the agent runtime does: from the sentinel string. */
 function claimFrom(
   h: Harness,
   sentinel: string,

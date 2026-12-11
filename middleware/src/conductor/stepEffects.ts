@@ -111,7 +111,7 @@ export interface StepMeta {
 
 /**
  * The I/O side of step execution, injected into the run executor. Production wires real
- * orchestrator turns / connector actions (RealStepEffects); tests wire fakes. A preview (US8) runs
+ * agent runtime turns / connector actions (RealStepEffects); tests wire fakes. A preview (US8) runs
  * through the same effects with `StepMeta.preview` set.
  * This is the seam that lets the deterministic engine stay pure while the executor performs
  * side effects.

@@ -1,6 +1,6 @@
 /**
  * Cheap regex-only pre-filter that decides whether a given answer is worth
- * sending through the verifier pipeline. Runs in the orchestrator hot path
+ * sending through the verifier pipeline. Runs in the agent runtime hot path
  * after every turn, so it must stay purely synchronous and allocation-light.
  *
  * Policy (see §1 + §13 of the plan, "Mittelweg" variant):

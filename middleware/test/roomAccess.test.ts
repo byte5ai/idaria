@@ -22,7 +22,7 @@ import {
   type RouteRoom,
   type RoutingAgentRecord,
   type RoutingView,
-} from '../packages/harness-orchestrator/src/routing/managementRouter.js';
+} from '../packages/harness-agent-runtime/src/routing/managementRouter.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { AgentRoomPresence, TeamInviteRecord } from '../src/agentTeams/agentTeamStore.js';
 import { RoomAccess } from '../src/agentTeams/roomAccess.js';

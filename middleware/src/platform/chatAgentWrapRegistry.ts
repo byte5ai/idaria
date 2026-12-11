@@ -3,12 +3,12 @@
  * and future "intercept-the-turn" extensions plug into.
  *
  * A wrapper is a decorator: `(inner: ChatAgent) => ChatAgent`. The kernel
- * composes registered wrappers in registration order at orchestrator boot,
+ * composes registered wrappers in registration order at agent runtime boot,
  * so the outermost wrapper is the last one registered and the innermost
- * call target is the base Orchestrator.
+ * call target is the base AgentRuntime.
  *
  * Today the Verifier is wired up by hand in `index.ts` — `new VerifierService({
- * orchestrator: baseOrchestrator, ... })` then the Teams bot + HTTP router
+ * agent runtime: baseAgentRuntime, ... })` then the Teams bot + HTTP router
  * accept the wrapped instance. Phase 5 migrates that to `ctx.agents.wrap(...)`
  * so the Verifier becomes a plugin package registering into this registry
  * rather than being hardcoded in the kernel wiring.
@@ -18,8 +18,8 @@
  */
 
 /** Duck-typed — mirrors the `ChatAgent` interface exported from the
- *  Orchestrator. Kept narrow here to avoid a circular import between the
- *  platform layer and the services layer. Whatever the Orchestrator exports
+ *  AgentRuntime. Kept narrow here to avoid a circular import between the
+ *  platform layer and the services layer. Whatever the agent runtime exports
  *  as `ChatAgent` has at least `chat()` and `chatStream()`; the registry
  *  treats the wrapper pipeline as opaque `TAgent`. */
 export type ChatAgentWrapper<TAgent> = (inner: TAgent) => TAgent;

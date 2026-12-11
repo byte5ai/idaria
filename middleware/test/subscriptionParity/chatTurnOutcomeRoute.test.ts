@@ -2,7 +2,7 @@
  * OM-100b — what the chat routes record about the turn they just ran.
  *
  * The subtle half is the streaming route: neither runtime THROWS for a failed
- * turn. `CliChatAgent.chatStream` and `Orchestrator.chatStream` both report a
+ * turn. `CliChatAgent.chatStream` and `AgentRuntime.chatStream` both report a
  * failure by yielding an `error` event and then completing normally, so a
  * handler that records success whenever the generator drains would have marked
  * every dead turn of the round-5 beta as a success — the exact false green
@@ -24,7 +24,7 @@ import type {
 
 import { ChatTurnError } from '@idaria/channel-sdk';
 
-import { withTurnFailureCause } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { withTurnFailureCause } from '../../packages/harness-agent-runtime/src/turnFailure.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import {
   getLastTurnOutcome,

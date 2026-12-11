@@ -16,7 +16,7 @@ import {
  * but in the chat it was addressed in, no matter what the model asks for.
  *
  * Result shape (success): a short confirmation sentence naming the partner and
- * the bound. Errors come back as `Error: <message>` — the orchestrator's
+ * the bound. Errors come back as `Error: <message>` — the agent runtime's
  * convention, so the model can explain the refusal to the person who asked
  * instead of the turn collapsing.
  */

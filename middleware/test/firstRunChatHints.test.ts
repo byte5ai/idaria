@@ -9,7 +9,7 @@
  * sees when chat is dead pointed at a field that is not there. The supported
  * path is the LLM access page (/admin/providers). middleware/.env is not one:
  * the env key is seeded only on the boot that first registers the
- * orchestrator, which every boot showing these hints is already past.
+ * agent runtime, which every boot showing these hints is already past.
  *
  * The 503 is checked through the real router. The boot line cannot be run
  * without booting the whole composition root (`src/index.ts` calls `main()` at
@@ -85,7 +85,7 @@ describe('#1090 — chat-disabled hints point at a path that exists', () => {
     );
     assert.match(LLM_SETUP_HINT, REAL_PATH);
     // Every boot that prints this hint has already registered the
-    // orchestrator, so an env key set now is never read (llmSetupHint.ts).
+    // agent runtime, so an env key set now is never read (llmSetupHint.ts).
     assert.doesNotMatch(
       LLM_SETUP_HINT,
       /\.env\b/,

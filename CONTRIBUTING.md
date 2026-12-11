@@ -211,7 +211,7 @@ Three rules keep that from turning into a surprise at the end:
   and plugin manifests in this repo and every `idaria-*` sister repo. Use
   its terms with exactly its meanings (agent, archetype, capability plugin,
   archetype plugin, skill, channel, management layer, …); retired terms such
-  as "orchestrator" as a product concept are not used.
+  as "agent-runtime" as a product concept are not used.
 
 ## Security guidelines
 

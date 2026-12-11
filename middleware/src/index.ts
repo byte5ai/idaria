@@ -38,7 +38,7 @@ import {
   ownStoreUrlMatcher,
 } from '@idaria/orchestrator';
 import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
-import { routineOrchestratorOf } from './plugins/routines/routineOrchestrator.js';
+import { routineAgentRuntimeOf } from './plugins/routines/routineAgentRuntime.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
@@ -198,8 +198,8 @@ import {
   speakerOf,
 } from '@idaria/orchestrator';
 import type {
-  ConfigStore as MultiOrchestratorConfigStore,
-  OrchestratorRegistry as MultiOrchestratorRegistry,
+  ConfigStore as AgentConfigStore,
+  AgentRuntimeRegistry,
   RunTraceOutcomeStats,
 } from '@idaria/orchestrator';
 import {
@@ -239,7 +239,7 @@ import { createUsageRouter } from './routes/usage.js';
 import { createAgentResolver } from './agents/resolveAgentForTool.js';
 import { createClassDefaultRebuilder } from './platform/classDefaultRebuild.js';
 import {
-  createOrchestratorToolRebinder,
+  createAgentToolRebinder,
   hydrateAgentRegistry,
 } from './agents/runtimeToolPropagation.js';
 // `/attachments/<signed-key>` is now mounted by the de.byte5.channel.teams
@@ -381,8 +381,8 @@ import {
   unregisterServiceType,
 } from './plugins/builder/serviceTypeRegistry.js';
 import { BuildPipeline } from './plugins/builder/buildPipeline.js';
-import { RuntimeSmokeOrchestrator } from './plugins/builder/runtimeSmokeOrchestrator.js';
-import { AutoFixOrchestrator } from './plugins/builder/autoFixOrchestrator.js';
+import { RuntimeSmokeRunner } from './plugins/builder/runtimeSmokeRunner.js';
+import { AutoFixCoordinator } from './plugins/builder/autoFixCoordinator.js';
 import { BuilderModelRegistry } from './plugins/builder/modelRegistry.js';
 import { SlotTypecheckPipeline } from './plugins/builder/slotTypecheckPipeline.js';
 import { BuildQueue } from './plugins/builder/buildQueue.js';
@@ -865,7 +865,7 @@ import type {
 import { CHANNEL_RESOLVER_SERVICE, CHAT_AGENT_SERVICE, InMemoryDisclosureSeenStore, normalizeAgentIdentityKey, GroupSourceRegistry, type GrantStore } from '@idaria/channel-sdk';
 import { DynamicChannelPluginResolver } from './channels/dynamicChannelResolver.js';
 import type { TurnDispatcher } from './channels/coreApi.js';
-import { createOrchestratorDispatcher } from './channels/orchestratorDispatcher.js';
+import { createChannelDispatcher } from './channels/channelDispatcher.js';
 import { deriveChannelType } from './channels/channelType.js';
 import type { FactExtractor } from '@idaria/orchestrator-extras';
 import { backfillGraph } from '@idaria/orchestrator-extras';
@@ -1031,21 +1031,21 @@ async function main(): Promise<void> {
   const chatAgentWrapRegistry = new ChatAgentWrapRegistry<ChatAgent>();
   const promptContributionRegistry = new PromptContributionRegistry();
   // Shared NativeToolRegistry + PluginRouteRegistry — created once here so
-  // that both the orchestrator and the plugin-activation pipeline mutate the
-  // same instance. The orchestrator would previously construct its own
+  // that both the agent runtime and the plugin-activation pipeline mutate the
+  // same instance. The agent runtime would previously construct its own
   // NativeToolRegistry; hoisting it lets plugin-contributed tools be visible
-  // before the orchestrator is built.
+  // before the agent runtime is built.
   //
   // S+10-4a: published into the ServiceRegistry under `nativeToolRegistry`
   // so the @idaria/orchestrator plugin's activate() can late-resolve
   // it. Plugin can't construct its own NativeToolRegistry — tool plugins
   // (diagrams, etc.) write into THIS instance via their PluginContext during
-  // their own activate(), and a fresh registry inside the orchestrator-
+  // their own activate(), and a fresh registry inside the agent runtime-
   // plugin would miss those registrations.
   const nativeToolRegistry = new NativeToolRegistry();
   serviceRegistry.provide('nativeToolRegistry', nativeToolRegistry);
   // ADR 0447 rule 2 — the marker for the bundled agent runtime, which builds
-  // the agents' orchestrators. No plugin contract, so bundled-only (ADR 0444).
+  // the agents' agent runtimes. No plugin contract, so bundled-only (ADR 0444).
   serviceRegistry.provide('kernelBuiltMark', markKernelBuilt);
   // Spec 2042 §5.10 — the model gateway refuses every model call outside an
   // execution context (the contract step; set before any plugin can make a
@@ -1088,7 +1088,7 @@ async function main(): Promise<void> {
   const deferredTaskToolHandles: ResumableTaskSource[] = [];
   // LLM provider catalog: kernel-owned registry of plugin-contributed providers
   // (e.g. @idaria/plugin-llm-minimax). Published pre-activate and populated from
-  // installed plugins' `llm_provider` manifest blocks below, so the orchestrator
+  // installed plugins' `llm_provider` manifest blocks below, so the agent runtime
   // can resolve a plugin-contributed provider at its own activation.
   const llmProviderCatalog = new LlmProviderCatalog();
   serviceRegistry.provide('llmProviderCatalog', llmProviderCatalog);
@@ -1115,7 +1115,7 @@ async function main(): Promise<void> {
   );
   // Bundled built-in providers (anthropic/openai/mistral). The llm-provider
   // package ships ZERO static models now; these register into the catalog +
-  // overlay HERE — before plugin activation and before the builder/orchestrator
+  // overlay HERE — before plugin activation and before the builder/agent runtime
   // resolve a model — so a fresh install is functional out of the box. Installed
   // provider PLUGINS (e.g. MiniMax) register additionally, further below.
   registerBuiltinLlmProviders(llmProviderCatalog, {
@@ -1129,16 +1129,16 @@ async function main(): Promise<void> {
   );
   // Canvas-output autodiscovery (declare → resolve → derive): plugins declare
   // `canvas_output: true` per manifest capability, the agent runtime resolves
-  // those into this registry on (de)activation, and the ui-orchestrator
+  // those into this registry on (de)activation, and the @idaria/ui-orchestrator
   // derives its sentinel allow-set from it lazily — no re-activation needed
-  // when a new plugin is installed. The orchestrator's `canvas_output_tools`
+  // when a new plugin is installed. The agent runtime's `canvas_output_tools`
   // config field remains as an operator override on top.
   const canvasOutputRegistry = new CanvasOutputRegistry();
   // ADR 0446 — a plugin reads `has` only; the kernel keeps the registry.
   provideCanvasOutputRegistry(serviceRegistry, canvasOutputRegistry);
   // Deterministic-action autodiscovery (sibling of canvas-output): tools
   // declaring `deterministic_action: true` resolve into this registry on
-  // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
+  // (de)activation; the @idaria/ui-orchestrator derives its LLM-free dispatch set from
   // it lazily. The `deterministic_action_tools` config field stays as override.
   const deterministicActionRegistry = new DeterministicActionRegistry();
   // ADR-0423 — plugins get a read-only view: the registry decides which
@@ -1170,7 +1170,7 @@ async function main(): Promise<void> {
       ),
     ),
   );
-  // #133 E0 — expose the kernel turn-hook registry to the orchestrator plugin
+  // #133 E0 — expose the kernel turn-hook registry to the agent runtime plugin
   // so it can fire onBeforeTurn / onAfterToolCall / onAfterTurn during turns.
   serviceRegistry.provide('turnHookRegistry', turnHookRegistry);
   // Epic #470 C6 / G2 — forward reference to the kernel's `requireAuth`.
@@ -1424,7 +1424,7 @@ async function main(): Promise<void> {
     registry: conversationRosterRegistry,
     identityFor: (agentSlug, channelType) =>
       serviceRegistry
-        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        .get<AgentRuntimeRegistry>('agentRuntimeRegistry')
         ?.channelIdentityFor(agentSlug, channelType),
     isEngine: (pluginId) => {
       const engine = resolveFacilitationEngine(facilitationEngineSources());
@@ -1459,7 +1459,7 @@ async function main(): Promise<void> {
   const oauthConnectionTracker = new OAuthReadinessTracker();
 
   // Shared Anthropic client used by helpers (LocalHelper inner Claude
-  // calls) and the Teams channel (anthropicClient dep). The orchestrator-
+  // calls) and the Teams channel (anthropicClient dep). The agent runtime-
   // plugin constructs ITS OWN client from `anthropic_api_key` setup-field —
   // they're functionally equivalent but separate instances.
   //
@@ -1469,10 +1469,10 @@ async function main(): Promise<void> {
   // inside the SDK instead of surfacing as a failed turn.
   //
   // OB-61: apiKey may be empty when the operator boots without ENV and
-  // hasn't completed /setup yet. The orchestrator + verifier + extras
+  // hasn't completed /setup yet. The agent runtime + verifier + extras
   // plugins each build their own per-plugin client from the vault, so
   // the path that would actually hit this shared client (LocalHelper
-  // inner calls / Teams) is only reachable AFTER the orchestrator has
+  // inner calls / Teams) is only reachable AFTER the agent runtime has
   // activated — which in turn requires the key. Falling back to '' here
   // keeps the SDK constructor happy on cold boots.
   const client = createAnthropicClient({
@@ -1909,22 +1909,22 @@ async function main(): Promise<void> {
     },
   });
   // #1033 W1 — the kernel's own provider pool: same credentials source as the
-  // orchestrator plugin (the vault scope `@idaria/orchestrator`), same
+  // agent runtime plugin (the vault scope `@idaria/orchestrator`), same
   // catalog, memoised per provider id. Consumed by the dynamic helper
   // runtime today; the model-policy validation (W2) reads `usable()` from it.
   // #1080 — created here, before the provider-plugin boot loop below, so the
   // catalog register/unregister helpers can invalidate it.
-  // #2240 / ADR-0215 — the ONE pool of the system functions: the orchestrator,
-  // the verifier and orchestrator-extras build their providers from it, so a
+  // #2240 / ADR-0215 — the ONE pool of the system functions: the agent runtime,
+  // the verifier and agent-runtime-extras build their providers from it, so a
   // key rotation (vault write → `invalidate` below) reaches all of them.
   const kernelProviderPool = createLlmProviderPool({
     getSecret: (k) => secretVault.get(KERNEL_PROVIDER_CREDENTIAL_SCOPE, k),
     catalog: llmProviderCatalog,
-    // The orchestrator's own retry budget (see harness-orchestrator plugin.ts);
+    // The agent runtime's own retry budget (see harness-agent-runtime plugin.ts);
     // the pool is shared with it from W3 on, so both sides agree.
     maxRetries: 5,
   });
-  // #1033 W3 — published for the orchestrator plugin (`llmProviderPool@1`,
+  // #1033 W3 — published for the agent runtime plugin (`llmProviderPool@1`,
   // optional_requires) so the fallback circuit breaker has ONE state for the
   // turn loop and the providers admin page. Provided here, before any plugin
   // activates, like `llmProviderCatalog`.
@@ -1935,7 +1935,7 @@ async function main(): Promise<void> {
   // settings, the runtime-secrets PATCH, install-time seeding, uninstall
   // purge, the OAuth token-store binding and the Spec-005 OAuth broker. The
   // listener runs before the write's promise settles, i.e. before any caller
-  // reactivates the orchestrator.
+  // reactivates the agent runtime.
   secretVault.onWrite(
     createProviderPoolCredentialListener({
       pool: kernelProviderPool,
@@ -2004,7 +2004,7 @@ async function main(): Promise<void> {
     // #1451 — the catalog restores a BUNDLED descriptor the plugin had
     // shadowed, so the id is a live provider again. Heal the consumers the way
     // the install path does: the restored models are an offline seed (discovery
-    // ran against the plugin's catalog), and orchestrator, verifier and extras
+    // ran against the plugin's catalog), and agent runtime, verifier and extras
     // still hold what they resolved while the plugin was installed. Kept
     // OUTSIDE the catch above so a throw in the healing itself is visible
     // rather than read as "malformed manifest".
@@ -2025,7 +2025,7 @@ async function main(): Promise<void> {
   };
 
   // Populate the LLM provider catalog from INSTALLED plugins at boot. Done
-  // BEFORE `toolPluginRuntime.activateAllInstalled()` so the orchestrator
+  // BEFORE `toolPluginRuntime.activateAllInstalled()` so the agent runtime
   // resolves a plugin-contributed provider at its own activate().
   for (const entry of pluginCatalog.list()) {
     if (!installedRegistry.has(entry.plugin.id)) continue;
@@ -2033,7 +2033,7 @@ async function main(): Promise<void> {
   }
 
   // #575 / #2048 — the audience floor's grant store. Published HERE, before
-  // `activateAllInstalled()`, because the orchestrator plugin reads the
+  // `activateAllInstalled()`, because the agent runtime plugin reads the
   // services it consumes at its own activate(); the Postgres part is
   // LATE-BOUND because the pool it needs is itself published by the
   // knowledge-graph plugin during that same activation pass and is only
@@ -2127,7 +2127,7 @@ async function main(): Promise<void> {
 
   // Spec 2042 §5.4 / §5.11 (#2047, #2079) — the consultation broker behind the
   // `consult` tool and the discretion stores. Published HERE, before plugin
-  // activation, for the same reason as `audienceGrants` above: the orchestrator
+  // activation, for the same reason as `audienceGrants` above: the agent runtime
   // reads them at its own activate(). Both are late-bound to `graphPool`; a
   // call before the pool exists fails (the broker refuses the consultation, a
   // label lookup fails closed). The broker re-reads its offering snapshot in
@@ -2144,7 +2144,7 @@ async function main(): Promise<void> {
   const contributionDeliveryRef: { current?: ContributionDelivery } = {};
   // Availability routing (spec 2042 §5.3), asked outside a routed turn too.
   const isAgentAvailableTo = (agentId: string, sender: { channelType: string; principal?: string }): boolean => {
-    const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
+    const view = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.routingView();
     const agent = view?.agentById(agentId);
     return (
       view !== undefined &&
@@ -2162,7 +2162,7 @@ async function main(): Promise<void> {
     agentId: string,
     sender: { channelType: string; principal?: string; room?: { conversationId?: string; scopeId?: string } },
   ): boolean => {
-    const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
+    const view = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.routingView();
     const agent = view?.agentById(agentId);
     return (
       view !== undefined &&
@@ -2178,7 +2178,7 @@ async function main(): Promise<void> {
   // `consult` offered for.
   const agentTeamStore = new AgentTeamStore(() => serviceRegistry.get<Pool>('graphPool'));
   const leadPairsBySlug = (edges: Parameters<typeof teamPairsOf>[0]): ReturnType<typeof teamPairsOf> => {
-    const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
+    const view = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.routingView();
     return teamPairsOf(edges, (id) => {
       const agent = view?.agentById(id);
       return agent && !agent.deleted ? agent.slug : undefined;
@@ -2201,7 +2201,7 @@ async function main(): Promise<void> {
     leadsMember: (lead, member) => agentTeamStore.isLeadOf(lead, member),
     listLeadPairs: async () => leadPairsBySlug(await agentTeamStore.listEdges()),
     baseModuleSystems,
-    getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+    getRegistry: () => serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
     audit: (entry) => discretionStore.audit(entry),
     // ADR-0431 — a member that can write starts with this conversation's labels.
     pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
@@ -2234,16 +2234,16 @@ async function main(): Promise<void> {
     getRoster: (channelType, conversationId, opts) => conversationRosterRegistry.getRoster(channelType, conversationId, opts),
     agentById: (agentId) => {
       const agent = serviceRegistry
-        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        .get<AgentRuntimeRegistry>('agentRuntimeRegistry')
         ?.routingView()
         .agentById(agentId);
       return agent && !agent.deleted ? { id: agent.id, slug: agent.slug } : undefined;
     },
     ownChannelKey: (slug, channelType) =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, channelType)
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.channelIdentityFor(slug, channelType)
         ?.channelKey,
     identityOwnerFor: (channelType, channelKey) =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.identityOwnerFor(channelType, channelKey),
     // Own availability only: what was handed on cannot be handed on again.
     mayGive: (agentId, sender) => isAgentAvailableTo(agentId, sender),
     onChanged: () => roomAccessIndex.refresh(),
@@ -2280,21 +2280,21 @@ async function main(): Promise<void> {
         rooms,
       ),
     identityOwnerFor: (channelType, channelKey) =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.identityOwnerFor(channelType, channelKey),
     agentById: (agentId) => {
       const agent = serviceRegistry
-        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        .get<AgentRuntimeRegistry>('agentRuntimeRegistry')
         ?.routingView()
         .agentById(agentId);
       return agent && !agent.deleted ? { id: agent.id, slug: agent.slug } : undefined;
     },
     ownChannelKey: (slug, channelType) =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, channelType)
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.channelIdentityFor(slug, channelType)
         ?.channelKey,
     isAvailableTo: isAgentAvailableTo,
     isInService: (agentId) => {
       const agent = serviceRegistry
-        .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+        .get<AgentRuntimeRegistry>('agentRuntimeRegistry')
         ?.routingView()
         .agentById(agentId);
       return agent !== undefined && !agent.deleted && agent.status === ADDRESSABLE_STATUS;
@@ -2327,7 +2327,7 @@ async function main(): Promise<void> {
     createTeamsCoInviteProvider({
       agentIdForBotKey: (channelKey) =>
         serviceRegistry
-          .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+          .get<AgentRuntimeRegistry>('agentRuntimeRegistry')
           ?.identityOwnerFor(TEAMS_CHANNEL_TYPE, channelKey),
       provisioning: () => {
         const store = serviceRegistry.get<OperatorTeamsIdentityStore>('agentTeamsIdentityStore');
@@ -2423,7 +2423,7 @@ async function main(): Promise<void> {
   //
   // Sourced from the freshly-loaded PluginCatalog + InstalledRegistry —
   // published BEFORE `toolPluginRuntime.activateAllInstalled()` further
-  // down so the orchestrator plugin sees it at consume-time.
+  // down so the agent runtime plugin sees it at consume-time.
   serviceRegistry.provide('pluginCapabilities', {
     isMultiInstance(pluginId: string): boolean | undefined {
       const entry = pluginCatalog.get(pluginId);
@@ -2454,7 +2454,7 @@ async function main(): Promise<void> {
   });
 
   // Slice 2.5 — cross-plugin runtime-config reader. Published as a kernel
-  // service so the orchestrator plugin (which activates BEFORE most tool
+  // service so the agent runtime plugin (which activates BEFORE most tool
   // plugins) can resolve any other installed plugin's `_privacy_mode`
   // setting at dispatch time without having to import the installed
   // registry directly. Reads only the non-secret config bag; secrets are
@@ -2467,7 +2467,7 @@ async function main(): Promise<void> {
     },
   );
 
-  // Issue #474 — per-plugin tool-readiness gate for the orchestrator. Two
+  // Issue #474 — per-plugin tool-readiness gate for the agent runtime. Two
   // independent signals are ANDed, either can withhold readiness:
   //   (a) PluginStatusRegistry (spec 004) — the plugin's own, explicit
   //       `ctx.status.report(...)`: `needs_action` / `error` means a
@@ -2481,7 +2481,7 @@ async function main(): Promise<void> {
   //       activates a `type:'oauth'` plugin — registering its tools —
   //       before the operator has clicked Connect).
   // Either "not ready" keeps the plugin's `ctx.tools.register()`-contributed
-  // tools out of the orchestrator's tool list and refuses them at dispatch.
+  // tools out of the agent runtime's tool list and refuses them at dispatch.
   // Deliberately separate from the MCP-server-specific auth flow
   // (mcpOAuthService) — this only gates native-plugin tool registrations.
   serviceRegistry.provide(
@@ -2492,8 +2492,8 @@ async function main(): Promise<void> {
   );
 
   // #1016 — per-turn owner guard for the subscription-CLI runtime. Published
-  // here, and not defaulted inside the orchestrator package, because the store
-  // it has to read (`routineTurnContext`) lives in this layer. The orchestrator
+  // here, and not defaulted inside the agent runtime package, because the store
+  // it has to read (`routineTurnContext`) lives in this layer. The agent runtime
   // plugin resolves it as `routineTurnOwnerGuard` and forwards it into
   // `CliChatAgent`, where it runs inside the restored async context immediately
   // before a loopback dispatch. Unconditional: `routineTurnContext.enter` is
@@ -2575,14 +2575,14 @@ async function main(): Promise<void> {
   }
 
   // Forward reference: re-bind every domain tool after a POST-BOOT
-  // re-activation of the orchestrator plugin (provider switch, secret save,
-  // reactivate), which publishes a fresh chat Orchestrator and a fresh
+  // re-activation of the agent runtime plugin (provider switch, secret save,
+  // reactivate), which publishes a fresh chat AgentRuntime and a fresh
   // per-Agent registry — both without domain tools. Assigned in the
-  // orchestrator-wiring block far below (it needs the hydration closures) and
+  // agent-runtime-wiring block far below (it needs the hydration closures) and
   // called from `onActivated` here; the boot activation runs before the
   // assignment and stays a no-op, since the boot block hydrates itself.
   // eslint-disable-next-line prefer-const -- assigned further below; closures read it first
-  let rebindOrchestratorToolsRef: (() => void) | undefined;
+  let rebindAgentToolsRef: (() => void) | undefined;
   // The shared Anthropic client refresher, defined further below. Awaited
   // before the re-bind so DB-defined helpers are hydrated with the client
   // that holds the key just saved, not the one before it.
@@ -2666,10 +2666,10 @@ async function main(): Promise<void> {
       if (entry.plugin.id === '@idaria/orchestrator') {
         try {
           await refreshSharedAnthropicClientRef?.();
-          rebindOrchestratorToolsRef?.();
+          rebindAgentToolsRef?.();
         } catch (err) {
           console.error(
-            '[middleware] re-binding domain tools after orchestrator re-activation FAILED:',
+            '[middleware] re-binding domain tools after agent runtime re-activation FAILED:',
             err instanceof Error ? err.message : String(err),
           );
         }
@@ -2765,7 +2765,7 @@ async function main(): Promise<void> {
   // works on a chat-disabled (key-less) boot too. Spec 2042 §5.10 — there are
   // no per-plugin domain tools to reconcile any more: a capability plugin's
   // tools are in the kernel-wide native tool registry, gated per agent.
-  const ORCHESTRATOR_PLUGIN_ID = '@idaria/orchestrator';
+  const AGENT_RUNTIME_PLUGIN_ID = '@idaria/orchestrator';
 
   // #2054 / INV-8 (spec 2042) — no install path attaches a plugin to any
   // agent. Hub install, upload, store reinstall, profile apply and the
@@ -2782,7 +2782,7 @@ async function main(): Promise<void> {
       // Which archetypes are delivered, and by whom: always, also without a
       // config store (no LLM access yet), before anything is attached.
       sync: () => archetypeRegistry.sync(),
-      getStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      getStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
       attach: async (store) => {
         // S3c — first drop grants of an archetype plugin held by an agent of
         // another archetype (rows from before #2088), each with a warning.
@@ -2790,12 +2790,12 @@ async function main(): Promise<void> {
         await revokeForeignArchetypeGrants(store, pluginCatalog, (m) => console.warn(m));
         await attachEngineToFacilitators(store, facilitationEngineSources(), (m) => console.log(m));
       },
-      reload: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.reload(),
+      reload: () => serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.reload(),
       log: (m) => console.error(m),
     });
 
   const propagatePluginInstall = async (pluginId: string): Promise<void> => {
-    if (pluginId === ORCHESTRATOR_PLUGIN_ID) return;
+    if (pluginId === AGENT_RUNTIME_PLUGIN_ID) return;
     // #2043 — an engine installed (or replaced) while facilitators exist is
     // attached to them; nothing else ever is.
     await attachFacilitationEngine();
@@ -2807,9 +2807,9 @@ async function main(): Promise<void> {
   // shared by uninstall (InstallService) and the bootstrap auto-removals. The
   // store only exists once `@idaria/orchestrator` has activated, so bootstrap
   // removals are queued here and flushed after the tool runtime is up, and
-  // again whenever the orchestrator is (re)activated.
-  const agentPluginBindingStore = (): MultiOrchestratorConfigStore | undefined =>
-    serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+  // again whenever the agent runtime is (re)activated.
+  const agentPluginBindingStore = (): AgentConfigStore | undefined =>
+    serviceRegistry.get<AgentConfigStore>('configStore');
   const pendingBindingPurge = createPendingBindingPurge({
     getStore: agentPluginBindingStore,
     hasDatabase: Boolean(config.DATABASE_URL),
@@ -2864,7 +2864,7 @@ async function main(): Promise<void> {
     tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
-    // #1860 — orchestrator-extras wraps `knowledgeGraph` with `replace`; a hot
+    // #1860 — agent-runtime-extras wraps `knowledgeGraph` with `replace`; a hot
     // restart of the graph plugin then fails with "duplicate provider" and
     // leaves it `errored`, which crash-loops the next boot. Its new values
     // wait for the restart instead.
@@ -2910,10 +2910,10 @@ async function main(): Promise<void> {
             return;
           }
           await toolPluginRuntime.activate(agentId);
-          // #1070 — a key-less boot activates the orchestrator without its
+          // #1070 — a key-less boot activates the agent runtime without its
           // `configStore`; the store appears on this (re)activation, so drain
           // the bootstrap removals that were still waiting for it.
-          if (agentId === ORCHESTRATOR_PLUGIN_ID) {
+          if (agentId === AGENT_RUNTIME_PLUGIN_ID) {
             await pendingBindingPurge.flush();
           }
           await propagatePluginInstall(agentId);
@@ -2957,7 +2957,7 @@ async function main(): Promise<void> {
         await guardArchetypePluginUninstall(agentId, {
           sources: () => ({ installedRegistry, catalog: pluginCatalog }),
           agents: () => {
-            const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+            const store = serviceRegistry.get<AgentConfigStore>('configStore');
             return store
               ? {
                   list: () => store.listAgents(),
@@ -2971,7 +2971,7 @@ async function main(): Promise<void> {
           audit: async (entry) => {
             await adminAudit?.record(entry);
           },
-          reload: async () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.reload(),
+          reload: async () => serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.reload(),
           revokeExecutionOfPlugin: async (pluginId, reason) => ({
             scopesEnded: (await executionRef.current?.store.revokeAll({ pluginId }, reason))?.scopes.length ?? 0,
           }),
@@ -3067,7 +3067,7 @@ async function main(): Promise<void> {
   // harmless when the key was already present via env. `ctx.llm` resolves the
   // 'llm' provider at call time, so already-active plugins pick up the swap on
   // their next call without re-activation.
-  const ORCHESTRATOR_SECRET_SOURCE = '@idaria/orchestrator';
+  const AGENT_RUNTIME_SECRET_SOURCE = '@idaria/orchestrator';
   // #1080 — the refresher also REVOKES: when the vault key is removed the
   // shared providers fall back to the env key, or to an unauthenticated ''
   // client (exactly what a keyless boot builds). Serialized, so the reactivate
@@ -3075,7 +3075,7 @@ async function main(): Promise<void> {
   const sharedAnthropicClientRefresher = createSharedAnthropicClientRefresher({
     readVaultKey: () =>
       readProviderApiKey(
-        (k) => secretVault.get(ORCHESTRATOR_SECRET_SOURCE, k),
+        (k) => secretVault.get(AGENT_RUNTIME_SECRET_SOURCE, k),
         'anthropic',
       ),
     envKey: config.ANTHROPIC_API_KEY,
@@ -3095,7 +3095,7 @@ async function main(): Promise<void> {
   // scope (or a purge of it) re-sources the shared client, even on write paths
   // that never call `reactivateAgent` (install seeding, the OAuth broker).
   secretVault.onWrite((event) => {
-    if (event.scope !== ORCHESTRATOR_SECRET_SOURCE) return;
+    if (event.scope !== AGENT_RUNTIME_SECRET_SOURCE) return;
     const touchesAnthropicKey =
       'purged' in event ||
       event.keys.some(
@@ -3109,10 +3109,10 @@ async function main(): Promise<void> {
     // /api/v1/admin/runtime/installed/:id/secrets): the consumer plugin's
     // vault was just (re)seeded. Re-source the shared providers so any
     // plugin reaching the host LLM via `ctx.llm` picks up the real key without
-    // a restart. (The orchestrator's `onActivated` already awaited one refresh
+    // a restart. (The agent runtime's `onActivated` already awaited one refresh
     // before the domain-tool re-bind; this second one is a cheap, serialized
     // no-op then, and stays for any path where that hook did not run.)
-    if (agentId === ORCHESTRATOR_SECRET_SOURCE) {
+    if (agentId === AGENT_RUNTIME_SECRET_SOURCE) {
       await sharedAnthropicClientRefresher.refresh();
     }
   };
@@ -3306,7 +3306,7 @@ async function main(): Promise<void> {
   // The render_diagram tool + /diagrams route are contributed by the
   // @idaria/diagrams plugin (middleware/packages/harness-diagrams), which
   // builds its own S3 client. The kernel's store is a separate consumer of the
-  // same bucket: Teams-attachment persistence and the orchestrator's attachment
+  // same bucket: Teams-attachment persistence and the agent runtime's attachment
   // reader. Without a bucket, ATTACHMENT_STORE_DIR selects a local directory
   // (the desktop app's "Attachments" switch); see platform/attachmentStore.ts.
   const attachmentStore = selectAttachmentStore(config);
@@ -3337,7 +3337,7 @@ async function main(): Promise<void> {
   }
   console.log(attachmentStore.message);
   // ADR-0178 / ADR-0415 — the URLs of the instance's own object store. The
-  // orchestrator's reader refuses to fetch them by URL: an upload is read by
+  // agent runtime's reader refuses to fetch them by URL: an upload is read by
   // storage key, through its conversation binding.
   // A redirect target is also refused when it names an internal host (the
   // SSRF predicate of C13): a channel link must not bounce the fetch inward.
@@ -3349,20 +3349,20 @@ async function main(): Promise<void> {
 
   // enrich_company tool is now contributed by the Odoo integration plugin's
   // activate() via ctx.tools.register — construction moved in phase-2.2-iii.
-  // The Orchestrator consumes the tool through NativeToolRegistry's generic
+  // The agent runtime consumes the tool through NativeToolRegistry's generic
   // dispatch + promptDoc aggregation (same path as render_diagram).
 
   // S+10-4a: the five kernel-side native tools (chatParticipants /
   // askUserChoice / suggestFollowUps / findFreeSlots / bookMeeting) are
   // now constructed inside the @idaria/orchestrator plugin's
-  // activate() — they're orchestrator-internal concerns, no kernel-side
+  // activate() — they're agent-runtime-internal concerns, no kernel-side
   // consumer left them.
   // #796 (epic #470 C9 / G3) — core's own base schema, applied by core,
   // BEFORE any plugin activates and independent of every provider key.
   //
-  // This used to be a side effect of the harness-orchestrator plugin
+  // This used to be a side effect of the harness-agent-runtime plugin
   // activating, which returns early when no LLM provider is configured — so a
-  // deployment without an Anthropic key had no `_multi_orchestrator_migrations`
+  // deployment without an Anthropic key had no `_core_migrations`
   // ledger, no `plugin_public_path_grants` and no `plugin_sql_grants`, and
   // therefore no way to record either operator consent. Nothing logged it,
   // because no migration was ever attempted.
@@ -3415,7 +3415,7 @@ async function main(): Promise<void> {
   serviceRegistry.provide<AgentNamesProvider>(
     AGENT_NAMES_SERVICE_NAME,
     createAgentNamesProvider({
-      registry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      registry: () => serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
       humanNames: () => humanNameDirectory.snapshot(),
     }),
   );
@@ -3488,14 +3488,14 @@ async function main(): Promise<void> {
   warnPackagelessEntries(installedRegistry, packageSources, (message) => {
     console.warn(message);
   });
-  // #1070 — the orchestrator plugin has now had its chance to provide
+  // #1070 — the agent runtime plugin has now had its chance to provide
   // `configStore`; purge the bindings of plugins bootstrap removed above.
   await pendingBindingPurge.flush();
   // #2043 — and the facilitation engine to facilitators that predate it.
   await attachFacilitationEngine();
 
   // OB-61 fix (boot path) — when the operator completed /setup in a PRIOR
-  // session, the anthropic key lives in the orchestrator's VAULT, not in ENV.
+  // session, the anthropic key lives in the agent runtime's VAULT, not in ENV.
   // On this boot the shared `llm`/`anthropicClient` providers were built from
   // the (empty) ENV key at line ~288, so host-LLM plugins (plan-runner's Haiku
   // gate, LocalHelper inner calls) would be broken until the next live
@@ -3599,7 +3599,7 @@ async function main(): Promise<void> {
     AGENT_ENVELOPE_SERVICE_NAME,
     agentEnvelopeService<ChatAgent>(
       kindOfPlugin,
-      () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      () => serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
       (agent, caller) => guardChatAgent(agent, caller.agentId, pluginTurnRules, logOriginGuard, markKernelBuilt),
     ),
   );
@@ -3610,7 +3610,7 @@ async function main(): Promise<void> {
   serviceRegistry.provide(
     AGENT_DIRECTORY_SERVICE_NAME,
     agentDirectoryService(kindOfPlugin, () =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
     ),
   );
 
@@ -3706,13 +3706,13 @@ async function main(): Promise<void> {
     // #1100 — `composed_prompt` is a write-time cache, so a compiler change
     // (the boundary precedence clause) would otherwise reach a stored agent
     // only on its next save. One idempotent pass per boot recompiles what is
-    // stale; the orchestrator plugin activated above, so its agent store and
+    // stale; the agent runtime plugin activated above, so its agent store and
     // registry are reachable here, and nothing listens for HTTP yet. Never
     // throws — see `recomposeStaleIdentities`.
     await recomposeStaleIdentities({
       identityStore: agentIdentityStore,
-      agentStore: serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
-      registry: serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      agentStore: serviceRegistry.get<AgentConfigStore>('configStore'),
+      registry: serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
       log: (m) => {
         console.log(m);
       },
@@ -3990,14 +3990,14 @@ async function main(): Promise<void> {
   );
 
   // #2324 — account status and directory people for the turn owner, read per
-  // turn by the orchestrator (`optional_requires`).
-  // Handed only to the orchestrator: other plugins learn nothing about who is
+  // turn by the agent runtime (`optional_requires`).
+  // Handed only to the agent runtime: other plugins learn nothing about who is
   // an active account or a directory person.
   const turnIdentityDirectory = directoryService.turnIdentityDirectory();
   serviceRegistry.provide(
     TURN_IDENTITY_DIRECTORY_SERVICE,
     perCallerService((caller) =>
-      caller.pluginId === ORCHESTRATOR_PLUGIN_ID || caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
+      caller.pluginId === AGENT_RUNTIME_PLUGIN_ID || caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
         ? turnIdentityDirectory
         : undefined,
     ),
@@ -4007,7 +4007,7 @@ async function main(): Promise<void> {
     ? new McpConfigService({ graph: new AgentGraphStore(graphPool), vault: secretVault })
     : undefined;
   // Issue #563 — the runtime MCP connection pool, hoisted out of the
-  // `if (orchestrator)` block below so the operator router (which invalidates a
+  // `if (agent runtime)` block below so the operator router (which invalidates a
   // changed server) and `shutdownBuilder` (which must terminate the pooled
   // stdio children) can both reach it. Stays `undefined` when chat is disabled.
   let runtimeMcpManager: McpManager | undefined;
@@ -4067,13 +4067,13 @@ async function main(): Promise<void> {
   serviceRegistry.provide('graphTenantId', graphTenantId);
 
   // S+9.1 sub-commit 2b: the embedding client published by
-  // @idaria/embeddings's activate() is consumed by the orchestrator-
+  // @idaria/embeddings's activate() is consumed by the agent runtime-
   // plugin (ContextRetriever, FactExtractor's optional ingest,
   // TopicDetector) and by channel plugins via ctx.services. Phase 5B
   // dropped the kernel-side late-resolve since no kernel callsite
   // remains — the variable would only document the plugin contract.
 
-  // S+9.2 sub-commit 2b: orchestrator-extras tool-set (ContextRetriever,
+  // S+9.2 sub-commit 2b: agent-runtime-extras tool-set (ContextRetriever,
   // FactExtractor, TopicDetector) is plugin-owned. The
   // @idaria/orchestrator-extras plugin's activate() constructs
   // each class against the live capabilities (knowledgeGraph,
@@ -4084,7 +4084,7 @@ async function main(): Promise<void> {
   // also need ANTHROPIC_API_KEY.
   //
   // S+10-4a: contextRetriever + factExtractor are no longer kernel-side
-  // consumers — the orchestrator-plugin's activate() late-resolves them
+  // consumers — the agent-runtime-plugin's activate() late-resolves them
   // independently. The kernel still LOGS factExtractor status because the
   // log line was useful for boot diagnostics; contextRetriever logs ship
   // from the plugin.
@@ -4097,10 +4097,10 @@ async function main(): Promise<void> {
     // OM-102 — the old text named `anthropic_api_key` as the only cause, which
     // sent abo-only operators hunting for a key they deliberately do not have.
     // The extractor now runs on ANY provider the extras plugin can resolve
-    // (its own assignment, the orchestrator's, then an Anthropic key), so the
+    // (its own assignment, the agent runtime's, then an Anthropic key), so the
     // honest remaining causes are "plugin missing" or "no provider at all".
     console.log(
-      '[middleware] fact extractor DISABLED (orchestrator-extras plugin missing, or no LLM provider assigned to the orchestrator / this plugin and no anthropic_api_key)',
+      '[middleware] fact extractor DISABLED (agent-runtime-extras plugin missing, or no LLM provider assigned to the agent runtime / this plugin and no anthropic_api_key)',
     );
   }
 
@@ -4146,11 +4146,11 @@ async function main(): Promise<void> {
   }
 
   // S+10-4a: capability-flip — the @idaria/orchestrator plugin's
-  // activate() owns Orchestrator + 5 native-tools + ChatSessionStore +
+  // activate() owns AgentRuntime + 5 native-tools + ChatSessionStore +
   // SessionLogger + (optional) VerifierService construction and publishes
   // the bundle as `chatAgent@1`. Kernel late-resolves it here.
   //
-  // Without `anthropic_api_key` set in the orchestrator-plugin's setup,
+  // Without `anthropic_api_key` set in the agent-runtime-plugin's setup,
   // the plugin returns a no-op handle and chatAgent@1 is NOT published —
   // boot fails fast with a clear error so the operator wires up the key.
   // Graceful degradation: chatAgent@1 is published by @idaria/orchestrator
@@ -4159,16 +4159,16 @@ async function main(): Promise<void> {
   // the very admin UI that captures the key never comes up. We boot
   // "chat-disabled": the admin UI and every non-chat endpoint run; the chat
   // route returns 503 until the key is configured. Saving the key there
-  // reactivates the orchestrator plugin (PATCH
+  // reactivates the agent runtime plugin (PATCH
   // /installed/:id/secrets → reactivate → activate()), which publishes
-  // chatAgent@1 + orchestratorRegistry@1. The chat / session / operator
+  // chatAgent@1 + agentRuntimeRegistry@1. The chat / session / operator
   // routes below resolve those services LIVE from the registry per request,
   // so chat goes live the moment the key is saved — no restart needed.
   //
-  // The tool wiring below (hydration of the per-Agent orchestrators) runs at
-  // boot, and again on every later re-activation of the orchestrator plugin
+  // The tool wiring below (hydration of the per-Agent agent runtimes) runs at
+  // boot, and again on every later re-activation of the agent runtime plugin
   // (provider switch, secret save, model assignment, reactivate —
-  // `rebindOrchestratorToolsRef`). It is installed on a key-less first boot
+  // `rebindAgentToolsRef`). It is installed on a key-less first boot
   // too (#1358): there the first key save publishes the registry and the
   // re-bind hydrates it. Routines follow the same live-resolution pattern as
   // chat (issue #473): the runner resolves chatAgent per run.
@@ -4183,20 +4183,20 @@ async function main(): Promise<void> {
   // LLM access page) is picked up without a restart.
   const getChatAgentBundle = (): ChatAgentBundle | undefined =>
     serviceRegistry.get<ChatAgentBundle>('chatAgent');
-  // #1598 — the chat bundle a request without its own orchestrator gets.
+  // #1598 — the chat bundle a request without its own agent runtime gets.
   //
   // The legacy `chatAgent@1` bundle is built with no per-Agent plugin grants,
   // so it offers and runs every plugin's tools. On a registry-less boot it IS
-  // the deployment's only orchestrator and stays the answer. Once the
-  // orchestrator registry exists, the answer is the standard (fallback)
-  // orchestrator, which has grants — and `undefined` when none is set, never
-  // the ungated bundle. `slug` picks a specific orchestrator (a routine's
+  // the deployment's only agent runtime and stays the answer. Once the
+  // agent runtime registry exists, the answer is the standard (fallback)
+  // agent runtime, which has grants — and `undefined` when none is set, never
+  // the ungated bundle. `slug` picks a specific agent runtime (a routine's
   // creator); `'default'` and `null` mean the standard one.
   const getScopedChatAgentBundle = (
     slug: string | null = null,
   ): ChatAgentBundle | undefined =>
     resolveScopedBundle(
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
       getChatAgentBundle(),
       slug,
     );
@@ -4205,32 +4205,32 @@ async function main(): Promise<void> {
   // sessionLogger is exposed on the bundle for future channel/route
   // consumers but no longer threaded through the kernel — graphBackfill
   // doesn't need it (uses memoryStore + KG directly), and the chat-API
-  // route resolves the orchestrator live from the registry.
+  // route resolves the agent runtime live from the registry.
   // Re-run the registry hydration below on every later re-activation of the
-  // orchestrator plugin (fired from `toolPluginRuntime.onActivated` via
-  // `rebindOrchestratorToolsRef`), which publishes a fresh registry whose
-  // orchestrators start without their helper tools. Resolved LIVE.
-  const orchestratorToolRebinder = createOrchestratorToolRebinder({
+  // agent runtime plugin (fired from `toolPluginRuntime.onActivated` via
+  // `rebindAgentToolsRef`), which publishes a fresh registry whose
+  // agent runtimes start without their helper tools. Resolved LIVE.
+  const agentToolRebinder = createAgentToolRebinder({
     getRegistry: () =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
     log: (m) => console.log(`[middleware] ${m}`),
   });
-  rebindOrchestratorToolsRef = (): void => orchestratorToolRebinder.rebind();
+  rebindAgentToolsRef = (): void => agentToolRebinder.rebind();
 
-  // The multi-orchestrator registry built one Orchestrator per Agent earlier
-  // in boot (inside the orchestrator plugin's activate, during
+  // The multi-agent registry built one agent runtime per Agent earlier
+  // in boot (inside the agent runtime plugin's activate, during
   // `toolPluginRuntime.activateAllInstalled`), before the MCP pool behind
   // the Agents' helper tools existed. Hydrate every registry-built
-  // Orchestrator now.
+  // Agent runtime now.
   const registryForHydrate =
-    serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
+    serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry');
   // Installed on a key-less boot too: with a database the per-Agent registry
   // is published on the first key save, and it needs the same hydration (and
   // the MCP pool behind its helper tools) as one that existed at boot.
   if (registryForHydrate !== undefined || graphPool !== undefined) {
     // Agent Builder P2/P4 — shared MCP connection pool + a closure that
     // materialises each agent's DB-defined helpers into DomainTools and
-    // registers them on its orchestrator. Called on initial hydrate AND
+    // registers them on its agent runtime. Called on initial hydrate AND
     // from `onAgentBuilt` so a rebuilt agent re-acquires its helpers.
     // Audit observer (issue #462): every callTool lands one row in
     // mcp_call_log, fire-and-forget so the tool-call path never blocks on
@@ -4309,21 +4309,21 @@ async function main(): Promise<void> {
       }),
       ...(mcpStdioIsolation ? { stdioIsolation: { runAsUser: mcpStdioIsolation.runAsUser } } : {}),
       // W2-1 (#544) — where a `resultType: "input_required"` call is parked.
-      // The process-shared instance, so the Orchestrator's turn drain reads
+      // The process-shared instance, so the agent runtime's turn drain reads
       // exactly what this manager wrote.
       pendingInput: pendingMcpInputStore(),
       ...(mcpAuditStore
         ? {
             onToolCall: (entry: McpCallLogEntry) => {
               // `entry.error` is upstream text — a remote MCP server's own
-              // protocol/transport message. The orchestrator bounds it to 300
+              // protocol/transport message. The agent runtime bounds it to 300
               // characters, but truncation is not redaction: a server that
               // echoes `refresh_token=…`, an `Authorization: Bearer …`, or a
               // secret-shaped JSON field puts that credential into an
               // append-only table, and the operator audit API returns the
               // stored string verbatim.
               //
-              // Redacted HERE rather than in the orchestrator because
+              // Redacted HERE rather than in the agent runtime because
               // `secretRedaction` lives in this package and `onToolCall` is
               // the injected seam — the alternative was a second copy of the
               // patterns inside `@idaria/orchestrator`, and two copies of a
@@ -4519,10 +4519,10 @@ async function main(): Promise<void> {
     // A class ref: resolved per helper against the active provider's
     // live catalog (`resolveHelperModel`), never sent raw.
     const HELPER_DEFAULT_MODEL = 'class:balanced';
-    // Read the orchestrator provider from LIVE installed config on each
+    // Read the agent runtime provider from LIVE installed config on each
     // hydrate so a runtime switch to/from the CLI provider is picked up on
     // the next agent build without a process restart.
-    const orchestratorProviderId = (): string => {
+    const agentRuntimeProviderId = (): string => {
       const raw = installedRegistry.get('@idaria/orchestrator')?.config?.[
         'llm_provider'
       ];
@@ -4531,9 +4531,9 @@ async function main(): Promise<void> {
         : 'anthropic';
     };
     const hydrateHelperTools = (
-      reg: MultiOrchestratorRegistry,
+      reg: AgentRuntimeRegistry,
       slug: string,
-      built: { orchestrator: { hasDomainTool(n: string): boolean; registerDomainTool(t: DomainTool): void } },
+      built: { agentRuntime: { hasDomainTool(n: string): boolean; registerDomainTool(t: DomainTool): void } },
     ): number => {
       const entry = reg.get(slug);
       if (!entry) return 0;
@@ -4550,7 +4550,7 @@ async function main(): Promise<void> {
         .filter((l) => l.agentId === entry.agent.id)
         .map((l) => skillsById.get(l.skillId))
         .filter((s): s is NonNullable<typeof s> => s !== undefined);
-      const providerId = orchestratorProviderId();
+      const providerId = agentRuntimeProviderId();
       return registerDbHelperTools(
         {
           helpers: entry.helpers,
@@ -4595,7 +4595,7 @@ async function main(): Promise<void> {
               ? {
                   toolGrants: live.toolGrants,
                   holdsNativeTool: (name: string): boolean =>
-                    live.built.orchestrator.holdsNativeTool(name),
+                    live.built.agentRuntime.holdsNativeTool(name),
                 }
               : undefined;
           },
@@ -4604,13 +4604,13 @@ async function main(): Promise<void> {
       );
     };
 
-    // Hydrate every per-Agent orchestrator of `reg` and keep its rebuilds
+    // Hydrate every per-Agent agent runtime of `reg` and keep its rebuilds
     // hydrated. Runs at boot and again on each re-activation of the
-    // orchestrator plugin (provider switch, secret save, reactivate): that
-    // publishes a NEW registry whose orchestrators start with
+    // agent runtime plugin (provider switch, secret save, reactivate): that
+    // publishes a NEW registry whose agent runtimes start with
     // `domainTools: []` and carry no `onAgentBuilt` hook, so without this
     // every agent lost its helpers until the next restart.
-    const hydrateRegistry = (reg: MultiOrchestratorRegistry): void => {
+    const hydrateRegistry = (reg: AgentRuntimeRegistry): void => {
       hydrateAgentRegistry(reg, {
         hydrateHelperTools: (slug, built) => hydrateHelperTools(reg, slug, built),
         log: (m: string) => console.log(`[middleware] ${m}`),
@@ -4618,7 +4618,7 @@ async function main(): Promise<void> {
     };
     if (registryForHydrate) hydrateRegistry(registryForHydrate);
 
-    orchestratorToolRebinder.setRegistryHydrator(hydrateRegistry);
+    agentToolRebinder.setRegistryHydrator(hydrateRegistry);
     // Issue #560 — start the boot resume driver once the deferred tool handles
     // exist. It claims and re-drives any `working` task with no lease (a
     // durable row a restart orphaned before its runner claimed it, or a task a
@@ -4653,7 +4653,7 @@ async function main(): Promise<void> {
         )
           .then(() =>
             serviceRegistry
-              .get<MultiOrchestratorRegistry>('orchestratorRegistry')
+              .get<AgentRuntimeRegistry>('agentRuntimeRegistry')
               ?.reload(),
           )
           .catch((err: unknown) => {
@@ -4707,7 +4707,7 @@ async function main(): Promise<void> {
     // #2055 — no fallback agent: a routine runs as the agent it is bound to
     // (#1745: by id, not by whoever holds its slug now).
     resolveAgent: (routine) =>
-      resolveRoutineAgent(routine, serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')),
+      resolveRoutineAgent(routine, serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')),
     askOwner: async (routine, text) => {
       const sender = routinesHandle?.senderRegistry.get(routine.channel);
       if (!sender) throw new Error(`no proactive sender for channel '${routine.channel}'`);
@@ -4731,7 +4731,7 @@ async function main(): Promise<void> {
         service: () => triggersRef.current?.service,
         schedules: () => new AgentGraphStore(scheduleGraphPool),
         agentById: (agentId) => {
-          const registry = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
+          const registry = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry');
           const agent = registry?.list().find((a) => a.agent.id === agentId)?.agent;
           return agent ? { id: agent.id, slug: agent.slug } : undefined;
         },
@@ -4758,7 +4758,7 @@ async function main(): Promise<void> {
       // while that bot is still the routine's agent's.
       deliveryRefusal: ({ agentSlug, channel, conversationRef }) =>
         ownBotRefusal(conversationRef, agentSlug, channel, (slug, type) =>
-          serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, type)?.channelKey,
+          serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.channelIdentityFor(slug, type)?.channelKey,
         ),
       // #1743 / ADR 0240 — a routine whose creator's zone is unknown runs in the instance's.
       defaultTimeZone: config.PROACTIVE_TIMEZONE,
@@ -4766,7 +4766,7 @@ async function main(): Promise<void> {
       purgeTranscripts: (scope) => purgeConversationRecords(
           {
             store: memoryStore,
-            // Per call: orchestrator-extras may replace the graph service (ADR-0323).
+            // Per call: agent-runtime-extras may replace the graph service (ADR-0323).
             graph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph') ?? knowledgeGraph,
             tenantId: graphTenantId,
           },
@@ -4781,12 +4781,12 @@ async function main(): Promise<void> {
         triggersRef.current?.service.manualRunRefusal('routine', routineId) ?? Promise.resolve(undefined),
       // #1744 / #1745 — the agent a routine is bound to, by id.
       resolveAgent: (routine) =>
-        resolveRoutineAgent(routine, serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')),
-      // #1598 / #2045 / #2046 — the routine's own orchestrator, listed as a
+        resolveRoutineAgent(routine, serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')),
+      // #1598 / #2045 / #2046 — the routine's own agent runtime, listed as a
       // running turn (ADR 0376).
-      getOrchestrator: (agentSlug) => routineOrchestratorOf(getScopedChatAgentBundle(agentSlug), agentSlug),
+      getAgentRuntime: (agentSlug) => routineAgentRuntimeOf(getScopedChatAgentBundle(agentSlug), agentSlug),
       requiresAgentSlug: () =>
-        serviceRegistry.get('orchestratorRegistry') !== undefined,
+        serviceRegistry.get('agentRuntimeRegistry') !== undefined,
       registerNativeTool: (name, handler, options) =>
         nativeToolRegistry.register(name, {
           handler,
@@ -4814,7 +4814,7 @@ async function main(): Promise<void> {
     });
     // #2316 (ADR-0279) — a channel chat's recent routine deliveries as
     // conversation context of its turns (`conversationContext@1`, read by the
-    // orchestrator plugin per turn). The web chat reads its own document.
+    // agent runtime plugin per turn). The web chat reads its own document.
     serviceRegistry.provide(
       'conversationContext',
       createChannelDeliveryContext({
@@ -5007,7 +5007,7 @@ async function main(): Promise<void> {
       );
       // #648 (epic #642) — the resolved AI-Act marking posture per channel.
       // Read per request for the same reason the embedding gate is: a config
-      // change re-activates the orchestrator and re-publishes, and a boot-time
+      // change re-activates the agent runtime and re-publishes, and a boot-time
       // capture would keep reporting the old posture until a restart.
       // Non-sensitive by construction: levels, sources and booleans only, no
       // assistant name, operator note or composed line — see disclosureHealth.ts.
@@ -5139,13 +5139,13 @@ async function main(): Promise<void> {
   //   2. Registry has Agents but the requested slug is "default" —
   //      same shortcut for back-compat.
   // Otherwise the slug must map to a registered Agent (registry.get).
-  // Resolve orchestratorRegistry@1 + chatAgent@1 LIVE per request. Both are
-  // published by the orchestrator plugin's activate(); after a key entry on
+  // Resolve agentRuntimeRegistry@1 + chatAgent@1 LIVE per request. Both are
+  // published by the agent runtime plugin's activate(); after a key entry on
   // the LLM access page the plugin reactivates and (re)publishes them, so
   // capturing a
   // boot-time value would pin the chat-disabled state forever.
-  const getRegistry = (): MultiOrchestratorRegistry | undefined =>
-    serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
+  const getRegistry = (): AgentRuntimeRegistry | undefined =>
+    serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry');
   // #2055 — the management layer decides who answers a web chat turn: the
   // agent the conversation is pinned to or the sender chose, else the
   // sender's default agent for the web channel; otherwise a `system` notice.
@@ -5213,7 +5213,7 @@ async function main(): Promise<void> {
         clientAddress: parseClientAddressPolicy(config.AUTH_LOGIN_CLIENT_ADDRESS),
         ipv6PrefixBits: config.AUTH_LOGIN_IPV6_PREFIX,
       }),
-      // #1082 — per request: the orchestrator plugin publishes the tally
+      // #1082 — per request: the agent runtime plugin publishes the tally
       // on activate, possibly after this router is mounted.
       runTraceStats: () =>
         serviceRegistry.get<RunTraceOutcomeStats>(RUN_TRACE_STATS_SERVICE),
@@ -5317,7 +5317,7 @@ async function main(): Promise<void> {
       // handling every other channel gets from its resolver.
       handleAgentCommand: async (command, request) => {
         const registry = getRegistry();
-        const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+        const store = serviceRegistry.get<AgentConfigStore>('configStore');
         if (!registry || !store) return buildSystemNotice('no_agent', request.locale ? { locale: request.locale } : {});
         if (!request.principal && command.kind !== 'list') {
           return buildSystemNotice('no_agent', request.locale ? { locale: request.locale } : {});
@@ -5329,7 +5329,7 @@ async function main(): Promise<void> {
           ...(request.locale ? { locale: request.locale } : {}),
         });
       },
-      // OM-76 — "no orchestrator at all" vs "this one is gone". With a registry
+      // OM-76 — "no agent runtime at all" vs "this one is gone". With a registry
       // it is the live agent count; on a no-DB boot the legacy default bundle
       // is the only agent there can be.
       hasActiveAgents: () => {
@@ -5362,7 +5362,7 @@ async function main(): Promise<void> {
     getRegistry,
     nativeToolRegistry,
     // Resolved LIVE from the service registry, the same late-bound pattern the
-    // orchestrator plugin uses: installing the privacy-guard plugin takes effect
+    // agent runtime plugin uses: installing the privacy-guard plugin takes effect
     // without a restart, and — the direction that matters here — uninstalling it
     // closes the endpoint's tool calls immediately rather than on next boot.
     getPrivacyService: () =>
@@ -5388,7 +5388,7 @@ async function main(): Promise<void> {
       purgeTranscripts: (scope, ownerIdariaUserId) => purgeConversationRecords(
           {
             store: memoryStore,
-            // Per call: orchestrator-extras may replace the graph service (ADR-0323).
+            // Per call: agent-runtime-extras may replace the graph service (ADR-0323).
             graph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph') ?? knowledgeGraph,
             tenantId: graphTenantId,
           },
@@ -5496,7 +5496,7 @@ async function main(): Promise<void> {
   console.log('[middleware] datasets endpoint ready at /api/v1/datasets (auth-gated)');
 
   // Slice 8 — bulk score + promote admin endpoint. Mounted only when
-  // the orchestrator-extras plugin published the bulkPromotion service
+  // the agent-runtime-extras plugin published the bulkPromotion service
   // (which requires a graphPool capability — i.e. the Neon backend).
   // `requireAuth` gates the router, consistent with /api/v1/memory; the
   // router's `requireSessionUserId` guard runs per-route on top.
@@ -5550,7 +5550,7 @@ async function main(): Promise<void> {
   }
 
   // #2320 — admin view of the agent sandboxes (#576, ADR-0055) and the
-  // manual idle sweep. Same table the orchestrator plugin writes when it has
+  // manual idle sweep. Same table the agent runtime plugin writes when it has
   // the graph pool; without one the router answers 503.
   app.use(
     '/api/v1/admin/sandboxes',
@@ -5625,7 +5625,7 @@ async function main(): Promise<void> {
   // routes work without a detector — manual /detect 503s, list/get/
   // resolve work because they only touch the KG). Resolve hits the
   // CURRENT registry entry (= the inconsistency-triggering wrapper
-  // when orchestrator-extras is active) so a_wins/b_wins re-fire
+  // when agent-runtime-extras is active) so a_wins/b_wins re-fire
   // detection on the surviving MK automatically. `requireAuth` gates
   // the router, consistent with the other /api/v1/admin/* mounts;
   // Werkstatt optionalAuth dropped per OB-106.
@@ -5922,7 +5922,7 @@ async function main(): Promise<void> {
     async (): Promise<RuntimeReadinessCause> =>
       resolveRuntimeReadinessCause({
         providerIds: [...new Set(listModels().map((m) => m.provider))],
-        orchestratorConfig: installedRegistry.get('@idaria/orchestrator')?.config,
+        agentRuntimeConfig: installedRegistry.get('@idaria/orchestrator')?.config,
         vault: secretVault,
         llmProviderCatalog,
       }),
@@ -5932,7 +5932,7 @@ async function main(): Promise<void> {
   // model catalogue (built-in adapters + manifest-installed provider plugins,
   // via `resolveModelRef`) and the kernel provider pool (keyed = usable).
   // Nothing about models is hard-coded here; the catalogue is the source.
-  // `orchestratorActiveProviderId` is declared further down and read lazily
+  // `agentRuntimeActiveProviderId` is declared further down and read lazily
   // per request, long after boot.
   const modelPolicyContextFor = () => ({
     resolveModel: (provider: string, model: string) =>
@@ -5945,7 +5945,7 @@ async function main(): Promise<void> {
     // The registry builds with the kernel pool, so a primary on another
     // provider runs there; nothing is deferred.
     switchesProviders: true,
-    activeProvider: orchestratorActiveProviderId(),
+    activeProvider: agentRuntimeActiveProviderId(),
   });
 
   // #1018 — the chats an agent's bot is actually in (kernel table from graph
@@ -5965,7 +5965,7 @@ async function main(): Promise<void> {
         providers: agentIdentityProviderRegistry,
         store: createAgentChannelIdentityStore(graphPool),
         reload: async () => {
-          await serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.reload();
+          await serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.reload();
         },
         log: (m) => console.log(m),
       })
@@ -6004,9 +6004,9 @@ async function main(): Promise<void> {
     requireAuth,
     createOperatorAgentChannelIdentitiesRouter({
       getService: () =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry') ? agentChannelIdentities : undefined,
+        serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry') ? agentChannelIdentities : undefined,
       findAgent: async (slug) => {
-        const agent = await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.getAgentBySlug(slug);
+        const agent = await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug);
         return agent ? { id: agent.id, slug: agent.slug, name: agent.name ?? agent.slug } : undefined;
       },
       recordAudit: async (entry) => {
@@ -6016,8 +6016,8 @@ async function main(): Promise<void> {
   );
 
   // US9 / T037 — operator-facing Agents dashboard backend. Mounts at
-  // /api/v1/operator/agents/*. 503s when the orchestratorRegistry@1
-  // service is not published (no DATABASE_URL / orchestrator plugin not
+  // /api/v1/operator/agents/*. 503s when the agentRuntimeRegistry@1
+  // service is not published (no DATABASE_URL / agent runtime plugin not
   // active). Writes route through ConfigStore → trigger → reload bus →
   // registry.reload(), so the next request already sees the new config.
   // #2066 — per-agent archetype settings (a facilitator's default methods and
@@ -6027,7 +6027,7 @@ async function main(): Promise<void> {
     requireAuth,
     createOperatorAgentArchetypeSettingsRouter({
       getAgent: async (slug) =>
-        (await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.getAgentBySlug(slug)) ?? undefined,
+        (await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug)) ?? undefined,
       getStore: () => agentArchetypeSettingsStore,
       recordAudit: async (entry) => {
         await adminAudit?.record(entry);
@@ -6042,12 +6042,12 @@ async function main(): Promise<void> {
       // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
       roomAccess: () => roomAccess,
       getConfigStore: () =>
-        serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+        serviceRegistry.get<AgentConfigStore>('configStore'),
       // #2319 — granted credentials and their declared hosts in the reach.
       credentialReach: async (agentId) => (await credentialBrokerRef.current?.reachOf(agentId)) ?? [],
       // (#1033 W2 — `getModelPolicyContext` is passed further down.)
       getRegistry: () =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+        serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
       getChatSessionStore,
       // Spec 2042 §5.3 — a purged agent's own bots are stopped first.
       releaseChannelIdentities: releaseAgentChannelBots,
@@ -6086,7 +6086,7 @@ async function main(): Promise<void> {
       getConversationRosters: () => conversationRosterRegistry,
       // OM-75 / OM-78 (#1000, #1001) — decorate the 503 with WHY the runtime
       // is down, so the readiness banner can tell "no access at all" from
-      // "access exists, orchestrator not assigned to it". Same credential
+      // "access exists, agent runtime not assigned to it". Same credential
       // verdicts the providers admin renders; no network probe. Kept above
       // the closure-heavy options so the wiring-pin tests' lazy regex, which
       // ends at the first closing paren-brace pair, still sees it.
@@ -6243,7 +6243,7 @@ async function main(): Promise<void> {
     '/api/v1/operator',
     requireAuth,
     createOperatorConsultationRouter({
-      getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      getConfigStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
       consultationStore,
       discretionStore,
       refreshBroker: () => consultationBroker.refresh(),
@@ -6257,7 +6257,7 @@ async function main(): Promise<void> {
     '/api/v1/operator',
     requireAuth,
     createOperatorAgentRoomAccessRouter({
-      getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      getConfigStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
       roomAccess,
       roomsOf: (agentId) => agentTeamStore.roomAccessOf(agentId),
       openOf: (agentId) => roomAccessStore.openOfAgent(agentId),
@@ -6270,7 +6270,7 @@ async function main(): Promise<void> {
     '/api/v1/operator',
     requireAuth,
     createOperatorAgentTeamsRouter({
-      getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      getConfigStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
       teamStore: agentTeamStore,
       consultationStore,
       // A team edit changes whom the lead may ask (ADR-0387) and who is
@@ -6279,10 +6279,10 @@ async function main(): Promise<void> {
         await Promise.all([consultationBroker.refresh(), coupledRooms.refresh()]);
       },
       instanceDefaultSlug: () =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.instanceDefaultSlug(),
+        serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.instanceDefaultSlug(),
       teamCoupling: teamCoInvite,
       listAvailabilityPrincipals: async () =>
-        (await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.routing.listAvailabilityPrincipals()) ?? [],
+        (await serviceRegistry.get<AgentConfigStore>('configStore')?.routing.listAvailabilityPrincipals()) ?? [],
       // #2054 / ADR-0384 — the broad-reach confirmation reads the same sources
       // as the grant routes of the agents router.
       reachSources: () => ({
@@ -6303,8 +6303,8 @@ async function main(): Promise<void> {
     requireAuth,
     createOperatorWorkforceRouter({
       readInventory: async () => {
-        const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
-        const registry = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
+        const store = serviceRegistry.get<AgentConfigStore>('configStore');
+        const registry = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry');
         const identities = serviceRegistry.get<AgentIdentityStore>('agentIdentityStore');
         if (!store || !registry || !identities) return undefined;
         return readWorkforceInventory({
@@ -6370,7 +6370,7 @@ async function main(): Promise<void> {
       const ctx = routineTurnContext.current();
       return ctx ? { channel: ctx.channel, conversationRef: ctx.conversationRef } : undefined;
     },
-    getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+    getConfigStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
     notices: {
       ownerChannels: async (ownerUserId) => {
         const kg = serviceRegistry.get<KnowledgeGraph>('knowledgeGraph');
@@ -6460,7 +6460,7 @@ async function main(): Promise<void> {
     createOperatorArchetypesRouter({
       sources: () => ({ installedRegistry, catalog: pluginCatalog }),
       listAgentArchetypes: async () => {
-        const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+        const store = serviceRegistry.get<AgentConfigStore>('configStore');
         if (!store) return undefined;
         return (await store.listAgents()).map((agent) => archetypeOf(agent));
       },
@@ -6472,7 +6472,7 @@ async function main(): Promise<void> {
   const modelCallHaltMirror = createModelCallHaltMirror({
     store: () => executionRef.current?.store,
     agentSlugs: async () => {
-      const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+      const store = serviceRegistry.get<AgentConfigStore>('configStore');
       return new Map((store ? await store.listAgents() : []).map((agent) => [agent.id, agent.slug]));
     },
     log: (m) => console.log(m),
@@ -6486,11 +6486,11 @@ async function main(): Promise<void> {
       store: () => executionRef.current?.store,
       onKillSwitchesChanged: () => modelCallHaltMirror.refresh(),
       agentBySlug: async (slug) => {
-        const agent = await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.getAgentBySlug(slug);
+        const agent = await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug);
         return agent ? { id: agent.id, slug: agent.slug } : undefined;
       },
       agentSlugs: async () => {
-        const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+        const store = serviceRegistry.get<AgentConfigStore>('configStore');
         return new Map((store ? await store.listAgents() : []).map((agent) => [agent.id, agent.slug]));
       },
       discussions: () => discussionAdminRef.current,
@@ -6547,9 +6547,9 @@ async function main(): Promise<void> {
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
       getConfigStore: () =>
-        serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+        serviceRegistry.get<AgentConfigStore>('configStore'),
       getRegistry: () =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+        serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
       getDirectoryRegistry: () => channelDirectoryRegistry,
     }),
   );
@@ -6559,8 +6559,8 @@ async function main(): Promise<void> {
   // #2055 — the management layer: the default-agent table (operator) and the
   // agent directory a signed-in user sees per channel (pickers).
   const managementLayerOptions = {
-    getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
-    getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+    getConfigStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
+    getRegistry: () => serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
     // #2054 — the broad-reach check of a default-agent entry.
     reachSources: () => ({
       catalog: pluginCatalog,
@@ -6607,12 +6607,12 @@ async function main(): Promise<void> {
     '[middleware] operator memory-contexts endpoints ready at /api/v1/operator/memory/contexts/{list,file} (auth-gated, read-only)',
   );
 
-  // The orchestrator's single configured LLM provider id, live-read from the
+  // The agent runtime's single configured LLM provider id, live-read from the
   // installed `@idaria/orchestrator` config so a runtime provider switch is
   // picked up without a restart (mirrors `hostProviderId` / the helper
   // hydrate reader). Default `anthropic`. Shared by the operator model-write
   // scoping and the builder model picker (issue #296).
-  const orchestratorActiveProviderId = (): string => {
+  const agentRuntimeActiveProviderId = (): string => {
     const raw = installedRegistry.get('@idaria/orchestrator')?.config?.[
       'llm_provider'
     ];
@@ -6629,7 +6629,7 @@ async function main(): Promise<void> {
   // when no provider is configured — the route surfaces that as 503
   // `llm_verifier_unavailable`, not a 500.
   const getSkillVerdictLlmVerifier = async (): Promise<LlmVerifier | undefined> => {
-    const providerId = orchestratorActiveProviderId();
+    const providerId = agentRuntimeActiveProviderId();
     const provider = await resolveLlmProvider({
       providerId,
       getSecret: (k) => secretVault.get('@idaria/orchestrator', k),
@@ -6684,7 +6684,7 @@ async function main(): Promise<void> {
         ? (id, by) => scheduleTriggerScheduler.renew(id, by)
         : undefined,
       getConfigStore: () =>
-        serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+        serviceRegistry.get<AgentConfigStore>('configStore'),
       // #2054 — the broad-reach confirmation on MCP grants sees plugins too.
       getReachPluginSources: () => ({ catalog: pluginCatalog, installed: installedRegistry }),
       // Closure: adminAudit is constructed further down (undefined = log only).
@@ -6695,11 +6695,11 @@ async function main(): Promise<void> {
       getGraphStore: () =>
         graphPool ? new AgentGraphStore(graphPool) : undefined,
       getRegistry: () =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
-      // Live-read the orchestrator's single configured provider so per-Agent /
+        serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry'),
+      // Live-read the agent runtime's single configured provider so per-Agent /
       // helper model writes are scoped to it (issue #296 — a cross-provider
       // pick is rejected instead of silently dropped at build).
-      getActiveProvider: orchestratorActiveProviderId,
+      getActiveProvider: agentRuntimeActiveProviderId,
       getLlmVerifier: getSkillVerdictLlmVerifier,
       // Epic #459 W6 (issue #463): the router's manager gets the same audit
       // observer + dispatch guard as the runtime pool, so sandbox test-calls
@@ -6816,11 +6816,11 @@ async function main(): Promise<void> {
       publicMcpBindingExistence: {
         async knownAgentIds() {
           // Keyed on SLUG, not the agent uuid: `agent_id` stores the
-          // orchestrator slug (migration `0033`, and the UI's agent picker sends
+          // agent runtime slug (migration `0033`, and the UI's agent picker sends
           // `option.value = slug`). A caller that sends a uuid is correctly
           // rejected — it is not a valid `agent_id`.
           const configStore =
-            serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+            serviceRegistry.get<AgentConfigStore>('configStore');
           if (!configStore) return undefined;
           try {
             // ENABLED only. "Known" here has to mean "a real request would
@@ -6906,7 +6906,7 @@ async function main(): Promise<void> {
   );
 
   // Slice 11 — Topic clustering admin workflow. Service is always
-  // published when orchestrator-extras is active; the route 503s
+  // published when agent-runtime-extras is active; the route 503s
   // when the capability is missing. `requireAuth` gates the router,
   // consistent with the other /api/v1/admin/* mounts.
   const topicClusteringService =
@@ -6961,7 +6961,7 @@ async function main(): Promise<void> {
   let conversationMessages: ConversationMessagesWiring | undefined;
   // #2043 — readiness and session capabilities work without a database; only
   // their pushes follow message subscriptions.
-  // Asked by the orchestrator on every group turn of a facilitator.
+  // Asked by the agent runtime on every group turn of a facilitator.
   serviceRegistry.provide(
     FACILITATOR_CONVERSATIONS_SERVICE,
     createFacilitatorRuntimeLookup({
@@ -6991,7 +6991,7 @@ async function main(): Promise<void> {
 
     // Conductor (Spec 005) — deterministic workflow engine. Migrations + stores +
     // run executor + operator API, all behind the graphPool (inert in-memory).
-    // Agent steps run real turns on Agents (orchestrator instances) resolved by slug
+    // Agent steps run real turns on Agents (agent runtime instances) resolved by slug
     // from the registry; action steps invoke real connector tools.
     // #330 C2a — the full attachment-cleanup chain is built BEFORE wireConductor
     // (review H2b): the reaper's first tick fires inside wireConductor, and a
@@ -7164,7 +7164,7 @@ async function main(): Promise<void> {
       },
       // Criterion 18 — a firing reads its room's field rights now, from the
       // same grants as the audience floor (none published = floor off). No
-      // group sources are wired for the live floor either (the orchestrator
+      // group sources are wired for the live floor either (the agent runtime
       // plugin passes an empty registry); wire them here too once it does.
       fieldRightSources: () => {
         const grants = serviceRegistry.get<GrantStore>('audienceGrants');
@@ -7188,10 +7188,10 @@ async function main(): Promise<void> {
       attachment: { id: string; agentSlug: string; channelType: string; channelKey: string; groupKey: string | null },
       actor: string,
     ): Promise<void> => {
-      const lateConfigStore = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
-      const lateRegistry = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
+      const lateConfigStore = serviceRegistry.get<AgentConfigStore>('configStore');
+      const lateRegistry = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry');
       if (!lateConfigStore || !lateRegistry) {
-        throw new Error('configStore/orchestratorRegistry not ready — attachment kept for retry');
+        throw new Error('configStore/agentRuntimeRegistry not ready — attachment kept for retry');
       }
       await lateConfigStore.removeChannelBinding(attachment.channelType, attachment.channelKey);
       await lateRegistry.reload();
@@ -7266,7 +7266,7 @@ async function main(): Promise<void> {
     // Spec 2042 §5.3 — other channels: the plugin knows which agent bots are
     // members of the group (`agentIdentities@1.presentIn`).
     const presentAgentBots = async (
-      registry: MultiOrchestratorRegistry,
+      registry: AgentRuntimeRegistry,
       channelType: string,
       conversationId: string,
     ): Promise<{ slug: string; name: string; channelKey: string }[]> => {
@@ -7321,7 +7321,7 @@ async function main(): Promise<void> {
       invites: observedInvites,
       botPresence,
       engineSources: facilitationEngineSources,
-      getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+      getConfigStore: () => serviceRegistry.get<AgentConfigStore>('configStore'),
       listen: config.CONVERSATION_MESSAGES_LISTEN,
       // LISTEN needs one server session; a transaction-mode pooler (Neon's
       // `-pooler` host) accepts the statement and never delivers.
@@ -7351,7 +7351,7 @@ async function main(): Promise<void> {
     const peerGate = createPeerGate({
       getRegistry,
       listChannelPeerPolicies: (channelType, channelKey) => {
-        const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
+        const store = serviceRegistry.get<AgentConfigStore>('configStore');
         return store ? store.listChannelPeerPolicies(channelType, channelKey) : Promise.resolve([]);
       },
       log: (msg) => console.log(msg),
@@ -7370,13 +7370,13 @@ async function main(): Promise<void> {
       }),
     );
     // MCP tools as Conductor actions — own store handle on the same pool (the
-    // McpManager's `mcpAuditStore` lives in the orchestrator block above).
+    // McpManager's `mcpAuditStore` lives in the agent runtime block above).
     const conductorMcpServerStore = new AgentGraphStore(graphPool);
     const invokeMcpAction = createMcpActionInvoker({
       listServers: () => conductorMcpServerStore.listMcpServers(),
       getMcp: () => runtimeMcpManager,
       toConfig: mcpRowToConfig,
-      // Same policy the orchestrator dispatch enforces (scan verdicts, acks, disabled servers).
+      // Same policy the agent runtime dispatch enforces (scan verdicts, acks, disabled servers).
       dispatchDenial: mcpDispatchDenial,
       log: (m) => console.log(m),
     });
@@ -7723,7 +7723,7 @@ async function main(): Promise<void> {
     console.log('[middleware] privacy miss-report queue wired at /api/v1/operator/privacy/miss-reports (auth-gated)');
 
     // #757 — persistent per-turn privacy receipts. The store is published as
-    // a service the orchestrator resolves late-bound at turn end (same shape
+    // a service the agent runtime resolves late-bound at turn end (same shape
     // as `privacyRedact`); the read API mounts auth-gated next to the
     // Conductor's operator surface; retention is enforced by an unref'd
     // reaper (`RECEIPT_RETENTION_DAYS`). Postgres-only by construction —
@@ -8381,8 +8381,8 @@ async function main(): Promise<void> {
     }).then((m) => m.default as { dependencies?: Record<string, string> });
     // Merge workspace packages into hostDependencies so the upload-side
     // peer-dep validation knows the core @idaria/* packages (channel-sdk,
-    // plugin-api, orchestrator, diagrams, embeddings, memory, verifier,
-    // knowledge-graph-{inmemory,neon}, orchestrator-extras, …) are baked
+    // plugin-api, agent runtime, diagrams, embeddings, memory, verifier,
+    // knowledge-graph-{inmemory,neon}, agent-runtime-extras, …) are baked
     // into the image and resolve via /app/node_modules at runtime.
     // Without this, every ZIP upload that peer-depends on a kernel package
     // raises a false-positive "missing peer-dep" warning.
@@ -8892,7 +8892,7 @@ async function main(): Promise<void> {
   // chat turn actually came back. Process-scoped and read-only.
   app.use('/api/v1/admin/last-turn', requireAuth, createAdminLastTurnRouter());
   // OM-79 (#994) — the hand-off the subscription path was missing. A successful
-  // in-app login used to end with "signed in" while the orchestrator kept
+  // in-app login used to end with "signed in" while the agent runtime kept
   // asking the vault for an Anthropic key and never published chatAgent@1.
   // Point every credential-less LLM plugin at the CLI provider right here, so
   // the login IS the setup; the assignment section stays for overrides.
@@ -8962,7 +8962,7 @@ async function main(): Promise<void> {
   // row, status `draft`), removed when its preview closes. No preview
   // survives a restart, so the boot removes what a crash left behind.
   const previewDraftAgents = new PreviewDraftAgents(
-    () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
+    () => serviceRegistry.get<AgentConfigStore>('configStore'),
     (msg) => console.log(msg),
   );
   try {
@@ -9211,13 +9211,13 @@ async function main(): Promise<void> {
     if (providerId === 'anthropic') {
       // OM-101 — the 401 the round-5 tester saw came from right here: the
       // builder built a metered API client unconditionally, so an install with
-      // no Anthropic key (subscription-only, which the orchestrator has
+      // no Anthropic key (subscription-only, which the agent runtime has
       // supported since round 4) failed on a credential it never needed. Only
       // fall through to the subscription when there is genuinely no key —
       // an operator who configured one keeps the API path and its tool loop.
       const anthropicKey =
         (await readProviderApiKey(
-          (k) => secretVault.get(ORCHESTRATOR_SECRET_SOURCE, k),
+          (k) => secretVault.get(AGENT_RUNTIME_SECRET_SOURCE, k),
           'anthropic',
         )) ?? (config.ANTHROPIC_API_KEY ?? '').trim();
       if (anthropicKey) {
@@ -9236,7 +9236,7 @@ async function main(): Promise<void> {
     }
     const provider = await resolveLlmProvider({
       providerId,
-      getSecret: (k) => secretVault.get(ORCHESTRATOR_SECRET_SOURCE, k),
+      getSecret: (k) => secretVault.get(AGENT_RUNTIME_SECRET_SOURCE, k),
       maxRetries: 5,
       catalog: llmProviderCatalog,
     });
@@ -9259,7 +9259,7 @@ async function main(): Promise<void> {
         const descriptor = llmProviderCatalog.get(providerId);
         if (descriptor?.policy?.requiresApiKey === false) return providerId;
         const key = await readProviderApiKey(
-          (k) => secretVault.get(ORCHESTRATOR_SECRET_SOURCE, k),
+          (k) => secretVault.get(AGENT_RUNTIME_SECRET_SOURCE, k),
           providerId,
         );
         if (key) return providerId;
@@ -9317,9 +9317,9 @@ async function main(): Promise<void> {
         { userEmail, draftId },
       );
       // B.9-3: fire-and-forget runtime smoke on its own stub instance of the
-      // fresh build (#1778). Dedup'd per (draftId, rev) in the orchestrator.
+      // fresh build (#1778). Dedup'd per (draftId, rev) in the agent runtime.
       if (builtZip) {
-        builderRuntimeSmokeOrchestrator.attemptSmoke({
+        builderRuntimeSmokeRunner.attemptSmoke({
           rev: handle.rev,
           zipBuffer: builtZip,
           userEmail,
@@ -9340,7 +9340,7 @@ async function main(): Promise<void> {
     },
   });
 
-  const builderRuntimeSmokeOrchestrator = new RuntimeSmokeOrchestrator({
+  const builderRuntimeSmokeRunner = new RuntimeSmokeRunner({
     draftStore,
     bus: builderSpecBus,
     // #1778 — the smoke's own stub activation, never the warm preview.
@@ -9467,18 +9467,18 @@ async function main(): Promise<void> {
     lastBuildStatus: (draftId: string) =>
       builderBuildPipeline.getLastBuildStatus(draftId),
     lastSmokeStatus: (draftId: string) =>
-      builderRuntimeSmokeOrchestrator.getLastSmokeStatus(draftId),
+      builderRuntimeSmokeRunner.getLastSmokeStatus(draftId),
     platformBanner: builderPlatformBanner,
     logger: (...args: unknown[]) => {
       console.log('[builder]', ...args);
     },
   });
 
-  // Option-C, C-4: AutoFixOrchestrator. Listens on the SpecEventBus for
+  // Option-C, C-4: AutoFixCoordinator. Listens on the SpecEventBus for
   // build_status:failed / runtime_smoke_status:failed and fires synthetic
   // Builder turns when `spec.builder_settings.auto_fix_enabled` is set.
   // 3-consecutive-identical-fingerprint cap prevents runaway loops.
-  const builderAutoFixOrchestrator = new AutoFixOrchestrator({
+  const builderAutoFixCoordinator = new AutoFixCoordinator({
     bus: builderSpecBus,
     draftStore,
     builderAgent,
@@ -9532,9 +9532,9 @@ async function main(): Promise<void> {
       store: draftStore,
       quota: draftQuota,
       connectedProviders: builderConnectedProviders,
-      // Scope the model picker to the orchestrator's active provider so a
+      // Scope the model picker to the agent runtime's active provider so a
       // cross-provider pick can't be offered (issue #296).
-      activeProvider: orchestratorActiveProviderId,
+      activeProvider: agentRuntimeActiveProviderId,
       preview: {
         draftStore,
         previewCache,
@@ -9543,7 +9543,7 @@ async function main(): Promise<void> {
         previewSecretBuffer,
         rebuildScheduler: builderRebuildScheduler,
         bus: builderSpecBus,
-        runtimeSmokeOrchestrator: builderRuntimeSmokeOrchestrator,
+        runtimeSmokeRunner: builderRuntimeSmokeRunner,
       },
       chat: {
         draftStore,
@@ -9554,7 +9554,7 @@ async function main(): Promise<void> {
       events: {
         draftStore,
         bus: builderSpecBus,
-        autoFixOrchestrator: builderAutoFixOrchestrator,
+        autoFixCoordinator: builderAutoFixCoordinator,
         // An open event stream ends with its session: at the cookie's exp,
         // when `announce` reports a revocation, or when the check that runs
         // with every heartbeat refuses it. Same verdict path as requireAuth.
@@ -9716,9 +9716,9 @@ async function main(): Promise<void> {
   });
 
   // Real TurnDispatcher: drive a ChatAgent (published as a ChatAgentBundle)
-  // and stream its events straight back to the channel adapter. The orchestrator
+  // and stream its events straight back to the channel adapter. The agent runtime
   // service is resolved lazily per turn from the service registry so it always
-  // uses the currently-active orchestrator. The service KEY is the channel's
+  // uses the currently-active agent runtime. The service KEY is the channel's
   // configured `dispatch_service` (idaria UI) — classic channels declare none
   // and resolve to the shared 'chatAgent', exactly as before. This makes
   // `CoreApi.handleTurnStream` real for EVERY channel — channels no longer have
@@ -9734,12 +9734,12 @@ async function main(): Promise<void> {
       manifest: pluginCatalog.get(channelId)?.plugin.channel,
     });
 
-  const orchestratorDispatcher: TurnDispatcher = createOrchestratorDispatcher({
+  const channelDispatcher: TurnDispatcher = createChannelDispatcher({
     markKernelBuilt,
     getChannelBlock: (channelId) =>
       pluginCatalog.get(channelId)?.plugin.channel,
     // #1598 — the shared `chatAgent` is the grant-less legacy bundle; with a
-    // registry, a turn that has no binding gets the standard orchestrator.
+    // registry, a turn that has no binding gets the standard agent runtime.
     getAgentBundle: (service) =>
       service === 'chatAgent'
         ? getScopedChatAgentBundle()
@@ -9749,7 +9749,7 @@ async function main(): Promise<void> {
     // (de.byte5.channel.teams → teams), the convention operators bind under.
     channelTypeFor,
     // US7 — per-binding routing: resolve the scoped ChatAgent the operator
-    // bound to (channelType, channelKey) via the multi-orchestrator
+    // bound to (channelType, channelKey) via the multi-agent
     // channelResolver. Resolved lazily so hot config reloads take effect and
     // so a Postgres-less deployment (no resolver published) degrades to the
     // shared chatAgent via the static dispatch_service path.
@@ -9807,7 +9807,7 @@ async function main(): Promise<void> {
     // answers; folded only where the channel has no AI label of its own.
     disclosure: {
       disclosureFor: (agentSlug: string, channelType: string, text?: string) =>
-        getRegistry()?.get(agentSlug)?.built.orchestrator.disclosureForChannel(channelType, text),
+        getRegistry()?.get(agentSlug)?.built.agentRuntime.disclosureForChannel(channelType, text),
       seen: new InMemoryDisclosureSeenStore(),
     },
   };
@@ -9910,7 +9910,7 @@ async function main(): Promise<void> {
       declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.turn_uploads ?? null,
       // The live agent's id: the registry serves no deleted agent.
       agentIdOf: (slug) =>
-        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.get(slug)?.agent.id,
+        serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.get(slug)?.agent.id,
       settings: readUploadSettings,
       log: (m) => console.warn(m),
     },
@@ -9923,7 +9923,7 @@ async function main(): Promise<void> {
   });
 
   const channelCoreApi = createCoreApi({
-    dispatcher: orchestratorDispatcher,
+    dispatcher: channelDispatcher,
     routes: routeRegistry,
     webSockets: webSocketRegistry,
     rosterRegistry: conversationRosterRegistry,
@@ -10142,7 +10142,7 @@ async function main(): Promise<void> {
   const server = createAppServer(app, terminalHandler).listen(config.PORT, config.HOST, () => {
     console.log(`[middleware] listening on [${config.HOST}]:${config.PORT}`);
     console.log(`[middleware] skills dir: ${config.SKILLS_DIR}`);
-    console.log(`[middleware] orchestrator model: ${config.ORCHESTRATOR_MODEL}`);
+    console.log(`[middleware] agent runtime model: ${config.AGENT_RUNTIME_MODEL}`);
     console.log(`[middleware] helper model:   ${config.HELPER_MODEL}`);
     void handOffCliLogin().catch((err: unknown) => {
       console.warn(

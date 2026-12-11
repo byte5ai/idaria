@@ -14,16 +14,16 @@ import {
   CLI_CALLER_MASK_BLOCKED_ANSWER,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
   isCliPrivacyRefusal,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
-import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
+import type { CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import {
   STREAM_RESTORE_HOLDBACK,
   StreamSurrogateRestorer,
   type CliTurnPrivacy,
-} from '../../packages/harness-orchestrator/src/cliTurnPrivacy.js';
-import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-orchestrator/src/replayedAnswerNote.js';
+} from '../../packages/harness-agent-runtime/src/cliTurnPrivacy.js';
+import type { PrivacyTurnHandle } from '../../packages/harness-agent-runtime/src/privacyHandle.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-agent-runtime/src/replayedAnswerNote.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 

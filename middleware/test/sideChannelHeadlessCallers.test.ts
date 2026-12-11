@@ -8,14 +8,14 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { Step } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 
 const PROSE = 'Hier sind die offenen Rechnungen.';
 const TABLE = '| number |\n| --- |\n| RE-2026-0412 |';
 
-function registry(): OrchestratorRegistry {
+function registry(): AgentRuntimeRegistry {
   const entry = {
     agent: { slug: 'erika', id: 'id-erika' },
     bindings: [],
@@ -34,7 +34,7 @@ function registry(): OrchestratorRegistry {
     identityForChannel: () => undefined,
     identityOwnerFor: () => undefined,
     channelIdentityFor: () => undefined,
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 describe('#2085 side channel — headless callers', () => {

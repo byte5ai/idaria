@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { JsonObject, Step } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 
@@ -27,7 +27,7 @@ function registryWith(
   botKey: string,
   ownerSlug: string,
   ran: { slugs: string[] },
-): OrchestratorRegistry {
+): AgentRuntimeRegistry {
   const entryFor = (slug: string) => ({
     agent: { slug, id: `id-${slug}` },
     built: {
@@ -53,7 +53,7 @@ function registryWith(
     resolveByChannel: (channelType: string, key: string) =>
       identityForChannel(channelType, key) ?? entryFor('fallback'),
     get: (slug: string) => entryFor(slug),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 function agentStep(agentId: string): Step {

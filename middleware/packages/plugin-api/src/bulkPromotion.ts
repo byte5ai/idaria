@@ -10,7 +10,7 @@
  *      passed to `promoteTurnIfSignificant`.
  *
  * Both phases are idempotent. A re-run only does work for new
- * candidates. The capability is published by `harness-orchestrator-
+ * candidates. The capability is published by `harness-agent-runtime-
  * extras` and consumed by the admin route — no plugin outside the
  * core uses it today.
  */

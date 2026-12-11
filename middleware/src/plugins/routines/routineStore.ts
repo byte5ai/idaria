@@ -28,15 +28,15 @@ export interface Routine {
   /**
    * Phase C — optional output template. Null/absent means the legacy
    * LLM-authors-everything path runs (current behaviour). When set,
-   * the orchestrator routes the run through the template-rendering
+   * the agent runtime routes the run through the template-rendering
    * pipeline so data sections come from the raw tool result, not
    * from the LLM. Loaded as JSONB from the `output_template` column.
    */
   outputTemplate: RoutineOutputTemplate | null;
   /**
-   * #1598 — slug of the orchestrator that created the routine (migration
-   * 0005). The run resolves that orchestrator, so the routine has exactly the
-   * plugins its orchestrator is granted. `null` = the standard orchestrator.
+   * #1598 — slug of the agent runtime that created the routine (migration
+   * 0005). The run resolves that agent runtime, so the routine has exactly the
+   * plugins its agent runtime is granted. `null` = the standard agent runtime.
    */
   agentSlug?: string | null;
   /**

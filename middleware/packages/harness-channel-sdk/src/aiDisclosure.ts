@@ -18,7 +18,7 @@
  * This module ships the reusable primitives — the shipping-default policy, the
  * DE/EN text composer, the first-turn-per-scope fold decision and the
  * apply step. Per-turn resolution (which channel, which locale, operator setup
- * fields) is wired in the orchestrator in #644; the machine-readable envelope
+ * fields) is wired in the agent runtime in #644; the machine-readable envelope
  * marker for the API/MCP paths is the separate #647 (provenance.ts).
  */
 
@@ -94,7 +94,7 @@ export interface AiDisclosure {
  * {@link DEFAULT_AI_DISCLOSURE_POLICY}; an operator overrides `level`, `locale`
  * and, by doing so, flips `source` to `'operator'`. Per-channel resolution
  * (operator config → a policy per channel) and the setup fields that feed it
- * land with the orchestrator in #644; this module carries the shape and the
+ * land with the agent runtime in #644; this module carries the shape and the
  * shipping default only.
  */
 export interface AiDisclosurePolicy {
@@ -206,7 +206,7 @@ export function composeDisclosureText(
 export interface ApplyAiDisclosureContext {
   /** Resolved operator policy for this channel; absent → the shipping default. */
   readonly policy?: AiDisclosurePolicy;
-  /** A disclosure the orchestrator already resolved this turn (#644). When
+  /** A disclosure the agent runtime already resolved this turn (#644). When
    *  present it is used verbatim and `policy` is not consulted — the single
    *  derivation, reused (cf. deriveAgentsConsulted). */
   readonly disclosure?: AiDisclosure;
@@ -281,7 +281,7 @@ function resolveFromPolicy(ctx: ApplyAiDisclosureContext): AiDisclosure | undefi
 /**
  * #644 — resolve the structured {@link AiDisclosure} for a turn WITHOUT folding
  * anything into `text` and WITHOUT touching the seen-store. This is the
- * "resolve once per turn" half of the split: the orchestrator calls it to place
+ * "resolve once per turn" half of the split: the agent runtime calls it to place
  * the marker on `ChatTurnResult.aiDisclosure`, and each output path then folds
  * that same marker via {@link applyAiDisclosure} (`disclosure: …`). Returns
  * `undefined` only for a legitimate operator `'off'` (AC2). One derivation,

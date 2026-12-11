@@ -3,22 +3,22 @@
 // modules. A test uses the helper of the instance its modules come from: each
 // instance has its own stores and its own slots.
 
-import { installActingAgent } from '../../packages/harness-orchestrator/src/actingAgent.js';
-import { installChannelAttestation } from '../../packages/harness-orchestrator/src/attestedChannelTurn.js';
-import { installSeededDiscretion } from '../../packages/harness-orchestrator/src/discretion/seededTurn.js';
-import { installAnswerRecordGates } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
-import { installMcpAuthPromptRecorder } from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
-import { installPendingMcpInputStore, installSharedMcpInputReplayer } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
-import { installKernelBuiltMark } from '../../packages/harness-orchestrator/src/kernelBuilt.js';
-import { installMcpKgIngestServers } from '../../packages/harness-orchestrator/src/mcpKgIngest.js';
-import { installMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
-import { installRoutedSenders } from '../../packages/harness-orchestrator/src/routing/routedSender.js';
-import { installCallAudiences, installToolAccessAuthority, installWebSessionAccounts } from '../../packages/harness-orchestrator/src/toolAccessScope.js';
-import { installDispatchCaller } from '../../packages/harness-orchestrator/src/toolCallerContext.js';
-import { installPluginSandbox } from '../../packages/harness-orchestrator/src/tools/pluginSandboxScope.js';
-import { installAgentTurns } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { installUploadIngest } from '../../packages/harness-orchestrator/src/uploadIngest.js';
-import { installDatasetVaultKeyFallback } from '../../packages/harness-orchestrator/src/datasetLinkKey.js';
+import { installActingAgent } from '../../packages/harness-agent-runtime/src/actingAgent.js';
+import { installChannelAttestation } from '../../packages/harness-agent-runtime/src/attestedChannelTurn.js';
+import { installSeededDiscretion } from '../../packages/harness-agent-runtime/src/discretion/seededTurn.js';
+import { installAnswerRecordGates } from '../../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
+import { installMcpAuthPromptRecorder } from '../../packages/harness-agent-runtime/src/mcp/mcpAuthPromptMint.js';
+import { installPendingMcpInputStore, installSharedMcpInputReplayer } from '../../packages/harness-agent-runtime/src/mcp/pendingMcpInput.js';
+import { installKernelBuiltMark } from '../../packages/harness-agent-runtime/src/kernelBuilt.js';
+import { installMcpKgIngestServers } from '../../packages/harness-agent-runtime/src/mcpKgIngest.js';
+import { installMcpPrivacyBypassServers } from '../../packages/harness-agent-runtime/src/mcpPrivacyBypass.js';
+import { installRoutedSenders } from '../../packages/harness-agent-runtime/src/routing/routedSender.js';
+import { installCallAudiences, installToolAccessAuthority, installWebSessionAccounts } from '../../packages/harness-agent-runtime/src/toolAccessScope.js';
+import { installDispatchCaller } from '../../packages/harness-agent-runtime/src/toolCallerContext.js';
+import { installPluginSandbox } from '../../packages/harness-agent-runtime/src/tools/pluginSandboxScope.js';
+import { installAgentTurns } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { installUploadIngest } from '../../packages/harness-agent-runtime/src/uploadIngest.js';
+import { installDatasetVaultKeyFallback } from '../../packages/harness-agent-runtime/src/datasetLinkKey.js';
 
 // #2716 / ADR 0442 rule 14 — the `kernel` slot of every writer whose kernel
 // holders take their own slots when their modules load (the kernel closes it

@@ -296,7 +296,7 @@ describe('InstallService — agent-plugin binding cleanup (OM-95)', () => {
     assert.equal(tornDown, false);
   });
 
-  it('uninstall works when no orchestrator getter is wired', async (t) => {
+  it('uninstall works when no agent runtime getter is wired', async (t) => {
     const registry = makeRegistry([makeActive('standalone')]);
     const log = t.mock.method(console, 'log', () => {});
     const error = t.mock.method(console, 'error', () => {});
@@ -313,7 +313,7 @@ describe('InstallService — agent-plugin binding cleanup (OM-95)', () => {
     assert.equal(error.mock.callCount(), 0);
   });
 
-  it('uninstall works when the orchestrator getter has no store yet', async (t) => {
+  it('uninstall works when the agent runtime getter has no store yet', async (t) => {
     const registry = makeRegistry([makeActive('standalone')]);
     const log = t.mock.method(console, 'log', () => {});
     const error = t.mock.method(console, 'error', () => {});

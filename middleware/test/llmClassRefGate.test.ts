@@ -7,7 +7,7 @@
  * provider's model for that class, while concrete vendor ids and `*`-suffix
  * wildcards keep gating EXACTLY as before (back-compat).
  *
- * The active provider is read from the orchestrator's `llm_provider` config via
+ * The active provider is read from the agent runtime's `llm_provider` config via
  * the InstalledRegistry — the same source the kernel's dynamic helper wiring
  * uses (`hostProviderId()` in src/index.ts). These tests drive that path by
  * stubbing `registry.get('@idaria/orchestrator').config.llm_provider`.
@@ -71,7 +71,7 @@ function makeRegistry(
     has: () => true,
     list: () => [],
     get: (id: string) => {
-      // Per-plugin pin on the caller wins over the global orchestrator default.
+      // Per-plugin pin on the caller wins over the global agent runtime default.
       if (id === 'caller' && pluginPin !== undefined) {
         return { config: { llm_provider: pluginPin } };
       }

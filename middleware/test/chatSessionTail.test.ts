@@ -11,8 +11,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { chatSessionTailTurns } from '../packages/harness-orchestrator/src/chatSessionStore.js';
-import type { ChatMessage } from '../packages/harness-orchestrator/src/chatSessionStore.js';
+import { chatSessionTailTurns } from '../packages/harness-agent-runtime/src/chatSessionStore.js';
+import type { ChatMessage } from '../packages/harness-agent-runtime/src/chatSessionStore.js';
 
 function msg(
   role: 'user' | 'assistant',

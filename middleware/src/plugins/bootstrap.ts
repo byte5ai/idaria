@@ -27,12 +27,12 @@ const EMBEDDINGS_TOOL_ID = '@idaria/embeddings';
 const EMBEDDINGS_LOCAL_ID = '@idaria/embedding-adapter-local';
 const MEMORY_TOOL_ID = '@idaria/memory';
 const MEMORY_POSTGRES_ID = '@idaria/memory-postgres';
-const ORCHESTRATOR_TOOL_ID = '@idaria/orchestrator';
-const ORCHESTRATOR_EXTRAS_TOOL_ID = '@idaria/orchestrator-extras';
+const AGENT_RUNTIME_TOOL_ID = '@idaria/orchestrator';
+const AGENT_RUNTIME_EXTRAS_TOOL_ID = '@idaria/orchestrator-extras';
 const VERIFIER_TOOL_ID = '@idaria/verifier';
-/** The canvas orchestrator — a standalone plugin (Hub / ZIP upload), not a
+/** The canvas agent runtime — a standalone plugin (Hub / ZIP upload), not a
  *  built-in. Named here only as a key-mirror target. */
-const UI_ORCHESTRATOR_TOOL_ID = '@idaria/ui-orchestrator';
+const UI_SUPPORT_TOOL_ID = '@idaria/ui-orchestrator';
 const FAST_PATH_TOOL_ID = '@idaria/fast-path';
 /** Providers whose API keys are mirrored into the canvas plugin's scope. */
 const MIRRORED_PROVIDERS = ['anthropic', 'openai', 'mistral'] as const;
@@ -101,7 +101,7 @@ export interface BootstrapDeps {
    * #1070 (OM-95 follow-up) — called after bootstrap removed a plugin on its
    * own (memory self-heal, #1053 embeddings conflict, legacy-KG migration, KG
    * dual-active conflict), so the host can purge that plugin's `agent_plugins`
-   * bindings. Bootstrap runs before the orchestrator provides its binding
+   * bindings. Bootstrap runs before the agent runtime provides its binding
    * store, so the host must QUEUE the id and purge later (see
    * `pendingBindingPurge.ts`). A throwing hook is logged, never fatal.
    */
@@ -116,7 +116,7 @@ export interface BootstrapDeps {
    * #1498 — called once per plugin id this bootstrap run ADDED to the
    * registry. On an existing instance that is a built-in new in the image, a
    * provider swap, or a built-in back after an uninstall; the host attaches
-   * these to the default orchestrator once its config store exists (queue,
+   * these to the default agent runtime once its config store exists (queue,
    * like `onPluginRemoved`). A throwing hook is logged, never fatal.
    */
   onPluginInstalled?: (pluginId: string) => void;
@@ -350,13 +350,13 @@ export async function runLegacyBootstrap(deps: BootstrapDeps): Promise<void> {
   await bootstrapMemoryFromEnv(deps);
   await bootstrapEmbeddingsFromEnv(deps);
   await bootstrapKnowledgeGraphFromEnv(deps);
-  await bootstrapOrchestratorExtrasFromEnv(deps);
+  await bootstrapAgentRuntimeExtrasFromEnv(deps);
   await bootstrapVerifierFromEnv(deps);
-  await bootstrapOrchestratorFromEnv(deps);
+  await bootstrapAgentRuntimeFromEnv(deps);
   // Canvas plugin makes its own ctx.llm call but has no provider key of its own
-  // — mirror the orchestrator's keys into its scope (must run AFTER the
-  // orchestrator bootstrap so the source keys exist).
-  await mirrorProviderKeysToUiOrchestrator(deps);
+  // — mirror the agent runtime's keys into its scope (must run AFTER the
+  // agent runtime bootstrap so the source keys exist).
+  await mirrorProviderKeysToUiSupport(deps);
   if (deps.builtInStore) {
     await bootstrapBuiltInPackages(deps);
   }
@@ -460,8 +460,8 @@ async function reconcileBuiltInOptOuts(
  * doesn't already have one. write-before-clear (Rule #37) — vault gets the
  * value first, then the config entry is re-registered without it.
  *
- * Used by `bootstrapOrchestratorExtrasFromEnv`, `bootstrapVerifierFromEnv`,
- * and `bootstrapOrchestratorFromEnv`. Same logic, three call sites — DRY
+ * Used by `bootstrapAgentRuntimeExtrasFromEnv`, `bootstrapVerifierFromEnv`,
+ * and `bootstrapAgentRuntimeFromEnv`. Same logic, three call sites — DRY
  * via this helper.
  */
 async function migrateAnthropicKeyToVault(
@@ -784,7 +784,7 @@ export async function bootstrapEmbeddingsFromEnv(
 }
 
 // ---------------------------------------------------------------------------
-// Orchestrator-Extras (infrastructure built-in, optional Anthropic key →
+// Agent-runtime-Extras (infrastructure built-in, optional Anthropic key →
 // always auto-install)
 // ---------------------------------------------------------------------------
 
@@ -1140,7 +1140,7 @@ function embeddingsSeeds(deps: BootstrapDeps): EnvSeed[] {
 /** #2299 — the topic variables → `@idaria/orchestrator-extras`. Their
  *  `Config` defaults equal the plugin's, so an unset variable removes the
  *  boot-owned key. */
-function orchestratorExtrasSeeds(deps: BootstrapDeps): EnvSeed[] {
+function agentRuntimeExtrasSeeds(deps: BootstrapDeps): EnvSeed[] {
   const c = deps.config;
   const haiku = 'claude-haiku-4-5-20251001';
   return [
@@ -1151,43 +1151,43 @@ function orchestratorExtrasSeeds(deps: BootstrapDeps): EnvSeed[] {
   ];
 }
 
-async function bootstrapOrchestratorExtrasFromEnv(
+async function bootstrapAgentRuntimeExtrasFromEnv(
   deps: BootstrapDeps,
 ): Promise<void> {
   const log = deps.log ?? ((m) => console.log(m));
 
   // S+12.6: migrate pre-S+12.6 anthropic_api_key from config to vault.
-  await migrateAnthropicKeyToVault(deps, ORCHESTRATOR_EXTRAS_TOOL_ID, log);
+  await migrateAnthropicKeyToVault(deps, AGENT_RUNTIME_EXTRAS_TOOL_ID, log);
   // Phase 4: copy legacy vault key → provider:anthropic/api_key (non-destructive).
-  await migrateAnthropicKeyToCanonical(deps, ORCHESTRATOR_EXTRAS_TOOL_ID, log);
+  await migrateAnthropicKeyToCanonical(deps, AGENT_RUNTIME_EXTRAS_TOOL_ID, log);
 
-  if (deps.registry.has(ORCHESTRATOR_EXTRAS_TOOL_ID)) {
+  if (deps.registry.has(AGENT_RUNTIME_EXTRAS_TOOL_ID)) {
     // #2299 (ADR-0193) — topic model and thresholds follow their variables
     // while boot-owned, on every boot.
-    await reconcileEnvSeeds(deps, ORCHESTRATOR_EXTRAS_TOOL_ID, orchestratorExtrasSeeds(deps), 'topic settings', log);
+    await reconcileEnvSeeds(deps, AGENT_RUNTIME_EXTRAS_TOOL_ID, agentRuntimeExtrasSeeds(deps), 'topic settings', log);
     return;
   }
-  if (isOptedOut(deps, ORCHESTRATOR_EXTRAS_TOOL_ID, log)) return;
+  if (isOptedOut(deps, AGENT_RUNTIME_EXTRAS_TOOL_ID, log)) return;
 
-  const catalogEntry = deps.catalog.get(ORCHESTRATOR_EXTRAS_TOOL_ID);
+  const catalogEntry = deps.catalog.get(AGENT_RUNTIME_EXTRAS_TOOL_ID);
   if (!catalogEntry) {
     log(
-      `[bootstrap] cannot migrate ${ORCHESTRATOR_EXTRAS_TOOL_ID}: not in plugin catalog (built-in package not picked up?)`,
+      `[bootstrap] cannot migrate ${AGENT_RUNTIME_EXTRAS_TOOL_ID}: not in plugin catalog (built-in package not picked up?)`,
     );
     return;
   }
 
   // Phase 4: env key seeds the provider-namespaced canonical vault key.
   if (deps.config.ANTHROPIC_API_KEY) {
-    await deps.vault.setMany(ORCHESTRATOR_EXTRAS_TOOL_ID, {
+    await deps.vault.setMany(AGENT_RUNTIME_EXTRAS_TOOL_ID, {
       [providerApiKeyVaultKey('anthropic')]: deps.config.ANTHROPIC_API_KEY,
     });
   }
 
-  const config = seededConfig({}, orchestratorExtrasSeeds(deps), deps);
+  const config = seededConfig({}, agentRuntimeExtrasSeeds(deps), deps);
 
   await deps.registry.register({
-    id: ORCHESTRATOR_EXTRAS_TOOL_ID,
+    id: AGENT_RUNTIME_EXTRAS_TOOL_ID,
     installed_version: catalogEntry.plugin.version,
     installed_at: new Date().toISOString(),
     status: 'active',
@@ -1196,7 +1196,7 @@ async function bootstrapOrchestratorExtrasFromEnv(
   });
 
   log(
-    `[bootstrap] ⚐ auto-installed ${ORCHESTRATOR_EXTRAS_TOOL_ID} (anthropic_api_key=${deps.config.ANTHROPIC_API_KEY ? '(set)' : '(unset → FactExtractor + TopicDetector capabilities not published)'})`,
+    `[bootstrap] ⚐ auto-installed ${AGENT_RUNTIME_EXTRAS_TOOL_ID} (anthropic_api_key=${deps.config.ANTHROPIC_API_KEY ? '(set)' : '(unset → FactExtractor + TopicDetector capabilities not published)'})`,
   );
 }
 
@@ -1281,14 +1281,14 @@ export async function bootstrapVerifierFromEnv(
 }
 
 // ---------------------------------------------------------------------------
-// Orchestrator (S+10-4a — infrastructure built-in, plugin-owned construction)
+// Agent runtime (S+10-4a — infrastructure built-in, plugin-owned construction)
 // ---------------------------------------------------------------------------
 
 /**
  * Seeds `@idaria/orchestrator` into the registry on first boot,
- * migrating ANTHROPIC_API_KEY + ORCHESTRATOR_MODEL + ORCHESTRATOR_MAX_TOKENS
+ * migrating ANTHROPIC_API_KEY + AGENT_RUNTIME_MODEL + AGENT_RUNTIME_MAX_TOKENS
  * + MAX_TOOL_ITERATIONS into per-plugin config. The plugin's activate()
- * reads these to construct the Anthropic client + Orchestrator-Class +
+ * reads these to construct the Anthropic client + Agent-runtime-Class +
  * five native tools + ChatSessionStore + SessionLogger and publishes
  * `chatAgent@1`. Without ANTHROPIC_API_KEY → activate() returns a no-op
  * handle, the capability is NOT published, and channel-plugins (after
@@ -1304,14 +1304,14 @@ export async function bootstrapVerifierFromEnv(
 /**
  * The canvas Tier-2 composer (@idaria/ui-orchestrator) makes its OWN per-agent
  * `ctx.llm` skeleton call. But provider API keys are entered per-plugin (they
- * land in the orchestrator's vault scope) and vaults have NO shared fallback
+ * land in the agent runtime's vault scope) and vaults have NO shared fallback
  * (see secrets/vault.ts) — and the canvas plugin has no provider-key setup
  * field and was absent from every key-distribution list. Net effect: the canvas
  * never had ANY provider key in its scope, so every canvas turn failed with
  * "no 'llm' provider is registered" → empty fallback skeleton, even with the
  * provider showing CONNECTED in the admin UI.
  *
- * Mirror the orchestrator's connected provider keys into the canvas plugin's
+ * Mirror the agent runtime's connected provider keys into the canvas plugin's
  * scope. Non-destructive (skips a key the canvas already holds); no plaintext
  * ever leaves the kernel (vault → vault copy). Runs each boot so a provider
  * connected later propagates on the next restart.
@@ -1323,7 +1323,7 @@ export async function bootstrapVerifierFromEnv(
  * never copied into the scope of an id the operator has not installed. A
  * fresh install therefore gets its keys on the next restart.
  */
-async function mirrorProviderKeysToUiOrchestrator(
+async function mirrorProviderKeysToUiSupport(
   deps: BootstrapDeps,
 ): Promise<void> {
   const log = deps.log ?? ((m) => console.log(m));
@@ -1336,7 +1336,7 @@ async function mirrorProviderKeysToUiOrchestrator(
   // The fast-path triage (@idaria/fast-path) makes its own `ctx.llm` call
   // too — same reason, same mirror.
   for (const [target, why, installedOnly] of [
-    [UI_ORCHESTRATOR_TOOL_ID, 'canvas LLM enablement', true],
+    [UI_SUPPORT_TOOL_ID, 'canvas LLM enablement', true],
     // Built-in: may not be registered yet on a first boot (the built-in
     // bootstrap runs after this), so it is mirrored unconditionally.
     [FAST_PATH_TOOL_ID, 'fast-path triage LLM enablement', false],
@@ -1346,7 +1346,7 @@ async function mirrorProviderKeysToUiOrchestrator(
     for (const key of vaultKeys) {
       const existing = await deps.vault.get(target, key);
       if (typeof existing === 'string' && existing.trim().length > 0) continue;
-      const source = await deps.vault.get(ORCHESTRATOR_TOOL_ID, key);
+      const source = await deps.vault.get(AGENT_RUNTIME_TOOL_ID, key);
       if (typeof source === 'string' && source.trim().length > 0) {
         updates[key] = source;
       }
@@ -1359,44 +1359,44 @@ async function mirrorProviderKeysToUiOrchestrator(
   }
 }
 
-async function bootstrapOrchestratorFromEnv(
+async function bootstrapAgentRuntimeFromEnv(
   deps: BootstrapDeps,
 ): Promise<void> {
   const log = deps.log ?? ((m) => console.log(m));
 
   // S+12.6: migrate pre-S+12.6 anthropic_api_key from config to vault.
-  await migrateAnthropicKeyToVault(deps, ORCHESTRATOR_TOOL_ID, log);
+  await migrateAnthropicKeyToVault(deps, AGENT_RUNTIME_TOOL_ID, log);
   // Phase 4: copy legacy vault key → provider:anthropic/api_key (non-destructive).
-  await migrateAnthropicKeyToCanonical(deps, ORCHESTRATOR_TOOL_ID, log);
+  await migrateAnthropicKeyToCanonical(deps, AGENT_RUNTIME_TOOL_ID, log);
 
-  if (deps.registry.has(ORCHESTRATOR_TOOL_ID)) return;
+  if (deps.registry.has(AGENT_RUNTIME_TOOL_ID)) return;
 
-  const catalogEntry = deps.catalog.get(ORCHESTRATOR_TOOL_ID);
+  const catalogEntry = deps.catalog.get(AGENT_RUNTIME_TOOL_ID);
   if (!catalogEntry) {
     log(
-      `[bootstrap] cannot migrate ${ORCHESTRATOR_TOOL_ID}: not in plugin catalog (built-in package not picked up?)`,
+      `[bootstrap] cannot migrate ${AGENT_RUNTIME_TOOL_ID}: not in plugin catalog (built-in package not picked up?)`,
     );
     return;
   }
 
   // Phase 4: env key seeds the provider-namespaced canonical vault key.
   if (deps.config.ANTHROPIC_API_KEY) {
-    await deps.vault.setMany(ORCHESTRATOR_TOOL_ID, {
+    await deps.vault.setMany(AGENT_RUNTIME_TOOL_ID, {
       [providerApiKeyVaultKey('anthropic')]: deps.config.ANTHROPIC_API_KEY,
     });
   }
 
   const config: Record<string, unknown> = {};
-  config['orchestrator_model'] = deps.config.ORCHESTRATOR_MODEL;
-  config['orchestrator_max_tokens'] = String(
-    deps.config.ORCHESTRATOR_MAX_TOKENS,
+  config['model'] = deps.config.AGENT_RUNTIME_MODEL;
+  config['max_tokens'] = String(
+    deps.config.AGENT_RUNTIME_MAX_TOKENS,
   );
   config['max_tool_iterations'] = String(deps.config.MAX_TOOL_ITERATIONS);
   // Per-turn model routing (see plugin.ts — reads these keys). The flag is
   // always seeded so the runtime read has a definite value; the per-bucket
   // model overrides are seeded only when explicitly set, leaving the
   // plugin's built-in fallbacks in charge otherwise.
-  config['orchestrator_model_routing'] = deps.config.ORCHESTRATOR_MODEL_ROUTING
+  config['model_routing'] = deps.config.AGENT_RUNTIME_MODEL_ROUTING
     ? 'true'
     : 'false';
   if (deps.config.MODEL_ROUTING_CLASSIFIER_MODEL) {
@@ -1413,7 +1413,7 @@ async function bootstrapOrchestratorFromEnv(
   }
 
   await deps.registry.register({
-    id: ORCHESTRATOR_TOOL_ID,
+    id: AGENT_RUNTIME_TOOL_ID,
     installed_version: catalogEntry.plugin.version,
     installed_at: new Date().toISOString(),
     status: 'active',
@@ -1422,7 +1422,7 @@ async function bootstrapOrchestratorFromEnv(
   });
 
   log(
-    `[bootstrap] ⚐ auto-installed ${ORCHESTRATOR_TOOL_ID} (model=${deps.config.ORCHESTRATOR_MODEL}, anthropic_api_key=${deps.config.ANTHROPIC_API_KEY ? '(set)' : '(unset → chatAgent@1 capability not published)'})`,
+    `[bootstrap] ⚐ auto-installed ${AGENT_RUNTIME_TOOL_ID} (model=${deps.config.AGENT_RUNTIME_MODEL}, anthropic_api_key=${deps.config.ANTHROPIC_API_KEY ? '(set)' : '(unset → chatAgent@1 capability not published)'})`,
   );
 }
 

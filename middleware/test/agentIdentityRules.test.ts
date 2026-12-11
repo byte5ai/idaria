@@ -8,14 +8,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import {
   DEFAULT_AGENT_IDENTITY,
   identityRules,
-} from '../packages/harness-orchestrator/src/management/agentIdentityPrompt.js';
+} from '../packages/harness-agent-runtime/src/management/agentIdentityPrompt.js';
 
 /**
  * #2056 — the compiled system prompt starts from the agent's own identity
@@ -30,7 +30,7 @@ import {
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'agentPrompt');
 const DELEGATING = /delegier|delegating to special/i;
 
-function deps(assistantIdentity?: string): OrchestratorDeps {
+function deps(assistantIdentity?: string): AgentRuntimeDeps {
   const names = new Set<string>();
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
@@ -48,7 +48,7 @@ function deps(assistantIdentity?: string): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     ...(assistantIdentity ? { assistantIdentity } : {}),
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
@@ -67,7 +67,7 @@ function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
 }
 
 function identityOf(built: ReturnType<typeof buildForAgent>): string {
-  return String((built.orchestrator as unknown as { assistantIdentity?: unknown }).assistantIdentity);
+  return String((built.agentRuntime as unknown as { assistantIdentity?: unknown }).assistantIdentity);
 }
 
 function matchesSnapshot(name: string, actual: string): void {

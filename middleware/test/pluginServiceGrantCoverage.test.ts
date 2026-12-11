@@ -452,7 +452,7 @@ function gatedServiceCallVerb(
 /**
  * Strip wrappers that change the static type but not the runtime receiver:
  * `(ctx.services as X | undefined)?.get(...)` is the same gated call as
- * `ctx.services.get(...)`. Missing this hid the ui-orchestrator's
+ * `ctx.services.get(...)`. Missing this hid the @idaria/ui-orchestrator's
  * `privacyRedact` lookups from the scanner, so the undeclared grant shipped
  * and every datasetId canvas publish threw at runtime.
  */

@@ -8,7 +8,7 @@ import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION, turnFailureDetai
  * In the round-5 beta test every card on the Systemstatus panel was green
  * while every single turn died in the CLI bridge. That is not a bug in any of
  * those cards: "LLM-Provider · VERBUNDEN" answers "is a credential present",
- * "Orchestratoren · VERBUNDEN" answers "is an agent configured". Both were
+ * "Agentenlaufzeiten · VERBUNDEN" answers "is an agent configured". Both were
  * truthfully green. Nobody asked the only question the tester cared about —
  * did the last turn come back.
  *
@@ -25,7 +25,7 @@ export type TurnErrorCode =
   /** The CLI-owned turn exceeded its wall-clock budget (OM-104). */
   | 'cli_timeout'
   /** Anything else — the message carries the detail. */
-  | 'orchestrator_failure';
+  | 'agent_runtime_failure';
 
 export interface TurnOutcome {
   readonly status: 'ok' | 'failed';
@@ -110,7 +110,7 @@ export function classifyTurnError(err: unknown): TurnOutcome {
   return {
     status: 'failed',
     at,
-    errorCode: 'orchestrator_failure',
+    errorCode: 'agent_runtime_failure',
     errorMessage: message,
   };
 }

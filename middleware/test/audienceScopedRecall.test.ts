@@ -30,8 +30,8 @@ import {
   MEMORY_RECALL_CAPABILITY,
   crossScopeRecallRefused,
   guardContextRecall,
-} from '../packages/harness-orchestrator/src/audienceFloorGuard.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/audienceFloorGuard.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import type { AudienceFloor } from '../packages/harness-channel-sdk/src/audienceFloor.js';
 
 const openFloor = (...caps: string[]): AudienceFloor => ({
@@ -108,7 +108,7 @@ describe('#575 cross-scope recall is a separate capability', () => {
   });
 });
 
-describe('#575 the orchestrator threads the decision into the retriever', () => {
+describe('#575 the agent runtime threads the decision into the retriever', () => {
   it('passes restrictToScope to assembleForBudget', async () => {
     // The decision and its application live in different packages, and
     // `restrictToScope` is optional — so dropping the argument compiles, keeps
@@ -117,10 +117,10 @@ describe('#575 the orchestrator threads the decision into the retriever', () => 
     // read a prompt.
     //
     // Asserted against the call site because the alternative is standing up a
-    // full Orchestrator with a graph, a provider and an LLM — a test that
+    // full AgentRuntime with a graph, a provider and an LLM — a test that
     // expensive is one that stops being run.
     const source = await readFile(
-      new URL('../packages/harness-orchestrator/src/orchestrator.ts', import.meta.url),
+      new URL('../packages/harness-agent-runtime/src/agentRuntime.ts', import.meta.url),
       'utf8',
     );
     const call = source.indexOf('assembleForBudget({');

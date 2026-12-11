@@ -9,7 +9,7 @@
 
 export { currentConductorAction, outsideConductorAction } from '@idaria/orchestrator';
 // Not in the package index: imported from the module of the same package
-// instance the orchestrator's turn entries clear.
+// instance the agent runtime's turn entries clear.
 export {
   installConductorActionScope,
   type ConductorAction,

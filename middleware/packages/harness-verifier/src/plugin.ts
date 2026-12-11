@@ -42,16 +42,16 @@ import { VerifierStore } from './verifierStore.js';
  *   }
  *
  * The kernel late-resolves the bundle after `activateAllInstalled` and
- * after the Orchestrator construction, then wraps it with the kernel-
- * side `VerifierService` (which couples Pipeline + Orchestrator + the
- * `toSemanticAnswer` converter from `src/services/orchestrator.ts`).
+ * after the agent runtime construction, then wraps it with the kernel-
+ * side `VerifierService` (which couples Pipeline + AgentRuntime + the
+ * `toSemanticAnswer` converter from `src/services/agentRuntime.ts`).
  *
  * **Why VerifierService is NOT moved into the plugin:** the wrapper
- * class consumes seven kernel-internal symbols (Orchestrator,
+ * class consumes seven kernel-internal symbols (Agent runtime,
  * ChatAgent, ChatStreamEvent, ChatTurnInput, ChatTurnResult,
  * VerifierResultSummary, toSemanticAnswer) plus RunTracePayload. A
- * full Orchestrator-Surface-Type-Lift to `@idaria/plugin-api`
- * is S+10+ scope (the Orchestrator class itself is ~1k LOC and not
+ * full Agent-runtime-Surface-Type-Lift to `@idaria/plugin-api`
+ * is S+10+ scope (the agent runtime class itself is ~1k LOC and not
  * yet plugin-extractable). For S+9.3 we keep the wrapper kernel-side
  * and let the plugin own everything below it.
  *
@@ -59,7 +59,7 @@ import { VerifierStore } from './verifierStore.js';
  * tolerant of missing config. Without `anthropic_api_key` or with
  * `verifier_enabled !== 'true'`, the plugin still activates but does
  * NOT publish `verifier@1` — the kernel sees no capability and falls
- * back to running the bare Orchestrator. This is a deliberate boot-
+ * back to running the bare AgentRuntime. This is a deliberate boot-
  * order choice: bootstrap registers the plugin entry on every start so
  * the catalog has it, but consumer-degradation lives at runtime.
  */
@@ -75,7 +75,7 @@ const DEFAULT_TENANT = 'default';
 /**
  * Public shape of the `verifier@1` capability. Kernel-side
  * `buildVerifierService` consumes this to construct the
- * `VerifierService` wrapper around the live Orchestrator instance.
+ * `VerifierService` wrapper around the live agent runtime instance.
  */
 export interface VerifierBundle {
   pipeline: VerifierPipeline;

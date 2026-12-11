@@ -339,7 +339,7 @@ describe('#788 — a `provides:` entry is a claim, not a grant', () => {
   });
 
   it('leaves a name in BOTH `requires:` and `provides:` alone', () => {
-    // The `replace()` wrapping pattern (orchestrator-extras wraps
+    // The `replace()` wrapping pattern (agent-runtime-extras wraps
     // `knowledgeGraph`). It consumes the capability AND re-registers a
     // decorated version, so it must be able to read the original BEFORE it has
     // provided anything of its own.
@@ -463,7 +463,7 @@ describe('#789 — the dated legacy allowlist is keyed by more than an id', () =
     );
   });
 
-  it('refuses every name in the orchestrator row, not just graphPool', () => {
+  it('refuses every name in the agent runtime row, not just graphPool', () => {
     // A partial fix that closed only the capability named in the issue would
     // still hand over `tigrisStore`, `privacyRedact`, `processMemory`, …
     const catalog = catalogOf([pluginOf({ id: BUNDLED_ID })], {
@@ -474,7 +474,7 @@ describe('#789 — the dated legacy allowlist is keyed by more than an id', () =
     const row = BUNDLED_LEGACY_SERVICE_GRANTS_2026_08_20[BUNDLED_ID] ?? [];
     // Nineteen at the 2026-08-20 audit; #1076 drained two (now declared in
     // the manifest). Still by far the biggest row.
-    assert.ok(row.length >= 17, 'fixture assumption: the orchestrator row is the big one');
+    assert.ok(row.length >= 17, 'fixture assumption: the agent runtime row is the big one');
     for (const name of row) {
       assert.throws(
         () => ctx.services.get(name),
@@ -890,7 +890,7 @@ describe('#788 follow-up — `replace` may not take a name the plugin cannot rea
     // `replace` half while granting the `get` half would be an inconsistency
     // the ramp cannot explain. It retires the same way: one manifest line.
     // The standalone table is empty since idaria#838; a bundled row (the
-    // orchestrator's) still exercises the ramp.
+    // agent runtime's) still exercises the ramp.
     const rampId = '@idaria/orchestrator';
     const catalog = catalogOf([pluginOf({ id: rampId })], {
       origin: 'bundled',

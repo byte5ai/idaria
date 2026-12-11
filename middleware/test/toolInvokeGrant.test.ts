@@ -21,7 +21,7 @@ const OTHER = '@acme/other';
 const kernelTool = (name: string, over: Partial<ToolInvokeTarget> = {}): ToolInvokeTarget => ({
   name,
   ownerPluginId: undefined,
-  orchestratorScope: undefined,
+  agentScope: undefined,
   boundToAgentInstance: false,
   ...over,
 });
@@ -58,7 +58,7 @@ const EVERY_DECLARATION = { callerDependsOn: new Set([OTHER]), callerIsSystemFun
 describe("a call that runs in an agent's turn", () => {
   it('asks that agent with the tool, its owner and its scope', () => {
     const seen: unknown[][] = [];
-    const scoped: ToolInvokeTarget = { ...OTHER_TOOL, name: 'helper_tool', orchestratorScope: 'dev' };
+    const scoped: ToolInvokeTarget = { ...OTHER_TOOL, name: 'helper_tool', agentScope: 'dev' };
     const decision = decideToolInvoke(
       request({ tool: scoped, agent: { kind: 'turn', grants: grants(true, seen) } }),
     );
@@ -178,7 +178,7 @@ describe('a call that runs for no agent', () => {
       DELIVER_DATA,
       kernelTool('credential_request'),
       kernelTool('some_new_kernel_tool'),
-      kernelTool('helper_tool', { orchestratorScope: 'dev' }),
+      kernelTool('helper_tool', { agentScope: 'dev' }),
     ]) {
       assert.deepEqual(
         decideToolInvoke(request({ tool, callerDependsOn: new Set([OTHER]) })),
@@ -276,11 +276,11 @@ describe('ADR-0407 — an operator grant of a kernel capability', () => {
     );
   });
 
-  it('covers nothing else: other capabilities, base modules, agent-bound and orchestrator-scoped tools, plugin tools', () => {
+  it('covers nothing else: other capabilities, base modules, agent-bound and agent-runtime-scoped tools, plugin tools', () => {
     assert.equal(decideToolInvoke(request({ tool: kernelTool('list_triggers'), ...granted })).allowed, false);
     assert.equal(decideToolInvoke(request({ tool: DELIVER_DATA, ...granted })).allowed, false);
     assert.equal(decideToolInvoke(request({ tool: ASK_USER_CHOICE, ...granted })).allowed, false);
-    assert.equal(decideToolInvoke(request({ tool: kernelTool('execute', { orchestratorScope: 'x' }), ...granted })).allowed, false);
+    assert.equal(decideToolInvoke(request({ tool: kernelTool('execute', { agentScope: 'x' }), ...granted })).allowed, false);
     assert.equal(decideToolInvoke(request({ tool: { ...OTHER_TOOL, name: 'execute' }, ...granted })).allowed, false);
   });
 

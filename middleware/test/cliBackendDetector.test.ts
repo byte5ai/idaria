@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import express from 'express';
-import { CLI_ENV_SCRUB_KEYS } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import { CLI_ENV_SCRUB_KEYS } from '../packages/harness-agent-runtime/src/cliChatAgent.js';
 
 import {
   detectCliBackends,

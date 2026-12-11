@@ -9,7 +9,7 @@ import {
 /**
  * OB-77 (Palaia Phase 8) — Plugin Domain Naming-Convention.
  *
- * Validates the contract that the manifest loader, the orchestrator's
+ * Validates the contract that the manifest loader, the agent runtime's
  * NudgePipeline ToolTrace builder, and the Operator Admin UI all read
  * from the same source. Examples track the conventions called out in the
  * PluginContext doc-block.

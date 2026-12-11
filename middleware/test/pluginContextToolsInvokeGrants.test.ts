@@ -1,6 +1,6 @@
 /**
  * ADR-0393 (#2417) — `ctx.tools.invoke` runs a tool only inside someone's
- * grant. Real orchestrators answer the grant question here, so the rule is
+ * grant. Real agent runtimes answer the grant question here, so the rule is
  * the one the model's tool loop uses (ADR-0366), base-only default included.
  */
 
@@ -17,12 +17,12 @@ import {
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { kernelCapabilityGrantId } from '../packages/harness-orchestrator/src/kernelCapabilities.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { kernelCapabilityGrantId } from '../packages/harness-agent-runtime/src/kernelCapabilities.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { conductorActions } from './_helpers/conductorActions.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { createMigrationContext } from '../src/platform/pluginContext.js';
@@ -146,7 +146,7 @@ function catalogFor(manifest: CallerManifest, callerInCatalog: boolean): PluginC
             kernel_capabilities: [...(manifest.kernelCapabilities ?? [])],
           },
           // What a plugin can write into its own manifest at no cost.
-          optional_requires: ['turnContext@1', 'nativeToolRegistry@1', 'orchestratorRegistry@1'],
+          optional_requires: ['turnContext@1', 'nativeToolRegistry@1', 'agentRuntimeRegistry@1'],
         } as unknown as Partial<Plugin>,
         manifest.origin ?? 'installed',
       ),
@@ -166,7 +166,7 @@ interface Harness {
   readonly ctx: Pick<ReturnType<typeof createPluginContext>, 'tools' | 'services'>;
   /** `agentId`: the agent the plugin names for the call (`options.agentId`). */
   readonly invoke: (name: string, agentId?: string) => Promise<string>;
-  /** Runs `fn` inside a turn the orchestrator of `slug` opened. */
+  /** Runs `fn` inside a turn the agent runtime of `slug` opened. */
   readonly inTurn: <T>(slug: string, fn: () => Promise<T>) => Promise<T>;
   /** The grant check of the agent `slug`, as kernel code holds it. */
   readonly grantsOf: (slug: string) => AgentTurnGrants;
@@ -268,7 +268,7 @@ function harness(
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
   const everything = [CALLER, ODOO, kernelCapabilityGrantId('sandbox'), kernelCapabilityGrantId('calendar')];
   const served = (slug: string, grantIds: string[], status = 'enabled'): [string, ServedAgent] => {
     const agent = agentRow(slug, status);
@@ -285,13 +285,13 @@ function harness(
     served('stranger', [ODOO, kernelCapabilityGrantId('sandbox')]),
   ]);
   const grantsOf = (slug: string): AgentTurnGrants =>
-    (agents.get(slug) ?? assert.fail(`no agent ${slug}`)).built.orchestrator;
+    (agents.get(slug) ?? assert.fail(`no agent ${slug}`)).built.agentRuntime;
 
   const serviceRegistry = new ServiceRegistry();
   serviceRegistry.provide('turnContext', turnContext);
   serviceRegistry.provide('nativeToolRegistry', nativeToolRegistry);
   if (opts.registry !== false) {
-    serviceRegistry.provide('orchestratorRegistry', {
+    serviceRegistry.provide('agentRuntimeRegistry', {
       getById: (id: string) => [...agents.values()].find((a) => a.agent.id === id),
     });
   }
@@ -329,7 +329,7 @@ function harness(
     assert.ok(fn, 'ctx.tools.invoke must be present');
     return agentId === undefined ? fn(name, SECRET_INPUT) : fn(name, SECRET_INPUT, { agentId });
   };
-  // What `Orchestrator.chat` does for a turn: the kernel's agent turn around
+  // What `AgentRuntime.chat` does for a turn: the kernel's agent turn around
   // the turn scope, ended with it.
   const inTurn = async <T>(slug: string, fn: () => Promise<T>): Promise<T> => {
     const agentTurn = openAgentTurn(grantsOf(slug));
@@ -462,7 +462,7 @@ describe("inside an agent's turn, the agent's grant decides", () => {
   });
 });
 
-describe('a turn scope no orchestrator opened names no agent', () => {
+describe('a turn scope no agent runtime opened names no agent', () => {
   // What a channel plugin can do with the full `turnContext` service (ADR
   // 0424: any other installed plugin gets it read-only, see below), and what
   // in-process code reaching the module can do.
@@ -751,7 +751,7 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
   const fakeRegistry = {
     getById: () => ({
       agent: { id: idOf('plain'), status: 'enabled' },
-      built: { orchestrator: { isToolGranted: () => true } },
+      built: { agentRuntime: { isToolGranted: () => true } },
     }),
   };
 
@@ -762,8 +762,8 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
 
   it('refuses reading, replacing and publishing the registry of agents', async () => {
     const h = harness({ kind: 'system-function' });
-    assert.throws(() => h.ctx.services.get('orchestratorRegistry'), { name: 'ServiceNotDeclaredError' });
-    assert.throws(() => h.ctx.services.replace('orchestratorRegistry', fakeRegistry), {
+    assert.throws(() => h.ctx.services.get('agentRuntimeRegistry'), { name: 'ServiceNotDeclaredError' });
+    assert.throws(() => h.ctx.services.replace('agentRuntimeRegistry', fakeRegistry), {
       name: 'ServiceNotDeclaredError',
     });
     // Still the real answer: `plain` holds nothing of ODOO.
@@ -772,14 +772,14 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
 
   it('refuses publishing the registry of agents while the name is free', async () => {
     const h = harness({ kind: 'system-function' }, { registry: false });
-    assert.throws(() => h.ctx.services.provide('orchestratorRegistry', fakeRegistry), /may not publish this service/);
+    assert.throws(() => h.ctx.services.provide('agentRuntimeRegistry', fakeRegistry), /may not publish this service/);
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), /named agent is not available/);
   });
 
   it('keeps both open to a bundled module', () => {
     const h = harness({ kind: 'system-function', origin: 'bundled' });
     assert.equal(h.ctx.services.get('nativeToolRegistry'), h.nativeToolRegistry);
-    assert.ok(h.ctx.services.get('orchestratorRegistry'));
+    assert.ok(h.ctx.services.get('agentRuntimeRegistry'));
   });
 });
 
@@ -888,7 +888,7 @@ describe('ADR 0413 — a system function brings no model-facing tools', () => {
     });
     assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system functions keep their registration');
     assert.equal(warnings.filter((l) => l.includes(SM_TOOL) && /ADR 0413/.test(l)).length, 1, warnings.join('\n'));
-    // its own tool stays callable for the module (ui-orchestrator ≤ 0.6.x)
+    // its own tool stays callable for the module (@idaria/ui-orchestrator ≤ 0.6.x)
     assert.equal(await h.invoke(SM_TOOL), `${SM_TOOL}: ok`);
     // A new grant of a system function is refused (`not_a_capability_plugin`), so
     // an agent's grant set does not hold it, and the instance default never does.

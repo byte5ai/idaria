@@ -19,7 +19,7 @@
  *  - `finishReason`: `length` → `max_tokens`; `tool_calls`/`function_call` →
  *    `tool_calls`; everything else → `stop`. If the response carries tool calls we
  *    force `tool_calls` even when the server reported `stop` (some OpenAI-compatible
- *    servers do), so the orchestrator's tool loop behaves like it does on Anthropic.
+ *    servers do), so the agent runtime's tool loop behaves like it does on Anthropic.
  *  - `betas` (no beta-header channel) and `cacheHints` (OpenAI caches automatically,
  *    not via hints) are ignored; `promptCaching` capability is reported `false` so
  *    callers know the hints are no-ops here.
@@ -111,7 +111,7 @@ const DEFAULT_CAPABILITIES: ProviderCapabilities = {
   parallelToolCalls: true,
   // Chat Completions returns assistant `content` OR `tool_calls` per
   // completion, never both — so a sidecar tool the model is asked to call
-  // alongside its answer (suggest_follow_ups) won't fire here. The orchestrator
+  // alongside its answer (suggest_follow_ups) won't fire here. The agent runtime
   // reads this to run a post-turn card-router pass instead.
   interleavedToolUse: false,
 };
@@ -628,7 +628,7 @@ export function createOpenAiProvider(opts: OpenAiProviderOptions): LlmProvider {
     // #1211 — a server whose `dropToolChoice` quirk is set never receives
     // `tool_choice` at all, so it cannot honour `{ type: 'none' }`. Report that
     // instead of letting callers believe tool use was suppressed: the
-    // orchestrator's finalize pass sends no tools when this is false. An
+    // agent runtime's finalize pass sends no tools when this is false. An
     // explicit `opts.capabilities` still wins — a descriptor that knows better
     // about its own server keeps the last word.
     ...(opts.dropToolChoice === true ? { toolChoiceNone: false } : {}),

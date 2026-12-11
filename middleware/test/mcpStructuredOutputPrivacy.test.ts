@@ -2,7 +2,7 @@
  * Issue #547 (W5-2) — WHY the structured-output sidecar is NOT wired onward.
  *
  * #547 landed the producer (`McpManager.structuredSink`) as plumbing only. The
- * obvious next step is to wire that sink through the orchestrator onto the
+ * obvious next step is to wire that sink through the agent runtime onto the
  * terminal `done` stream event so the UI can render a card. This file pins the
  * property that decides whether that is safe: the sidecar never crosses the
  * interning seam, so it still carries exactly what the server sent. It is also
@@ -40,7 +40,7 @@
  *     returns `internToolResultV4(...).digestText`, so the string the MODEL
  *     sees is a digest, not the rows. That same return value is what the
  *     client-facing `tool_result` stream event carries
- *     (`orchestrator.ts:5330` builds the slot promise from `dispatchTool`;
+ *     (`agentRuntime.ts:5330` builds the slot promise from `dispatchTool`;
  *     `:4934` resolves it; `:4977` puts it on the wire as `output`).
  *
  *   - The STRUCTURED payload is emitted from inside `McpManager.callTool`
@@ -50,7 +50,7 @@
  *     it ... never a re-parse of the rendered string."
  *
  * That "strictly below every dispatcher" is why this file proves the property
- * using `ToolDispatchService` rather than a full `Orchestrator` turn: the sink
+ * using `ToolDispatchService` rather than a full `AgentRuntime` turn: the sink
  * fires beneath the dispatcher, so the asymmetry is dispatcher-independent. The
  * interning contract asserted here is the same one the chat path uses and is
  * documented as parity in `toolDispatchPrivacySeam.test.ts`.
@@ -96,7 +96,7 @@ import {
 // resolves to `dist/`, so a mutation applied to `src/` would not be visible
 // without a rebuild — and a mutation check that silently exercises a stale
 // artifact reports GREEN over broken production code. Same convention as
-// `toolDispatchPrivacySeam.test.ts`. Keeping every orchestrator import on the
+// `toolDispatchPrivacySeam.test.ts`. Keeping every agent runtime import on the
 // source path also guarantees ONE module instance, so the `turnContext`
 // AsyncLocalStorage the sidecar reads is the one this file writes.
 import {
@@ -104,10 +104,10 @@ import {
   type McpServerConfig,
   type McpSidecarPayload,
   type McpStructuredOutputSidecar,
-} from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import type { PrivacyTurnHandle } from '../packages/harness-orchestrator/src/privacyHandle.js';
+} from '../packages/harness-agent-runtime/src/mcp/mcpClient.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import type { PrivacyTurnHandle } from '../packages/harness-agent-runtime/src/privacyHandle.js';
 import { McpManager, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────

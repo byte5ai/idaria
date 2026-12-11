@@ -4,7 +4,7 @@
  * receipt across every pass.
  *
  * The first run RECORDS; a verifier re-entry REPLAYS. Entries are keyed by
- * seam (orchestrator, a helper, the standalone dispatcher), tool name and
+ * seam (agent runtime, a helper, the standalone dispatcher), tool name and
  * canonical input, and read through per-key cursors that `beginReentry`
  * resets, so a resample followed by a correction retry replays the first run
  * twice. A call the first run did not make runs on a re-entry only when it is
@@ -24,11 +24,11 @@ import {
   ToolReplayLedger,
   describeAbandonment,
   replayMissNotice,
-} from '../packages/harness-orchestrator/src/toolReplayLedger.js';
+} from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
 import {
   RequestReceipts,
   mergePrivacyReceipts,
-} from '../packages/harness-orchestrator/src/requestReceipts.js';
+} from '../packages/harness-agent-runtime/src/requestReceipts.js';
 
 const WRITE = { readOnly: false } as const;
 const READ = { readOnly: true } as const;
@@ -39,42 +39,42 @@ describe('ToolReplayLedger — record, then replay', () => {
     const ledger = new ToolReplayLedger();
     assert.equal(ledger.mode, 'record');
     for (let i = 0; i < 2; i += 1) {
-      assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE), { action: 'execute' });
-      ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'result', value: `r${String(i)}` });
+      assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), { action: 'execute' });
+      ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'result', value: `r${String(i)}` });
     }
     assert.equal(ledger.abortedTool, undefined);
   });
 
   it('a re-entry replays recorded results in order; a further identical write is a miss', () => {
     const ledger = new ToolReplayLedger();
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'result', value: 'first' });
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'result', value: 'second' });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'result', value: 'first' });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'result', value: 'second' });
 
     ledger.beginReentry();
 
     assert.equal(ledger.mode, 'replay');
-    const one = ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE);
-    const two = ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE);
+    const one = ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE);
+    const two = ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE);
     assert.deepEqual([one, two], [
       { action: 'replay', record: { kind: 'result', value: 'first' } },
       { action: 'replay', record: { kind: 'result', value: 'second' } },
     ]);
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE), { action: 'refuse-miss' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), { action: 'refuse-miss' });
     assert.equal(ledger.abortedTool, 'create_invoice');
   });
 
   it('beginReentry resets every cursor and the abort: a second re-entry replays run 1 again', () => {
     const ledger = new ToolReplayLedger();
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'result', value: 'run1' });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'result', value: 'run1' });
     ledger.beginReentry();
-    ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE);
-    ledger.decide('orchestrator', 'other_write', {}, WRITE);
+    ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE);
+    ledger.decide('agent-runtime', 'other_write', {}, WRITE);
     assert.equal(ledger.abortedTool, 'other_write');
 
     ledger.beginReentry();
 
     assert.equal(ledger.abortedTool, undefined);
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE), {
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), {
       action: 'replay',
       record: { kind: 'result', value: 'run1' },
     });
@@ -83,17 +83,17 @@ describe('ToolReplayLedger — record, then replay', () => {
   it('a re-entry records nothing: the first run stays the only source', () => {
     const ledger = new ToolReplayLedger();
     ledger.beginReentry();
-    ledger.record('orchestrator', 'lookup', INPUT, { kind: 'result', value: 'fresh' });
+    ledger.record('agent-runtime', 'lookup', INPUT, { kind: 'result', value: 'fresh' });
     ledger.beginReentry();
-    assert.deepEqual(ledger.decide('orchestrator', 'lookup', INPUT, READ), { action: 'execute' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'lookup', INPUT, READ), { action: 'execute' });
   });
 
   it('a thrown call replays as the same rejection', () => {
     const ledger = new ToolReplayLedger();
     const error = new Error('socket hang up');
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'rejection', error });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'rejection', error });
     ledger.beginReentry();
-    const decision = ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE);
+    const decision = ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE);
     assert.equal(decision.action, 'replay');
     assert.equal(decision.action === 'replay' && decision.record.kind === 'rejection' && decision.record.error, error);
   });
@@ -101,27 +101,27 @@ describe('ToolReplayLedger — record, then replay', () => {
   it('a read-only miss executes on a re-entry without aborting it', () => {
     const ledger = new ToolReplayLedger();
     ledger.beginReentry();
-    assert.deepEqual(ledger.decide('orchestrator', 'memory', { command: 'view' }, READ), { action: 'execute' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'memory', { command: 'view' }, READ), { action: 'execute' });
     assert.equal(ledger.abortedTool, undefined);
   });
 
   it('keys ignore key order and separate the seams', () => {
     const ledger = new ToolReplayLedger();
-    ledger.record('orchestrator', 'create_invoice', { a: 1, b: { c: 2, d: 3 } }, { kind: 'result', value: 'x' });
+    ledger.record('agent-runtime', 'create_invoice', { a: 1, b: { c: 2, d: 3 } }, { kind: 'result', value: 'x' });
     ledger.beginReentry();
     assert.equal(ledger.decide('helper:crm', 'create_invoice', { a: 1, b: { c: 2, d: 3 } }, WRITE).action, 'refuse-miss');
     ledger.beginReentry();
-    assert.equal(ledger.decide('orchestrator', 'create_invoice', { b: { d: 3, c: 2 }, a: 1 }, WRITE).action, 'replay');
+    assert.equal(ledger.decide('agent-runtime', 'create_invoice', { b: { d: 3, c: 2 }, a: 1 }, WRITE).action, 'replay');
   });
 
   it('a rerun entry executes again on a re-entry; an unreplayable one abandons it', () => {
     const ledger = new ToolReplayLedger();
-    ledger.record('orchestrator', 'ask_crm', INPUT, { kind: 'rerun' });
-    ledger.record('orchestrator', 'mcp_tool', INPUT, { kind: 'unreplayable' });
+    ledger.record('agent-runtime', 'ask_crm', INPUT, { kind: 'rerun' });
+    ledger.record('agent-runtime', 'mcp_tool', INPUT, { kind: 'unreplayable' });
     ledger.beginReentry();
-    assert.deepEqual(ledger.decide('orchestrator', 'ask_crm', INPUT, WRITE), { action: 'execute' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'ask_crm', INPUT, WRITE), { action: 'execute' });
     assert.equal(ledger.abortedTool, undefined);
-    assert.deepEqual(ledger.decide('orchestrator', 'mcp_tool', INPUT, READ), { action: 'refuse-miss' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'mcp_tool', INPUT, READ), { action: 'refuse-miss' });
     assert.equal(ledger.abortedTool, 'mcp_tool');
   });
 });
@@ -129,12 +129,12 @@ describe('ToolReplayLedger — record, then replay', () => {
 describe('ToolReplayLedger — a call whose outcome is unknown is not repeated', () => {
   it('after a thrown write, an identical write is refused; another input and a read still run', () => {
     const ledger = new ToolReplayLedger({ retainResults: false });
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'rejection', error: new Error('x') });
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'rejection', error: new Error('x') });
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
     // Any seam: it is the same call on the same downstream system.
     assert.deepEqual(ledger.decide('dispatch', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', { ...INPUT, amount: 1 }, WRITE), { action: 'execute' });
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, READ), { action: 'execute' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', { ...INPUT, amount: 1 }, WRITE), { action: 'execute' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, READ), { action: 'execute' });
     assert.equal(ledger.abortedTool, undefined);
   });
 
@@ -146,18 +146,18 @@ describe('ToolReplayLedger — a call whose outcome is unknown is not repeated',
 
   it('on a re-entry the replayed rejection comes first, the repeat after it is refused, not a miss', () => {
     const ledger = new ToolReplayLedger();
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'rejection', error: new Error('x') });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'rejection', error: new Error('x') });
     ledger.beginReentry();
-    assert.equal(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE).action, 'replay');
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
+    assert.equal(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE).action, 'replay');
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
     assert.equal(ledger.abortedTool, undefined);
   });
 
   it('without retained results a re-entry has nothing to replay', () => {
     const ledger = new ToolReplayLedger({ retainResults: false });
-    ledger.record('orchestrator', 'create_invoice', INPUT, { kind: 'result', value: 'secret rows' });
+    ledger.record('agent-runtime', 'create_invoice', INPUT, { kind: 'result', value: 'secret rows' });
     ledger.beginReentry();
-    assert.deepEqual(ledger.decide('orchestrator', 'create_invoice', INPUT, WRITE), { action: 'refuse-miss' });
+    assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), { action: 'refuse-miss' });
   });
 });
 
@@ -167,18 +167,18 @@ describe('ToolReplayLedger — what a replayed tool attached', () => {
 
   it('a pass gets back the first run’s attachments of the tools it replayed, once', () => {
     const ledger = new ToolReplayLedger();
-    ledger.record('orchestrator', 'build_report', INPUT, { kind: 'result', value: 'ok' });
+    ledger.record('agent-runtime', 'build_report', INPUT, { kind: 'result', value: 'ok' });
     ledger.recordAttachments('build_report', [FILE]);
     ledger.recordAttachments('render_diagram', [DIAGRAM]);
 
     ledger.beginReentry();
     assert.deepEqual(ledger.takeReplayedAttachments(), [], 'nothing replayed yet');
-    ledger.decide('orchestrator', 'build_report', INPUT, WRITE);
+    ledger.decide('agent-runtime', 'build_report', INPUT, WRITE);
     assert.deepEqual(ledger.takeReplayedAttachments(), [FILE], 'only the replayed tool');
     assert.deepEqual(ledger.takeReplayedAttachments(), [], 'once per pass');
 
     ledger.beginReentry();
-    ledger.decide('orchestrator', 'build_report', INPUT, WRITE);
+    ledger.decide('agent-runtime', 'build_report', INPUT, WRITE);
     assert.deepEqual(ledger.takeReplayedAttachments(), [FILE], 'again on the next re-entry');
   });
 
@@ -186,7 +186,7 @@ describe('ToolReplayLedger — what a replayed tool attached', () => {
     const local = new ToolReplayLedger({ retainResults: false });
     local.recordAttachments('build_report', [FILE]);
     local.beginReentry();
-    local.decide('orchestrator', 'build_report', INPUT, WRITE);
+    local.decide('agent-runtime', 'build_report', INPUT, WRITE);
     assert.deepEqual(local.takeReplayedAttachments(), []);
 
     const ledger = new ToolReplayLedger();

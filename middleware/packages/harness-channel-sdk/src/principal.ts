@@ -17,7 +17,7 @@
  * carries no entitlements — a `Principal` says *who*, never *may they*.
  *
  * It lives in the channel SDK for the same reason `ScopeId` does: the
- * orchestrator, the kernel and `middleware/src` all already depend on this
+ * agent runtime, the kernel and `middleware/src` all already depend on this
  * package, and it depends on none of them. Adding exports here is additive —
  * the published plugin contract (D2) is untouched.
  *

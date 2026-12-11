@@ -37,7 +37,7 @@ const statusOf = async (kg: InMemoryKnowledgeGraph): Promise<unknown[]> => {
 };
 
 describe('#133 E4 — isToolFailure', () => {
-  it('detects the orchestrator "Error:" convention', () => {
+  it('detects the agent runtime "Error:" convention', () => {
     assert.equal(isToolFailure('Error: boom'), true);
     assert.equal(isToolFailure('  Error: leading space'), true);
     assert.equal(isToolFailure('all good'), false);

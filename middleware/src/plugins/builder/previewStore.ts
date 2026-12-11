@@ -3,7 +3,7 @@ import type { PreviewHandle } from './previewRuntime.js';
 /**
  * PreviewStore — in-memory registry of active preview handles, keyed by
  * draftId. Strictly separate from the `installedRegistry`: previews are
- * ephemeral, never serialised to disk, never reach the orchestrator's
+ * ephemeral, never serialised to disk, never reach the agent runtime's
  * domain-tool list.
  *
  * Cap-enforcement and LRU eviction live in `previewCache.ts` (B.3-2);

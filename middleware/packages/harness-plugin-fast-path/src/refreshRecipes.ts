@@ -12,7 +12,7 @@
  * ("2025 vs 2026") replay literally.
  *
  * Recipes are kept per canvas session (recipeStore.ts — persisted in the
- * canvas orchestrator's plugin memory, bounded); a canvas without a recipe
+ * canvas agent runtime's plugin memory, bounded); a canvas without a recipe
  * simply falls back to the silent agent-turn refresh.
  */
 

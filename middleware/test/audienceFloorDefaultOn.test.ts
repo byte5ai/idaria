@@ -12,7 +12,7 @@
  *  - headless turns (schedules, Conductor steps) have no audience and are not
  *    bounded by it.
  *
- * The orchestrator, the baseline store and the guard are imported from SOURCE
+ * The agent runtime, the baseline store and the guard are imported from SOURCE
  * (one AsyncLocalStorage); grant stores come through the package like every
  * other audience test (see `audienceFloorProvider.test.ts` for why).
  */
@@ -32,24 +32,24 @@ import {
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import { ConfigSchema } from '../src/config.js';
-import { guardToolEgress } from '../packages/harness-orchestrator/src/audienceFloorGuard.js';
+import { guardToolEgress } from '../packages/harness-agent-runtime/src/audienceFloorGuard.js';
 import {
   audienceRoomFor,
   chatParticipantsFromRoster,
   createAudienceFloorProvider,
-} from '../packages/harness-orchestrator/src/audienceFloorProvider.js';
-import type { ChatParticipant } from '../packages/harness-orchestrator/src/chatParticipants.js';
+} from '../packages/harness-agent-runtime/src/audienceFloorProvider.js';
+import type { ChatParticipant } from '../packages/harness-agent-runtime/src/chatParticipants.js';
 import {
   installConsultationRuns,
   type ConsultationRunScope,
-} from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
+} from '../packages/harness-agent-runtime/src/consultation/consultationScope.js';
 import {
   MEMBER_BASELINE_CAPABILITIES,
   MemberBaselineGrantStore,
-} from '../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import { webAccountOrigin } from '../packages/harness-orchestrator/src/webAccountOrigin.js';
+} from '../packages/harness-agent-runtime/src/memberBaselineGrantStore.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import { webAccountOrigin } from '../packages/harness-agent-runtime/src/webAccountOrigin.js';
 import {
   REQUEST,
   drain,
@@ -58,7 +58,7 @@ import {
   toolCalls,
   toolResultContents,
 } from './_helpers/replayTurnFixture.js';
-import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // #2697 — the consultation opener is a boot handle; this test process takes it.
 const runAsConsultation = installConsultationRuns();
@@ -266,7 +266,7 @@ describe('#2048 — a facilitator turn reads its conversation roster', () => {
   });
 });
 
-describe('#2048 — the orchestrator installs the floor on both turn paths', () => {
+describe('#2048 — the agent runtime installs the floor on both turn paths', () => {
   beforeEach(() => {
     mock.method(console, 'warn', () => undefined);
     mock.method(console, 'log', () => undefined);
@@ -295,7 +295,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
       } as never,
     });
     const model = scriptedModel([toolCalls(['hr_read_record', {}]), text('done')]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -306,18 +306,18 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
       ...(graphs.identityGraph ? { identityGraph: graphs.identityGraph } : {}),
       audienceGrants: new MemberBaselineGrantStore(grants),
     });
-    return { orchestrator, model, runs: () => runs };
+    return { agentRuntime, model, runs: () => runs };
   }
 
   it('lets an ordinary web-chat user use the tool (buffered path)', async () => {
-    const { orchestrator, runs } = setup(new InMemoryGrantStore());
-    await orchestrator.runTurn({ ...REQUEST, userId: 'anna' });
+    const { agentRuntime, runs } = setup(new InMemoryGrantStore());
+    await agentRuntime.runTurn({ ...REQUEST, userId: 'anna' });
     assert.equal(runs(), 1);
   });
 
   it('refuses the tool to a web-chat user it is forbidden to (streaming path)', async () => {
-    const { orchestrator, model, runs } = setup(new InMemoryGrantStore().denyToPrincipal(ANNA, 'tool:hr_read_record'));
-    await drain(orchestrator.chatStream({ ...REQUEST, userId: 'anna' }));
+    const { agentRuntime, model, runs } = setup(new InMemoryGrantStore().denyToPrincipal(ANNA, 'tool:hr_read_record'));
+    await drain(agentRuntime.chatStream({ ...REQUEST, userId: 'anna' }));
     assert.equal(runs(), 0, 'the handler never ran');
     assert.ok(
       toolResultContents(model.requests[1]).some((c) => c.includes('refused for this conversation')),
@@ -346,7 +346,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
         } as never,
       });
       const model = scriptedModel([toolCalls(['hr_read_record', {}]), text('done')]);
-      const orchestrator = new Orchestrator({
+      const agentRuntime = new AgentRuntime({
         provider: model.provider,
         model: 'test',
         maxTokens: 1024,
@@ -378,7 +378,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
       const run = () =>
         turnContext.run({ turnId: '', turnDate: '2026-12-04', audienceFloor: askersFloor }, () =>
           runAsConsultation(scope, () =>
-            orchestrator.runTurn({ userMessage: REQUEST.userMessage, origin: webAccountOrigin('anna') }),
+            agentRuntime.runTurn({ userMessage: REQUEST.userMessage, origin: webAccountOrigin('anna') }),
           ),
         );
       return { run, model, runs: () => runs };
@@ -425,20 +425,20 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
   const roomOf = (ids: readonly string[]) => async () =>
     ids.map((id) => ({ ...participant(`29:${id}`), aadObjectId: `aad-${id}` }));
 
-  it('resolves the group of an orchestrator built without memory through its identity graph', async () => {
-    const { orchestrator, runs } = setup(new InMemoryGrantStore(), {
+  it('resolves the group of an agent runtime built without memory through its identity graph', async () => {
+    const { agentRuntime, runs } = setup(new InMemoryGrantStore(), {
       identityGraph: new InMemoryKnowledgeGraph(),
     });
     await turnContext.runWithChatParticipants(roomOf(['anna', 'ben', 'carl']), () =>
-      orchestrator.runTurn(groupTurn),
+      agentRuntime.runTurn(groupTurn),
     );
     assert.equal(runs(), 1, 'the tool ran for a room of resolvable people');
   });
 
   it('closes that group when no graph can say who its members are', async () => {
-    const { orchestrator, model, runs } = setup(new InMemoryGrantStore(), {});
+    const { agentRuntime, model, runs } = setup(new InMemoryGrantStore(), {});
     await turnContext.runWithChatParticipants(roomOf(['anna', 'ben', 'carl']), () =>
-      orchestrator.runTurn(groupTurn),
+      agentRuntime.runTurn(groupTurn),
     );
     assert.equal(runs(), 0);
     assert.ok(

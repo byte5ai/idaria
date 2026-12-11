@@ -27,7 +27,7 @@ import type {
   ChatTurnResult,
   VerifierResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const AMOUNT = {
@@ -200,15 +200,15 @@ async function streamAndStore(
       return Promise.resolve({ rows: [] });
     },
   } as unknown as Pool;
-  const orchestrator = {
+  const agentRuntime = {
     agentId: 'default',
     async *chatStream(): AsyncGenerator<ChatStreamEvent> {
       await Promise.resolve();
       yield { type: 'done', answer: ANSWER, toolCalls: 1, iterations: 1 };
     },
-  } as unknown as Orchestrator;
+  } as unknown as AgentRuntime;
   const service = new VerifierService({
-    orchestrator,
+    agentRuntime,
     pipeline: { verify: () => Promise.resolve(returned) } as unknown as VerifierPipeline,
     store: new VerifierStore({ pool, tenant: 'tenant-a', log: () => undefined }),
     enabled: true,
@@ -279,7 +279,7 @@ describe('VerifierService.chat — decisions follow the bound verdict', () => {
       { status: 'approved', claims: [CONTRADICTED], latencyMs: 1 },
       { status: 'approved', claims: [VERIFIED], latencyMs: 1 },
     ];
-    const orchestrator = {
+    const agentRuntime = {
       agentId: 'default',
       markScreeningReentry: (): void => undefined,
       bindToolReplayLedger: () => () => undefined,
@@ -287,9 +287,9 @@ describe('VerifierService.chat — decisions follow the bound verdict', () => {
         runTurns += 1;
         return Promise.resolve({ answer: ANSWER, toolCalls: 1, iterations: 1 });
       },
-    } as unknown as Orchestrator;
+    } as unknown as AgentRuntime;
     const service = new VerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline: {
         verify: () => Promise.resolve(verdicts[Math.min(verifyCalls++, verdicts.length - 1)]),
       } as unknown as VerifierPipeline,

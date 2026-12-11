@@ -9,10 +9,10 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { startGateRunner } from '@idaria/knowledge-graph-neon/dist/gateReevaluation.js';
 import { KnowledgeGraphTool } from '@idaria/orchestrator';
 
-import { activate } from '../packages/harness-orchestrator-extras/src/plugin.js';
-import type { MemoryFeatureStatus } from '../packages/harness-orchestrator-extras/src/memoryFeatureStatus.js';
-import { createRecallRelevanceJudge } from '../packages/harness-orchestrator-extras/src/recallRelevanceJudge.js';
-import { TopicDetector } from '../packages/harness-orchestrator-extras/src/topicDetector.js';
+import { activate } from '../packages/harness-agent-runtime-extras/src/plugin.js';
+import type { MemoryFeatureStatus } from '../packages/harness-agent-runtime-extras/src/memoryFeatureStatus.js';
+import { createRecallRelevanceJudge } from '../packages/harness-agent-runtime-extras/src/recallRelevanceJudge.js';
+import { TopicDetector } from '../packages/harness-agent-runtime-extras/src/topicDetector.js';
 import {
   ModelServiceWithdrawnError,
 } from '../src/platform/modelGatewayServices.js';
@@ -23,7 +23,7 @@ import { fakePluginContext } from './_helpers/fakePluginContext.js';
 /**
  * ADR-0194 — embedding and model consumers follow provider changes live.
  *
- *  - #1815: orchestrator-extras resolves `embeddingClient@1` per call, so a
+ *  - #1815: agent-runtime-extras resolves `embeddingClient@1` per call, so a
  *    provider that appears, changes or goes away after `activate()` is seen
  *    by the topic detector and by the memory-feature status without a restart.
  *  - #1855: the recall relevance judge resolves `class:fast` per call.
@@ -69,7 +69,7 @@ describe('#1815 — the topic detector embeds through the provider active at cal
   });
 });
 
-describe('#1815 — orchestrator-extras activate() follows the embedding provider live', () => {
+describe('#1815 — agent-runtime-extras activate() follows the embedding provider live', () => {
   it('reports topic detection on as soon as a provider is published, without reactivating', async () => {
     const fake = fakePluginContext({
       services: {
@@ -286,7 +286,7 @@ describe('#2298 — a per-caller factory registration is retractable', () => {
   });
 });
 
-describe('#1815 — the orchestrator resolves the embedding client per call', () => {
+describe('#1815 — the agent runtime resolves the embedding client per call', () => {
   async function graphWithTurn(): Promise<InMemoryKnowledgeGraph> {
     const g = new InMemoryKnowledgeGraph();
     await g.ingestTurn({

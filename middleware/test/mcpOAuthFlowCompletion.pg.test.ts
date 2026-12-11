@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
-import { AgentGraphStore } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -29,7 +29,7 @@ before(async () => {
   await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
   await bootstrap.end();
   pool = new Pool({ connectionString: PG_URL, options: `-c search_path=${SCHEMA},public` });
-  await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+  await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
 });
 
 after(async () => {

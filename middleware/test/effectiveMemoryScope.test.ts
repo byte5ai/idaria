@@ -21,9 +21,9 @@ import assert from 'node:assert/strict';
 
 import {
   effectiveMemoryScope,
-  orchestratorMemoryScope,
+  agentMemoryScope,
   type MemoryAxes,
-} from '../packages/harness-orchestrator/src/registry/scopedMemoryStore.js';
+} from '../packages/harness-agent-runtime/src/registry/scopedMemoryStore.js';
 
 interface LogLine {
   readonly msg: string;
@@ -52,7 +52,7 @@ function channelAxes(ctxKey: string): MemoryAxes {
 // Golden comparison: the context-free branch is exactly today's behaviour.
 // ---------------------------------------------------------------------------
 
-test('context-free axes return byte-identical output to orchestratorMemoryScope', () => {
+test('context-free axes return byte-identical output to agentMemoryScope', () => {
   // Arrange — the compat anchor is the whole point of the fail-closed branch:
   // a turn that names no context must behave as it does today, not merely
   // "similarly".
@@ -61,8 +61,8 @@ test('context-free axes return byte-identical output to orchestratorMemoryScope'
     const effective = effectiveMemoryScope(slug, contextFreeAxes());
 
     // Assert
-    assert.deepStrictEqual(effective, orchestratorMemoryScope(slug));
-    assert.deepStrictEqual(effective, ['core', `orchestrator:${slug}:*`]);
+    assert.deepStrictEqual(effective, agentMemoryScope(slug));
+    assert.deepStrictEqual(effective, ['core', `private:${slug}:*`]);
   }
 });
 
@@ -71,7 +71,7 @@ test('context-free branch grants the agent tier read-WRITE (no ro: modifier)', (
   const scope = effectiveMemoryScope('public', contextFreeAxes());
 
   // Assert — operator UI / CLI turns must keep writing where they write today.
-  assert.ok(scope.includes('orchestrator:public:*'));
+  assert.ok(scope.includes('private:public:*'));
   assert.ok(!scope.some((p) => p.startsWith('ro:')));
 });
 
@@ -88,7 +88,7 @@ test('a context-free axes object cannot smuggle context patterns in', () => {
   const scope = effectiveMemoryScope('public', axes);
 
   // Assert
-  assert.deepStrictEqual(scope, orchestratorMemoryScope('public'));
+  assert.deepStrictEqual(scope, agentMemoryScope('public'));
 });
 
 // ---------------------------------------------------------------------------
@@ -102,14 +102,14 @@ test('a channel-context turn adds its tier and downgrades the agent tier to ro:'
   // Assert — §4 step 7, verbatim.
   assert.deepStrictEqual(scope, [
     'ro:core',
-    'ro:orchestrator:public:*',
+    'ro:private:public:*',
     'channel:teams~c1:*',
   ]);
 });
 
 test('the agent tier is read-only from context turns — the bare token never appears', () => {
   // Arrange — this is the leak channel the design exists to close: if
-  // `orchestrator:<slug>:*` survived without `ro:`, "note this globally" in
+  // `private:<slug>:*` survived without `ro:`, "note this globally" in
   // team A would be readable in team B on the next turn.
   const axes: MemoryAxes = {
     isContextFree: false,
@@ -121,8 +121,8 @@ test('the agent tier is read-only from context turns — the bare token never ap
   const scope = effectiveMemoryScope('public', axes);
 
   // Assert
-  assert.ok(!scope.includes('orchestrator:public:*'));
-  assert.ok(scope.includes('ro:orchestrator:public:*'));
+  assert.ok(!scope.includes('private:public:*'));
+  assert.ok(scope.includes('ro:private:public:*'));
 });
 
 test('team and channel tiers keep the narrowest-first order the axes gave them', () => {
@@ -140,7 +140,7 @@ test('team and channel tiers keep the narrowest-first order the axes gave them',
   // Assert
   assert.deepStrictEqual(scope, [
     'ro:core',
-    'ro:orchestrator:hr:*',
+    'ro:private:hr:*',
     'channel:teams~c1:*',
     'team:teams~acme:*',
   ]);
@@ -160,7 +160,7 @@ test('a personal-chat turn reaches the user tier and nothing else', () => {
   // Assert
   assert.deepStrictEqual(scope, [
     'ro:core',
-    'ro:orchestrator:public:*',
+    'ro:private:public:*',
     'user:telegram~4711:*',
   ]);
 });
@@ -204,7 +204,7 @@ test('duplicate context patterns collapse so the scope string stays canonical', 
   // Assert
   assert.deepStrictEqual(scope, [
     'ro:core',
-    'ro:orchestrator:public:*',
+    'ro:private:public:*',
     'channel:teams~c1:*',
     'team:teams~acme:*',
   ]);
@@ -221,7 +221,7 @@ test('patterns outside the three context tiers are dropped and logged', () => {
   // target, a raw path, a key smuggling a `:` to re-parse as another tier.
   const widening = [
     'core',
-    'orchestrator:other-agent:*',
+    'private:other-agent:*',
     'agent:other:*',
     'session:*',
     '/memories/*',
@@ -248,7 +248,7 @@ test('patterns outside the three context tiers are dropped and logged', () => {
     // That is precisely why an axis may not be trusted to name it.)
     assert.deepStrictEqual(
       scope,
-      ['ro:core', 'ro:orchestrator:public:*', 'channel:teams~c1:*'],
+      ['ro:core', 'ro:private:public:*', 'channel:teams~c1:*'],
       `pattern "${bad}" must not survive`,
     );
     assert.equal(lines.length, 1, `pattern "${bad}" must be logged`);
@@ -266,7 +266,7 @@ test('a context turn whose patterns are all unusable falls back to row 1', () =>
   const scope = effectiveMemoryScope('public', axes);
 
   // Assert
-  assert.deepStrictEqual(scope, orchestratorMemoryScope('public'));
+  assert.deepStrictEqual(scope, agentMemoryScope('public'));
 });
 
 test('a context turn with an empty pattern list falls back to row 1', () => {
@@ -274,7 +274,7 @@ test('a context turn with an empty pattern list falls back to row 1', () => {
   const scope = effectiveMemoryScope('public', { isContextFree: false, patterns: [] });
 
   // Assert
-  assert.deepStrictEqual(scope, orchestratorMemoryScope('public'));
+  assert.deepStrictEqual(scope, agentMemoryScope('public'));
 });
 
 test('malformed axes never throw on the message path', () => {
@@ -304,8 +304,8 @@ test('malformed axes never throw on the message path', () => {
       assert.ok(
         token === 'core' ||
           token === 'ro:core' ||
-          token === 'orchestrator:public:*' ||
-          token === 'ro:orchestrator:public:*' ||
+          token === 'private:public:*' ||
+          token === 'ro:private:public:*' ||
           /^(?:team|channel|user):[^:]+:\*$/.test(token),
         `unexpected token "${token}"`,
       );
@@ -321,7 +321,7 @@ test('a truthy-but-not-false isContextFree is treated as context-free', () => {
   const scope = effectiveMemoryScope('public', axes);
 
   // Assert
-  assert.deepStrictEqual(scope, orchestratorMemoryScope('public'));
+  assert.deepStrictEqual(scope, agentMemoryScope('public'));
 });
 
 test('one agent never receives another agent slug in its scope', () => {
@@ -338,9 +338,9 @@ test('one agent never receives another agent slug in its scope', () => {
 
   // Assert — the isolation axis is agent × context: the same team on two
   // agents yields two scopes that share only `core` and the team tier.
-  assert.ok(a.includes('ro:orchestrator:agent-a:*'));
+  assert.ok(a.includes('ro:private:agent-a:*'));
   assert.ok(!a.some((p) => p.includes('agent-b')));
-  assert.ok(b.includes('ro:orchestrator:agent-b:*'));
+  assert.ok(b.includes('ro:private:agent-b:*'));
   assert.ok(!b.some((p) => p.includes('agent-a')));
 });
 
@@ -352,7 +352,7 @@ test('the returned scope is a fresh array — callers cannot mutate a shared one
   // Assert
   assert.deepStrictEqual(effectiveMemoryScope('public', channelAxes('teams~c1')), [
     'ro:core',
-    'ro:orchestrator:public:*',
+    'ro:private:public:*',
     'channel:teams~c1:*',
   ]);
 });
@@ -373,7 +373,7 @@ test('enforce-strict drops the agent tier from context turns entirely', () => {
 
   // Assert — not even read-only.
   assert.deepStrictEqual(scope, ['ro:core-notes', 'channel:teams~c1:*', 'team:teams~acme:*']);
-  assert.ok(!scope.some((p) => p.includes('orchestrator:')));
+  assert.ok(!scope.some((p) => p.includes('agent runtime:')));
 });
 
 test('enforce-strict with an unresolvable origin yields the agent-private scope and logs loudly', () => {
@@ -388,7 +388,7 @@ test('enforce-strict with an unresolvable origin yields the agent-private scope 
   });
 
   // Assert
-  assert.deepStrictEqual(scope, orchestratorMemoryScope('public'));
+  assert.deepStrictEqual(scope, agentMemoryScope('public'));
   assert.equal(lines.length, 1);
   assert.match(lines[0]!.msg, /\[security-audit\]/);
   assert.match(lines[0]!.msg, /no resolvable turn context/);
@@ -463,7 +463,7 @@ test('the default mode DOES audit a broken axes object', () => {
     const scope = effectiveMemoryScope('public', axes as MemoryAxes, { log });
 
     // Fail-closed either way — the fix is diagnosability, not the scope.
-    assert.deepStrictEqual(scope, orchestratorMemoryScope('public'));
+    assert.deepStrictEqual(scope, agentMemoryScope('public'));
 
     const audit = lines.filter((l) => l.msg.includes('[security-audit]'));
     if (reason === 'context-free') {
@@ -505,7 +505,7 @@ test('a frozen axes object is accepted (memoryAxesForOrigin freezes its result)'
   // Assert
   assert.deepStrictEqual(scope, [
     'ro:core',
-    'ro:orchestrator:public:*',
+    'ro:private:public:*',
     'channel:teams~c1:*',
   ]);
 });

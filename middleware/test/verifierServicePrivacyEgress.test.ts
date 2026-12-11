@@ -18,8 +18,8 @@ import type { SemanticAnswer } from '../packages/harness-channel-sdk/src/outgoin
 import {
   PROMPT_MASK_BLOCKED_ANSWER,
   SECURITY_QUARANTINE_NOTICE,
-} from '../packages/harness-orchestrator/src/orchestrator.js';
-import { mergePrivacyReceipts } from '../packages/harness-orchestrator/src/requestReceipts.js';
+} from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { mergePrivacyReceipts } from '../packages/harness-agent-runtime/src/requestReceipts.js';
 import {
   APPROVED,
   BLOCKED,
@@ -27,7 +27,7 @@ import {
   SILENT,
   TRUTH,
   failingPipeline,
-  stubOrchestrator,
+  stubAgentRuntime,
   turn,
   verdicts,
 } from './_helpers/verifierEgressStub.js';
@@ -47,7 +47,7 @@ function passTurn(answer: string, pass: number): ChatTurnResult {
       durationMs: 1,
       status: 'success',
       iterations: 1,
-      orchestratorToolCalls: [],
+      agentToolCalls: [],
       agentInvocations: [
         {
           index: 0,
@@ -69,13 +69,13 @@ function deliveredPass(answer: SemanticAnswer): string | undefined {
 
 describe('VerifierService.chat — privacy egress', () => {
   it('verifies through the turn’s privacy view, then finalizes once and attaches that receipt', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Die Rechnung RE-1 beträgt 100 €.')],
       handOver: true,
       privacyActive: true,
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
     const input: ChatTurnInput = { userMessage: 'Wie hoch ist RE-1?' };
 
     const answer = await service.chat(input);
@@ -88,14 +88,14 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('finalizes every turn exactly once across first sample, re-sample and retry', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('eins'), turn('zwei'), turn('drei')],
       handOver: true,
       privacyActive: true,
     });
     // first borderline → re-sample escalates to blocked → retry approved.
     const { pipeline } = verdicts([BORDERLINE, BLOCKED, APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'frage' });
 
@@ -117,13 +117,13 @@ describe('VerifierService.chat — privacy egress', () => {
 
   for (const mode of ['shadow', 'enforce'] as const) {
     it(`still finalizes once when the verifier pipeline throws (${mode})`, async () => {
-      const { orchestrator, state } = stubOrchestrator({
+      const { agentRuntime, state } = stubAgentRuntime({
         results: [turn('Die Rechnung RE-1 beträgt 100 €.')],
         handOver: true,
         privacyActive: true,
       });
       const service = new VerifierService({
-        orchestrator,
+        agentRuntime,
         pipeline: failingPipeline(),
         enabled: true,
         mode,
@@ -141,14 +141,14 @@ describe('VerifierService.chat — privacy egress', () => {
   }
 
   it('sends a correction without truth values or value-bearing details', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Die Rechnung ist offen.'), turn('Die Rechnung ist bezahlt.')],
       handOver: true,
       privacyActive: true,
     });
     const { pipeline } = verdicts([BLOCKED, APPROVED]);
     const service = new VerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'enforce',
@@ -165,14 +165,14 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('withholds the retry when the turn’s masking would alter the hint', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Die Rechnung ist offen.'), turn('nie gesendet')],
       handOver: true,
       privacyActive: true,
       continuation: (_i, r) => ({ wireAnswer: r.answer, maskWouldAlter: true }),
     });
     const { pipeline } = verdicts([BLOCKED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'Ist die Rechnung offen?' });
 
@@ -182,7 +182,7 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('never returns a still-blocked retry answer that carries unresolved placeholders', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [passTurn('Erste Antwort.', 0), passTurn('Zweite Antwort mit Platzhalter.', 1)],
       handOver: true,
       privacyActive: true,
@@ -190,7 +190,7 @@ describe('VerifierService.chat — privacy egress', () => {
     });
     const { pipeline } = verdicts([BLOCKED, BLOCKED]);
     const service = new VerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'enforce',
@@ -233,8 +233,8 @@ describe('VerifierService.chat — privacy egress', () => {
       readonly withholdRetry?: boolean;
       readonly retry?: 'blocked-unresolved';
       readonly maxRetries?: number;
-    }): { service: VerifierService; state: ReturnType<typeof stubOrchestrator>['state'] } {
-      const { orchestrator, state } = stubOrchestrator({
+    }): { service: VerifierService; state: ReturnType<typeof stubAgentRuntime>['state'] } {
+      const { agentRuntime, state } = stubAgentRuntime({
         results: [
           passTurn(FIRST, 0),
           passTurn(RESAMPLE, 1),
@@ -250,7 +250,7 @@ describe('VerifierService.chat — privacy egress', () => {
       });
       const { pipeline } = verdicts([BORDERLINE, BLOCKED, BLOCKED]);
       const service = new VerifierService({
-        orchestrator,
+        agentRuntime,
         pipeline,
         enabled: true,
         mode: 'enforce',
@@ -312,7 +312,7 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('still finalizes every turn when the retry run throws', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Die Rechnung ist offen.')],
       handOver: true,
       privacyActive: true,
@@ -320,7 +320,7 @@ describe('VerifierService.chat — privacy egress', () => {
     });
     const { pipeline } = verdicts([BLOCKED]);
     const service = new VerifierService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'enforce',
@@ -342,14 +342,14 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('a first run that throws still leaves the request one row with its receipt', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Die Rechnung ist offen.')],
       handOver: true,
       privacyActive: true,
       throwOnRun: 0,
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     await assert.rejects(service.chat({ userMessage: 'frage' }), /turn failed/);
 
@@ -360,13 +360,13 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('fails closed: a shield without a handed-over view means no verification', async () => {
-    const { orchestrator } = stubOrchestrator({
+    const { agentRuntime } = stubAgentRuntime({
       results: [turn('Die Rechnung RE-1 beträgt 100 €.')],
       handOver: false,
       privacyActive: true,
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'frage' });
 
@@ -376,7 +376,7 @@ describe('VerifierService.chat — privacy egress', () => {
 
   it('verifies a server-rendered answer by its prose only — never the rendered rows', async () => {
     const rendered = 'Offene Posten von «PERSON_1»:\n\n| Kunde | Betrag |\n| Acme GmbH | 100 € |';
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn(rendered, { answerSource: 'privacy-render', maskedValues: ['Acme GmbH'] })],
       handOver: true,
       privacyActive: true,
@@ -387,7 +387,7 @@ describe('VerifierService.chat — privacy egress', () => {
       }),
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'Tabelle bitte' });
 
@@ -404,7 +404,7 @@ describe('VerifierService.chat — privacy egress', () => {
   it('a rendered answer whose prose is contradicted re-renders once and delivers the corrected render', async () => {
     const first = 'Alle 3 Posten sind bezahlt.\n\n| Kunde | Betrag |';
     const second = '3 Posten sind offen.\n\n| Kunde | Betrag |';
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [
         turn(first, { answerSource: 'privacy-render' }),
         turn(second, { answerSource: 'privacy-render' }),
@@ -414,7 +414,7 @@ describe('VerifierService.chat — privacy egress', () => {
       continuation: (i) => ({ wireAnswer: i === 0 ? 'Alle 3 Posten sind bezahlt.' : '3 Posten sind offen.' }),
     });
     const { pipeline, inputs } = verdicts([BLOCKED, APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'Offene Posten?' });
 
@@ -435,7 +435,7 @@ describe('VerifierService.chat — privacy egress', () => {
   for (const mode of ['shadow', 'enforce'] as const) {
     it(`releases a system-data-only rendered answer unverified, as system data (${mode})`, async () => {
       const rendered = '| Kunde | Betrag |\n| Acme GmbH | 100 € |';
-      const { orchestrator, state } = stubOrchestrator({
+      const { agentRuntime, state } = stubAgentRuntime({
         results: [turn(rendered, { answerSource: 'privacy-render', maskedValues: ['Acme GmbH'] })],
         handOver: true,
         privacyActive: true,
@@ -444,7 +444,7 @@ describe('VerifierService.chat — privacy egress', () => {
       const { pipeline, inputs } = verdicts([APPROVED]);
       const lines: string[] = [];
       const service = new VerifierService({
-        orchestrator,
+        agentRuntime,
         pipeline,
         enabled: true,
         mode,
@@ -464,7 +464,7 @@ describe('VerifierService.chat — privacy egress', () => {
   }
 
   it('withholds a rendered answer it has no view of and that is not system data (rendered failure)', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [
         turn('Error: odoo unreachable', { answerSource: 'privacy-render', answerIsError: true }),
       ],
@@ -473,7 +473,7 @@ describe('VerifierService.chat — privacy egress', () => {
       continuation: () => ({ wireAnswer: undefined }),
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'Tabelle bitte' });
 
@@ -484,14 +484,14 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('skips a turn whose continuation has no view (privacy refusal) and still attaches its receipt', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Antwort mit 100 €.')],
       handOver: true,
       privacyActive: true,
       continuation: () => ({ wireAnswer: undefined }),
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'frage' });
 
@@ -501,13 +501,13 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('covers a routine-shaped caller (scheduler / conductor) the same way', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Routine erledigt: 3 Rechnungen über 100 € offen.')],
       handOver: true,
       privacyActive: true,
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     await service.chat({
       userMessage: 'Scheduled run: perform your configured routine.',
@@ -522,13 +522,13 @@ describe('VerifierService.chat — privacy egress', () => {
     const envelope =
       '__mcp_input_reply__ {"correlationId":"x","inputResponses":{"password":"private-secret-value"}}';
     for (const shield of [false, true]) {
-      const { orchestrator } = stubOrchestrator({
+      const { agentRuntime } = stubAgentRuntime({
         results: [turn('Rechnung INV/2026/0042 ist verbucht.')],
         handOver: shield,
         privacyActive: shield,
       });
       const { pipeline, inputs } = verdicts([APPROVED]);
-      const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+      const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
       await service.chat({ userMessage: envelope });
 
@@ -538,13 +538,13 @@ describe('VerifierService.chat — privacy egress', () => {
   });
 
   it('without a shield the wrapper behaves as before (no hand-over, raw verification)', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       results: [turn('Die Rechnung RE-1 beträgt 100 €.')],
       handOver: false,
       privacyActive: false,
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const answer = await service.chat({ userMessage: 'frage' });
 
@@ -565,14 +565,14 @@ describe('VerifierService.chat (enforce) — server-composed notices', () => {
     ['screening quarantine', SECURITY_QUARANTINE_NOTICE],
   ] as const) {
     it(`releases the ${label} unverified and still finalizes the turn once`, async () => {
-      const { orchestrator, state } = stubOrchestrator({
+      const { agentRuntime, state } = stubAgentRuntime({
         results: [turn(notice)],
         handOver: true,
         privacyActive: true,
         continuation: () => ({ wireAnswer: undefined }),
       });
       const { pipeline, inputs } = verdicts([APPROVED]);
-      const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+      const service = new VerifierService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
       const answer = await service.chat({ userMessage: 'frage' });
 

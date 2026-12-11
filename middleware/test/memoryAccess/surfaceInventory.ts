@@ -10,7 +10,7 @@
  *             `<…>routes.register(prefix, …)` (plugin routes)
  *   tools     `<…>nativeToolRegistry|tools.<register|registerHandler>(name, …)`,
  *             `registerNativeTool(name, …)`, and the kernel tools the
- *             orchestrator dispatches itself (`name === X_TOOL_NAME`)
+ *             agent runtime dispatches itself (`name === X_TOOL_NAME`)
  *   accessors every method of every object-typed member of `PluginContext`
  *             (type checker over `@idaria/plugin-api`)
  *
@@ -65,7 +65,7 @@ export function routesAndTools(): Pick<Surfaces, 'routes' | 'tools'> {
   for (const file of sourceFiles()) {
     const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const rel = path.relative(MIDDLEWARE_ROOT, file);
-    const isOrchestrator = rel === 'packages/harness-orchestrator/src/orchestrator.ts';
+    const isAgentRuntime = rel === 'packages/harness-agent-runtime/src/agentRuntime.ts';
     const visit = (n: ts.Node): void => {
       if (ts.isCallExpression(n) && n.arguments.length > 0) {
         const a0 = n.arguments[0]!;
@@ -100,7 +100,7 @@ export function routesAndTools(): Pick<Surfaces, 'routes' | 'tools'> {
         }
       }
       if (
-        isOrchestrator &&
+        isAgentRuntime &&
         ts.isBinaryExpression(n) &&
         n.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
         n.left.getText(sf) === 'name' &&

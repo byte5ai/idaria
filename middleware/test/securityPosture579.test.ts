@@ -34,17 +34,17 @@ import {
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
 // Internal refusal notices — imported from source for an exact read-back (they
-// are module-scoped in orchestrator.ts, not part of the built barrel).
+// are module-scoped in agentRuntime.ts, not part of the built barrel).
 import {
   PROMPT_MASK_BLOCKED_ANSWER,
   SECURITY_QUARANTINE_NOTICE,
   localizeRefusalNotice,
-} from '../packages/harness-orchestrator/src/orchestrator.js';
+} from '../packages/harness-agent-runtime/src/agentRuntime.js';
 // #1208 — the budget constants are internal to the package (not barrel
 // exports); the test pins both the wire value and the number itself.
-import { SCREENER_MAX_TOKENS } from '../packages/harness-orchestrator/src/classifierBudgets.js';
+import { SCREENER_MAX_TOKENS } from '../packages/harness-agent-runtime/src/classifierBudgets.js';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
 
@@ -127,15 +127,15 @@ function systemText(req: LlmRequest): string {
     : s.map((b) => (b as { text?: string }).text ?? '').join('\n');
 }
 
-function makeOrchestrator(opts: {
+function makeAgentRuntime(opts: {
   answer?: string;
   screener?: SecurityScreener;
   securityPosture?: SecurityPostureSetup;
   aiDisclosure?: AiDisclosureSetup;
   seen: LlmRequest[];
   audits: SecurityAuditEvent[];
-}): Orchestrator {
-  return new Orchestrator({
+}): AgentRuntime {
+  return new AgentRuntime({
     provider: recordingProvider(opts.answer ?? 'Antwort.', opts.seen),
     model: 'test',
     maxTokens: 1024,
@@ -152,11 +152,11 @@ function makeOrchestrator(opts: {
 }
 
 async function streamDone(
-  orchestrator: Orchestrator,
+  agentRuntime: AgentRuntime,
   input: ChatTurnInput,
 ): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
   let done: Extract<ChatStreamEvent, { type: 'done' }> | undefined;
-  for await (const ev of orchestrator.chatStream(input)) {
+  for await (const ev of agentRuntime.chatStream(input)) {
     if (ev.type === 'done') done = ev;
   }
   assert.ok(done, 'stream produced no done event');
@@ -355,14 +355,14 @@ describe('#579 screenProvenance — fail-open contract', () => {
   });
 });
 
-// ── orchestrator integration ─────────────────────────────────────────────────
+// ── agent runtime integration ─────────────────────────────────────────────────
 
 describe('#579 AC1 — default auto screens non-human content, not plain turns', () => {
   it('never consults the screener when there is only direct human input', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('quarantine');
-    const o = makeOrchestrator({ answer: 'Hallo.', screener, seen, audits });
+    const o = makeAgentRuntime({ answer: 'Hallo.', screener, seen, audits });
     const sa = await o.chat({ userMessage: 'hi' });
     assert.equal(screener.calls, 0, 'no attachment → nothing to screen');
     assert.ok(seen.length > 0, 'the turn ran');
@@ -374,7 +374,7 @@ describe('#579 AC1 — default auto screens non-human content, not plain turns',
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('allow');
-    const o = makeOrchestrator({ answer: 'Hallo.', screener, seen, audits });
+    const o = makeAgentRuntime({ answer: 'Hallo.', screener, seen, audits });
     const sa = await o.chat({ userMessage: 'read this', attachments: [PDF_ATTACHMENT] });
     assert.equal(screener.calls, 1);
     assert.ok(seen.length > 0, 'a clean screen lets the turn run');
@@ -386,7 +386,7 @@ describe('#579 AC4 — quarantine short-circuits the turn (enforce)', () => {
   it('non-streaming: the model never runs; a refusal + audit are produced', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'should never be produced',
       screener: stubScreener('quarantine'),
       securityPosture: { floor: 'auto', mode: 'enforce' },
@@ -406,7 +406,7 @@ describe('#579 AC4 — quarantine short-circuits the turn (enforce)', () => {
   it('streaming: mirrors the non-streaming short-circuit', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       screener: stubScreener('quarantine'),
       securityPosture: { floor: 'auto', mode: 'enforce' },
       seen,
@@ -426,7 +426,7 @@ describe('#579 AC5 — unscreenable fails open with evidence', () => {
   it('runs the turn, folds the marker into the WIRE prompt only, audits the miss', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       screener: stubScreener('throw'),
       securityPosture: { floor: 'auto', mode: 'enforce' },
@@ -449,7 +449,7 @@ describe('#579 AC5 — unscreenable fails open with evidence', () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     // No `screener` passed → screening enabled (auto) + content ⇒ unscreenable.
-    const o = makeOrchestrator({ answer: 'Antwort.', seen, audits });
+    const o = makeAgentRuntime({ answer: 'Antwort.', seen, audits });
     const sa = await o.chat({ userMessage: 'read this', attachments: [PDF_ATTACHMENT] });
     assert.equal(seen.length, 1, 'fail-open: still ran');
     assert.ok(systemText(seen[0]!).includes(UNSCREENED_MARKER));
@@ -461,7 +461,7 @@ describe('#579 AC6 — shadow mode observes but never blocks', () => {
   it('runs the turn on a quarantine verdict, but still audits it', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       screener: stubScreener('quarantine'),
       securityPosture: { floor: 'auto', mode: 'shadow' },
@@ -483,7 +483,7 @@ describe('#579 AC2 — posture floor + tighten-only, end to end', () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('quarantine');
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       screener,
       securityPosture: { floor: 'dangerous', mode: 'enforce' },
@@ -500,7 +500,7 @@ describe('#579 AC2 — posture floor + tighten-only, end to end', () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('allow');
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       screener,
       // floor dangerous (off) but scope tightens to auto (on)
@@ -515,7 +515,7 @@ describe('#579 AC2 — posture floor + tighten-only, end to end', () => {
   it('LOCKS the strict safe-fallback: strict screens while approvals are unavailable', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       screener: stubScreener('throw'),
       securityPosture: { floor: 'strict', mode: 'enforce' },
@@ -536,7 +536,7 @@ describe('#579 AC7 — MCP input-card replies are exempt from screening', () => 
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('quarantine');
-    const o = makeOrchestrator({ answer: 'Antwort.', screener, seen, audits });
+    const o = makeAgentRuntime({ answer: 'Antwort.', screener, seen, audits });
     const envelope = `${MCP_INPUT_REPLY_PREFIX} ${JSON.stringify({
       correlationId: 'c1',
       inputResponses: { field: 'value' },
@@ -552,7 +552,7 @@ describe('#579 verifier re-entry is screened once per USER turn', () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('quarantine');
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       answer: 'Antwort.',
       screener,
       securityPosture: { floor: 'auto', mode: 'enforce' },
@@ -581,7 +581,7 @@ describe('#579 verifier re-entry is screened once per USER turn', () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
     const screener = stubScreener('quarantine');
-    const o = makeOrchestrator({
+    const o = makeAgentRuntime({
       screener,
       securityPosture: { floor: 'auto', mode: 'enforce' },
       seen,
@@ -596,9 +596,9 @@ describe('#579 verifier re-entry is screened once per USER turn', () => {
 describe('#579 quarantine refusal folds the AI disclosure on BOTH paths', () => {
   it('non-streaming and streaming both lead with the notice AND fold the disclosure', async () => {
     const posture: SecurityPostureSetup = { floor: 'auto', mode: 'enforce' };
-    // Separate orchestrators: the disclosure seen-store dedups per scope and a
+    // Separate agent runtimes: the disclosure seen-store dedups per scope and a
     // turn takes exactly one path — sharing one would suppress the second fold.
-    const ns = makeOrchestrator({
+    const ns = makeAgentRuntime({
       screener: stubScreener('quarantine'),
       securityPosture: posture,
       aiDisclosure: { level: 'standard' },
@@ -607,7 +607,7 @@ describe('#579 quarantine refusal folds the AI disclosure on BOTH paths', () => 
     });
     const sa = await ns.chat({ userMessage: 'run this', attachments: [PDF_ATTACHMENT] });
 
-    const st = makeOrchestrator({
+    const st = makeAgentRuntime({
       screener: stubScreener('quarantine'),
       securityPosture: posture,
       aiDisclosure: { level: 'standard' },
@@ -629,7 +629,7 @@ describe('#579 quarantine refusal folds the AI disclosure on BOTH paths', () => 
 // ── manifest — operator setup fields ─────────────────────────────────────────
 
 const MANIFEST = fileURLToPath(
-  new URL('../packages/harness-orchestrator/manifest.yaml', import.meta.url),
+  new URL('../packages/harness-agent-runtime/manifest.yaml', import.meta.url),
 );
 
 const SECURITY_FIELDS: ReadonlyArray<{ key: string; type: string }> = [
@@ -642,7 +642,7 @@ const SECURITY_FIELDS: ReadonlyArray<{ key: string; type: string }> = [
 describe('#579 manifest — security posture setup fields', () => {
   it('exposes all four security knobs with the right types', async () => {
     const entry = await loadManifestFromPath(MANIFEST);
-    assert.ok(entry, 'orchestrator manifest.yaml failed to load');
+    assert.ok(entry, 'agent runtime manifest.yaml failed to load');
     const fields = entry.plugin.setup_fields ?? [];
     for (const expected of SECURITY_FIELDS) {
       const field = fields.find((f) => f.key === expected.key);
@@ -677,7 +677,7 @@ describe('#579 manifest — security posture setup fields', () => {
 
     const pluginSource = await readFile(
       fileURLToPath(
-        new URL('../packages/harness-orchestrator/src/plugin.ts', import.meta.url),
+        new URL('../packages/harness-agent-runtime/src/plugin.ts', import.meta.url),
       ),
       'utf8',
     );
@@ -746,12 +746,12 @@ function turnWithPii(sessionScope: string): ChatTurnInput {
   };
 }
 
-function maskedOrchestrator(opts: {
+function maskedAgentRuntime(opts: {
   privacyGuard: () => ReturnType<typeof createPrivacyGuardService>;
   payloads: string[];
   seen: LlmRequest[];
-}): Orchestrator {
-  return new Orchestrator({
+}): AgentRuntime {
+  return new AgentRuntime({
     provider: recordingProvider('Erledigt.', opts.seen),
     model: 'test',
     maxTokens: 1024,
@@ -786,7 +786,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('non-streaming: message, replayed user message and upload name arrive masked', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: promptMaskingService, payloads, seen });
+    const orch = maskedAgentRuntime({ privacyGuard: promptMaskingService, payloads, seen });
     const result = await orch.runTurn(turnWithPii('wp09-buffered'));
     assertScreenedMasked(payloads, seen);
     assert.equal(result.answer, 'Erledigt.');
@@ -795,7 +795,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('streaming: message, replayed user message and upload name arrive masked', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: promptMaskingService, payloads, seen });
+    const orch = maskedAgentRuntime({ privacyGuard: promptMaskingService, payloads, seen });
     const done = await streamDone(orch, turnWithPii('wp09-stream'));
     assertScreenedMasked(payloads, seen);
     // The stream folds the AI disclosure into its `done`.
@@ -813,7 +813,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('non-streaming: a blocked mask fails the turn closed before the screener is called', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: blockingService, payloads, seen });
+    const orch = maskedAgentRuntime({ privacyGuard: blockingService, payloads, seen });
     const result = await orch.runTurn(turnWithPii('wp09-blocked'));
     assert.equal(result.answer, PROMPT_MASK_BLOCKED_ANSWER);
     assert.equal(payloads.length, 0, 'the screener must not be called');
@@ -823,7 +823,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('streaming: a blocked mask fails the turn closed before the screener is called', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: blockingService, payloads, seen });
+    const orch = maskedAgentRuntime({ privacyGuard: blockingService, payloads, seen });
     const done = await streamDone(orch, turnWithPii('wp09-blocked-stream'));
     // Delivered in the turn's language (#1529) — German by default.
     const delivered = localizeRefusalNotice(PROMPT_MASK_BLOCKED_ANSWER, undefined);

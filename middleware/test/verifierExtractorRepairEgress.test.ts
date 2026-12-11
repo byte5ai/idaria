@@ -1,5 +1,5 @@
 /**
- * The claim extractor's repair attempt against the REAL Orchestrator, the
+ * The claim extractor's repair attempt against the REAL agent runtime, the
  * REAL privacy-guard service and the REAL verifier pipeline: the repair is a
  * request of its own — admitted through the turn's privacy view, booked in
  * the turn's one receipt (`verifierEgress.requests`), placeholders only on
@@ -104,7 +104,7 @@ function wired(opts: { unusable: number; mode: 'shadow' | 'enforce' }) {
     log: () => undefined,
   });
   const agent = new VerifierService({
-    orchestrator: orch,
+    agentRuntime: orch,
     pipeline,
     enabled: true,
     mode: opts.mode,

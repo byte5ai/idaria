@@ -7,7 +7,7 @@ import {
 } from '@idaria/verifier';
 
 // #130 — buildCorrectionPrompt must surface a dedicated postcondition
-// section so the orchestrator's retry knows the tool's output didn't
+// section so the agent runtime's retry knows the tool's output didn't
 // match its declared schema. This is parallel to the existing replay/
 // data sections but with its own remediation: re-call the tool with
 // corrected args (or pick a different tool) instead of restating the

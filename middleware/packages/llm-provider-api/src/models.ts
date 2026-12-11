@@ -17,7 +17,7 @@ export type ModelClass = 'fast' | 'balanced' | 'frontier';
 /** A functional role the host assigns a model to. Each role has a default
  *  class (see ROLE_DEFAULT_CLASS); the registry resolves role → class → model. */
 export type ModelRole =
-  | 'orchestrator'
+  | 'agent-runtime'
   | 'helper'
   | 'classifier'
   | 'verifier'

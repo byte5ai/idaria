@@ -13,7 +13,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
 import type { BindingRoomAccess, BindingRoomAccessResult } from '../src/routes/bindingRoomAccess.js';
@@ -68,7 +68,7 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
       '/api/v1/operator/channels',
       createOperatorChannelsRouter({
         getConfigStore: () => store,
-        getRegistry: () => ({ reload: async () => undefined }) as unknown as OrchestratorRegistry,
+        getRegistry: () => ({ reload: async () => undefined }) as unknown as AgentRuntimeRegistry,
         getDirectoryRegistry: () => new ChannelDirectoryRegistry(),
         roomAccess: () => roomAccess,
       }),

@@ -12,7 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createAudienceFloorProvider } from '../packages/harness-orchestrator/src/audienceFloorProvider.js';
+import { createAudienceFloorProvider } from '../packages/harness-agent-runtime/src/audienceFloorProvider.js';
 // Imported through the PACKAGE, not the source barrel. `audienceFloorProvider`
 // resolves `@idaria/channel-sdk` to `dist/`, and TypeScript treats the same
 // class reached via `src/` as a nominally different type — so a source-barrel
@@ -27,7 +27,7 @@ import {
   type GroupLookup,
   type GroupSource,
 } from '@idaria/channel-sdk';
-import type { ChatParticipant } from '../packages/harness-orchestrator/src/chatParticipants.js';
+import type { ChatParticipant } from '../packages/harness-agent-runtime/src/chatParticipants.js';
 
 const participant = (id: string): ChatParticipant => ({
   channelUserId: id,

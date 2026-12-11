@@ -6,7 +6,7 @@
  * `ingestRun`, which names no User-Cluster. Transcript and embeddings were
  * written; the Run / ToolCall nodes were not.
  *
- * Pinned against a REAL `Orchestrator` and a real in-memory knowledge graph;
+ * Pinned against a REAL `AgentRuntime` and a real in-memory knowledge graph;
  * only the model is scripted. Imported from SOURCE (one AsyncLocalStorage).
  */
 
@@ -15,17 +15,17 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   originChannelIdentity,
   resolveRunTraceOwner,
-} from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
+} from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
 import { REQUEST, scriptedModel, text } from './_helpers/replayTurnFixture.js';
-import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
-function orchestratorOver(graph: InMemoryKnowledgeGraph, responses: Parameters<typeof scriptedModel>[0]) {
+function agentRuntimeOver(graph: InMemoryKnowledgeGraph, responses: Parameters<typeof scriptedModel>[0]) {
   const model = scriptedModel(responses);
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
@@ -34,7 +34,7 @@ function orchestratorOver(graph: InMemoryKnowledgeGraph, responses: Parameters<t
     nativeToolRegistry: new NativeToolRegistry(),
     knowledgeGraph: graph,
   });
-  return { orchestrator, model };
+  return { agentRuntime, model };
 }
 
 const GROUP_ORIGIN = {
@@ -53,10 +53,10 @@ describe('a Teams turn files its run trace under the sender’s canonical cluste
 
   it('resolves each group participant to their own cluster, and ingestRun accepts it', async () => {
     const graph = new InMemoryKnowledgeGraph();
-    const { orchestrator } = orchestratorOver(graph, [text('Hallo Anna.'), text('Hallo Ben.')]);
+    const { agentRuntime } = agentRuntimeOver(graph, [text('Hallo Anna.'), text('Hallo Ben.')]);
 
-    const anna = await orchestrator.runTurn({ ...REQUEST, userId: 'aad-anna', origin: GROUP_ORIGIN });
-    const ben = await orchestrator.runTurn({ ...REQUEST, userId: 'aad-ben', origin: GROUP_ORIGIN });
+    const anna = await agentRuntime.runTurn({ ...REQUEST, userId: 'aad-anna', origin: GROUP_ORIGIN });
+    const ben = await agentRuntime.runTurn({ ...REQUEST, userId: 'aad-ben', origin: GROUP_ORIGIN });
 
     const resolve = async (aad: string) =>
       (await graph.resolveOrCreateChannelIdentity({ channelKind: 'teams', channelUserId: aad, aadObjectId: aad }))
@@ -84,16 +84,16 @@ describe('a Teams turn files its run trace under the sender’s canonical cluste
 
   it('control: an HTTP turn (no origin) keeps its canonical userId as before', async () => {
     const graph = new InMemoryKnowledgeGraph();
-    const { orchestrator } = orchestratorOver(graph, [text('Hallo.')]);
-    const result = await orchestrator.runTurn({ ...REQUEST, userId: 'idaria-user-1' });
+    const { agentRuntime } = agentRuntimeOver(graph, [text('Hallo.')]);
+    const result = await agentRuntime.runTurn({ ...REQUEST, userId: 'idaria-user-1' });
     assert.equal(result.runTrace?.userId, 'idaria-user-1');
   });
 
   it('files the trace without a user link when the identity cannot be resolved', async () => {
     const graph = new InMemoryKnowledgeGraph();
     graph.resolveOrCreateChannelIdentity = () => Promise.reject(new Error('graph down'));
-    const { orchestrator } = orchestratorOver(graph, [text('Hallo.')]);
-    const result = await orchestrator.runTurn({ ...REQUEST, userId: 'aad-anna', origin: GROUP_ORIGIN });
+    const { agentRuntime } = agentRuntimeOver(graph, [text('Hallo.')]);
+    const result = await agentRuntime.runTurn({ ...REQUEST, userId: 'aad-anna', origin: GROUP_ORIGIN });
     assert.equal(result.runTrace?.userId, undefined, 'no id no cluster carries');
   });
 });

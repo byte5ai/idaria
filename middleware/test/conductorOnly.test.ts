@@ -13,13 +13,13 @@ import {
   outsideConductorAction,
   outsideConductorActionGenerator,
   installConductorActionScope,
-} from '../packages/harness-orchestrator/src/conductorActionScope.js';
+} from '../packages/harness-agent-runtime/src/conductorActionScope.js';
 import {
   ConductorOnlyError,
   logConductorOnlyRefusal,
   resetConductorOnlyLogFold,
-} from '../packages/harness-orchestrator/src/conductorOnlyGate.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+} from '../packages/harness-agent-runtime/src/conductorOnlyGate.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { removedConductorOnlyTools, updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
 import { assertConductorOnlyDeclarations } from '../src/plugins/toolPluginRuntime.js';
 

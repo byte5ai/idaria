@@ -9,7 +9,7 @@ import {
   IDARIA_MCP_TOOL_PREFIX,
   buildCliToolGateArgv,
   buildGatedCliEnv,
-} from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
+} from '../../packages/harness-agent-runtime/src/cliSpawnGate.js';
 
 /**
  * The behavioural half of the CLI gate (#1017).

@@ -5,7 +5,7 @@ identity:
   name: "Plan Runner"
   version: "0.2.1"
   kind: "system-function"
-  domain: "orchestrator.plan-runner"
+  domain: "agent-runtime.plan-runner"
   description:
     en: "Writes down a plan for a task with several steps and tracks progress against those named steps, instead of trusting the model to remember them. A cheap check keeps it out of the way on simple questions."
     de: "Schreibt für eine Aufgabe mit mehreren Schritten einen Plan auf und verfolgt den Fortschritt anhand dieser benannten Schritte, statt sich darauf zu verlassen, dass das Modell sie behält. Eine günstige Vorprüfung hält es bei einfachen Fragen heraus."
@@ -157,7 +157,7 @@ setup:
 # since activation, not per turn (see handoff "Aufrufzähler des Accessors").
 # At 30 the gate alone used it up after about 30 turns, and planning then
 # stopped silently until the next activation. Same ceiling as the
-# ui-orchestrator for the same reason.
+# @idaria/ui-orchestrator for the same reason.
 # ---------------------------------------------------------------------------
 permissions:
   memory:

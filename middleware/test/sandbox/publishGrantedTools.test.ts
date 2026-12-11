@@ -6,12 +6,12 @@ import { resolveAgentComputerProfile } from '../../packages/harness-sandbox/src/
 import type { Sandbox, SandboxBackend } from '../../packages/harness-sandbox/src/sandbox.js';
 import { InMemoryPublishStore } from '../../packages/harness-publish/src/publishStore.js';
 import type { PublishRuntime } from '../../packages/harness-publish/src/publish.js';
-import { publishCapability } from '../../packages/harness-orchestrator/src/tools/publishAccess.js';
+import { publishCapability } from '../../packages/harness-agent-runtime/src/tools/publishAccess.js';
 import {
   createGrantCheckedPublishHandler,
   createGrantCheckedPublishRollbackHandler,
-} from '../../packages/harness-orchestrator/src/tools/publishGrantedTools.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/tools/publishGrantedTools.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 
 /**
  * Issue #581 P3 — the grant-checked tool wrappers, end to end: a real

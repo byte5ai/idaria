@@ -15,13 +15,13 @@ import { describe, it } from 'node:test';
 import type { ChatAgent } from '@idaria/channel-sdk';
 import type { PrivacyGuardService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
 
-import { type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
+import { type FastPathTriagePort } from '../packages/harness-agent-runtime/src/fastPathAgent.js';
 import {
   createSummaryBoundaryGuard,
   maskFigures,
   type SummaryBoundaryGuard,
   type SummaryBoundaryJudge,
-} from '../packages/harness-orchestrator/src/summaryBoundaryGuard.js';
+} from '../packages/harness-agent-runtime/src/summaryBoundaryGuard.js';
 import type { AnswerCache } from '../packages/harness-plugin-fast-path/src/answerCache.js';
 import type { PlannedQuery } from '../packages/harness-plugin-fast-path/src/index.js';
 import { PERSON_CANARY } from '../packages/harness-plugin-fast-path/src/exampleMasking.js';

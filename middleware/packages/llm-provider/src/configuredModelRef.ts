@@ -1,13 +1,13 @@
 /**
- * Resolution of CONFIGURED model refs (`ORCHESTRATOR_MODEL`, `HELPER_MODEL`,
+ * Resolution of CONFIGURED model refs (`AGENT_RUNTIME_MODEL`, `HELPER_MODEL`,
  * a manifest's `llm.prefers.model`, a plugin's `ctx.llm` request, …) to the
  * concrete vendor `modelId` a provider adapter can send.
  *
  * Every provider adapter sends `model` RAW. A class ref (`class:frontier`) or a
  * provider-qualified id (`anthropic:claude-opus-5`) that reaches the vendor API
  * unresolved is a 404 on every call (#296, #1079). This module is the ONE
- * resolver the orchestrator, the dynamic helpers, the verifier, the
- * orchestrator-extras and the plugin `ctx.llm` all share, so no call site can
+ * resolver the agent runtime, the dynamic helpers, the verifier, the
+ * agent-runtime-extras and the plugin `ctx.llm` all share, so no call site can
  * drift into its own partial resolution again.
  */
 import {
@@ -53,7 +53,7 @@ export function resolveConfiguredModel(
  * Resolve a model ref to the active provider's concrete bare `modelId`
  * (issue #296).
  *
- * Both the orchestrator main loop AND in-process helpers send `model` RAW to
+ * Both the agent runtime main loop AND in-process helpers send `model` RAW to
  * a single concrete provider adapter — there is no ref→modelId resolution in
  * the send path. The Admin picker stores a provider-qualified id
  * (`anthropic:claude-opus-4-8`) or a legacy alias (`opus`); sending either raw
@@ -127,7 +127,7 @@ export interface ResolveModelRefStrictOptions {
  * Resolve `ref` to a model id `providerId` can be sent — and NEVER return a
  * class ref (#1079).
  *
- *  - class ref → {@link resolveConfiguredModel} (the orchestrator's resolver:
+ *  - class ref → {@link resolveConfiguredModel} (the agent runtime's resolver:
  *    exact class, then nearest class, then any model of the provider); when the
  *    registry knows no model of the provider, `pinnedClassDefault`; when that
  *    has none either, throws {@link UnresolvedModelRefError}.

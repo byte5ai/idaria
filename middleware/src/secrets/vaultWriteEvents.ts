@@ -5,7 +5,7 @@
  * provider pool memoises a built provider (or a negative "no key" answer) per
  * provider id, and the shared host `anthropicClient` holds the key it was
  * built with. Neither saw a key change, so saving a key after a keyless boot
- * never armed the orchestrator and removing one revoked nothing.
+ * never armed the agent runtime and removing one revoked nothing.
  *
  * Several paths write credentials without passing a common helper (the admin
  * settings save, the runtime-secrets PATCH, install-time `setMany`, uninstall

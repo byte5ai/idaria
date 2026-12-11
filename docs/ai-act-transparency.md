@@ -58,7 +58,7 @@ abgeschaltet, ohne das je zu entscheiden.
 
 Deshalb wird die Kennzeichnung **hinter dem Modell** berechnet, im Ausgangs-Contract. Der
 Code sagt das ausdrücklich: `resolveTurnDisclosure`
-(`middleware/packages/harness-orchestrator/src/orchestrator.ts`) liest *nichts* aus
+(`middleware/packages/harness-agent-runtime/src/agentRuntime.ts`) liest *nichts* aus
 `assistantIdentity`, dem Identitäts-Override oder dem System-Prompt.
 
 ## 3. Was maschinenlesbar markiert wird
@@ -103,8 +103,8 @@ nicht.
 ## 5. Was der Betreiber konfigurieren kann
 
 idaria wird selbst gehostet. Die Abstufung der Kennzeichnung ist die Entscheidung des
-Betreibers, und der Code lässt sie zu. Setup-Felder des Orchestrator-Plugins
-(`packages/harness-orchestrator/src/plugin.ts`, `resolveAiDisclosureSetup`):
+Betreibers, und der Code lässt sie zu. Setup-Felder des Agent-runtime-Plugins
+(`packages/harness-agent-runtime/src/plugin.ts`, `resolveAiDisclosureSetup`):
 
 | Feld | Wirkung |
 |---|---|
@@ -147,7 +147,7 @@ gewählt und dokumentiert, aber ein Konsument muss beide kennen. Eine Vereinheit
 gibt es nicht.
 
 **Per-Kanal-Overrides greifen heute nicht überall.** Nur `teams`, `slack` und `telegram`
-liefern pro Turn einen `channelKind` (`orchestratorDispatcher.toChannelKind` ist die
+liefern pro Turn einen `channelKind` (`channelDispatcher.toChannelKind` ist die
 einzige Stelle, die ihn setzt). Ein Override für `email` oder `web` wird angenommen und
 angezeigt, wirkt aber nicht — diese Turns benutzen die globale Stufe. `/health` und das
 Operator-Dashboard weisen seit #648 ausdrücklich darauf hin.
@@ -272,13 +272,13 @@ More about idaria: idaria.ai
 | Thema | Pfad | Status |
 |---|---|---|
 | Carrier + Policy + Textkomposition (#643) | `middleware/packages/harness-channel-sdk/src/aiDisclosure.ts` | auf `main` |
-| Per-Turn-Auflösung (#644) | `middleware/packages/harness-orchestrator/src/orchestrator.ts` | auf `main` |
-| Setup-Felder (#644) | `middleware/packages/harness-orchestrator/src/plugin.ts` | auf `main` |
+| Per-Turn-Auflösung (#644) | `middleware/packages/harness-agent-runtime/src/agentRuntime.ts` | auf `main` |
+| Setup-Felder (#644) | `middleware/packages/harness-agent-runtime/src/plugin.ts` | auf `main` |
 | Office-Provenienz (#645) | `middleware/packages/harness-plugin-office/src/provenance.ts` | auf `main` |
 | PNG-Provenienz (#646) | `middleware/packages/harness-diagrams/src/pngTextChunk.ts` | auf `main` |
 | Envelope-Provenienz (#647) | `middleware/packages/harness-channel-sdk/src/provenance.ts` | auf `main` |
-| Haltung pro Kanal, `/health` + Dashboard (#648) | `middleware/packages/harness-orchestrator/src/aiDisclosurePosture.ts`, `middleware/src/health/disclosureHealth.ts` | auf `main` (PR #686, `79a68336`) |
-| Run-Trace als Telemetrie (#684) | `middleware/packages/harness-orchestrator/src/runTraceObservability.ts` | auf `main` (PR #685, `e859da9d`) |
+| Haltung pro Kanal, `/health` + Dashboard (#648) | `middleware/packages/harness-agent-runtime/src/aiDisclosurePosture.ts`, `middleware/src/health/disclosureHealth.ts` | auf `main` (PR #686, `79a68336`) |
+| Run-Trace als Telemetrie (#684) | `middleware/packages/harness-agent-runtime/src/runTraceObservability.ts` | auf `main` (PR #685, `e859da9d`) |
 
 Jeder oben genannte Pfad existiert auf `main`, und jede Aussage dieses Dokuments ist
 gegen diesen Stand verifiziert. Es gibt keine Vorwärtsverweise mehr.

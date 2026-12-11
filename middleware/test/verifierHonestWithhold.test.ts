@@ -41,13 +41,13 @@ import {
   summarise,
   withheldCauseOf,
   withheldLogLine,
-} from '../packages/harness-orchestrator/src/verifierVerdicts.js';
-import { knowledgeGraphRefsIn } from '../packages/harness-orchestrator/src/knowledgeGraphRefs.js';
-import { RunTraceCollector } from '../packages/harness-orchestrator/src/runTraceCollector.js';
+} from '../packages/harness-agent-runtime/src/verifierVerdicts.js';
+import { knowledgeGraphRefsIn } from '../packages/harness-agent-runtime/src/knowledgeGraphRefs.js';
+import { RunTraceCollector } from '../packages/harness-agent-runtime/src/runTraceCollector.js';
 import {
   extractFailedToolsCalled,
   extractKnowledgeGraphRefs,
-} from '../packages/harness-orchestrator/src/verifierTraceEvidence.js';
+} from '../packages/harness-agent-runtime/src/verifierTraceEvidence.js';
 
 // --- fixtures -----------------------------------------------------------
 
@@ -242,9 +242,9 @@ describe('a citation must name a source the turn actually returned', () => {
     assert.deepEqual(knowledgeGraphRefsIn('Error: graph down'), []);
   });
 
-  it('the run trace carries what orchestrator AND helper graph calls returned', () => {
+  it('the run trace carries what agent runtime AND helper graph calls returned', () => {
     const collector = new RunTraceCollector({ scope: 's', startedAt: '2026-10-07T09:00:00.000Z' });
-    collector.recordOrchestratorToolCall(
+    collector.recordAgentToolCall(
       { callId: 'a', toolName: 'query_knowledge_graph', durationMs: 1, isError: false },
       JSON.stringify({ hits: [{ turnId: TURN_REF }] }),
     );
@@ -345,8 +345,8 @@ describe('"no access" needs an access that actually failed', () => {
 
   it('reads the failed calls off the run trace', () => {
     const collector = new RunTraceCollector({ scope: 's', startedAt: '2026-10-07T09:00:00.000Z' });
-    collector.recordOrchestratorToolCall({ callId: 'a', toolName: 'memory', durationMs: 1, isError: false });
-    collector.recordOrchestratorToolCall({ callId: 'b', toolName: 'query_odoo_accounting', durationMs: 1, isError: true });
+    collector.recordAgentToolCall({ callId: 'a', toolName: 'memory', durationMs: 1, isError: false });
+    collector.recordAgentToolCall({ callId: 'b', toolName: 'query_odoo_accounting', durationMs: 1, isError: true });
     const trace = collector.finish({ iterations: 1, status: 'success', finishedAt: '2026-10-07T09:00:01.000Z' });
     assert.deepEqual(extractFailedToolsCalled(trace), ['query_odoo_accounting']);
   });
@@ -385,7 +385,7 @@ describe('a technical fault is reported as one', () => {
       ...base,
       answer: 'Erledigt.',
       toolPostconditionViolations: [
-        { toolName: 'query_odoo_accounting', callId: 'c1', agentContext: 'orchestrator', issues: ['amount: expected number'] },
+        { toolName: 'query_odoo_accounting', callId: 'c1', agentContext: 'agent-runtime', issues: ['amount: expected number'] },
       ],
     });
     assert.equal(verdict.status, 'blocked');

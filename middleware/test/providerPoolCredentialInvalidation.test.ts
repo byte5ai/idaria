@@ -1,5 +1,5 @@
 /**
- * #1080 — a credential written to the orchestrator's vault scope reaches the
+ * #1080 — a credential written to the agent runtime's vault scope reaches the
  * kernel provider pool: a key saved after a keyless boot arms the provider
  * without a restart, a rotation re-resolves, a removal revokes, and an API-key
  * change resets that provider's breaker.

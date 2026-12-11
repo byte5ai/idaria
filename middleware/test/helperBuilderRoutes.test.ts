@@ -25,7 +25,7 @@ import {
 import type {
   AgentGraphStore,
   ConfigStore,
-  OrchestratorRegistry,
+  AgentRuntimeRegistry,
   HelperRow,
   ToolGrantRow,
 } from '@idaria/orchestrator';
@@ -131,7 +131,7 @@ const registry = {
     slug === AGENT.slug
       ? {
           built: {
-            orchestrator: {
+            agentRuntime: {
               listDomainTools: () => state.domainTools,
               listNativeToolNames: () => state.natives,
               holdsNativeTool: (name: string) => state.natives.includes(name),
@@ -139,7 +139,7 @@ const registry = {
           },
         }
       : undefined,
-} as unknown as OrchestratorRegistry;
+} as unknown as AgentRuntimeRegistry;
 
 let server: Server;
 let base = '';

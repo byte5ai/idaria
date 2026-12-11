@@ -1,6 +1,6 @@
 import type { Router, Request, Response } from 'express';
 
-import type { AutoFixOrchestrator } from '../plugins/builder/autoFixOrchestrator.js';
+import type { AutoFixCoordinator } from '../plugins/builder/autoFixCoordinator.js';
 import type { DraftStore } from '../plugins/builder/draftStore.js';
 import type { SpecEventBus } from '../plugins/builder/specEventBus.js';
 
@@ -41,10 +41,10 @@ export interface BuilderEventsDeps {
   draftStore: DraftStore;
   bus: SpecEventBus;
   /** Option-C, C-4: opt-in. When provided, every SSE-connect arms the
-   *  AutoFixOrchestrator for this (draftId, userEmail) so backend-side
+   *  AutoFixCoordinator for this (draftId, userEmail) so backend-side
    *  failure-loops trigger Builder turns even before any operator
    *  click. Idempotent — re-mount/multi-tab is safe. */
-  autoFixOrchestrator?: AutoFixOrchestrator;
+  autoFixCoordinator?: AutoFixCoordinator;
   /** Session lifetime of an open stream. `index.ts` wires
    *  `evaluateSessionToken` with `requireAuth`'s deps and the kernel's
    *  revocation guard. */
@@ -122,8 +122,8 @@ export function registerBuilderEventsRoutes(
 
     // C-4: arm the AutoFix loop now that we know there is an active
     // operator session for this draft. ensureSubscribed is idempotent
-    // and never throws on its own; logging stays inside the orchestrator.
-    deps.autoFixOrchestrator?.ensureSubscribed(draftId, email);
+    // and never throws on its own; logging stays inside the agent runtime.
+    deps.autoFixCoordinator?.ensureSubscribed(draftId, email);
 
     let closed = false;
     const close = (): void => {

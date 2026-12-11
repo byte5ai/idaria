@@ -15,7 +15,7 @@ import {
   type HardClaim,
   type VerifierInput,
 } from '../packages/harness-verifier/src/index.js';
-import { summarise } from '../packages/harness-orchestrator/src/verifierVerdicts.js';
+import { summarise } from '../packages/harness-agent-runtime/src/verifierVerdicts.js';
 
 const CLAIM: HardClaim = {
   id: 'c_001',

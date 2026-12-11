@@ -19,7 +19,7 @@ import {
   runGraphMigrations,
 } from '@idaria/knowledge-graph-neon';
 
-import { createTopicClusteringService } from '../../packages/harness-orchestrator-extras/src/topicClustering.js';
+import { createTopicClusteringService } from '../../packages/harness-agent-runtime-extras/src/topicClustering.js';
 
 const TENANT = 'slice-11-smoke';
 

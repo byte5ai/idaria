@@ -114,7 +114,7 @@ describe('#133 E1 — Plan / PlanStep persistence (in-memory)', () => {
 
   // #133 (E8) — PLAN_OF back-link. onBeforeTurn materialises the plan before
   // the Turn node exists, so the link is established on a later (idempotent)
-  // re-ingest once the orchestrator hands the plugin the persisted Turn id.
+  // re-ingest once the agent runtime hands the plugin the persisted Turn id.
   describe('PLAN_OF back-link', () => {
     const ingestTurn = async (
       kg: InMemoryKnowledgeGraph,

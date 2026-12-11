@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import type { SqlTableDeclaration } from '@idaria/plugin-api';
 
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { deleteKeptObjectKeyPrefixes, recordKeptObjectKeyPrefix } from '../src/platform/keptObjectKeyPrefixes.js';
 import {
   createPersonDataDeclarationStore,
@@ -146,7 +146,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
     pool = new Pool({ connectionString: kernelUrl.toString(), max: 4, options: `-c search_path=${SCHEMA},public` });
     const role = await pool.query<{ su: boolean }>('SELECT rolsuper AS su FROM pg_roles WHERE rolname = current_user');
     assert.equal(role.rows[0]?.su, false, 'the kernel role of this suite is no superuser');
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     // CI applies every core migration twice: 0149 must be idempotent.
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0149_plugin_person_data_declarations.sql'), 'utf8'));
     for (const file of ['0013_teams_attachments.sql', '0031_teams_conversation_refs.sql']) {

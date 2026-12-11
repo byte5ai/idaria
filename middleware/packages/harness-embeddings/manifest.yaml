@@ -37,7 +37,7 @@ lifecycle:
 # withConcurrencyLimit + cosineSimilarity) into the plugin. Sub-Commit 2b
 # adds `provides: ["embeddingClient@1"]`, builds the client in activate()
 # and removes the pre-S+8.5 bridge in `src/index.ts`. From then on
-# consumer manifests (KG, later orchestrator-extras) must carry the
+# consumer manifests (KG, later agent-runtime-extras) must carry the
 # capability-ref in their `requires:` — otherwise the S+8.5 capability
 # hardening fires and drops them from the eligible set.
 # ---------------------------------------------------------------------------

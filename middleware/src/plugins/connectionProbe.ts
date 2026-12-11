@@ -11,7 +11,7 @@
  * out from a failed chat turn.
  *
  * The signal path was already complete and empty: `ctx.status` is wired to the
- * store badge, the detail banner AND the orchestrator's tool gate
+ * store badge, the detail banner AND the agent runtime's tool gate
  * (`PluginStatusRegistry.isReady`), but no plugin wrote to it. This module
  * supplies the missing writer — the kernel asking the plugin's own
  * `verifyConnection` export for a verdict at every activation, and translating
@@ -23,7 +23,7 @@
  *    never accuse them of holding a bad credential. This is the rule
  *    `providerCredentialVerifier.ts` carries for LLM keys, and it matters more
  *    here: a `rejected` verdict also withholds the plugin's tools from the
- *    orchestrator (#474's gate), so a misread outage silently strips tools
+ *    agent runtime (#474's gate), so a misread outage silently strips tools
  *    from the model.
  *  - **A probe can never fail an activation.** It runs after `activate()` has
  *    already succeeded, it is bounded, and every failure mode — throw, hang,

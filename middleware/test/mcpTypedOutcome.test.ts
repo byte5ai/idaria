@@ -8,9 +8,9 @@ import {
   type McpAuthProvider,
   type McpCallLogEntry,
   type McpServerConfig,
-} from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { InMemoryPendingMcpInputStore } from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/mcp/mcpClient.js';
+import { InMemoryPendingMcpInputStore } from '../packages/harness-agent-runtime/src/mcp/pendingMcpInput.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
 import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 
@@ -248,7 +248,7 @@ describe('McpManager typed call outcomes (ADR-0206)', () => {
 });
 
 describe('auditCaller (#1921)', () => {
-  it('names a helper, not the orchestrator that consulted it', () => {
+  it('names a helper, not the agent runtime that consulted it', () => {
     const c = auditCaller(
       { turnId: 't1', turnDate: 'd', agentSlug: 'fallback', mcpHelperName: 'helper' },
       undefined,

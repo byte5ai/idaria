@@ -2,7 +2,7 @@
  * #1033 W1 — a keyed, lazily built pool of LLM providers.
  *
  * Until now the process held ONE provider: `llm_provider` was read once at
- * orchestrator activation and every turn ran through it, which is why a
+ * agent runtime activation and every turn ran through it, which is why a
  * per-agent model on another provider was rejected at write time ("cross-
  * provider model selection is not supported"). A model policy with a primary
  * on one provider and a fallback on another needs both to be resolvable at

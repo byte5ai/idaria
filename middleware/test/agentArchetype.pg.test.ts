@@ -21,8 +21,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { archetypeOf, archetypeOmits } from '../packages/harness-orchestrator/src/registry/archetype.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { archetypeOf, archetypeOmits } from '../packages/harness-agent-runtime/src/registry/archetype.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'agentArchetype',

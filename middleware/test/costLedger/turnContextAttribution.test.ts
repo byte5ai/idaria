@@ -15,14 +15,14 @@ import {
   currentUsageContext,
   turnContext,
   usageContextFromTurn,
-} from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/turnContext.js';
 
 /**
  * #1098 — end-to-end wiring test for the attribution seam. The unit test in
  * `tokenUsageAttribution.test.ts` drives the recorder with a hand-registered
  * provider; this one installs `currentUsageContext` — the very function
  * `plugin.ts` registers — and proves a `recordUsage` call made inside the
- * orchestrator's own turn scope lands the turn's id/session on the row.
+ * agent runtime's own turn scope lands the turn's id/session on the row.
  *
  * Just as important is what must NOT be attributed: the outer scopes routes and
  * adapters open around a turn carry a placeholder `turnId` (`http-chat-<scope>`,
@@ -52,12 +52,12 @@ const MIDDLEWARE_ROOT = path.resolve(import.meta.dirname, '../..');
 const captured: CapturedQuery[] = [];
 initUsageRecorder(fakePool(captured));
 
-// The exact provider registered by the orchestrator (pinned below).
+// The exact provider registered by the agent runtime (pinned below).
 setUsageContextProvider(currentUsageContext);
 
 function metered(): void {
   recordUsage({
-    source: 'orchestrator',
+    source: 'agent-runtime',
     model: 'claude-sonnet-5',
     inputTokens: 100,
     outputTokens: 20,
@@ -75,7 +75,7 @@ async function onlyRow(): Promise<CapturedQuery> {
 }
 
 describe('#1098 — usageContextFromTurn only vouches for a real turn scope', () => {
-  it('attributes the orchestrator scope (turn id + sessionScope)', () => {
+  it('attributes the agent runtime scope (turn id + sessionScope)', () => {
     assert.deepEqual(
       usageContextFromTurn({ turnId: 't-1', turnDate: '2026-09-24', sessionScope: 's-1' }),
       { turnId: 't-1', sessionId: 's-1' },
@@ -103,11 +103,11 @@ describe('#1098 — usageContextFromTurn only vouches for a real turn scope', ()
 
   it('is the provider plugin.ts registers with the recorder', () => {
     const source = readFileSync(
-      path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'),
+      path.join(MIDDLEWARE_ROOT, 'packages/harness-agent-runtime/src/plugin.ts'),
       'utf8',
     );
     // A copy of the lambda in a test proves nothing about the wiring; this
-    // pins that the orchestrator registers the shared helper tested here.
+    // pins that the agent runtime registers the shared helper tested here.
     assert.match(source, /setUsageContextProvider\(\s*currentUsageContext\s*\)/);
   });
 });
@@ -132,7 +132,7 @@ describe('#1098 — recordUsage picks up the real ambient turn context', () => {
 
   it("writes NULL ids inside chat.ts's placeholder scope (verifier / claude-cli path)", async () => {
     // What the verifier and the subscription runtime see: the route's outer
-    // scope, with the orchestrator's inner scope already closed (or never open).
+    // scope, with the agent runtime's inner scope already closed (or never open).
     await turnContext.run(
       { turnId: 'http-chat-http-default', turnDate: '2026-09-21' },
       async () => {
@@ -158,7 +158,7 @@ describe('#1098 — recordUsage picks up the real ambient turn context', () => {
     assert.equal(row.params[COL.sessionId], null);
   });
 
-  it("the orchestrator's inner scope wins over the placeholder around it", async () => {
+  it("the agent runtime's inner scope wins over the placeholder around it", async () => {
     await turnContext.run({ turnId: 'http-chat-s', turnDate: '2026-09-21' }, () =>
       turnContext.run(
         { turnId: 'turn-inner', turnDate: '2026-09-21', sessionScope: 's' },

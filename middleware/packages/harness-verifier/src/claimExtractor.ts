@@ -24,7 +24,7 @@ import { citationAnchors, stripCitationMarkers } from './citationMarkers.js';
 import { verbatimSpans } from './verbatimSpan.js';
 
 /**
- * Extracts structured factual claims from an orchestrator answer via a
+ * Extracts structured factual claims from an agent runtime answer via a
  * Haiku tool-use call. `tool_choice` forces the call; the schema itself is
  * enforced by strict tool use (`strict: true`, constrained decoding) where
  * the model supports it — a forced call alone did not stop Haiku 4.5 from

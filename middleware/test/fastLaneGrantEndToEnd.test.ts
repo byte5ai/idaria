@@ -15,10 +15,10 @@ import { type AgentTurnGrants } from '@idaria/orchestrator';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import { createFastPathService } from '../packages/harness-plugin-fast-path/src/service.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
@@ -127,10 +127,10 @@ function world(): World {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
   const grants: Record<string, AgentTurnGrants> = {
-    sales: buildForAgent(agentRow('sales'), deps, RUNTIME, undefined, [ODOO]).orchestrator,
-    plain: buildForAgent(agentRow('plain'), deps, RUNTIME, undefined, []).orchestrator,
+    sales: buildForAgent(agentRow('sales'), deps, RUNTIME, undefined, [ODOO]).agentRuntime,
+    plain: buildForAgent(agentRow('plain'), deps, RUNTIME, undefined, []).agentRuntime,
   };
 
   // The fast-path module's own plugin context: its `tools.invoke` is the call

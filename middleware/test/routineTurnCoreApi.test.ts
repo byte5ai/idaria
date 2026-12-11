@@ -326,7 +326,7 @@ describe('CoreApi.handleTurnStream — #1086 channel-agnostic routine principal'
 
     assert.equal(first.length, 2);
     assert.equal(second.length, 0); // exhausted, like the dispatcher's own generator
-    assert.equal(infos.length, 1); // and no second orchestrator turn was opened
+    assert.equal(infos.length, 1); // and no second agent runtime turn was opened
   });
 
   it('exits the scope when the turn ends — no leak onto the async chain', async () => {

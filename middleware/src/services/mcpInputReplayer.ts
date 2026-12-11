@@ -11,7 +11,7 @@
  * reconnected without them.
  *
  * A server the operator deleted between the two turns returns `undefined`,
- * which the orchestrator surfaces as "no longer reachable".
+ * which the agent runtime surfaces as "no longer reachable".
  */
 
 import {

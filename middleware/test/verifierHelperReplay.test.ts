@@ -14,7 +14,7 @@
  *    scope, so the dataset bridge still carries real rows;
  *  - an inner call the first run did not make abandons the whole re-entry.
  *
- * Drives the REAL `Orchestrator`, `LocalHelper` and `VerifierService`; only
+ * Drives the REAL `AgentRuntime`, `LocalHelper` and `VerifierService`; only
  * the two models, the pipeline and the store are scripted. All values are
  * synthetic.
  */
@@ -24,9 +24,9 @@ import { describe, it } from 'node:test';
 
 import type { LocalHelperTool } from '@idaria/plugin-api';
 
-import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
-import type { OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
-import { createDomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { LocalHelper } from '../packages/harness-agent-runtime/src/localHelper.js';
+import type { AgentRuntimeOptions } from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { createDomainTool } from '../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
 import {
   REQUEST,
   maskingPrivacy,
@@ -48,13 +48,13 @@ const ANSWER = 'Erledigt: die Adresse von Partner 42 ist aktualisiert.';
 interface HelperRig {
   readonly writes: unknown[];
   readonly subModel: ReturnType<typeof scriptedModel>;
-  readonly options: Partial<OrchestratorOptions>;
+  readonly options: Partial<AgentRuntimeOptions>;
 }
 
 /** A domain tool `ask_crm` backed by a LocalHelper with one inner write. */
 function crmHelper(
   subResponses: Parameters<typeof scriptedModel>[0],
-  extra: Partial<OrchestratorOptions> = {},
+  extra: Partial<AgentRuntimeOptions> = {},
   postcondition = false,
 ): HelperRig {
   const writes: unknown[] = [];
@@ -102,7 +102,7 @@ describe('VerifierService — a re-entry replays a helper’s inner writes', () 
     const t = verifiedTurn({
       responses: [...parentRun(), ...parentRun()],
       verdicts: [blocked(), approved()],
-      orchestrator: rig.options,
+      agentRuntime: rig.options,
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -121,7 +121,7 @@ describe('VerifierService — a re-entry replays a helper’s inner writes', () 
     const t = verifiedTurn({
       responses: [...parentRun(), ...parentRun()],
       verdicts: [blocked(), approved()],
-      orchestrator: rig.options,
+      agentRuntime: rig.options,
     });
 
     await t.service.chat(REQUEST);
@@ -142,7 +142,7 @@ describe('VerifierService — a re-entry replays a helper’s inner writes', () 
     const t = verifiedTurn({
       responses: [...parentRun(), ...parentRun()],
       verdicts: [blocked(), approved()],
-      orchestrator: rig.options,
+      agentRuntime: rig.options,
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -170,7 +170,7 @@ describe('VerifierService — a re-entry replays a helper’s inner writes', () 
     const t = verifiedTurn({
       responses: [...parentRun(), ...parentRun()],
       verdicts: [blocked(), approved()],
-      orchestrator: rig.options,
+      agentRuntime: rig.options,
     });
 
     const sa = await t.service.chat(REQUEST);

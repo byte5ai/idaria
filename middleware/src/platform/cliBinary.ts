@@ -24,7 +24,7 @@ const CLAUDE_BACKEND_ID = 'claude';
  * The `claude` binary to spawn right now: runtime install dir, else PATH.
  *
  * The NAME comes from `CLI_BACKENDS` via {@link cliBackendBin}, not from a
- * literal here and not from the orchestrator's `DEFAULT_CLI_BINARY` — the
+ * literal here and not from the agent runtime's `DEFAULT_CLI_BINARY` — the
  * detector entry already owns it and `cliAuthService` already resolves through
  * it, so a second source in this layer would let a rename point login and
  * detection at one binary and every spawn at another.

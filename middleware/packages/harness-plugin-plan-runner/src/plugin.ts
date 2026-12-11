@@ -34,7 +34,7 @@ import { remapPlanSteps, TRACE_RESULT_HEAD, type TraceEntry } from './stepMapper
 /**
  * `@idaria/plugin-plan-runner` — #133 (plan-as-data) slices E2–E4.
  *
- * When enabled, subscribes to the orchestrator turn hooks (E0):
+ * When enabled, subscribes to the agent runtime turn hooks (E0):
  *   - onBeforeTurn: Haiku gate (E2) → materialise a Plan + PlanStep DAG (E1)
  *     before the turn executes.
  *   - onAfterToolCall: advance step status / record evidence (E3); on a tool
@@ -54,7 +54,7 @@ function summarise(toolName: string | undefined, result: string): string {
   return toolName ? `${toolName}: ${head}` : head;
 }
 
-/** Per-turn plan state + replan context, keyed by orchestrator turn id. */
+/** Per-turn plan state + replan context, keyed by agent runtime turn id. */
 interface TurnRecord {
   readonly plan: TurnPlanState;
   readonly planExternalId: string;
@@ -287,7 +287,7 @@ export async function activate(
     );
   }
 
-  // Per-turn plan state + replan context, keyed by orchestrator turn id.
+  // Per-turn plan state + replan context, keyed by agent runtime turn id.
   // Populated at onBeforeTurn (after materialisation) and drained at
   // onAfterTurn. An errored turn never fires onAfterTurn, so we evict stale
   // entries (TTL + hard cap) on each onBeforeTurn via pruneTurns().
@@ -311,7 +311,7 @@ export async function activate(
     }
   };
 
-  // #133 (E9) — build the `plan` annotation the orchestrator streams to the UI.
+  // #133 (E9) — build the `plan` annotation the agent runtime streams to the UI.
   // Reads the current step state from the graph so the snapshot reflects live
   // status. Never throws (a failed snapshot just means no UI update this tick).
   const planAnnotation = async (
@@ -341,7 +341,7 @@ export async function activate(
       hook: async (hookCtx, payload): Promise<void | TurnAnnotation[]> => {
         const userMessage = payload.userMessage?.trim();
         if (!userMessage) return;
-        // Per-orchestrator isolation: qualify the plan scope with the Agent
+        // Per-agent isolation: qualify the plan scope with the Agent
         // slug (same `graphScopeFor` formula SessionLogger uses for Turns) so
         // `listRecentPlans` recall stays per-Agent. `agentSlug` is undefined
         // on legacy boots → raw scope (the `default::` dual-clause covers it).
@@ -387,7 +387,7 @@ export async function activate(
         if (!result) {
           // The fast-path triage already classified the turn as one direct
           // answer or a single tool call: the gate would only re-decide that
-          // (and, for an open question, say PLAN for steps the orchestrator
+          // (and, for an open question, say PLAN for steps the agent runtime
           // then skips wholesale). Two model calls saved on the critical path.
           if (payload.routeHint === 'simple') {
             ctx.log('[plan-runner] skipped (fast-path routed simple)');
@@ -503,7 +503,7 @@ export async function activate(
         if (currentId === undefined) return;
 
         // Trigger (a) — tool failure → replan the remainder of the DAG. The
-        // orchestrator's `toolFailed` also covers a helper whose inner calls
+        // agent runtime's `toolFailed` also covers a helper whose inner calls
         // all failed; the `Error:` check is the fallback for older kernels.
         if (failed) {
           record.generation += 1;
@@ -603,7 +603,7 @@ export async function activate(
         const record = turns.get(hookCtx.turnId);
         if (!record) return;
         // E8 — the Turn node only exists once the session log lands, which is
-        // after our onBeforeTurn plan creation. Now that the orchestrator hands
+        // after our onBeforeTurn plan creation. Now that the agent runtime hands
         // us the persisted Turn id, re-ingest the (idempotent) Plan with it: this
         // writes the PLAN_OF back-link + sets `plan.props.turnId`, so the plan is
         // no longer a graph orphan and the chat UI can resolve it by turn id.

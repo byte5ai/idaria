@@ -39,7 +39,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 
 /** The grant tables from migration 0035 and the denial tables from 0037 (the
  *  store reads both), created directly so this suite does not depend on the
- *  multi-orchestrator migrator or another suite having run against the test DB
+ *  multi-agent migrator or another suite having run against the test DB
  *  first. Without the 0037 tables `directDenials` throws and
  *  `resolveCapabilities` answers `undefined`. */
 const SCHEMA = `

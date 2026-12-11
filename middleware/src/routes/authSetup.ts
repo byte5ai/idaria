@@ -198,7 +198,7 @@ async function checkAnthropicKey(
 /**
  * OB-61: seed the validated key and reactivate the consumers. #2313
  * (ADR-0215): the key is written once, into the kernel scope the provider
- * pool reads; the consumers are rebuilt in capture order (the orchestrator
+ * pool reads; the consumers are rebuilt in capture order (the agent runtime
  * last, #1394). A failure is logged but never rolls back the admin — the
  * operator must be able to sign in and re-seed on the LLM access page.
  */

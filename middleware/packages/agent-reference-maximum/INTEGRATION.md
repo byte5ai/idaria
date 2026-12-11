@@ -216,7 +216,7 @@ userMessage. Die Tool-Beschreibung sagt dem aufrufenden Agenten, dass er nie
 selbst eine Option wählt.
 
 **Kern-API**: das Tool returnt ein Ergebnis mit `_pendingUserChoice`-
-Schlüssel (`registerToolkit` serialisiert es als JSON), der Orchestrator parst
+Schlüssel (`registerToolkit` serialisiert es als JSON), die Agentenlaufzeit parst
 ihn und treibt den Short-Circuit:
 
 ```ts
@@ -233,14 +233,14 @@ return {
 };
 ```
 
-**Validation**: der Orchestrator (`parseToolEmittedChoice`) prüft
+**Validation**: die Agentenlaufzeit (`parseToolEmittedChoice`) prüft
 defensive: question muss non-empty string sein, options muss ≥1 valider
 Eintrag (`{label: string, value: string}`). Malformed payloads werden
 silent ignoriert — der Tool-Result fließt dann als Plain-Text in den
 nächsten Model-Turn.
 
 **Symmetrie zu `ask_user_choice`**: das Built-in-Tool `ask_user_choice`
-(orchestrator-internal) und das Plugin-Pattern hier laufen am Ende durch
+(agent-runtime-internal) und das Plugin-Pattern hier laufen am Ende durch
 denselben Short-Circuit. Channel-Adapter (Teams, web-ui) rendern beide
 identisch — kein neuer Render-Pfad nötig.
 

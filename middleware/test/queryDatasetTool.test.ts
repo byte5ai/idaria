@@ -9,9 +9,9 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 // straight from source, so importing the compiled package here would create
 // a SECOND module instance with its own AsyncLocalStorage, and turnContext
 // set in the test would never be visible inside the tool.
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import { resolveTurnOwnerIdentity } from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
-import { QueryDatasetTool } from '../packages/harness-orchestrator/src/tools/queryDatasetTool.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import { resolveTurnOwnerIdentity } from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
+import { QueryDatasetTool } from '../packages/harness-agent-runtime/src/tools/queryDatasetTool.js';
 
 // #430 fixup (reviewer round 5) — `QueryDatasetTool` now reads
 // `resolvedIdariaUserId`, not the raw `userId`. These existing tests treat
@@ -98,13 +98,13 @@ describe('QueryDatasetTool', () => {
   // id from `turnContext.current()?.userId` — those never match, so the
   // exact user/channel that just imported a dataset could never find it
   // again. Uses the SAME production resolution helper
-  // (`resolveTurnOwnerIdentity`) the orchestrator now calls once per turn,
+  // (`resolveTurnOwnerIdentity`) the agent runtime now calls once per turn,
   // and builds the turnContext the same shape a real channel turn gets
   // (`userId` = raw channel-native id, `resolvedIdariaUserId` = the
   // resolved canonical uuid) — not a hand-picked value that would pass even
   // if the real wiring were broken. Imports directly via
   // `KnowledgeGraph.ingestDataset` (full CSV-attachment wiring is covered
-  // by `orchestratorCsvDatasetIdentity.test.ts`) since `resolveOrCreate
+  // by `agentRuntimeCsvDatasetIdentity.test.ts`) since `resolveOrCreate
   // ChannelIdentity` is documented idempotent — a real import turn through
   // `ingestAttachments` would resolve to the exact same `idariaUserId`.
   it('finds a dataset imported by a channel turn when queried by the SAME channel turn', async () => {
@@ -112,7 +112,7 @@ describe('QueryDatasetTool', () => {
     const rawChannelUserId = 'aad-oid-channel-1';
     const channelIdentity = { channelKind: 'teams' as const, channelUserId: rawChannelUserId };
 
-    // What the orchestrator's per-turn resolution computes at turn start —
+    // What the agent runtime's per-turn resolution computes at turn start —
     // this is the identical call `runTurn`/`chatStream` make.
     // #568 widened the return to `{ idariaUserId, authSubjectKey }` so the one
     // round-trip also carries the IdP subject the MCP token is keyed on. The

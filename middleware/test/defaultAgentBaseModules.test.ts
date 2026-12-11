@@ -5,37 +5,37 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import {
   BASE_MODULE_TOOL_NAMES,
   classifiedKernelToolNames,
   isKernelCapabilityGrantId,
   isKernelToolGranted,
   kernelCapabilityGrantId,
-} from '../packages/harness-orchestrator/src/kernelCapabilities.js';
-import { MEMORY_TOOL_NAME } from '../packages/harness-orchestrator/src/registry/helperMemoryTool.js';
-import { KNOWLEDGE_GRAPH_TOOL_NAME } from '../packages/harness-orchestrator/src/knowledgeGraphTool.js';
-import { QUERY_DATASET_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/queryDatasetTool.js';
-import { CHAT_PARTICIPANTS_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/chatParticipantsTool.js';
-import { ASK_USER_CHOICE_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/askUserChoiceTool.js';
-import { SUGGEST_FOLLOW_UPS_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/suggestFollowUpsTool.js';
-import { READ_ATTACHMENT_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
-import { CONSULT_TOOL_NAME } from '../packages/harness-orchestrator/src/consultation/consultTool.js';
-import { EXECUTE_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/executeTool.js';
-import { PUBLISH_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/publishTool.js';
-import { PUBLISH_ROLLBACK_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/publishRollbackTool.js';
+} from '../packages/harness-agent-runtime/src/kernelCapabilities.js';
+import { MEMORY_TOOL_NAME } from '../packages/harness-agent-runtime/src/registry/helperMemoryTool.js';
+import { KNOWLEDGE_GRAPH_TOOL_NAME } from '../packages/harness-agent-runtime/src/knowledgeGraphTool.js';
+import { QUERY_DATASET_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/queryDatasetTool.js';
+import { CHAT_PARTICIPANTS_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/chatParticipantsTool.js';
+import { ASK_USER_CHOICE_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/askUserChoiceTool.js';
+import { SUGGEST_FOLLOW_UPS_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/suggestFollowUpsTool.js';
+import { READ_ATTACHMENT_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/readAttachmentTool.js';
+import { CONSULT_TOOL_NAME } from '../packages/harness-agent-runtime/src/consultation/consultTool.js';
+import { EXECUTE_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/executeTool.js';
+import { PUBLISH_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/publishTool.js';
+import { PUBLISH_ROLLBACK_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/publishRollbackTool.js';
 import {
   EDIT_PROCESS_TOOL_NAME,
   QUERY_PROCESSES_TOOL_NAME,
   RUN_STORED_PROCESS_TOOL_NAME,
   WRITE_PROCESS_TOOL_NAME,
-} from '../packages/harness-orchestrator/src/tools/processMemoryTool.js';
-import { TRANSCRIBE_RECORDING_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/transcribeRecordingTool.js';
-import { FIND_FREE_SLOTS_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/findFreeSlotsTool.js';
-import { BOOK_MEETING_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/bookMeetingTool.js';
+} from '../packages/harness-agent-runtime/src/tools/processMemoryTool.js';
+import { TRANSCRIBE_RECORDING_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/transcribeRecordingTool.js';
+import { FIND_FREE_SLOTS_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/findFreeSlotsTool.js';
+import { BOOK_MEETING_TOOL_NAME } from '../packages/harness-agent-runtime/src/tools/bookMeetingTool.js';
 import { MANAGE_ROUTINE_TOOL_NAME } from '../src/plugins/routines/manageRoutineTool.js';
 import { TRIGGER_TOOL_NAMES } from '../src/triggers/triggerTools.js';
 import { DELIVER_DATA_TOOL_NAME } from '../src/triggers/deliverDataTool.js';
@@ -120,7 +120,7 @@ test('kernel capability grant ids', () => {
   assert.equal(isKernelCapabilityGrantId('@idaria/integration-odoo'), false);
 });
 
-// --- the orchestrator ---------------------------------------------------
+// --- the agent runtime ---------------------------------------------------
 
 const ODOO_PLUGIN = '@idaria/integration-odoo';
 const ODOO_TOOL = 'odoo_version';
@@ -141,7 +141,7 @@ function agentRow(slug: string): AgentRow {
   } as AgentRow;
 }
 
-function setup(): { ran: string[]; deps: OrchestratorDeps } {
+function setup(): { ran: string[]; deps: AgentRuntimeDeps } {
   const registry = new NativeToolRegistry();
   const ran: string[] = [];
   const tool = (name: string, agentId?: string): void => {
@@ -167,17 +167,17 @@ function setup(): { ran: string[]; deps: OrchestratorDeps } {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
   return { ran, deps };
 }
 
-interface OrchestratorProbe {
+interface AgentRuntimeProbe {
   dispatchTool(n: string, i: unknown, o?: unknown, m?: unknown): Promise<string>;
   offeredToolNames(): ReadonlySet<string>;
 }
 
-function probe(built: ReturnType<typeof buildForAgent>): OrchestratorProbe {
-  return built.orchestrator as unknown as OrchestratorProbe;
+function probe(built: ReturnType<typeof buildForAgent>): AgentRuntimeProbe {
+  return built.agentRuntime as unknown as AgentRuntimeProbe;
 }
 
 test('a standard agent holds a kernel capability only through its grant', async () => {
@@ -236,7 +236,7 @@ test('an ownerless domain tool (MCP grant, helper) keeps the domain rule on the 
   let defaultSlug: string | undefined;
   const runtime = { ...RUNTIME, isInstanceDefault: (slug: string) => slug === defaultSlug };
   const built = buildForAgent(agentRow('vertrieb'), deps, runtime, undefined, []);
-  const orch = built.orchestrator as unknown as {
+  const orch = built.agentRuntime as unknown as {
     registerDomainTool(t: unknown): void;
     isToolGranted(name: string, pluginId: string | undefined, scope?: string): boolean;
   };

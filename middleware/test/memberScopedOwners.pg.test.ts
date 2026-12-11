@@ -14,8 +14,8 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 // ---------------------------------------------------------------------------
 // Member-scoped memory on the production backend: every read that can carry
 // conversation knowledge into a turn honours `audienceOwners`
-// (audience ⊆ owners) in SQL, exactly like the in-memory twin the orchestrator
-// scenario tests use (`orchestrator/memberScopedMemory.test.ts`).
+// (audience ⊆ owners) in SQL, exactly like the in-memory twin the agent runtime
+// scenario tests use (`agent runtime/memberScopedMemory.test.ts`).
 //
 // Skips (loudly) without a reachable pgvector Postgres — see issue #572.
 // ---------------------------------------------------------------------------

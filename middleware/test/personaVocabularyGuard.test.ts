@@ -47,7 +47,7 @@ function isHistory(file: string): boolean {
 const ALLOWED: Readonly<Record<string, { readonly lines: number; readonly why: string }>> = {
   // Detectors: the old word is what a third party may still send, so it stays
   // in the list of refused words next to the new one.
-  'packages/harness-orchestrator/src/workingModeIdentity.ts': { lines: 4, why: 'refused frontmatter key and phrases of a working mode' },
+  'packages/harness-agent-runtime/src/workingModeIdentity.ts': { lines: 4, why: 'refused frontmatter key and phrases of a working mode' },
   'src/routes/agentBuilder.ts': { lines: 1, why: 'refused request field of a working-mode request' },
   'src/plugins/pluginBoundary.ts': { lines: 2, why: 'refused manifest key of a plugin' },
   'src/plugins/builder/agentSpec.ts': { lines: 2, why: 'retired spec key that stored drafts still carry' },

@@ -21,24 +21,24 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { ChatSessionStore } from '../packages/harness-orchestrator/src/chatSessionStore.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { ChatSessionStore } from '../packages/harness-agent-runtime/src/chatSessionStore.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentPluginRow,
   AgentRow,
   ConfigSnapshot,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   computeMemoryScope,
-  OrchestratorRegistry,
+  AgentRuntimeRegistry,
   type PluginCapabilityLookup,
-} from '../packages/harness-orchestrator/src/registry/index.js';
+} from '../packages/harness-agent-runtime/src/registry/index.js';
 import {
   MemoryScopeViolation,
   ScopedMemoryStore,
-} from '../packages/harness-orchestrator/src/registry/scopedMemoryStore.js';
+} from '../packages/harness-agent-runtime/src/registry/scopedMemoryStore.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
   const names = new Set<string>();
@@ -51,7 +51,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(memoryStore: InMemoryMemoryStore): OrchestratorDeps {
+function deps(memoryStore: InMemoryMemoryStore): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -99,23 +99,23 @@ const lookup: PluginCapabilityLookup = {
   getMemoryScope: (id) => PLUGIN_SCOPES[id],
 };
 
-test('strict: computeMemoryScope is core + the Agent\'s own orchestrator tree', () => {
-  // Per-orchestrator isolation supersedes the old plugin-union model: the
+test('strict: computeMemoryScope is core + the Agent\'s own agent runtime tree', () => {
+  // Per-agent isolation supersedes the old plugin-union model: the
   // scope is fully determined by the Agent slug and never widens with plugins.
   assert.deepEqual([...computeMemoryScope('public')].sort(), [
     'core',
-    'orchestrator:public:*',
+    'private:public:*',
   ]);
   assert.deepEqual([...computeMemoryScope('marketing')].sort(), [
     'core',
-    'orchestrator:marketing:*',
+    'private:marketing:*',
   ]);
 });
 
-test('strict: orchestrator:<slug>:* grants the Agent its own tree, denies another\'s', async () => {
+test('strict: private:<slug>:* grants the Agent its own tree, denies another\'s', async () => {
   const inner = new InMemoryMemoryStore();
-  await inner.writeFile('/memories/orchestrators/public/plugins/p/n.md', 'mine');
-  await inner.writeFile('/memories/orchestrators/marketing/plugins/p/n.md', 'theirs');
+  await inner.writeFile('/memories/private/public/plugins/p/n.md', 'mine');
+  await inner.writeFile('/memories/private/marketing/plugins/p/n.md', 'theirs');
 
   const pub = new ScopedMemoryStore({
     agentSlug: 'public',
@@ -123,20 +123,20 @@ test('strict: orchestrator:<slug>:* grants the Agent its own tree, denies anothe
     inner,
   });
   assert.equal(
-    await pub.readFile('/memories/orchestrators/public/plugins/p/n.md'),
+    await pub.readFile('/memories/private/public/plugins/p/n.md'),
     'mine',
   );
-  // Another orchestrator's tree is invisible (soft-deny read) + write-denied.
+  // Another agent runtime's tree is invisible (soft-deny read) + write-denied.
   assert.equal(
-    await pub.fileExists('/memories/orchestrators/marketing/plugins/p/n.md'),
+    await pub.fileExists('/memories/private/marketing/plugins/p/n.md'),
     false,
   );
   await assert.rejects(
-    () => pub.readFile('/memories/orchestrators/marketing/plugins/p/n.md'),
+    () => pub.readFile('/memories/private/marketing/plugins/p/n.md'),
     MemoryScopeViolation,
   );
   await assert.rejects(
-    () => pub.writeFile('/memories/orchestrators/marketing/leak.md', 'no'),
+    () => pub.writeFile('/memories/private/marketing/leak.md', 'no'),
     MemoryScopeViolation,
   );
 });
@@ -279,7 +279,7 @@ test('T035: SessionConfigSnapshot.memoryScope matches the Agent\'s computed scop
     loadSnapshot: () => Promise.resolve(snap),
   } as unknown as ConfigStore;
 
-  const registry = new OrchestratorRegistry(fakeStore, deps(memoryStore), {
+  const registry = new AgentRuntimeRegistry(fakeStore, deps(memoryStore), {
     defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
     pluginLookup: lookup,
   });
@@ -289,13 +289,13 @@ test('T035: SessionConfigSnapshot.memoryScope matches the Agent\'s computed scop
   assert.ok(active);
   assert.deepEqual([...active.memoryScope].sort(), [
     'core',
-    'orchestrator:public:*',
+    'private:public:*',
   ]);
 
   const sessionSnap = registry.snapshotForAgent('public');
   assert.deepEqual([...sessionSnap!.memoryScope].sort(), [
     'core',
-    'orchestrator:public:*',
+    'private:public:*',
   ]);
 
   // Capture-on-first-use carries the scope through to the persisted session.
@@ -311,6 +311,6 @@ test('T035: SessionConfigSnapshot.memoryScope matches the Agent\'s computed scop
   );
   assert.deepEqual([...captured!.memoryScope].sort(), [
     'core',
-    'orchestrator:public:*',
+    'private:public:*',
   ]);
 });

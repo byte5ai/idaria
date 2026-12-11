@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import { EntityRefBus, type EntityRef } from '@idaria/plugin-api';
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type { VerifierVerdict } from '@idaria/verifier';
 import {
   flushUsageRecorder,
@@ -19,9 +19,9 @@ import {
   RunTraceCollector,
   SharedEntityRefs,
   turnEvidenceOf,
-} from '../packages/harness-orchestrator/src/runTraceCollector.js';
+} from '../packages/harness-agent-runtime/src/runTraceCollector.js';
 import { createVerifierHarness, USER_INPUT } from './_helpers/verifierServiceHarness.js';
-import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1571 — a verdict, its contradictions, its log lines and the verifier's
@@ -183,7 +183,7 @@ describe('#1571 — runWithUsageContext attributes rows written after the turn c
   });
 });
 
-describe('#1571 / #1574 — the turn evidence survives the real orchestrator paths', () => {
+describe('#1571 / #1574 — the turn evidence survives the real agent runtime paths', () => {
   const response = {
     content: [{ type: 'text', text: 'Antwort.' }],
     finishReason: 'stop',
@@ -203,8 +203,8 @@ describe('#1571 / #1574 — the turn evidence survives the real orchestrator pat
     }),
     classifyError: () => ({ retryable: false, kind: 'other' as const }),
   } as unknown as LlmProvider;
-  const make = (): Orchestrator =>
-    new Orchestrator({
+  const make = (): AgentRuntime =>
+    new AgentRuntime({
       provider,
       model: 'test',
       maxTokens: 256,

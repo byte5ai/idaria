@@ -3,7 +3,7 @@
  *
  * Every installed plugin that contributes tools picks up a synthetic
  * `_privacy_mode` setup field (kernel-injected by `extractSetupSchema`).
- * The operator selects how the orchestrator's dispatch hook should treat
+ * The operator selects how the agent runtime's dispatch hook should treat
  * raw tool results from that plugin:
  *
  *   - `guarded`  default — the plugin's raw results are interned behind the
@@ -14,7 +14,7 @@
  *                withheld instead, an MCP connect prompt passes as it is),
  *                see `privacyInternPolicy.ts` and `toolErrorRedaction.ts`
  *                in `@idaria/orchestrator`.
- *   - `bypass`   the orchestrator passes raw results through unmasked;
+ *   - `bypass`   the agent runtime passes raw results through unmasked;
  *                the LLM sees real values. Operator opt-in for sources
  *                the operator trusts AND whose shape v4 cannot usefully
  *                summarise (document-shaped pages, binary blobs, …).
@@ -30,13 +30,13 @@
  * Compliance override — the org-level env var
  * `IDARIA_PRIVACY_FORCE_GUARDED=true` clamps every plugin to `guarded`
  * regardless of operator settings, for the results the model gets — and for
- * the orchestrator's MCP-to-knowledge-graph ingestion: a server flagged for
+ * the agent runtime's MCP-to-knowledge-graph ingestion: a server flagged for
  * both ingestion and privacy bypass then stores a value-free digest of each
  * result instead of the raw result (`isMcpServerBypassInForce`,
  * docs/security-architecture.md §6f). UI MUST surface the override as a
  * "Locked by org policy" badge.
  *
- * The constants here are imported by both the orchestrator dispatch hook
+ * The constants here are imported by both the agent runtime dispatch hook
  * (to resolve the mode at dispatch time) AND the install service (to
  * inject the synthetic field into every plugin's setup schema).
  */
@@ -64,7 +64,7 @@ export const PRIVACY_MODE_DEFAULT: PrivacyMode = 'guarded';
 /**
  * Resolve the effective mode for a tool given (a) the plugin's stored
  * config and (b) the org-policy env var. Pure — no IO. Callable from the
- * orchestrator dispatch hook AND from tests with synthetic inputs.
+ * agent runtime dispatch hook AND from tests with synthetic inputs.
  *
  * `toolName` is consulted only for `per_tool` mode; ignored otherwise.
  */

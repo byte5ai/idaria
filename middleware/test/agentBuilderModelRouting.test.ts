@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { resolveAgentModelRouting } from '../packages/harness-orchestrator/src/registry/agentRuntime.js';
+import { resolveAgentModelRouting } from '../packages/harness-agent-runtime/src/registry/runModel.js';
 
 test('null / malformed → empty (platform default)', () => {
   assert.deepEqual(resolveAgentModelRouting(null), {});

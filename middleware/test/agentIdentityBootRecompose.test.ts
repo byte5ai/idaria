@@ -226,7 +226,7 @@ describe('recomposeStaleIdentities (#1100)', () => {
     assert.ok(h.logs.some((l) => l.includes('broken') && l.includes('db down')));
   });
 
-  it('is a logged no-op when the orchestrator agent store is not available', async () => {
+  it('is a logged no-op when the agent runtime agent store is not available', async () => {
     const h = harness([record('agent-1', { text: preClauseText(), family: 'sonnet' })]);
     const result = await recomposeStaleIdentities({
       identityStore: h.store,
@@ -260,7 +260,7 @@ describe('recomposeStaleIdentities (#1100)', () => {
 /**
  * The unit tests above call `recomposeStaleIdentities` directly, so they stay
  * green whatever `index.ts` does with it. Deleted, the stored prompts stay
- * stale; moved above the orchestrator's activation, `configStore` is not
+ * stale; moved above the agent runtime's activation, `configStore` is not
  * provided yet and the pass degrades to a 'skipped' log line. Pin the wiring
  * by reading `index.ts` — importing it boots the whole middleware (same style
  * as coreMigrationsBootWiring.test.ts).
@@ -269,10 +269,10 @@ describe('#1100 boot wiring — recomposeStaleIdentities in index.ts', () => {
   const indexSource = (): Promise<string> =>
     readFile(new URL('../src/index.ts', import.meta.url), 'utf8');
 
-  it('runs after orchestrator activation and before the registry hydration and listen', async () => {
+  it('runs after agent runtime activation and before the registry hydration and listen', async () => {
     const src = await indexSource();
     const order: readonly [string, string][] = [
-      ['await toolPluginRuntime.activateAllInstalled()', 'orchestrator plugin activation'],
+      ['await toolPluginRuntime.activateAllInstalled()', 'agent runtime plugin activation'],
       ['await recomposeStaleIdentities(', 'the boot recompose'],
       ['hydrateAgentRegistry(reg, {', 'the registry hydration'],
       ['createAppServer(app, terminalHandler).listen(', 'the HTTP listener'],
@@ -290,7 +290,7 @@ describe('#1100 boot wiring — recomposeStaleIdentities in index.ts', () => {
     }
   });
 
-  it('hands the pass the identity store, the orchestrator config store and its registry', async () => {
+  it('hands the pass the identity store, the agent runtime config store and its registry', async () => {
     const src = await indexSource();
     const call = /await recomposeStaleIdentities\(\{([\s\S]*?)\}\);/.exec(src);
     assert.ok(call, 'index.ts no longer awaits recomposeStaleIdentities({...}) — update this pin');
@@ -298,11 +298,11 @@ describe('#1100 boot wiring — recomposeStaleIdentities in index.ts', () => {
     assert.match(args, /identityStore:\s*agentIdentityStore\b/);
     assert.match(
       args,
-      /agentStore:\s*serviceRegistry\.get<MultiOrchestratorConfigStore>\('configStore'\)/,
+      /agentStore:\s*serviceRegistry\.get<AgentConfigStore>\('configStore'\)/,
     );
     assert.match(
       args,
-      /registry:\s*serviceRegistry\.get<MultiOrchestratorRegistry>\('orchestratorRegistry'\)/,
+      /registry:\s*serviceRegistry\.get<AgentRuntimeRegistry>\('agentRuntimeRegistry'\)/,
     );
     const storeIdx = src.indexOf('new AgentIdentityStore(graphPool)');
     assert.notEqual(storeIdx, -1, 'index.ts no longer constructs AgentIdentityStore(graphPool)');

@@ -17,7 +17,7 @@ export interface PluginLlmUsage {
  *
  * The plugin contract carries no cache counts, and plugin requests set no cache
  * markers, so 0 is the honest value. Turn ids come from the ambient turn
- * context when the call runs inside an orchestrator turn. A provider that
+ * context when the call runs inside an agent runtime turn. A provider that
  * records its own rows (`claude-cli`) is skipped so nothing is counted twice.
  */
 export function recordPluginLlmUsage(

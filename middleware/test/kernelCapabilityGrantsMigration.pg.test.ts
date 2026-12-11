@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
-import { KERNEL_CAPABILITY_IDS, kernelCapabilityGrantId } from '../packages/harness-orchestrator/src/kernelCapabilities.js';
+import { KERNEL_CAPABILITY_IDS, kernelCapabilityGrantId } from '../packages/harness-agent-runtime/src/kernelCapabilities.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({

@@ -7,7 +7,7 @@ import {
   parseToolEmittedStructuredPayload,
   parseToolEmittedCanvasTree,
   parseToolEmittedMutation,
-} from '../packages/harness-orchestrator/src/canvasSentinels.js';
+} from '../packages/harness-agent-runtime/src/canvasSentinels.js';
 
 /**
  * PR-7a — pure canvas-sentinel parsers + the deny-by-default `canvas-output`

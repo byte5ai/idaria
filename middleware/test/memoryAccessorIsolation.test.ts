@@ -1,9 +1,9 @@
 /**
- * Per-orchestrator plugin-memory isolation (`createMemoryAccessor`).
+ * Per-agent plugin-memory isolation (`createMemoryAccessor`).
  *
  * The SAME plugin invoked under two different Agents must write to two
- * disjoint trees (`/memories/orchestrators/<slug>/plugins/<pluginId>/`), so
- * Orchestrator A never sees Orchestrator B's plugin memory — even for a
+ * disjoint trees (`/memories/private/<slug>/plugins/<pluginId>/`), so
+ * AgentRuntime A never sees AgentRuntime B's plugin memory — even for a
  * plugin both Agents enable. Legacy `/memories/agents/<pluginId>/` data stays
  * readable for the default Agent only.
  */
@@ -41,11 +41,11 @@ test('same plugin under two Agents writes to disjoint trees', async () => {
 
   // Physically disjoint.
   assert.equal(
-    await store.readFile('/memories/orchestrators/agent-a/plugins/p/notes.md'),
+    await store.readFile('/memories/private/agent-a/plugins/p/notes.md'),
     'A-secret',
   );
   assert.equal(
-    await store.readFile('/memories/orchestrators/agent-b/plugins/p/notes.md'),
+    await store.readFile('/memories/private/agent-b/plugins/p/notes.md'),
     'B-secret',
   );
 
@@ -83,7 +83,7 @@ test('outside a turn the accessor falls back to the default Agent tree', async (
   });
   await acc.writeFile('boot.md', 'x');
   assert.equal(
-    await store.readFile('/memories/orchestrators/default/plugins/p/boot.md'),
+    await store.readFile('/memories/private/default/plugins/p/boot.md'),
     'x',
   );
 });
@@ -95,7 +95,7 @@ test('outside a turn the accessor falls back to the default Agent tree', async (
 // pin the same physical layout the accessor tests above do.
 // ---------------------------------------------------------------------------
 
-const SCOPE_A = '/memories/orchestrators/agent-a/plugins/p';
+const SCOPE_A = '/memories/private/agent-a/plugins/p';
 
 test('tool store: /memories/* maps into the plugin scope', async () => {
   const store = freshStore();
@@ -117,14 +117,14 @@ test('tool store: /memories/* maps into the plugin scope', async () => {
 
 test('tool store: non-/memories and traversal paths throw MemoryPathError', async () => {
   const store = freshStore();
-  await store.createFile('/memories/orchestrators/other/secret.md', 'S');
+  await store.createFile('/memories/private/other/secret.md', 'S');
   const view = createPluginMemoryToolStore({ pluginId: 'p', store });
   for (const bad of [
     '/etc/passwd',
     '/memoriesX/a.md',
     'memories/a.md',
-    '/memories/../orchestrators/other/secret.md',
-    '/memories/a/../../orchestrators/other/secret.md',
+    '/memories/../agentRuntimes/other/secret.md',
+    '/memories/a/../../agentRuntimes/other/secret.md',
     '/memories/a\u0000.md',
   ]) {
     await assert.rejects(() => view.readFile(bad), MemoryPathError, bad);
@@ -136,7 +136,7 @@ test('tool store: list maps entries back to /memories/...', async () => {
   const store = freshStore();
   await store.createFile(`${SCOPE_A}/one.md`, '1');
   await store.createFile(`${SCOPE_A}/dir/two.md`, '22');
-  await store.createFile('/memories/orchestrators/agent-a/secret.md', 'S');
+  await store.createFile('/memories/private/agent-a/secret.md', 'S');
   const view = createPluginMemoryToolStore({
     pluginId: 'p',
     store,
@@ -148,7 +148,7 @@ test('tool store: list maps entries back to /memories/...', async () => {
   assert.ok(paths.includes('/memories/dir/two.md'));
   assert.ok(paths.every((p) => p === '/memories' || p.startsWith('/memories/')));
   assert.ok(
-    paths.every((p) => !p.includes('orchestrators') && !p.includes('secret')),
+    paths.every((p) => !p.includes('private') && !p.includes('secret')),
   );
 });
 
@@ -194,7 +194,7 @@ test('tool store: legacy tree is a read-only fallback for the default Agent', as
   // …but writes land in the primary prefix, never in the legacy tree.
   await view.writeFile('/memories/old.md', 'new');
   assert.equal(
-    await store.readFile('/memories/orchestrators/default/plugins/p/old.md'),
+    await store.readFile('/memories/private/default/plugins/p/old.md'),
     'new',
   );
   assert.equal(await store.readFile('/memories/agents/p/old.md'), 'legacy');

@@ -1,6 +1,6 @@
 /**
  * #1992 / ADR-0220 — the answer language follows the user; the operator's
- * `answer_language` is only the fallback. Orchestrator code from SOURCE.
+ * `answer_language` is only the fallback. Agent runtime code from SOURCE.
  */
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -19,12 +19,12 @@ import {
   buildAnswerLanguageRule,
   parseAnswerLanguage,
   type AnswerLanguage,
-} from '../packages/harness-orchestrator/src/answerLanguage.js';
+} from '../packages/harness-agent-runtime/src/answerLanguage.js';
 import {
-  type OrchestratorDeps,
-} from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+  type AgentRuntimeDeps,
+} from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { buildAgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -83,7 +83,7 @@ function capturingProvider(captured: string[]): LlmProvider {
 
 async function systemPromptFor(answerLanguage: AnswerLanguage | undefined): Promise<string> {
   const captured: string[] = [];
-  const deps: OrchestratorDeps = {
+  const deps: AgentRuntimeDeps = {
     provider: capturingProvider(captured),
     knowledgeGraph: undefined as unknown as KnowledgeGraph,
     memoryStore: undefined as unknown as MemoryStore,
@@ -94,11 +94,11 @@ async function systemPromptFor(answerLanguage: AnswerLanguage | undefined): Prom
     privacyGuard: () => undefined,
     ...(answerLanguage ? { answerLanguage } : {}),
   };
-  const built = buildOrchestratorForAgent(
+  const built = buildAgentRuntime(
     { agentId: 'solo', model: 'test', maxTokens: 1024, maxToolIterations: 3 },
     deps,
   );
-  await built.orchestrator.chat({ userMessage: 'How many open invoices are there?' });
+  await built.agentRuntime.chat({ userMessage: 'How many open invoices are there?' });
   const first = captured[0];
   assert.ok(first !== undefined, 'provider never received a request');
   return first;

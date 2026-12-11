@@ -27,7 +27,7 @@ const USER_KEY = 'teams~user-marcel-dddd4444';
 const CHANNEL_ROOT = `/memories/contexts/${SLUG}/channel/${CHANNEL_KEY}`;
 const TEAM_ROOT = `/memories/contexts/${SLUG}/team/${TEAM_KEY}`;
 const USER_ROOT = `/memories/contexts/${SLUG}/user/${USER_KEY}`;
-const AGENT_ROOT = `/memories/orchestrators/${SLUG}`;
+const AGENT_ROOT = `/memories/private/${SLUG}`;
 
 const AT = new Date('2026-08-26T10:00:00.000Z');
 
@@ -209,12 +209,12 @@ describe('memoryPromote (operator tier promotion)', () => {
       },
       {
         req: baseRequest({
-          target: { tier: 'agent', path: '../../orchestrators/other-agent/stolen.md' },
+          target: { tier: 'agent', path: '../../agentRuntimes/other-agent/stolen.md' },
         }),
         code: 'invalid_path',
       },
       {
-        req: baseRequest({ target: { tier: 'agent', path: '/memories/orchestrators/other/x.md' } }),
+        req: baseRequest({ target: { tier: 'agent', path: '/memories/private/other/x.md' } }),
         code: 'invalid_path',
       },
       {
@@ -227,7 +227,7 @@ describe('memoryPromote (operator tier promotion)', () => {
       },
       {
         req: baseRequest({
-          source: { axis: 'channel', ctxKey: CHANNEL_KEY, path: '../../../orchestrators/other/x.md' },
+          source: { axis: 'channel', ctxKey: CHANNEL_KEY, path: '../../../agentRuntimes/other/x.md' },
         }),
         code: 'invalid_path',
       },

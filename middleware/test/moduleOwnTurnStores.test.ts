@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it } from 'node:test';
 
-import * as orchestratorIndex from '@idaria/orchestrator';
+import * as agentRuntimeIndex from '@idaria/orchestrator';
 import {
   cliProfileDir,
   currentEngineTurn,
@@ -118,7 +118,7 @@ describe('#2696 the remaining kernel slots are module-private', () => {
 
 describe('#2697 writers and openers are one-time boot handles', () => {
   it('the package index exports none of them', () => {
-    const index = orchestratorIndex as unknown as Record<string, unknown>;
+    const index = agentRuntimeIndex as unknown as Record<string, unknown>;
     for (const name of [
       'setGroupMembership',
       'setPrincipalGroups',

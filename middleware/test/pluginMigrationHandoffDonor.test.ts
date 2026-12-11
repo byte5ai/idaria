@@ -32,7 +32,7 @@ import {
 const MIDDLEWARE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_MIGRATOR = join(
   MIDDLEWARE_DIR,
-  'packages/harness-orchestrator/src/registry/migrator.ts',
+  'packages/harness-agent-runtime/src/registry/migrator.ts',
 );
 
 describe('#470 C11 donor ledger identity', () => {

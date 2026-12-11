@@ -6,24 +6,24 @@
  * instance its modules come from (each instance has its own mark).
  */
 
-import { Orchestrator as KernelOrchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { CliChatAgent as KernelCliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
-import { ToolDispatchService as KernelToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
-import { VerifierService as KernelVerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
-import { McpManager as KernelMcpManager } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '../../packages/harness-orchestrator/src/routing/channelResolver.js';
-import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { createCliHelper as kernelCreateCliHelper } from '../../packages/harness-orchestrator/src/cliHelper.js';
-import { wrapChatAgentWithFastPath as kernelWrapChatAgentWithFastPath } from '../../packages/harness-orchestrator/src/fastPathAgent.js';
-import { withIdentityGuard as kernelWithIdentityGuard } from '../../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
-import { managementChatAgent as kernelManagementChatAgent } from '../../packages/harness-orchestrator/src/management/managementChatAgent.js';
-import { wrapChatAgentWithUploadIngest as kernelWrapChatAgentWithUploadIngest } from '../../packages/harness-orchestrator/src/uploadIngest.js';
+import { AgentRuntime as KernelAgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { CliChatAgent as KernelCliChatAgent } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { ToolDispatchService as KernelToolDispatchService } from '../../packages/harness-agent-runtime/src/toolDispatchService.js';
+import { VerifierService as KernelVerifierService } from '../../packages/harness-agent-runtime/src/verifierService.js';
+import { McpManager as KernelMcpManager } from '../../packages/harness-agent-runtime/src/mcp/mcpClient.js';
+import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '../../packages/harness-agent-runtime/src/routing/channelResolver.js';
+import { buildAgentRuntime as kernelBuildAgentRuntime } from '../../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { createCliHelper as kernelCreateCliHelper } from '../../packages/harness-agent-runtime/src/cliHelper.js';
+import { wrapChatAgentWithFastPath as kernelWrapChatAgentWithFastPath } from '../../packages/harness-agent-runtime/src/fastPathAgent.js';
+import { withIdentityGuard as kernelWithIdentityGuard } from '../../packages/harness-agent-runtime/src/identityGuard/guardedChatAgent.js';
+import { managementChatAgent as kernelManagementChatAgent } from '../../packages/harness-agent-runtime/src/management/managementChatAgent.js';
+import { wrapChatAgentWithUploadIngest as kernelWrapChatAgentWithUploadIngest } from '../../packages/harness-agent-runtime/src/uploadIngest.js';
 import { markKernelBuilt } from './kernelBootHandlesSrc.js';
 
 export { markKernelBuilt };
 
-export class Orchestrator extends KernelOrchestrator {
-  constructor(...args: ConstructorParameters<typeof KernelOrchestrator>) {
+export class AgentRuntime extends KernelAgentRuntime {
+  constructor(...args: ConstructorParameters<typeof KernelAgentRuntime>) {
     super(...args);
     markKernelBuilt(this);
   }
@@ -63,8 +63,8 @@ export class ChannelResolver extends KernelChannelResolver {
   }
 }
 
-export const buildOrchestratorForAgent: typeof kernelBuildOrchestratorForAgent = (config, deps) =>
-  kernelBuildOrchestratorForAgent(config, { markKernelBuilt, ...deps });
+export const buildAgentRuntime: typeof kernelBuildAgentRuntime = (config, deps) =>
+  kernelBuildAgentRuntime(config, { markKernelBuilt, ...deps });
 
 export const createCliHelper: typeof kernelCreateCliHelper = (options) =>
   kernelCreateCliHelper({ markKernelBuilt, ...options });
