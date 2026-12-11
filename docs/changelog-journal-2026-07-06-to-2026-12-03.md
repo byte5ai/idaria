@@ -1,7 +1,7 @@
 # Engineering journal, 2026-07-06 to 2026-12-03 (frozen)
 
 This file is the `## [Unreleased]` block that `docs/CHANGELOG.md` carried until
-2026-12-03, moved here verbatim and frozen ([ADR-0380](adr/0380-changelog-entries-are-fragments-folded-by-hand.md)).
+2026-12-03, moved here verbatim and frozen ([ADR-0380](adr/REDIRECTS.md#0380)).
 It holds 700+ hand-written entries, newest first: the reasoning behind each change,
 written by whoever made it.
 
@@ -2900,7 +2900,7 @@ Neues Vertragsfeld `ChatTurnInput.toolsOff` (`@idaria/channel-sdk` 0.3.15,
 additiv): beide Orchestrator-Tool-Loops senden keine Tools und verweigern einen
 trotzdem gesendeten Tool-Aufruf vor dem Dispatch, die `claude-cli`-Runtime
 startet ohne Loopback-MCP-Server, der Fast Path reicht den Turn ungeprüft
-durch. Entscheidung: [ADR 0043](adr/0043-draft-previews-run-agent-steps-as-tool-less-turns.md).
+durch. Entscheidung: [ADR 0043](adr/REDIRECTS.md#0043).
 
 ### Fixed — Builder: one turn per draft, and Stop ends the turn on the server (#2214)
 
@@ -16497,7 +16497,7 @@ Three live defects in the MCP OAuth path, one migration
 - **Known consequence**: background-stream state is now visible only on
   `/chat`. `StreamToasts` was mounted in the root layout and rendered on every
   route; the tab strip renders only from the chat page. Accepted in
-  [ADR-0006](adr/0006-in-context-background-stream-surfacing.md).
+  [ADR-0006](adr/REDIRECTS.md#0006).
 
 ### Added — API keys as a first-class authentication method, with per-key scopes (#439)
 

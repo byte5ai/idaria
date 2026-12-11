@@ -1,94 +1,73 @@
 # 0016 — Least privilege by default; everything inside one agent's envelope
 
-## Status
-
-Accepted — superseded in part by [ADR-0366](0366-the-instance-default-agent-holds-only-the-base-modules.md) (the instance default agent holds only the base modules) and by [ADR-0462](0462-the-code-says-helper.md) (naming: sub-agents and internal helpers are helpers, `agent_helpers`)
-
 - **Date:** 2026-11-19
-- **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** auto-attach of plugins to the default agent (#1491, #1498)
+- **Deciders:** Owner (byte5); spec author iret77; instance default part: owner, 2026-12-01 (ADR 0366)
+- **Replaces:** auto-attach of plugins to the default agent (#1491, #1498)
 
-## Context and Problem Statement
+## Context
 
-First boot and every later install path attach every attachable plugin to the default
-agent, which also receives all unbound traffic. Whoever reaches that agent holds the
-master key to every connected third-party system. At the same time several mechanisms run
-"inside" an agent (DB sub-agents, persona skills, fast path) and some of them present
-themselves to users as if they were someone else.
+First boot and every later install path attached every attachable plugin to the default agent,
+which also received all unbound traffic: whoever reached it held the master key to every connected
+ERP, CRM, HR or mail system. Kernel-registered tools (sandbox code, publishing, process memory,
+routines, triggers, calendar, self-extension) were ungated for every agent, and a boot without a
+registry offered every tool. Sub-agents, persona skills and the fast path ran "inside" an agent,
+some presenting themselves as someone else, yet their cost and context isolation are worth keeping.
 
 What may an agent use, how is that set, and what may run inside one agent's turn?
 
-## Decision Drivers
-
-- Pilot customers connect real ERP, CRM, HR and mail systems; a super-agent out of the box
-  is unacceptable.
-- Operators must see each agent's reach at a glance.
-- Internal optimisations (cheaper models, isolated context, no full loop for simple data
-  questions) are valuable and must be kept.
-- Nothing inside an agent may speak as someone else or use more than the agent may.
-
 ## Considered Options
 
-- **A — No auto-attach; explicit grants; one envelope per agent; helpers inside it**
-- **B — Auto-attach with an opt-out per plugin**
-- **C — Role-based bundles** (predefined "admin", "sales" agent profiles with broad grants)
+- **A — Explicit grants for plugin and kernel capabilities; one envelope per agent, helpers
+  inside it; a base-only instance default.**
+- **B — Auto-attach with an opt-out per plugin:** convenient demos; lost because every forgotten
+  opt-out is a master key.
+- **C — Role-based bundles** ("admin", "sales" profiles with broad grants): faster setup; lost
+  because bundles drift toward broad access and reach becomes implicit again.
+- **D — A as first decided, where an agent with all-system access may become the instance default
+  after a confirmation, and only kernel tools get gated:** lost (ADR 0366)
+  because a confirmation does not shrink the blast radius: an unaddressed message still reaches
+  every system the default holds.
+- **E — Restrict the default agent by convention** (a UI warning): lost because nothing
+  stops an API call, an import or a forgotten click; the kernel is the only reliable place for a
+  security rule.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because least privilege must be the default, not a hardening step, and
+nothing inside an agent may speak as someone else or use more than the agent may.
 
-- **Envelope** ("no more, no less", INV-2): identity, instructions, personality,
-  boundaries, model policy, skills, capability grants and memory scope, capped by the
-  audience's rights. Every path that answers for an agent (including deterministic ones)
-  renders under its identity, boundaries and AI disclosure.
-- **No auto-attach.** Installing a capability plugin offers to grant it to agents the
-  operator picks; nothing is granted without that choice. No instance ships an agent with
-  access to every connected system; onboarding creates the first agent with an explicit
-  choice of capabilities.
-- **Reach** (every system an agent can read or write, read/write separated) is shown on the
-  agent page and in the directory. Granting all-system access or making such an agent a
-  default needs explicit confirmation and is audited.
-- **Audience provider on by default** (G15): the audience floor is always active.
-- **Internal helpers** run strictly inside the agent's envelope (same or narrower grants and
-  memory scope, a model the agent's policy allows, the agent's budget), have no name
-  towards people, and appear in the trace as the agent's own work:
-  - **DB sub-agents** (`agent_subagents`) → internal helpers; never listed as consulted
-    agents; Agent Builder canvas node "helper".
-  - **Persona skills** → **working modes**: per-turn selection kept, the skill loads
-    beneath the fixed identity; UI says "mode: X", never "answering as X".
-  - **Fast path** → the agent's **fast lane**: agent fixed first, planner, learned plans
-    and cache as its helpers, answer under its identity, per-agent switch, boundary check
-    before a data action runs.
-- Anything that needs another envelope is a consultation
-  ([ADR-0018](0018-consultation-instead-of-delegation.md)).
+An agent's envelope is its identity, instructions, personality, boundaries, model policy, skills,
+capability grants and memory scope, capped by the audience's rights; every path that answers for
+it renders under its identity, boundaries and AI disclosure. Nothing is granted by installing; the
+administrator picks agents, including the first one's capabilities at onboarding. Kernel
+tools that write, execute, publish or start later work are kernel capabilities, granted, audited
+and refused like plugin grants; a kernel tool on no list is refused (fail closed). Every
+agent's reach (read and write separated) is shown in the UI, and granting all-system access or
+making such an agent a per-user or per-channel default needs a confirmation and is audited. The
+instance default agent, and every surface without its own agent, holds only the fixed base
+modules: no system outside the instance, no write outside the agent's envelope, no code, no
+publishing, nothing that runs later; the kernel refuses grants to it. Adding a base module changes
+this decision. Helpers, working modes and the
+fast lane run inside the agent's envelope, have no name towards people and show in the
+trace as the agent's work. The audience floor is on by default. Anything that needs another
+envelope is a consultation ([ADR 0018](0018-consultation-instead-of-delegation.md)).
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** The blast radius of one compromised conversation is one agent's grants.
+- 🟢 **Good:** One compromised chat reaches one agent's grants; an unaddressed message
+  reaches no third-party system and runs no code.
 - 🟢 **Good:** Cost and context isolation of helpers and the fast lane survive.
-- 🔴 **Bad:** More setup for operators: every capability is a deliberate grant.
-- ⚪ **Neutral:** Issues #2054, #2048, #2050, #2051, #1876; acceptance criteria 6, 9, 11,
-  28, 35.
+- 🔴 **Bad (accepted residual):** More setup for administrators: every capability is a deliberate
+  grant, and the agent editor and onboarding carry one more grant kind.
+- 🔴 **Bad (accepted residual):** Instances that ran their work on the default agent lost those
+  tools on upgrade until the administrator creates a named agent and binds channels or routines to it.
+- 🔴 **Bad (accepted residual):** Canvas deterministic actions on plugin tools do not work on the
+  default agent; the canvas needs a binding to a named agent.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Explicit grants, one envelope
+The rules that implement this decision: [AGT-6](../areas/agent-model.md#agt-6), [AGT-16](../areas/agent-model.md#agt-16), [AGT-17](../areas/agent-model.md#agt-17), [AGT-18](../areas/agent-model.md#agt-18), [AGT-19](../areas/agent-model.md#agt-19), [AGT-20](../areas/agent-model.md#agt-20), [AGT-21](../areas/agent-model.md#agt-21), [AGT-22](../areas/agent-model.md#agt-22), [AGT-23](../areas/agent-model.md#agt-23), [AGT-24](../areas/agent-model.md#agt-24), [AGT-25](../areas/agent-model.md#agt-25), [AGT-26](../areas/agent-model.md#agt-26), [TRN-35](../areas/turn-pipeline-origin.md#trn-35), [WUI-11](../areas/web-ui-agents.md#wui-11).
 
-- 🟢 Least privilege is the default, not a hardening step.
-- 🔴 Onboarding must guide the first grants well.
+## Changes
 
-### B — Auto-attach with opt-out
-
-- 🟢 Convenient demos.
-- 🔴 Every forgotten opt-out is a master key.
-
-### C — Role bundles
-
-- 🟢 Faster setup.
-- 🔴 Bundles drift toward broad access; reach becomes implicit again.
-
-## More Information
-
-- Spec INV-2, INV-8; §5.2, §5.6, §5.7, §5.13 (boundary check 1a).
-- Related: [ADR-0012](0012-agents-are-virtual-employees.md),
-  [ADR-0019](0019-discretion-as-information-flow-control.md).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

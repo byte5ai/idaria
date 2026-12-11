@@ -13,10 +13,11 @@
      - [ ] manual: ___                                                            -->
 
 ## ADR check
-<!-- Required (AGENTS.md "ADR-Abgleich"). Name the ADRs you checked in docs/adr/ and one of:
-     - conforms to ADR NNNN, NNNN
-     - adds ADR NNNN (new decision) / supersedes ADR NNNN with MMMM
-     - no ADR needed, because ___ (plain fix, one sensible solution)               -->
+<!-- Required (AGENTS.md "ADR-Abgleich"). Name the area spec rules (docs/areas/) and the ADRs
+     you checked, and one of:
+     - conforms to <rule ids> / ADR NNNN
+     - changes rules <ids> (same PR changes the spec)
+     - adds ADR NNNN / changes ADR NNNN / removes ADR NNNN (REDIRECTS.md row)      -->
 
 ## Changelog
 <!-- Required (ADR 0380). Name the fragment this PR adds, e.g.

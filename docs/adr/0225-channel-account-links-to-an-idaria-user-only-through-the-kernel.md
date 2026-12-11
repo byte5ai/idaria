@@ -1,82 +1,62 @@
-# 0225 — A channel account is linked to an idaria user only through the kernel, on an operator-issued pairing
-
-## Status
-
-Accepted
+# 0225 — A channel account is linked to an idaria user only by the kernel, on an administrator-issued pairing
 
 - **Date:** 2026-11-26
-- **Deciders:** idaria maintainers. The decision follows the recommendation of the wave 5 recheck for issue #1995 and can be reversed.
+- **Deciders:** idaria maintainers, following the wave 5 recheck of issue #1995
+- **Replaces:** plugin-side pairings that confirmed "connected as <name>" but bound the chat to no one
 
-## Context and Problem Statement
+## Context
 
-The Telegram channel's pairing confirms "connected as <name>". In fact it binds the chat to
-no one (#1995):
-
-- The operator types a free-text "identity ID".
-- The plugin stores the ID in its own store and never passes it to the kernel.
-- Every turn runs as `telegram:<id>`.
-
-Other channels have the same gap. An identity without a verified e-mail or an AAD object id
-(Telegram, WhatsApp, iMessage) always gets its own 1:1 user cluster in the knowledge graph.
-Nothing can join it to the idaria user who signs in to the web UI. `docs/cross-channel-memory.md`
-(Proposed, not built) sketches a `mergeIdentities` capability for this.
-
-The question has two parts. Should a pairing link a channel account to an existing idaria
-user, or only allow the account to chat? If it links, who owns the link?
-
-## Decision Drivers
-
-- An operator who pairs a person means that person. The texts must be true, either way.
-- Identity is the kernel's ([ADR-0110](0110-principal-is-a-typed-user-or-role.md)): a plugin must not be able to say "this turn is user X" on its own.
-- A link widens what a channel account reaches: memory, datasets, `per_user` MCP tokens. It has to be a recorded operator decision.
-- Plugins must not read the kernel's user table ([ADR-0016](0016-least-privilege-and-the-agent-envelope.md)).
+The Telegram channel's pairing confirmed "connected as <name>", yet the administrator typed a free-text
+identity, the plugin kept it in its own store, and every turn still ran as the raw Telegram id
+(#1995). Other channels had the same gap: an identity without a verified e-mail or an AAD object id
+(Telegram, WhatsApp, iMessage) always got its own user cluster, which nothing could join to the
+person who signs in to the web UI. A link widens what a channel account reaches (memory, datasets,
+`per_user` MCP tokens), and identity belongs to the kernel, not to plugins. Should a pairing link a
+channel account to an idaria user, or only allow it to chat; and if it links, who owns the link?
 
 ## Considered Options
 
-- **A — The kernel owns the link.** A plugin asks the kernel to link the channel identity it attests to a user. The operator picks that user from the kernel's user list. The kernel validates the user, records who linked whom, and joins the channel identity to that user's cluster.
-- **B — The plugin owns the link** and states the idaria user on every turn.
-- **C — No link: the pairing is a DM allow-list.** The texts are reworded to "allowed to chat".
+- **A — The kernel owns the link:** the administrator picks the user from the kernel's list, the plugin
+  attests only the channel identity it received, the kernel validates, records and applies it.
+- **B — The plugin owns the link** and names the idaria user on every turn: lost, because any
+  plugin could make its turns run as any user, which breaks the kernel's ownership of identity and
+  the agent envelope.
+- **C — No link, the pairing is a DM allow-list,** worded "allowed to chat": lost, because the
+  person and the administrator never get what pairing promises, and every channel keeps a second,
+  unlinked identity per person.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because identity stays in one place, plugins never read the kernel's user
+table, and widening what a channel account reaches becomes a recorded administrator decision.
 
-- **The link lives in the kernel.** One recorded fact: `(channel kind, channel user id) → users.id`, with who linked it and when. The plugin keeps only its pairing token and its DM allow-list.
-- **The operator issues it.** The pairing deep link carries a kernel-validated user id chosen from a user picker. It never carries free text. The plugin asks the kernel to link when the person opens the link. A user id the kernel does not know is refused.
-- **The channel attests, the kernel decides.** The plugin states only the channel identity it received from the platform, as today. A linked identity resolves to the user's cluster in the knowledge graph. The kernel derives the turn's `idariaUserId`, its principal and its MCP user key from that cluster. No plugin field names the idaria user.
-- **Unlinking is a kernel operation too.** An unlinked identity gets its own 1:1 cluster again, and nothing it wrote while linked is moved.
-- **Until the link exists, no channel claims one.** A plugin that has no kernel link says "allowed to chat", never "connected as".
+A link is one kernel fact: this channel account belongs to this idaria user (or, for Entra
+directory people, to that person), with who linked it and when, audited. The administrator issues it:
+the pairing deep link carries a single-use, short-lived offer the kernel created for a user the
+administrator picked, never free text; the plugin redeems it with the channel identity the platform
+gave it, and only for its own channel type. The kernel then derives the turn's user, principal and
+MCP key from the linked user's cluster; no plugin field names the user. Unlinking is a kernel
+operation too: the identity gets its own cluster again, and nothing written while linked moves. A
+channel plugin keeps only its pairing token and DM allow-list, and until a kernel link exists it
+says "allowed to chat", never "connected as".
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** "Connected as Anna" becomes true. Anna's datasets and `per_user` MCP tokens are hers in Telegram too.
-- 🟢 **Good:** One mechanism for every channel without a verified e-mail. The operator decision is recorded.
-- 🔴 **Bad:** This needs a new knowledge-graph operation. Re-pointing an identity to another cluster does not exist in either backend today.
-- 🔴 **Bad:** It needs a new kernel service for plugins: link, unlink, and a list of linkable users to back the picker.
-- 🔴 **Bad:** It touches the turn identity derivation in the orchestrator.
-- 🔴 **Bad:** Memory tiers stay keyed per channel (`telegram|<id>`). A linked account does not see the web user's memory until the cross-channel memory work decides that. This ADR does not.
-- ⚪ **Neutral:** It is not implemented with this record. Telegram 0.8 still has the allow-list pairing; its texts are corrected in the plugin until the kernel seam ships.
+- 🟢 **Good:** "Connected as Anna" is true; her datasets and `per_user` MCP tokens are hers in
+  Telegram too.
+- 🟢 **Good:** One mechanism for every channel without a verified e-mail, and every link is an
+  audited administrator act.
+- 🔴 **Bad:** The largest of the three options: it needed a graph operation that re-points an
+  identity to another cluster, a kernel link service with a user picker for plugins, and a change
+  to how the turn identity is derived.
+- 🔴 **Bad (accepted residual):** Memory tiers stay keyed per channel; a linked account does not
+  see the web user's memory until cross-channel memory is decided, which this record does not do.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Kernel owns the link
+The rules that implement this decision: [AUT-29](../areas/auth-identity.md#aut-29),
+[AUT-45](../areas/auth-ownership.md#aut-45), [CHN-21](../areas/channels-adapters.md#chn-21).
 
-- 🟢 Identity stays in one place, and the link is an audited operator act.
-- 🔴 It is the largest change of the three.
+## Changes
 
-### B — Plugin owns the link
-
-- 🟢 Small.
-- 🔴 Any plugin could make its turns run as any user. That breaks ADR-0110 and the envelope.
-
-### C — Allow-list only
-
-- 🟢 Plugin-only, S-size.
-- 🔴 The person and the operator never get what "pairing" promises. Every channel keeps a second, unlinked identity per person.
-
-## More Information
-
-- Issue: #1995. Plugin: byte5ai/idaria-channel-telegram (`src/adminRouter.ts`, `src/pairingStore.ts`, `handleStartWithToken`).
-- Code that a link changes: `middleware/packages/harness-orchestrator/src/resolveTurnOwnerIdentity.ts`, and `resolveOrCreateChannelIdentity` in `harness-knowledge-graph-{neon,inmemory}`.
-- Related: [ADR-0110](0110-principal-is-a-typed-user-or-role.md), [ADR-0032](0032-tool-caller-principal-is-the-conversation-form.md), [ADR-0145](0145-turn-origin-states-where-a-turn-came-from.md), [ADR-0162](0162-scope-id-typed-session-scope.md), [ADR-0113](0113-sign-in-providers-behind-one-contract-and-a-single-admin-role.md) (no account linking between sign-in providers), `docs/cross-channel-memory.md`.
-- Border: channels / identity.
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

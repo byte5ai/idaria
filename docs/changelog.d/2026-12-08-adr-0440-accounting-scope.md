@@ -1,6 +1,6 @@
 ### Docs — ADR 0440: personnel data in Odoo is reached only behind `hr.records` (2026-12-08)
 
-New record, status Accepted: [ADR-0440](../adr/0440-personnel-data-in-odoo-is-reached-only-behind-hr-records-the-accounting-scope-leaves-it-out.md).
+New record, status Accepted: [ADR-0440](../adr/REDIRECTS.md#0440).
 It states the rule of `@idaria/integration-odoo` that ADR 0424 and ADR 0439 rely on. HR records
 and payroll from Odoo are served by `@idaria/agent-odoo-hr` behind `hr.records` and by nothing
 else: not by the integration's generic read tools, the accounting or CRM toolkit, the entity

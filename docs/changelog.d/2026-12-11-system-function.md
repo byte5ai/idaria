@@ -1,7 +1,7 @@
 ### Changed — the plugin kind `system-module` is `system-function` (2026-12-11)
 
 **Breaking.** The manifest kind for infrastructure of idaria follows the glossary word
-"system function" (ADR 0459, on top of ADR 0454): `PluginKind` and `PLUGIN_KINDS` say
+"system function" (ADR 0459, on top of ADR 0465): `PluginKind` and `PLUGIN_KINDS` say
 `system-function`, and so do the nine built-in manifests. Identifiers and files follow
 (`platform/systemFunctionTools.ts`, `systemFunctionOnlyService`, `callerIsSystemFunction`),
 as do the logs and refusal texts. Four codes change their value:

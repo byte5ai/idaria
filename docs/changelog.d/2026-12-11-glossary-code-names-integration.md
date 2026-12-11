@@ -37,3 +37,12 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
   at most 320).
 - Six comments that meant an operator role or a database role say "role" again, and the
   group guard also catches a negated comparison (`kind !== 'role'`).
+- **ADRs 0459 to 0463 take the shape of ADR 0451** (no status, at most 700 words, no paths); their
+  rules are in the area specs: PLG-131 (kind `system-function`), PLG-132 (a renamed manifest word
+  is refused by name), PLG-133 (plugin-api 2.0.0), PLG-134 (retired environment variables and
+  config key), AGT-152 (working mode), AGT-153 (personality), AGT-154 (helper), AUT-56 (group
+  principal, stored principals, the two `group:` forms), CON-40 (groups in Conductor), CON-41
+  (reserved slug `groups`), DOC-30 (the hard cut and its four guards). Rules that named an old
+  code name say the new one (among them PLG-8, PLG-9, PLG-55, PLG-125, AGT-6, AGT-50, AGT-123,
+  AGT-151, AUT-39, AUT-50, CON-13, FAC-4, MOD-3, DOC-25, DOC-26), and `docs/terminology.md`
+  lists the five code names as done.

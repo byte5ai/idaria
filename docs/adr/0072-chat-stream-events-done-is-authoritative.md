@@ -1,105 +1,66 @@
-# 0072 — Chat stream events: `text_delta` is a preview, `done` is authoritative, new fields are additive
-
-## Status
-
-Accepted
+# 0072 — Chat stream: `text_delta` is a preview, `done` is authoritative, new fields are additive
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main); the single
-  rules trace to #506/#1094 (degraded terminal), #1105/#1097 (`answerSource`, `answerIsError`),
-  #1500 (`text_retract`), #641 (correlation id), #643/#644 (disclosure on `done`)
-- **Supersedes:** —
+- **Deciders:** idaria maintainers (recorded retroactively from the code on main; the single rules
+  trace to #506/#1094, #1105/#1097, #1500, #641, #643/#644)
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-`ChatAgent.chatStream` emits `ChatStreamEvent`s (`@idaria/channel-sdk`, `chatAgent.ts`). The
-web UI, the public NDJSON API, the channel plugins and several kernel wrappers (verifier,
-identity guard, fast lane, answer-details recall) all consume or re-emit them. Several things
+Every chat turn streams events that the web UI, the public NDJSON API, the channel plugins and
+several kernel wrappers (fact check, identity guard, fast lane) consume or re-emit. Several things
 can make the final answer differ from the streamed text: a server-side privacy render, the
-verifier withholding the answer, the identity guard stopping mid-answer, a folded AI disclosure.
-This record is retroactive; the contract grew issue by issue and is written down here once.
+fact check withholding the answer, the identity guard stopping mid-answer, a folded AI disclosure.
+Old clients and channel plugins must keep working when the kernel adds information, a wrapper that
+holds events must not leak content through an event it does not understand, and a committed side
+effect must never be reported as a failed turn.
 
-What may a consumer rely on?
-
-## Decision Drivers
-
-- One event shape for every channel; production callers need only the terminal event.
-- Old clients and connectors must keep working when the kernel adds information.
-- A wrapper that holds events must not leak content through an event it does not understand.
-- A committed side effect must never be reported as a failed turn.
+What may a consumer of the stream rely on?
 
 ## Considered Options
 
-- **A — Preview deltas plus one authoritative terminal `done`; additive optional fields; a
-  degraded `done` instead of `error` after committed tool calls.**
-- **B — Deltas are the answer;** corrections arrive as further events.
-- **C — A new event type per concern** (disclosure, verdict, receipt, provenance).
+- **A — Preview deltas plus one authoritative terminal `done`:** additive optional fields, and a
+  degraded `done` instead of `error` after committed tool calls.
+- **B — Deltas are the answer, corrections arrive as further events:** simplest client; lost
+  because a withheld or rendered answer cannot be expressed without un-sending text.
+- **C — A new event type per concern** (disclosure, verdict, receipt, provenance): narrow events;
+  lost because every new type is content a holding wrapper must classify, and old NDJSON clients
+  see unknown lines.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it is backward compatible and gives every consumer one place to
+read the truth, while wrappers can replace, hold or withhold an answer without a protocol change.
 
-- **`done.answer` is authoritative.** `text_delta` is a preview. Consumers render `done.answer`
-  when it differs. `answerSource` says why it can differ: `'privacy-render'` (materialized
-  server-side) or `'verifier-blocked'` (the notice; the stream then carried exactly one
-  `text_delta`). `answerIsError` marks an answer that is not a result.
-- **`text_retract { chars }`** takes preview characters back (a preamble before a data-gathering
-  tool call). It carries no text on purpose, so a hold that re-emits non-delta events leaks
-  nothing; `done.answer` restores the text if no answer follows.
-- **Terminals.** A turn ends in `done` or `error`. A turn that throws after at least one tool
-  call committed ends in `done` with `degraded: true`, `committedTools` (distinct names in
-  first-commit order) and the `correlationId` an `error` would carry. It stays `done` because
-  reporting a committed call as failed makes the next turn re-invoke it (#506).
-- **Additive and optional.** Every later field on `done` (`verifier`, `privacyReceipt`,
-  `receiptId`, `aiDisclosure`, `provenance`, `data` / `textWithoutData`, `fastPathDecision`,
-  `model`, `turnId`, pending cards) is optional, and a client that ignores it behaves as before.
-  New information rides `done` rather than a new event type where the terminal is the natural
-  carrier (the AI disclosure does).
-- **Interactive cards are fields of `done`,** not events: `pendingUserChoice`, `pendingMcpInput`,
-  `pendingSlotCard`, `pendingOAuthConsent`, `followUpOptions`.
-- **Liveness is separate from content:** `heartbeat`, `tool_progress`, `stream_token_chunk`,
-  `iteration_usage`, `iteration_start` carry no model or tool output. A wrapper that holds
-  content uses a closed allowlist of these, so an event type added later is held by default
-  ([ADR-0070](0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)).
-- **Sub-agent traffic** is surfaced as `sub_iteration`, `sub_tool_use`, `sub_tool_result` keyed
-  by `parentId`, so a long helper call is not a black box.
+`text_delta` is only a preview; the `done` event carries the answer that counts, and says why it
+can differ from the preview (a privacy render, a fact-check block) or that it is not a result at
+all. A preview can be taken back by `text_retract`, which carries no text, so a holding wrapper
+leaks nothing. A turn ends in `done` or `error`; a turn that fails after at least one tool call
+committed ends in a degraded `done` naming the committed tools, because reporting a committed
+call as failed makes the next turn re-invoke it. New information is an optional field of `done`
+rather than a new event type where the terminal is the natural carrier, interactive cards
+included. Liveness events carry no model or tool output, and a wrapper that holds content passes
+only a closed allowlist of them, so a later event type is held by default
+([ADR-0070](0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)). Helper
+traffic is surfaced keyed by its parent call, so a long helper call is not a black box.
 
-### Consequences
+## Consequences
 
 - 🟢 **Good:** Wrappers can replace, hold or withhold an answer without a protocol change.
 - 🟢 **Good:** A partially executed turn tells the client what did happen.
-- 🔴 **Bad:** A client that only concatenates `text_delta` shows wrong text on a render, a
-  withhold or a retract. Every consumer must handle `done.answer`.
-- 🔴 **Bad:** `done` has become a wide object; its fields are documented only in the type.
-- 🔴 **Bad:** A client that ignores `degraded` renders an unanswered question as a success.
-- ⚪ **Neutral:** `tool_use` / `tool_result` carry a `foreign` flag for a subscription-CLI
-  built-in tool that slipped through, so it never looks like an idaria tool.
+- 🔴 **Bad (accepted residual):** Two sources of text a client must reconcile: a client that only
+  concatenates `text_delta` shows wrong text on a render, a withhold or a retract. Every consumer
+  must handle `done.answer`.
+- 🔴 **Bad (accepted residual):** `done` has become a wide object; its fields are documented only
+  in the type.
+- 🔴 **Bad (accepted residual):** A client that ignores `degraded` renders an unanswered question
+  as a success.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Preview plus authoritative terminal
+The rules that implement this decision: [CHN-20](../areas/channels-adapters.md#chn-20),
+[TRN-6](../areas/turn-pipeline.md#trn-6).
 
-- 🟢 Backward compatible; one place to read the truth.
-- 🔴 Two sources of text a client must reconcile.
+## Changes
 
-### B — Deltas are the answer
-
-- 🟢 Simplest client.
-- 🔴 A withheld or rendered answer cannot be expressed without un-sending text.
-
-### C — One event type per concern
-
-- 🟢 Narrow events.
-- 🔴 Every new type is content a holding wrapper must classify; old NDJSON clients see unknown
-  lines.
-
-## More Information
-
-- Code: `middleware/packages/harness-channel-sdk/src/chatAgent.ts` (`ChatStreamEvent`),
-  `middleware/packages/harness-orchestrator/src/verifierDelivery.ts` (`passesBeforeVerdict`),
-  `identityGuard/guardedChatAgent.ts` (`text_retract` through the sentence gate).
-- Tests: `middleware/test/orchestrator/committedToolReporting.test.ts`,
-  `turnOutputPreambleAndHookOutcome.test.ts`, `turnErrorCorrelation.test.ts`,
-  `v4RenderSideChannel.test.ts`, `middleware/test/identityGuardRetract.test.ts`.
-- Related: ADR-0006, ADR-0013, ADR-0021 (side-channel `data`).
-- Border: channels (the type lives in channel-sdk).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

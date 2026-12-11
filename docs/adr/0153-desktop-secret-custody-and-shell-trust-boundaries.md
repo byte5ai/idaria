@@ -1,109 +1,72 @@
 # 0153 — The desktop shell holds the master keys, authenticates its own database and gates the renderer by origin and phase
 
-## Status
-
-Accepted
-
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from
-  `docs/security-architecture.md` §8a, §8b, §10i, §10j and `desktop/src/`)
+- **Deciders:** idaria maintainers
+- **Replaces:** the first embedded database's `trust` authentication, where any local process
+  could log in as superuser
 
-## Context and Problem Statement
+## Context
 
-This record is retroactive: it documents controls that are implemented on main.
+A server install gets its two master keys (`VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY`) from its
+platform's secret store and its database from an administrator; the desktop app has neither. The
+kernel refuses to boot in production mode without both keys, and replacing them loses the data
+they encrypt. One window with one preload shows three kinds of documents: bundled pages (wizard,
+loading screen), the loopback web UI, and whatever a sign-in redirect lands on, while the
+recovery-key export returns `VAULT_KEY` itself. Other OS users and other local processes are
+outside the trust boundary.
 
-A server install gets `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY` from its platform's secret
-store, and its database from an operator. The desktop app has neither. It also shows three
-kinds of documents in one window with one preload: bundled pages (wizard, loading screen), the
-loopback web UI, and whatever a sign-in redirect lands on. The first embedded database was
-initialised with `trust` authentication, so any local process could log in as superuser. Who
-holds the keys on a desktop, who may reach the database, and which document may call the
-shell?
-
-## Decision Drivers
-
-- The kernel refuses to boot in production mode without both master keys.
-- Replacing the keys loses the data they encrypt; losing a file must not silently do that.
-- Other OS users and other local processes are outside the trust boundary.
-- The recovery-key export returns `VAULT_KEY`; no web page may reach it.
+Who holds the keys on a desktop, who may reach the database, and which document may call the shell?
 
 ## Considered Options
 
-- **A — The shell generates and keeps all secrets in one OS-encrypted file, runs the database
-  with SCRAM and a restricted kernel role, and decides every IPC call in the main process from
-  the sender frame and the app phase.**
-- **B — Use the kernel's development fallback (keys written into the data directory).**
-- **C — `trust` authentication on loopback and one bridge for every document.**
+- **A — Shell-held secrets, SCRAM, main-process IPC checks:** the shell generates and keeps all
+  secrets in one OS-encrypted file, runs the database with SCRAM and a restricted kernel role,
+  and decides every IPC call in the main process from the sender frame and the app phase.
+- **B — The kernel's development fallback (keys written into the data directory):** no shell
+  code; lost because it puts the master keys in the data volume, the weakness the server compose
+  file warns about.
+- **C — `trust` authentication on loopback and one bridge for every document:** simple, and how
+  the first embedded database ran; lost because any local process is database superuser and any
+  loaded page could ask for the vault key.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it keeps no plaintext-equivalent key next to the data, puts the
+database behind a password no other process has, and makes the main process, not the page, the
+boundary for every privileged call.
 
-- **One file, OS-encrypted.** `secrets.enc` in the data folder holds `VAULT_KEY`,
-  `CREDENTIAL_KEYCHAIN_KEY`, the provider keys from the wizard and the two database passwords,
-  encrypted with Electron `safeStorage` (Keychain, DPAPI, Secret Service).
-- **Fail closed.** A packaged build refuses to store secrets when OS encryption is unavailable.
-  New keys are created only when the file is missing; an existing file that cannot be read
-  throws `SecretsUnreadableError` and is never replaced. Every rewrite is backup, temp file,
-  rename (`desktop/src/secretsBlob.ts`, `secretsStore.ts`).
-- **Two database roles, SCRAM only.** `idaria` (bootstrap superuser) is used by the shell
-  alone and its password never leaves the shell process. The kernel connects as
-  `idaria_kernel`, which owns the database but is `NOSUPERUSER NOCREATEDB NOCREATEROLE
-  NOREPLICATION NOBYPASSRLS`. The shell owns `pg_hba.conf` (`scram-sha-256` rules for exactly
-  these roles) and rewrites it only while the server is stopped.
-- **A private endpoint.** On macOS and Linux the server listens only on a Unix socket in a
-  directory no other OS user can enter; on Windows on loopback TCP. Clients accept SCRAM only
-  (`desktop/src/scramOnlyConnect.ts`, `IDARIA_DB_REQUIRE_SCRAM=1` for the kernel).
-- **The renderer bridge is gated twice.** The preload classifies the document
-  (`bridgeSurface.ts`: `wizard`, `boot`, `app`, `none`) as defence in depth. The boundary is
-  the main process: every channel is registered for one surface and checked against
-  `event.senderFrame`, the real install path or the web UI's exact origin, and the navigator's
-  current view (`ipcSender.ts`). Setup channels answer only the bundled wizard while the
-  wizard is the view; the web UI gets `uiReady` and `setUiLocale` only.
-- **Navigation is restricted.** The main frame stays on the app's own loopback origins; other
-  web links open in the system browser; `javascript:`, `data:`, `file:` and custom schemes are
-  refused; no permission, including `openExternal`, is granted by default
-  (`navigationPolicy.ts`). A foreign sign-in page reached by server redirect may continue its
-  own hops and gets no bridge.
-- **A wizard switch changes the kernel or does not exist** (§10j): the one switch,
-  Attachments, reaches the kernel as environment.
+The shell keeps the master keys, the wizard's provider keys and both database passwords in one
+file in the data folder, encrypted by the OS (Keychain, DPAPI, Secret Service). It fails closed: a
+packaged build without OS encryption stores nothing, keys are created only when the file is
+missing, and an unreadable file is never replaced. The database has two roles, both SCRAM only:
+the superuser stays inside the shell, and the kernel uses a role that owns the database but cannot
+create roles or bypass row security. The server listens on a private Unix socket (macOS, Linux) or
+loopback TCP (Windows). Every IPC channel belongs to one surface and is checked in the main process
+against the real sender frame and the current view; setup channels answer only the bundled wizard,
+the web UI gets two harmless channels, foreign pages get none. Navigation stays on the app's own
+loopback origins; other links open in the system browser. A wizard switch either changes the
+kernel or does not exist.
 
-### Consequences
+## Consequences
 
 - 🟢 **Good:** No plaintext-equivalent key next to the data, unlike the kernel's dev fallback.
 - 🟢 **Good:** A local process without the password cannot log in; the kernel cannot run
   superuser statements.
-- 🔴 **Bad, accepted:** The recovery key is `VAULT_KEY` itself and is display-only; there is no
-  import path yet. A lost or unreadable `secrets.enc` without a snapshot means lost data.
-- 🔴 **Bad, accepted for v1:** `VAULT_KEY`, provider keys and the kernel role's password travel
+- 🔴 **Bad (accepted residual):** The recovery key is `VAULT_KEY` itself and display-only, with
+  no import path; a lost or unreadable secrets file without a snapshot means lost data.
+- 🔴 **Bad (accepted residual):** `VAULT_KEY`, provider keys and the kernel role's password travel
   in the child environment, readable by same-user processes.
-- 🔴 **Bad:** On Windows the loopback port is a shared resource; another local user who binds it
-  fails the boot (it does not learn a password).
-- ⚪ **Neutral:** The pre-update snapshot copies `pgdata` plus `secrets.enc`, not
-  `platform-data/` (see [ADR-0152](0152-desktop-installers-signing-and-auto-update.md)).
+- 🔴 **Bad (accepted residual):** On Windows the loopback port is shared; another local user who
+  binds it fails the boot (and learns no password).
+- ⚪ **Neutral:** The pre-update snapshot copies the database and the secrets file, not the
+  platform data folder (ADR 0152).
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Shell-held secrets, SCRAM, main-process IPC checks
+The rules that implement this decision: [DSK-2](../areas/desktop.md#dsk-2),
+[DSK-3](../areas/desktop.md#dsk-3), [DSK-4](../areas/desktop.md#dsk-4),
+[DSK-5](../areas/desktop.md#dsk-5), [MEM-41](../areas/memory-stores.md#mem-41).
 
-- 🟢 Matches the wizard's promise; testable in Electron-free modules.
-- 🔴 Considerable shell code; recovery remains manual.
+## Changes
 
-### B — Kernel dev fallback
-
-- 🟢 No shell code.
-- 🔴 Master keys in the data volume, the weakness `docker-compose.yaml` warns about.
-
-### C — `trust` and one open bridge
-
-- 🟢 Simple.
-- 🔴 Any local process is database superuser; any loaded page could ask for the vault key.
-
-## More Information
-
-- Docs: `docs/security-architecture.md` §8a, §8b, §10i, §10j; `desktop/README.md`.
-- Code: `desktop/src/secrets.ts`, `secretsBlob.ts`, `secretsStore.ts`, `embeddedDbAuth.ts`,
-  `embeddedDbEndpoint.ts`, `bridgeSurface.ts`, `ipcSender.ts`, `navigationPolicy.ts`.
-- Tests: `desktop/test/secretsBlob.test.mts`, `embeddedDbAuth.test.mts`,
-  `ipcSender.test.mts`, `navigationPolicy.test.mts`, `bridgeSurface.test.mts`.
-- Related draft: [ADR-0154](0154-desktop-shell-supervises-the-unmodified-stack-with-bundled-postgres.md).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -1,91 +1,76 @@
-# 0211 — stdio MCP servers share the middleware's trust domain; the Compose stack ships them off
-
-## Status
-
-Accepted — superseded in part by [ADR-0270](0270-stdio-mcp-servers-run-as-their-own-os-user.md) (trust model: stdio children run as their own OS user)
+# 0211 — stdio MCP servers run as their own OS user, out of reach of the kernel's secrets; the Compose stack ships them off
 
 - **Date:** 2026-11-26
-- **Deciders:** idaria maintainers; Welle 5 cluster W11-12, issue #1914 (owner decision taken
-  by recommendation, reversible)
-- **Supersedes:** [ADR-0139](0139-mcp-operator-targets-outbound-host-rule-and-stdio-switch.md) in
-  part (the stdio trust model, and the Compose default it left open)
+- **Deciders:** idaria maintainers (#1914); owner (byte5), 2026-11-27 (#2306) for the isolation
+- **Replaces:** the stdio trust model of ADR 0139 and the Compose default it left open
 
-## Context and Problem Statement
+## Context
 
-A stdio MCP server is a child process of the middleware. idaria hands it a minimal environment
-(the SDK defaults plus the server's own config values), but it runs under the same OS user as
-the middleware, which is PID 1 of its container. It can therefore read `/proc/1/environ`
-(`VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY`, `DATABASE_URL`, provider keys) and the data directory
-(`/data/.dev-vault.key` when no `VAULT_KEY` is set, the Compose default). With those it can
-decrypt every stored secret: provider keys, MCP config secrets, every user's OAuth tokens
-(#1914). ADR-0139 described the child as having "the same power the admin who saves it already
-has", which holds for a command the admin types but not for a catalog entry, which runs
-third-party npm code the admin usually has not read. ADR-0139 kept `MCP_STDIO_ENABLED=true` and
-left the Compose default open. Isolate the child, or accept and document the access?
-
-## Decision Drivers
-
-- No silent path from an MCP server to the middleware's keys.
-- Existing installs that run stdio servers keep working without a migration.
-- Real isolation (separate UID, no `/proc/1`, no `/data`) needs a privileged spawner or a
-  sidecar per server, which the image does not have.
+A stdio MCP server is a child process of the kernel. Under the kernel's OS user it can read
+the kernel's environment and data directory, enough to decrypt every stored secret, users'
+OAuth tokens included (#1914), and a catalog entry runs third-party npm code nobody read. Existing
+stdio installs must keep working, the kernel must stay unprivileged, and from-source runs and
+the desktop app have no second OS user. How is a stdio child kept from the kernel's secrets,
+and what happens where that is impossible?
 
 ## Considered Options
 
-- **A — Accept, document, and ship the Compose stack with stdio off.**
-- **B — Isolate stdio children** (separate UID via a setuid helper or a sandbox such as
-  bubblewrap, `hidepid` on `/proc`, no access to `/data`).
-- **C — Remove stdio.**
+- **A — Accept and document the shared trust domain, ship Compose with stdio off:** chosen on
+  2026-11-26 as it needed no privileged component; its trust model lost on 2026-11-27, because
+  wherever stdio was on, a server could read every secret. Its Compose default stays.
+- **B — Own OS user via `sudo` with one narrow rule in the image,** switched by the administrator
+  setting `MCP_STDIO_RUN_AS`.
+- **C — Root kernel spawning the child under another uid:** lost; any kernel bug becomes
+  root.
+- **D — Set-uid capabilities on the node binary:** lost; they allow becoming any user, root
+  included, and a node child inherits them on exec.
+- **E — A sandbox binary (bubblewrap, nsjail) per child:** lost; needs user namespaces or privileges
+  Fly and many Docker hosts do not grant. Possible later behind the same launch.
+- **F — Remove stdio:** lost; breaks every install using a local MCP server.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**, because it closes the default path today without a new privileged
-component, and B stays possible later behind the same switch.
+Chosen option: **B**, with the Compose default of **A**: B removes the access while the
+kernel stays unprivileged, keeps the child's environment off the command line, and costs one
+package and one rule in the image.
 
-- **Trust model.** A stdio MCP server is inside the middleware's trust domain: it can read the
-  middleware's environment and data directory and so every secret idaria stores. Saving or
-  importing one is a decision to trust that code with all of it.
-- **Compose ships `MCP_STDIO_ENABLED=false`** in `middleware/compose.defaults.env` (overridable
-  from `middleware/.env`, pinned by `composePublicUrls.test.ts`). The built-in default in
-  `config.ts` stays `true`, so a from-source run, the desktop app and existing deployments are
-  unchanged.
-- **The UI says so.** The stdio hint in the add-server form and the catalog card of a stdio
-  entry state that the server can read the middleware's secrets.
-- Everything else of ADR-0139 stands: the outbound host rule, the switch's refusal codes, the
-  catalog npm-name grammar, and the audit of stdio saves.
+Every stdio child gets a small curated environment plus its own server's configuration and
+secrets, never the kernel's environment. On the container image it also runs as a dedicated
+user that cannot read the data directory or the kernel's process; the kernel may start
+commands as that user only. A configured switch that fails refuses the
+connect: no silent fallback to the kernel's user. With the switch unset (from-source, desktop,
+or by the administrator) a stdio server is inside the kernel's trust domain: saving one trusts that
+code with every stored secret, and the operator UI says so. Compose ships stdio off; elsewhere the
+built-in default stays on.
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** A fresh `docker compose up` cannot start a process that reads `VAULT_KEY`.
-- 🟢 **Good:** The trust statement matches what a stdio child can actually do.
-- 🔴 **Bad:** On any install with stdio on, a stdio server (and a catalog package) can still
-  read every stored secret. That is an accepted risk, named in `docs/security-architecture.md`
-  §10p.
-- 🔴 **Bad:** A Compose operator who used stdio servers must set `MCP_STDIO_ENABLED=true` in
-  `middleware/.env` after the upgrade; until then those rows are refused at connect time.
-- ⚪ **Neutral:** Option B (a separate UID and a hidden `/proc` for stdio children) is the
-  follow-up if stdio servers are to run safely next to the middleware's keys.
+- 🟢 **Good:** On the container image a stdio server cannot read the kernel's keys or data;
+  a broken switch refuses.
+- 🔴 **Bad (accepted residual):** With stdio on and the switch unset, a stdio server can read every
+  stored secret; on desktop and from-source runs isolation is the environment scrub only.
+- 🔴 **Bad (accepted residual):** All stdio children share one run-as user: a hostile one can read
+  the others' environments (secrets included), files and npm caches, and signal them. A user per server
+  is the follow-up.
+- 🔴 **Bad (accepted residual):** The child shares the container's network and CPU and can reach
+  Postgres, sidecars and the kernel's port on loopback, without their credentials.
+- 🔴 **Bad (accepted residual):** A server that used the kernel's data directory or home must
+  get what it needs through its configuration.
+- 🔴 **Bad (accepted residual):** A runtime forbidding setuid makes stdio refuse until it allows it
+  or the switch is unset. The image grows by `sudo` (~2 MB); isolation relies on sudo's
+  environment handling.
+- 🔴 **Bad (accepted residual):** Other processes' command lines (no secrets) stay visible to the
+  child; Fly Machines API socket reachability by non-root is unchecked.
+- 🔴 **Bad (accepted residual):** A Compose administrator who used stdio servers must turn stdio on after
+  the upgrade; until then they are refused on connect.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Accept, document, Compose off
+The rules that implement this decision: [MCP-17](../areas/mcp-servers.md#mcp-17),
+[MCP-18](../areas/mcp-servers.md#mcp-18), [MCP-19](../areas/mcp-servers.md#mcp-19),
+[MCP-20](../areas/mcp-servers.md#mcp-20), [WUI-31](../areas/web-ui-admin.md#wui-31),
+[DEP-11](../areas/deployment.md#dep-11), [DEP-12](../areas/deployment.md#dep-12).
 
-- 🟢 No new component, no change for existing non-Compose installs.
-- 🔴 The access stays where stdio is on.
+## Changes
 
-### B — Isolate stdio children
-
-- 🟢 The only option that removes the access.
-- 🔴 Needs a privileged spawner or a sandbox binary in the image and a writable home outside
-  `/data` per server; `npx` caches and config files move. Larger than this cluster.
-
-### C — Remove stdio
-
-- 🟢 Removes the risk.
-- 🔴 Breaks every install that runs a local MCP server today.
-
-## More Information
-
-`middleware/compose.defaults.env`, `middleware/.env.example`, `docs/security-architecture.md`
-§10p, `middleware/packages/harness-orchestrator/src/mcp/mcpClient.ts` (`makeTransport`),
-`web-ui/messages/*.json` (`adminMcp.servers.stdioHint`, `adminMcp.marketplace.authHintLocal`).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

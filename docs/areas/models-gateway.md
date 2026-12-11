@@ -1,0 +1,193 @@
+# Models — rules (gateway, kernel credentials, transcription, usage, consumers)
+
+<!-- Part 2 of the models spec; see models.md for the list of parts. -->
+
+**Code:** `middleware/packages/harness-usage-telemetry` (`modelCallMeter.ts`, `recorder.ts`, `pricing.ts`,
+`costMeter.ts`), `middleware/src/platform/modelGatewayServices.ts`, `…/kernelProviderCredentials.ts`,
+`…/providerDependents.ts`, `…/modelWorkKinds.ts`, `middleware/packages/plugin-api/src/transcription*.ts`,
+`middleware/packages/transcription-adapter-openai`, `middleware/src/routes/adminTranscriptionProvider.ts`,
+`middleware/src/routes/usage.ts`, `…/harness-orchestrator/src/{cliChatAgent.ts,cliProfile.ts}`
+**Decisions:** [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and
+execution contexts, [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM
+contract, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware
+
+## Several model providers, one gateway
+
+<a id="mod-16"></a>**MOD-16** — Several providers of one capability coexist only for generative models, outside the
+service registry: descriptors in the `LlmProviderCatalog` (built-ins plus manifests' `llm_provider`
+blocks, registered at manifest load), built lazily per provider id by the kernel pool, chosen per plugin
+(`POST /api/v1/admin/providers/assignment`) and per agent (model policy). Embedding, transcription and other
+registry model capabilities have one active provider ([PLG-5](plugin-platform.md#plg-5)). A `model` plugin
+attaches to no agent and is used only through the gateway.
+*Source: ADR 0003; ADR 0053; ADR 0014.*
+
+<a id="mod-17"></a>**MOD-17** — The model gateway is the admission check `admitModelCall(operation)` every
+wire-format adapter calls before sending, plus a service-registry proxy that gates the published embedding,
+transcription and decision-model services (`gateModelService`); a new adapter that does not call it is a
+bug, and `modelGatewayCallSites.test.ts` lists the call sites. Operations: `complete`, `embed`,
+`transcribe` (batch and live), `run_loop`. The gate refuses a call with no execution context (`no_context`,
+in `enforce`), an operation the context does not allow (`operation_not_allowed`), a cancelled context
+(`cancelled`), a context past its deadline (`deadline`), any call under the instance or the agent's kill
+switch (`kill_switch`), and a call beyond a metered limit; in `observe` an uncovered call is only recorded
+(listed at `GET /api/v1/admin/model-gateway`). When a provider's registration of a gated service is
+disposed, the wrapper is withdrawn and every later call through a held reference (also per-caller handouts)
+rejects with `ModelServiceWithdrawnError` without reaching the adapter; a `replace()` dispose restores the
+previous provider and withdraws only its own wrapper. Accepted: no single place reads every model call;
+coverage rests on the call-site test.
+*Source: ADR 0017; ADR 0165; ADR 0194 item 3.*
+
+<a id="mod-18"></a>**MOD-18** — `run_loop` (the subscription CLI) runs only inside an execution context and
+with: built-in CLI tools off, only the kernel's loopback MCP server, every tool call through kernel dispatch
+with the agent's grants and the Privacy Shield, an exact tool-set check at start (no foreign tool, no idaria
+tool not offered this turn, loopback connected; otherwise nothing runs), an empty temp working directory, and
+the prompt masked before spawn. The CLI loop is part of the agent runtime (a system function) against the built-in
+`claude-cli` descriptor and is admitted in any execution context, also operator jobs (the Builder preview).
+Every spawn uses the profile `IDARIA_CLI_PROFILE` selects: `isolated` points `HOME` and `CLAUDE_CONFIG_DIR`
+at one kernel-managed directory holding only the login and refuses a spawn that finds an instruction file
+there; `auto` (default) keeps the inherited home while the login sits in a macOS keychain; `inherit` turns
+isolation off. Known deviation: see [#2835](https://github.com/byte5ai/idaria/issues/2835). Runaway protection, not cost metering: a CLI turn keeps its
+wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
+is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be guarded (an
+installed Privacy Shield, a shield that fails to answer, or `IDARIA_PRIVACY_FORCE_GUARDED`) and has neither its own
+privacy handle nor a caller's is refused before the spawn, and the log names the cause; otherwise it runs
+masked (masking rules are in the privacy spec). Exception: an operator job's CLI helper (Builder agent,
+preview chat) is refused only under `IDARIA_PRIVACY_FORCE_GUARDED`; with only a shield installed it runs unmasked
+([BLD-27](builder-plugin-builder.md#bld-27)).
+*Source: ADR 0017; ADR 0195; ADR 0196.*
+
+## Kernel provider credentials
+
+<a id="mod-19"></a>**MOD-19** — Provider API keys (`provider:<id>/api_key`, legacy `anthropic_api_key`) and
+OAuth tokens live in `KERNEL_PROVIDER_CREDENTIAL_SCOPE` (`@idaria/orchestrator`); model access, the device
+flow (`POST /api/v1/admin/providers/oauth/poll`) and the token store write and read only there. The
+agent runtime, the fact check and `orchestrator-extras` build providers from `llmProviderPool@1` (their own scope
+only on a host without a pool); the fact check refuses `claude-cli` before asking the pool. A key change
+through model access or the agent runtime's editor invalidates the pool entry and rebuilds every installed model
+plugin in `rebuildOrder` (agent runtime last). OM-102 precedence: a usable Anthropic key in the kernel scope (a
+paid key) keeps the system functions on it whatever the agent runtime's assignment says, so they are never moved onto
+the subscription CLI by it; the candidate chain is unchanged (the function's own `llm_provider`, that key, the
+agent runtime's provider, `anthropic`).
+A provider key written to the fact check's or extras' scope is refused `400
+runtime.provider_key_in_kernel_scope`. The `/setup` seed writes the Anthropic key once into the kernel scope
+and reactivates consumers; its failure is logged, not rolled back.
+*Source: ADR 0215; ADR 0275.*
+
+<a id="mod-20"></a>**MOD-20** — `consolidateProviderCredentials` runs on every boot before any plugin
+activates: per provider key in the fact check's or extras' scope, a copy equal to the kernel's is dropped,
+another is renamed `superseded:<key>` (`#<n>` when taken), kept but no longer read, and never promoted into
+the kernel scope (the boot log asks the administrator to enter it); empty values are deleted; for OAuth a system function's
+copy with a newer `oauth_updated_at` (or where the kernel holds none) replaces the kernel's, then the system functions' OAuth
+keys are deleted; logs name scope and key or provider only; it is idempotent. A revoke under model access
+also deletes the system functions' copies and their `superseded:` copies; a provider plugin's uninstall purge removes its
+`superseded:` copies. Accepted: no dedicated key for background jobs; a system function losing a key it alone held
+loses that provider until the administrator enters it; the fact check shares the pool's retry budget; a newer but
+broken system-function token wins once.
+*Source: ADR 0215; ADR 0275.*
+
+## Transcription
+
+<a id="mod-21"></a>**MOD-21** — `TranscriptionService` (`transcribeFile`, `transcribeStream`) takes hints
+(languages, literal terms, context), a per-call `maxDurationMs` and a `signal`; a transcript is timestamped
+segments with an optional speaker from the channel or a diarizing provider, never from a caller's
+self-attribution. The registry key is the bare `transcription`; `transcription@1` is only the manifest ref.
+One active provider; consumers resolve per call and degrade (`transcribe_recording` returns a readable error).
+The install is the consent: `@idaria/transcription-adapter-openai` has a `secret` field, is not
+auto-installed, and publishes nothing without a key. `GET/POST /api/v1/admin/transcription-provider(/switch)`
+says before a switch that raw audio goes to the configured endpoint and switches like the embedding page,
+serialised, without confirmation. Every call passes the gateway as `transcribe`; a channel's
+`transcribeFile` before a turn runs as inbound processing; `transcribeStream` outside a turn or execution
+scope is refused. `transcribe_recording` takes at most 25,000,000 bytes and writes speaker-attributed
+session-log entries.
+*Source: ADR 0087.*
+
+<a id="mod-22"></a>**MOD-22** — Guardrails: per-call cap `max_call_minutes` (default 240) and per-agent quota
+`agent_quota_minutes` (default 600); an exceeded quota throws `TranscriptionQuotaExceededError` before the
+call; billed minutes go to the administrator log; the cap only tightens a caller's `maxDurationMs`; the agent key
+is read at call time. A stream is cut at the cap when the provider delivers its next piece past it; for files
+the cap is advisory and billed minutes count afterwards. Known deviation: see [#2836](https://github.com/byte5ai/idaria/issues/2836). The quota is in
+memory per process. Live transcription (`gpt-live-transcribe`) runs only with
+`TRANSCRIPTION_REALTIME_EXPERIMENTAL` = `1`/`true` (else `TranscriptionRealtimeDisabledError`); batch is not
+gated. Accepted: the quota resets on restart and is per process, and minutes are not in `token_usage`; the
+batch cap cannot stop a long file before it is billed; one provider for the instance.
+*Source: ADR 0087.*
+
+## Usage ledger
+
+<a id="mod-23"></a>**MOD-23** — One recorder per process writes `token_usage`; `recordUsage` never throws
+into the caller, buffers in memory, flushes every 5 s or at 100 rows, and drops rows beyond 10,000 buffered
+or without a Postgres pool (then the dashboard route is not mounted). A row holds source, model, input,
+output, cache read, cache write and 1-hour cache write tokens, `cost_usd`, `reference_cost_usd`, tenant,
+session, `turn_id`, the provider that ran, and the call time; turn and session come from an ambient context
+(explicit ids win; outside a turn NULL; a throwing provider leaves the row unattributed). Recording happens
+at the provider boundary; self-recording providers (`claude-cli`) are skipped. Prices are a code table in USD
+per million tokens, matched by exact id then family keyword, with each entry's cache convention and an
+optional long-context tier; cache writes bill 1.25× (5-minute) and 2× (1-hour); older rows are not repriced.
+An unknown model costs 0 (logged once); at read time a zero-cost row with tokens whose model still has no
+price is "price unknown" and left out of every cost figure, and one whose model has a price now is priced
+with today's table. Subscription rows bill 0 with the vendor figure in `reference_cost_usd`, summed by no
+total.
+*Source: ADR 0088.*
+
+<a id="mod-24"></a>**MOD-24** — The ledger stays in USD; EUR is presentation (ECB daily rate, served 6 h,
+last good rate kept, retry after 10 min, named with its date; no rate means USD). Cache saving is reported per
+model for metered calls (`computeCacheSavingsUsd`). `GET /api/usage/dashboard?since&until&bucket&tz` cuts
+buckets in an explicit IANA zone (default UTC; an invalid zone is refused) and its sources are not split by
+session or routine. Budgets settled with real usage read the cost meter, not the table. Accepted: rows can be
+lost; the price table is hand-kept and rows carry different price dates; the saving understates long-context
+calls; EUR uses today's rate for every row.
+*Source: ADR 0088; ADR 0243.*
+
+## Consumers, endpoints and aborts
+
+<a id="mod-25"></a>**MOD-25** — A consumer that holds an embedding client or a class-ref model longer than
+one call resolves it at the call (`EmbeddingClientSource`): the context retriever, inconsistency and
+merge-candidate detectors, bulk merge services, topic detector, `search_turns_semantic` and durable-rules
+promotion, which answer "embeddings not configured" or promote without a vector after an uninstall. The topic
+detector is published whenever a model is available and answers continue-default without embeddings, and
+`memoryFeatureStatus@1` reports its state at read time; the recall judge's default model resolves `class:fast` per call (an administrator-set model stays fixed). Accepted:
+one registry lookup per call; extras use the registry's client, not the graph gate's approved one; a new
+consumer capturing the client at activation regresses this.
+*Source: ADR 0194 item 1.*
+
+<a id="mod-26"></a>**MOD-26** — A model adapter with a configurable endpoint declares the provider's default
+host and `"$config.allowed_hosts"` in `permissions.network.outbound`; `allowed_hosts` is a setup field
+(hosts or URLs, empty by default); at activation the adapter checks every endpoint it will call (base URL,
+and the live URL when enabled) and publishes nothing for an undeclared host, reporting `ctx.status` `error`
+"Endpoint nicht freigegeben" with a detail naming the host. Provider descriptors (`LlmProviderDescriptor`) carry fixed base URLs and are not covered. Accepted: an install
+already using a custom endpoint stops publishing until the host is listed; the plugin rate limit and the
+audience-host prohibition do not apply to these adapters' own clients.
+*Source: ADR 0200.*
+
+<a id="mod-27"></a>**MOD-27** — `LlmRequest.signal?: LlmAbortSignal` (the part of `AbortSignal` the contract
+uses, no DOM or Node types) is optional. An adapter that can cancel passes the object unchanged to its
+transport (SDK option `signal`, ending retries; `fetch` for Responses; the CLI provider ends its process);
+the signal is never in the body; an adapter without cancellation ignores it, and a caller that must stop
+waiting keeps its own bound. Wrappers pass it through; admission is unchanged (a cancelled context is still
+refused). Accepted: cancellation depends on the adapter; an aborted call records no usage row although the
+vendor may bill.
+*Source: ADR 0399.*
+
+<a id="mod-28"></a>**MOD-28** — Operator jobs with their model budgets: `PLUGIN_BUILDER_TURN` (150 calls, 20
+minutes), `PLUGIN_BUILDER_AUTOFIX` (300, 30), `PLUGIN_BUILDER_PREVIEW` (60, 10, no effects),
+`SKILL_VERIFICATION` (5, 5, effect `skill_verdict`), `ISSUE_PREVIEW` (3, 2, effect `draft`), each tied to its
+routes in `operatorJobRoutes.ts`.
+*Source: ADR 0056; ADR 0059; ADR 0061; ADR 0069.*
+
+## Gateway state
+
+<a id="mod-29"></a>**MOD-29** — Gateway state (mode, instance halt, agent halts, ambient context provider,
+uncovered-call list and listener) is module state of `modelCallMeter.ts` under no global key, and the check
+in the gate slot is that module's function. A second `@idaria/usage-telemetry` copy decides nothing (default
+mode, no halt, no ambient provider, never installs over the kernel's check). Setters are one-time boot
+handles imported from the module path and taken before `main()` loads a plugin: `installModelGatewayMode()`
+(held by `src/index.ts`), `installModelCallHalts()` (`src/execution/modelCallHalts.ts`, whose mirror factory
+is itself a handle), `installAmbientExecutionContext()` (`@idaria/orchestrator`'s `plugin.ts`, taken at module
+level and called on every activation). `installModelGatewayReset` resets the module's variables;
+`onUncoveredModelCall` stays a diagnostic export, and a throwing listener changes nothing. The gate slot
+(`Symbol.for('idaria.llm.modelCallGate')`), the model-call meter and the cost meter stay process-wide; the
+kernel claims the slot at load and the boot fails if it already holds a foreign check; without a kernel the
+lazy install only fills an empty slot. The wrapper record is a module `WeakSet`. The CLI profile directory is a
+module variable set by the one-time handle `installCliProfile()`. A later change to the slot or meters repeats
+the published-package check for its names. Accepted: the slot stays assignable by in-process code after boot;
+the meters stay reachable under their keys; a second telemetry copy's readers report no halt and `observe`.
+*Source: ADR 0442 items 3, 11; ADR 0450.*

@@ -587,11 +587,11 @@ and for plugin authors who still declare it.
 - **Check before you update.** Since v0.210.0 an installed package of kind `extension` kept
   running as legacy, read as a system function (then called system module). That ends: the kernel no longer knows the kind.
   Such a plugin does not start after the update. The store still lists it, as installed and
-  not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the LLM
+  not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the model
   plugins (`idaria-llm-anthropic`, `-openai`, `-mistral`, `-minimax`, `-ollama`,
   `-seibertgpt`), the instance has no model until you install its current version.
   On the plugin page these plugins carry the "Legacy" chip (as do plugins of kind `agent`,
-  which this change does not touch). Update each LLM plugin of kind `extension` to its
+  which this change does not touch). Update each model plugin of kind `extension` to its
   current version (kind `model`) **before** you update the kernel. The Dev Platform and the UI
   orchestrator are system functions: their current version declares `system-function`, which
   only the new kernel knows, so they are updated right **after** the kernel update (see "the
@@ -617,7 +617,7 @@ and for plugin authors who still declare it.
      uninstall alone leaves the package in place and the id stays blocked, also after a
      restart. Removing it while the plugin is installed is refused with 409
      `package.still_installed`.
-  4. Install the built-in plugin from the store, or restart the middleware, then enter the
+  4. Install the built-in plugin from the store, or restart the kernel, then enter the
      settings and give the grants again.
   Uploading a current version instead is not possible under such an id
   (`package.id_conflict_bundled`) unless `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1` is set.
@@ -747,7 +747,7 @@ names the old words. The kernel accepts no old name as an alias.
 ## Next release — canvas publishing is a grant (ADR 0413)
 
 A system function brings no model-facing tools
-([ADR-0413](adr/0413-a-system-module-brings-no-model-facing-tools.md)): only capability plugins
+([ADR-0413](adr/REDIRECTS.md#0413)): only capability plugins
 can be granted to an agent, so a system function's tools reached no agent that could be granted them
 (idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
 `canvas_publish_lumen`) move from the canvas helper into the capability plugin
@@ -755,7 +755,7 @@ can be granted to an agent, so a system function's tools reached no agent that c
 
 - **Canvas operators.** Update `ui-orchestrator` to 0.7.0, install `@idaria/canvas-publish`,
   and grant it to every agent a canvas is bound to. The instance default agent holds the base
-  modules only ([ADR-0366](adr/0366-the-instance-default-agent-holds-only-the-base-modules.md))
+  modules only ([ADR-0366](adr/REDIRECTS.md#0366))
   and cannot fill canvas views; bind the canvas to a named agent. An agent offered no
   canvas-output tool answers a new canvas view as plain chat, and the canvas says which grant
   is missing; deterministic actions of other plugins and refreshes keep working. Grant rows

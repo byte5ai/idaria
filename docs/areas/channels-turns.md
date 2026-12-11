@@ -1,0 +1,168 @@
+# Channels — rules (text questions, turn origins, the web chat route, scopes, attachment reads, chat deliveries, Teams)
+
+<!-- Part 2 of the channels spec; see channels.md for the parts. -->
+
+**Code:** `src/channels/{openCardQuestions,orchestratorDispatcher,turnOriginGuard,attachmentByteReader}.ts`,
+`src/routes/{chat,chatSessions,chatDeliveryEvents,chatUploads,chatUploadContent}.ts`, `…/harness-channel-sdk/src/{scopeId,turnOrigin,questionCardText}.ts`,
+`src/services/teamsTargetDirectoryCache.ts`, `src/platform/{teamsDelegatedChatActor,teamsProvisionerService}.ts`
+
+## Questions as text
+
+<a id="chn-9"></a>**CHN-9** — Where a channel shows no cards, the kernel posts the question as text and keeps it open. One
+deterministic renderer (`renderCardAsText`) and parser (`parseCardReply`) live in the channel SDK; no model reads the
+reply. Only one-question cards go out as text (an assignment only with a fixed candidate list, or with members when a
+person can only take it over themselves); a card that cannot is refused and nothing is posted; a text card cannot be
+updated. The question is kept in `open_card_questions` (channel type, chat, posted message id, agent, card,
+`as_poll`, expiry = the card's close, else 24 hours, at most 7 days; expired rows deleted on the next write); native cards
+are not stored. A reply counts when it points at the question's message, or when it addresses the bot and the question is
+the only open one of the chat (never for a free-text question, never a forwarded message); with several open
+questions only a reply pointing at the message counts. A question belongs to the identity that posted it. Anyone in the
+chat may answer until it closes; each answer is one `card_answer` event, the receiver decides which counts; a
+message that does not fit stays a message. A poll sent as text is answered as `{ optionId }` or, with several answers
+allowed, `{ optionIds }`, with the poll id as card id. Accepted by the owner: posted text questions are stored up to seven
+days; multi-question cards have no text path; member names are not resolvable from text, so a member assignment accepts
+only self-assignment.
+*Source: ADR 0144.*
+
+## Turn origins
+
+<a id="chn-10"></a>**CHN-10** — `TurnOrigin` (channel SDK) carries `channelType`, the chat's `ScopeId`, optional
+`container` (`team` | `tenant`), the speaking `principal`, `conversationType` and the platform's `channelConversationId`,
+`messageId`, `replyToMessageId` (opaque, never parsed, trimmed or re-cased), plus `speaker` and a Teams `entraTenantId`; it
+is optional and built by the channel adapter. A plugin that sends none gets a context-free turn. At intake
+`readTurnOrigin` keeps `channelType`, `scope`, `container`, `principal`, `conversationType` (only `group` or `direct`) and,
+from a Teams origin, `entraTenantId` as a GUID; a non-object `container` voids the origin, while a bad `principal` or
+`conversationType` is dropped field by field; `channelConversationId`, `messageId`, `replyToMessageId` and `speaker` stated
+by a plugin do not reach the turn. Known deviation: see [#2897](https://github.com/byte5ai/idaria/issues/2897). An origin with `channelType` `http` is dropped and
+`api` is accepted only from `@idaria/channel-api` (the turn runs context-free, `[security-audit]` line). HTTP routes never
+derive an origin from caller labels (`scope`, `sessionId`, `'http-default'`, `x-user-id` are transcript labels): the web
+chat builds `webAccountOrigin(idariaUserId)` = `{ channelType: 'http', scope: { kind: 'personal', userId },
+conversationType: 'direct', speaker }` only from the session's `idaria_user_id` (else context-free); the public API states
+`apiKeyOrigin(keyId)` with `userId: 'key:<keyId>'`, never from `conversationId`. Accepted: the kernel trusts an installed
+channel plugin's statement about container and chat; the API channel is trusted to name the key it authenticated.
+*Source: ADR 0145; ADR 0182.*
+
+<a id="chn-13"></a>**CHN-13** — A turn origin's channel type is checked against the calling plugin. `chatAgent@1` and
+`channelResolver@1` are handed out per caller: their `chat`/`chatStream` and every resolver answer's `chatAgent` drop an
+`origin` or a `channelIdentity` of a channel type the caller does not hold (also an empty one), with a `[security-audit]`
+line, and the turn runs context-free; a plugin gets only the guarded `agent` of the bundle, never the raw agent runtime or
+stores. "Holds" = the types the plugin claimed, else what its manifest derives; `http` is never allowed and `api` only for
+`@idaria/channel-api`. The scoped `CoreApi` stamps `IncomingTurn.channelId` with the plugin's id and refuses a turn stating
+another plugin's channel type ([PLG-69](plugin-platform-identity.md#plg-69)); there the reserved `http` and `api` origins
+are left to the dispatcher's check above. Accepted: a plugin that is not a channel loses any origin it states.
+*Source: ADR 0302; ADR 0409.*
+
+## The web chat route
+
+<a id="chn-11"></a>**CHN-11** — The web chat is a kernel HTTP route, not a channel plugin: `/api/chat/stream` answers
+`application/x-ndjson` (one event per line, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, not SSE)
+with a `heartbeat` every 2 s; the public API uses the same framing. A session is pinned to one agent: the first turn
+captures a snapshot with the slug, later turns reuse it, a request naming another slug is `409 agent_mismatch`; `/agent …`
+typed in the chat goes to the management layer and releases the pin when the selection changes; `POST
+/api/chat/sessions/:id/re-snapshot` drops it; a pinned agent that was deleted answers `503 agent_unavailable`. Identity is
+the session's (`mcpUserKey` from the session's OAuth-shaped `sub`/e-mail, the routines principal from `idaria_user_id`;
+never `x-user-id`; unset without a substitute). Its channel type is `web`, backed by its own proactive sender, so a routine
+created in a chat delivers into that chat. Session documents are server-held and merged: a `PUT` keeps server-written
+proactive messages the body lacks and keeps their stored text and receipt (a client can neither drop nor rewrite a
+delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
+`POST …/reset`, which also drops deliveries and stamps `resetAt`. Only web
+chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never
+created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
+(a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43). Accepted: the web
+chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
+*Source: ADR 0146; ADR 0182; ADR 0244.*
+
+<a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
+opens a server-sent-events stream only for the caller's own chat (another account's or a missing chat `404`, no bindable
+session `401`, a malformed id `400 invalid_id`), bound to the session (expiry, revocation, a check per 25 s heartbeat). The
+web sender calls `onDelivered(sessionId, deliveredAt)` after the delivery is stored and the kernel publishes it on the
+process-local `ChatDeliveryBus` (a failing signal is logged, never fails the delivery); the event is `delivery` with `{
+type, sessionId, deliveredAt }` only, and the browser re-reads the chat through the owner-checked `GET`. Channel chats see
+their routine deliveries through `conversationContext@1` (a boundary-only service answering the recent deliveries of the
+routines of that session scope bound to the turn's agent; a web scope yields nothing); the agent runtime declares it
+optional and resolves it per turn; `wrapChatAgentWithConversationContext` sits outside the fast lane, not for moderators,
+fills `conversationContextHint` only when unset, and a failing lookup costs the block, never the turn. Accepted: the bus is
+process-local (other processes reach the browser by the poll); one more connection per open chat tab; a chat whose scope
+changed after a routine was created gets no block.
+*Source: ADR 0321; ADR 0279.*
+
+<a id="chn-15"></a>**CHN-15** — Web chat uploads are checked by content: `uploadContentMatches(extension, bytes)` checks the
+leading signature of every accepted extension (`ID3`/frame sync for mp3 and aac, `ftyp` at offset 4 for m4a and mp4,
+`RIFF…WAVE`, `OggS`, EBML, `fLaC`, `%PDF-`, the ZIP header for docx and xlsx, PNG, JPEG, GIF, `RIFF…WEBP`); txt, md and csv
+must have no NUL byte in the first 8 KiB unless they start with a UTF-16 byte-order mark; an extension without a signature
+is refused (a test pins the two lists to each other); a mismatch is `415 chat_upload.content_mismatch` before anything is
+stored. An account holds at most `WEB_CHAT_UPLOADS_PER_ACCOUNT` uploads (default 200) across its chats, counted from its
+`web-chat-upload` ledger rows (`429 chat_upload.account_limit`); deleting a chat or removing a file frees rows. The
+extension still decides the stated content type. Accepted: a signature is not a format check; the cap counts files, not
+bytes.
+*Source: ADR 0333.*
+
+## Scopes
+
+<a id="chn-12"></a>**CHN-12** — `ScopeId` (channel SDK, pure, synchronous) has six kinds: `personal`, `conversation`
+(optional `channelId`), `group`, `org`, `system`, `unscoped`. `unscoped` carries `reason` `absent` or `shared` (a bucket
+from `'http-default'`, `'teams-unknown'`, `'unknown'`, literal kept in `token`); machine scopes are `system` with an origin
+`routine`, `schedule`, `conductor` or `conductor-builder`. `isAddressableScope` (false for `system` and `unscoped`) is the
+gate a consumer asks instead of keeping string lists. The string stays at the boundary (`sessionScope` is a `string`;
+consumers call `parseSessionScope`, which classifies every value the tree produces and `formatSessionScope` returns
+byte-identically; `teams-<id>` and `telegram:<id>` stay opaque conversations). A consumer that meets `unscoped` falls
+back to a key unique to the turn, never a shared bucket (`unscoped:<turnId>` for `execute`, `publish` and
+`publish_rollback`, [BLD-1](builder.md#bld-1)). `unsharedConversationScope` turns an
+unscoped ingress result into `unresolved-<suffix>` (the platform message id or a random UUID), so no new shared bucket
+appears. Accepted: the type is advisory at the boundary; a new shared literal parses as a conversation.
+*Source: ADR 0162.*
+
+## Outgoing attachment bytes
+
+<a id="chn-16"></a>**CHN-16** — Channels read outgoing attachment bytes in-process through the optional
+`CoreApi.readAttachment(url)`: `{ ok: true, bytes, mediaType?, fileName? }` or `{ ok: false, reason:
+'not_kernel_attachment' | 'not_found' | 'too_large' | 'failed' }`, never throwing; channels feature-detect it, and
+`not_kernel_attachment` means "use the URL". The kernel ignores the URL's origin and reads only a path that resolves in
+the administrator's public-path grants (else `not_kernel_attachment`; a non-http(s) URL too): a GET of path and query to the
+loopback origin without credentials, `redirect: 'manual'`, 15 s deadline, 25 MiB cap (`too_large`); 403, 404, 410 →
+`not_found`; other failures `failed`; the file name drops any path part; the owning plugin's router still verifies the
+signature. Channels upload the bytes where the platform allows, fall back to the URL, and post a visible note when both
+fail. Plugin routes under a granted prefix must not trust loopback peers. Accepted: a router trusting `127.0.0.1` would
+treat these reads as local; with `loopback` in `TRUSTED_PROXY_ADDRESSES` they share one client bucket; any channel plugin
+can read any granted path; an HTTPS-only kernel answers `failed`; each read is a loopback round trip buffering up to
+25 MiB.
+*Source: ADR 0222.*
+
+## Teams targets and installs
+
+<a id="chn-17"></a>**CHN-17** — `GET /v1/operator/agents/:slug/teams/targets` answers stale-while-revalidate: once a list
+exists it is always answered, and when older than 15 minutes one background renewal starts; only the first enumeration
+after a start is waited for (bounded; beyond it the half answers `loading`); `refresh=1` forces and waits; a failed renewal
+keeps the list. Search matches names (team, chat topic, members); ids only when the text has `:` or `@` or is a run of at
+least eight hex digits and hyphens. A chat install runs as the signed-in administrator when the sign-in allows it: the
+integration's delegated sign-in asks for `TeamsAppInstallation.ReadWriteAndConsentForChat` (only the `…AndConsent` variant
+counts) besides `AppCatalog.ReadWrite.All` and `Chat.ReadBasic`; the provisioner wrapper adds the delegated token to every
+`installToChat`/`uninstallFromChat` when the stored secret carries it (team installs untouched); no sign-in, no scope,
+an unreadable store or an integration older than 0.14.0 stays app-only and never blocks; the integration retries app-only on
+401, 403, 404 or `ResourceSpecificPermissionsMismatch` and reports `actor` and `delegatedFallbackReason`, throws other
+errors as before (no app-only retry), and keeps a removal's lookup app-only (only the write Teams reports runs
+delegated); the actor is the tenant's
+one delegated sign-in; a refresh asks for the scopes the stored secret carries; the token is read per call, refreshed
+only when the rotation can be persisted, and never logged, stored elsewhere or returned. Accepted by the owner: a new chat
+can be missing from search for 15 minutes; in chats the signed-in administrator is not in, the line still names a member
+and the result says `application`; the administrator's token gains a write scope over apps in their chats; the
+same person is named for installs others started; the public-client publisher app needs "Assignment required".
+*Source: ADR 0378; ADR 0392.*
+
+<a id="chn-25"></a>**CHN-25** — A channel renders the MCP input card of a parked call ([MCP-10](mcp.md#mcp-10)) like a
+question card: the turn result carries `pendingMcpInput` (`PendingMcpInputCard`: `correlationId`, `serverName`,
+`serverId`, `toolName`, optional `prompt`, `fields`; channel SDK, also folded into `SemanticAnswer`), every surface, rich
+card or plain-text fallback, names the asking server (`serverName`) so a server cannot pose as idaria, and the answer
+carries the `correlationId` back.
+*Source: ADR 0138.*
+
+<a id="chn-26"></a>**CHN-26** — The kernel holds one random installation id per database (`instance_identity`, read once
+per process by `platform/instanceIdentity.ts`; a failed read is not cached), never from ENV or the hostname: a restored
+backup keeps it, a new database gets a new one, and without a database the id lives as long as the process. It
+authorises nothing and is not secret. `GET /api/chat/sessions` answers `{ sessions, instanceId, accountId }`
+(`accountId` is the session `sub`); `PUT /api/chat/sessions/:id` with an `X-Idaria-Instance` other than this
+installation's id answers `409 instance_mismatch` and stores nothing, without the header it is unchanged, and success
+answers `instanceId` and `accountId`. A failed id read fails closed (500) on the list and on every `PUT`. Accepted by
+the owner: a `PUT` without the header is still accepted (an old UI tab open across a reinstall can still write), and
+`POST /api/chat/stream` carries no history and is not checked. The browser half is [WUI-9](web-ui-chat.md#wui-9).
+*Source: ADR 0397.*

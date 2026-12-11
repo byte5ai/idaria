@@ -15,14 +15,15 @@ Ohne Doku-Update ist eine Änderung **nicht fertig**, selbst wenn der Build grü
 | Art der Änderung | Ziel-Dokument | Granularität |
 |---|---|---|
 | Neue Feature / Architektur-Entscheidung | `docs/middleware-agent-handoff.md` aktualisieren | Abschnitts-Level |
-| Architektur-Entscheidung (Regel, Vertrag, Default, bewusst akzeptiertes Restrisiko) | neues ADR in `docs/adr/` + Zeile im Index und in der Themenlandkarte von `docs/adr/README.md` — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
+| Architektur-Entscheidung (echte Alternativen, bleibender Trade-off) | neues oder geändertes ADR in `docs/adr/` + Zeile im Index von `docs/adr/README.md` + Link aus der Area-Spec — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
+| Regel, Vertrag, Default, Limit, Fehlerverhalten, akzeptiertes Restrisiko eines Bereichs | Regel in der Area-Spec `docs/areas/<bereich>.md` (nächste freie Id), im selben PR wie der Code | eine Regel pro Aussage |
 | Bugfix / Ops-Vorfall / Build-Problem | Fragment `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` anlegen (ADR 0380) — **nie** direkt in `docs/CHANGELOG.md` schreiben | `###`-Überschrift + ein Absatz |
 | Security-Entscheidung / Credential-Verschiebung | `docs/security-architecture.md` aktualisieren | Abschnitt |
 | Neue ENV-Variable / Secret | `middleware/.env.example` + `docs/middleware-agent-handoff.md` §10 | Zeile + Erklärung |
 | Neue Route / Tool / Helfer | `docs/middleware-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
 | Neue SQL-Migration | Datei in `middleware/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
 | Neue Skill-Version | die `SKILL.md` des Skills + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
-| Offener Punkt / Backlog / TODO | `docs/middleware-agent-handoff.md` §13 Roadmap | Bullet |
+| Offener Punkt / Backlog / TODO | GitHub-Issue in `byte5ai/idaria` (nicht mehr die Roadmap im Handoff-Doc) | ein Issue pro Punkt |
 
 Wenn die Zuordnung unklar ist: lieber in einem Changelog-Fragment notieren als gar nicht — später konsolidieren.
 
@@ -76,7 +77,7 @@ Eigener Klon bzw. Worktree von `byte5ai/idaria-admin`, dort `cp .env.example .en
 
 **UI-Änderung ausliefern:** (1) PR in `idaria-admin` mergen, (2) hier einen PR öffnen, der `ref`
 in `admin-ui.json` auf den vollen 40-stelligen Commit setzt. Der CI-Job `admin-ui pin` baut das
-UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein Fragment in `docs/changelog.d/`), überspringt `ci.yml` die Core-Suiten (ADR 0369); die beiden `audit`-Checks warten dann auf `admin-ui pin` und sind rot, wenn das UI-Image nicht baut. Mit `feat:`/`fix:` im Titel entsteht daraus ein Release.
+UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein Fragment in `docs/changelog.d/`), überspringt `ci.yml` die Core-Suiten (ADR 0369); die beiden `audit`-Checks warten dann auf `admin-ui pin` und sind rot, wenn das UI-Image nicht baut. Mit `feat:`/`fix:` im Titel landet die Änderung im nächsten Release, das ein Code Owner von Hand auslöst (ADR 0453).
 
 ## Einstiegsreihenfolge für eine neue Session
 
@@ -84,43 +85,52 @@ UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein F
 2. `docs/README.md` — Index aller Docs
 3. `docs/middleware-agent-handoff.md` — Architektur + Tech-Stack + Commands. Die Datei ist rund 1 MB groß: ihre `## `-Überschriften als Inhaltsverzeichnis nutzen und die Abschnitte zum betroffenen Bereich lesen.
 4. Die neuesten Fragmente in `docs/changelog.d/` (`ls -r docs/changelog.d | head -20`), dann `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten). Einträge vom 2026-07-06 bis 2026-12-03 stehen eingefroren in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`.
-5. `docs/adr/README.md` — Themenlandkarte der ADRs; die ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
+5. `docs/areas/README.md` — die Bereiche mit ihren Area-Specs und ADRs; Spec und ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
 6. Spezifisches Doc für den aktuellen Task (Security, Graph, Frontend, …)
 
 Vor einer Code-Änderung sind Punkt 1, 2 und die für die Aufgabe relevanten Abschnitte aus Punkt 3 gelesen.
 
 ## ADR-Abgleich (verbindlich, bei jeder Anfrage)
 
-Seit dem 2026-11-25 (Owner-Entscheidung) deckt `docs/adr/` jeden Themenkomplex des Repos ab.
-Die Themenlandkarte in [`docs/adr/README.md`](docs/adr/README.md) ordnet jedem Bereich
-(Plugins, Builder, Orchestrator, Modelle, Privacy, Auth, Memory, Conductor, Kanäle, MCP,
-Web-UI, Desktop, Betrieb, CI) seine ADRs zu. Jede Aufgabe — Feature, Bugfix, Refactoring,
-Review, Plan, auch eine reine Analyse — wird gegen diese ADRs abgeglichen:
+Seit [ADR-0451](docs/adr/0451-adrs-record-decisions-area-specs-hold-the-rules.md) (Owner-Entscheidung
+vom 2026-12-09) hat jeder Bereich des Repos eine Area-Spec in `docs/areas/` mit den verbindlichen
+Regeln (`<PREFIX>-<n>`) und ein paar kurze ADRs in `docs/adr/` mit den Entscheidungen dahinter.
+Alles in `docs/` gilt: es gibt keine ADRs mit Status `Proposed` oder `Superseded` mehr. Die
+Übersicht der Bereiche steht in [`docs/areas/README.md`](docs/areas/README.md). Jede Aufgabe —
+Feature, Bugfix, Refactoring, Review, Plan, auch eine reine Analyse — wird dagegen abgeglichen:
 
-1. **Vor der Arbeit:** in der Themenlandkarte den betroffenen Bereich suchen und die dort
-   genannten ADRs lesen (mindestens Titel und „Decision Outcome“). Zusätzlich nach dem Konzept
-   *und* seinen Bezeichnern greppen: `rg -il '<begriff>' docs/adr/`.
-2. **Während der Arbeit:** die Änderung hält die ADRs ein. Verlangt die Aufgabe etwas, das ein
-   ADR ausschließt: stoppen und den Widerspruch benennen, nicht still dagegen bauen. Die
-   andere Richtung braucht ein **neues** ADR, das das alte ablöst (`Superseded by …`);
-   akzeptierte ADRs werden nie inhaltlich umgeschrieben.
-3. **Neue Entscheidung:** trifft die Änderung eine Architektur-Entscheidung, die kein ADR
-   festhält, gehört das ADR in **denselben** PR (Status `Proposed`, bei Merge `Accepted`).
-   Kriterien: echte Alternativen; bindet künftigen Code (Regel, Vertrag, Invariante,
-   Konvention); außen sichtbarer Vertrag oder Default (plugin-api, channel-sdk, HTTP-Status,
-   Payloads, Privacy-Regeln); bewusst akzeptiertes Restrisiko; Abweichung von einem
-   Präzedenzfall. Reine Bugfixes mit nur einer sinnvollen Lösung brauchen kein ADR.
-4. **Im Ergebnis ausweisen:** PR-Beschreibung (Abschnitt „ADR check“ im Template) und
-   Abschlussbericht nennen die geprüften ADRs und eines von: „konform“, „neues ADR NNNN“,
-   „ADR NNNN abgelöst durch MMMM“, „kein ADR nötig, weil …“. Fehlt die Angabe, ist die
-   Aufgabe nicht fertig.
-5. **Drift melden:** fällt beim Lesen auf, dass Code und ein ADR auseinanderlaufen, das als
-   Issue oder im Bericht festhalten — auch wenn es nicht zur Aufgabe gehört.
+1. **Vor der Arbeit:** in `docs/areas/README.md` den betroffenen Bereich suchen, seine Spec (alle
+   Teile) und die dort verlinkten ADRs lesen. Zusätzlich nach dem Konzept *und* seinen
+   Bezeichnern greppen: `rg -il '<begriff>' docs/areas/ docs/adr/`. Eine zitierte ADR-Nummer
+   ohne Datei steht in `docs/adr/REDIRECTS.md`.
+2. **Während der Arbeit:** die Änderung hält die Regeln der Spec und die ADRs ein. Ändert der Code
+   eine Regel, ändert derselbe PR die Regel in der Spec (neue Regel: nächste freie Id des
+   Bereichs; Ids werden nie umnummeriert oder wiederverwendet). Wird eine Sicherheits-, Privacy-
+   oder Auth-Regel gelockert, ändert derselbe PR auch das ADR, das diese Haltung festhält;
+   verschärfen oder präzisieren braucht das nicht. Verlangt die Aufgabe etwas, das ein ADR
+   ausschließt: stoppen und den Widerspruch benennen, nicht still dagegen bauen.
+3. **ADRs ändern:** eine geänderte Entscheidung wird im ADR selbst geändert (gleiche Nummer); der
+   alte Ansatz wandert unter „Considered Options“ mit dem Grund, warum er verlor, und „Changes“
+   bekommt eine Zeile (Datum, PR, Grund). Eine Entscheidung, die nicht mehr gilt, wird gelöscht
+   und bekommt eine Zeile in `docs/adr/REDIRECTS.md`.
+4. **Neue Entscheidung:** trifft die Änderung eine Architektur-Entscheidung, die kein ADR
+   festhält, gehört das ADR in **denselben** PR. Kriterien (ADR-0451): echte Alternativen mit
+   bleibendem Trade-off und mindestens eines von: bereichsübergreifend, außen sichtbarer Vertrag,
+   schwer umkehrbar, Sicherheits- oder Privacy-Haltung, bewusst akzeptiertes Restrisiko. Höchstens
+   700 Wörter, keine Dateipfade und internen Namen (die gehören in die Spec). Reine Bugfixes mit
+   nur einer sinnvollen Lösung brauchen kein ADR; ihre Regel steht in der Spec.
+5. **Im Ergebnis ausweisen:** PR-Beschreibung (Abschnitt „ADR check“ im Template) und
+   Abschlussbericht nennen die geprüften Spec-Regeln und ADRs und eines von: „konform“, „ändert
+   Regeln <Ids>“, „neues ADR NNNN“, „ändert ADR NNNN“, „entfernt ADR NNNN“. Fehlt die Angabe,
+   ist die Aufgabe nicht fertig.
+6. **Abweichungen melden:** fällt beim Lesen auf, dass Code und eine Regel oder ein ADR
+   auseinanderlaufen, das als Issue festhalten — auch wenn es nicht zur Aufgabe gehört.
 
-Neues ADR: `docs/adr/0000-template.md` kopieren, nächste freie Nummer, Englisch, Zeile im
-Index **und** in der Themenlandkarte. `middleware/test/adrIndexGuard.test.ts` prüft, dass
-jede ADR-Datei in beiden steht. Der `adr-check`-Sweep im pr-flow bleibt das Netz für alles,
-was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe nicht.
+Neues ADR: `docs/adr/0000-template.md` kopieren, nächste freie Nummer, Englisch, Zeile im Index
+von `docs/adr/README.md`, Link aus der **Decisions**-Zeile der Area-Spec.
+`middleware/test/adrIndexGuard.test.ts` prüft Index, Wortbudgets (ADR 700, Spec 4.000), Regel-Ids,
+die Links zwischen Specs und ADRs und `REDIRECTS.md`. Der `adr-check`-Sweep im pr-flow bleibt das
+Netz für alles, was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe nicht.
 
 **Agentenmodell (verbindlich):** Wer Agenten, Plugins, Kanäle, Modelle, Routing, Memory,
 Trigger oder Antwortdarstellung anfasst, liest vorher `docs/terminology.md` und die ADRs
@@ -224,13 +234,13 @@ Build artefacts (`target/`, `node_modules/`, etc.) live per worktree — first b
 - **Die Hauptinstanz gehört allen.** `idaria.byte5.net` ist byte5s eigene Instanz (siehe unten). Ein Update dort ist für alle sichtbar und nicht atomar: nicht parallel zu einem anderen Agenten aktualisieren, Plugins installieren oder Konfiguration ändern, ohne das in einem Changelog-Fragment oder im Task anzukündigen.
 - **Secrets-Rotation synchronisieren.** Nicht unangekündigt Secrets überschreiben — ein Agent deployt einen Proxy-Token-Rename, ein anderer Agent hält noch den alten im Skill. Kommuniziere solche Änderungen in einem Changelog-Fragment, bevor du das Secret im Key Vault oder im Vault der Instanz änderst.
 - **GitHub per REST abfragen, nicht per GraphQL.** Parallele Sessions teilen sich das GraphQL-Kontingent (5.000 Punkte/Stunde pro Account); am 2026-12-03 war es zweimal erschöpft, und dann scheitern auch `gh pr ready`, `gh pr merge` und `gh pr view` (`gh pr merge` wird zum Landen nicht mehr benutzt, ADR 0437). Lesen daher über `gh api repos/byte5ai/<repo>/…` (REST, eigenes Kontingent), z. B. `gh api repos/byte5ai/idaria/pulls/<n>`, `…/commits/<sha>/check-runs`, `…/actions/runs?branch=<b>`, Listen mit `--paginate`; Squash-Merge über `gh api -X PUT repos/byte5ai/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<head>`. `gh pr`/`gh issue`-Unterbefehle und `gh api graphql` nur, wo es keinen REST-Weg gibt (Draft→ready); Stand vorher mit `gh api rate_limit --jq .resources.graphql` prüfen.
-- **Git-Workflow ernst nehmen.** Das Repo liegt seit `2026-05` öffentlich auf `github.com/byte5ai/idaria`. Keine direkten Pushes auf `main` (lokal vom `.hooks/pre-push`-Guard blockiert, serverseitig von Branch Protection). Alle Änderungen über Feature-Branch + PR. Conventional-Commits-Konvention gilt (siehe unten). Niemals zwei große Änderungen in einem Commit mischen — kleine, verifizierbare Schritte sind weiterhin Pflicht.
+- **Git-Workflow ernst nehmen.** Das Repo liegt seit `2026-05` öffentlich auf `github.com/byte5ai/idaria`. Keine direkten Pushes auf `main` (serverseitig vom Ruleset auf `main` verhindert, ADR 0454). Alle Änderungen über Feature-Branch + PR. Conventional-Commits-Konvention gilt (siehe unten). Niemals zwei große Änderungen in einem Commit mischen — kleine, verifizierbare Schritte sind weiterhin Pflicht.
 
 ### Unsere Hauptinstanz: `idaria.byte5.net`
 
 byte5s eigene Instanz läuft seit dem 2026-11-30 auf Azure (UI `https://idaria.byte5.net`, API `https://api.idaria.byte5.net`), siehe [ADR-0363](docs/adr/0363-byte5s-own-instance-runs-released-images-on-azure.md). Die frühere Fly-Instanz (`odoo-bot-*`) ist abgeschaltet; `scripts/fly-deploy.sh` und `docs/fly-deploy.md` gibt es nicht mehr.
 
-- **Es läuft nur, was veröffentlicht ist.** Die Instanz zieht die Release-Images (`ghcr.io/byte5ai/idaria-*`). Ein Fix ist erst live, wenn er auf `main` gemergt, von `auto-release` getaggt und auf der Instanz eingespielt ist. Einen Commit-Stand (`sha-<8>`) direkt zu deployen ist nicht mehr vorgesehen.
+- **Es läuft nur, was veröffentlicht ist.** Die Instanz zieht die Release-Images (`ghcr.io/byte5ai/idaria-*`). Ein Fix ist erst live, wenn er auf `main` gemergt, in einem Release getaggt, das ein Code Owner von Hand auslöst (`auto-release`, ADR 0453), und auf der Instanz eingespielt ist. Einen Commit-Stand (`sha-<8>`) direkt zu deployen ist nicht mehr vorgesehen.
 - **Ab wann installierbar:** Ein Release wird veröffentlicht, sobald seine drei Images in der Registry liegen (`publish-release` in `auto-release.yml`, ADR-0372); der Update-Check nimmt die höchste veröffentlichte Version aus der Release-Liste. Desktop-Installer entstehen nur auf Anfrage (`gh workflow run desktop-apps.yml -f tag=vX.Y.Z`), und nur sie bewegen GitHubs Latest-Flag.
 - **Update:** Admin → Update (Self-Updater mit Health-Gate und Rollback, ADR-0156). Danach prüfen: `curl -s https://api.idaria.byte5.net/health` meldet `status: "ok"` und die erwartete `version`.
 - **Infrastruktur:** Bicep, cloud-init und das Betriebs-Runbook liegen lokal unter `infra/azure/` (gitignored, nicht im öffentlichen Repo). Secrets liegen im Azure Key Vault der Instanz.
@@ -246,7 +256,7 @@ byte5s eigene Instanz läuft seit dem 2026-11-30 auf Azure (UI `https://idaria.b
 
 Diese Regeln gelten für alle AI-Agenten (Claude, Codex, Copilot, …) und für menschliche Contributors gleichermaßen. Source of truth: das `engineering-standards`-Repo des Accounts (nicht öffentlich — die hier relevanten Regeln stehen vollständig unten). Status dieses Repos: `.github/engineering-standards.yml` (`status: applied`).
 
-- **Niemals direkt auf `main` pushen.** Feature-Branch + PR. Lokal blockt `.hooks/pre-push`, serverseitig Branch Protection.
+- **Niemals direkt auf `main` pushen.** Feature-Branch + PR. Das Ruleset auf `main` verhindert es serverseitig; einen lokalen pre-push-Hook gibt es nicht mehr (ADR 0454).
 - **Branch-Naming:** `feat/<desc>`, `fix/<desc>`, `refactor/<desc>`, `docs/<desc>`, `chore/<desc>`, `test/<desc>`, `ci/<desc>`, `perf/<desc>`, `release/vX.Y`, `dev/vX.Y.devN`.
 - **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `test:`, `ci:`, `perf:`, `release:`, `dev:`. Subject < 70 Zeichen, Body erklärt das **Warum** (das *Was* steht im Diff).
 - **Keine `Co-Authored-By:`-Trailer für Claude, Codex, Copilot oder andere KI-Agenten.** Commits werden unter der konfigurierten Git-Identität erstellt, ohne Model-Attribution-Footer. Auch nicht als empfohlenes Format in Templates oder Hilfetexten auftauchen lassen.
@@ -254,24 +264,30 @@ Diese Regeln gelten für alle AI-Agenten (Claude, Codex, Copilot, …) und für 
 - **Niemals Secrets committen** (`.env`, API-Keys, Tokens). Bei Treffer: rotiert das betroffene Secret sofort.
 - **Niemals `--no-verify`.** Wenn ein Hook fehlschlägt, erst die Ursache fixen.
 
-### Pre-push-Hook aktivieren
+### Hooks aktivieren
 
-Der Hook ist in `.hooks/pre-push` versioniert. Aktivierung pro Working-Tree:
+Versioniert ist nur noch `.hooks/pre-commit` (Worktree-Disziplin, siehe oben). Aktivierung pro
+Working-Tree:
 
 ```bash
 git config core.hooksPath .hooks   # erledigt auch script/setup
 ```
 
-Override für Notfälle (sehr selten gerechtfertigt):
-
-```bash
-ALLOW_PUSH_TO_MAIN=1 git push origin main
-```
+Den Schutz von `main` leistet allein das Ruleset auf dem Server (ADR 0454).
 
 ### PR-Regeln
 
 - PR-Titel < 70 Zeichen, Conventional-Prefix.
 - Eine logische Änderung pro PR — kein "While I'm at it…"-Stacking.
+- **Ein Approval eines Code Owners** (`.github/CODEOWNERS`) ist Pflicht (ADR 0454). Ein Push nach
+  dem Approval verwirft es; den letzten Push muss jemand anderes freigeben als die Person, die ihn
+  gepusht hat.
+- **Größere Features:** ein Branch, ein PR. Den Draft-PR am ersten Tag öffnen, `main` mindestens
+  wöchentlich hineinmergen (bei mehreren Beteiligten mergen statt rebasen), gleiche Gates wie jeder
+  andere PR (`CONTRIBUTING.md`, „Larger features“).
+- **Releases macht ein Code Owner von Hand** (ADR 0453): `gh workflow run auto-release.yml --ref main`.
+  Ein Merge auf `main` released nichts. Der Workflow bricht ab, wenn der Auslöser nicht in
+  `.github/CODEOWNERS` steht oder der Ref nicht `main` ist.
 - CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Operator-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
 - Squash-Merge ist Default; der PR-Titel wird zur Commit-Subject-Zeile (Repo-Einstellung `PR_TITLE`, ADR 0158/0437).
 - **Landen (ADR 0437): grün + reviewed → REST-Squash-Merge, kein Nachziehen auf `main`.** Seit 2026-12-08 verlangt `main` nicht mehr „up to date“ (`strict` aus im Ruleset „Protect Main“ und in der klassischen Branch Protection); die fünf Required Checks, die PR-Pflicht und `enforce_admins` bleiben. Gemergt wird per `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, nicht über `gh pr merge`. Eine koordinierende Session landet seriell: nur mit grünen Required Checks auf dem aktuellen Head (`sha`-Guard), nie bei `mergeable_state` `dirty` oder `blocked`, nie mit `update-branch`, etwa 30 s Abstand zwischen zwei Merges. **Die Merge Queue (ADR 0381, abgelöst durch ADR 0437) ist aus** (Owner-Entscheidung 2026-12-08): Einreihen geht nur über GraphQL und scheiterte bei parallelen Sessions am sekundären GraphQL-Limit. Restrisiko: zwei einzeln grüne PRs können zusammen `main` brechen — nach jedem Schub den `push`-Lauf auf `main` prüfen; ist `main` rot, stoppt das Landen sofort und ein Fix-PR geht vor. Bypass nur durch den Owner im Notfall, mit Changelog-Fragment.

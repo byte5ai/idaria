@@ -1,120 +1,78 @@
 # 0102 — Credential keychain: the broker stamps the secret onto the request; only the owner approves an ask
 
-## Status
-
-Accepted — superseded in part by [ADR-0394](0394-a-personal-credential-is-used-through-the-broker-under-its-owners-grant-for-one-agent.md) (the broker also serves a `personal` credential that carries its owner's egress declaration; a grant from an approved ask is bound to the asking agent)
-
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main); issue
-  #578 (PR #772 broker, PR #774 asks), hardening #778 S1 (PR #1203) and S3a (PR #1205).
-  "No break-glass" on approval is recorded in the code as maintainer decision D2.
+- **Deciders:** idaria maintainers (#578, #778; "no break-glass" is maintainer decision D2); the
+  owner for the agent path (2026-11-27) and personal credentials (Marcel Wege, 2026-12-07)
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-This record is retroactive: it documents a decision that is implemented on main.
-
-Plugin secrets in the vault belong to a plugin and are read by its code. Some credentials
-belong to a person (a personal API token) or to the organisation as a whole, and agents
-should be able to act with them. Handing an agent the secret puts it into a model context,
-a transcript and every tool it can call. Before #778 S1 the asks router also took every
-identity from the request body, so any signed-in session could approve an ask it did not
-own. How can an agent use a credential it must never see, and who decides that it may?
-
-## Decision Drivers
-
-- The secret never reaches the caller, in the success path or any failure path.
-- A credential is usable only where it was declared for: host, method, path.
-- The person who owns a credential decides about it; nobody else, an admin included.
-- Outage and denial must be distinguishable; neither may fall through to "allowed".
-- Reuse the scope and grant model (#575) where it fits, and say where it does not.
+Agents should act with credentials of a person or the organisation. Handing them the secret puts
+it into a model context, a transcript and every tool.
+The secret must never reach the caller, a credential must be usable only where declared, and its
+owner alone, not an administrator, decides about it. How can an agent use a credential it must never see,
+and who decides that it may?
 
 ## Considered Options
 
-- **A — Two credential kinds; a fail-closed egress broker for `service`; owner-approved
-  asks for `personal`; a dedicated grant table.**
-- **B — Give agents the secret through a tool result** and rely on masking.
-- **C — Encode credential grants as capability strings in the existing `GrantStore`.**
-- **D — Reuse Conductor awaits for asks, with an operator override on approval.**
+- **A — A fail-closed egress broker that stamps the secret itself; owner-approved asks; own grants.**
+- **B — The secret through a tool result, with masking:** it enters the context and every log.
+- **C — Grants as capability strings, or asks as Conductor awaits with an administrator override:** no
+  expiry, purpose or revocation trail; an override makes "personal" mean "unless an administrator
+  disagrees".
+- **D — A broker tool every agent has, or no agent path:** the first breaks
+  [ADR-0016](0016-least-privilege-and-the-agent-envelope.md); the second defeats the purpose.
+- **E — An agent principal, or no account grant check for service credentials**: anyone talking to the agent would use the credential; the broker would be
+  weakest for agent calls.
+- **F — Serve only `service` credentials** (the original broker): ended, because an approved ask
+  recorded a grant nobody could use. Rolling asks back would give up agents acting with a
+  person's token under their consent.
+- **G — A personal credential under any grant of the account, or through a separate consumer:** the
+  first widens an approval without the owner; the second moves the secret out of the broker.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**: one place ever sees a secret, and an approval covers what the owner was
+shown.
 
-- **Two kinds** (`@idaria/channel-sdk` `credentials.ts`). `service`: organisation-wide,
-  reachable only through the broker, with an egress declaration (`host`,
-  `injectionScheme` of `bearer` | `header` | `basic-password` | `query-param`,
-  `allowedMethods`, `pathPrefixes`). `personal`: owned by one principal, who is asked.
-- **Grants are their own table** (migration `0042_credentials.sql`): mode `once` | `standing`,
-  purpose, expiry, revocation. Stores do not own the pool and throw on failure rather than
-  report "no grant".
-- **The broker** (`credentials/broker.ts`) checks credential, grant, declared host, method
-  and path, then consumes a `once` grant atomically as the last gate, decrypts, stamps the
-  secret itself and returns only the response. Every violation denies, is counted
-  (`brokerMetrics.ts`) and can be audited; denial messages carry neither the secret nor a
-  raw store error.
-- **Paths are matched as they go on the wire** (`requestMatching.ts`): both sides are
-  normalised and serialised the way `fetch` does, and a prefix must end on a `/` boundary,
-  so `..`, `%2e%2e`, `\` and `/v1extra` do not pass a `/v1` prefix.
-- **Egress hardening.** Redirects are never followed; one timeout covers headers and body
-  (20 s default); the body is read under a byte cap (1 MiB default); caller headers pass a
-  static allow-list with no `x-*` wildcard; the secret is scrubbed from response headers and
-  body in every form it travels in (raw, base64, URL-encoded, JSON-escaped).
-- **Asks** (`credentials/asks.ts`, `/api/v1/admin/credential-asks`). The caller is
-  `user:<idaria_user_id>` from the session and only from there; a client-supplied identity
-  is rejected with `400 credential_ask.identity_from_session`, not ignored. The owner is
-  derived from the credential. Approve and deny are owner-only (`403
-  credential_ask.forbidden`) with no operator or admin override. Askability is checked
-  under `FOR SHARE` at create and again at approve; a credential revoked in between closes
-  the ask as `expired` and mints no grant. Claim-then-act: one `UPDATE … WHERE status =
-  'pending'`, and claim plus grant in one transaction.
-- **Backend choice is explicit** (`credentialStoreFactory.ts`): Postgres when a pool exists,
-  otherwise in memory and lost on restart. No auto-detection by environment variable.
+`service` credentials belong to the organisation, `personal` ones to exactly one owner. The
+broker serves a credential with an egress declaration (for a personal one, set by its owner),
+checks grant, host, method and path, stamps the secret and returns only the scrubbed response.
+Agents reach it only as capability `credentialBroker@1`, granted per agent for named credentials. Every call runs as the idaria account the turn speaks for; without
+one, every credential is refused. A personal credential passes three gates: the administrator attached
+it to the agent, its owner approved this person through this agent, the request fits the owner's
+declaration. Only the owner, told by a `system` notice, decides an ask.
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** A credential named for the wrong host is a `host-not-allowed` denial, not an
-  exfiltration.
-- 🟢 **Good:** The right to approve cannot be routed to a principal the requester chose.
-- 🔴 **Bad:** The agent-facing tool (#778 S3b) is not wired: `CredentialBroker` is not
-  constructed in `middleware/src/index.ts` on main. Only the asks route and the stores are
-  live, so the boundary is built and tested but not yet exercised by agents.
-- 🔴 **Bad:** Secrets shorter than 8 characters are not scrubbed from responses; refusing
-  them at creation is open (#778 S2).
-- 🔴 **Bad:** No break-glass: an owner who has left blocks every ask on their credentials.
-- 🔴 **Bad:** An owner learns of an ask only by listing it; a chat notice is a follow-up.
-- ⚪ **Neutral:** Vendor headers (`Notion-Version`) need a per-credential allow-list.
+- 🟢 **Good:** A wrong host is a denial, not an exfiltration.
+- 🔴 **Bad (accepted residual):** No break-glass: an owner who has left blocks their credentials.
+- 🔴 **Bad (accepted residual):** Secrets under 8 characters cannot be scrubbed reliably; the broker
+  refuses them at use, refusal at creation waits for a creation surface.
+- 🔴 **Bad (accepted residual):** Vendor headers (such as `Notion-Version`) need a per-credential
+  allow-list that does not exist.
+- 🔴 **Bad (accepted residual):** A service credential is granted per account, not once per agent
+  (a group grant does not help); unlinked channel accounts use none; one more grant UI.
+- 🔴 **Bad (accepted residual):** One credential through two agents is asked twice; the
+  one-open-ask lock is per process.
+- 🔴 **Bad (accepted residual):** A grant binds an agent's id, not what the agent is: changed
+  instructions or tools act under the approval, within the declaration, until the owner revokes.
+- 🔴 **Bad (accepted residual):** A standing grant's revocation is missed by a request past
+  the grant read; `once` grants have no such window.
+- 🔴 **Bad (accepted residual):** No surface creates credentials yet: a usable personal credential
+  needs a rule-following out-of-band insert.
+- 🔴 **Bad (accepted residual):** Grants from before the agent binding stay unusable (ask again);
+  old metrics and audit rows keep a retired denial reason.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Broker and owner-approved asks
+The rules that implement this decision: [AUT-11](../areas/auth.md#aut-11),
+[AUT-13](../areas/auth-credentials.md#aut-13), [AUT-14](../areas/auth-credentials.md#aut-14),
+[AUT-15](../areas/auth-credentials.md#aut-15), [AUT-16](../areas/auth-credentials.md#aut-16),
+[AUT-17](../areas/auth-credentials.md#aut-17), [AUT-18](../areas/auth-credentials.md#aut-18),
+[AUT-19](../areas/auth-credentials.md#aut-19), [AUT-20](../areas/auth-credentials.md#aut-20),
+[AUT-21](../areas/auth-credentials.md#aut-21), [WUI-33](../areas/web-ui-admin.md#wui-33).
 
-- 🟢 The model never holds the secret; least privilege per request.
-- 🔴 A second grant table and a broker that must anticipate upstream behaviour.
+## Changes
 
-### B — Secret through a tool result
-
-- 🟢 Any HTTP tool works.
-- 🔴 The secret enters the context window and every log of it.
-
-### C — Capability strings
-
-- 🟢 One grant store.
-- 🔴 A capability is a bare boolean: no expiry, purpose, once-vs-standing or revocation trail.
-
-### D — Conductor awaits, operator override
-
-- 🟢 An existing pending-human-action table.
-- 🔴 `conductor_awaits` rows belong to a run and a step; an ask has neither. An override
-  makes "personal" mean "personal unless an admin disagrees".
-
-## More Information
-
-- Code: `middleware/src/credentials/`, `middleware/src/routes/credentialAsks.ts`,
-  `middleware/packages/harness-channel-sdk/src/credentials.ts`,
-  `middleware/migrations/0042_credentials.sql`, `0043_credential_asks.sql`.
-- Tests: `middleware/test/credentialBroker*.test.ts`, `credentialRequestMatching.test.ts`,
-  `credentialAsks.test.ts`, `credentialAskRoutes.test.ts`,
-  `postgresCredentialAskStore.pg.test.ts`, `credentialStoreFactory.test.ts`.
-- Docs: `docs/security-architecture.md` §10c, §10n.
-- Related: [ADR-0112](0112-secret-vault-and-credential-keychain-two-master-keys.md),
-  [ADR-0110](0110-principal-is-a-typed-user-or-role.md), ADR-0005, ADR-0016.
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

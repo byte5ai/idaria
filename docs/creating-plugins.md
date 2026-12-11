@@ -9,34 +9,34 @@ ADR-0014); ein Plugin liefert genau eines davon:
 | kind | Liefert | `activate()` gibt zurück | Beispiel |
 |---|---|---|---|
 | `integration` | Capability: Zugang zu einem System (Credentials, Client, Tools) | `{ close }`; Tools per `ctx.tools.register` | `@idaria/integration-odoo` |
-| `tool` | Capability: ein Werkzeug (Zod-Tools) | `{ close }`; Tools per `ctx.tools.register` | `@idaria/plugin-web-search` |
+| `tool` | Capability: ein Tool (Zod-Tools) | `{ close }`; Tools per `ctx.tools.register` | `@idaria/plugin-web-search` |
 | `skill` | Capability: Know-how, auch ohne Code | – (reine Daten möglich) | |
 | `channel` | Wo Menschen Agenten erreichen (Transport + Adapter) | **`ChannelHandle` über `activate(ctx, core)`** | `@idaria/channel-whatsapp` |
 | `model` | Ein Modell (Text, Embeddings, Transkription); nur der Modell-Gateway ruft es | Provider über `llm_provider:` / `ctx.services.provide` | `idaria-llm-mistral` |
-| `archetype` | Ein Agenten-Archetyp (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
+| `archetype` | Ein Blueprint (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
 | `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
 | `agent-template` | Vorlagen für Agenten (inaktive Metadaten, §1) | – (reine Daten, kein Code) | |
 
 Kein Plugin ist ein Akteur: keine Persönlichkeit, kein Speaker, keine eigene Identität.
 Ein Manifest mit `persona`/`speaker`/`personality`/`system_prompt`, einem
 `prompt_partial`-Skill oder einem `AGENT.md` (außer in einer Agent-Vorlage)
-weist der Kern beim Upload ab (`422 package.identity_declared`). Das frühere
+weist der Kernel beim Upload ab (`422 package.identity_declared`). Das frühere
 Kind `agent` ist **ausgemustert**: Upload, Installation und Update eines
 solchen Pakets antworten `422 package.retired_kind` bzw. `422
 install.retired_kind`, auch als Update eines Pakets, das unter diesem Kind
 installiert ist (seit plugin-api 1.83.0). Ein bereits installiertes startet
 nicht mehr (`kind_retired`), bis seine migrierte Version es ersetzt: eine
 Capability plus ein Agent aus dem Agent Builder. Das Kind `extension` gibt es
-nicht mehr (ADR 0458): der Kern lehnt ein Paket, das es noch deklariert, mit
+nicht mehr (ADR 0458): der Kernel lehnt ein Paket, das es noch deklariert, mit
 denselben Codes ab und nennt in der Meldung das Kind, das stattdessen zu
 deklarieren ist (`system-function` oder `model`); ein installiertes startet
 nicht. Ein Plugin hat
 keine Persönlichkeit und keinen System-Prompt; Persönlichkeits-Vorlagen liefert es als
 `agent_templates:`. Plugins mit den neuen Kinds, `agent_templates:` oder
-`side_effects` gibt es seit plugin-api 1.78.0; jeder 2.x-Kern kennt sie.
+`side_effects` gibt es seit plugin-api 1.78.0; jeder 2.x-Kernel kennt sie.
 
-**Regel für `compat.core` (plugin-api 2.0.0, ADR 0462):** der Kern installiert ein Paket
-nur, wenn sein Bereich die plugin-api-Version des Kerns zulässt. Ein Kern mit plugin-api
+**Regel für `compat.core` (plugin-api 2.0.0, ADR 0462):** der Kernel installiert ein Paket
+nur, wenn sein Bereich die plugin-api-Version des Kernels zulässt. Ein Kernel mit plugin-api
 2.x lehnt jeden Bereich ab, der unter 2.0 endet (`">=1.0 <2.0"`, `">=1.83.0 <2.0"`), beim
 Upload mit `409 package.incompatible_core` und beim Installieren mit
 `409 install.incompatible_core`. Ein Plugin deklariert `compat.core: ">=2.0 <3.0"`; die
@@ -112,13 +112,13 @@ eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
 Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
 
 - **Capability** (`integration`, `tool`, `skill`): Tools, die ein Agent nutzt,
-  dem der Operator sie gewährt. Das Ergebnis geht als **Daten** an den
+  dem der Administrator sie gewährt. Das Ergebnis geht als **Daten** an den
   aufrufenden Agenten, nie als Text an einen Menschen. Installieren hängt das
   Plugin an keinen Agenten (INV-8).
 - **`channel`** — User-Surface. Empfängt native Events, übersetzt sie in den
   `IncomingTurn`-Shape, fährt einen Agenten-Turn und rendert die Antwort
   zurück. Ein Kanal darf die Bots mehrerer Agenten transportieren; deren
-  Identität gehört dem Kern. **Keine** `capabilities`/`playbook`/`skills`. → §4b.
+  Identität gehört dem Kernel. **Keine** `capabilities`/`playbook`/`skills`. → §4b.
 - **`model`** — hält Modell-Credentials und spricht mit Modell-APIs. Nur
   Modell-Plugins dürfen das (siehe „Modellzugriff und Netz“ unten).
 - **`archetype`**, **`system-function`**: Installation verlangt eine
@@ -146,7 +146,7 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
 
 Jedes Tool eines Capability-Plugins deklariert im `capabilities:`-Eintrag
 mit seiner `id` (= Tool-Name), was es tut: `read` (liest ein System), `write`
-(ändert eines) oder `none` (berührt kein System). Der Kern liest das als
+(ändert eines) oder `none` (berührt kein System). Der Kernel liest das als
 `Plugin.tool_side_effects` (`declaredToolEffect`, `src/plugins/toolSideEffects.ts`).
 Schreibzugriffe über ein Plugin-Tool werden gegen die Leserschaft des Ziels
 geprüft (Spec 2042 §5.11, Kriterium 17). Ein Tool ohne Deklaration gilt als
@@ -167,12 +167,12 @@ Registrierung (`ToolRegistrationOptions.piiFields` an `ctx.tools.register`
 und `ctx.tools.registerHandler`, plugin-api 1.83.0; Typ `ToolPIIField` aus
 `piiAnnotation.ts`). Der Privacy Shield maskiert jede deklarierte Spalte
 eines internierten Ergebnisses, egal was sein Classifier oder ein
-Nicht-personenbezogen-Eintrag des Operators sagt. Die Deklaration maskiert
+Nicht-personenbezogen-Eintrag des Administrators sagt. Die Deklaration maskiert
 nur zusätzlich, sie gibt nie ein Feld frei. Es zählen nur Pfade, die eine
 Spalte der Ergebniszeilen nennen: `name`, `[].name`, `<items>[].name`; ein
 abschließendes `[N]` (Odoo-many2one `[id, label]`) maskiert die ganze Spalte.
-Tiefere Pfade ignoriert der Kern. Die Option gibt es seit plugin-api 1.83.0, jeder
-2.x-Kern liest sie; `compat.core: ">=2.0 <3.0"` genügt.
+Tiefere Pfade ignoriert der Kernel. Die Option gibt es seit plugin-api 1.83.0, jeder
+2.x-Kernel liest sie; `compat.core: ">=2.0 <3.0"` genügt.
 
 ```ts
 ctx.tools.register(spec, handler, {
@@ -186,13 +186,13 @@ Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.127.0): Spalten, die
 sicher keine Personendaten tragen — Status- und Fehlercodes, Operationsnamen,
 technische Host- oder Modellnamen —, schlägt das Tool bei der Registrierung
 vor. Das ist **nur ein Vorschlag**: der Privacy Shield liest ihn nicht, die
-Spalte bleibt maskiert, bis der Operator auf der Seite der
+Spalte bleibt maskiert, bis der Administrator auf der Seite der
 Feld-Klassifizierung die Erklärung des Plugins übernimmt (ein Klick je
 Plugin). Felder, die der Klassifizierer als personenbezogen einstuft, übernimmt
 die Sammel-Freigabe nicht. Eine Spalte, die auch in `piiFields` steht, wird nie
 vorgeschlagen. Einträge sind reine Spaltennamen der Ergebniszeilen (`status`,
 `manager.name`), ohne `[ ] , ; : /` und ohne Steuer- oder Formatzeichen. Streicht eine spätere Version eine
-Spalte, bleibt die Freigabe bestehen und wird dem Operator zur Prüfung
+Spalte, bleibt die Freigabe bestehen und wird dem Administrator zur Prüfung
 markiert. Nie Spalten mit Freitext oder Namen vorschlagen.
 
 ```ts
@@ -204,11 +204,11 @@ ctx.tools.register(spec, handler, {
 ### Agent-Vorlagen: `agent_templates:`
 
 Eine Vorlage ist ein Preset aus Identität, Persönlichkeit und vorgeschlagenen
-Capabilities für einen Agenten eines bestehenden Archetyps. Sie ist
+Capabilities für einen Agenten eines bestehenden Blueprints. Sie ist
 **inaktive Metadaten**: sie läuft nicht, gewährt nichts und spricht nie. Erst
-der Operator macht im Agent Builder einen Agenten daraus. Ein Paket vom
+der Administrator macht im Agent Builder einen Agenten daraus. Ein Paket vom
 `kind: agent-template` trägt nur Vorlagen (mindestens eine); Capability- und
-Archetyp-Plugins dürfen zusätzlich Vorlagen mitliefern, die sie nutzen.
+Blueprint-Plugins dürfen zusätzlich Vorlagen mitliefern, die sie nutzen.
 
 ```yaml
 agent_templates:
@@ -225,7 +225,7 @@ agent_templates:
     capabilities: ["@idaria/integration-odoo"]         # nur Vorschläge
 ```
 
-Der Kern liest den Block **streng**: ein unbekanntes Feld oder ein Wert über
+Der Kernel liest den Block **streng**: ein unbekanntes Feld oder ein Wert über
 dem Limit weist das Manifest ab. `channel`-, `model`- und
 `system-function`-Pakete dürfen keine Vorlagen tragen. Der Agent Builder liest
 die Vorlagen installierter Plugins über `GET /api/v1/admin/agent-templates`
@@ -235,10 +235,10 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
 
 - **Modelle nur über `ctx.llm`.** Der Aufruf läuft im Kontext dessen, der das
   Plugin gerade nutzt: im Turn des aufrufenden Agenten (dessen Modell-Policy,
-  Budget und Trace), für ein Archetyp-Plugin nur in einem Execution Scope
+  Budget und Trace), für ein Blueprint-Plugin nur in einem Execution Scope
   (sonst `LlmScopeRequiredError`). Rohe Modell-Services (`anthropicClient`,
   `llm`, `llmProviderPool`) bekommt kein Plugin außer `model`-Plugins und den
-  mitgelieferten Systemfunktionen des Kerns (`RawModelServiceRefusedError`).
+  mitgelieferten Systemfunktionen des Kernels (`RawModelServiceRefusedError`).
   Ein Modellaufruf außerhalb jedes Ausführungskontexts wird verweigert, etwa
   aus `activate()` oder einem Timer. `embeddingClient` und `transcription`
   sind immer durch den Gateway gebunden. Seit plugin-api 1.83.0 gilt das
@@ -248,9 +248,9 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   sind für Plugin-Code sandboxed: eine Anfrage, die das Plugin selbst stellt,
   muss von seiner Netzerlaubnis gedeckt sein, und **Modell-Provider-Endpunkte
   sind für jedes Nicht-`model`-Plugin gesperrt**, auch wenn sie in der
-  Allow-List stehen. Der Kern verweigert eine solche Anfrage immer
+  Allow-List stehen. Der Kernel verweigert eine solche Anfrage immer
   (`PluginEgressRefusedError`); `PLUGIN_EGRESS_MODE` gibt es nicht mehr. Was
-  der Kern verweigert hat: `GET /api/v1/admin/model-gateway`.
+  der Kernel verweigert hat: `GET /api/v1/admin/model-gateway`.
 - **Redirects über `ctx.http`** (plugin-api 1.120.0). `ctx.http` folgt Redirects selbst und prüft
   jede Station wie die erste URL. Ein Host, auf den ein Redirect führt, muss
   also ebenfalls in `permissions.network.outbound` stehen (etwa die
@@ -262,11 +262,11 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   will, übergibt `redirect: 'manual'`.
 - **Budget und TLS von `ctx.http`** (ADR-0395, plugin-api 1.119.0). Das Budget
   pro Minute deklariert das Manifest:
-  `permissions.network.rate_limit_per_minute` (positive Ganzzahl, der Kern
+  `permissions.network.rate_limit_per_minute` (positive Ganzzahl, der Kernel
   deckelt bei 600, ohne Angabe 60). Darüber wirft `ctx.http`
   `HttpRateLimitError`. TLS wird immer geprüft; ein Plugin kann das nicht
   abschalten und kein eigenes Zertifikat mitgeben. Für einen Host mit privater
-  CA hinterlegt der Operator das CA-Zertifikat pro installiertem Plugin und
+  CA hinterlegt der Administrator das CA-Zertifikat pro installiertem Plugin und
   Host (Plugin → Freigaben, bzw.
   `PUT /api/v1/admin/runtime/installed/:id/grants` mit
   `tls_trust: [{ host, ca_pem }]`); es gilt nur für Hosts, die das Plugin
@@ -276,14 +276,14 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
 
 ---
 
-### `kind: archetype` — ein Archetyp-Plugin
+### `kind: archetype` — ein Blueprint-Plugin
 
-Ein Archetyp-Plugin liefert **einen Agenten-Archetyp** (das Berufsbild eines
+Ein Blueprint-Plugin liefert **einen Blueprint** (das Berufsbild eines
 Agenten, siehe `docs/terminology.md`). Es wird keinem Agenten angehängt; der
-Administrator legt im Agenten-Verzeichnis Agenten dieses Archetyps an. Es
+Administrator legt im Agenten-Verzeichnis Agenten dieses Blueprints an. Es
 läuft in der Extension-Runtime.
 
-Das Manifest trägt den Deskriptor, den der Kern durchsetzt:
+Das Manifest trägt den Deskriptor, den der Kernel durchsetzt:
 
 ```yaml
 identity:
@@ -305,20 +305,20 @@ archetype:
     …
 ```
 
-- Der Kern liest den Block **streng**: ein unbekannter Eintrag in `omits`,
+- Der Kernel liest den Block **streng**: ein unbekannter Eintrag in `omits`,
   `adds` oder `requires` weist das Manifest ab, statt ihn zu überspringen.
 - Ein unbekannter `identity.kind` wird beim Ingest abgewiesen (früher wurde er
   stillschweigend zu `agent`).
 - Die Installation verlangt eine ausdrückliche Bestätigung; der Dialog zeigt
   genau diese Listen.
-- Zwei installierte Plugins für denselben Archetyp: keines wird registriert.
-- `compat.core` muss den Kern verlangen, der `archetype` kennt (plugin-api
-  ≥ 1.60.0): ein älterer Kern bietet das Plugin aus dem Hub gar nicht an.
+- Zwei installierte Plugins für denselben Blueprint: keines wird registriert.
+- `compat.core` muss den Kernel verlangen, der `archetype` kennt (plugin-api
+  ≥ 1.60.0): ein älterer Kernel bietet das Plugin aus dem Hub gar nicht an.
 
 ## 2. Scaffold aus der Boilerplate (Capability-Plugin)
 
 Wähle `tool` (lokale Logik, kein externes System) oder `integration`
-(externes System mit Zugangsdaten). Ein Capability-Plugin hat keine Persönlichkeit
+(externes System mit Secrets). Ein Capability-Plugin hat keine Persönlichkeit
 und keinen System-Prompt; Rolle und Charakter gehören einem Agenten (Agent
 Builder), siehe Spec 2042 §5.10 und ADR-0014.
 
@@ -434,9 +434,9 @@ permissions:
   `ctx.tools.register(spec, handler, options?)` und gibt `{ close() }` zurück;
   `close()` ruft die Dispose-Funktionen der Registrierungen auf
   (Boilerplate: `registerTools.ts`).
-- Der Kern bietet die Tools den Agenten an, denen der Operator das Plugin
+- Der Kernel bietet die Tools den Agenten an, denen der Administrator das Plugin
   freigegeben hat; der aufrufende Agent entscheidet, wann er sie nutzt. Kein
-  eigener LLM-Client, keine eigene Tool-Loop, kein Helfer: die Laufzeit für
+  eigener Modell-Client, keine eigene Tool-Loop, kein Helfer: die Laufzeit für
   Plugins vom Kind `agent` (`query_<slug>`-Tools) gibt es nicht mehr (S3c). Ein
   noch installiertes `agent`-Plugin startet nicht und steht auf `errored` mit
   dem Code `kind_retired`.
@@ -521,7 +521,7 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
 - `handleTurnStream(turn): AsyncIterable<ChatStreamEvent>` (siehe oben),
 - `registerRoute` / `registerRouter` — channel-scoped Express-Routen (auto-503 bei deactivate).
   **Veraltet (ADR 0452):** laufen nur mit Session (außer auf der festen Kernel-Liste); neue Routen
-  über `ctx.routes`, ohne Session nur mit `permissions.public_paths` und Freigabe des Betreibers,
+  über `ctx.routes`, ohne Session nur mit `permissions.public_paths` und Freigabe des Administrators,
 - `resolveIdentity(ref)`, `log(level, msg, ctx?)`.
 - optional, per `typeof core.x === 'function'` prüfen: u. a. `registerWebSocket`,
   `registerRosterProvider`, `registerTargetedSendProvider`, und

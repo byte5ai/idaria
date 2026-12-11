@@ -6,5 +6,5 @@ only makes Claude Code load them; it adds no rules of its own. Local, gitignored
 
 @AGENTS.md
 
-Every request is reconciled with the ADRs in [`docs/adr/`](docs/adr/README.md) first; the
-procedure is the section "ADR-Abgleich" in `AGENTS.md`.
+Every request is reconciled first with the area spec in [`docs/areas/`](docs/areas/README.md)
+and the ADRs it lists; the procedure is the section "ADR-Abgleich" in `AGENTS.md`.

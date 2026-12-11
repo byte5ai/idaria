@@ -14,7 +14,7 @@ in the same pull request, and the other way round.
 ## Naming rules
 
 Decided with the glossary of 2026-12-08
-([ADR-0453](adr/0453-the-glossary-keeps-industry-english-and-one-word-per-thing.md)):
+([ADR-0464](adr/0464-the-glossary-keeps-industry-english-and-one-word-per-thing.md)):
 
 1. **English stays where the word is usual in the industry** (Tool, Trigger, Secret, Vault,
    Turn, Tenant, Provider, Kernel, Chat), in the German column too. Doublets and mixed
@@ -22,13 +22,15 @@ Decided with the glossary of 2026-12-08
 2. **One word has one meaning.** Where a word meant several things, each meaning has its
    own word now (see "Split words").
 3. **The names hold for UI, help, docs, specs and this glossary, and later for the code,
-   down to stored data.** The order is glossary, then UI texts, then code. A code name
-   that has not followed yet is marked in the column "Code name today":
+   down to stored data.** The order is glossary, then UI texts, then code. The column
+   "Code name today" says where the code stands:
    - **changes** — decided: the code name follows in a pull request of its own, with an
      ADR where a contract is touched (plugin-api, channel-sdk, manifest kinds, HTTP fields,
      migrations). The arrow points from today's name to the future one.
    - **open** — the product word differs from the code name, but whether the code follows
      is not decided. The name behind the arrow is only a candidate.
+   - a plain code name — the code has followed: this is the name in code, schema and API,
+     with the ADR that changed it. The former name is refused, not aliased.
    - no mark — the code name stays.
 
 Until a code name has changed, new code uses the code name that exists, and prose
@@ -61,7 +63,7 @@ is no orchestrator agent.
 | **Administrator** | Administrator | The person who runs an idaria instance and sets it up: agents, plugins, permissions and defaults. "Admin" stays only in the product name "idaria Admin". | Not byte5 (byte5 maintains the software, the administrator runs the instance). Formerly "operator" (English), "Admin", "Operator", "Betreiber" (German). | open: `operator` → `admin`? |
 | **User** | Nutzer | A human who works with agents through a channel. | Not an agent. Not an account. Formerly also "Benutzer". | `user` |
 | **Account** | Konto | A person's access to the administration. A user in Microsoft Teams does not necessarily have an account. | Not the user; not a bot (an agent's account in a channel). | `account`, `user` |
-| **Group** | Gruppe | A named set of people the administrator keeps (key and label, its people the **members**, "Mitglieder"), selectable wherever people are chosen: agent availability, a human step and its approval in a workflow, and the access scopes a plugin declares (ADR-0130, ADR 0424). Members are resolved when asked; a partial answer confers no membership. Also the skill level that was called "team". | Not an agent's job ("Mira, sales") and not its blueprint, not an account role (every account is an administrator today, ADR-0113), not a database, Entra app or model role. Not a team (agents around a lead) and not an area (a label on one agent). Not an Entra group (read by later ADRs). | changes: `role` → `group`; stored principals `role:<key>` need a migration, and the change supersedes the code part of ADR 0424 |
+| **Group** | Gruppe | A named set of people the administrator keeps (key and label, its people the **members**, "Mitglieder"), selectable wherever people are chosen: agent availability, a human step and its approval in a workflow, and the access scopes a plugin declares (ADR-0130, ADR 0424). Members are resolved when asked; a partial answer confers no membership. Also the skill level that was called "team". | Not an agent's job ("Mira, sales") and not its blueprint, not an account role (every account is an administrator today, ADR-0113), not a database, Entra app or model role. Not a team (agents around a lead) and not an area (a label on one agent). Not an Entra group (read by later ADRs). | `group`, its people `member`; principal `group:<key>` (ADR 0463; formerly `role`, `holder`, `role:<key>`) |
 | **Role** | Rolle | Only the Entra app role. | Not a group of people (see Group), not an agent's job, not the default agent ("the job as default agent", not "the role of"). | |
 | **Workforce** | Belegschaft | All agents of an instance, shown as an org chart. | | `workforce` |
 | **Initiator** | Initiator | The person who starts a moderation in a group. | Not the moderator's owner; the group owns the process. | |
@@ -85,10 +87,10 @@ is no orchestrator agent.
 | Term | German | Definition | Not to be confused with | Code name today |
 |---|---|---|---|---|
 | **Identity** | Identität | Display name, avatar, descriptions and instructions of an agent. | | |
-| **Personality** | Persönlichkeit | The configurable way an agent speaks: tone, verbosity, axes; within the bounds of its blueprint. | Not a working mode. Formerly "persona". | changes: `persona` → `personality` |
+| **Personality** | Persönlichkeit | The configurable way an agent speaks: tone, verbosity, axes; within the bounds of its blueprint. | Not a working mode. Formerly "persona". | `personality` (ADR 0461; formerly `persona`) |
 | **Instructions** | Anweisungen | The administrator's standing guidance for an agent. | | |
-| **Working mode** | Arbeitsmodus | A skill an agent selects per turn to shape how it works on a request. Never changes the agent's name, personality or boundaries. | Formerly "persona skill"; it no longer replaces the identity. | changes: `persona_skill` → `working_mode` |
-| **Helper** | Helfer | A run inside one agent's envelope that does part of its work: configured helper, fast lane, model router, mode selection, presentation helper. Has no name towards people; its work is the agent's own. | Not an agent, not a consultation. Formerly "sub-agent" and "internal helper". | changes: `sub-agent` → `helper` |
+| **Working mode** | Arbeitsmodus | A skill an agent selects per turn to shape how it works on a request. Never changes the agent's name, personality or boundaries. | Formerly "persona skill"; it no longer replaces the identity. | `working_mode` (ADR 0460; formerly `persona_skill`) |
+| **Helper** | Helfer | A run inside one agent's envelope that does part of its work: configured helper, fast lane, model router, mode selection, presentation helper. Has no name towards people; its work is the agent's own. | Not an agent, not a consultation. Formerly "sub-agent" and "internal helper". | `helper` (ADR 0462; formerly `sub-agent`, `internal helper`) |
 | **Fast lane** | Schnellspur | The agent's helper that answers simple data questions without the full model loop, rendering data without a model seeing it. | Formerly "fast path" as a separate answer path. | package `harness-plugin-fast-path`, key `fast_path` |
 | **Envelope** | Rahmen | Everything an agent may use in a turn: its identity, instructions, personality, boundaries, model policy, skills, grants and memory scope, capped by the audience's rights. "No more, no less." | | |
 | **Availability** | Verfügbarkeit | Which users (named people, groups or everyone in the tenant) may use an agent, and in which channels (all or selected). Set by the administrator in the Agent Builder, checked by the management layer before every turn. | Not grants (what the agent can do), not reach (which systems), not discretion (what it may tell whom), not the default agent (routing preference), not a bot (how it appears). | |
@@ -117,7 +119,7 @@ is no orchestrator agent.
 | **Management layer** | Verwaltungsebene | The deterministic part of the kernel below the agents: routing, identity, permissions, discretion, Privacy Shield, memory scoping, scheduling, audit, Conductor. Never answers, never uses a model to choose who answers. | Not an agent. Formerly "orchestrator" in the product sense. | |
 | **Agent runtime** | Agentenlaufzeit | The code that runs one agent's turns. Its package is still named `harness-orchestrator` for historical reasons. | | open: `orchestrator` |
 | **Orchestrator** | (not used) | **Retired as a product term.** Only a code name of the agent runtime package and part of the plugin name `idaria-ui-orchestrator`. Never in UI texts, docs for users or administrators, specs or marketing. idaria has no orchestrator agent. | | |
-| **System function** | Systemfunktion | Infrastructure of idaria itself that serves all agents and administrators, whether built into the kernel or delivered as a plugin. For example Conductor, memory, fact check, idaria Proof, idaria UI, the dev platform, the agent runtime, the fast lane. No identity; agents use it through kernel services and their grants. The plugin kind is shown in the store as "System" ([ADR-0454](adr/0454-system-function-replaces-system-module-as-the-product-term.md)). | Not an agent, not a capability; being delivered as a plugin does not make it a capability. Formerly "system module" / "Systemmodul"; "Basis-Module" of the instance default is the "Grundausstattung". | changes: plugin kind `extension` goes away; open: `system-module` → `system-function`? |
+| **System function** | Systemfunktion | Infrastructure of idaria itself that serves all agents and administrators, whether built into the kernel or delivered as a plugin. For example Conductor, memory, fact check, idaria Proof, idaria UI, the dev platform, the agent runtime, the fast lane. No identity; agents use it through kernel services and their grants. The plugin kind is shown in the store as "System" ([ADR-0465](adr/0465-system-function-replaces-system-module-as-the-product-term.md)). | Not an agent, not a capability; being delivered as a plugin does not make it a capability. Formerly "system module" / "Systemmodul"; "Basis-Module" of the instance default is the "Grundausstattung". | plugin kind `system-function` (ADR 0459; formerly `system-module`); the plugin kind `extension` is removed (ADR 0458) |
 | **Conductor** | Conductor | The system function for administrator-designed workflows (triggers, steps, human steps). | Not the management layer as a whole; not a plugin. | |
 | **Privacy Shield** | Privacy Shield | The function that masks personal and classified data before a model sees it and restores it for permitted readers. Its plugin is the "Privacy Shield plugin". | Formerly also "Privacy Guard". | open: `privacy-guard` → `privacy-shield`? |
 | **Fact check** | Faktenprüfung | The check of an answer against excerpts before it goes out. | Formerly "verifier", "Antwort-Verifier". | open: `verifier` → `fact-check`? |
@@ -143,7 +145,7 @@ is no orchestrator agent.
 | **Source** | Quelle | What the store is fed from. The standard source carries the proper name "idaria Hub". "Registries" are "Plugin-Quellen". | | open: `registry`, `hub` → `source`? |
 | **Capability plugin** | Fähigkeits-Plugin | A plugin that delivers capabilities (kinds `integration`, `tool`, `skill`). Installing it attaches it to no agent. | Formerly "agent plugin"; kind `agent` is retired. | |
 | **Channel plugin** | Kanal-Plugin | A plugin that delivers a channel (kind `channel`). | | |
-| **Model plugin** | Modell-Plugin | A plugin that delivers a model, embeddings or transcription (kind `model`, today `extension`, for example `idaria-llm-anthropic`). Only the model gateway calls it. | | changes: plugin kind `extension` goes away |
+| **Model plugin** | Modell-Plugin | A plugin that delivers a model, embeddings or transcription (kind `model`, for example `idaria-llm-anthropic`). Only the model gateway calls it. | Formerly of kind `extension`, which is removed (ADR 0458). | |
 | **Blueprint plugin** | Blueprint-Plugin | A plugin that delivers a blueprint (kind `archetype`), for example `idaria-agent-facilitator`. The administrator then creates agents of that blueprint; the kernel runs them under all agent rules. Installing it needs an explicit confirmation. | Not a plugin that is attached to an agent. Formerly "archetype plugin". | open: kind `archetype` → `blueprint`? |
 | **Capability** | Fähigkeit | Something an agent may be granted: a tool, access to a system (read or write), a skill. | | `capability` |
 | **Grant** | Freigabe | The permission that gives one agent one capability (or one consultation). "Grant" does not appear in the German UI. | Not an approval (a yes in a workflow), not freeing a reserved chat ("frei machen"). | `grant` |
@@ -247,7 +249,7 @@ One word used to mean several things. Each meaning has its own word now.
 | Agent type ("Agent-Typ") | Blueprint |
 | Facilitator, facilitation (as product words) | Moderator, moderation |
 | System module, Systemmodul | System function, Systemfunktion |
-| Manifest kinds `extension`, `provider`, `ui` | `system-module`; `model`; a UI is a part any plugin may bring |
+| Manifest kinds `extension`, `system-module`, `provider`, `ui` | `system-function`; `model`; a UI is a part any plugin may bring |
 | Heartbeat | Trigger (hook, wakeup, timer) |
 | Operator, Admin, Betreiber (for the person) | Administrator |
 | Benutzer, User (German) | Nutzer or Konto, depending on what is meant |
@@ -284,7 +286,7 @@ of these words keeps the word it has until the point is closed.
   texts; the specs keep the word until then.
 - **Code names marked "open"**: `operator` (administrator), `conversation` (chat),
   `facilitator` / `facilitation` (moderator / moderation), `archetype` (blueprint),
-  `orchestrator` (agent runtime), `channel identity` (bot), `system-module`, `registry` /
+  `orchestrator` (agent runtime), `channel identity` (bot), `registry` /
   `hub` (source), `privacy-guard`, `verifier`, `ack` / `receipt`, `ask`, `delegation`, the
   folder `middleware/`. Deferred until the code is due.
 - **Standard agent and default agent.** "Standard-Agent" (agent of the built-in blueprint)

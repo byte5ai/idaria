@@ -1,0 +1,49 @@
+# Channels — rules (Teams delegated sign-out, channel failure reports)
+
+<!-- Part 3 of the channels spec; see channels.md for the parts. -->
+
+**Code:** `src/platform/teamsDelegatedSignIn.ts`, `src/services/teamsDelegatedSignInService.ts`, `src/routes/operatorTeamsSignIn.ts`,
+`src/channels/channelErrorText.ts`, `…/harness-channel-sdk/src/conversationRoster.ts`; the Teams connector in
+`byte5ai/idaria-m365-connector`
+
+## Teams delegated sign-out
+
+<a id="chn-18"></a>**CHN-18** — `teamsProvisioner@1` offers (integration ≥ 0.15.0) the optional `forgetLocalDelegatedTokens({
+tokens? })` returning `{ outcome: 'discard-stored-tokens' | 'not-signed-in', adminConsentUrl?, note }` (`adminConsentUrl` only with `discard-stored-tokens`, when a secret was passed in): synchronous and
+local by contract (no network call, nothing changes at Microsoft); the provider holds no tokens, and the result tells the
+caller to discard what it stored and names where the surviving consent can be withdrawn. `revokeDelegatedSignIn` stays,
+deprecated, unchanged within `@1`. `supportsDelegatedCatalogUpload` requires exactly the five working methods
+(`uploadToCatalogDelegated`, `startDelegatedSignIn`, `pollDelegatedSignIn`, `getDelegatedSignInStatus`,
+`refreshDelegatedToken`) and no sign-out method. Sign-out prefers `forgetLocalDelegatedTokens`, falls back to
+`revokeDelegatedSignIn`, calls nothing when neither exists or no token set is stored, and the kernel clears its own token
+store in every case (also when the provider throws); kernel names say `signOut`. `DELETE /api/v1/operator/teams/sign-in`
+answers `cleared`, `remote`, `tenantGrant: 'unchanged'` and the validated `adminConsentUrl` (absolute https only; `note`
+cut at 1,000 characters and dropped when it quotes a token). `getDelegatedSignInStatus` describes the token set handed to
+it (`signedIn: true` means a secret is stored, not that Microsoft accepts it); the kernel answers status from its own
+store. A provider sets `recoverableByRefresh` on every `DelegatedTokenExpiredError`; only a literal `true` refreshes
+silently, anything else needs a human (`reason` is diagnostic, no fallback). Every kernel/integration pairing works (old
+kernel with 0.15.0 by alias; new kernel with 0.6.0–0.14.x by fallback; older or none: store cleared, no call). A
+device-code flow is not resumed after a restart. Accepted by the owner: sign-out leaves the tenant-wide consent and a
+refresh token at Microsoft until it expires (withdrawing consent is manual in Entra); a restart during a flow costs a
+second start; two names for one operation until `@2`.
+*Source: ADR 0403.*
+
+## Channel failure reports
+
+<a id="chn-19"></a>**CHN-19** — A channel plugin reports a failure with a stable lower-snake-case code, one per failure class,
+never built from platform text (`forbidden`, `not_found`, `rate_limited`, `platform_error`, `not_configured`, …), in the
+contract's `code` field where one exists (`ConversationRoster.statusCode` is optional), plus a fixed English sentence it
+wrote for that code (it may hold the HTTP status and values the kernel passed in; never platform error text, a response
+body, a URL, a token or a platform id); the original error goes to the plugin's log under the same code with diagnostic
+fields from an allow-list (name, code, status, request id). Every string a channel provider returns in a covered field
+passes `boundChannelErrorText` before it is stored, shown or given to a model: one line, at most 300 characters, withheld
+when exception-shaped or carrying a URL, a bearer credential or an HTML page (then `the channel reported <code>`, logged
+with channel type, operation and code, never the text); a code that is not lower snake case (one optional namespace
+segment, segments up to 32 characters) becomes `channel_error`. A provider that throws is never quoted: the kernel answers
+with its own sentence, code `channel_error`, and logs the error. Known deviation: see [#2899](https://github.com/byte5ai/idaria/issues/2899). Covered: send,
+reaction, card update, question card, targeted and scoped send (`unreachable` with `code`, `message`); roster
+`statusDetail`/`statusCode`; own bots and co-invite; readiness, directory and people sources, group members. Not covered:
+plugin tool results, activation failures, what `chat()` reports to a channel. A plugin's own administrator-facing status
+follows the same rule by review. The bound is a net: a plugin passing foreign text still breaks the rule. Accepted:
+administrators read codes, not the platform's words (the log has them); the shape check can withhold a harmless sentence.
+*Source: ADR 0406.*

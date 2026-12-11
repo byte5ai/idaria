@@ -1,128 +1,82 @@
-# 0052 — Plugin HTTP routes: session by default, no self-declared "no auth", public only by an operator-granted prefix
-
-## Status
-
-Accepted
+# 0052 — Every route needs a session unless the kernel's closed list or an administrator's grant opens its path
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main); epic #470 items C4/H1 (public paths), C6/G2/G3 (per-route auth and body), #1349, #1465; `teams-sso` from #1620
-- **Supersedes:** —
+- **Deciders:** idaria maintainers (recorded retroactively from the code); channel routes: Owner
+  (byte5) and kernel maintainers, 2026-12-10
+- **Replaces:** per-router authentication, plugin routers outside `/api` without a gate, a static
+  `/p/<plugin>` exemption, and channel routes that authenticate themselves by contract
 
-## Context and Problem Statement
+## Context
 
-Plugins register Express routers through `ctx.routes.register`. Two things were open. A
-router mounted outside `/api` (`/diagrams`, `/documents`, `/p/…`) had no session gate
-unless it built one itself. And some plugin routes must be reachable without an idaria
-session: webhook receivers, signed download links, Teams tabs. The kernel's session gate
-runs before routing and sees only a URL, so an entry in the static list of public paths
-says "this URL needs no session" and cannot say "and only this plugin may answer it".
-This record is written retroactively; the decision is implemented on main.
-
-How is a plugin route authenticated, and how does one become reachable without a session?
-
-## Decision Drivers
-
-- A plugin must not be able to switch authentication off by its own declaration.
-- An unauthenticated prefix must belong to exactly one plugin and to nothing else.
-- Every failure (no grants loaded, store down, plugin not active) must end in more
-  authentication, never less.
-- Webhook signatures need the request bytes as they arrived.
+Incidents shaped this: chat inference was reachable anonymously, a configuration flag turned
+destructive dev sweeps into an anonymous surface, a static plugin exemption let an HR plugin's
+absences page answer anyone, and channel routes outside `/api` were served to anyone without
+declaration or grant. The session gate runs before routing and sees only a URL, so an exemption
+says "no session needed" but not "and only this plugin answers". Yet webhooks, signed links and
+Teams tabs must be public. Where is authentication decided, and who may open a path?
 
 ## Considered Options
 
-- **A — Kernel-composed per-route stack; public reach through declared, exclusively
-  owned, operator-granted prefixes on a terminating mount**
-- **B — Let a plugin add entries to the static public-path list**
-- **C — An `auth: 'none'` route option**
-- **D — Plugins authenticate their own routes**
+- **A — One blanket gate on `/api`, a closed kernel-owned exemption list, a kernel-composed session
+  check in every plugin route, and public reach only through a declared, exclusively owned,
+  administrator-granted prefix on a terminating mount.**
+- **B — A dynamic exemption list plugins or configuration extend:** lost; it grants a URL, not a
+  router, so whoever is mounted behind an unhandled subpath answers without a session.
+- **C — An `auth: 'none'` route option:** lost; a plugin declares itself out of authentication.
+- **D — Per-router or plugin-owned authentication:** the state before; one forgotten guard is an
+  anonymous route.
+- For channel routes: session only at once, or removing the old calls now (lost: published
+  webhooks and signed links stop, a breaking SDK major); an `auth` option on the old calls (lost:
+  authors must know it, older kernels ignore it); documentation only (lost: nothing fails);
+  **session by rule with a closed, shrinking kernel transition list, old calls deprecated**
+  (chosen).
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because a new route is authenticated without its author knowing a rule,
+every unauthenticated surface is visible in one place, and every failure ends in more
+authentication.
 
-- **Four auth modes, fixed at registration** (`PluginRouteAuth` in
-  `middleware/src/platform/pluginRouteRegistry.ts`):
-  - `session` (default): the kernel composes the same `requireAuth` it mounts at `/api`
-    into the route's own stack. CSRF posture is the kernel's (`SameSite=Lax` cookie).
-  - `public`: no kernel authentication; served only through the public-path mount.
-  - `custom`: as `public`, and the plugin asserts it authenticates every request itself
-    (HMAC, bearer token).
-  - `teams-sso`: as `public` in reach, but the kernel authenticates with the Teams SSO
-    gate; no session fallback.
-  There is no `none`. `public`, `custom`, `teams-sso` and `body: 'raw'` are registerable
-  only beneath a prefix the plugin declared in `permissions.public_paths`.
-- **The stack order per route is** disposed guard → auth → body parser → plugin router.
-  The guard is first, so a deactivated plugin's prefix answers 404, not 401. The session
-  resolver is a required constructor argument of the registry; a `teams-sso` registration
-  without a wired gate throws.
-- **Three gates for a public prefix:** declaration in the manifest (strict syntax: at
-  least two segments, unreserved characters only, at most 16 entries, never under a
-  kernel-reserved root such as `/api/v1/admin`), exclusive ownership claimed at activation
-  (first activation wins; an overlapping second plugin fails to activate), and operator
-  consent in `plugin_public_path_grants` (migration 0046). A declared, ungranted prefix is
-  reserved but not served.
-- **The mount terminates.** `createPublicPathMount` sits before the blanket
-  `requireAuth`. A request under a granted prefix goes to the owning plugin's router; if
-  that router does not handle it, the answer is 404 from the mount and the request never
-  continues into the authenticated stack. Anything unknown calls `next()` into the normal
-  gate. Only GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS pass.
-- **Raw bodies are parsed before the global JSON parser** by `pluginRawBodyMount.ts`, for
-  the longest live prefix covering the path and only if that winner is registered as
-  `raw`. The default limit is 512 KB (`PLUGIN_RAW_BODY_LIMIT`), not the global 10 MB.
-- **The static public-path list stays a kernel-owned literal.** No plugin id appears in it.
+Every `/api` request passes one session gate. Its exemptions are a closed kernel list of
+self-authenticating routes that nothing extends. A plugin route registered
+through `ctx.routes` uses `session` by default, composed by the kernel into the route,
+inside and outside `/api`. `public`, `custom` (the plugin asserts its check) and `teams-sso`
+work only beneath a prefix the plugin declared, owns alone and the administrator granted; there is no
+`none`. The granted mount terminates: an unhandled subpath answers 404 and never reaches another
+router. Channel routes registered through the older channel calls run only with a session,
+except on a kernel-listed path or a transition-list entry bound to the registering channel; those
+calls are deprecated.
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** A plugin route outside `/api` is behind the session unless an operator
-  granted its prefix.
-- 🟢 **Good:** A granted prefix is a closed world of one plugin; a router added later
-  cannot answer inside it by accident.
-- 🔴 **Bad:** A raw route buffers up to its limit for an anonymous caller before any
-  authentication runs. The bound is the 512 KB default plus the declaration and grant
-  that the prefix needs.
-- 🔴 **Bad:** `custom` is an assertion the kernel cannot check; a plugin that forgets its
-  signature check serves the granted prefix openly.
-- 🔴 **Bad:** Express has no supported way to remove a router; a deactivated route stays
-  in the stack as a 404 pass-through.
-- 🔴 **Bad:** Public-path grants need a database; without one the consent endpoints
-  answer 503 and nothing is public.
-- ⚪ **Neutral:** A same-origin plugin UI rides the operator's cookie and can reach admin
-  routes; that is the accepted exposure of the current iframe trust model and not a claim
-  a manifest can make.
+- 🟢 **Good:** What is reachable without a session is in two lists and the grants.
+- 🔴 **Bad (accepted residual):** A raw-body route buffers up to its limit (512 KB default) for an
+  anonymous caller before authentication.
+- 🔴 **Bad (accepted residual):** `custom`, and a route on a kernel public path, authenticate
+  themselves; the kernel cannot check it. The public-path list is not bound to an owner.
+- 🔴 **Bad (accepted residual):** Express cannot remove a router; a deactivated route stays a
+  404 pass-through.
+- 🔴 **Bad (accepted residual):** Public-path grants need a database; without one consent answers
+  503 and nothing plugin-owned is public.
+- 🔴 **Bad (accepted residual):** A same-origin plugin UI rides the administrator's cookie and can reach
+  administration routes; the accepted iframe trust model, not a manifest claim.
+- 🔴 **Bad (accepted residual):** A self-authenticating route under `/api` is 401 until
+  kernel-listed; paths outside `/api` are outside the blanket gate; each mount states its own.
+- 🔴 **Bad (accepted residual):** The channel transition list is surface no administrator granted,
+  until it is empty; a kernel older than the channel rule does not apply it.
+- 🔴 **Bad (accepted residual):** A broad-prefix channel router answers 401 where it passed
+  unhandled requests on.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Composed stack and terminating grant mount
+The rules that implement this decision: [AUT-5](../areas/auth.md#aut-5),
+[AUT-49](../areas/auth-access.md#aut-49), [CHN-6](../areas/channels.md#chn-6),
+[PLG-42](../areas/plugin-platform-access.md#plg-42),
+[PLG-45](../areas/plugin-platform-access.md#plg-45),
+[PLG-46](../areas/plugin-platform-access.md#plg-46),
+[PLG-47](../areas/plugin-platform-access.md#plg-47),
+[PLG-48](../areas/plugin-platform-access.md#plg-48).
 
-- 🟢 Fail-closed by position; ownership and consent are separate checks.
-- 🔴 Three gates to explain to plugin authors and operators.
+## Changes
 
-### B — Dynamic entries in the public-path list
-
-- 🟢 Smallest change.
-- 🔴 An exemption grants a URL, not a router: a subpath the plugin does not handle is
-  answered by whoever is mounted behind it, without a session.
-
-### C — `auth: 'none'`
-
-- 🟢 Simple for authors.
-- 🔴 A plugin declares its way out of authentication with no operator in the loop.
-
-### D — Plugin-owned authentication
-
-- 🟢 No kernel work.
-- 🔴 The state before this decision: routers outside `/api` were unauthenticated unless
-  they gated themselves.
-
-## More Information
-
-- Related: [ADR-0050](0050-plugin-database-access-declared-granted-and-kernel-run-migrations.md) (same
-  consent route `PUT /installed/:id/grants`), [ADR-0016](0016-least-privilege-and-the-agent-envelope.md).
-- Paths: `middleware/src/platform/pluginRouteRegistry.ts`, `publicPathGrants.ts`,
-  `publicPathMount.ts`, `publicPathGrantStore.ts`, `pluginRawBodyMount.ts`;
-  `middleware/src/auth/teamsSsoGate.ts`, `auth/publicPaths.ts`;
-  `middleware/src/routes/runtimeGrants.ts`; `docs/security-architecture.md` (`/p/*`).
-- Tests: `middleware/test/platform/pluginRouteAuthBody.test.ts` (guard-before-auth order,
-  and the `terminate: false` counter-proof), `test/platform/teamsSsoRouteAuth.test.ts`,
-  `test/publicPathGrants.test.ts`, `test/channelPublicPathClaim.test.ts`.
-- Border: the Teams SSO gate itself belongs to the auth/channels domain.
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

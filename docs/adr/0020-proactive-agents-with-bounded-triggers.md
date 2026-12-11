@@ -1,96 +1,66 @@
-# 0020 — Proactive agents through bounded triggers, no heartbeats
-
-## Status
-
-Accepted
+# 0020 — Agents act unasked only through bounded triggers; there are no heartbeats
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** the facilitation pattern's hourly model tick
+- **Replaces:** the `facilitation` pattern's hourly model tick, and unbounded routines and plugin jobs
 
-## Context and Problem Statement
+## Context
 
-A colleague who notices something but only speaks when asked is of little use. Today
-proactivity exists only in unbounded pieces: routines are user-owned recurring cron jobs
-without end date or cost cap; plugin jobs run until deactivation and keep ticking after
-failures; Conductor triggers are operator-authored. An agent cannot wake itself or
-subscribe to an event, and no model spend cap exists. Fixed heartbeats would burn
-resources around the clock and can cost thousands when something goes wrong.
+A colleague who notices something but speaks only when asked is of little use. Proactivity
+existed only in unbounded pieces: routines were user-owned cron jobs without end date or cost cap;
+plugin jobs ran until deactivation and kept ticking after failures; Conductor triggers were
+administrator-authored. An agent could not wake itself or subscribe to an event, and no model spend cap
+existed. Agents should decide from context when to watch or wake, yet most firings should never
+reach a model, and every trigger needs a deadline, limits and a budget enforced deterministically,
+surviving restarts and firing each occurrence at most once.
 
 How do agents act unasked without any trigger ever running on blindly?
 
-## Decision Drivers
-
-- Agents decide themselves, from context, when to watch or wake (INV-10).
-- Every trigger has a deadline, limits and a budget enforced deterministically.
-- Most firings should never reach a model.
-- Survive restarts; fire each occurrence at most once.
-
 ## Considered Options
 
-- **A — Agent-owned hooks, wakeups and timers with harness-enforced bounds**
-- **B — Fixed heartbeat per agent** (periodic model turn: "anything to do?")
-- **C — Operator-authored triggers only** (Conductor, routines)
+- **A — Agent-owned hooks, wakeups and timers with bounds the harness enforces:** proactive and
+  safe, most firings model-free; significant kernel work.
+- **B — A fixed heartbeat per agent** (a periodic model turn: "anything to do?"): trivial to build,
+  but lost because of constant spend around the clock, no context, and runaway cost when something
+  goes wrong.
+- **C — Administrator-authored triggers only** (Conductor, routines): fully controlled, but lost
+  because agents cannot react to what they notice; that is not a colleague.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it lets agents be proactive at predictable cost, and the bounds hold
+whatever the prompt or plugin says.
 
-- **Three trigger kinds**, created by the agent through harness tools:
-  `on_event(filter, purpose, context, until, max_fires)` (preferred wherever an event
-  exists), `wake_at(time, purpose, context, until)` (one-shot),
-  `wake_every(interval, purpose, context, until, max_runs)` (recurring only while needed).
-  An event-source catalogue lists what the agent's channels and capabilities offer; events
-  flow over the Conductor event bus.
-- **Action types, cheapest first:** `check`, `post` (template), `deliver` (side channel) run
-  without a model; `turn` only where judgement or language is needed. Triggers chain them.
-- **Harness guarantees** (not overridable by prompt or plugin): mandatory `until` within
-  instance caps; `max_runs` for recurring; bound to a context that ends it; minimum
-  intervals and a maximum of active triggers per agent; cost caps per firing, per trigger,
-  monthly per agent and per instance, checked before each firing; instance-wide kill
-  switch; deterministic pre-check before any model call; circuit breaker on consecutive
-  failures or ineffective turns (a check finding nothing is a success); durable, leased,
-  at-most-once per occurrence with delivery classes (droppable vs essential).
-- **Same rules as any turn:** the agent's envelope, the discretion labels of the creating
-  context, recipient grants, communication profile, quiet hours, per-recipient rate limit.
-- **Visible:** operators see every active trigger with purpose, deadline and cost; users can
-  ask an agent what it is watching; every creation, firing and end is audited.
-- **Existing mechanisms:** routines become user-requested triggers and keep their human
-  ownership, controls and cron semantics; plugin jobs stay for maintenance, never call a
-  generative model, and back off with bounded recovery probes; Conductor triggers stay for
-  operator processes; learning and consolidation become bounded batch triggers of the
-  memory's owner agent. **No fixed heartbeats anywhere.**
+An agent creates its own triggers through harness tools: a hook on an event (preferred wherever an
+event exists), a one-shot wakeup, or a recurring timer that runs only while needed. A firing does
+the cheapest thing that works: a check, a templated post or a side-channel delivery runs without a
+model; a model turn only where judgement or language is needed. The harness, not the prompt,
+enforces every bound: a mandatory deadline within instance caps, run limits, a context that ends
+the trigger, minimum intervals, a maximum of active triggers, cost caps per firing, trigger, agent
+and instance checked before each firing, a kill switch, a circuit breaker, and at-most-once
+durable firing. A firing obeys the same rules as any turn (envelope, discretion labels of the
+creating context, recipient grants, quiet hours, rate limits). Administrators see every active trigger
+with purpose, deadline and cost; people can ask an agent what it watches; every creation, firing
+and end is audited. Routines are user-requested triggers with human ownership; plugin jobs stay
+for maintenance, never call a generative model and back off after failures; Conductor triggers
+stay for administrator processes; learning and consolidation are bounded batch triggers. No fixed
+heartbeats anywhere.
 
-### Consequences
+## Consequences
 
 - 🟢 **Good:** Agents can be genuinely proactive (month-end reminders, meeting time-keeping,
   watching an approval) at predictable cost.
 - 🟢 **Good:** One bounded mechanism replaces several unbounded ones.
-- 🔴 **Bad:** New durable scheduler with leases, budgets and an operator view.
-- ⚪ **Neutral:** Issue #2082 (absorbs the communication-profile research of #1035);
-  acceptance criteria 20 to 24, 26, 32. The facilitator's plugin scheduler runs under
-  execution scopes and can move onto these triggers later
-  ([ADR-0022](0022-native-facilitators-as-an-archetype-plugin.md)).
+- 🔴 **Bad (accepted residual):** The kernel carries a new durable scheduler with leases, budgets
+  and an administrator view.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Bounded agent-owned triggers
+The rules that implement this decision: [AGT-30](../areas/agent-model.md#agt-30),
+[AGT-31](../areas/agent-model.md#agt-31), [AGT-32](../areas/agent-model.md#agt-32),
+[AGT-33](../areas/agent-model.md#agt-33), [PLG-118](../areas/plugin-platform-services.md#plg-118),
+[CON-34](../areas/conductor-actions.md#con-34).
 
-- 🟢 Proactive and safe; most firings model-free.
-- 🔴 Significant kernel work.
+## Changes
 
-### B — Heartbeats
-
-- 🟢 Trivial to build.
-- 🔴 Constant spend, no context, runaway risk.
-
-### C — Operator-only triggers
-
-- 🟢 Fully controlled.
-- 🔴 Agents cannot react to what they notice; not a colleague.
-
-## More Information
-
-- Spec INV-10; §5.12; terminology "Proactivity".
-- Related: [ADR-0017](0017-model-gateway-and-execution-contexts.md),
-  [ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

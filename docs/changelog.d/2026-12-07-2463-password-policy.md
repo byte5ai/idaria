@@ -3,7 +3,7 @@
 Local accounts sign in with a password alone, and every account is an
 administrator, yet every setter accepted any password of 8 characters. The
 password policy now has two modes (#2463,
-[ADR-0396](../adr/0396-local-password-policy-has-two-modes-strict-outside-development.md),
+[ADR-0396](../adr/REDIRECTS.md#0396),
 which supersedes the policy clause of ADR-0113).
 
 `strict` needs at least 15 characters, refuses commonly used passwords and

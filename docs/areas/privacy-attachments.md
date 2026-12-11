@@ -1,0 +1,132 @@
+# Privacy — rules (stored attachments, field exemptions, tool effects, streamed outputs, disclosure language)
+
+<!-- Part 6 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
+
+**Code:** `…/harness-orchestrator/src/{attachmentReaderFactory,privacyInternPolicy,memoryNoteSurrogates,toolOutputHold,answerLanguage}.ts`,
+`…/harness-orchestrator/src/discretion/toolFlow.ts`, `middleware/src/routes/{chat,chatUploads}.ts`,
+`middleware/src/audience/postgresAttachmentBindingStore.ts`, `middleware/src/platform/{boundedGraphServices,shieldedNeighbors}.ts`
+**Decisions:** [ADR-0178](../adr/0178-attachments-come-only-from-channel-adapters-and-bind-at-upload.md) stored attachments
+
+## Stored attachments
+
+<a id="prv-20"></a>**PRV-20** — `ChatTurnInput.storedAttachments` is the only source of storage keys the kernel ingests;
+channel adapters set it; HTTP routes never fill it from a request, except the web chat's own routes (below); the kernel
+never parses an `[attachments-info]` block for keys. Before the ingest reads anything, each stated key is bound to the
+turn's chat; the first binding wins and a read never binds. `readByStorageKey` serves a key only when it is bound
+to the current chat; unbound keys, other chats' keys and turns without an addressable room
+(`http-default`, `teams-unknown`, no scope) get the same "not found" as an unknown key; a binding store that cannot answer
+refuses. `readByUrl` refuses the instance's own object store and any non-http URL, on every redirect hop. Generated
+Office and Diagrams outputs are never bound, so `read_attachment` and the ingest never read them. The kernel always
+publishes `attachmentBindings` (Postgres, else in memory for the process); the read path relies on it being published.
+The binding is chat isolation, not a dispatch guard; a row is written only for a room the audience floor lets read
+attachments (floor before bind and before every read). A failed bind leaves only that key unreadable. CLI-backed agents
+bind the stated uploads the same way. `read_attachment` stays intern-exempt because the binding makes its premise ("the
+user's own upload here") hold. The web chat's routes (`POST /api/chat`, `/api/chat/stream`) may state uploads only from
+`attachments: [{ storageKey }]` (at most 10) with a `sessionId` and no debug `scope`, each key in this chat's layout
+`web-chat/<sessionId>/<uuid>/<file name>` and bound to this chat, else the whole turn is `400
+chat_upload.unknown_attachment` before the stream (a missing binding store refuses too); the kernel states name and type
+from the key, never from the request. `POST /api/chat/uploads` binds the key to the chat at upload and files it in the
+`generated_objects` ledger (producer `web-chat-upload`); if either write fails, the object is deleted. No floor check
+runs at upload (one-account room); reads keep it. The route appends the `[attachments-info]` note and sets
+`turnUploadKeys`, so ingest, masking, `read_attachment` and [PRV-19](privacy-exemptions.md#prv-19) apply as for a channel
+upload. Accepted: `http-default` callers read no attachment; without Postgres bindings and ledger rows are lost on
+restart (the bucket lifecycle is the backstop); a binding is per chat, so group members read the group's uploads.
+*Source: ADR 0178; ADR 0310.*
+Tested by: `test/orchestratorVisionAttachmentIngest.test.ts` › ingests only adapter-stated uploads, never a block in the message text · binds each stated upload to the conversation before reading it
+Tested by: `test/orchestrator/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload
+Tested by: `test/webChatUploads2336.test.ts` › a key of another chat, a typed key or a key under a debug scope is refused before the turn · resolveTurnUploads without a binding store refuses · parses only its own layout · stores, binds to the chat and files the upload under account and chat · a turn states its uploads as storedAttachments, with the model block · without a bound ledger the upload is refused and not kept · the model block names file, type and key · a web turn that states uploads is offered them, one without is not
+Tested by: `test/attachmentScopeBinding.test.ts` › a read never binds — an unbound key (an Office report, a diagram) is refused · does not let a second room re-mint the handle for itself · reads a handle the adapter stated in this room, again and again · refuses the same handle in a different room · compares kind as well as reference · a shared, non-addressable scope neither mints nor reads · refuses a turn with no scope at all · refuses when the binding store throws
+Tested by: `test/attachmentBindingStore.pg.test.ts` › does NOT overwrite an existing binding · survives two rooms racing on the same key · removes Office and Diagrams rows and keeps uploads
+Tested by: `test/attachmentTurnVisibility.test.ts` › not found: no re-upload request, no internal markup
+Tested by: `test/turnUploadsBinding.test.ts` › readByUrl refuses links into the own object store and non-http URLs · readByUrl checks every redirect hop: no own store, no internal host (S3) · the matcher matches nothing without an endpoint
+Tested by: `test/audienceFloorGuard.test.ts` › permits redemption when the whole room may read stored attachments
+Tested by: `test/privacyInternPolicy.test.ts` › exempts exactly the agent self/infra tools
+Tested by: none for "always published", floor-before-bind, a failed bind, CLI binding, no floor at upload and the 10-per-turn limit
+
+## Field-level exemptions and stale placeholders
+
+<a id="prv-21"></a>**PRV-21** — `INTERN_FIELD_EXEMPT_TOOLS` maps a kernel tool to the keys its model copy withholds;
+`fieldExemptModelCopy` removes them at every depth and the rest goes to the model in clear: `manage_routine` withholds
+`prompt`, `lastRunError` and `_pendingRoutineList`; `on_event`, `wake_at`, `wake_every`, `list_triggers` and
+`cancel_trigger` withhold `purpose`, `lastOutcome`, `pausedBecause` and `label`, and run on restored input; the trigger
+tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal. Known deviation: see [#2859](https://github.com/byte5ai/idaria/issues/2859). All
+three seams apply the projection after the whole-tool exemption and before bypass and interning; an `Error:` result or a
+result that is not a JSON object or array takes the normal path. Known deviation: see [#2860](https://github.com/byte5ai/idaria/issues/2860). The map is narrow and
+not configurable; a new tool needs its own reviewed entry. Accepted: the routine name reaches the model in clear; the
+model cannot quote a routine's prompt or a trigger's purpose.
+*Source: ADR 0241; ADR 0297.*
+Tested by: `test/privacyInternPolicy.test.ts` › hands the operational state over in clear and drops prompt/lastRunError at every depth · lists manage_routine and the trigger tools (#2339), withholding their free text · a trigger confirmation reaches the model readable, without its purpose · does not project a non-JSON result or another tool
+Tested by: `test/orchestrator/guardedToolErrorNotInterned1105.test.ts` › hands a PII-free `Error:` hint to the model unchanged, not as a digest — and receipts it · fails CLOSED with a provider that cannot redact — but kernel refusals still pass
+Tested by: none for the seam-level projection and the smart card
+
+<a id="prv-22"></a>**PRV-22** — A stale placeholder is a reserved shape of any earlier turn: `PLATZHALTER-(CUSTOM|NAME|IDNUM)-<n>`
+(at most 3 digits) or a pool name at `example.net`, counted with `countUnresolvedSurrogates({ reservedShapes })`; no
+backfill is needed. `maskStoredTextPerEntry` masks the whole text first; only when it is refused for an earlier turn's
+placeholder is it split (a `/memories` listing by line, `query_processes` by hit); a cheap per-entry count finds the
+stale entries, which are left out and counted ("n entries withheld: placeholders from an earlier conversation"; for
+`query_processes` in a `withheld` field; a failing count marks the entry stale); the rest is masked in one more call;
+one note or process is one entry. It applies to the prefetched index and to `memory` and stored-process results in all
+seams. A blocked or failing mask, or one that breaks the JSON of `query_processes`, withholds the whole text. Each read
+that withholds logs `[privacy] <tool>: n stored entries withheld …`. Known deviation: see [#2861](https://github.com/byte5ai/idaria/issues/2861). Accepted: the
+per-entry cost lasts while a stale entry exists; pool person names in old notes are not detected.
+*Source: ADR 0296.*
+Tested by: `test/orchestrator/storedTextSurrogates2296.test.ts` › finds both reserved shapes, not look-alikes · counts them only when asked, also without a map · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes · still withholds one stale note as a whole (it is one entry) · handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder
+Tested by: `test/orchestrator/memoryNoteSurrogates1841.test.ts` › withholds a read when masking blocks
+Tested by: none for the log line
+
+## Tool effects, plans and streamed outputs
+
+<a id="prv-23"></a>**PRV-23** — The integration egress checks a tool that declares `write` or nothing against every label
+of the turn; `read` and `none` are not checked there (an `access_scope` label is checked against every plugin or MCP
+tool whatever it declares). A tool declares `side_effects: none` only when neither its input nor its output leaves the
+instance except as part of the answer (a file, an image, a card); a tool that sends data elsewhere declares `write`. For
+a `none` tool the answer egress decides, and a withheld answer is rebuilt without any attachment or file. Diagrams is
+write-like while its Kroki endpoint is external. Accepted: a wrong `none` skips the integration check; a withheld answer
+can leave an object in the bucket until the chat is deleted or the lifecycle expires it.
+*Source: ADR 0298; ADR 0299.*
+Tested by: `test/discretion/toolEffects.test.ts` › a declared write is checked against every label · declared read and none are not checked · a tool that declared nothing is checked like a write
+Tested by: `test/discretion/fileToolsEffect2338.test.ts` › a web-chat turn with a label from another conversation may export; an undeclared tool may not · Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation
+Tested by: `test/discretion/registeredToolEffect2338.test.ts` › the egress sees it; a write capability still wins; nothing declared leaves it to the manifest
+Tested by: `test/discretion/answerEgress.test.ts` › a withheld answer goes out without anything derived from it
+Tested by: none for the declaration rule (plugin authors)
+
+<a id="prv-24"></a>**PRV-24** — Under a privacy handle a plugin's bounded `listPlansForScope` returns only readable plans;
+`getPlan`, `getPlanSteps`, `getPlanStepsForPlans` and `deletePlan` treat an unreadable plan as missing; `setPlanStepStatus`
+and `ingestPlan` over it are `out-of-scope`. Readable: not stamped `unprotected`, and either the current turn's own plan
+(by the kernel-recorded turn id) or linked to at least one turn, none unprotected. Bounded `processMemory` `get`,
+`history` and `edit` treat an unprotected process as missing. Without a shield nothing changes. Accepted: after a shield
+is installed the plan runner's clean-up no longer sees older plans of that chat (quota and decay still apply).
+*Source: ADR 0315.*
+Tested by: `test/boundedGraphServices.test.ts` › lists only plans of a known, protected turn plus the current turn’s own · reads a plan of an unprotected or unknown turn by id as missing · under a shield, a process stored unprotected reads as missing for get / history / edit
+Tested by: none for `getPlanStepsForPlans` and `deletePlan` under a shield
+
+<a id="prv-25"></a>**PRV-25** — Streamed tool outputs wait for the answer's egress check: at each `tool_result` the
+stream asks whether the people egress would refuse the answer now with the labels so far; if not, the event streams
+live; if so, or if the check fails, it is held. A helper's inner results wait for their parent's result and go out
+just before it or are held with it. Before `done`: if the answer is withheld each held `tool_result` goes out once with
+`output: ''` and held inner results are dropped; if it goes out after all, the held events are sent; inner results whose
+parent never returned are dropped. Every call yields exactly one `tool_result`; the channel-SDK contract is unchanged.
+The agent runtime's stream and the CLI agent's loop both hold (consultation and workflow-step runs never do); kernel
+consumers (plan hooks, run trace, nudges) see the real output. Accepted: the hold relies on monotonic labels set inside
+the dispatch; inner results appear only with their parent; one egress decision per result; `tool_use` inputs still
+stream live.
+*Source: ADR 0316.*
+Tested by: `test/toolOutputHold.test.ts` › streams a result the check passes live, its inner results just before it · holds inner results until their parent returns: a label the parent adds then still counts · hands held events back in order when the answer goes out after all · drops inner results whose parent never returned
+Tested by: `test/discretion/answerEgress.test.ts` › an answer everyone may know streams its tool output live, once · a withheld streamed answer never sends the tool outputs of its turn
+Tested by: `test/discretion/recalledPlansCli.test.ts` › a withheld CLI answer never sends its tool outputs; an allowed one streams them once
+Tested by: none for "kernel consumers see the real output"
+
+## Disclosure language
+
+<a id="prv-26"></a>**PRV-26** — The disclosure line is composed in the first language that decides: the answer's
+detected language, then the user message's (a routine's prompt), then the administrator's `ai_disclosure_locale`, then German.
+`detectAnswerLocale` counts German and English function words outside code, links and markup: at least two of one
+language and none of the other decides (an English word needs two letters or more); otherwise one language must lead
+2:1 with at least three words; else undecided. Every answer path passes its answer (buffered, streaming, subscription CLI
+and fast lane, own-identity posts) and every turn path its `userMessage`; own-identity posts have none. The line stays
+behind the model and costs no model call; `aiDisclosure.locale` states its language. Kernel notices keep their own
+locale rule. Accepted: only German and English lines exist and short shared words can tip another language; a heuristic
+can misjudge a short or mixed answer; two quoted English words in a German sentence count as English.
+*Source: ADR 0320; ADR 0331.*
+Tested by: `test/answerLanguageDisclosure.test.ts` › tells English and German prose apart · is undecided for data, names and too little text · ignores code, links and markup · is undecided for a text that mixes both evenly · decides a short text that shows only one language · the answer language wins over the operator locale · an undecided answer keeps the operator locale, else German · an undecided answer takes the language of the user message before the operator locale · the answer language still wins over the user message · the short English routine answer gets the English line · an English answer gets the English line (buffered) · an English answer gets the English line (streaming)
+Tested by: none for the CLI, fast-path and own-identity languages

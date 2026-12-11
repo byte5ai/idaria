@@ -37,7 +37,7 @@ admin UI shows it. `AUTH_PASSWORD_POLICY=strict` or `relaxed` overrides either
 default. Existing accounts keep signing in after an update; an account whose
 password is below the policy is marked in the user list at its next sign-in,
 and an admin password reset clears the mark
-([ADR-0396](adr/0396-local-password-policy-has-two-modes-strict-outside-development.md)).
+([ADR-0396](adr/REDIRECTS.md#0396)).
 
 ## Targets
 

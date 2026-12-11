@@ -1,105 +1,72 @@
-# 0089 — AI disclosure is computed behind the model, in the outgoing contract, and only an operator can switch it off
-
-## Status
-
-Accepted
+# 0089 — AI disclosure is computed behind the model, in the outgoing contract, and only an administrator can switch it off
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main); epic
-  #642 with #643 (carrier, PR #661), #644, #645, #646, #647, #648; frequency setting #2087.
-- **Supersedes:** —
+- **Deciders:** idaria maintainers (recorded retroactively from the code on main); epic #642 with
+  #643 (carrier, PR #661), #644, #645, #646, #647, #648; frequency setting #2087
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-EU AI Act Art. 50 requires that people can tell they are talking to an AI and that
-generated artefacts are marked. idaria answers through channel plugins, and operators give
-agents human-sounding names and personas (ADR-0012). An instruction in the system prompt
-can be ignored by the model and is overridden by the persona configuration: an operator
-who names the assistant would have switched disclosure off without ever deciding to.
+EU AI Act Art. 50 requires that people can tell they are talking to an AI and that generated
+artefacts are marked. idaria answers through channel plugins, and administrators give agents
+human-sounding names and personalities ([ADR-0012](0012-agents-are-virtual-employees.md)). An
+instruction in the system prompt can be ignored by the model and is overridden by the personality
+configuration: an administrator who names the assistant would have switched disclosure off without ever
+deciding to. The drivers: the disclosure must not depend on model compliance or personality settings,
+must reach channels with no provenance slot of their own, and public claims must be covered by
+code; a missing disclosure is a compliance gap, a repeated one only noise.
 
-Where is the disclosure produced so that it holds on every channel, including ones that do
-not exist yet? This record is retroactive; ADR-0021 fixes only that the disclosure stays
-and how discreetly it is shown.
-
-## Decision Drivers
-
-- Must not depend on model compliance or persona settings.
-- Must reach channels with no provenance slot of their own.
-- A missing disclosure is a compliance gap; a repeated one is only noise.
-- Public claims must be covered by code (`docs/ai-act-transparency.md`).
+Where is the disclosure produced so that it holds on every channel, including ones that do not
+exist yet?
 
 ## Considered Options
 
-- **A — Compute the disclosure after the model, in the outgoing contract every channel
-  shares; two carriers; static machine-readable marks where a format has a slot.**
-- **B — A system-prompt instruction.**
-- **C — Leave it to each channel plugin.**
+- **A — Compute it after the model, in the outgoing contract every channel shares:** two
+  redundant carriers, plus static machine-readable marks where a format has a slot.
+- **B — A system-prompt instruction:** natural wording; lost because the model may ignore it and
+  the personality overrides it.
+- **C — Leave it to each channel plugin:** best native rendering; lost because every new or
+  third-party channel is a new chance to forget it.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it is deterministic
+([ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md)), channel-agnostic
+and visible to the administrator, and a new channel inherits it without code of its own.
 
-- **Behind the model.** `Orchestrator.resolveTurnDisclosure` reads nothing from the
-  assistant identity, the persona override or the system prompt.
-- **Two carriers, deliberately redundant** (`harness-channel-sdk/src/aiDisclosure.ts`):
-  the structured field `SemanticAnswer.aiDisclosure` on every answer, and a line folded
-  into `SemanticAnswer.text`, the one field every connector must render.
-- **Asymmetric fail-safe.** The text line is folded on the first turn of a scope
-  (`shouldFold`, `DisclosureSeenStore`); with no scope, no store or a throwing store it is
-  folded.
-- **Default on, off only by the operator.** `DEFAULT_AI_DISCLOSURE_POLICY` is `standard`.
-  `applyAiDisclosure` discards an `off` whose `source` is not `operator`. The operator
-  note is appended after the disclosure line and cannot replace it.
-- **Posture is visible.** Since #648 `/health` reports the resolved level per channel, the
-  dashboard flags a deviation from the default and boot warns only when there is one.
-- **Machine-readable marks are static.** `.docx` custom properties, `.xlsx` core
-  properties, a PNG `iTXt` chunk, `X-AI-Generated: true` plus `provenance` on the chat
-  API's `done` event, and `_meta` on public MCP results. No timestamp, turn id or model id
-  in a file: stores are content-addressed and a per-render value would break
-  deduplication. The API header is set at `flushHeaders()`, before the turn runs, so it
-  survives every error path.
+Whether and at which level a turn is marked is resolved behind the model, from the administrator setup
+only; nothing the assistant identity, a personality or the system prompt says can suppress it. Every
+answer carries the disclosure twice: as a structured field, and as a line folded into the answer
+text, the one field every channel plugin must render. The line is folded on the first turn of a scope;
+when the scope or the record of having shown it is unavailable, it is folded anyway (a repeat is
+only noise). Disclosure is on by default; only an explicit administrator setting turns it off, and an
+administrator note follows the line without replacing it. The resolved level per channel is reported on
+`/health`, the dashboard flags a deviation from the default, and boot warns only then. Files and
+API responses carry static machine-readable marks (document properties, a PNG text chunk, an
+`X-AI-Generated` header and provenance on the chat API, `_meta` on public MCP results), with no
+timestamp, turn id or model id, because stores are content-addressed and a per-render value would
+break deduplication. How often visible markers appear is the administrator setting of #2087 under
+[ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md).
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** A persona or a non-compliant model cannot remove the disclosure.
+- 🟢 **Good:** A personality or a non-compliant model cannot remove the disclosure.
 - 🟢 **Good:** A new channel inherits it without code of its own.
-- 🔴 **Bad:** The core cannot force a third-party connector to render `text` unchanged.
-- 🔴 **Bad:** Plain text in Teams, Slack, Telegram and WhatsApp carries no
-  machine-readable mark; `.xlsx` is marked more coarsely than `.docx`; two provenance
-  vocabularies exist (`AIGenerated` in files, `aiGenerated` in envelopes).
-- 🔴 **Bad:** Per-channel overrides take effect only where a turn carries a `channelKind`;
-  an override for `email` or `web` is accepted and shown but does not apply
-  (`docs/ai-act-transparency.md` §6).
-- ⚪ **Neutral:** C2PA is not implemented. How often visible markers appear is the operator
-  setting of #2087 under ADR-0021.
+- 🔴 **Bad (accepted residual):** A line inside the answer text is cruder than a native label.
+- 🔴 **Bad (accepted residual):** The kernel cannot force a third-party channel plugin to render the
+  answer text unchanged.
+- 🔴 **Bad (accepted residual):** Plain text in Teams, Slack, Telegram and WhatsApp carries no
+  machine-readable mark; `.xlsx` is marked more coarsely than `.docx`; two provenance vocabularies
+  exist (`AIGenerated` in files, `aiGenerated` in envelopes).
+- 🔴 **Bad (accepted residual):** Per-channel overrides take effect only where a turn carries a
+  channel kind; an override for `email` or `web` is accepted and shown but does not apply.
+- ⚪ **Neutral:** C2PA is not implemented.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Outgoing contract
+The rules that implement this decision: [PRV-1](../areas/privacy.md#prv-1),
+[PRV-2](../areas/privacy.md#prv-2), [WUI-34](../areas/web-ui-admin.md#wui-34).
 
-- 🟢 Deterministic (ADR-0021), channel-agnostic, operator-visible.
-- 🔴 A line inside `text` is cruder than a native label.
+## Changes
 
-### B — System prompt
-
-- 🟢 Natural wording.
-- 🔴 The model may ignore it; the persona overrides it.
-
-### C — Per channel
-
-- 🟢 Best native rendering.
-- 🔴 Every new or third-party channel is a new chance to forget it.
-
-## More Information
-
-- Related: [ADR-0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md),
-  [ADR-0013](0013-speaker-stamping-and-identity-guard.md),
-  [ADR-0012](0012-agents-are-virtual-employees.md).
-- Code: `middleware/packages/harness-channel-sdk/src/aiDisclosure.ts`, `provenance.ts`;
-  `middleware/packages/harness-orchestrator/src/aiDisclosurePosture.ts`, `plugin.ts`
-  (`resolveAiDisclosureSetup`); `middleware/packages/harness-plugin-office/src/provenance.ts`;
-  `middleware/packages/harness-diagrams/src/pngTextChunk.ts`.
-- Docs: `docs/ai-act-transparency.md`.
-- Tests: `middleware/test/aiDisclosure.test.ts`, `aiDisclosure644.test.ts`,
-  `aiDisclosurePosture.test.ts`, `aiDisclosureFrequencySetup.test.ts`,
-  `pngTextChunk.test.ts`.
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

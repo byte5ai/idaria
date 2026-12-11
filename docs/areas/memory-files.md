@@ -1,0 +1,93 @@
+# Memory — rules (dataset date ranges, process ids, appends, chat-history purge, chat ids, plugin memory labels)
+
+<!-- Part 5 of the memory spec; see memory.md for the parts. -->
+
+**Code:** `packages/plugin-api/src/{knowledgeGraph,processMemory,pluginContext}.ts`, `packages/harness-knowledge-graph-neon/src/processMemoryStore.ts`,
+`…/harness-orchestrator/src/{chatSessionStore,sessionLogger}.ts`, `…/harness-orchestrator/src/discretion/{labelledMemoryStore,labelledProcessMemory}.ts`,
+`src/plugins/routines/sessionTranscripts.ts`, `src/platform/boundedGraphServices.ts`
+
+## Dataset date ranges
+
+<a id="mem-28"></a>**MEM-28** — A `date` cell and a range bound (`gt`, `gte`, `lt`, `lte`) compare as wall-clock timestamps:
+a date-only value is its midnight, a trailing `Z` is read as wall clock (`DATASET_DATE_VALUE_PATTERN`,
+`datasetDateTime`); both backends return the same rows. A bound must be an ISO date or datetime (`yyyy-mm-dd`,
+`yyyy-mm-ddThh:mm[:ss[.f]][Z]`) and a real calendar date, else `invalid_date_value`. Range ops apply to `number` and `date`
+columns only (`op_type_mismatch`); a column holding an `enc1:` cell is refused for every filter op (`encrypted_column`),
+ranges included ([PRV-14](privacy-provenance.md#prv-14)). A cell not in stored ISO form never matches a range and does not
+fail the query. Accepted: an encrypted date column cannot be filtered; rows imported before #1845 with non-ISO dates drop
+out of ranges until re-imported.
+*Source: ADR 0267.*
+
+## Process ids
+
+<a id="mem-29"></a>**MEM-29** — A process id is opaque: `newProcessId()` mints `process:<uuid>` on `write`, stable across
+edits, carrying nothing of title or scope (the scope is a column); `buildProcessId` is deprecated and the
+`processMemory@1` invariant reads "id is opaque". Graph migration 0040 gave every non-opaque process a new id, moved its
+`process_history`, kept the old id in `processes.legacy_id` (unique per tenant), idempotently. The Neon store resolves
+`get`, `edit` and `history` by either id and returns `legacyId`. The labelled `processMemory` reads discretion labels
+under the current and the legacy id; new writes label the new id; `discretion_labels` is not rewritten. A slug id an older
+build writes later is re-keyed on every boot without blocking activation; a slug another process already holds as
+`legacy_id` is not claimed twice (that row gets an opaque id without `legacy_id`). Accepted: the same title no longer
+yields the same id (duplicates are caught by embedding dedup); label reads of old processes look up two ids; a user
+purge deletes processes but not their discretion labels.
+*Source: ADR 0295; ADR 0118.*
+
+## Appends
+
+<a id="mem-30"></a>**MEM-30** — `MemoryStore.appendFile?(path, content)` appends without reading and creates a missing
+file (Postgres in one statement, `content || $2`; in memory in place); `appendToMemoryFile` is the one caller helper and
+falls back to read and write when a store lacks it; the labelled and scoped stores apply the same checks as their
+`writeFile`, other decorators use the fallback (the plugin-facing stores expose none). `SessionLogger` appends each turn
+to the day's transcript and writes the header only for a new file. A routine delivery into a web chat is one JSON line
+`{ message, at }` appended to `/memories/chat-sessions/<id>.deliveries.jsonl`; the chat document is only checked for
+existence. `get` and `list` return the document plus journaled deliveries it does not hold yet (matched by message id,
+`at` bumps `updatedAt`); the next `save` (under the session lock, from a `get`) writes the merged document and drops the
+journal, so a reset drops journaled deliveries; `delete` removes the journal with the document; a corrupt journal line is
+skipped with a warning. Accepted: until the next save deliveries live in two files; a Postgres row still grows per
+append; the session lock is per process (two processes can lose an append); a delivery into an unparseable chat is
+dropped by the next client PUT.
+*Source: ADR 0322.*
+
+## Chat-history purge on deletion
+
+<a id="mem-31"></a>**MEM-31** — Deleting a web chat or a routine purges its chat history in the graph.
+`ConversationHistoryPurgeFilter.conversationScopes` takes unqualified scope keys (a node matches its bare key or
+`<agent>::<key>`; an empty list selects nothing) and runs through the same selection as the Danger-Zone purge (turns,
+runs, invocations, tool calls, plans and steps, facts derived only from those turns, the session once it has no turn
+left); `MemorableKnowledge` is not touched. `graphScopeKeysFor(rawScope)` yields both key forms (sanitized and
+injective). `purgeConversationRecords` deletes the transcripts, then the graph history, on `DELETE
+/api/chat/sessions/:id` for a stored web chat (UUID or `id-<base36>-<base36>`; other ids are deleted without purge) and
+on routine deletion (`routine:<id>`, without an owner), nowhere else. For a chat the graph purge carries the deleting
+person's idaria user id, so only their turns go; without it the graph is left alone. A scope with upper case is purged
+only by its injective key and keeps its transcript directory. A graph without the purge, or a failing purge, is logged
+and does not undo the deletion. Accepted: irreversible, without a preview (the audit row records the deletion, not a
+count); promoted knowledge stays; older turns without the owner's id stay; the match cannot use an index.
+*Source: ADR 0323.*
+
+## Chat ids
+
+<a id="mem-32"></a>**MEM-32** — A new web chat id must be lower case: `isCanonicalChatSessionId` is the id grammar plus
+`id === id.toLowerCase()`; `saveFromClient` throws `NonCanonicalSessionIdError` for a non-lower-case id when no chat with
+that id is stored (an unreadable stored file counts as stored), answered `400 non_canonical_id` on `PUT
+/api/chat/sessions/:id`; a stored upper-case chat stays readable and writable by its owner, with no data migration.
+Known deviation: see [#2875](https://github.com/byte5ai/idaria/issues/2875). Accepted: a new lower-case id can still fold onto a stored upper-case chat; a
+lower-case id equal to another surface's sanitized scope shares its graph key unless `IDARIA_INJECTIVE_SCOPE_KEYS=1`.
+*Source: ADR 0330; ADR 0162.*
+
+## Plugin memory labels
+
+<a id="mem-33"></a>**MEM-33** — Inside a turn with discretion state, files of the bounded `memoryStore@1` and of
+`ctx.memory` go through `LabelledMemoryStore`, below the path checks and scoping: subject `memory_file`, keyed by the
+physical path. A file keeps the labels of the turn that wrote it, whichever side reads it; a write stores the labels
+first and is refused when they cannot be stored; a read adds the file's labels to the turn; labels name the turn's agent,
+or the plugin where no agent turn runs. Outside a turn, a plugin that is not bundled (catalog origin other than
+`bundled`, or none) reading a labelled file is refused (`LabelledMemoryOutsideTurnError`, `memory.labelled_outside_turn`,
+naming the plugin, not the path), also on a failed lookup; the check runs after the content is read; a bundled module
+reads and the kernel logs each such read and failed lookup (`[discretion] …`). Outside a turn only reads are checked, a
+write records no labels, and existing labels stay until the file is deleted. `UNLABELLED_PLUGIN_TREES` = {`pairings`}
+bypasses the label layer; a rename between such a tree and any other is refused both ways; a new entry is a kernel
+change, never a plugin declaration. `list`, `fileExists`, `directoryExists` stay unlabelled. Without the kernel's label
+store a plugin reads and changes no memory file inside a turn with discretion state. Accepted by the owner: a bundled
+module or any plugin can carry what it read out through process memory; the owner of `pairings` could store content
+there unlabelled; a listing reveals that a labelled file exists and its name.
+*Source: ADR 0436.*

@@ -1,86 +1,55 @@
-# 0002 — MIT license for the open-source core
-
-## Status
-
-Accepted
+# 0002 — The open-source kernel is released under the MIT licence
 
 - **Date:** 2026-06-03
 - **Deciders:** Core maintainers
-- **Supersedes:** —
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-idaria is released as open source. The license choice shapes who can adopt it,
-how plugins (including commercial ones) may build on top, and how much friction
-enterprises face when embedding it. We need an explicit, deliberate license
-decision rather than an implicit default.
+idaria is released as open source. The licence shapes who can adopt it, how plugins (commercial
+ones included) may build on top, and how much friction enterprises face when they embed it. The
+drivers: maximise adoption; let third parties build proprietary plugins without a copyleft
+obligation; keep legal review short with a licence enterprise legal teams already approve; combine
+cleanly with the permissive licences of the kernel's dependencies.
 
-Which license should the open-source core ship under?
-
-## Decision Drivers
-
-- **Maximize adoption:** lower the barrier for companies to try, embed, and ship
-  products on top of the core.
-- **Enable a plugin ecosystem, including commercial plugins:** third parties must
-  be able to build proprietary plugins without a copyleft obligation forcing
-  their source open.
-- **Low legal-review friction:** a license enterprises' legal teams already know
-  and approve by reflex.
-- **Compatibility:** must combine cleanly with the permissive licenses of the
-  core's dependencies.
+Which licence should the open-source kernel ship under?
 
 ## Considered Options
 
-- **A — MIT** — short, permissive, ubiquitous.
-- **B — Apache-2.0** — permissive with an explicit patent grant and NOTICE
-  requirements.
-- **C — AGPL-3.0** — strong copyleft, including over a network boundary.
+- **A — MIT:** short, permissive, ubiquitous; trivial compliance.
+- **B — Apache-2.0:** permissive with an explicit patent grant; lost because its NOTICE and
+  attribution mechanics add friction and it is marginally less ubiquitous for a small kernel.
+- **C — AGPL-3.0:** strong copyleft over the network boundary, which would stop a closed hosted
+  competitor; lost because network copyleft deters many enterprises and is incompatible with a
+  commercial plugin ecosystem.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A — MIT**, because it imposes the least friction on adoption and
-on building plugins (commercial included), is instantly recognizable to
-enterprise legal review, and matches the permissive licensing of the surrounding
-ecosystem. The product's value is in the agentic platform and the hosted/managed
-experience, not in license-enforced exclusivity, so copyleft would cost adoption
-without protecting what matters.
+Chosen option: **A — MIT**, because it imposes the least friction on adoption and on building
+plugins, commercial ones included, is recognised at once by enterprise legal review, and matches
+the permissive licensing of the surrounding ecosystem. The product's value lies in the agentic
+platform and the hosted or managed experience, not in licence-enforced exclusivity, so copyleft
+would cost adoption without protecting what matters.
 
-### Consequences
+The kernel is MIT. Its licence does not dictate plugin licensing: each plugin declares its own
+licence in its manifest, and the signed-package distribution of
+[ADR-0001](0001-plugin-distribution-via-signed-zip.md) also carries private plugins.
 
-- 🟢 **Good:** Anyone can embed, fork, and ship — including in closed-source
-  products — which is the right incentive for a young platform seeking adoption.
-- 🟢 **Good:** Plugin authors can license their own plugins however they like
-  (MIT-permissive core does not infect them); the distribution model in
-  [ADR-0001](0001-plugin-distribution-via-signed-zip.md) already supports private
-  artifacts.
-- 🔴 **Bad:** No reciprocity — downstream forks are not obligated to contribute
-  improvements back, and a competitor could build a closed offering on the core.
-- 🔴 **Bad:** No explicit patent grant (unlike Apache-2.0); patent protection
-  relies on the implied license only.
-- ⚪ **Neutral:** Each distributed plugin declares its own license in its
-  manifest; the core's MIT choice does not dictate plugin licensing.
+## Consequences
 
-## Pros and Cons of the Options
+- 🟢 **Good:** Anyone can embed, fork and ship the kernel, closed-source products included, which is
+  the right incentive for a young platform seeking adoption.
+- 🟢 **Good:** Plugin authors license their plugins as they like; the kernel does not bind them.
+- 🔴 **Bad (accepted residual):** No reciprocity: forks need not contribute improvements back, and
+  a competitor could build a closed offering on the kernel.
+- 🔴 **Bad (accepted residual):** No explicit patent grant, unlike Apache-2.0; patent protection
+  rests on the implied licence only.
 
-### A — MIT
+## Rules
 
-- 🟢 Maximal adoption, trivial compliance, ecosystem-standard.
-- 🔴 No reciprocity; no explicit patent grant.
+The rules that implement this decision: [DOC-1](../areas/product-docs.md#doc-1),
+[DOC-20](../areas/product-docs.md#doc-20).
 
-### B — Apache-2.0
+## Changes
 
-- 🟢 Explicit patent grant; still permissive and enterprise-friendly.
-- 🔴 NOTICE/attribution mechanics add minor friction; longer text; marginally
-  less ubiquitous than MIT for a small core.
-
-### C — AGPL-3.0
-
-- 🟢 Forces network-deployed derivatives to publish source — protects against a
-  closed SaaS competitor.
-- 🔴 Copyleft (especially network copyleft) is an adoption-killer for many
-  enterprises and is incompatible with a thriving commercial-plugin ecosystem.
-
-## More Information
-
-License metadata for distributed plugins lives in their manifest — see
-[ADR-0001](0001-plugin-distribution-via-signed-zip.md).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

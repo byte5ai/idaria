@@ -1,183 +1,85 @@
-# 0044 — Plugins read the graph only through bounded services
-
-## Status
-
-Accepted — superseded in part by [ADR-0256](0256-memorystore-plugins-change-only-declared-owned-trees.md) (`memoryStore@1` trees); refined by [ADR-0255](0255-granted-graphpool-covers-only-the-plugins-own-tables.md) (`graphPool` table guard) and [ADR-0257](0257-recall-and-curation-services-are-boundary-only.md) (recall and curation services)
+# 0044 — Plugins read the graph, memory and the kernel's pool only through bounded services
 
 - **Date:** 2026-11-25
-- **Deciders:** Owner (Marcel), plan approved on 2026-11-25. It closes the residuals
-  of [ADR-0040](0040-one-graph-read-boundary-per-turn.md).
+- **Deciders:** Owner (Marcel), 2026-11-25; pool guard, tree ownership and recall services:
+  owner and maintainers, 2026-11-26
+- **Replaces:** raw services for any plugin naming them in `requires:`
 
-## Context and Problem Statement
+## Context
 
-[ADR-0040](0040-one-graph-read-boundary-per-turn.md) gave every turn one graph read
-boundary (`GraphReadScope`). The tool, the plugin accessors, the walks and the process
-tools read through it. It left two residuals:
-
-- A plugin that declared `requires: ["knowledgeGraph@^1"]` (likewise `processMemory`,
-  `memoryStore`, `graphPool`) got the **raw service** from `ctx.services.get`
-  (`pluginServiceGrants.ts`, `pluginContext.ts`). A `requires:` line costs an uploaded
-  plugin nothing, and with it the plugin read every turn, session, process and
-  `/memories` tree of the tenant.
-- With **no boundary set**, the plugin accessors (`searchTurns`,
-  `findEntityCapturedTurns`, `getNeighbors`), the node filter and the process tools
-  returned everything. "No boundary" covered jobs and activation. It also covered the
-  public MCP endpoint, which dispatches tools outside any turn, and a turn before its
-  boundary is bound.
-
-An audit on 2026-11-25 checked the kernel packages and every byte5ai plugin repository
-at `origin/main`, including ten repositories not cloned locally. It found:
-
-- **No Hub plugin reads turns, sessions, neighbours or processes raw.**
-  - integration-odoo uses `findEntities` (Odoo master data) and `ingest*`.
-  - integration-confluence only uses `ingestEntities`.
-  - channel-telegram only uses `/memories/pairings/*`.
-  - channel-teams and dev-platform use `graphPool` only for their own tables.
-- **In the kernel, the plan runner was a real leak:** it reused any process of the
-  tenant mid-turn (`processMemory.query`), another agent's included (spec 2042 INV-2).
-- **The verifier needs only `findEntities`.**
-
-What does a plugin get, and what happens outside a turn?
-
-## Decision Drivers
-
-- One rule: the services follow the boundary the tool and the accessors already
-  follow (ADR-0040), not a rule of their own.
-- Inside a turn the boundary is enforced. Outside a turn no boundary exists, so the
-  bounded form does not invent one.
-- No shipped Hub plugin may break.
+[ADR-0040](0040-one-graph-read-boundary-per-turn.md) gave every turn one graph read boundary, but a
+plugin that declared a graph, memory, pool or recall service got it raw. A `requires:` line costs
+an upload nothing, and bought reads of every turn, session, process and `/memories` tree of the
+tenant, writes to another plugin's tree, and any SQL on the kernel's pool; with no boundary
+(jobs, the public MCP endpoint) plugin reads returned all. What does a plugin get, inside and
+outside a turn?
 
 ## Considered Options
 
-- **A — A bounded form of each service at the grant seam;** only the providers and the
-  boundary implementers keep the raw service.
-- **B — Withdraw the grants and offer only `ctx.knowledgeGraph`.**
-- **C — Keep the grants as a reviewed capability (status quo).**
+- **A — A bounded form of each service at the grant seam;** only bundled providers and boundary
+  implementers keep it raw.
+- **B — Withdraw the grants, offer only `ctx.knowledgeGraph`:** lost; breaks the Odoo
+  integration, Telegram pairings and the fact check.
+- **C — Keep the grants as reviewed capabilities:** lost; a manifest line is no review.
+- For `graphPool`: a kernel-table deny list on the borrowed pool (chosen); own schema and role
+  per plugin (lost for now: a data migration and release in both holder plugins; the
+  stronger form); pass through (leaves the read open).
+- For memory trees: declared trees, first user owns (chosen); declared trees only (lost: any
+  upload declares another's tree); one tree per plugin id (lost: breaks stored pairings). Ended:
+  every non-private tree writable by every plugin.
+- For recall and curation services: boundary implementers only, a publish-only entity-ref bus
+  (chosen); kernel-only for all (lost: the agent runtime needs rewiring); bounded forms per
+  service (lost: no caller).
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because services follow the graph tool's boundary and no shipped
+plugin breaks.
 
-- **Who holds the raw services.** `GRAPH_BOUNDARY_IMPLEMENTERS` in
-  `boundedGraphServices.ts` is a closed set, honoured only for `origin === 'bundled'`.
-  An upload or local-dev package claiming one of these ids inherits nothing (#789). The
-  set:
-  - the providers: `knowledge-graph-neon`, `knowledge-graph-inmemory`, `memory`,
-    `memory-postgres`;
-  - the modules that implement the boundary: `orchestrator`, `orchestrator-extras`
-    (recall, tenant review jobs).
+Only the bundled graph and memory providers and agent-runtime modules hold raw services; an upload
+claiming their id gets nothing more. Others get bounded forms: turn, session, plan and process
+reads go through the turn's boundary, cross-user methods are kernel-only; with no boundary
+reads fail closed. Outside a turn a plugin gets no tenant read; a need comes with an
+administrator-visible permission and ADR. A plugin reads `core`, the administrator-seeded trees and the
+trees it declares and owns, and writes only its own. Plugins
+only publish entity refs; recall services are the boundary implementers'. A non-bundled plugin's
+SQL on its granted `graphPool` may not name a kernel table; unreadable SQL is refused.
 
-  A provider reading back its own registration gets it unchanged. Everyone else gets
-  the bounded form, bundled modules included: the verifier, the plan runner, diagrams
-  and fast-path. Only a module on the list may `replace` one of the three services: a
-  decorator sees every raw call and answers the kernel's own reads.
-- **`knowledgeGraph@1`.** Every method of the contract is classified in
-  `KG_METHOD_ACCESS`, and the compiler makes a new method pick a class. Methods a
-  provider has beyond the contract are not reachable.
-  - **Pass:** entity writes (`ingestEntities`, `ingestFacts`) and `stats`.
-  - **Entities:** `findEntities` passes outside a turn and in `off` / `enforce`, where
-    entity nodes are global. In a context-bound turn it keeps master data no turn
-    captured (an Odoo or Confluence sync), plus entities a turn the boundary admits
-    captured.
-  - **Turn reads:** `searchTurns`, `findEntityCapturedTurns`,
-    `searchTurnsByEmbedding`, `getSession` and `getNeighbors` read through the turn's
-    boundary, with the same code as `ctx.knowledgeGraph`.
-  - **Plans:** reads and writes work only inside a turn and only on plans of the
-    turn's own conversation. A plan of another scope reads as missing, and a write
-    there throws `out-of-scope`. `listPlansForScope` answers only in `off` / `enforce`:
-    plans carry no owners, and recall skips them in context-bound rooms.
-  - **Kernel-only:** methods that read or change data across users or agents throw
-    `GraphServiceRefusedError` (`kernel-only`). They cover curated memory and its ACL,
-    purges, topics, review queues, datasets, run traces, `ingestTurn`, `listSessions`
-    and `listRecentPlans`.
-- **`processMemory@1`.** Reads see what `query_processes` sees: this agent's processes,
-  and none in a context-bound `enforce-strict` / `members` turn. Both use
-  `currentProcessReadFilter`. An edit of a process the turn may not read answers
-  `not-found`. A write lands only in this agent's scopes, inside a turn; another
-  agent's scope throws `out-of-scope`.
-- **`memoryStore@1`.** A plugin never reaches the private trees (`orchestrators`, where
-  every plugin's `ctx.memory` lives too, `agents`, the plugin-wide and legacy tree of
-  every plugin, `contexts`, `sessions`, `chat-sessions`, `ui-prefs`). It
-  never reaches loose files at the root either. It reads `core` and the `_*` trees.
-  The `_*` trees (operator-seeded: `_rules`, `_brand`) and `core/audit` are read-only
-  (ADR-0033). It may use other top-level trees (`pairings`). This holds in and outside
-  a turn, and tree names compare case-insensitively. A refusal names the tree at
-  most, never the path, because a file name can carry what the file holds.
-- **`graphPool` has no bounded form.** It is a SQL pool, granted by the operator
-  (`permissions.sql`, C7) and borrowed; it is not a read path of the boundary. A guard
-  on the tables a plugin's SQL touches is a separate issue (#2230).
-- **No boundary set: fail closed for plugins.** Turn, session, neighbour, plan and
-  process reads throw `GraphServiceRefusedError` (`no-boundary`). This covers the
-  bounded services and the `ctx.knowledgeGraph` accessors. `boundTurnSearch` answers
-  "nothing", and the process tools return no process, so the public MCP endpoint no
-  longer reaches the tenant's processes. A turn whose boundary box is still empty
-  counts as no boundary.
-- **Outside a turn, the explicit form is the raw service.** Kernel code that must read
-  the tenant's graph outside a turn (recall, review jobs, purges) holds the raw service
-  as a module on the reviewed list above, or through the kernel's own
-  `serviceRegistry.get`. Plugins get no tenant read outside a turn. A future need
-  comes with a manifest permission the operator sees, and a new ADR.
+## Consequences
 
-### Consequences
+- 🟢 **Good:** A `requires:` line buys no read past the boundary; the canary sweep probes it.
+- 🔴 **Bad (accepted residual):** In a context-bound `enforce-strict`/`members` room the plan
+  runner finds no earlier plans (duplicate clean-up and fact-check-blocked marker skipped) and
+  entity lookups drop entities only another chat captured. A plugin job searching turns
+  gets an error.
+- 🔴 **Bad (accepted residual):** `provide` stays ungated: on a host with no provider a plugin
+  may register such a service.
+- 🔴 **Bad (accepted residual):** Recall for a plugin first needs a bounded form and ADR.
+- 🔴 **Bad (accepted residual):** A plugin column or alias named like a kernel table is refused.
+- 🔴 **Bad (accepted residual):** The pool guard does not contain a hostile in-process upload,
+  which can read the connection string and open a pool; that needs isolation
+  ([ADR-0017](0017-model-gateway-and-execution-contexts.md)) or own schemas.
+- 🔴 **Bad (accepted residual):** The guard reads names, not meaning: kernel functions no
+  migration created, unlisted extension functions running SQL text, and metadata catalog views
+  stay reachable.
+- 🔴 **Bad (accepted residual):** Plugin-owned tables and the legacy tree owner are keyed by
+  plugin id, which is no credential.
+- 🔴 **Bad (accepted residual):** A plugin using an undeclared tree or writing `core` is refused.
+- 🔴 **Bad (accepted residual):** Tree ownership is first come, first served; a tree holding data
+  without a record goes to the first declarer; release means deleting the record manually;
+  confirmed ownership is cached until restart.
 
-- 🟢 **Good:** ADR-0040's residuals are closed for three of the four services it named (`graphPool` stays
-  operator-granted, see above). A
-  `requires:` line on them no longer buys a read past the boundary, and "no boundary"
-  means "nothing" for every plugin-facing path.
-- 🟢 **Good:** The plan runner reuses only this agent's processes (INV-2).
-- 🟢 **Good:** The canary sweep (ADR-0039) probes the services: entry point
-  `plugin-service`, all four modes, both backends, plus one run outside a turn.
-  With the raw services restored it reports more than 1000 leaks per mode.
-- 🔴 **Bad (behaviour change):** In a context-bound `enforce-strict` / `members` room:
-  - the plan runner no longer finds earlier plans of the scope, so duplicate-plan GC
-    and the verifier-blocked marker are skipped there (both advisory);
-  - `findEntities` drops entities that only another conversation captured.
-- 🔴 **Bad (behaviour change):** A plugin calling `ctx.knowledgeGraph.searchTurns` from
-  a job now gets an error instead of the tenant. No shipped plugin does.
-- 🔴 **Bad (residual):** These are not yet covered:
-  - Other recall and curation services from the same providers (`contextRetriever`,
-    `sessionBriefing`, the bulk review services, …) still go to a declaring plugin raw
-    (#2231).
-  - Every non-private top-level `/memories` tree is writable by every plugin that
-    declares `memoryStore@^1`, as before (#2232).
-  - `provide` stays ungated: on a host with no provider, a plugin may register
-    `processMemory` itself.
+## Rules
 
-## Pros and Cons of the Options
+The rules that implement this decision: [MEM-6](../areas/memory.md#mem-6),
+[MEM-34](../areas/memory-recall.md#mem-34), [PLG-26](../areas/plugin-platform-services.md#plg-26),
+[PLG-27](../areas/plugin-platform-services.md#plg-27),
+[PLG-28](../areas/plugin-platform-services.md#plg-28),
+[PLG-29](../areas/plugin-platform-services.md#plg-29),
+[PLG-30](../areas/plugin-platform-services.md#plg-30),
+[PLG-31](../areas/plugin-platform-services.md#plg-31),
+[PLG-32](../areas/plugin-platform-services.md#plg-32), [WUI-17](../areas/web-ui-plugins.md#wui-17).
 
-### A — Bounded form at the grant seam
+## Changes
 
-- 🟢 Same rule as the tool and the accessors; no Hub plugin changes.
-- 🔴 One classification table to keep, enforced by the compiler.
-
-### B — Withdraw the grants
-
-- 🟢 Smallest surface.
-- 🔴 Breaks integration-odoo (`findEntities`, `ingest*`), channel-telegram
-  (`/memories/pairings`) and the verifier.
-
-### C — Reviewed capability
-
-- 🟢 No code.
-- 🔴 A `requires:` line in an uploaded manifest is no review; the leak stays open.
-
-## More Information
-
-- Code: `middleware/src/platform/boundedGraphServices.ts`; the seam in
-  `pluginContext.ts` (`services.get`); `currentProcessReadFilter` in
-  `processMemoryTool.ts`.
-- plugin-api 1.96.0: `GraphServiceRefusedError`.
-- Tests: `test/boundedGraphServices.test.ts`, `test/pluginServiceGrantGate.test.ts`,
-  `test/memoryAccess/canarySweep.ts` (`probeServices`,
-  `sweepPluginServicesOutsideTurn`).
-- Follow-ups in the plugin repositories:
-  - [idaria-notion#4](https://github.com/byte5ai/idaria-notion/issues/4): resolves
-    `graphPool` without declaring it;
-  - [idaria-agent-odoo-hr#8](https://github.com/byte5ai/idaria-agent-odoo-hr/issues/8),
-    [idaria-agent-odoo-accounting#7](https://github.com/byte5ai/idaria-agent-odoo-accounting/issues/7):
-    unused `knowledgeGraph` declaration;
-  - [idaria-plugin-starter#10](https://github.com/byte5ai/idaria-plugin-starter/issues/10):
-    its docs teach the raw service.
-- Related: [ADR-0033](0033-memory-tool-protected-trees-and-seeded-rules.md),
-  [ADR-0039](0039-memory-access-verified-by-oracle-and-canary-sweep.md),
-  [ADR-0040](0040-one-graph-read-boundary-per-turn.md).
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.
