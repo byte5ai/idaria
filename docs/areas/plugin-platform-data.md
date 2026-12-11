@@ -13,10 +13,10 @@ uninstall
 ## What belongs to a plugin
 
 <a id="plg-98"></a>**PLG-98** — Uninstalling keeps a plugin's data; deleting it is a separate, previewed,
-audited operator action. Attribution is by evidence, never by name prefix alone: a relation belongs to
+audited administrator action. Attribution is by evidence, never by name prefix alone: a relation belongs to
 plugin X only if (a) it is X's manifest ledger; (b) a migration file of X's package that X's own ledger
 records as applied creates it (`CREATE TABLE | VIEW | MATERIALIZED VIEW | SEQUENCE`; ledger read inside
-the purge transaction; for a plugin with its own database only `public.<name>`); (c) it is X's archetype
+the purge transaction; for a plugin with its own database only `public.<name>`); (c) it is X's blueprint
 schema or role; (d) it is in `PLUGIN_OWNED_KERNEL_RELATIONS[X]` (rows only); or (e) X's stored person-data
 declaration names it ([PLG-108](plugin-platform-purge.md#plg-108)). Kernel relations are never
 attributed or includable. Migration scanning masks comments, string literals and dollar-quoted bodies,
@@ -36,18 +36,18 @@ namespace with no known id is purged by naming an id that folds to it; only incl
 Known deviation: see [#2815](https://github.com/byte5ai/idaria/issues/2815). Without the package: `package_missing`. Runtime-created tables are found only through a declaration.
 Known ids: catalog, installed registry, `plugin_sql_grants`, built-in opt-outs, owned-kernel-table keys,
 stored declarations; if any source is unreadable the inventory is `known_ids_incomplete` and a purge is
-refused (`503 plugin_data.known_ids_incomplete`). An archetype schema shared by another id that folds to
+refused (`503 plugin_data.known_ids_incomplete`). A blueprint schema shared by another id that folds to
 the same names is not dropped.
 *Source: ADR 0425 D1; ADR 0426 D2.*
 
 <a id="plg-100"></a>**PLG-100** — Deletion: attributed tables, views and sequences are dropped without
-`CASCADE` (ledger included); the archetype schema with `DROP SCHEMA … CASCADE`, then `DROP OWNED BY` and
+`CASCADE` (ledger included); the blueprint schema with `DROP SCHEMA … CASCADE`, then `DROP OWNED BY` and
 `DROP ROLE` for `idaria_plg_<folded>_rt` and `_mig` (without `CREATEROLE` nothing is deleted, `503
 plugin_data.database_rights_missing`); before that `pg_depend` is read, and an outside object depending
 on the schema, an object the roles own outside it, or a role holding objects or rights in another
 database refuses the purge (`dependent_objects`). Plugin-owned kernel tables are emptied with one
 `TRUNCATE a, b, …` without `CASCADE` (an outside table referencing one refuses); the tables stay.
-Archetype plugins are flagged: their agents stay disabled and their process data goes. Row counts are
+Blueprint plugins are flagged: their agents stay disabled and their process data goes. Row counts are
 exact under a 2,000 ms timeout, else estimated from `reltuples` and marked "≈"; listings, the install
 hint and the grant check use estimates and skip the memory scan.
 *Source: ADR 0425 D1.*
@@ -67,7 +67,7 @@ knowledge-graph entities and facts, secrets (uninstall deletes them), persons (u
 ## Routes and procedure
 
 <a id="plg-102"></a>**PLG-102** — Three session routes on `/api/v1/admin/runtime`: `GET /plugin-data` lists
-uninstalled known ids with leftovers (own-prefix relations, ledger, archetype schema or roles, owned
+uninstalled known ids with leftovers (own-prefix relations, ledger, blueprint schema or roles, owned
 rows, memory trees, unattributed relations, stored declarations) and unaccounted `plg_` names, each with an
 estimate summary (`estimated_rows`, `rows_estimated: true`, `has_archetype`, `owned_rows`,
 `memory_trees`). `GET /plugin-data/:id` returns the inventory (also for installed plugins, read-only) and,
@@ -92,7 +92,7 @@ expired); `include_invalid`, `other_plugin_installed`, `installed`, `sql_granted
 *Source: ADR 0425 D2; ADR 0426 D2.*
 
 <a id="plg-104"></a>**PLG-104** — The purge and the migration runner take a second advisory lock per plugin
-namespace (namespace 4421, keyed by `hashtext` of the archetype schema name, the archetype setup lock)
+namespace (namespace 4421, keyed by `hashtext` of the blueprint schema name, the blueprint setup lock)
 before the ledger lock (4420); only the user purge's plugin layer holds several plugins' locks. The
 "not installed" recheck inside the transaction is best effort (`installed.json` is not transactional).
 All SQL runs in one transaction (lock wait 2,000 ms, statement 30,000 ms); migration files and memory are
@@ -108,7 +108,7 @@ stable code; a connection whose `ROLLBACK` or `COMMIT` failed is destroyed; a fa
 
 <a id="plg-105"></a>**PLG-105** — `PUT /installed/:id/grants` with `sql: true` and no SQL grant on record
 answers `409 runtime.sql_existing_data` with a summary while leftover database data exists (attributed,
-unattributed and outside-prefix relations, archetype schema or roles, owned rows, declared tables; not
+unattributed and outside-prefix relations, blueprint schema or roles, owned rows, declared tables; not
 contested ones or ones under an installed plugin's prefix), unless the body says `adopt_existing_data:
 true`, recorded as `after.sql.adopted_existing_data`; unreadable state is `503
 runtime.sql_existing_data_unreadable`. Bundled plugins on the dated SQL ramp adopt old rows unasked
@@ -132,13 +132,13 @@ switches ask nothing; without a memory store there is no memory to adopt. `lifec
 deprecated: accepted, never evaluated, one notice per plugin and process. Known deviation: see [#2810](https://github.com/byte5ai/idaria/issues/2810).
 *Source: ADR 0441 D1–D6; ADR 0425 D5.*
 
-<a id="plg-107"></a>**PLG-107** — Accepted by the owner: data stays until an operator deletes it, so an
-operator who only uninstalls keeps personal data; a contested relation's rows can attach to a new
+<a id="plg-107"></a>**PLG-107** — Accepted by the owner: data stays until an administrator deletes it, so an
+administrator who only uninstalls keeps personal data; a contested relation's rows can attach to a new
 installation unasked; the purge does not reach graph entities and facts; memory and files go outside the
 SQL transaction; attribution needs the package and the ledger in the database; contested relations need
-manual database work; including an unattributed relation rests on the operator's judgement; without
-Postgres plugin memory cannot be purged here; an archetype plugin's agents remain disabled without process
-data; without `CREATEROLE` an archetype plugin's data cannot be purged; authors cannot ask for their data to
+manual database work; including an unattributed relation rests on the administrator's judgement; without
+Postgres plugin memory cannot be purged here; a blueprint plugin's agents remain disabled without process
+data; without `CREATEROLE` a blueprint plugin's data cannot be purged; authors cannot ask for their data to
 go with the plugin; a plugin with owned kernel tables and a SQL grant is asked twice; the check and the
 activation leave a gap (narrowed by the configure re-check); a memory store not yet published reads as no
 memory; an unreadable store blocks the install.

@@ -12,12 +12,12 @@ everything the run hands on carries the whole set. Nothing lowers it; no determi
 exist for a run. An agent step adds what its turn keeps (the turn's labels plus the kept labels its egress checks were
 spared), written with the step result in one transaction; a turn handing back no labels adds an unreadable label; a failed
 step writes an error code and adds nothing. A plugin-tool or MCP-tool action step adds the label a tool result gets in a
-turn (`source` = the declaring plugin or `mcp:<serverId>`, `restricted` when the operator declared the integration so).
+turn (`source` = the declaring plugin or `mcp:<serverId>`, `restricted` when the administrator declared the integration so).
 Known deviation: see [#2888](https://github.com/byte5ai/idaria/issues/2888). `webhook.post` and a human step's answer add nothing; a typed result's person fields
-add no `classification` label. Start: a run started by a channel event starts with the conversation's `context` label
-(no conversation id or a failed reader lookup gives an unreadable or unknown-reader label); a run started by an agent
+add no `classification` label. Start: a run started by a channel event starts with the chat's `context` label
+(no chat id or a failed reader lookup gives an unreadable or unknown-reader label); a run started by an agent
 (`trigger_kind = 'agent'`, discussions included) with the starting turn's kept labels (unreadable without turn state);
-operator-started discussions, `manual`, `cron`, non-channel event and inbound webhook runs start empty. A follow-up run
+administrator-started discussions, `manual`, `cron`, non-channel event and inbound webhook runs start empty. A follow-up run
 starts with the ending run's whole set when its trigger mapped at least one resolved `pass` value, else empty; inheritance
 is transitive. A preview keeps its set in memory with the same rules, stores no run and performs no egress check.
 *Source: ADR 0438 (items 1, 2, 4).*
@@ -33,13 +33,13 @@ none); refused, the agent does not run and the step fails `discretion_refused` a
 This check runs in `CONDUCTOR_AGENT_EGRESS_MODE`, default `audit` (evaluates and records the would-be refusal, lets the
 step run), enforced only with `enforce`; every other check of a run is enforced. Known deviation: see [#2889](https://github.com/byte5ai/idaria/issues/2889). An
 action step whose effect is `write` or undeclared (MCP actions always) is an integration egress before the tool is invoked
-(the declaring plugin or `mcp:<serverId>` as system, the operator's declared readership); `read` and `none` actions are
+(the declaring plugin or `mcp:<serverId>` as system, the administrator's declared readership); `read` and `none` actions are
 checked only for `access_scope` labels; `webhook.post` counts as a write to an undeclared integration; a refusal is a typed
 action error with fallback and incident. Guards and trigger filters may test any path; only a branch decision leaves.
 *Source: ADR 0438 (item 3).*
 
 <a id="con-32"></a>**CON-32** — Where a run's content leaves: `say` is a people egress against the run's whole set, readers
-being the destination conversation's at the post with their field rights and access scopes; refused (or a failing check),
+being the destination chat's at the post with their field rights and access scopes; refused (or a failing check),
 nothing of the text is posted, the withheld line goes out only in a run a person's channel message started, the step
 records `said: false` (reason `discretion`), and an incident opens for an unattended run of a library workflow. A human
 step's prompt, open notice and reminder are a people egress with the resolved holders as readers (non-uuid holders are
@@ -64,6 +64,6 @@ run resumes unchanged; nothing is labelled after the fact. The stored sets are p
 `discretion_flow_audit` names run and step (`run_id`, `step_id`). Accepted by the owner: labels are per run, not per
 value; an action's output carries its system's label only; start payloads of unlabelled triggers, human answers and graph
 texts carry none; one bit per guard and filter; runs without a record run unchecked until they end; subscription-CLI steps
-and sub-agent inner calls add an incomplete set; stored reader lists age; deliveries that passed stay for their retention
+and helper inner calls add an incomplete set; stored reader lists age; deliveries that passed stay for their retention
 without labels.
 *Source: ADR 0438 (item 6); ADR 0443.*

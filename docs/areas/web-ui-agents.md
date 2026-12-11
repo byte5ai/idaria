@@ -13,9 +13,9 @@ An agent's reach (systems read and write, kernel capabilities, the base-only sta
 offered as grants in the agent editor and in the first-run picker (nothing preselected; none is a valid choice).
 Stored grants of the instance default agent that have no effect are named on the agent page with a hint to move them
 to a named agent. The room-access list (`GET …/agents/:slug/room-access`) is shown on the agent's page. Per-agent
-archetype settings (`GET|PUT …/archetype-settings`, fields from `archetype.agent_settings`) are rendered generically
+blueprint settings (`GET|PUT …/archetype-settings`, fields from `archetype.agent_settings`) are rendered generically
 from the declared field types (`enum`, `number_list`), without plugin-specific UI; today they are mounted in the
-facilitator body only. Known deviation: see [#2921](https://github.com/byte5ai/idaria/issues/2921).
+moderator body only. Known deviation: see [#2921](https://github.com/byte5ai/idaria/issues/2921).
 *Source: ADR 0016; ADR 0366; ADR 0401; ADR 0389; ADR 0023.*
 
 <a id="wui-12"></a>**WUI-12** — Saves send the revision the form was read at. The identity save
@@ -56,7 +56,7 @@ may ask whom", never "reports to". It derives the list of areas from the agents 
 or by size); an area orders, nothing else. Against spelling variants it offers the existing area values to pick from.
 An area write sends `expected_revision` (`PUT …/:slug/area`), so it never overwrites a change made in another tab
 ([AGT-54](agent-model.md#agt-54)). An agent with several leads is shown once, with a team line to each
-further lead (`leads`; `lead` only for readers that draw one line), and the operator sees in one place who reaches an
+further lead (`leads`; `lead` only for readers that draw one line), and the administrator sees in one place who reaches an
 agent through its leads (`GET …/agents/:slug/team`, leads with status and availability). Team wording says "team
 (around)", "lead", "member", never "reports to". Where a team assignment is made, the UI says for every assignment,
 not only the first lead, that it opens the member's answers (with its own rights) to everybody who may use the lead.
@@ -65,9 +65,9 @@ When a binding line gave nobody anything, the canvas says so and why (from the b
 
 ## Workforce plans and broad reach
 
-<a id="wui-16"></a>**WUI-16** — The client runs a compiled plan's steps one by one with the operator's session, only after
-the operator confirmed the plan (never while the shown plan is unchecked), and stops at the first failed step. Before
-the operator ticks a proposal for an existing agent it shows the old and the new value; only ticked fields are
+<a id="wui-16"></a>**WUI-16** — The client runs a compiled plan's steps one by one with the administrator's session, only after
+the administrator confirmed the plan (never while the shown plan is unchecked), and stops at the first failed step. Before
+the administrator ticks a proposal for an existing agent it shows the old and the new value; only ticked fields are
 overwritten, and a `fills_empty` proposal is shown as "will be filled", without a checkbox. On
 `409 broad_reach_confirmation_required` the client shows every check of `changes[]` and sends `confirmBroadReach: true`
 back with the refusal's `confirmToken`; the dialog of a `default_agent` check shows the entry it binds (`target`).
@@ -88,6 +88,6 @@ readable to everyone) and asks for an acknowledgement before it sends `shared: t
 
 <a id="wui-27"></a>**WUI-27** — The canvas reads running turns by polling `GET /api/v1/operator/turns` every few seconds,
 within the kernel's 15 s linger, and draws each running turn from its input (channel, web chat, trigger, routine,
-workflow) to the agent, and from the asking turn to the asked turn, using `origin` and `asked_by_turn`. Operators see
+workflow) to the agent, and from the asking turn to the asked turn, using `origin` and `asked_by_turn`. Administrators see
 and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)). Known deviation: see [#2933](https://github.com/byte5ai/idaria/issues/2933).
 *Source: ADR 0368; ADR 0376; ADR 0126.*

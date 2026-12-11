@@ -25,7 +25,7 @@ Do plugins keep running in the kernel's process, and if so, until when?
   accessor, per-plugin resource limits), two execution paths, and a verifiable publisher identity
   that does not exist (no signatures, [ADR-0001](0001-plugin-distribution-via-signed-zip.md)).
 - **C — Isolate every plugin:** lost because it needs the same API work plus a migration of every
-  published plugin and of the bundled system modules that hold raw services, and costs latency and
+  published plugin and of the bundled system functions that hold raw services, and costs latency and
   memory on every plugin call, the turn path included.
 
 ## Decision
@@ -38,7 +38,7 @@ isolated later).
 A plugin is trusted code with the kernel's privileges. Installing one means trusting its publisher
 like the kernel itself, however the package arrives: registry, uploaded ZIP, profile bundle import,
 Builder draft or preview, self-extension proposal, or a bundled package. For model-written code the
-operator's approval is that trust decision. A plugin can reach the process environment, the vault
+administrator's approval is that trust decision. A plugin can reach the process environment, the vault
 master key, every secret the kernel has decrypted, the database with the kernel's connection string,
 the data directory, other plugins' objects and the shared built-ins. The in-process controls (contract
 facades, bounded services, tool, capability and database grants, the `ctx.http` allow-list and egress
@@ -50,7 +50,7 @@ revisits this one (A with publisher identity, signatures or review, B or C), at 
 
 ## Consequences
 
-- 🟢 **Good:** The trust model is one sentence an operator can act on, and it matches what plugin
+- 🟢 **Good:** The trust model is one sentence an administrator can act on, and it matches what plugin
   code can do.
 - 🟢 **Good:** The plugin API keeps synchronous service access and live objects; published plugins
   are unaffected.
@@ -59,7 +59,7 @@ revisits this one (A with publisher identity, signatures or review, B or C), at 
   bundled into its ZIP, is a full compromise of the instance: every stored secret, all data, every
   other plugin. No kernel control limits the damage.
 - 🔴 **Bad (accepted residual):** The same holds for a compromised publish token or registry, and for
-  an operator who adds a private registry or uploads someone else's ZIP. The kernel cannot tell these
+  an administrator who adds a private registry or uploads someone else's ZIP. The kernel cannot tell these
   from byte5's packages; the trust statement is their only guard.
 - 🔴 **Bad (accepted residual):** A plugin fault (crash, memory leak, blocked event loop) is a kernel
   fault; there are no per-plugin resource limits.
@@ -70,3 +70,5 @@ The rules that implement this decision: [PLG-52](../areas/plugin-platform-access
 [AUT-49](../areas/auth-access.md#aut-49), [WUI-17](../areas/web-ui-plugins.md#wui-17).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -15,7 +15,7 @@
 route. A row written for a signed-in user takes its actor from `auditActorFromRequest(req)`: `actor_id` is the session's
 `uid` (`users.id`), `actor_email` its e-mail; never the body, `sub` or `idaria_user_id`; a non-uuid `uid` is dropped; no
 session, no actor. A writer holding only a label uses `auditActorFromLabel` (uuid → id, else e-mail column); a kernel job
-uses `systemAuditActor('system:<name>')`; sign-in refusals and the env-seeded first admin carry no actor. `AuditAction`
+uses `systemAuditActor('system:<name>')`; sign-in refusals and the env-seeded first administrator carry no actor. `AuditAction`
 is a closed union of dotted verbs; a new event extends the type. Plugins write only through the kernel:
 `PLUGIN_AUDIT_POLICY` admits an action for named plugins and a target shape (`api_key.create|revoke|delete` →
 `@idaria/channel-api`, `api-key:<uuid>`), everything else resolves `false`; the kernel's per-plugin wrapper stamps the
@@ -85,7 +85,7 @@ Tested by: none for the `nosniff` header
 no `/api/dev` entry, so every `/api/dev/*` request passes the `/api` session gate; no configuration value may turn an
 authenticated surface public. `DEV_ENDPOINTS_ENABLED` (default `false`) decides whether the read-only graph browser
 `/api/dev/graph` is mounted, and on every boot is mirrored into the memory plugins' `dev_memory_endpoints_enabled`, which
-decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Operator surfaces are not dev scaffolding: KG lifecycle
+decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Administrator surfaces are not dev scaffolding: KG lifecycle
 `/api/v1/admin/kg-lifecycle`, priorities `/api/v1/admin/kg-priorities` and plugin domains `/api/admin/domains` mount
 behind the session gate through `mountKnowledgeGraphAdmin`, whose dependencies cannot carry the dev flag; the security
 checklist says so. An address gate covers the whole `/api/dev` prefix ahead of the graph browser and later plugin routes:
@@ -93,7 +93,7 @@ when `DEV_ENDPOINTS_LOOPBACK_ONLY` is on or `NODE_ENV` is `production`, a reques
 (`127.0.0.0/8`, `::1`, `::ffff:127.x`, read from `req.socket.remoteAddress`, never forwarded headers) is `403
 dev.loopback_only`, after the 401 for a missing session. `middleware/test/devEndpoints/` holds one no-credentials case per
 route, a wiring test for the guard position, spoofing cases and a mutation check; the e2e suites may not skip silently
-when a loopback listener is refused. Accepted: with the flag on, any operator reads raw graph state; a same-host reverse
+when a loopback listener is refused. Accepted: with the flag on, any administrator reads raw graph state; a same-host reverse
 proxy makes everything loopback; plugin routes with `auth: 'public'` or `'custom'` run before the guard (none under
 `/api/dev`, by review).
 *Source: ADR 0062; ADR 0260.*
@@ -111,7 +111,7 @@ Tested by: `test/sandboxListenGuard.test.ts` › refuses to skip on EPERM when C
 `403 auth.setup_token_invalid`, before the body is validated; no header spelling. The token is `ADMIN_SETUP_TOKEN` (16–512
 characters, empty = unset, never logged; out of range fails the boot), else a generated 24-byte base64url value stored
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
-in the transaction that creates the first admin; a boot that finds setup done clears a leftover. Only the pair
+in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. Only the pair
 `IDARIA_DESKTOP_EMBEDDED=true` and a literal loopback `HOST`, decided at boot, opens the wizard without a token; neither
 half alone, no header, no `PUBLIC_BASE_URL`. Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
 `disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
@@ -119,7 +119,7 @@ and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider`
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,
 insert (role `admin`), audit `auth.first_admin_create`, token delete, commit; the password is hashed before; a lock wait
 past 2 s is `409 auth.setup_in_progress`; a writer that won first, `410 auth.setup_locked`. The env seed
-(`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one admin and the loser logs a skip. The wizard's argon2 takes
+(`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one administrator and the loser logs a skip. The wizard's argon2 takes
 a slot of the sign-in limiter's capacity (`503 auth.busy` with `Retry-After`). Accepted: a generated token stays in the
 log; log or database readers can finish setup first; a desktop kernel accepts the wizard from any local process.
 *Source: ADR 0103.*

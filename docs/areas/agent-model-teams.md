@@ -24,7 +24,7 @@ member, but as a lead it gets no team consultation.
 <a id="agt-81"></a>**AGT-81** — The relation has exactly these effects: (a) the org chart reads it;
 (b) co-invitation ([AGT-99](agent-model-rooms.md#agt-99)); (c) a lead may ask its direct members
 (AGT-86). It is not a reporting line (the lead cannot instruct a member, start its turn, read its
-memory or conversations, or see more than any other agent), not delegation (a member never acts for
+memory or chats, or see more than any other agent), not delegation (a member never acts for
 the lead, and the lead never answers for a member), not a grant of systems (the lead gains no tool
 or module of a member; a member cannot ask its lead, members cannot ask each other, a lead does not
 reach members of a member, unless a consultation grant says so), and not availability outside the
@@ -34,7 +34,7 @@ rebuilds no agent and reloads no registry. A team is not an area: neither reads 
 *Source: ADR 0384 items 2–4; ADR 0377.*
 
 <a id="agt-82"></a>**AGT-82** — `middleware/test/agentTeams.test.ts` holds AGT-81 with a source guard:
-only the store, the co-invitation and coupled rooms, room access and presence, the operator routes,
+only the store, the co-invitation and coupled rooms, room access and presence, the administrator routes,
 the kernel SQL relation list, the workforce inventory and the bootstrap touch the tables or the
 store; the bootstrap hands the broker two questions ("does A lead B?", "which lead → member pairs
 exist?"), and the broker is the one run-time reader. Extending the list changes ADR 0384.
@@ -82,7 +82,7 @@ turn is not unattended, and that person may use the lead (availability or room a
 room every person on the roster may use the lead, so a roster the channel cannot give, an empty
 one, or a person without e-mail while the lead is not available to everyone means no team
 consultation; a turn without an origin counts as one person's own only on a channel without rooms
-(web chat, API); the lead is not the instance default; neither is a facilitator. Otherwise the
+(web chat, API); the lead is not the instance default; neither is a moderator. Otherwise the
 ordinary rules apply. The assignment is the permission: no switch and no grant row is needed or
 written, and removing the member ends it with the next call. `consult` is offered to the lead for
 its direct members under the same conditions. A member of several teams is decided per edge: each
@@ -141,8 +141,8 @@ messages stand on their own.
 
 <a id="agt-92"></a>**AGT-92** — In a team consultation, when the only obstacle of the inbound check is
 a source the member does not hold (`agent_lacks_grant`), the member is asked with the person's own
-message of this turn instead of the lead's wording and starts with the conversation's labels only;
-what was held back is audited. Knowledge from another conversation whose readers do not cover the
+message of this turn instead of the lead's wording and starts with the chat's labels only;
+what was held back is audited. Knowledge from another chat whose readers do not cover the
 room, a classified field, every case outside a team, and a turn without a person's message are
 refused as before.
 *Source: ADR 0387 item 7.*

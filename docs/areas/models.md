@@ -1,6 +1,6 @@
 # Models — rules (contract, catalog, fallback, credentials, hints, subscriptions)
 
-<!-- Part 1 of the models spec. Parts: models.md (LLM contract, model catalog, fallback,
+<!-- Part 1 of the models spec. Parts: models.md (model contract, model catalog, fallback,
 provider credentials, hints, subscription logins), models-gateway.md (model gateway and pools,
 embeddings consumers, transcription, usage and pricing, aborts, rules deferred here). Rule ids are
 unique across the parts. -->
@@ -15,7 +15,7 @@ unique across the parts. -->
 [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware,
 [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and execution contexts
 
-## The LLM contract
+## The model contract
 
 <a id="mod-1"></a>**MOD-1** — Three layers: `@idaria/llm-provider-api` is the contract (neutral DTOs,
 `LlmAdapter`/`LlmAdapterRegistry`, `LlmProviderDescriptor`, model types); `@idaria/llm-provider` is the
@@ -32,7 +32,7 @@ throws) and calls `build()`, returning the raw provider or `undefined` when a ne
 usage tracking is layered by the caller.
 *Source: ADR 0083.*
 
-<a id="mod-2"></a>**MOD-2** — The orchestrator keeps its Anthropic-shaped internal format and translates only
+<a id="mod-2"></a>**MOD-2** — The agent runtime keeps its Anthropic-shaped internal format and translates only
 at the provider boundary (`toLlmRequest`, `fromLlmResponse`). Every provider calls `admitModelCall(operation)`
 before reaching its backend, once per `complete()` and once per `stream()` (its own retries are one call);
 the function lives in the contract package and the host installs its behaviour. Gate refusals
@@ -49,7 +49,7 @@ the gateway undetected.
 <a id="mod-3"></a>**MOD-3** — A model's key is `<provider>:<modelId>`; the adapter receives only the bare
 `modelId`. Classes `fast`, `balanced`, `frontier`; roles map to a default class (orchestrator, subagent,
 codegen → frontier; classifier, verifier → fast; preview → balanced); builder slugs `opus`, `sonnet`,
-`haiku` (and `fable`) are aliases. On every registration (core and plugin models together): unique ids,
+`haiku` (and `fable`) are aliases. On every registration (kernel and plugin models together): unique ids,
 globally unique aliases, no alias equal to an id, nothing starting with `class:`, exactly one `classDefault`
 per class per provider with several models; a violation throws. The registry ships empty; the app registers
 the built-ins (Anthropic, OpenAI, Mistral, `claude-cli`, experimental `openai-chatgpt`) before any plugin
@@ -83,11 +83,11 @@ calls share one resolution, dropped when a key changes).
 
 <a id="mod-6"></a>**MOD-6** — One fallback hop per turn, before any text was forwarded; a hop to another
 provider only before the turn's first model call, later iterations only within the provider; the fallback
-has its own retry budget; the orchestrator builds the full fallback request (model, effort,
+has its own retry budget; the agent runtime builds the full fallback request (model, effort,
 family-specific system prompt) and the stream layer decides only when; the buffered path follows the same
 rule. A `fallback` event names provider, model and reason, and the ledger row carries the provider that
 ran. Fallback only for availability failures: `auth`; `rate_limit` or `overloaded` after 5 attempts;
-`unreachable`; `model_not_found`; content and tool errors never switch. A sub-agent's same-provider fallback
+`unreachable`; `model_not_found`; content and tool errors never switch. A helper's same-provider fallback
 takes only `model_not_found`. Known deviation: see [#2831](https://github.com/byte5ai/idaria/issues/2831). A fallback is withheld when the turn
 carries images the fallback cannot read; a pinned primary that cannot be served raises
 `PrimaryModelUnavailableError` (`no_fallback`, `fallback_no_vision`, `fallback_unavailable`). Per-provider
@@ -95,15 +95,15 @@ breaker (cooldown 60 s, in memory): the first provider-wide switch marks the pro
 start on their fallback; the first after it tries the primary; `model_not_found` does not open it.
 *Source: ADR 0081.*
 
-<a id="mod-7"></a>**MOD-7** — Sub-agents fall back to the model the orchestrator runs this turn on
-(`TurnContextValue.orchestratorExecution`, moved after the orchestrator's own hop; none outside an
-orchestrator turn or when equal to the sub-agent's own); after `model_not_found` or `auth` a sub-agent skips
+<a id="mod-7"></a>**MOD-7** — Helpers fall back to the model the agent runs this turn on
+(`TurnContextValue.orchestratorExecution`, moved after the agent's own hop; none outside an
+agent turn or when equal to the helper's own); after `model_not_found` or `auth` a helper skips
 its primary for 10 minutes; transient failures hop only the run they hit. A helper's configured model must be
 one its agent's policy allows (the primary's or explicit fallback's provider, no stronger class than the
-primary's). CLI sub-agents take no such fallback. Thinking blocks travel with the messages and the receiving
+primary's). CLI helpers take no such fallback. Thinking blocks travel with the messages and the receiving
 adapter strips what it cannot read. Accepted: a failure after the first forwarded text fails the turn; the
 answer may come from another model, visible only in the event and ledger; breaker state is per process;
-`fallback: none` has no second choice; a cheap sub-agent silently runs on the agent's model; a stale sub-agent
+`fallback: none` has no second choice; a cheap helper silently runs on the agent's model; a stale helper
 configuration pays the failing request once per cooldown.
 *Source: ADR 0081.*
 
@@ -117,15 +117,15 @@ key is added or rotated. Keyless providers declare `policy.requiresApiKey: false
 time, the newest copy wins on restart, a terminal refresh failure parks the provider in
 `reconnect_required` without retry; adapters take the bearer from `bearerProvider` per request. Rotated
 tokens are written with an `oauth_updated_at` stamp to the kernel credential scope before the refresh
-resolves (older per-module copies are folded in at boot); a persist failure is logged and the token kept in
-memory. Known deviation: see [#2832](https://github.com/byte5ai/idaria/issues/2832). Accepted: the legacy key has no end date (only the orchestrator
+resolves (older copies per system function are folded in at boot); a persist failure is logged and the token kept in
+memory. Known deviation: see [#2832](https://github.com/byte5ai/idaria/issues/2832). Accepted: the legacy key has no end date (only the agent runtime's
 manifest still declares it); two processes sharing a vault can both refresh.
 *Source: ADR 0084; ADR 0215.*
 
 <a id="mod-9"></a>**MOD-9** — Data-protection posture is descriptor data (`ProviderPolicy`):
 `requiresAvvDisclosure` default true, `euHosted` default false, `subscriptionNotice` default false; a provider
 without a policy is a third-party processor outside the EU with the Art. 28 GDPR disclosure (Anthropic
-included); a consumer subscription sets `subscriptionNotice`. The flags are hints for the operator UI and do
+included); a consumer subscription sets `subscriptionNotice`. The flags are hints for the administration UI and do
 not change what the provider is sent.
 *Source: ADR 0084.*
 
@@ -176,7 +176,7 @@ wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`
 kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
 `get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
 turn-bound handler. Known deviation: see [#2833](https://github.com/byte5ai/idaria/issues/2833). The Dockerfile's build switch
-`INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, but the release pipeline builds the published middleware image with it
+`INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, but the release pipeline builds the published kernel image with it
 `true`, so that image contains the CLI; when built in, its version is pinned. Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
 *Source: ADR 0086.*
 
@@ -184,7 +184,7 @@ turn-bound handler. Known deviation: see [#2833](https://github.com/byte5ai/idar
 subscription) has no data-processing agreement under Art. 28 GDPR, so prompts built from end-user chat text
 and uploaded documents go to the vendor under consumer terms; the UI warns through `subscriptionNotice:
 true` (set on `claude-cli` and `openai-chatgpt`, with `requiresAvvDisclosure: false` because the stronger
-warning replaces the ordinary one), the system does not block such routing, and the operator decides whether
+warning replaces the ordinary one), the system does not block such routing, and the administrator decides whether
 to route personal data through such an agent. Also accepted: every CLI release can change flags, login prompt
 or tools, and only the bundled build is pinned; the completion shape has no streaming, vision or caching and
 spawns per call; on macOS the login sits in the keychain, so profile isolation in mode `auto` stays
@@ -198,7 +198,7 @@ has three bundled adapters of kind `model`: `@idaria/embeddings` (Ollama), `@ida
 `@idaria/embedding-adapter-local` (in-process, no key). Exactly one provider is active. An adapter with a
 `secret` field is not auto-installed; an unconfigured adapter activates and publishes nothing, and consumers
 use their no-embedding paths. A provider publishes a provider-qualified `modelId` and `dimensions`, never
-guessed: a known model uses its verified width, an unknown model needs the operator's value, a contradiction
+guessed: a known model uses its verified width, an unknown model needs the administrator's value, a contradiction
 refuses to publish; no manifest default. Known deviation: see [#2834](https://github.com/byte5ai/idaria/issues/2834). Without the Ollama overlay
 embeddings are off and nothing fails. The local adapter fetches its weights on demand at a pinned revision
 with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its
@@ -213,7 +213,7 @@ embeddingProvider.target_unavailable` and rollback) and re-evaluates the gate in
 embeddingProvider.gate_reevaluation_failed` is no rollback). A destructive switch (stored vectors, unknown
 count, or a width mismatch) is refused without `confirmDiscardVectors: true` (`400
 embeddingProvider.confirmation_required` with `vectorsToDiscard`). Plugin activation never rewrites vector
-columns; `auto_migrate_vector_columns` is the operator's switch over the confirmed path; `POST /reactivate`
+columns; `auto_migrate_vector_columns` is the administrator's switch over the confirmed path; `POST /reactivate`
 answers 409 while columns still hold embeddings. Accepted: no per-agent or per-tenant embedding models; a
 switch re-earns the whole corpus, full-text only until the backfill is done; the preview table can go stale;
 an adapter publishing no metadata cannot be checked by the gate.
@@ -230,5 +230,5 @@ expects zero idaria tools.
 
 <a id="mod-31"></a>**MOD-31** — The optional provider capability `toolResultImages` (`@idaria/llm-provider-api`) says a
 `tool_result` may carry image parts. The Anthropic adapter sets it; unset or `false` means text only, so an OpenAI-family
-wire never gets an image part in a tool result. When the orchestrator attaches one is [MCP-12](mcp-content.md#mcp-12).
+wire never gets an image part in a tool result. When the agent runtime attaches one is [MCP-12](mcp-content.md#mcp-12).
 *Source: ADR 0272.*

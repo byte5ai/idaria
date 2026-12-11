@@ -12,18 +12,18 @@ backlog of #2768. Test files are under `middleware/` unless named otherwise. -->
 ## AI disclosure
 
 <a id="prv-1"></a>**PRV-1** — Whether and at which level a turn is marked as AI-generated is resolved behind the model
-(`resolveTurnDisclosure`), from the operator setup only: nothing the assistant identity, persona override or system
+(`resolveTurnDisclosure`), from the administrator setup only: nothing the assistant identity, personality override or system
 prompt says can suppress or reword the marking (the agent's own name is woven into the line text). Two redundant
 carriers: the structured field `SemanticAnswer.aiDisclosure` on every answer (unfolded and NO_REPLY ones included,
 streaming and non-streaming alike), and a line folded into `SemanticAnswer.text`. At the default frequency the line is
 folded on the first turn of a scope; with no scope, no seen-store or a throwing store it is folded; the other frequencies
 are [PRV-34](privacy-runtime.md#prv-34). Default on: level `standard`, source `default`. `off` counts only when
-its source is `operator` (otherwise the shipped default applies), and then neither line nor field is sent. The operator
+its source is `operator` (otherwise the shipped default applies), and then neither line nor field is sent. The administrator
 note follows the line as its own paragraph and never replaces it; with the marking off there is no note. `/health`
 reports the resolved level per channel (levels, sources, booleans; a deviation does not change the status); boot warns
 only on a deviation from the default. Per-channel overrides apply only where a turn carries a `channelKind` (`teams`,
 `telegram`, `slack`, `api`); an override for `email` or `web` is accepted and shown as not effective; precedence
-override > global level > shipped default. The line's language follows [PRV-26](privacy-attachments.md#prv-26). Accepted: the core cannot force a
+override > global level > shipped default. The line's language follows [PRV-26](privacy-attachments.md#prv-26). Accepted: the kernel cannot force a
 third-party connector to render `text` unchanged.
 *Source: ADR 0089.*
 Tested by: `test/aiDisclosure644.test.ts` › appends the harness marking even when the assistant identity claims to be human · delivers the marking unchanged when a working mode is composed beneath a human assistant_identity · produces byte-identical marking on both paths for the same turn · folds the DE standard line with no configuration at all · defaults the level enum to standard · honours an operator off — neither marking nor note is delivered · off removes everything: no line, no structured field · folds the note AFTER the marking line, as its own paragraph · emits no note when the marking is off · appends the operator note after the marking on a real turn · documents the limitation: a web/email override is inert · applies a per-channel override over the global standard on a resolvable channel (telegram) · applies a per-channel override on an API turn
@@ -51,7 +51,7 @@ tool; `per_tool` → only listed tool names; `IDARIA_PRIVACY_FORCE_GUARDED` exac
 unknown mode is refused on write. An MCP server's `privacyBypass` flag is read live per dispatch through the same
 resolver. The owner decides: a kernel-registered tool follows the plugin that registered it; an ownerless native or
 domain tool (`memory`, `query_dataset`, `mcp.*`) is never bypassed; another agent's domain tool follows that agent; a
-sub-agent's setting covers only its own toolkit tools. A bypassed dispatch is recorded on the turn's receipt (reason
+helper's setting covers only its own toolkit tools. A bypassed dispatch is recorded on the turn's receipt (reason
 `operator_setting`; a throwing record still applies the bypass) and the turn is stored `unprotected`.
 `agents.privacy_profile` (`strict` | `default`) is metadata no runtime path reads (a change is never a rebuild);
 enforcing it needs a new decision and an update of `docs/security-architecture.md` §6d. Accepted: without the clamp
@@ -71,12 +71,12 @@ Tested by: `test/privacyProfileInert.test.ts` › a privacy_profile-only change 
 `privacy.redact@1` provider is `409 install.privacy_guard_required`; a turn without a running provider is refused before
 the inbound screener or the model see it (`PrivacyShieldRequiredError`, bilingual answer); the builder preview chat is
 refused before anything is stored or sent (`builder.privacy_shield_required`, read per turn); memory jobs outside a turn
-skip the run when no guard runs or the lookup throws. A subscription-CLI turn that must be guarded (an installed guard,
+skip the run when no shield runs or the lookup throws. A subscription-CLI turn that must be guarded (an installed shield,
 or the clamp) and has neither its own privacy handle nor a calling turn's is refused before the child is spawned
-(logged as clamp or as guard; a throwing guard check counts as active); with a handle it runs masked. Exception: an
-operator job's CLI sub-agent (Builder agent, preview chat) is refused only under the clamp; with only a guard installed
+(logged as clamp or as guard; a throwing shield check counts as active); with a handle it runs masked. Exception: an
+operator job's CLI helper (Builder agent, preview chat) is refused only under the clamp; with only a shield installed
 it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Known deviation:
-see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and the admin UI works, so the guard can be repaired. The
+see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and the admin UI works, so the shield can be repaired. The
 posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_guarded`, `shield_active`,
 `name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
 intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,

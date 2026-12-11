@@ -1,4 +1,4 @@
-# Memory — rules (embedding model gate, profile storage, the scratch store, storage providers, ownership of memories)
+# Memory — rules (embedding model gate, profile storage, the scratch store, storage providers, ownership of memory entries)
 
 <!-- Part 3 of the memory spec; see memory.md for the parts. -->
 
@@ -13,12 +13,12 @@
 governed vector column (from the catalog) and then the recorded model: width ≠ provider dimensions is
 `blocked/column-width-mismatch`; a matching column without record adopts the active model; same dimensions, other model
 clears all governed vectors (`clear_pending`) for the backfill to re-embed; an unexpected registry row is
-`registry-conflict`, blocked. Blocked means full-text only and visible on `/health` and the admin page; nothing is
+`registry-conflict`, blocked. Blocked means full-text only and visible on `/health` and the administration page; nothing is
 deleted. No vector writes while a clear is owed; the clear runs in bounded batches, resumed by the backfill and later
 activations. Read, decide and flip are one transaction under `pg_advisory_xact_lock` with compare-and-set; the clear and
 the column rebuild hold session locks (namespaces 4401, 4400) on a direct connection. A switch is refused while the row is
 younger than 10 minutes and vectors exist. A column rebuild never happens at startup: `auto_migrate_vector_columns`
-(default `true`) only permits it on an operator action (a provider switch with "Discard vectors", or "Reactivate provider"
+(default `true`) only permits it on an administrator action (a provider switch with "Discard vectors", or "Reactivate provider"
 when every affected column is empty, checked table-wide under a table lock); `false` forbids both. The backfill re-embeds
 NULL rows every 5 minutes, 20 rows, 5 attempts per row, as a model-gateway maintenance run. A provider without model
 metadata cannot be compared, but an owed clear is honoured; the in-memory graph has no embeddings and no gate. Accepted:
@@ -52,7 +52,7 @@ one table `memory_files` (`virtual_path` primary key, `text_pattern_ops` prefix 
 `_brand` shared, `/memories/sessions/<scope>/YYYY-MM-DD.md` transcripts, `/memories/chat-sessions/<id>.json` web chat
 tabs, `/memories/ui-prefs` per-user settings. The model never sees the physical tree: a namespacer maps `/memories` to
 the agent's root, and `ScopedMemoryStore` filters by grant: `list` and `*Exists` hide what is out of scope, `readFile`
-out of scope throws `MemoryScopeViolation`, writes throw. Known deviation: see [#2871](https://github.com/byte5ai/idaria/issues/2871). Operator code (purge,
+out of scope throws `MemoryScopeViolation`, writes throw. Known deviation: see [#2871](https://github.com/byte5ai/idaria/issues/2871). Administrator code (purge,
 promote) runs on the root store through the port, so it works on both backends.
 *Source: ADR 0123; ADR 0322.*
 
@@ -72,7 +72,7 @@ renderer are coupled by convention, a mismatch skips turns silently; `missing` n
 `@idaria/knowledge-graph-neon` and `@idaria/knowledge-graph-inmemory`; `memoryStore@1` by `@idaria/memory-postgres` and
 `@idaria/memory` (process RAM); there is no filesystem memory store. Both siblings declare the same `provides:` and a
 second registration throws. Bootstrap is the only automatic installer: the graph is Neon when `DATABASE_URL` is set, else
-in-memory, and once installed never flips automatically (switching is an operator act); memory resolves the persisted
+in-memory, and once installed never flips automatically (switching is an administrator act); memory resolves the persisted
 `memory_backend`, then `MEMORY_BACKEND`, then `DATABASE_URL`, removes the other sibling, carries the saved choice over,
 and falls back to in-memory when Postgres is chosen without `DATABASE_URL`; memory re-resolves on every boot, the graph
 does not. The Neon plugin opens the one pool and publishes it as `graphPool@1`; the Postgres memory store requires it and
@@ -83,18 +83,18 @@ interface change is made twice; in-memory stores lose everything on restart with
 activation takes Postgres scratch memory with it.
 *Source: ADR 0124; ADR 0192.*
 
-## Ownership of memories
+## Ownership of memory entries
 
-<a id="mem-21"></a>**MEM-21** — A new memory belongs to its saver: on `POST /api/v1/memory` owner and involved user are the
+<a id="mem-21"></a>**MEM-21** — A new memory entry belongs to its saver: on `POST /api/v1/memory` owner and involved user are the
 saver; `aclOwners` or `involvedIdariaUserIds` naming anyone else are `400 memory.foreign_owner`. `derivedFromTurnIds` keeps
 only turns whose recorded user is the saver; others are dropped, counted in `droppedSourceTurns` and logged. Sharing goes
 only through add-owner, to real users: `addOwner` refuses a user without a user-cluster node (`400 memory.unknown_user`)
 and writes the `INVOLVED` edge in the same step; `removeOwner` drops it; both backends. Kernel paths (promotion, the save
-tool) set owners from the turn. A memory is private unless shared on purpose: both backends store `private` when
+tool) set owners from the turn. A memory entry is private unless shared on purpose: both backends store `private` when
 `visibility` is omitted, and only callers sharing on purpose pass `team` or `public` (today durable rules); save-as-memory
 writes `private` and stamps `originAgent` when the source turns have exactly one agent; graph migration 0037 made every
 `team` or empty row private except durable rules and owner-less rows. Recall's team branch (`kg_recall_team_visibility`,
-default on) admits `team` and `public` rows. Accepted by the owner: shared entries need create then add-owner; a memory
+default on) admits `team` and `public` rows. Accepted by the owner: shared entries need create then add-owner; a memory entry
 without one source agent is recalled by every agent of its owner; owner-less `team` rows from the old reaper stay shared
 tenant-wide; a hand-set `team` row became private.
 *Source: ADR 0181; ADR 0183.*
@@ -111,6 +111,6 @@ chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 
 <a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (set by the desktop shell) every Postgres connection the
 kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
-archetype plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
+blueprint plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
 connect timeout). Known deviation: see [#2943](https://github.com/byte5ai/idaria/issues/2943).
 *Source: ADR 0153.*

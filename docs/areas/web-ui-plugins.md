@@ -1,4 +1,4 @@
-# Web UI — rules (plugins: catalogue, install and update, grants, kept data, the plugin UI host, language)
+# Web UI — rules (plugins: store, install and update, grants, kept data, the plugin UI host, language)
 
 <!-- Part 4 of the web-ui spec; see web-ui.md for the parts. UI paths are relative to the idaria-admin root at the
 pinned commit, kernel paths to `middleware/`. The kernel halves are in the plugin-platform and builder specs. -->
@@ -6,9 +6,9 @@ pinned commit, kernel paths to `middleware/`. The kernel halves are in the plugi
 **Code:** idaria-admin `src/features/plugins/`, `src/features/plugin-ui/`, `src/features/builder/`, `src/i18n/`,
 `messages/{de,en}/`, `scripts/check-i18n.mjs`
 
-## Catalogue and the plugin page
+## Store and the plugin page
 
-<a id="wui-17"></a>**WUI-17** — The store card and the plugin header show "unsigned" for a plugin whose catalogue entry
+<a id="wui-17"></a>**WUI-17** — The store card and the plugin header show "unsigned" for a plugin whose store entry
 reports `signed: false` (the kernel reports it for every plugin; a signer only when `signed_by` is set). An activation
 failure shows the translated activation code with the kernel's raw error text as detail below it (store header after
 an update, install wizard, grant step). The uninstall dialog of a boot-managed built-in says the uninstall does not
@@ -34,13 +34,13 @@ plugin's choosing in a persistent container, with the network reach of the sandb
 the kernel capabilities a version adds (`adds_kernel_capabilities`, ungranted until ticked in the grants panel); the
 update confirmation for `removes_conductor_only` lists the tools and the agents that would gain them as tools, or says
 no agent holds the plugin. The plugin-assignment dialog says in words that the plugin "reads files people send this
-agent" (assignment is the operator's consent). The grants panel holds the per-host TLS trust (CA certificates per exact
+agent" (assignment is the administrator's consent). The grants panel holds the per-host TLS trust (CA certificates per exact
 host of the installed plugin), and the consent surface has a policy editor for `direct_messages` (not a tick box) and a
 list of the sends made.
 *Source: ADR 0395; ADR 0407; ADR 0415; ADR 0420; ADR 0423.*
 
 <a id="wui-19"></a>**WUI-19** — The uninstall dialog says what stays after the uninstall (the plugin's data). A view "data
-of uninstalled plugins" lists them with a preview and a delete that stays disabled until the operator types the plugin
+of uninstalled plugins" lists them with a preview and a delete that stays disabled until the administrator types the plugin
 id exactly. On `409 runtime.sql_existing_data` the grant dialog (install step and grants panel) shows the kernel's
 summary and an "adopt existing data" checkbox; unticked, the plugin gets no database access. `install.kept_data` is
 answered with a localised confirmation offering "adopt" or "delete first" (which opens the plugin's purge page), and
@@ -65,7 +65,7 @@ The host passes `?theme=&palette=&locale=`; a bundle that posts `idaria:plugin-u
 `idaria:plugin-ui:appearance` messages (both directions pinned to the origin and to the frame's window) and keeps its
 state; a bundle that never announces itself is reloaded with a new `src`. The host sets `data-theme`, `data-palette`
 and `lang` on the plugin document on load and on every change. It answers `/bot-api/_harness/plugin-ui.css` and its
-alias `admin-ui.css` itself: core's sheet, then its host theme, which sets only roles of `host-theme-roles.json` v1 on
+alias `admin-ui.css` itself: the kernel's sheet, then its host theme, which sets only roles of `host-theme-roles.json` v1 on
 `:root, :root[data-palette]` with `light-dark()` values and sets `--harness-admin-max-width: none`; its fonts come from
 the host's own origin, so they pass the bundle CSP `font-src 'self'`. The host frame shows the page title and the
 disclosure; a plugin UI renders no title of its own. Bundle serving, the stylesheet and its drift check are
@@ -74,7 +74,7 @@ disclosure; a plugin UI renders no title of its own. Bundle serving, the stylesh
 
 ## Builder workspace
 
-<a id="wui-22"></a>**WUI-22** — Store detail offers Builder editing only when the current operator has a source draft
+<a id="wui-22"></a>**WUI-22** — Store detail offers Builder editing only when the current administrator has a source draft
 (`has_builder_draft`), and template proposals only when the plugin exposes templates. The publish dialog shows the
 generated package's manifest (permissions included) against the installed one, and says when the installed manifest
 is unavailable. The Publish gate counts a missing test credential as such, not as "Last build must succeed". A declined
@@ -92,7 +92,7 @@ with a fixed locale or zone (`useFormatter()`). Catalogues are JSON files per na
 (`messages/{de,en}/<ns>.json`) with the same keys, edited in pull requests, no translation service. Locale resolution:
 the `NEXT_LOCALE` cookie, then `Accept-Language` (off with `WEB_AUTO_DETECT_LOCALE=false`), then `DEFAULT_LOCALE`. CI
 runs `i18n:check` (namespaces, missing and extra keys, empty or non-string values). Named exceptions, not precedents:
-`global-error.tsx` has fixed text in both languages (the intl provider may be what failed), and persona, tool and
+`global-error.tsx` has fixed text in both languages (the intl provider may be what failed), and personality, tool and
 prompt templates are agent content, not UI chrome. Notices the client renders itself follow the UI language, not the
 message language. Known deviation: see [#2931](https://github.com/byte5ai/idaria/issues/2931). The manifest and desktop string rules are
 [PLG-39](plugin-platform-services.md#plg-39).

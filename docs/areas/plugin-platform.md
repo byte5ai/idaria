@@ -2,7 +2,7 @@
 
 <!-- Part 1 of the plugin-platform spec. Parts: plugin-platform.md (packages, capabilities,
 kinds, lifecycle, ingest, registries, setup fields), plugin-platform-services.md (services,
-archetype plugins, graph services, plugin-api versioning, boilerplate), plugin-platform-access.md
+blueprint plugins, graph services, plugin-api versioning, boilerplate), plugin-platform-access.md
 (database, HTTP routes, network, trust), plugin-platform-tools.md (tool invocation, kernel
 capabilities, bundled-only names, activation leases, turn context), plugin-platform-identity.md
 (a turn's identity), plugin-platform-io.md (uploads, sends, conductor-only tools),
@@ -15,9 +15,10 @@ the parts. -->
 egress guard), `middleware/packages/plugin-api`, `middleware/src/api/admin-v1.ts`
 **Decisions:** [ADR-0001](../adr/0001-plugin-distribution-via-signed-zip.md) plugin distribution as
 SHA-256-pinned ZIPs, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md)
-capability-based middleware, [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) plugins
+capability-based kernel, [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) plugins
 are only the delivery form, [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md)
-model gateway, execution contexts and the plugin sandbox
+model gateway, execution contexts and the plugin sandbox,
+[ADR-0458](../adr/0458-the-plugin-kind-extension-is-gone.md) the plugin kind `extension` is removed
 
 ## Packages and registries
 
@@ -63,9 +64,9 @@ not shown); an index may be up to 5 minutes stale; two public registry URLs serv
 
 ## Capabilities and services
 
-<a id="plg-5"></a>**PLG-5** — Every shared service (LLM, embeddings, graph store, renderers, document
+<a id="plg-5"></a>**PLG-5** — Every shared service (model, embeddings, graph store, renderers, document
 tools, …) is a named capability with a typed interface; providers register under the name and
-consumers resolve by name at run time. The core boots with no mandatory provider; an instance is
+consumers resolve by name at run time. The kernel boots with no mandatory provider; an instance is
 assembled from plugins. Capability interfaces are a public contract: changing one breaks every
 provider. At most one active provider per capability: a second `provide` of a live name throws. At
 boot the provider with the older `installed_at` wins and the younger plugin is dropped whole and
@@ -73,7 +74,7 @@ recorded `errored` with `provider_conflict` (equal or missing dates: the first e
 time throws (`409 install.capability_already_provided`). A consumer whose `requires` has no provider
 is dropped the same way, cascading; install answers `409 install.missing_capability` with
 `available_providers`. Decoration is the one sanctioned stacking: `replace` wraps the current provider
-and restores it on dispose (LIFO). Several LLM providers coexist only through the model catalog.
+and restores it on dispose (LIFO). Several model providers coexist only through the model catalog.
 *Source: ADR 0003; ADR 0053.*
 
 <a id="plg-6"></a>**PLG-6** — The manifest declaration is the grant for `ctx.services.get`, decided by
@@ -88,9 +89,9 @@ names. `has(name)` is ungated. The registry itself enforces nothing; the kernel 
 `activate()`.
 *Source: ADR 0053; ADR 0445.*
 
-<a id="plg-7"></a>**PLG-7** — Names no declaration buys: `KERNEL_ONLY_SERVICE_NAMES` (the privacy
-guard's field samples, `mcp`) and `RAW_MODEL_SERVICE_NAMES` (`anthropicClient`, `llm`,
-`llmProviderPool`), which only kind `model` and bundled system modules may resolve
+<a id="plg-7"></a>**PLG-7** — Names no declaration buys: `KERNEL_ONLY_SERVICE_NAMES` (the Privacy
+Shield's field samples, `mcp`) and `RAW_MODEL_SERVICE_NAMES` (`anthropicClient`, `llm`,
+`llmProviderPool`), which only kind `model` and bundled system functions (kind `system-module`) may resolve
 (`RawModelServiceRefusedError` otherwise). Further sets are in
 [PLG-59](plugin-platform-tools.md#plg-59) and [PLG-30](plugin-platform-services.md#plg-30). A dated,
 closed allowlist (audit 2026-08-20) grandfathers undeclared (plugin, capability) pairs with one
@@ -106,41 +107,108 @@ Accepted: alternative backends of one capability are mutually exclusive.
 embeddings and transcription); `archetype` (install needs `confirmedArchetype`, else `409
 install.archetype_confirmation_required`); `system-module` (install needs the same explicit
 confirmation, else `409 install.system_module_confirmation_required`); `agent-template`. Retired:
-`agent` and `extension` (still loadable as retired; `extension` reads as `system-module`), `provider`
-and `ui` (manifest rejected). Installing attaches nothing to an agent.
-*Source: ADR 0014.*
+`agent` (still loadable as retired, without a runtime), `provider` and `ui` (manifest rejected).
+`extension` is removed and never read as another kind ([PLG-125](#plg-125)). Installing attaches
+nothing to an agent.
+*Source: ADR 0014; ADR 0458.*
 
 <a id="plg-9"></a>**PLG-9** — At ingest a manifest with kind `agent`, a persona, speaker,
 `personality`, `system_prompt`, a `prompt_partial` skill or a non-template `AGENT.md` is rejected
 (`package.retired_kind`, `package.persona_declared`); packages installed earlier keep running as
-legacy and are recorded `errored`/`kind_retired`. No plugin may register a persona, speaker, channel
-identity or conversation endpoint answering on its own behalf; channel plugins only transport for
-kernel-managed agent identities. This boundary is checked at ingest only. Known deviation: see [#2789](https://github.com/byte5ai/idaria/issues/2789). Capability plugins hold only technical state, never conversation memory; their
+legacy and are recorded `errored`/`kind_retired`. No plugin may register a persona, speaker, bot
+or chat endpoint answering on its own behalf; channel plugins only transport for
+kernel-managed agent identities. This boundary is checked at ingest only. Known deviation: see [#2789](https://github.com/byte5ai/idaria/issues/2789). Capability plugins hold only technical state, never chat memory; their
 internal model calls run in the caller's agent turn and appear in its trace and usage.
 *Source: ADR 0014; ADR 0048.*
+
+## The removed kind `extension`
+
+<a id="plg-125"></a>**PLG-125** — `extension` is no plugin kind: it is in neither `PluginKind` nor
+`PLUGIN_KINDS` (`middleware/src/api/admin-v1.ts`), `effectiveKind` no longer exists, and every check
+compares the kind directly. The manifest loader rejects a manifest that declares it like any unknown
+kind: no catalog entry, never read as `system-module` or `model`. `retiredPluginKinds.ts` holds the one
+table of removed kinds with their successor kinds (`extension` → `system-module`, `model`); it is read
+only to report (PLG-126), and the next removed kind is one row there. `agent` stays the one retired kind
+the kernel still reads: its manifest loads, it has no runtime (`kind_retired`), and a manifest without
+`identity.kind` still means `agent`. Tests: `retiredKindPackage.test.ts`, `pluginBoundary.test.ts`,
+`retiredAgentPlugins.test.ts`, `storeCatalogProjection.test.ts`.
+*Source: ADR 0458.*
+
+<a id="plg-126"></a>**PLG-126** — The refusal names the kind; no path loads the package or starts its
+code. The catalog keeps which removed kind a rejected package declared (`PluginCatalog.retiredKindOf`).
+At boot `blockRetiredAgentPlugins` records an installed one `errored` with `kind_retired` and a message
+naming the successor kinds; a reactivation ends in the same code. An `inactive` entry keeps its status,
+and the store reports `kind_retired` for it from its kind (`retiredKindReadiness`); an entry already
+`errored` with another code (`provider_conflict`, the latch of three failed starts) keeps that record and
+is only logged. Both hold for kind `agent` too. An upload answers `422 package.retired_kind` with
+`params.kind` (not `package.manifest_invalid`); an install of a package still in the local store answers
+`422 install.retired_kind` with `details.kind` (not `404 store.plugin_not_found`).
+*Source: ADR 0458.*
+
+<a id="plg-127"></a>**PLG-127** — A package of a removed kind blocks its id. Runtimes resolve a package
+by id and take the uploaded one first, so while such a package exists the id has no catalog entry at
+all, in whatever order the sources list them, also when a built-in package has the same id (uploaded
+before it became built-in, or with `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`): nothing of the id is activated
+and it holds no right of the built-in package. Freeing the id takes two steps: uninstall the plugin
+(removes registry entry, config, secrets and grants, leaves the package), then `DELETE /packages/:id`
+(`409 package.still_installed` before the uninstall). The built-in plugin is then installed from the
+store or by the next start, with its defaults. Accepted: it comes back without the config, secrets and
+grants stored under the id.
+*Source: ADR 0458.*
+
+<a id="plg-128"></a>**PLG-128** — The store lists such a package. The catalog keeps what the rejected
+manifest declares (`RetiredKindPackage.declared`), parsed with the first successor kind in place of the
+removed one; it is in no catalog entry. `GET /store` and `GET /store/:id` answer a record with
+`retired_kind: "extension"`: an installed one as `installed` with readiness `errored`, `error_code:
+"kind_retired"` and the message, and as `update-available` when a registry has a newer version; one not
+installed as `incompatible` and removable. `kind` on that record is the first successor kind
+(`system-module`) and only places the record in the list: no right is derived from it, and `extension`
+is never answered as `kind`. A package whose manifest is invalid beyond its kind has no record. A
+registry entry of kind `extension` is dropped ([PLG-3](#plg-3)), no longer listed as `incompatible`.
+*Source: ADR 0458.*
+
+<a id="plg-129"></a>**PLG-129** — An upload or registry install of a version of a current kind over an
+installed one of a removed kind is an update like any other and needs no restart. The `kind_retired`
+block is lifted once the catalog holds the new version, and the plugin is started in the same request
+(`PackageUploadService.liftRetiredKindBlock`); every other block and a latch from failed starts stay,
+and a plugin that was `inactive` is updated and stays inactive. Config and secrets stay; kernel-capability
+grants, the direct-message grant, MCP tool grants and access-scope bindings survive for what both
+versions declare, and what only the new version declares is asked anew, with the update confirmation
+([PLG-20](#plg-20)). If the old manifest is invalid beyond its kind, the update counts as a fresh
+install: every grant and binding of the id is removed.
+*Source: ADR 0458.*
+
+<a id="plg-130"></a>**PLG-130** — A model plugin is a plugin of kind `model`. The egress guard no longer
+treats a manifest with an `llm_provider:` block as one (`middleware/src/platform/pluginEgressSource.ts`):
+a plugin of another kind with such a block is refused at model endpoints ([PLG-12](#plg-12)), and its
+hosts are not added to the model endpoints. Registering the provider the block describes
+(`registerProviderFromPlugin`) does not depend on the kind. Accepted: breaking for an instance that still
+has a version of kind `extension` installed (a model plugin: no model until its current version is
+installed; `docs/upgrading.md` has the check to run first).
+*Source: ADR 0458.*
 
 ## Execution contexts and the sandbox
 
 <a id="plg-10"></a>**PLG-10** — Every model call runs in exactly one kernel-known execution context;
 a call without one is refused (`no_context`). Kinds: agent turn (its helpers, its capability calls,
-draft previews; charged to the agent's envelope); execution scope (an archetype plugin's process;
+draft previews; charged to the agent's envelope); execution scope (a blueprint plugin's process;
 bounded by the scope's deadline and budget); inbound processing (for example transcribing a voice
 message before a turn; outside a turn charged to the channel plugin); operator job (operator-tools
 budget, `OPERATOR_TOOLS_DAILY_MODEL_CALLS` 20,000 per day); maintenance run (only `embed`,
 `MAINTENANCE_DAILY_MODEL_CALLS` 200,000). "Never posts" is declared per kind (`effects`), not checked
-at run time. Known deviation: see [#2786](https://github.com/byte5ai/idaria/issues/2786). An archetype plugin's `ctx.llm` runs only under an
+at run time. Known deviation: see [#2786](https://github.com/byte5ai/idaria/issues/2786). A blueprint plugin's `ctx.llm` runs only under an
 execution scope (`LlmScopeRequiredError`); a capability plugin's `ctx.llm` runs in the calling turn's
 context and, in a guarded turn, is masked and restored through the turn's privacy handle.
 *Source: ADR 0017; ADR 0165.*
 
 <a id="plg-11"></a>**PLG-11** — Raw model clients and provider pools are never granted to plugins;
-plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system modules,
+plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system functions,
 which build providers from `llmProviderPool@1`. Only model plugins hold model credentials. Known
 deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
 *Source: ADR 0017; ADR 0165; ADR 0215.*
 
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
-(`permissions.network.outbound`, including `$config.*` hosts), operator targets (`host_list` in
+(`permissions.network.outbound`, including `$config.*` hosts), administrator targets (`host_list` in
 allowlist mode) and, optionally, `public-web` with the private-range blocklist, minus every endpoint of
 an installed model provider. It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
@@ -153,7 +221,7 @@ uncovered sites are listed at `GET /api/v1/admin/model-gateway`.
 
 <a id="plg-13"></a>**PLG-13** — An installed plugin is `active`, `inactive` or `errored`. A failed boot
 activation is counted; at 3 consecutive failures the entry becomes `errored` and is skipped on later
-boots; a success resets the count. An activation an operator just triggered (install, config save,
+boots; a success resets the count. An activation an administrator just triggered (install, config save,
 update) sets `errored` at once. `activate()` has 10 s (a channel 30 s); `close()` and closing a
 plugin's own pool 5 s; a timeout is a failed activation. What a failed activation registered (routes,
 nav entries, services) is rolled back, finally ([PLG-62](plugin-platform-tools.md#plg-62)). A failed
@@ -188,7 +256,7 @@ instance, so monitoring reads plugin state; reactivating dependents restarts unc
 ## Built-in plugins
 
 <a id="plg-17"></a>**PLG-17** — At boot every built-in missing from the registry gets an `active` entry
-with `origin: 'bundled'` and its non-secret manifest defaults, unless the operator uninstalled it, it
+with `origin: 'bundled'` and its non-secret manifest defaults, unless the administrator uninstalled it, it
 declares a `secret` or `oauth` field (it waits for setup), it is a knowledge-graph or alternative
 memory-store provider (opt-in), or a capability it provides already has an active provider.
 Auto-installing attaches it to no agent. The boot-managed providers (`BOOT_MANAGED_BUILT_IN_IDS`:
@@ -223,7 +291,7 @@ variable `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`, never a request parameter).
 
 <a id="plg-20"></a>**PLG-20** — Versions: the same again is `package.duplicate_version`; an older one
 `package.downgrade_blocked` unless the request carries `allowDowngrade`; an update that adds or changes
-an archetype, adds kernel capabilities or removes conductor-only marks needs confirmation
+a blueprint, adds kernel capabilities or removes conductor-only marks needs confirmation
 (`package.archetype_confirmation_required` and the update confirmation reasons). The new version's
 `onMigrate` runs under a timeout; a throw aborts and the old version stays (`package.migration_failed`,
 `package.migration_timeout`); its vault and memory writes are not rolled back. Status: 409 when the

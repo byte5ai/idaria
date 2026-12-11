@@ -8,15 +8,15 @@
 
 ## Upload ingest
 
-<a id="prv-31"></a>**PRV-31** — `agents.upload_ingest` (`on` default | `off`) is an orchestrator setting for every
-archetype, read and written at `GET`/`PUT /api/v1/operator/agents/:slug/upload-ingest` with its own revision resource;
+<a id="prv-31"></a>**PRV-31** — `agents.upload_ingest` (`on` default | `off`) is an agent runtime setting for every
+blueprint, read and written at `GET`/`PUT /api/v1/operator/agents/:slug/upload-ingest` with its own revision resource;
 a change is audited `agent.upload_ingest_change` with a `[security-audit]` line. The decision fails closed: `on` only
 without a database; else the stored value; `off` when the read fails, finds no live row or an unknown value, or a chat
 agent lost its decider (logged); GET reports anything but `on` as `off`. A turn decides once when its message arrives and
 records it; everything later in the turn (`turnUploads@1` included, a routine's direct `runTurn`, a public MCP tool call)
 follows the record. "The agent" is the kernel's turn agent; when a lead hands a turn to a member, `off` holds when either
 has it; a consulted agent gets text, never the file. The decision is made outside everything that reads the message
-(fast lane, decision model, verifier, identity guard, helpers, runtime). With `off`: no content reaches any model (no
+(fast lane, decision model, fact check, identity guard, helpers, runtime). With `off`: no content reaches any model (no
 vision block, extracted text, transcription, OCR, dataset import or not-ingested note), on every channel and model, for
 the turn and later ones; `read_attachment` and `transcribe_recording` are not offered and refuse every key with the
 kernel's fixed sentence; every other kernel reader by key or URL reads nothing (`render_diagram` renders without its
@@ -24,7 +24,7 @@ logo). Known deviation: see [#2864](https://github.com/byte5ai/idaria/issues/286
 <size>]` (an invalid type reads `unknown type`, no size `size unknown`; never name, key or link); every block of the
 `[attachments-info]` builder's shape is cut at the turn's entry, before anything reads or stores the message, also in
 `priorTurns`, and files are never read out of text. Known deviation: see [#2865](https://github.com/byte5ai/idaria/issues/2865). The system-prompt rules about the
-block and about copying `storage_key`/`signed_url` into memory are left out; the verifier's hint names the placeholder
+block and about copying `storage_key`/`signed_url` into memory are left out; the fact check's hint names the placeholder
 lines. The binding stays, marked "withheld from models", and every kernel reader for a model refuses a marked upload,
 whichever agent asks; a plugin still reads it through `turnUploads@1`; an upload without a binding (inline bytes, URL
 only) gives no content and a placeholder and is not available there. The kernel replaces exact occurrences of the turn's
@@ -54,7 +54,7 @@ Tested by: none for the consulted agent, the CLI loopback refusal, the run-trace
 ## The Odoo personnel line
 
 <a id="prv-32"></a>**PRV-32** — These rules bind `byte5ai/idaria-integration-odoo`; the kernel contract does not change and
-the kernel relies on them in one place (its verifier reads HR records only through `odoo_hr_execute` with `hr.records`,
+the kernel relies on them in one place (its fact check reads HR records only through `odoo_hr_execute` with `hr.records`,
 [TRN-36](turn-pipeline-origin.md#trn-36)). Personnel data (HR models, payroll) is served only by `@idaria/agent-odoo-hr`
 behind the access scope `hr.records`; the generic read tools, the accounting and CRM toolkits and the entity sync serve
 none; `odoo.client` is the full client for that plugin only and a read-only facade for every other plugin and the kernel,

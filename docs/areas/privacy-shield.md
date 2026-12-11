@@ -9,8 +9,8 @@
 
 ## The data-plane boundary
 
-<a id="prv-5"></a>**PRV-5** — The provider publishes `privacy.redact@1`; the orchestrator's dispatch seams
-(orchestrator, `LocalSubAgent`, `ToolDispatchService`) hand it every tool result of a turn unless exempt. It stores the
+<a id="prv-5"></a>**PRV-5** — The provider publishes `privacy.redact@1`; the agent runtime's dispatch seams
+(agent runtime, `LocalSubAgent`, `ToolDispatchService`) hand it every tool result of a turn unless exempt. It stores the
 raw rows in a per-turn dataset store, dropped at `finalizeTurn`, and gives the model a digest: each field is
 `safe-cleartext` or `sensitive-masked`; only the types `number`, `boolean`, `date`, `enum`, `id` and `label` may be
 clear; free `string` and unknown types (arrays, objects, mixed, empty) are masked. The C0 identity types (e-mail, IBAN,
@@ -19,7 +19,7 @@ never promotes. The verbs `v4_filter`, `v4_sort`, `v4_top_n`, `v4_select`, `v4_d
 `v4_count`, `v4_join`, `v4_union` run on the real rows server-side and refuse a predicate or grouping over a masked
 field; a derived dataset is classified again, with no control-flow exemption. `v4_render_answer` materializes the
 answer from ground truth; a `format: table` render returns the model a shape acknowledgement only, and the real cells go
-to the kernel canvas sink as `canvasSentinel`, never into a `tool_result` (a guard predating the field has its sentinel
+to the kernel canvas sink as `canvasSentinel`, never into a `tool_result` (a shield predating the field has its sentinel
 moved by the kernel). There is no second path (no on-wire token map, no Presidio) and no setting turns interning off.
 Fail closed: a result whose interning throws never reaches the model; every seam hands out `internFailedNotice` instead,
 and the public MCP endpoint fails the call. Tool annotations (`piiFields`) only add masking.
@@ -42,7 +42,7 @@ Tested by: none for "no second path" and "no setting turns interning off"
 `ask_user_choice`, `read_attachment`, `render_diagram`, `create_xlsx`, `create_docx`; per-operation exemptions
 (`INTERN_EXEMPT_OPERATIONS`: `query_dataset` `list_datasets` and `get_schema`) and field-level exemptions
 (`INTERN_FIELD_EXEMPT_TOOLS`) are separate lists; the match is exact and case-sensitive. Accepted: the model cannot read
-free text in a result (document-shaped sources need the operator bypass); each exempt tool is a place where a result
+free text in a result (document-shaped sources need the administrator bypass); each exempt tool is a place where a result
 reaches the model as returned (the docs name them); a plugin's `ctx.llm` request outside a turn goes out as built.
 *Source: ADR 0094; ADR 0197; ADR 0241; ADR 0297.*
 Tested by: `test/privacyInternPolicy.test.ts` › exempts exactly the agent self/infra tools · allowlist contents are exactly the documented set (no drift) · keeps external/data-source tools guarded (interned) · is case-sensitive and does not exempt unknown tools
@@ -51,12 +51,12 @@ Tested by: `test/docsClaimsGuard.test.ts` › the docs name the results that rea
 ## Free-text masking
 
 <a id="prv-7"></a>**PRV-7** — Always, whatever the settings, the shield masks assistant answers a channel replays in
-`priorTurns`, recalled context (graph recall, session tail), memory jobs' stored text and the answer verifier's
-evidence: C0 identity shapes (e-mail, IBAN, phone, address, id number), the operator's terms and patterns, and names when
+`priorTurns`, recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
+evidence: C0 identity shapes (e-mail, IBAN, phone, address, id number), the administrator's terms and patterns, and names when
 the name detector is wired; dates and amounts stay. A job outside a turn opens its own stored-text scope (surrogates
 stable within a run, separate between runs; each call logs `storedTextMask job=… spans=…`). Only with
 `mask_user_prompt` on (default `off`, then byte-identical to before) are the user's message, inlined document text,
-replayed user messages, steering text and a verifier correction hint masked in every model-bound copy. The per-turn map
+replayed user messages, steering text and a fact-check correction hint masked in every model-bound copy. The per-turn map
 is inverted over the final answer, card content and what is persisted. Tools get real values: whole surrogates in a data
 tool's input are restored before the handler runs (never name parts, dates or amounts), and every tool result text the
 model gets, errors included, is masked again with the turn's known values. Fail closed: a failing name detector degrades
@@ -93,11 +93,11 @@ Tested by: none for the `storedTextMask` log line
 ## The name detector
 
 <a id="prv-8"></a>**PRV-8** — Detectors implement `PromptPiiDetector`; C0 always runs; the name detector C1 runs only when
-a URL resolves, live per call (the guard's `c1_detector_url`, else `PRIVACY_C1_DETECTOR_URL`; empty is unset). The
+a URL resolves, live per call (the shield's `c1_detector_url`, else `PRIVACY_C1_DETECTOR_URL`; empty is unset). The
 sidecar `middleware/sidecars/pii-detector` is an HTTP shim around GLiNER `gliner_multi_pii-v1` (Apache-2.0), ONNX on
 CPU, the image defaulting to the FP32 export; the model is baked in at build, pinned to an exact revision, run with
 `HF_HUB_OFFLINE=1`; the compose overlay publishes no ports; it is stateless and logs lengths, counts and durations, never
-text. The middleware always asks for the labels `person,address`. Known deviation: see [#2853](https://github.com/byte5ai/idaria/issues/2853). `POST /detect`
+text. The kernel always asks for the labels `person,address`. Known deviation: see [#2853](https://github.com/byte5ai/idaria/issues/2853). `POST /detect`
 answers scored spans or a non-200 (`{ok:false}`), never a half-result; any non-200, `ok:false`, malformed or non-JSON
 answer is a detector failure. Offsets are code points, converted to UTF-16, and a slice that does not equal the returned
 text is a failure. Inference is single-flight; `X-PII-Priority: interactive|background` picks the queue (a turn's
@@ -108,7 +108,7 @@ with an audit log; it never blocks a turn. The posture reports `name_detector` a
 ≥ 0.97, person recall ≥ 0.90 on `c0+c1`, precision proxy ≥ 0.85, p95 added latency ≤ 400 ms), and a model bump re-runs
 the six-locale harness; the switch itself is instance-wide. Known deviation: see [#2854](https://github.com/byte5ai/idaria/issues/2854). Per-locale CI floors for
 C0 live in `src/validation/ci-baseline.json` (nl below 0.97 by design). Accepted: without the sidecar no names are masked
-in free text, replays, tool errors or verifier evidence; the sidecar is a second place handling raw data and costs CPU
+in free text, replays, tool errors or fact-check evidence; the sidecar is a second place handling raw data and costs CPU
 seconds; the NL BSN is deliberately unpatterned.
 *Source: ADR 0090.*
 Tested by: `test/privacyPromptC1Detector.test.ts` › returns [] without fetching when no URL resolves · POSTs {text, labels, threshold} to <url>/detect · throws on non-200, ok:false, malformed spans, and non-JSON bodies · converts code-point offsets to UTF-16 exactly · throws when the span text does not match its offsets · turn masking (service.maskUserPrompt) goes out as interactive · stored-text masking (memory jobs, skeleton) goes out as background · degrades to C0 (masked, degraded:true) when the sidecar is unreachable

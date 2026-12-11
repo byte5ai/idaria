@@ -1,4 +1,4 @@
-# Facilitators — rules
+# Moderators — rules
 
 **Code:** kernel: `…/harness-orchestrator/src/registry/archetype.ts`, `…/registry/facilitatorNeutrality.ts`,
 `…/src/workingModeIdentity.ts`, `…/src/facilitatorAgent.ts`, `middleware/src/services/facilitatorContract.ts`,
@@ -8,68 +8,68 @@ tables, methods, outbox, acceptance matrix)
 **Decisions:** [ADR-0022](../adr/0022-native-facilitators-as-an-archetype-plugin.md) native facilitators,
 [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent archetypes
 
-## Archetype and omissions
+## Blueprint and omissions
 
-<a id="fac-1"></a>**FAC-1** — The facilitator is the archetype `facilitator`, whose engine is the
-archetype plugin `idaria-agent-facilitator` (manifest kind `archetype`); it is neither a kernel
-engine nor a mode of a standard agent. The kernel owns the archetype registry, `agents.archetype`,
-the enforced omissions, the neutrality block and persona bounds, stored inbound message events and
-process-bound reads, delivery of every group message of an active facilitation, posting and direct
-messages as the facilitator's own identity (`no_identity` instead of another bot; allowed targets per
+<a id="fac-1"></a>**FAC-1** — The moderator is the blueprint `facilitator`, whose engine is the
+blueprint plugin `idaria-agent-facilitator` (manifest kind `archetype`); it is neither a kernel
+engine nor a mode of a standard agent. The kernel owns the blueprint registry, `agents.archetype`,
+the enforced omissions, the neutrality block and personality bounds, stored inbound message events and
+process-bound reads, delivery of every group message of an active moderation, posting and direct
+messages as the moderator's own identity (`no_identity` instead of another bot; allowed targets per
 scope), every model turn (`agentTurn`) and the execution authorization of every action, and the
 readiness and session-capability registries. The plugin owns its tables, lifecycle, contributions,
 decision methods, scheduler and outbox, transparency, process, visibility, retention, quotas,
 sessions and the media-adaptive playbook. Free/busy, invitations and protocol mail run in the plugin
-with the Microsoft 365 connector under kernel-issued scoped grants.
+with the Microsoft 365 integration under kernel-issued scoped grants.
 *Source: ADR 0022.*
 
-<a id="fac-2"></a>**FAC-2** — Omitted for a facilitator and enforced by the kernel at write time and in
+<a id="fac-2"></a>**FAC-2** — Omitted for a moderator and enforced by the kernel at write time and in
 wiring: business capabilities (plugin and tool grants), acting for a user, general memory across
-facilitations, assistance outside a facilitation, consulting or being consulted, agent-to-agent,
-sub-agents, the default-agent role, channel binding and identity switching, the fast lane, private
+moderations, assistance outside a moderation, consulting or being consulted, agent-to-agent,
+helpers, the default-agent job, channel binding and identity switching, the fast lane, private
 channels to the initiator the group does not know about. Working modes are not omitted
-(`persona_skill` stays in the vocabulary for other archetypes).
+(`persona_skill` stays in the vocabulary for other blueprints).
 *Source: ADR 0022; ADR 0023 item 1.*
 
-<a id="fac-3"></a>**FAC-3** — A facilitator needs its own channel identity, never another bot. The
-neutrality contract is the last section of every facilitator prompt and cannot be removed by identity,
-instructions or persona: no opinion on content, never votes or weights, names who is missing only
-neutrally, discloses report targets, stops on the group's "stop". Persona axes stay within the
+<a id="fac-3"></a>**FAC-3** — A moderator needs its own bot, never another bot. The
+neutrality contract is the last section of every moderator prompt and cannot be removed by identity,
+instructions or personality: no opinion on content, never votes or weights, names who is missing only
+neutrally, discloses report targets, stops on the group's "stop". Personality axes stay within the
 kernel's bounds (sarcasm ≤ 20, drama ≤ 30, humor ≤ 60, risk tolerance ≤ 60, warmth ≥ 30, mirrored in
-the operator UI); bounds declared by a descriptor are not built, so no plugin loosens them. Operator
+the operator UI); bounds declared by a descriptor are not built, so no plugin loosens them. Administrator
 instructions are checked against the neutrality contract at save (`422
 facilitator_contract_violation`).
 *Source: ADR 0022 (OD-F1); ADR 0023 item 4.*
 
-<a id="fac-4"></a>**FAC-4** — For every agent whose archetype is not `standard`, `POST
+<a id="fac-4"></a>**FAC-4** — For every agent whose blueprint is not `standard`, `POST
 /builder/agents/:slug/persona-skills` refuses with `422 facilitator_contract_violation` and findings per
 rule: `identity_replacement` (identity fields such as `persona`, `identity`, `speaker`,
 `display_name`, `avatar` in the frontmatter or the request; a new name, a persona or speaking as
 someone else in description or body, English and German, a deterministic pattern list in
-`workingModeIdentity.ts`); for a facilitator the neutrality contract; `working_mode_tools` for a skill
-with `requires_tools` when the archetype omits tool grants. Hydration leaves skill-bound tools out;
+`workingModeIdentity.ts`); for a moderator the neutrality contract; `working_mode_tools` for a skill
+with `requires_tools` when the blueprint omits tool grants. Hydration leaves skill-bound tools out;
 `PATCH /builder/skills/:id` on a skill held as a working mode runs the same checks for every such agent;
 the build checks again and leaves such a mode out. The router picks at most one mode per turn,
 beneath the identity; the neutrality block stays above the mode. Accepted by the owner: a paraphrase
 can pass the pattern list.
 *Source: ADR 0023 item 1.*
 
-<a id="fac-5"></a>**FAC-5** — An archetype descriptor may declare `agent_settings` (manifest
+<a id="fac-5"></a>**FAC-5** — A blueprint descriptor may declare `agent_settings` (manifest
 `archetype.agent_settings`) of type `enum` or `number_list` with en/de labels; an unknown type refuses
 the manifest. Values are stored in `agents.archetype_settings`, validated through `GET|PUT
 /api/v1/operator/agents/:slug/archetype-settings`, audited `agent.archetype_settings_change`, and
 handed to the plugin as `AgentProfile.archetypeSettings`. An unset field means the plugin's instance
 setting; numbers are bounded at 10,000; a value the descriptor no longer declares is not passed; a
-save reloads the registry. The facilitator declares `default_decision_method`,
+save reloads the registry. The moderator declares `default_decision_method`,
 `default_prioritisation_method`, `ranked_points` and `reminder_offsets_hours`; the engine overlays them
-at setup and stores what it started with; a facilitation can still agree its own.
+at setup and stores what it started with; a moderation can still agree its own.
 *Source: ADR 0023 item 2.*
 
 <a id="fac-6"></a>**FAC-6** — The agent list carries `own_identity_channels` (channel types the kernel
-routes an own identity of the agent on). The operator UI calls a facilitator ready when the engine is
+routes an own identity of the agent on). The operator UI calls a moderator ready when the engine is
 usable and attached and it has an own identity on at least one channel, naming those channels; Teams
 provisioning states appear only as the reason when no channel is ready. Readiness in one
-conversation stays the engine's start check against the kernel's readiness and `no_identity`
+chat stays the engine's start check against the kernel's readiness and `no_identity`
 answers.
 *Source: ADR 0023 item 3.*
 
@@ -103,14 +103,14 @@ not against a plugin that omits `eventAt`; a plugin that misnames purposes is re
 ## Private replies
 
 <a id="fac-10"></a>**FAC-10** — Private replies carry their reference: `TurnOrigin.replyToMessageId` is
-passed by the facilitator wrapper to the private-message router and reaches the plugin as
+passed by the moderator wrapper to the private-message router and reaches the plugin as
 `PrivateMessageRequest.replyToMessageId`. The plugin binds a reply to the private message it sent
-that person: "done" completes that reminder's action item; "stop" ends only that facilitation's
-follow-up and only in reply to a reminder; "status" answers for that facilitation; a private "stop"
+that person: "done" completes that reminder's action item; "stop" ends only that moderation's
+follow-up and only in reply to a reminder; "status" answers for that moderation; a private "stop"
 without a reference is not taken. Without a reference, ambiguity gets one stateless question whose
-choices are item number plus a letter per facilitation in start order (`1a`, `1b`). Accepted: until
+choices are item number plus a letter per moderation in start order (`1a`, `1b`). Accepted: until
 channel adapters fill the field the lettered question is the path, and letters can shift if a person
-leaves a facilitation between question and answer.
+leaves a moderation between question and answer.
 *Source: ADR 0030.*
 
 ## Contributions and decisions
@@ -124,7 +124,7 @@ reminders by direct message are allowed where the channel allows.
 <a id="fac-12"></a>**FAC-12** — `facilitations.electorate_source` is fixed at start from a fresh roster
 query: `platform_roster` when `complete` with at least one person, else `declared_list`. Before every
 automatic completeness or consent decision the roster is asked fresh (call bounded to 5 s inside the
-facilitation's unit of work; no answer is `unknown`); anything but `complete` holds the decision, the
+moderation's unit of work; no answer is `unknown`); anything but `complete` holds the decision, the
 group is told once, and it is retried with the next contribution or reminder, a held proposal hourly
 until the deadline, where it fails; a `complete` answer updates joins and leaves. A list the initiator
 named from a complete roster stays authoritative: departures are taken over, additions never. Only a
@@ -150,8 +150,8 @@ is not the latest. Accepted: one more action per contribution on the scope's bud
 matching several participants is refused with the full names. Full early agreement ends no proposal or
 consent window; consent can be withdrawn until the window ends; a consent step has its own window
 (default `changeWindowHours`, never past the deadline); at its end it closes without a standing
-objection and stays open for moderation with one. With several processes of one facilitator in a
-conversation, an unreferenced state change gets exactly one question, asked by one process only (the
+objection and stays open for moderation with one. With several processes of one moderator in a
+chat, an unreferenced state change gets exactly one question, asked by one process only (the
 running one, else the one the message reached), and changes nothing; a reply to one process's message
 decides; "stop" in follow-up ends only that follow-up. A change proposal never reopens a closed step:
 the accepted change adds a linked step (`repeats_step_id`) with fresh contributions, opened at once (an
@@ -161,7 +161,7 @@ open step goes back to pending and resumes after it); old decisions and derived 
 
 <a id="fac-15"></a>**FAC-15** — `following_up` and `ended` are derived from `followup_state` and
 `ended_at`, not stored phases; `phase` is the moderation lifecycle up to `closed`/`aborted` with one
-live facilitation per conversation.
+live moderation per chat.
 *Source: ADR 0025.*
 
 ## Closing, result and retention
@@ -182,10 +182,10 @@ decided at its end: a standing objection → `not_confirmed (objection)`; else t
 fresh, retried hourly for at most 24 h, else `not_confirmed (electorate_unverified)`. Only consent,
 status and stop are taken in `concluding`. A failed delivery closes `closed` (not `aborted`) with
 delivery `not delivered` and result `published` or `not_confirmed (not_delivered)`; the initiator gets
-the report where possible, the operator a log line and an event. A stop after `concluding` closes with
+the report where possible, the administrator a log line and an event. A stop after `concluding` closes with
 `close_reason = stopped`, ends open windows and re-delivers the frozen result as version 2 without a
 consent request, marked `not_confirmed (stopped)` or `published`; no abort report, no follow-up, no
-follow-up invitation; an operator terminate there is a stop; only the kernel ending the process aborts. An abort opens its own closing and dispatches its
+follow-up invitation; an administrator terminate there is a stop; only the kernel ending the process aborts. An abort opens its own closing and dispatches its
 protocol, listing invitations already sent. Accepted: a free-text close stays `concluding` for the
 window, and an objection closes it `not_confirmed` instead of reopening it.
 *Source: ADR 0024.*
@@ -203,37 +203,37 @@ stakeholder, also without `protocol_mail_enabled`.
 <a id="fac-19"></a>**FAC-19** — Follow-up ends at the earlier of the last due date plus
 `followup_grace_days` (7) and `followup_horizon_days` (90) after `closed`; later due dates are refused.
 Retention is an instance setting, default 90 days, counted from `ended_at`; deletion happens at the
-later of retention end and the end of every open closing and scope; the facilitations view shows that
+later of retention end and the end of every open closing and scope; the moderations view shows that
 effective deletion time. `facilitator_limits` gives single
-facilitators their own limits; the instance limit applies to all together.
+moderators their own limits; the instance limit applies to all together.
 *Source: ADR 0022 (OD-F4); ADR 0024.*
 
 ## Sessions
 
 <a id="fac-20"></a>**FAC-20** — The kernel holds the state of a `session` reservation (`scheduled`, `live`,
 `confirming`, `closed`, `cancelled`) via `executionAuthorization.setSessionState`; `live` only after it
-checks the conversation's readiness for every message itself. Read table: `scheduled` → addressed,
+checks the chat's readiness for every message itself. Read table: `scheduled` → addressed,
 `live`/`confirming` → all, `closed`/`cancelled` → none; the reservation is released at
-`closed`/`cancelled`. A released session conversation takes messages only from a `closing` scope; in
+`closed`/`cancelled`. A released session chat takes messages only from a `closing` scope; in
 `confirming` the kernel admits consent, status, stop, essential and protocol messages, and also
 readiness and roster checks. Known deviation: see [#2784](https://github.com/byte5ai/idaria/issues/2784).
 *Source: ADR 0026.*
 
-<a id="fac-21"></a>**FAC-21** — A mention in a conversation no process of the agent reads goes to the
-archetype plugin as a typed `LinkRequest` (`conversationMessages@2.onLinkRequest`), not stored and
-without read access (router timeout 20 s, request valid 60 minutes). A session conversation is reserved
-only with such a request from exactly that conversation (`reserveConversation({ linkRequestId })`),
+<a id="fac-21"></a>**FAC-21** — A mention in a chat no process of the agent reads goes to the
+blueprint plugin as a typed `LinkRequest` (`conversationMessages@2.onLinkRequest`), not stored and
+without read access (router timeout 20 s, request valid 60 minutes). A session chat is reserved
+only with such a request from exactly that chat (`reserveConversation({ linkRequestId })`),
 atomically with its scope targets; the kernel guarantees the request was made there by the stated
 author. The kernel answers the link turn with the plugin's short answer; the model never improvises
-it. A process takes back its own home conversation after losing the reservation without a link
-request, never after an operator released it. Superseded revisions are marked on every read path
-(`superseded`, `latestRevision`). The plugin decides who may link, which facilitation and session,
+it. A process takes back its own home chat after losing the reservation without a link
+request, never after an administrator released it. Superseded revisions are marked on every read path
+(`superseded`, `latestRevision`). The plugin decides who may link, which moderation and session,
 confirmations, readiness, participants and guest status.
 *Source: ADR 0026.*
 
 <a id="fac-22"></a>**FAC-22** — Each session closes bindingly as closing event `session:<id>`, with
 `confirming` only where method or definition of done require it; an ad-hoc meeting nobody scheduled or
-linked ends silently. The session confirmation window survives the facilitation's close; a stop or
+linked ends silently. The session confirmation window survives the moderation's close; a stop or
 abort ends it at once with `not_confirmed (stopped)` and re-sends the document without a consent
 request. A linked session fixes its member-list source when linked; its members include home
 participants who are in the chat. A step inside a live session may declare the session's participants
@@ -249,7 +249,7 @@ speech (`transcript_segment`): a participant-bound source makes that principal t
 only after they confirm exactly that revision; a shared source is unattributed and adoption is
 recorded "adopted from the transcript". Speaker recognition never sets authorship;
 `facilitation_record_spoken` does not exist. An audio source declares `transcribed_speech` in the
-session's capability snapshot and uses `transcription@1`; facilitator and kernel contract do not change
+session's capability snapshot and uses `transcription@1`; moderator and kernel contract do not change
 for it. Accepted: no channel produces such segments yet, so live meetings run through chat, cards and
 channel transcripts.
 *Source: ADR 0026; ADR 0031.*
@@ -279,8 +279,8 @@ instance. Known deviation: see [#2785](https://github.com/byte5ai/idaria/issues/
 `@idaria/plugin-api`; no Teams test tenant.
 *Source: ADR 0022.*
 
-## Facilitations and workflows
+## Moderations and workflows
 
-<a id="fac-27"></a>**FAC-27** — Facilitations do not run as ephemeral Conductor workflows; they are facilitator-plugin
+<a id="fac-27"></a>**FAC-27** — Moderations do not run as ephemeral Conductor workflows; they are moderator-plugin
 processes under execution scopes (the Conductor's patterns hold only `discussion.json`).
 *Source: ADR 0129; ADR 0022.*

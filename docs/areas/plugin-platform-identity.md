@@ -17,7 +17,7 @@ plugins run in the kernel process
 acting-agent identity are kernel code only, in no published package or service. A handler reached
 through `ctx.tools.invoke` runs for the agent the grant decision ran it for, in the kernel's record and
 the turn scope alike: a named agent runs as acting agent with its slug and no person; a call on the
-plugin's own account (declared dependency, operator grant, a named agent unknown or without slug) runs
+plugin's own account (declared dependency, administrator grant, a named agent unknown or without slug) runs
 outside every agent turn and acting scope with the identity fields removed (`runForNoAgent`); otherwise
 the acting agent or agent turn. Grant and identity never name two agents. `NativeToolCallContext` is not
 rebuilt there; the scope's identity fields are.
@@ -40,7 +40,7 @@ while its stream runs, the sender of the turn the kernel's dispatcher handed out
 none; a replaced or dropped user is a `[security-audit]` line. A plugin-stated turn
 (`chatAgent@1`, `CoreApi.handleTurnStream`) runs in the caller's scope minus its identity fields
 (`agentSlug`, `userId`, `resolvedIdariaUserId`, `accountUserId`, `mcpUserKey`); other fields pass.
-`agentEnvelope@1` gives a system module the guarded `chatAgent@1` facade, so these rules apply there.
+`agentEnvelope@1` gives a system function the guarded `chatAgent@1` facade, so these rules apply there.
 `fastLaneCall` is never taken from a plugin: its only producer is the kernel's fast-lane wrapper, and a
 stated one is dropped with a `[security-audit]` line.
 *Source: ADR 0409 items 4–5, 7.*
@@ -104,7 +104,7 @@ access-scope answers (`installAccessScopeAnswers()`) and the plugin egress guard
 `{ apply, reset }`) are one-time handles. No production module exports a reset or replacement of state a
 kernel decision reads (MCP grant policy, egress guard, access-scope answers, pending MCP input store,
 model gateway); such a function is a member of the handle's writer. Resets of counters, log folds and
-caches, injection seams of operator actions and resets that only remove state stay exported; every
+caches, injection seams of administrator actions and resets that only remove state stay exported; every
 `reset…`, `…ForTests`, `__set…`, `__reset…` export is sorted into one class, and an unsorted one fails
 `kernelStateBootHandles.test.ts`. That test reads which modules `src/index.ts` loads statically from the
 emitted JavaScript with the compiler's import scanner and asserts the marker handle is taken and not

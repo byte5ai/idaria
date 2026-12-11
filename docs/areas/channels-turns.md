@@ -12,12 +12,12 @@
 deterministic renderer (`renderCardAsText`) and parser (`parseCardReply`) live in the channel SDK; no model reads the
 reply. Only one-question cards go out as text (an assignment only with a fixed candidate list, or with members when a
 person can only take it over themselves); a card that cannot is refused and nothing is posted; a text card cannot be
-updated. The question is kept in `open_card_questions` (channel type, conversation, posted message id, agent, card,
+updated. The question is kept in `open_card_questions` (channel type, chat, posted message id, agent, card,
 `as_poll`, expiry = the card's close, else 24 hours, at most 7 days; expired rows deleted on the next write); native cards
 are not stored. A reply counts when it points at the question's message, or when it addresses the bot and the question is
-the only open one of the conversation (never for a free-text question, never a forwarded message); with several open
+the only open one of the chat (never for a free-text question, never a forwarded message); with several open
 questions only a reply pointing at the message counts. A question belongs to the identity that posted it. Anyone in the
-conversation may answer until it closes; each answer is one `card_answer` event, the receiver decides which counts; a
+chat may answer until it closes; each answer is one `card_answer` event, the receiver decides which counts; a
 message that does not fit stays a message. A poll sent as text is answered as `{ optionId }` or, with several answers
 allowed, `{ optionIds }`, with the poll id as card id. Accepted by the owner: posted text questions are stored up to seven
 days; multi-question cards have no text path; member names are not resolvable from text, so a member assignment accepts
@@ -26,7 +26,7 @@ only self-assignment.
 
 ## Turn origins
 
-<a id="chn-10"></a>**CHN-10** — `TurnOrigin` (channel SDK) carries `channelType`, the conversation's `ScopeId`, optional
+<a id="chn-10"></a>**CHN-10** — `TurnOrigin` (channel SDK) carries `channelType`, the chat's `ScopeId`, optional
 `container` (`team` | `tenant`), the speaking `principal`, `conversationType` and the platform's `channelConversationId`,
 `messageId`, `replyToMessageId` (opaque, never parsed, trimmed or re-cased), plus `speaker` and a Teams `entraTenantId`; it
 is optional and built by the channel adapter. A plugin that sends none gets a context-free turn. At intake
@@ -39,13 +39,13 @@ derive an origin from caller labels (`scope`, `sessionId`, `'http-default'`, `x-
 chat builds `webAccountOrigin(idariaUserId)` = `{ channelType: 'http', scope: { kind: 'personal', userId },
 conversationType: 'direct', speaker }` only from the session's `idaria_user_id` (else context-free); the public API states
 `apiKeyOrigin(keyId)` with `userId: 'key:<keyId>'`, never from `conversationId`. Accepted: the kernel trusts an installed
-channel plugin's statement about container and conversation; the API channel is trusted to name the key it authenticated.
+channel plugin's statement about container and chat; the API channel is trusted to name the key it authenticated.
 *Source: ADR 0145; ADR 0182.*
 
 <a id="chn-13"></a>**CHN-13** — A turn origin's channel type is checked against the calling plugin. `chatAgent@1` and
 `channelResolver@1` are handed out per caller: their `chat`/`chatStream` and every resolver answer's `chatAgent` drop an
 `origin` or a `channelIdentity` of a channel type the caller does not hold (also an empty one), with a `[security-audit]`
-line, and the turn runs context-free; a plugin gets only the guarded `agent` of the bundle, never the raw orchestrator or
+line, and the turn runs context-free; a plugin gets only the guarded `agent` of the bundle, never the raw agent runtime or
 stores. "Holds" = the types the plugin claimed, else what its manifest derives; `http` is never allowed and `api` only for
 `@idaria/channel-api`. The scoped `CoreApi` stamps `IncomingTurn.channelId` with the plugin's id and refuses a turn stating
 another plugin's channel type ([PLG-69](plugin-platform-identity.md#plg-69)); there the reserved `http` and `api` origins
@@ -79,8 +79,8 @@ web sender calls `onDelivered(sessionId, deliveredAt)` after the delivery is sto
 process-local `ChatDeliveryBus` (a failing signal is logged, never fails the delivery); the event is `delivery` with `{
 type, sessionId, deliveredAt }` only, and the browser re-reads the chat through the owner-checked `GET`. Channel chats see
 their routine deliveries through `conversationContext@1` (a boundary-only service answering the recent deliveries of the
-routines of that session scope bound to the turn's agent; a web scope yields nothing); the orchestrator declares it
-optional and resolves it per turn; `wrapChatAgentWithConversationContext` sits outside the fast path, not for facilitators,
+routines of that session scope bound to the turn's agent; a web scope yields nothing); the agent runtime declares it
+optional and resolves it per turn; `wrapChatAgentWithConversationContext` sits outside the fast lane, not for moderators,
 fills `conversationContextHint` only when unset, and a failing lookup costs the block, never the turn. Accepted: the bus is
 process-local (other processes reach the browser by the poll); one more connection per open chat tab; a chat whose scope
 changed after a routine was created gets no block.
@@ -118,7 +118,7 @@ appears. Accepted: the type is advisory at the boundary; a new shared literal pa
 `CoreApi.readAttachment(url)`: `{ ok: true, bytes, mediaType?, fileName? }` or `{ ok: false, reason:
 'not_kernel_attachment' | 'not_found' | 'too_large' | 'failed' }`, never throwing; channels feature-detect it, and
 `not_kernel_attachment` means "use the URL". The kernel ignores the URL's origin and reads only a path that resolves in
-the operator's public-path grants (else `not_kernel_attachment`; a non-http(s) URL too): a GET of path and query to the
+the administrator's public-path grants (else `not_kernel_attachment`; a non-http(s) URL too): a GET of path and query to the
 loopback origin without credentials, `redirect: 'manual'`, 15 s deadline, 25 MiB cap (`too_large`); 403, 404, 410 →
 `not_found`; other failures `failed`; the file name drops any path part; the owning plugin's router still verifies the
 signature. Channels upload the bytes where the platform allows, fall back to the URL, and post a visible note when both
@@ -135,14 +135,14 @@ exists it is always answered, and when older than 15 minutes one background rene
 after a start is waited for (bounded; beyond it the half answers `loading`); `refresh=1` forces and waits; a failed renewal
 keeps the list. Search matches names (team, chat topic, members); ids only when the text has `:` or `@` or is a run of at
 least eight hex digits and hyphens. A chat install runs as the signed-in administrator when the sign-in allows it: the
-connector's delegated sign-in asks for `TeamsAppInstallation.ReadWriteAndConsentForChat` (only the `…AndConsent` variant
+integration's delegated sign-in asks for `TeamsAppInstallation.ReadWriteAndConsentForChat` (only the `…AndConsent` variant
 counts) besides `AppCatalog.ReadWrite.All` and `Chat.ReadBasic`; the provisioner wrapper adds the delegated token to every
-`installToChat`/`uninstallFromChat` when the stored credential carries it (team installs untouched); no sign-in, no scope,
-an unreadable store or a connector older than 0.14.0 stays app-only and never blocks; the connector retries app-only on
+`installToChat`/`uninstallFromChat` when the stored secret carries it (team installs untouched); no sign-in, no scope,
+an unreadable store or an integration older than 0.14.0 stays app-only and never blocks; the integration retries app-only on
 401, 403, 404 or `ResourceSpecificPermissionsMismatch` and reports `actor` and `delegatedFallbackReason`, throws other
 errors as before (no app-only retry), and keeps a removal's lookup app-only (only the write Teams reports runs
 delegated); the actor is the tenant's
-one delegated sign-in; a refresh asks for the scopes the stored credential carries; the token is read per call, refreshed
+one delegated sign-in; a refresh asks for the scopes the stored secret carries; the token is read per call, refreshed
 only when the rotation can be persisted, and never logged, stored elsewhere or returned. Accepted by the owner: a new chat
 can be missing from search for 15 minutes; in chats the signed-in administrator is not in, the line still names a member
 and the result says `application`; the administrator's token gains a write scope over apps in their chats; the

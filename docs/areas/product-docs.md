@@ -6,12 +6,18 @@
 `middleware/test/adrIndexGuard.test.ts`
 **Decisions:** [ADR-0002](../adr/0002-mit-license-for-oss-core.md) MIT licence for the open-source core,
 [ADR-0362](../adr/0362-product-name-is-idaria.md) the product name is idaria,
-[ADR-0451](../adr/0451-adrs-record-decisions-area-specs-hold-the-rules.md) docs state what holds
+[ADR-0451](../adr/0451-adrs-record-decisions-area-specs-hold-the-rules.md) docs state what holds,
+[ADR-0464](../adr/0464-the-glossary-keeps-industry-english-and-one-word-per-thing.md) the glossary keeps
+industry English and one word per thing,
+[ADR-0465](../adr/0465-system-function-replaces-system-module-as-the-product-term.md) system function,
+[ADR-0455](../adr/0455-konsultation-is-agent-to-agent-rueckfrage-is-agent-to-person.md) Konsultation and
+Rückfrage, [ADR-0456](../adr/0456-moderator-replaces-facilitator-in-product-texts.md) moderator and
+moderation, [ADR-0457](../adr/0457-blueprint-replaces-archetype-as-the-product-term.md) blueprint
 
 ## Licence
 
-<a id="doc-1"></a>**DOC-1** — The core is released under the MIT licence (`LICENSE`, `CITATION.cff`,
-`middleware/package.json`). The core's licence does not dictate plugin licensing: each plugin
+<a id="doc-1"></a>**DOC-1** — The kernel is released under the MIT licence (`LICENSE`, `CITATION.cff`,
+`middleware/package.json`). The kernel's licence does not dictate plugin licensing: each plugin
 declares its own licence in its manifest (`identity.license`; a manifest without one is read as
 `Unknown`).
 *Source: ADR 0002.*
@@ -54,7 +60,7 @@ keys of existing data keep the old name, each with a comment that says so and an
 allowlist entry: `omadia-audit-checkpoint-v1` (signing domain of audit checkpoints),
 `omadia/dataset-cell-encryption/v1` (key derivation of encrypted dataset cells),
 `omadia/dataset-link-key/v1` (persisted link-key columns), `omadia-teams-app:` (hash input of the
-stable Teams app id), and, in the Microsoft 365 connector plugin, `omadia-teams-publisher` (unique
+stable Teams app id), and, in the Microsoft 365 integration plugin, `omadia-teams-publisher` (unique
 name of the publisher app in the customer's Entra tenant).
 *Source: ADR 0362.*
 <!-- rebrand-keep:end -->
@@ -148,11 +154,70 @@ budgets, the index, that every ADR is linked from an area spec, and that every r
 are [CIP-14](ci-process.md#cip-14).
 *Source: ADR 0451; ADR 0454.*
 
+## Terminology
+
+<a id="doc-24"></a>**DOC-24** — `docs/terminology.md` is the binding glossary for this repository and
+every `idaria-*` sister repository: code comments and identifiers of new code, docs, specs, UI texts,
+help, API descriptions, issues, pull requests, plugin manifests and marketing use its terms with its
+meanings. Its German column is the term shown to German-speaking users, its English column the term of
+the English UI and docs. English stays where the word is usual in the industry (Tool, Trigger, Secret,
+Vault, Turn, Tenant, Provider, Kernel, Chat), in the German column too; one word has one meaning (the
+sections "Split words" and "Retired terms"); the person who runs an instance is the administrator. A
+definition changes together with `specs/2042-agents-as-virtual-employees/spec.md` and
+`specs/2043-native-facilitators/spec.md`, in the same pull request. Issues, pull-request text and the
+changelog are not rewritten. The English column is a proposal until the English UI texts are counted,
+and the section "Open points" lists what is undecided: a text that needs one of those words keeps the
+word it has.
+*Source: ADR 0464.*
+
+<a id="doc-25"></a>**DOC-25** — The order of a rename is glossary, then the UI texts (in
+`byte5ai/idaria-admin`, with a pin bump here), then the code, one pull request per term, with an ADR
+where a contract is touched (plugin-api, channel-sdk, manifest kinds, HTTP fields, migrations). The
+glossary's column "Code name today" marks a code name that has not followed: `changes` (decided; today
+`role` → `group` with a migration of the stored principals `role:<key>`, `sub-agent` → `helper`,
+`persona` → `personality`, `persona_skill` → `working_mode`), `open` (not decided; among them `operator`,
+`conversation`, `orchestrator`, `channel identity`, `registry` / `hub`, `privacy-guard`, `verifier`,
+`ack` / `receipt` and the folder `middleware/`), or no mark (the code name stays). Until a code name has
+changed, new code uses the code name that exists, and prose (comments, docs, UI texts, manifest labels)
+uses the product word. In a spec or ADR a retired word therefore appears only as a code name, in
+backticks.
+*Source: ADR 0464.*
+
+<a id="doc-26"></a>**DOC-26** — "System function" / "Systemfunktion" names idaria's own infrastructure,
+whether built into the kernel or delivered as a plugin; the store shows the plugin kind as "System", and
+the base set of the instance default is the "Grundausstattung". "Erweiterung" and the plugin kind "Agent"
+leave the store filter (the filter is in `byte5ai/idaria-admin`). The manifest kind is `system-module`;
+whether it becomes `system-function` is open. The rules written with the old word are unchanged, among
+them [PLG-11](plugin-platform.md#plg-11) and [PLG-55](plugin-platform-tools.md#plg-55).
+*Source: ADR 0465.*
+
+<a id="doc-27"></a>**DOC-27** — "Konsultation" / "consultation" is one agent asking another agent;
+"Rückfrage" / "clarifying question" is an agent asking the person. A text written between 2026-11-19 and
+2026-12-11 that says "Rückfrage" for a consultation is read with its date. "Delegation" is not used: the
+MCP setting is "Anmeldung als Nutzer" / "sign-in as the user". The code name `consultation` stays; `ask`
+(→ `clarifying_question`?) and `delegation` (→ `sign_in_as_user`?) are open.
+*Source: ADR 0455.*
+
+<a id="doc-28"></a>**DOC-28** — Product texts say "moderator" and "moderation", and "session" / "Sitzung"
+only for a part of a moderation. The code names stay and are open: the blueprint id `facilitator` (stored
+in `agents.archetype`, declared in a manifest), the package and repository `idaria-agent-facilitator`,
+`facilitatorContract.ts`, error codes such as `facilitator_contract_violation`, tables and events. The
+spec directory `specs/2043-native-facilitators/` keeps its name. The acceptance matrix and the user texts
+of `idaria-agent-facilitator` follow in that repository; the criteria numbers 1 to 64 do not change.
+*Source: ADR 0456.*
+
+<a id="doc-29"></a>**DOC-29** — Product texts say "blueprint" and "blueprint plugin"; "agent type" stays
+retired. The code names stay and are open: the manifest kind `archetype`, the column `agents.archetype`,
+`archetype.agent_settings`, `AgentProfile.archetypeSettings` and the archetype registry. The Agent
+Builder's "Bauplan" (UI key `blueprint`) is the growing description of the agent being built, not a
+blueprint; the key needs another name if the code follows the word.
+*Source: ADR 0457.*
+
 ## Accepted residual risks
 
 <a id="doc-20"></a>**DOC-20** — MIT gives no reciprocity and no explicit patent grant: forks need not
-contribute back, a competitor may build a closed offering on the core, and patent protection rests
-on the implied licence. Accepted by the core maintainers for adoption and a commercial plugin
+contribute back, a competitor may build a closed offering on the kernel, and patent protection rests
+on the implied licence. Accepted by the kernel maintainers for adoption and a commercial plugin
 ecosystem.
 *Source: ADR 0002.*
 

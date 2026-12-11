@@ -1,4 +1,4 @@
-# 0225 — A channel account is linked to an idaria user only by the kernel, on an operator-issued pairing
+# 0225 — A channel account is linked to an idaria user only by the kernel, on an administrator-issued pairing
 
 - **Date:** 2026-11-26
 - **Deciders:** idaria maintainers, following the wave 5 recheck of issue #1995
@@ -6,7 +6,7 @@
 
 ## Context
 
-The Telegram channel's pairing confirmed "connected as <name>", yet the operator typed a free-text
+The Telegram channel's pairing confirmed "connected as <name>", yet the administrator typed a free-text
 identity, the plugin kept it in its own store, and every turn still ran as the raw Telegram id
 (#1995). Other channels had the same gap: an identity without a verified e-mail or an AAD object id
 (Telegram, WhatsApp, iMessage) always got its own user cluster, which nothing could join to the
@@ -16,24 +16,24 @@ channel account to an idaria user, or only allow it to chat; and if it links, wh
 
 ## Considered Options
 
-- **A — The kernel owns the link:** the operator picks the user from the kernel's list, the plugin
+- **A — The kernel owns the link:** the administrator picks the user from the kernel's list, the plugin
   attests only the channel identity it received, the kernel validates, records and applies it.
 - **B — The plugin owns the link** and names the idaria user on every turn: lost, because any
   plugin could make its turns run as any user, which breaks the kernel's ownership of identity and
   the agent envelope.
 - **C — No link, the pairing is a DM allow-list,** worded "allowed to chat": lost, because the
-  person and the operator never get what pairing promises, and every channel keeps a second,
+  person and the administrator never get what pairing promises, and every channel keeps a second,
   unlinked identity per person.
 
 ## Decision
 
 Chosen option: **A**, because identity stays in one place, plugins never read the kernel's user
-table, and widening what a channel account reaches becomes a recorded operator decision.
+table, and widening what a channel account reaches becomes a recorded administrator decision.
 
 A link is one kernel fact: this channel account belongs to this idaria user (or, for Entra
-directory people, to that person), with who linked it and when, audited. The operator issues it:
+directory people, to that person), with who linked it and when, audited. The administrator issues it:
 the pairing deep link carries a single-use, short-lived offer the kernel created for a user the
-operator picked, never free text; the plugin redeems it with the channel identity the platform
+administrator picked, never free text; the plugin redeems it with the channel identity the platform
 gave it, and only for its own channel type. The kernel then derives the turn's user, principal and
 MCP key from the linked user's cluster; no plugin field names the user. Unlinking is a kernel
 operation too: the identity gets its own cluster again, and nothing written while linked moves. A
@@ -45,7 +45,7 @@ says "allowed to chat", never "connected as".
 - 🟢 **Good:** "Connected as Anna" is true; her datasets and `per_user` MCP tokens are hers in
   Telegram too.
 - 🟢 **Good:** One mechanism for every channel without a verified e-mail, and every link is an
-  audited operator act.
+  audited administrator act.
 - 🔴 **Bad:** The largest of the three options: it needed a graph operation that re-points an
   identity to another cluster, a kernel link service with a user picker for plugins, and a change
   to how the turn identity is derived.
@@ -58,3 +58,5 @@ The rules that implement this decision: [AUT-29](../areas/auth-identity.md#aut-2
 [AUT-45](../areas/auth-ownership.md#aut-45), [CHN-21](../areas/channels-adapters.md#chn-21).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

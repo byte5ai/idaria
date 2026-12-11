@@ -53,14 +53,14 @@ reach only the owner's chat; kernel callers keep the unfiltered list. Legacy cha
 instance's only active account (cached 30 s), else to nobody (hidden, not deleted); writing one stamps the resolved
 owner. Known deviation: see [#2845](https://github.com/byte5ai/idaria/issues/2845). A deleted account's chats stay hidden on disk. A debug `scope` or the default
 bucket is keyed `http-<account>~<scope>`, so it is shared only between session-less API callers. Accepted by the owner:
-chats from before this rule are hidden on a multi-account instance until an operator assigns them.
+chats from before this rule are hidden on a multi-account instance until an administrator assigns them.
 *Source: ADR 0180; ADR 0330.*
 Tested by: `test/chatSessionsOwner.test.ts` › stamps the creating account on the first PUT and lists the chat only for it · a body cannot claim or move the owner, and GET does not return it · answers 404 for every route on another account’s chat and changes nothing · a request without an account saves nothing and lists nothing · a chat turn or steer into another account’s chat answers 404 · legacy chats (no owner) belong to the only account, or to nobody · is the account when there is exactly one, else nobody; failures hide · an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it · a steer under a debug scope reaches only the same account’s turn
 Tested by: `test/memoryAccess/canaryHttp.test.ts` › ${who}: no forbidden canary in any response, apart from the known leaks
 Tested by: `test/chatSessionsDeleteRoutines.test.ts` › tells another account nothing about the chat's routines and pauses none
 Tested by: none running the production wiring of the legacy owner
 
-<a id="aut-44"></a>**AUT-44** — `PUT /api/v1/operator/agents/:slug/identity` (identity, persona, quality) takes an
+<a id="aut-44"></a>**AUT-44** — `PUT /api/v1/operator/agents/:slug/identity` (identity, personality, quality) takes an
 optional `expected_revision` (a non-negative integer, else 400), compared with the identity row's revision in the
 statement that writes; a mismatch is `409 { error: 'identity_revision_conflict', code:
 'operator_agents.identity_revision_conflict', message, expected_revision, current_revision }` and nothing is written or
@@ -78,7 +78,7 @@ Tested by: none for the Teams fallback of 1
 <a id="aut-45"></a>**AUT-45** — The link contract is `CoreApi.channelIdentityLinks` (channel SDK, optional,
 feature-detected): `listLinkableAccounts(cookie)`, `offerLink(cookie, { channelType, userId })`, `redeemLink({
 channelType, channelUserId, offerId })`, `linkOf(…)`, `unlink(cookie, …)`, bound to the calling plugin's channel types
-(another plugin's type is `unsupported_channel`; `web` and `api` cannot be linked). Operator acts pass the raw `Cookie`
+(another plugin's type is `unsupported_channel`; `web` and `api` cannot be linked). Administrator acts pass the raw `Cookie`
 of the plugin's admin request; the kernel resolves the session like `ctx.operatorAuth` (`no_session`, picker `null`); the
 plugin never names the actor. An offer lives in kernel memory, is used up by any redeem, failed ones included; an offer
 of another channel type or an unknown id is `unknown_offer`; the target must still be active at redeem. The channel
@@ -100,7 +100,7 @@ Tested by: `test/turnOriginGuard.test.ts` › drops the origin another plugin st
 an active person of its tenant (`403 directory.not_a_person`); the server must exist (`404 directory.unknown_server`),
 be `per_user` (`409 directory.not_per_user`) and OAuth-protected (`409 directory.not_oauth`); start failures are `502
 directory.connect_failed`. The flow is keyed on the `oid`, marked `completion = 'teams-sso'`, initiator
-`directory:<id>`; the answer is a `startUrl` on the deployment's host, `/api/v1/directory/connect/go/<state>`, which
+`directory:<id>`; the answer is a `startUrl` on the instance's host, `/api/v1/directory/connect/go/<state>`, which
 302-redirects only to a stored `https` authorize URL (state at most 512 characters; else 404; `no-store`,
 `no-referrer`). Only the connect routes are public under `/api/v1/directory`; no session is read there. For a
 `teams-sso` flow the public MCP OAuth callback exchanges nothing: its page returns `state`, `code`, `iss` to the Teams
@@ -123,14 +123,14 @@ Tested by: none for "no bearer link", the 4 KB bound, the page CSP and the outsi
 
 <a id="aut-47"></a>**AUT-47** — A `personal` credential and its grants are revoked only by its owner, the caller being
 `user:<idaria_user_id>` from the session (nothing from the body); anyone else gets `403 credential.forbidden`. A
-`service` credential is revoked by any operator session. Every operator session lists every credential's metadata (name,
+`service` credential is revoked by any administrator session. Every administrator session lists every credential's metadata (name,
 kind, owner, broker declaration, created, revoked) and its grants (principal, mode, purpose, expiry, use, revocation),
 with `can_revoke` / `can_revoke_grants`; the reads need `idaria_user_id` in the session (`401 auth.required` without).
 Known deviation: see [#2846](https://github.com/byte5ai/idaria/issues/2846). No body carries the secret, sealed material or fingerprint (the route cannot read
 secret material). Revocations are audited `credential.revoke` and `credential.grant_revoke`, names and principals only.
 Other answers: `404 credential.not_found` / `credential.grant_not_found`, `409 credential.already_revoked` /
 `credential.grant_already_revoked`, `500 credential.list_failed` / `credential.revoke_failed`. Accepted: a grant's
-purpose is visible to all operators; an owner who left blocks revocation of their personal credential.
+purpose is visible to all administrators; an owner who left blocks revocation of their personal credential.
 *Source: ADR 0360.*
 Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any operator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session
 

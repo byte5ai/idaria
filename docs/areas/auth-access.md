@@ -6,7 +6,7 @@
 `…/plugin-api/src/accessScopes.ts`, `…/harness-orchestrator/src/{toolAccessScope,turnCallAudience}.ts`,
 `middleware/src/issues/operatorGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
 **Decisions:** [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) access scopes, [ADR-0421](../adr/REDIRECTS.md#0421) CRM writes,
-[ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) credentials stay in the vault
+[ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) secrets stay in the vault
 
 ## The /api gate
 
@@ -14,7 +14,7 @@
 answers; routers with their own `requireAuth` are defence in depth. Only the public-path mount (plugin grants,
 [PLG-47](plugin-platform-access.md#plg-47)) and the `ADMIN_TOKEN` surface sit before it: `mountAdminTokenSurface`
 claims only `/api/admin` requests that present a bearer, audits first, and leaves every other request to the session
-gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC_PATHS` is closed and core-owned, each
+gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC_PATHS` is closed and kernel-owned, each
 entry for a route that authenticates itself: `/api/v1/auth/*` and `/api/auth/*`, the install OAuth callback and the MCP
 OAuth callback (signed single-use `state`), the Bot Framework messaging paths (including the multi-bot Teams spellings),
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
@@ -22,7 +22,7 @@ the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|m
 configuration; entries from a shared path constant match exactly, never by a prefix that catches siblings; plugins never
 extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (registry install, package upload,
 Builder, profile import, runtime admin) is session-gated. Accepted: a self-authenticating route under `/api` is 401 until
-core lists it; paths outside `/api` (`/p/…`, `/diagrams`, `/.well-known/…`) are outside the blanket gate and each mount
+the kernel lists it; paths outside `/api` (`/p/…`, `/diagrams`, `/.well-known/…`) are outside the blanket gate and each mount
 states its own.
 *Source: ADR 0105; ADR 0301; ADR 0411.*
 Tested by: `test/auth/staticPublicPathsClosedSet.test.ts` › 401s {path} with no session · answers 401 rather than 404 — the guard runs before routing · holds exactly one entry per core-owned exemption, and no others · does not exempt plugin routes under /p/ · is what the production accessor returns · takes no configuration that could re-open a path
@@ -42,7 +42,7 @@ plugin, bound or not (a scope the installed manifest does not declare is held by
 admits administrators only; the kernel reports `binding` before `administrator`. Administrators, by keys the kernel
 holds: a `session` route caller always; a `teams-sso` caller when the token's tenant is the instance's Entra sign-in
 tenant, `users` has a row `provider = 'entra'` with `provider_user_id` = the token's `oid`, and that account is active
-and passes the allow-list read against the stored address; a person in a conversation when the turn is a web chat turn
+and passes the allow-list read against the stored address; a person in a chat when the turn is a web chat turn
 and the person is its account, or a Teams participant meeting the same three conditions with the tenant from the
 activity the Teams channel verified; an unattended run's originator when on record as an account that is active and
 passes the allow-list now, or as such a Teams person. So a local-password account is an administrator in the browser and
@@ -59,7 +59,7 @@ Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Team
 
 <a id="aut-51"></a>**AUT-51** — What a scope narrows today: a scoped `session` route admits every account (each is an
 administrator); a scoped `teams-sso` route admits administrators and bound people and refuses every other tenant member;
-a scoped tool passes in a web chat for its account, in a channel conversation only when every person present is bound or
+a scoped tool passes in a web chat for its account, in a channel chat only when every person present is bound or
 an administrator, in an unattended run only when the originator is (so a routine, workflow or key an account set up
 passes today), and a scoped result later only where every reader of the later answer holds it. A route caller without
 the scope gets `403 access.scope_required` (`{ code, message }`, naming no scope or group), also when a handler lets an
@@ -128,13 +128,13 @@ Tested by: none for the write log line and the sales-only login (Odoo configurat
 
 ## Other holdings
 
-<a id="aut-54"></a>**AUT-54** — Credentials stay in the vault and agents never see secrets: the vault lists keys, never
+<a id="aut-54"></a>**AUT-54** — Secrets stay in the vault and agents never see them: the vault lists keys, never
 values, and secrets reach plugin code through `ctx.secrets`, never the model. The credential broker reads agent and
 account from `kernelTurnIdentity()`; only its offer gate may fall back to the turn scope, because it decides nothing. A
 job acting on memory is audited as a job: `systemActor` (`system:<job>`) is audit-only (authorisation still checks the
 owner); the row carries the nil actor uuid with the job label, the reason carries the cosine, and the pair's
 `resolved_by` is `null`.
-The operator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
+The administrator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
 session `sub`, and never returned to the browser (status says `connected` and `login` only). `admin_audit` stays
 append-only. Known deviation: see [#2851](https://github.com/byte5ai/idaria/issues/2851).
 *Source: ADR 0014; ADR 0409 (item 3); ADR 0190 (rule 5); ADR 0069; ADR 0245.*

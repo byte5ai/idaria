@@ -30,7 +30,7 @@ What should back agent memory and retrieval?
 ## Decision
 
 Chosen option: **A**, because it captures both the relationships and the semantics of agent
-memory in one store on standard, operator-friendly Postgres, plugs in as a capability provider,
+memory in one store on standard, administrator-friendly Postgres, plugs in as a capability provider,
 and offers several retrieval paths (similarity, direct query, relationship walk) over one source
 of truth.
 
@@ -47,7 +47,7 @@ lives in the vault rather than in plain configuration. Without a database an in-
 - 🔴 **Bad (accepted residual):** Graph traversal over a relational schema is more work to model
   and tune than in a native graph engine; deep walks need care to stay performant.
 - 🔴 **Bad (accepted residual):** Several read paths (a retrieval helper, a query tool, a
-  query-building sub-agent) mean the system must guide which path fits a question, or recall
+  query-building helper) mean the system must guide which path fits a question, or recall
   becomes inconsistent.
 
 ## Rules
@@ -55,3 +55,5 @@ lives in the vault rather than in plain configuration. Without a database an in-
 The rules that implement this decision: [MEM-1](../areas/memory.md#mem-1).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

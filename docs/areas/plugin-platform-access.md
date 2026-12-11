@@ -16,9 +16,9 @@ the kernel process
 ## Database access
 
 <a id="plg-41"></a>**PLG-41** — A pool-shaped capability (today only `graphPool`) is handed to a plugin
-only with all three: `requires: graphPool@^1`, a `permissions.sql` block, and an operator grant row in
+only with all three: `requires: graphPool@^1`, a `permissions.sql` block, and an administrator grant row in
 `plugin_sql_grants`; otherwise `SqlPermissionError` with reason `undeclared` (the author's fix) or
-`ungranted` (the operator's). `ctx.sql` exists only with declaration and grant, never as a degraded
+`ungranted` (the administrator's). `ctx.sql` exists only with declaration and grant, never as a degraded
 accessor. Bundled plugins pass on dated ramps (`LEGACY_SQL_GRANTS_2026_08_20`, and `graphPool` for
 `@idaria/verifier`, `@idaria/orchestrator-extras`, `@idaria/orchestrator`), consulted only for catalog
 origin `bundled`. The pool is borrowed (PLG-31). Arbitrary SQL by a granted plugin is the consented
@@ -48,7 +48,7 @@ plugin activates, retrying lock contention and an unreachable database.
 
 <a id="plg-44"></a>**PLG-44** — Accepted: a granted plugin holds the shared pool; a bundled one can read and write
 kernel tables, while a plugin that is not bundled gets the SQL table guard, which refuses kernel-table names in its
-statements ([PLG-31](plugin-platform-services.md#plg-31)); only archetype plugins are confined to a schema; this is a rule for the connection the
+statements ([PLG-31](plugin-platform-services.md#plg-31)); only blueprint plugins are confined to a schema; this is a rule for the connection the
 kernel hands out, not a boundary; a slow migration blocks that plugin's activation on the boot path.
 *Source: ADR 0050; ADR 0255.*
 
@@ -88,7 +88,7 @@ parser, for the longest live prefix if it is registered `raw`, limit 512 KB (`PL
 a route may set `bodyLimit`), at least two segments. The static public-path list is a kernel-owned
 literal; plugins never extend it. Accepted: a raw route buffers up to its limit before authentication;
 `custom` is an assertion the kernel cannot check; Express cannot remove a router (a deactivated route
-stays as a 404 pass-through); a same-origin plugin UI rides the operator's cookie; a missing grant, a down
+stays as a 404 pass-through); a same-origin plugin UI rides the administrator's cookie; a missing grant, a down
 store or an inactive plugin all end in 401 or 404.
 *Source: ADR 0052; ADR 0105.*
 
@@ -101,7 +101,7 @@ only when both `req.originalUrl` and `req.baseUrl + req.path` are on it. A close
 transition list (`channelRouteTransition.ts`) matches registrations, not URLs (plugin id, kind, exact
 path or prefix, `GET`/`HEAD`), names the release that moves each entry, only shrinks and is pinned by a
 test: today `@idaria/channel-teams` router `/attachments` and `@idaria/ui-channel` route
-`/idaria-ui/info`. Each channel gets a core API bound to its plugin id; a call stating another id is
+`/idaria-ui/info`. Each channel gets a `CoreApi` bound to its plugin id; a call stating another id is
 refused and logged `[security-audit]`. Everything else a channel serves without a session goes through
 `ctx.routes`. Order per mount: active flag (503 `channel.inactive`, naming no channel) → caller cleared →
 listed path, a stated session or the session check → handler. `registerRoute` and `registerRouter`
@@ -112,12 +112,12 @@ older kernel does not apply the rule; a broad channel router now answers 401 whe
 
 ## Outbound network
 
-<a id="plg-49"></a>**PLG-49** — The operator may add certificates for one host of one installed plugin; an
+<a id="plg-49"></a>**PLG-49** — The administrator may add certificates for one host of one installed plugin; an
 `https` request of that plugin to that host is verified against Node's default store plus those
 certificates, with verification and the name check always on (`rejectUnauthorized: true` on the
 dispatcher; no skip setting), on every port of the host. An entry is one exact host name or IP (no
 wildcard, port, scheme or path) and applies only while the plugin names the host
-(`permissions.network.outbound` with resolved `$config.*` hosts, or operator `host_list` in `allowlist`
+(`permissions.network.outbound` with resolved `$config.*` hosts, or administrator `host_list` in `allowlist`
 mode; `public-web` names nothing; else `400 runtime.tls_trust_host_not_allowed`); an entry whose host is
 no longer named stays stored, unapplied, and shows so. The extra certificates serve only connections to
 that host; a redirect elsewhere uses the default store. Allow-list, host prohibition, model-endpoint block,
@@ -140,7 +140,7 @@ restart in place the view says `restart_pending`. `ctx.net` is not covered.
 
 <a id="plg-51"></a>**PLG-51** — A plugin declares `permissions.network.rate_limit_per_minute` (positive
 integer, capped at 600); without a usable declaration its `ctx.http` budget is 60 requests per minute;
-neither the plugin at run time nor an operator can raise it; a Builder-generated plugin keeps 60. The
+neither the plugin at run time nor an administrator can raise it; a Builder-generated plugin keeps 60. The
 manifest summary shows `network_rate_limit_per_minute` when declared. Known deviation: see [#2798](https://github.com/byte5ai/idaria/issues/2798). Accepted by the owner: whoever holds an added CA's key can impersonate that host to that plugin;
 requests to a trusted host use undici's `fetch` (its `Response` class; a global `FormData` is serialised
 by the kernel); before Node 22.15 `NODE_EXTRA_CA_CERTS` does not count for such a host; the registry file
@@ -152,23 +152,23 @@ can be edited without audit; a higher budget loads the hosts more.
 <a id="plg-52"></a>**PLG-52** — Every plugin's server half runs in the kernel's Node process through
 dynamic `import()` (tool and channel plugins, Builder previews, migrations); no worker, child process or
 isolate. A plugin is trusted code with the kernel's privileges, whatever its arrival path; for
-model-written code the operator's approval is that decision. A plugin can reach the process environment,
+model-written code the administrator's approval is that decision. A plugin can reach the process environment,
 the vault master key, decrypted secrets in memory, the database with the kernel's connection string, the
 data directory and other plugins' objects. The in-process controls (facades, bounded services, grants,
 the database grant, the `ctx.http` allow-list, the egress guard for installed packages, SHA-256 and host
 pins) stop mistakes of honest code, not a malicious plugin; a record that adds such a control says it is
 not isolation. Before a plugin from a publisher other than byte5 can be installed from the default
-registry, a new decision revisits this one, at the latest on 2027-06-07. Accepted by the owner: one
-malicious or compromised plugin, bundled dependency, publish token, registry or ZIP is a full compromise
+source, a new decision revisits this one, at the latest on 2027-06-07. Accepted by the owner: one
+malicious or compromised plugin, bundled dependency, publish token, source or ZIP is a full compromise
 of the instance; a plugin fault is a kernel fault, with no per-plugin resource limits.
 *Source: ADR 0411.*
 
 <a id="plg-53"></a>**PLG-53** — `ToolRegistrationOptions.sideEffects?: 'read' | 'write' | 'none'` is set
 at activation and forwarded onto the native tool entry; a declared effect at run time is not visible in
-a manifest review. A system module brings no model-facing tools: when infrastructure needs one, a
-capability plugin ships it and is granted per agent, and the system module offers the work as a service
+a manifest review. A system function brings no model-facing tools: when infrastructure needs one, a
+capability plugin ships it and is granted per agent, and the system function offers the work as a service
 it requires (for the canvas: `@idaria/canvas-publish`, requiring `canvasPublish@1` from
-`@idaria/ui-orchestrator`). The kernel logs a system module's tool registration once per plugin and tool,
+`@idaria/ui-orchestrator`). The kernel logs a system function's tool registration once per plugin and tool,
 reading the kind from the catalogue, and does not refuse it until the next plugin-api major; the bundled
 memory providers' handler for `memory` stays. The native registry throws on a duplicate tool name.
 `ChatAgent.offeredToolNames()` of `agentEnvelope@1` shows a missing grant. No migration writes grants for
@@ -176,7 +176,7 @@ the split. Before it composes a new view the canvas helper (`@idaria/ui-orchestr
 when the set holds no canvas-output tool (neither `canvas_publish_rows` nor a tool another plugin declares with
 `canvas_output`), no skeleton is composed: the turn runs as a plain chat answer and the canvas says the agent needs
 `@idaria/canvas-publish` installed and granted; deterministic actions, recipe refreshes and in-place turns on an
-existing view keep working (a refresh without an LLM-free recipe ends in a recoverable `surface_error`); an agent
+existing view keep working (a refresh without a model-free recipe ends in a recoverable `surface_error`); an agent
 that cannot name its tools is not gated. Any plugin requiring `canvasPublish@1` can have a dataset's real rows
 resolved into a canvas sentinel in a turn; restricting `privacyRedact` means restricting it too. Accepted: updating
 the helper to 0.7.0 without installing `@idaria/canvas-publish` leaves canvas views unfilled, shown as a hint.

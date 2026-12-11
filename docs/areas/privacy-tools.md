@@ -9,7 +9,7 @@
 
 ## Tool errors
 
-<a id="prv-27"></a>**PRV-27** — One helper (`toolErrorRedaction.ts`) handles every tool error at every seam (orchestrator
+<a id="prv-27"></a>**PRV-27** — One helper (`toolErrorRedaction.ts`) handles every tool error at every seam (agent runtime
 loops, `LocalSubAgent`, `ToolDispatchService`), by provenance, never by the text's shape. A thrown message is never
 forwarded: the model gets `Error: tool \`<name>\` failed with <ErrorClass> (code <code>) [ref <ref>]` (plain-token class
 and code only), plus that the outcome is unknown and a changing call must not be repeated; the full error goes to the log
@@ -17,15 +17,15 @@ under the ref (the turn's correlation id); this holds for a bypassed tool too. A
 `name`) becomes `Error: tool \`<name>\` refused the call: <message>` (one line, control characters stripped, at most 600
 characters; a message with line breaks is withheld) and takes the returned-error policy; a kernel `ctx.http` block the
 tool did not catch is shown readable as "was stopped by idaria" with the outcome-unknown tail. Known deviation: see [#2862](https://github.com/byte5ai/idaria/issues/2862). Returned `Error:` text goes through the provider's `redactToolErrorText` (irreversible `[masked:<type>]`,
-prefix kept: C0 identity types, the operator's terms and C1; dates and amounts stay; independent of `mask_user_prompt`;
+prefix kept: C0 identity types, the administrator's terms and C1; dates and amounts stay; independent of `mask_user_prompt`;
 never extends the turn's map; `withheld` when a span survives or detection fails); it is withheld whole when
 exception-shaped (record echo, stack trace, driver detail line), longer than 4,096 characters, or when the provider cannot
 redact (pre-1.20.0 contract, throws, `withheld`, malformed). Control-flow text is trusted only by provenance: the MCP
 connect prompt passes byte-identical only when minted in the same dispatch; the MCP input sentinel has its own mint; a
 kernel refusal is keyed on a per-dispatch box; anything else prompt-shaped is interned. At each seam the guard runs after
-the operator bypass and before interning, and before an exemption (an exempt tool's error gets no pass). Wrappers that
+the administrator bypass and before interning, and before an exemption (an exempt tool's error gets no pass). Wrappers that
 catch an exception return the same notice through `toolErrorFromException`. Both loops set `is_error` from the `Error:`
-prefix (`TOOL_ERROR_PREFIX`; the sub-agent loop also on a failed postcondition); a policy refusal (audience floor,
+prefix (`TOOL_ERROR_PREFIX`; the helper loop also on a failed postcondition); a policy refusal (audience floor,
 dispatch deadline, replay miss) is such a result, not an exception. Every handled error writes a PII-free
 `toolErrors` receipt entry; a failing write never fails the dispatch. With no privacy provider a thrown message flows
 raw. Accepted: the model explains thrown errors vaguer; long or record-shaped hints are withheld; without a provider the
@@ -51,16 +51,16 @@ Tested by: none for a throw from a bypassed tool and for the bypass-before-guard
 /api/v1/operator/agents/:slug/auto-memory` (`{ enabled }`, strict boolean, `expected_revision` under resource
 `auto_memory`); GET reports what the runtime reads (anything but `true` is off); an unknown slug is 404; a change is
 audited `agent.auto_memory_change` with a `[security-audit]` line. The switch covers every automatic write of a turn's
-content into long-term memory: with it off a turn is written `tailOnly` (the conversation's tail; no embedding, no
+content into long-term memory: with it off a turn is written `tailOnly` (the chat's tail; no embedding, no
 entity anchors, no cross-session recall, never promoted), and the decision at write time governs; fact extraction runs
 only while it reads on (read after the identity guard kept the answer, before the extraction model; a tail-only row is
 never extracted); live auto-promotion reads it before the first graph query; MCP-to-graph ingestion stores memorable
-knowledge only while on, bypassed or not. Every turn path writes through these gates (buffered, streamed, verifier
+knowledge only while on, bypassed or not. Every turn path writes through these gates (buffered, streamed, fact check
 commit-on-delivery, CLI record), and so do fast-lane answers, transcribed recordings (read once per recording), the
 scratch reaper, plan-step summaries (result text only while on) and the startup backfill (a `<!-- tail-only -->` mark;
 a stored tail-only turn stays tail-only on replay). It is read live before each write from the live agent row, no cache,
 and fails closed: only an explicit `true` lets a write run; no reader, no live row, a non-boolean, a failing query or a
-throwing gate are off (logged); an orchestrator without the gate remembers nothing. Accepted by the owner: off also ends
+throwing gate are off (logged); an agent runtime without the gate remembers nothing. Accepted by the owner: off also ends
 cross-session recall of earlier answers; one indexed read per write; a host without a database remembers nothing; the
 switch governs writes, not what is stored; a flip during an extraction does not stop that write.
 *Source: ADR 0428.*
@@ -77,21 +77,21 @@ Tested by: none for the `agent.auto_memory_change` audit row and log line
 
 ## CRM note text
 
-<a id="prv-29"></a>**PRV-29** — Exactly one field may be cleared for CRM note text, and only by the operator: `body` of
+<a id="prv-29"></a>**PRV-29** — Exactly one field may be cleared for CRM note text, and only by the administrator: `body` of
 `mail.message` read through the CRM toolkit's read tool; listing another field that can hold a person needs its own
 record. The plugin pins the read to `crm.lead` and to internal log notes (`mail.mt_note`, `message_type = 'comment'`) on
 every call and drops other rows; it reads only over the second CRM connection, for an agent holding the CRM grant, with
 `search`, `search_read`, `search_count`, `fields_get`, a plain conjunction pinning `model` and `res_id`, filters and
 order only on `id`, `date`, `model`, `res_id`, `message_type`, eight fields (`id`, `date`, `body`, `subtype_id`,
 `message_type`, `author_id`, `model`, `res_id`), `author_id` declared personal, no entity references. The plugin does not
-declare `body` in `piiFields` and ships no entry; the operator's one scoped entry (`<read tool>:mail.message/body`) in
+declare `body` in `piiFields` and ships no entry; the administrator's one scoped entry (`<read tool>:mail.message/body`) in
 `non_personal_fields` releases it, never a legacy entry. Without it `body` stays masked. `mail.message` is a person model,
 so the field is `personal`: never suggested or auto-approved or taken over; release is `confirm` with `override: true`
 ([PRV-30](#prv-30)), basis `operator_override`, audit `privacy.field_override`. The field must be listed first (a read
 while still masked, then a classification run). One C0 identity hit in any note masks the whole column of that result.
 Removing the entry (revert, or deleting the line) masks `body` from the next turn; what was read stays. Up to 25 rows
 reach the model with their cleared values. Every turn where it applied lists it in `operatorClearedFields`. "The model" is
-every model of the turn (fallback, memory extraction, verifier). Accepted by the owner for byte5's instance: note texts
+every model of the turn (fallback, memory extraction, fact check). Accepted by the owner for byte5's instance: note texts
 with names and circumstances reach those models; the technical user's Odoo rights are the bound, not the asking
 person's (who needs no Odoo account), so whoever may talk to the agent reads through it the notes of every lead or
 opportunity the technical user may read, and who may talk to the agent is part of the access decision; summaries are
@@ -113,7 +113,7 @@ Tested by: none in this repo for the plugin's read bounds (`byte5ai/idaria-integ
 non-personal; entries with `[ ] , ; : /`, control or format characters, over 200 characters, past the first 200, or also
 in the tool's `piiFields` do not count; the kernel copies and freezes the list at registration; only plugin tools
 declare. It is a proposal, never an effect: the shield never reads it and a declared column stays masked until the
-operator acts; the page shows `declaredBy` (reason `plugin_declared`). `GET
+administrator acts; the page shows `declaredBy` (reason `plugin_declared`). `GET
 /api/v1/admin/privacy/field-classification/declared` lists declaring plugins with `openFields`, `needsOverride`,
 `needsReview`, `notSeenYet` (names and counts only). `POST …/declared/:pluginId/accept { ids }` (1–5,000 uuids; at most
 500 applied per call) takes over exactly the listed fields the plugin still declares whose status is still `suggested` or

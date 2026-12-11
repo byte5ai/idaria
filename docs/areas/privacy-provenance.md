@@ -1,4 +1,4 @@
-# Privacy — rules (unprotected provenance, encrypted dataset cells, verifier egress)
+# Privacy — rules (unprotected provenance, encrypted dataset cells, fact check egress)
 
 <!-- Part 4 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
@@ -43,14 +43,14 @@ Tested by: none for CLI turn stamping, the clamp-without-guard branch and the ba
 <a id="prv-14"></a>**PRV-14** — A flagged uploaded cell is stored as `enc1:<base64url(iv ‖ tag ‖ ciphertext)>`, AES-256-GCM
 under an HKDF of the dataset secret with its own label, owner id and column name as AAD, a fresh IV per cell. Cleartext
 is read only by `query_dataset` in a turn with a privacy handle (the result is interned; `query_rows` is never
-intern-exempt; failed interning withholds the rows) and by the owner's `GET /api/v1/datasets/:id/rows`; without a guard
+intern-exempt; failed interning withholds the rows) and by the owner's `GET /api/v1/datasets/:id/rows`; without a shield
 cells are re-masked on read (one pseudonym map per page); a reader without the key gets `[verschlüsselt — Schlüssel nicht
 verfügbar]`, never garbage or a throw. Every string column gets a link key `__k_<column>` = HMAC-SHA256(secret, owner
 ‖ "\n" ‖ normalize(raw)) (NFKC, trimmed, whitespace collapsed, lower-cased), 16 hex characters with a digit, seen in
 clear by the model; it is only a join or distinct key: filters on `__k_*` are refused by `query_dataset` and `v4_filter`,
 renaming one to a plain name in `v4_union` is refused, and it cannot be listed as non-personal. A column holding an
 `enc1:` cell is refused for every filter op (`encrypted_column`). The secret is `DATASET_LINK_KEY_SECRET` (verbatim,
-refused if too short), else HKDF-SHA256 from `VAULT_KEY`; the middleware hands its boot vault key to the dataset
+refused if too short), else HKDF-SHA256 from `VAULT_KEY`; the kernel hands its boot vault key to the dataset
 resolvers; no key material is written to a dataset. Accepted: the link key is a deliberate stable handle a filter oracle
 on clear columns can associate; rotating the secret or `VAULT_KEY` makes old ciphertexts unreadable and de-links old
 uploads; names stay clear at rest (masked downstream); rows imported before hold irreversible surrogates.
@@ -64,13 +64,13 @@ Tested by: `test/privacyV4Verbs.test.ts` › refuses eq/in on a `__k_*` column, 
 Tested by: `test/datasetImportNoSecret1546.test.ts` › derives the dataset keys from the dev master key the middleware loaded
 Tested by: none for "no key material in a dataset"
 
-## Verifier egress
+## Fact check egress
 
-<a id="prv-15"></a>**PRV-15** — The answer verifier's model requests run under the turn's privacy view. Before each pass
+<a id="prv-15"></a>**PRV-15** — The fact check's model requests run under the turn's privacy view. Before each pass
 the wrapper holds finalize (`markPrivacyFinalizeHeld`); the pass returns without a receipt and hands over a
-`PrivacyEgressContinuation`; every handed-over pass is finalized exactly once after the verifier's requests, also on
+`PrivacyEgressContinuation`; every handed-over pass is finalized exactly once after the fact check's requests, also on
 errors and abandoned re-entries; a pass that throws or is cut off finalizes itself and keeps its receipt; a streaming
-`done` waits for the verifier when a continuation exists. The extractor sees the wire view (prompt and answer as the
+`done` waits for the fact check when a continuation exists. The extractor sees the wire view (prompt and answer as the
 model had them), admitted without masking again; claims come back with placeholders and are restored server-side.
 `projectVerifierText` masks claim, context and evidence through the turn's map regardless of `mask_user_prompt`. Node
 ids never leave the process (snippets are `ev-1`, `ev-2`, …); behind the shield evidence is capped at 3 snippets ×
@@ -79,7 +79,7 @@ rendered answer's prose is. A contradiction judged on a masked request is `unver
 no correction retry, it cannot stop an answer. Fail closed: a blocked mask or projection sends nothing; a shield without
 a handed-back continuation means no verification and `enforce` withholds the answer; a provider without
 `projectVerifierText` blocks every judge request. The correction hint carries no evidence; if the policy would alter it
-the retry is withheld; a second answer with unresolved placeholders never replaces the first. Verifier spans are booked
+the retry is withheld; a second answer with unresolved placeholders never replaces the first. Fact-check spans are booked
 in `verifierEgress`, one receipt for the turn and its checks. Contradictions stored server-side
 (`verifier_contradictions`) hold restored real values, in the session log's trust zone. Accepted: the judge is weaker on
 masked requests; spelled-out numbers and dates without a year are not compared by value.

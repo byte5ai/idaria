@@ -29,7 +29,7 @@ engine of about 130 MB and per-architecture native modules, which rules out a un
 
 <a id="dsk-2"></a>**DSK-2** — The shell starts the kernel with `NODE_ENV=production`, `HOST=127.0.0.1`,
 `IDARIA_DESKTOP_EMBEDDED=true`, `IDARIA_EMBEDDED_DB=1`, `IDARIA_DB_REQUIRE_SCRAM=1`, `IDARIA_VERSION=v<app version>` and,
-in a packaged app, `BUILT_IN_PACKAGES_DIR=<kernel>/node_modules/@idaria` (so the orchestrator plugin and the kernel
+in a packaged app, `BUILT_IN_PACKAGES_DIR=<kernel>/node_modules/@idaria` (so the agent runtime plugin and the kernel
 share one module instance), all set after `...process.env`, so an inherited value cannot override them. The literal
 loopback `HOST` with `IDARIA_DESKTOP_EMBEDDED` is the desktop exemption of the setup token
 ([AUT-36](auth-api.md#aut-36)); `NODE_ENV=production` makes the password policy `strict`
@@ -99,7 +99,7 @@ merges both (`merge-mac-update-feed.mjs`) and adds `minimumSystemVersion` as a D
 artifact fails the job; `afterPack.js` fails a mac build whose `LSMinimumSystemVersion` does not match that floor. The
 version comes from the tag: `desktop/package.json` stays a placeholder in git, `set-desktop-version.mjs` writes the
 release version before packaging, and CI refuses to build when it did not land. `afterPack` runs
-`check-packaged-runtime.mjs` on every platform, and a release step checks that the middleware's native modules load
+`check-packaged-runtime.mjs` on every platform, and a release step checks that the kernel's native modules load
 under Electron's Node. Accepted by the maintainers: GitHub retires x86_64 macOS runners in August 2027, and the Intel leg
 then goes or moves to a self-hosted runner.
 *Source: ADR 0152; ADR 0372.*

@@ -19,11 +19,11 @@ replace it. An upload is readable only when all hold, else `not_found` without s
 runs in an open agent turn answering a person's channel message, and the turn's agent holds the calling
 plugin (consultations, trigger and routine firings, workflow steps, jobs, routes and callbacks that
 outlive the turn read nothing); (2) a channel adapter stated it and it is bound to that turn's
-conversation; (3) its sender, recorded at binding as the author's conversation principal, is the person
+chat; (3) its sender, recorded at binding as the author's chat principal (`conversationPrincipal`), is the person
 the turn answers (a quote is not rebound; a forward is the forwarder's upload; bindings without a
 recorded sender are not readable); (4) it came with the message the turn answers, or that message
-replied (`replyToMessageId`) to a message this plugin sent through the turn's agent (the operator
-direct-send log); (5) it was bound after the plugin was assigned to the agent; (6) it is neither
+replied (`replyToMessageId`) to a message this plugin sent through the turn's agent (the `operator_direct_sends`
+log); (5) it was bound after the plugin was assigned to the agent; (6) it is neither
 released nor past retention. `turn_upload_window_minutes` (default 0, at most 1,440) widens only (4) to
 the sender's uploads of the last minutes. Without Postgres the answer is `unavailable`.
 *Source: ADR 0415.*
@@ -36,7 +36,7 @@ types, no wildcards; malformed means none) is the consent, with no separate gran
 `not_declared`; with `requires_upload_ingest_off` and the agent's upload ingest on, `model_ingest_on`
 (before `not_found`). A version that newly declares it, widens the types, raises `max_bytes` or drops
 `requires_upload_ingest_off` needs the update confirmation (`adds_turn_uploads`). If the Hub opens to
-other publishers the declaration becomes an operator grant.
+other publishers the declaration becomes an administrator grant.
 *Source: ADR 0415; ADR 0433.*
 
 <a id="plg-77"></a>**PLG-77** — `read` decides `not_found` first, then size against `max_bytes` and 25 MiB
@@ -57,7 +57,7 @@ keeps it for its own lifecycle; failed deletes are retried by the sweep). An upl
 not release ends 14 days after the first read (hourly sweep). `chat_upload_retention_days` (1–365, unset
 by default) ends every bound upload that many days after binding, also for `read_attachment`. What a turn
 learned from a file is memory and untouched. Each read and release writes an audit row (plugin, agent,
-conversation, sender, upload id, size, media type; SHA-256 on reads; the reason on releases; only the
+chat, sender, upload id, size, media type; SHA-256 on reads; the reason on releases; only the
 extension of the name; no bytes). Known deviation: see [#2803](https://github.com/byte5ai/idaria/issues/2803). Uploads, bindings and these rows
 are part of the user purge. `NativeToolCallContext.replyToMessageId` carries the same value as
 `TurnOrigin.replyToMessageId`.
@@ -65,14 +65,14 @@ are part of the user purge. `NativeToolCallContext.replyToMessageId` carries the
 
 <a id="plg-79"></a>**PLG-79** — Exception to two-phase confirmation: attaching a handed-over file to a
 record in an outside system needs no separate confirm step only when all hold: the file is an upload the
-sender made in a private conversation with the agent, read through this service in that sender's turn;
+sender made in a private chat with the agent, read through this service in that sender's turn;
 the target is exactly one record determined without a model's judgement (the upload replies to an agent
 message naming exactly one open record of the sender, or the sender has exactly one open record, or the
 sender picked it in an explicit choice, which is then the confirmation); the tool verified ownership from
 the kernel-stated caller (a model-stated owner, id or "confirmed" counts for nothing); the write only adds
 the file; the agent then names the record recognisably (merchant, date, amount) and offers a tool that
 removes exactly that attachment. Otherwise the tool does not write and returns the choice; a file in a
-group conversation is never written on this ground. Accepted by the owner: "the bytes go nowhere else" is
+group chat is never written on this ground. Accepted by the owner: "the bytes go nowhere else" is
 a plugin-code rule, not kernel-enforced; a steered model can only pass on a file the same person handed
 over in this exchange; a person replying to the wrong reminder attaches the wrong file.
 *Source: ADR 0415.*
@@ -100,10 +100,10 @@ newly declares it needs confirmation (`adds_directory`). Each call writes one lo
 addresses. Without Postgres or a directory source: `no_directory`. Accepted by the owner: a plugin can
 test whether addresses belong to colleagues and learn from `inactive` that a person left (declaration,
 quota and log bound it); aliases and guests do not resolve; answers are as old as the last sync. If the Hub
-opens to other publishers the declaration becomes an operator grant (as for `turnUploads@1`, [PLG-76](#plg-76)).
+opens to other publishers the declaration becomes an administrator grant (as for `turnUploads@1`, [PLG-76](#plg-76)).
 *Source: ADR 0416.*
 
-## Operator direct sends
+## Administrator direct sends
 
 <a id="plg-82"></a>**PLG-82** — `operatorDirectSend@1` (`send(request)`, `policy()`) is a facade bound to the
 calling plugin; the kernel's own code has no grant. A request names `agentSlug`, channel type, a recipient
@@ -111,7 +111,7 @@ as directory `personId` (a UUID; never a channel id, address or principal), text
 `idempotencyKey` (1–200), optionally `dryRun` and `purpose` (`^[a-z0-9_-]{1,64}$`). The text goes out as
 plain text (control and invisible characters removed, HTML and Markdown escaped, bare links kept). A
 plugin requests `permissions.direct_messages: { channels, reason }` (at most 8 channels, reason at most
-500 characters); the operator grants on the plugin's consent surface with a policy: `channel_types` and
+500 characters); the administrator grants on the plugin's consent surface with a policy: `channel_types` and
 `agents` (none ticked by default, at most 8 and 20); `recipients` `list` (default, empty, at most 1,000
 people) or `directory` (which requires `daily_limit_total`, at most 2,000); `daily_limit_per_recipient`
 per agent and local day (default 1, at most 5); `rate_per_minute` (default 30, at most 120); `window`
@@ -152,14 +152,14 @@ the channel plugin's bounded sentence. `delivered.messageId` is what a reply car
 `replyToMessageId`. A delivered send creates only its log row (no subscription, scope or membership).
 `operator_direct_sends` stores every decided request (plugin, agent, channel, person, time, outcome,
 message id, dry-run flag, `purpose`, key hash, content hash; run and step from the kernel's action
-context; never the text), is the source of counts, idempotency and the operator's list (`GET
+context; never the text), is the source of counts, idempotency and the administrator's list (`GET
 /installed/:id/direct-sends`), is kept 90 days and is purged with the person. Without a directory:
 `unavailable`; without Postgres: `not_granted`. Known deviations: see [#2804](https://github.com/byte5ai/idaria/issues/2804), [#2806](https://github.com/byte5ai/idaria/issues/2806). `@1` sends text only.
 *Source: ADR 0420.*
 
 <a id="plg-85"></a>**PLG-85** — Plugin-code rule: neither recipient nor text of a direct send comes from a
 model's or an agent step's output; recipients come from the connected system and the directory, text
-from operator-set templates and that data. Known deviation: see [#2807](https://github.com/byte5ai/idaria/issues/2807). Accepted by the owner: inside the policy the plugin decides
+from administrator-set templates and that data. Known deviation: see [#2807](https://github.com/byte5ai/idaria/issues/2807). Accepted by the owner: inside the policy the plugin decides
 the text (misleading text with a link, once a day per allowed person) and the kernel does not review it;
 `in_model_turn` does not prove no model influenced a send; a deferred message needs a caller that comes
 back; after a crash mid-send that message is `outcome_unknown` and not resent; on Teams a first contact
@@ -195,7 +195,7 @@ one log line (tool, plugin, route `model_loop`, `helper`, `tools_invoke`, `fast_
 caller), folded per tool, route and caller for an hour except `handler_gate`. Runs are recorded only in
 `conductor_runs` and `conductor_run_steps`. Adding the flag needs no confirmation; removing it needs
 `removes_conductor_only` naming the agents that would gain the tool, on every version-changing path, and
-an unattended reconcile does not activate the version until an operator confirms. A plugin declaring it
+an unattended reconcile does not activate the version until an administrator confirms. A plugin declaring it
 sets its `compat` minimum to the checking kernel and keeps its own refusal until then. MCP and webhook
 actions are not plugin tools. `conductor_only` says who dispatches, not what the input holds.
 The flag binds the kernel's dispatch only: the handler is the plugin's function, and a job, route or other tool

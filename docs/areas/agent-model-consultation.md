@@ -15,7 +15,7 @@ guard
 <a id="agt-56"></a>**AGT-56** — An agent reaches another agent's envelope only by consultation: the
 harness tool `consult(agent, request)`. Depth is at most 1 (no consultation inside a consultation
 run); per-turn and per-day budgets apply (the day budget is atomic with the call ledger
-`agent_consultation_calls`); a call times out (default 120 s). Facilitators neither consult nor are
+`agent_consultation_calls`); a call times out (default 120 s). Moderators neither consult nor are
 consulted.
 *Source: ADR 0018.*
 
@@ -23,9 +23,9 @@ consulted.
 needs both switches, `may_consult` on the asker and `consultable` on the target (both default off),
 and a directed grant `agent_consultation_grants (from_agent_id, to_agent_id, channel_scope,
 allowed_capabilities, memory_access, disclosure, max_calls_per_turn, max_calls_per_day)`. Grants are
-operator-managed, audited on both agents (`agent.consultation_change`) and read fresh per call, so
+administrator-managed, audited on both agents (`agent.consultation_change`) and read fresh per call, so
 a revocation takes effect on the next call. `allowed_capabilities` defaults to none; `memory_access`
-is `none` (default) or `discreet`. A facilitator can neither hold nor be the target of a grant
+is `none` (default) or `discreet`. A moderator can neither hold nor be the target of a grant
 (`409 archetype_omits`). Conductor discussions and relays need the same grants (see the conductor
 spec).
 *Source: ADR 0018.*
@@ -50,10 +50,10 @@ answer. Outside a team the wire answer is also the `redacted` view the people se
 *Source: ADR 0018; ADR 0432 items 2, 4, 5.*
 
 <a id="agt-61"></a>**AGT-61** — Precondition, checked before B runs and before any budget is used: B is
-connected to A's conversation when (a) it is the web chat of a signed-in account (a routine
-delivering into the web chat does not count), or (b) it is a group conversation in a messenger
+connected to A's chat when (a) it is the web chat of a signed-in account (a routine
+delivering into the web chat does not count), or (b) it is a group chat in a messenger
 whose channel posts as a named identity (`supports.asChannelKey`), B has its own provisioned bot
-and that bot is in the conversation (Teams: a row in `teams_conversation_refs`; other channels: the
+and that bot is in the chat (Teams: a row in `teams_conversation_refs`; other channels: the
 bot can read the roster as itself). Everything else, and everything undeterminable, is not
 connected. The shared default bot is never an identity of its own; there is no consultation in a
 one-to-one messenger chat, and an instance with one Teams bot has none in Teams (accepted).
@@ -89,11 +89,11 @@ post does not arrive, A gets neither B's text nor its labels and the failure lin
 answer (a partial split delivery says so). What B's bot posts for B is a first-person kernel
 template; a third-person line about B appears only with A's answer. A failure is never dropped,
 also when A's answer is withheld; B's words never go out under A. An answer refused by B's own
-identity guard or verifier is a failure.
+identity guard or fact check is a failure.
 *Source: ADR 0379 item 6.*
 
-<a id="agt-66"></a>**AGT-66** — One request, one set of contributions: a verifier re-entry replays
-`consult` without running it; a verifier-blocked answer keeps the contributions; an answer refused
+<a id="agt-66"></a>**AGT-66** — One request, one set of contributions: a fact-check re-entry replays
+`consult` without running it; an answer the fact check blocked keeps the contributions; an answer refused
 by discretion keeps only the failure lines.
 *Source: ADR 0379 item 7.*
 
@@ -135,11 +135,11 @@ stands more than 2,000 characters back reaches the judge without that sentence.
 *Source: ADR 0383.*
 
 <a id="agt-71"></a>**AGT-71** — A draft the identity guard blocks gets one rewrite before the notice.
-Before a turn ends with text (not silence, a tool call or the forced last round) the orchestrator
+Before a turn ends with text (not silence, a tool call or the forced last round) the agent runtime
 asks the turn's `AnswerRecordGate` (`offerIdentityRewrite`). Streaming checks what the sentence
 gate decided plus the held tail (or the whole draft if nothing streamed through the gate);
 non-streaming checks the whole draft and reuses a pass for the same delivered text. Only `blocked`
-is rewritten; `unavailable` keeps the notice. One rewrite per turn, also across verifier re-entries;
+is rewritten; `unavailable` keeps the notice. One rewrite per turn, also across fact-check re-entries;
 none once the turn has run 60 s (`IDENTITY_REWRITE_MAX_TURN_MS`) or used its budget. The rewrite
 passes the guard like any answer (the judge is not told it is a rewrite); a second block sends the
 notice.
@@ -155,7 +155,7 @@ draft is retracted first (`text_retract`), the gate restarts, and the client end
 only. The record carries the delivered or withheld rewrite's verdict with `firstDraft` (`outcome:
 'blocked'`, layer, latency, rule); the log names `rewrite=asked`, `rewrite requested`, and
 `rewrite=kept` or `rewrite=withheld`; a withheld rewrite stays out of memory like a withheld draft.
-Accepted: one more model round and guard check per blocked turn; the fast lane, facilitators and
+Accepted: one more model round and guard check per blocked turn; the fast lane, moderators and
 fixed answers keep the straight-to-notice path.
 *Source: ADR 0391 items 5–7.*
 
@@ -163,7 +163,7 @@ fixed answers keep the straight-to-notice path.
 
 <a id="agt-73"></a>**AGT-73** — Labels are set at every entry point: memory entries (context tier and
 key plus the labels of their sources), capability results (source system, grant, principals, field
-classification), messages (conversation and members) and contributions of other agents (their
+classification), messages (chat and members) and contributions of other agents (their
 labels). Label kinds are `context`, `source`, `classification` and `access_scope`. Instructions and
 skills carry no label. Known deviation: see [#2777](https://github.com/byte5ai/idaria/issues/2777).
 *Source: ADR 0019; ADR 0424 point 10.*
@@ -177,9 +177,9 @@ never redacted afterwards.
 *Source: ADR 0019; ADR 0431.*
 
 <a id="agt-75"></a>**AGT-75** — The deterministic flow rule at every egress: `people` (every reader of
-the target conversation may know it, under the audience floor; a source read through the agent's
+the target chat may know it, under the audience floor; a source read through the agent's
 team must still be reachable, else `team_source_unreachable`); `agent` (the receiver's grants and
-every reader of its conversation); `memory` (every reader of the target tier, the context-memory
+every reader of its chat); `memory` (every reader of the target tier, the context-memory
 ACL write rules); `integration` (the integration's declared readership; an undeclared integration
 gets no restricted or classified data).
 *Source: ADR 0019; ADR 0387 item 9.*
@@ -193,13 +193,13 @@ default to `none`.
 *Source: ADR 0019.*
 
 <a id="agt-77"></a>**AGT-77** — Every blocked and allowed cross-context flow is audited with labels,
-never with content. Accepted by the owner: transitive labels make long conversations progressively
-stricter; operators must declare integration readership to send restricted data out.
+never with content. Accepted by the owner: transitive labels make long chats progressively
+stricter; administrators must declare integration readership to send restricted data out.
 *Source: ADR 0019.*
 
 <a id="agt-78"></a>**AGT-78** — Only in a team consultation (lead → direct member) whose member can
 write: the member starts with the lead's label set minus every `context` label whose key is not the
-current conversation (`request.contextKey`); `source` and `classification` labels stay; without a
+current chat (`request.contextKey`); `source` and `classification` labels stay; without a
 current key nothing is dropped. "Can write" means the member holds at least one enabled plugin
 grant whose manifest declares a tool with `side_effects: write`, read fresh per call from the
 manifest; base modules, switched-off grants, plugins without declared effects or not in the catalog
@@ -209,7 +209,7 @@ not offered in a consultation run. This exception covers this one egress and is 
 *Source: ADR 0431 items 1–3.*
 
 <a id="agt-79"></a>**AGT-79** — The inbound check runs first, on the full set; knowledge from another
-conversation passes only when every reader of this room may know it, else `readers_not_covered`.
+chat passes only when every reader of this room may know it, else `readers_not_covered`.
 The writing member is asked with the lead's wording, except where [AGT-92](agent-model-teams.md#agt-92) applies. When labels were
 dropped, one discretion audit row records `egress: 'agent'`, `allowed: true`, the member slug, the
 dropped label ids and `violations: write_member_current_conversation`. Everything else of the run is
@@ -233,15 +233,15 @@ entries per turn. The entry is written only when the turn keeps a label set; it 
 the people egress refuses; an answer the identity guard withheld loses its text and keeps the entry.
 *Source: ADR 0390 items 1, 3.*
 
-<a id="agt-115"></a>**AGT-115** — Only the context tail of the same conversation shows the entry, under
+<a id="agt-115"></a>**AGT-115** — Only the context tail of the same chat shows the entry, under
 its turn and apart from the agent's answer, framed as the colleague's own message and data, not the
 agent's words (wording indented, at most 1,500 characters; in compact mode, above 100 candidates, 160
 characters on one line). An entry without wording says the message was delivered and is not
-readable. Recall from other conversations never shows it. The tail shows an entry only under a turn
+readable. Recall from other chats never shows it. The tail shows an entry only under a turn
 whose label set is known (a failed lookup shows none); those labels join the reading turn, and
 [AGT-93](agent-model-teams.md#agt-93) applies to `viaTeam` sources. When the tail shows a wording, the judge gets it as one extra
 `teamKnowledge` piece ("Earlier message of <name> in this conversation", newest first, cut at
-8,000 characters). A verifier re-entry that replays `consult` adds the labels the first run added.
+8,000 characters). A fact-check re-entry that replays `consult` adds the labels the first run added.
 Nothing else changes: no agent receives another agent's channel messages, and replayed
 `priorTurns` hold only the agent's own exchanges.
 *Source: ADR 0390 items 4–7.*

@@ -16,10 +16,10 @@ or an unknown or unattributable bot → refused; a known bot → the step's agen
 trigger started from a channel stays bound at every hop, and an undefined origin fails closed. The trigger is read once per
 drive; a run that cannot be read back counts as not channel-triggered. Channel triggers are events (and webhook event ids)
 with the `teams.` prefix. One owner resolution serves both directions (`channelBotOwnership.ts`): a provisioned identity
-always wins; the only other owned bot is the configured default bot, resolved through the conversation's binding, then the
+always wins; the only other owned bot is the configured default bot, resolved through the chat's binding, then the
 registry; a provisioned bot whose agent is not active, and any other unknown bot, is refused; an agent speaks through its
 own bot or the default bot only when it resolves to this agent. An agent step is a consultation
-(`assertArchetypeAllows(agent, 'consultation')`), so an archetype without it cannot run as a step. Action and human steps
+(`assertArchetypeAllows(agent, 'consultation')`), so a blueprint without it cannot run as a step. Action and human steps
 are not bound by the origin rule. Accepted: a channel-triggered workflow cannot hand the request to a second agent; a
 channel plugin omitting the bot id gets every agent step refused.
 *Source: ADR 0127; ADR 0435.*
@@ -56,7 +56,7 @@ run references. `listOwnRuns` and `saveRunState` let a creator read back its act
 state blob, filtered by owner in SQL; a write to a foreign, terminal or reaped run updates nothing.
 `conductorEphemeralRuns` compares the supplied `agentId` with the caller's plugin id for owner-scoped methods (a mismatch
 answers like an unknown run); `createEphemeralRun` and `poke` pass through, a create mismatch is logged. An ephemeral
-attachment binds one conversation to one such workflow and is released by the reap. Accepted: a run inside a step at
+attachment binds one chat to one such workflow and is released by the reap. Accepted: a run inside a step at
 expiry ends only at the next boundary; a plugin can spend another agent's creation quota (only logged); a new kind of
 generated process needs a kernel release.
 *Source: ADR 0129.*
@@ -65,7 +65,7 @@ generated process needs a kernel release.
 
 <a id="con-13"></a>**CON-13** — An await is a row (`conductor_awaits`) opened when the run parks and closed by one
 conditional `UPDATE … WHERE status = 'waiting'`; response and deadline race on it. Principals are `user:<id>` (trimmed,
-lower-cased) or `role:<key>` (trimmed); roles are late-bound, their holders resolved at dispatch, every reminder and every
+lower-cased) or `role:<key>` (trimmed); groups are late-bound, their holders resolved at dispatch, every reminder and every
 response through the `RoleHolderRegistry` (local source `conductor-local`, which external sources cannot shadow). A partial
 lookup is never a conclusion: with a source unavailable `quorum: 'all'` does not complete and an empty list does not mean
 nobody; the run waits for its deadline (inbox and reminders may use the shrunken list). Only a current holder may answer
@@ -119,12 +119,12 @@ User templates are versioned append-only with a review status; `shared`, `pendin
 author-only (`403 conductor.template_forbidden`). Every person slot must be mapped at instantiation (`400
 conductor.template_slot_mapping_incomplete`); derivation gives each source principal a neutral key, suggests an unused
 slug and returns action steps whose input holds an HTTP(S) URL. Review: author approval is `403
-conductor.template_self_approval_forbidden` when another active operator exists (a single operator may self-approve,
+conductor.template_self_approval_forbidden` when another active administrator exists (a single administrator may self-approve,
 recorded as `selfReview`); submit, approve and reject compare status and version atomically and are audited; a stale
 reviewed version is `409` (without `reviewedVersion` the version observed in the request is reviewed); a new version
 returns to `private`. Telemetry of instantiation is anonymous and append-only; a workflow keeps its template id and version
 for an "update available" hint. Accepted: several placeholder syntaxes; pinned install-local refs do not travel; an
-unavailable second operator delays sharing.
+unavailable second administrator delays sharing.
 *Source: ADR 0132; ADR 0252; ADR 0253.*
 
 ## Schedules

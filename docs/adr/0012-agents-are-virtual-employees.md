@@ -33,11 +33,11 @@ Chosen option: **A**, because only A makes "who answers" a property of routing i
 behaviour, and there were no customer installations yet, so the change could be made cleanly.
 
 The agent is the only actor: a virtual colleague with identity, personality, instructions,
-boundaries, model policy, capability grants, memory and channel identities. Only agents and
+boundaries, model policy, capability grants, memory and bots. Only agents and
 `system` speak to people. Below them runs the management layer (routing, identity, permissions,
-discretion, privacy shield, scheduling, audit, Conductor); it never answers, has no persona and
+discretion, Privacy Shield, scheduling, audit, Conductor); it never answers, has no personality and
 never uses a model to choose who answers. "Orchestrator" is no longer a product term. Routing is a
-fixed order: explicit addressing, the sender's stored selection, the conversation's binding, the
+fixed order: explicit addressing, the sender's stored selection, the chat's binding, the
 default-agent table (a fresh instance starts with its instance entry `off`), and otherwise a
 `system` notice. Availability (who may use an agent, where) is checked before every turn, explicit
 addressing included, and a fresh agent is available to nobody. Three later decisions add bounded
@@ -48,7 +48,7 @@ along with its lead into a room (ADR 0386), and the people an inviter gave an ag
 A disabled, deleted, unavailable or failing agent produces a `system` notice naming the agent and
 the reason; there is never a silent fallback, and a deleted agent leaves a tombstone. Direct Line,
 the fallback agent's special role and the delegating default identity are gone. What was worth
-keeping lives on inside one agent's envelope: sub-agents as internal helpers, persona skills as
+keeping lives on inside one agent's envelope: sub-agents as helpers, persona skills as
 working modes, the fast path as the agent's fast lane
 ([ADR 0016](0016-least-privilege-and-the-agent-envelope.md)). Every answer is stamped with its
 speaker ([ADR 0013](0013-speaker-stamping-and-identity-guard.md)); agents work together only by
@@ -63,7 +63,7 @@ consultation ([ADR 0018](0018-consultation-instead-of-delegation.md)).
 - 🔴 **Bad:** A large rewrite of routing, prompt assembly, onboarding and every UI that said
   "Orchestrator".
 - 🔴 **Bad (accepted residual):** Users who relied on "ask the one bot anything" must know which
-  colleague to address, or an operator must configure default agents.
+  colleague to address, or an administrator must configure default agents.
 - 🔴 **Bad (accepted residual):** No compatibility layers, deprecation periods or upgrade paths for
   customers, because none existed; only the instances byte5 runs live get expand/contract schema
   changes.
@@ -73,3 +73,5 @@ consultation ([ADR 0018](0018-consultation-instead-of-delegation.md)).
 The rules that implement this decision: [AGT-1](../areas/agent-model.md#agt-1), [AGT-2](../areas/agent-model.md#agt-2), [AGT-3](../areas/agent-model.md#agt-3), [AGT-4](../areas/agent-model.md#agt-4), [AGT-5](../areas/agent-model.md#agt-5), [AGT-6](../areas/agent-model.md#agt-6), [TRN-35](../areas/turn-pipeline-origin.md#trn-35), [DEP-14](../areas/deployment.md#dep-14).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

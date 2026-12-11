@@ -1,4 +1,4 @@
-# Memory — rules (dataset date ranges, process ids, appends, conversation purge, chat ids, plugin memory labels)
+# Memory — rules (dataset date ranges, process ids, appends, chat-history purge, chat ids, plugin memory labels)
 
 <!-- Part 5 of the memory spec; see memory.md for the parts. -->
 
@@ -48,9 +48,9 @@ append; the session lock is per process (two processes can lose an append); a de
 dropped by the next client PUT.
 *Source: ADR 0322.*
 
-## Conversation purge on deletion
+## Chat-history purge on deletion
 
-<a id="mem-31"></a>**MEM-31** — Deleting a web chat or a routine purges its conversation history in the graph.
+<a id="mem-31"></a>**MEM-31** — Deleting a web chat or a routine purges its chat history in the graph.
 `ConversationHistoryPurgeFilter.conversationScopes` takes unqualified scope keys (a node matches its bare key or
 `<agent>::<key>`; an empty list selects nothing) and runs through the same selection as the Danger-Zone purge (turns,
 runs, invocations, tool calls, plans and steps, facts derived only from those turns, the session once it has no turn

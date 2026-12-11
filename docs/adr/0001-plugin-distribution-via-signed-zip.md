@@ -1,4 +1,4 @@
-# 0001 — Plugins are distributed as SHA-256-pinned ZIP packages through dumb registries
+# 0001 — Plugins are distributed as SHA-256-pinned ZIP packages through dumb plugin sources
 
 - **Date:** 2026-06-03
 - **Deciders:** Core maintainers
@@ -7,7 +7,7 @@
 ## Context
 
 idaria is extended by plugins (capabilities, channels, integrations) that the kernel loads at run
-time. Operators must discover, install and update them, third-party and private ones included,
+time. Administrators must discover, install and update them, third-party and private ones included,
 without rebuilding or redeploying the kernel, and must be able to run the whole system, plugin
 distribution included, without a vendor-controlled service. Plugins are not all JavaScript
 libraries, and an install must be checkable: the bytes installed are the bytes published.
@@ -16,10 +16,10 @@ How is a plugin packaged, distributed and installed?
 
 ## Considered Options
 
-- **A — ZIP packages from a dumb registry, checked by a smart client in the kernel:** the plugin is
-  built into one ZIP whose manifest carries id, version, licence and author; a registry serves bytes
-  plus an index; the kernel checks the SHA-256 the index lists and installs. Registries are
-  admin-managed and can be stacked (public plus private).
+- **A — ZIP packages from a dumb plugin source, checked by a smart client in the kernel:** the plugin is
+  built into one ZIP whose manifest carries id, version, licence and author; a source serves bytes
+  plus an index; the kernel checks the SHA-256 the index lists and installs. Sources are
+  administrator-managed and can be stacked (public plus private).
 - **B — npm discovery and install at run time:** lost because it couples the product to npm's
   availability and trust model, excludes non-JavaScript and closed plugins, and installing arbitrary
   npm trees at run time is a large, hard-to-audit supply-chain surface.
@@ -29,12 +29,12 @@ How is a plugin packaged, distributed and installed?
 
 ## Decision
 
-Chosen option: **A**, because the registry stays trivial to self-host (anything that serves bytes,
+Chosen option: **A**, because the source stays trivial to self-host (anything that serves bytes,
 object storage or a local directory, will do), it is neutral to the language a plugin is written in,
 private plugins work by construction, and the integrity check does not depend on npm.
 
 A plugin is a ZIP with its dependencies vendored; installing it is one download plus unpack, with no
-dependency resolution at install time. The registry only serves bytes and an index; verification and
+dependency resolution at install time. The source only serves bytes and an index; verification and
 unpack live in the kernel. A download is accepted only when its SHA-256 matches the index. "Signed"
 in this record's original wording means pinned by SHA-256: there is no publisher signature and no
 trust root, and the catalogue and the store page show every plugin as unsigned. Publisher-signed
@@ -45,13 +45,13 @@ version.
 ## Consequences
 
 - 🟢 **Good:** Installing is a single checked download plus unpack.
-- 🟢 **Good:** Private and commercial plugins are first-class: they live in a registry the operator
-  controls, next to the public one, and the hosted hub and an air-gapped install use the same
+- 🟢 **Good:** Private and commercial plugins are first-class: they live in a source the administrator
+  controls, next to the public one, and the idaria Hub and an air-gapped install use the same
   mechanism.
-- 🔴 **Bad (accepted residual):** Integrity rests on the SHA-256 in the registry index and on the
-  transport, without a publisher signature. The download is pinned to the registry's host and port,
-  not its scheme: an `http://` registry, or an `http://` download URL listed by an `https://`
-  registry, is fetched in clear, with the registry's bearer token when one is configured.
+- 🔴 **Bad (accepted residual):** Integrity rests on the SHA-256 in the source index and on the
+  transport, without a publisher signature. The download is pinned to the source's host and port,
+  not its scheme: an `http://` source, or an `http://` download URL listed by an `https://`
+  source, is fetched in clear, with the source's bearer token when one is configured.
 - 🔴 **Bad (accepted residual):** Plugin authors must run a packaging step that vendors dependencies
   into the ZIP instead of relying on a package manager to resolve them.
 - 🔴 **Bad (accepted residual):** Authors and tooling must treat the manifest as the source of truth
@@ -64,3 +64,5 @@ The rules that implement this decision: [PLG-1](../areas/plugin-platform.md#plg-
 [WUI-17](../areas/web-ui-plugins.md#wui-17).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

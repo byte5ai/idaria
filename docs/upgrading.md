@@ -365,14 +365,14 @@ bump: it holds the data volume, exactly as with the compose stack.
 and for plugin authors who still declare it.
 
 - **Check before you update.** Since v0.210.0 an installed package of kind `extension` kept
-  running as legacy, read as a system module. That ends: the kernel no longer knows the kind.
+  running as legacy, read as kind `system-module`. That ends: the kernel no longer knows the kind.
   Such a plugin does not start after the update. The store still lists it, as installed and
-  not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the LLM
+  not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the model
   plugins (`idaria-llm-anthropic`, `-openai`, `-mistral`, `-minimax`, `-ollama`,
   `-seibertgpt`), the instance has no model until you install its current version.
   On the plugin page these plugins carry the "Legacy" chip (as do plugins of kind `agent`,
   which this change does not touch). Update each one of kind `extension` to its
-  current version (kind `model` for the LLM plugins, `system-module` for the Dev Platform and
+  current version (kind `model` for the model plugins, `system-module` for the Dev Platform and
   the UI orchestrator) **before** you update the kernel. Its configuration, secrets and
   grants stay.
 - **After the update**, a plugin that was missed is repaired the same way: install the
@@ -395,7 +395,7 @@ and for plugin authors who still declare it.
      uninstall alone leaves the package in place and the id stays blocked, also after a
      restart. Removing it while the plugin is installed is refused with 409
      `package.still_installed`.
-  4. Install the built-in plugin from the store, or restart the middleware, then enter the
+  4. Install the built-in plugin from the store, or restart the kernel, then enter the
      settings and give the grants again.
   Uploading a current version instead is not possible under such an id
   (`package.id_conflict_bundled`) unless `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1` is set.

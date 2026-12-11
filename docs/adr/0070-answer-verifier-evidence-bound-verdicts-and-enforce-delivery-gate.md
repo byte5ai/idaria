@@ -1,4 +1,4 @@
-# 0070 — The answer verifier binds verdicts to evidence; `enforce` is a delivery gate that fails closed
+# 0070 — The fact check binds verdicts to evidence; `enforce` is a delivery gate that fails closed
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; implemented in #1267 (honest states, enforce buffering), #1367
@@ -9,19 +9,19 @@
 ## Context
 
 An agent's answer can state amounts, dates, record references and totals that no tool result backs.
-The answer verifier checks an answer after the turn. The drivers: "the verifier could not check"
+The fact check tests an answer after the turn. The drivers: "could not be checked"
 must never read as "checked and found nothing wrong"; a refuted answer must not reach the user when
-the gate is on, while an unconfirmed answer is not a wrong one; the verifier must be calibratable in
+the gate is on, while an unconfirmed answer is not a wrong one; the fact check must be calibratable in
 production without touching delivery; rows the Privacy Shield rendered on the server are system
-data, not model claims; and the verifier is optional, so an install without it keeps answering.
+data, not model claims; and the fact check is optional, so an install without it keeps answering.
 
 What may a verdict claim, what does the user receive while and after the check runs, and what
-happens when the verifier itself cannot run?
+happens when the fact check itself cannot run?
 
 ## Considered Options
 
 - **A — Evidence-bound verdicts, `shadow` observes, `enforce` gates:** `enforce` holds every answer
-  until the verdict and withholds it on a contradiction or an unavailable verifier.
+  until the verdict and withholds it on a contradiction or an unavailable fact check.
 - **B — Advisory only:** always deliver and attach a badge; no latency and nothing withheld, but
   lost because a refuted figure reaches the user with a small badge next to it.
 - **C — Strict gate:** deliver only fully confirmed answers; the strongest guarantee, but lost
@@ -31,7 +31,7 @@ happens when the verifier itself cannot run?
 ## Decision
 
 Chosen option: **A**, because its states are honest, it fails closed where it matters, and `shadow`
-lets operators calibrate the verifier before it affects delivery.
+lets administrators calibrate the fact check before it affects delivery.
 
 What is true now: hard claims are re-checked against the source system and soft claims are judged
 against the evidence; contradictions found without extraction block on every path. A verdict is
@@ -40,11 +40,11 @@ verified, `approved_with_disclaimer` when only part was checked, `skipped` when 
 checked, `unavailable` when extraction failed; the badge comes from the claims, not the status.
 `shadow` is the default: the answer goes out unchanged and the verdict follows. In `enforce` the
 answer is held until the verdict, with only a closed list of progress and liveness events passing;
-a refuted answer or one the verifier could not check is withheld and replaced by a notice. A
+a refuted answer or one that could not be checked is withheld and replaced by a notice. A
 contradiction buys at most one correction retry. Control-flow outputs (choice cards, forms, slot
 pickers, consent prompts, degraded turns) pass without a verdict; a privacy-rendered answer is
-judged by its model's prose, and an answer the verifier may not see behind the Privacy Shield is
-withheld. The verifier capability is published only when enabled and configured.
+judged by its model's prose, and an answer the fact check may not see behind the Privacy Shield is
+withheld. The fact-check capability is published only when enabled and configured.
 
 ## Consequences
 
@@ -66,3 +66,5 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 [TRN-4](../areas/turn-pipeline.md#trn-4), [TRN-5](../areas/turn-pipeline.md#trn-5).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

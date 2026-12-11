@@ -1,7 +1,7 @@
 # Agent model — rules (core)
 
 <!-- Part 1 of the agent-model spec. Parts: agent-model.md (core: agents, routing, identity,
-archetypes, envelope, triggers, routines, configuration), agent-model-consultation.md
+blueprints, envelope, triggers, routines, configuration), agent-model-consultation.md
 (consultation, discretion, identity judge), agent-model-teams.md, agent-model-rooms.md
 (co-invitation, room access), agent-model-workforce.md (workforce plans, broad reach),
 agent-model-access.md (tool grants, access scopes, CRM writes). Rule ids are unique
@@ -23,14 +23,14 @@ consultation tool, discretion), `middleware/src/agents`, `middleware/src/trigger
 
 <a id="agt-1"></a>**AGT-1** — The agent is the only actor: only agents and `system` speak to people.
 Below the agents runs the management layer (routing, identity, permissions, discretion, Privacy
-Shield, scheduling, audit, Conductor). It never answers, has no persona and never uses a model to
+Shield, scheduling, audit, Conductor). It never answers, has no personality and never uses a model to
 choose who answers. "Orchestrator" is not a product term; it survives only as the package name
 `harness-orchestrator`.
 *Source: ADR 0012 items 1–2.*
 
-<a id="agt-2"></a>**AGT-2** — Routing (INV-1), first match decides: explicit addressing (own channel
-identity, mention, explicit agent id or selection, API slug) → the sender's stored selection for
-the conversation → the conversation's binding → the default-agent table ((user, channel), (user),
+<a id="agt-2"></a>**AGT-2** — Routing (INV-1), first match decides: explicit addressing (own bot,
+mention, explicit agent id or selection, API slug) → the sender's stored selection for
+the chat → the chat's binding → the default-agent table ((user, channel), (user),
 (channel), instance; the first existing entry wins, `off` included; each entry names an agent or
 is `off`) → a `system` notice. A fresh instance starts with the instance entry `off`.
 *Source: ADR 0012 item 3.*
@@ -53,14 +53,14 @@ silent fallback to another agent.
 
 <a id="agt-5"></a>**AGT-5** — Deleting an agent keeps a tombstone; bindings and default entries keep
 pointing at it; a tombstone cannot be restored. Gone for good: Direct Line (`#token`, sticky mode),
-a fallback agent with a special role, the seeded "Standard Orchestrator" and a delegating default
+a fallback agent with a special job, the seeded "Standard Orchestrator" and a delegating default
 identity text.
 *Source: ADR 0012 items 5–6.*
 
-<a id="agt-6"></a>**AGT-6** — Internal helpers (DB sub-agents, `agent_subagents`) run strictly inside
+<a id="agt-6"></a>**AGT-6** — Helpers (configured helpers, `agent_subagents`) run strictly inside
 their agent's envelope: same or narrower grants and memory scope, a model the agent's policy
 allows, the agent's budget, no name towards people, shown in the trace as the agent's own work,
-never listed as consulted agents. Persona skills are working modes: selected per turn, loaded
+never listed as consulted agents. Working modes (`persona_skill`) are selected per turn, loaded
 beneath the fixed identity, never replacing it; shown as "mode: X", never "answering as X".
 Anything that needs another envelope is a consultation ([AGT-56](agent-model-consultation.md#agt-56)).
 *Source: ADR 0012 item 7; ADR 0016.*
@@ -79,7 +79,7 @@ speaker; a path that cannot name its speaker cannot emit. Each emission declares
 *Source: ADR 0013.*
 
 <a id="agt-9"></a>**AGT-9** — The identity guard is mandatory, fails closed and is independent of the
-fact verifier and its settings. It blocks claims to be human and claims to be, or quote, another
+fact check and its settings. It blocks claims to be human and claims to be, or quote, another
 agent outside a harness consultation reference. A deterministic check against the directory of
 names and aliases runs first; the model layer judges what it marks suspicious, on shield-masked text; a judge error or
 timeout blocks. Structural attribution is guaranteed; textual claims are guarded with coverage
@@ -95,28 +95,28 @@ notice.
 layer costs a model call where it runs. Accepted by the owner.
 *Source: ADR 0013.*
 
-## Archetypes
+## Blueprints
 
 <a id="agt-12"></a>**AGT-12** — `agents.archetype` defaults to `standard`, is set at creation and is
-immutable. The kernel keeps an archetype registry: `standard` is built in and cannot be redefined;
-archetype plugins (manifest kind `archetype`) register the others, today `facilitator`.
+immutable. The kernel keeps a blueprint registry: `standard` is built in and cannot be redefined;
+blueprint plugins (manifest kind `archetype`) register the others, today `facilitator`.
 *Source: ADR 0015.*
 
-<a id="agt-13"></a>**AGT-13** — An archetype declares a descriptor the kernel enforces: what it
-inherits, adds and deliberately omits (grants, memory, consultation, default-agent role, fast lane,
-…), its role contract and persona bounds. Callers ask `archetypeOmits`, never "is this a
-facilitator". An unregistered archetype omits everything. Offering an omitted thing is refused
-(`ArchetypeOmissionError`, `409 facilitator_omission` for every archetype). Known deviation: see [#2773](https://github.com/byte5ai/idaria/issues/2773).
+<a id="agt-13"></a>**AGT-13** — A blueprint declares a descriptor the kernel enforces: what it
+inherits, adds and deliberately omits (grants, memory, consultation, default-agent job, fast lane,
+…), its role contract and personality bounds. Callers ask `archetypeOmits`, never "is this a
+moderator". An unregistered blueprint omits everything. Offering an omitted thing is refused
+(`ArchetypeOmissionError`, `409 facilitator_omission` for every blueprint). Known deviation: see [#2773](https://github.com/byte5ai/idaria/issues/2773).
 *Source: ADR 0015.*
 
-<a id="agt-14"></a>**AGT-14** — For every archetype the kernel stays responsible for identity,
+<a id="agt-14"></a>**AGT-14** — For every blueprint the kernel stays responsible for identity,
 speaker, INV-1 to INV-11, refusing omitted grants, discretion and every model turn (model policy,
 Privacy Shield, budgets, deadlines, kill switch).
 *Source: ADR 0015.*
 
 <a id="agt-15"></a>**AGT-15** — End of service runs when one agent is disabled or deleted: its running
-processes end `aborted`; reservations, scopes, grants and jobs are revoked; each home conversation
-gets a `system` notice. Agents are disabled, never converted to another archetype.
+processes end `aborted`; reservations, scopes, grants and jobs are revoked; each home chat
+gets a `system` notice. Agents are disabled, never converted to another blueprint.
 *Source: ADR 0015.*
 
 ## Envelope and least privilege
@@ -128,7 +128,7 @@ included, renders under its identity and boundaries.
 *Source: ADR 0016.*
 
 <a id="agt-17"></a>**AGT-17** — No auto-attach: installing a capability plugin grants it to no agent;
-it is only offered for agents the operator picks. No instance ships an agent with access to every
+it is only offered for agents the administrator picks. No instance ships an agent with access to every
 connected system; onboarding creates the first agent with an explicit choice of capabilities.
 *Source: ADR 0016.*
 
@@ -164,7 +164,7 @@ Capabilities: `sandbox` (`execute`), `publish` (`publish`, `publish_rollback`), 
 `cancel_trigger`), `transcription` (`transcribe_recording`), `calendar` (`find_free_slots`,
 `book_meeting`), `selfExtension` (`request_self_extension`). The credential broker tools keep their
 own grant. A kernel tool on none of these lists is refused for every agent with a grant set (fail
-closed); a guard test (`defaultAgentBaseModules.test.ts`) keeps the lists complete. Facilitators
+closed); a guard test (`defaultAgentBaseModules.test.ts`) keeps the lists complete. Moderators
 keep the stricter `tool_grant` omission. Known deviation: see [#2774](https://github.com/byte5ai/idaria/issues/2774).
 *Source: ADR 0366.*
 
@@ -186,7 +186,7 @@ registry builds the legacy bundle with the base set only.
 *Source: ADR 0366.*
 
 <a id="agt-25"></a>**AGT-25** — Migration `0128_kernel_capability_grants_for_existing_agents` wrote one
-`kernel:*` row per capability for every live non-facilitator agent except the instance default;
+`kernel:*` row per capability for every live non-moderator agent except the instance default;
 agents created later start without kernel capabilities.
 *Source: ADR 0366.*
 
@@ -246,7 +246,7 @@ $25 per agent and $200 per instance per month; breaker after 3 failures or 3 ine
 
 <a id="agt-32"></a>**AGT-32** — A firing follows the rules of any turn: the agent's envelope, the
 discretion labels of the creating context, recipient grants, the communication profile, quiet
-hours and the per-recipient rate limit. Operators see every active trigger with purpose, deadline
+hours and the per-recipient rate limit. Administrators see every active trigger with purpose, deadline
 and cost; people can ask an agent what it watches (`list_triggers`); every creation, firing and end
 is audited.
 *Source: ADR 0020.*
@@ -330,7 +330,7 @@ spend.
 
 <a id="agt-43"></a>**AGT-43** — Accepted: the delivery block lowers but does not remove
 prompt-injection risk; history past 200 runs or 90 days is deleted and lowers the shown total;
-only three deliveries are in context; a turn the fast-path triage answers does not see the
+only three deliveries are in context; a turn the fast-lane triage answers does not see the
 deliveries.
 *Source: ADR 0244; ADR 0278.*
 
@@ -359,7 +359,7 @@ history kept) or deletes the session (`kill`).
 *Source: ADR 0163.*
 
 <a id="agt-47"></a>**AGT-47** — Without Postgres there is no registry, and the legacy `chatAgent@1`
-bundle is the single agent; operator agent routes answer `503 multi_orchestrator_unavailable`. With
+bundle is the single agent; administrator agent routes answer `503 multi_orchestrator_unavailable`. With
 a registry a turn resolves to a registry agent or gets the `no_agent` notice; only canvas turns run
 on the instance default agent.
 *Source: ADR 0163.*
@@ -430,8 +430,8 @@ resource `area` and answers `{ ok, area, revision }`; `POST /api/v1/operator/age
 
 <a id="agt-55"></a>**AGT-55** — Nothing that decides about a turn reads the area (routing, defaults,
 availability, grants, reach, discretion, consultation, prompt, triggers, scopes, model gateway). A
-change rebuilds no agent. `agentArea.test.ts` allows only the store, the validation, the operator
+change rebuilds no agent. `agentArea.test.ts` allows only the store, the validation, the administrator
 read routes and the workforce plan tooling to read it. An area has no head and no reporting line;
-it is not a role. Giving it run-time meaning changes ADR 0384. Accepted: spelling variants make two
+it is not a group. Giving it run-time meaning changes ADR 0384. Accepted: spelling variants make two
 areas; a rename touches every agent; the area appears in the audit trail.
 *Source: ADR 0377 items 4–6; ADR 0385 item 12.*

@@ -66,7 +66,7 @@ one more refusal.
 
 <a id="agt-123"></a>**AGT-123** — A workforce plan (version 1) is inactive data: agents (slug, name,
 role, description, instructions, language, area, persona, capabilities, `available_to_everyone`;
-at most 12), teams, directed consultations and open points. Persona uses the identity route's
+at most 12), teams, directed consultations and open points. The personality (`persona`) uses the identity route's
 schema; the plan has no limits field. Known deviation: see [#2779](https://github.com/byte5ai/idaria/issues/2779). `capabilities` are capability
 plugin ids and `kernel:<id>`; an unknown id is the error `unknown_capability`; what neither the
 instance nor its store has becomes an `open_point`, never a grant. A plan only adds: an existing
@@ -85,14 +85,14 @@ length and SHA-256, never its text. The usage ledger records the call by source 
 
 <a id="agt-125"></a>**AGT-125** — The planning call is aborted when the client closes the connection,
 the operator job is cancelled or hits its deadline, or the planner times out; no correction round
-follows an abort, which answers `502 workforce.model_failed`. One plan per operator per kernel
+follows an abort, which answers `502 workforce.model_failed`. One plan per administrator per kernel
 process: a second request is `409 workforce.plan_running`. The inventory in the prompt is at most
-60,000 characters, shortened in a fixed order (store templates lose instructions and persona, store
+60,000 characters, shortened in a fixed order (store templates lose instructions and personality, store
 offers lose description and templates, store offers are left out with a note to ask, then the same
 for installed capabilities; agents and installed capabilities stay); if it still does not fit, no
 model is asked: `413 workforce.prompt_too_large`. A follow-up's draft is never shortened, goes
 without confirmations, availability and disclosure, and above 60,000 characters is the same 413.
-Template personas reach the model as known sliders plus a note cut to 500 characters, named as
+Template personalities reach the model as known sliders plus a note cut to 500 characters, named as
 third-party text.
 *Source: ADR 0400 items 3–6.*
 
@@ -106,11 +106,11 @@ applied plan compiles to what is missing. The answer is `{ plan, issues, steps }
 kind, agent, subject, request: { method, path, body } }`, in a fixed order: create new agents; per
 agent identity, area and one grant per capability; consultation switches; consultation grants; team
 memberships; availability last. The kernel has no route that applies a plan; each step's route
-checks and audits under the operator who runs it.
+checks and audits under the administrator who runs it.
 *Source: ADR 0385 items 5–8.*
 
 <a id="agt-127"></a>**AGT-127** — `available_to_everyone` and a consultation's `disclosure` (default
-`none`) are never taken from a model: reset unless the client's draft already carried the operator's
+`none`) are never taken from a model: reset unless the client's draft already carried the administrator's
 choice for the same agent or pair, and kept on a follow-up only while the capabilities concerned stay
 the same (otherwise off, with an open point). A consultation step names its grant in full:
 `allowedCapabilities` is the intersection after the plan (without `kernel:` capabilities and
@@ -121,16 +121,16 @@ uninstalled plugins), `disclosure.default` the plan's level; warnings `consult_n
 <a id="agt-128"></a>**AGT-128** — A plan never overwrites a stored identity value by itself. An identity
 step lists its `changes` and sends the identity revision the plan was compiled at (`expected_revision`,
 409 when edited since). `proposals` lists every changed field with stored and planned value and a
-token `<name>#<digest>` bound to the value; `agents[].confirmed_changes` holds the operator's tokens;
+token `<name>#<digest>` bound to the value; `agents[].confirmed_changes` holds the administrator's tokens;
 a model confirms nothing and a changed value needs a new token; only confirmed fields are written.
 A field empty today is filled without confirmation and listed with `before: null`, `fills_empty:
-true`, `confirmed: true`, except on the instance default, where every fill needs a token. A role
+true`, `confirmed: true`, except on the instance default, where every fill needs a token. A job (`role`)
 empty in the identity but shown from the registry description is an overwrite, unless the plan
-writes exactly that description, which counts as a fill. Known deviation: see [#2780](https://github.com/byte5ai/idaria/issues/2780). A persona is
+writes exactly that description, which counts as a fill. Known deviation: see [#2780](https://github.com/byte5ai/idaria/issues/2780). A personality is
 merged: stated sliders override, others stay; the plan's note is appended to the stored note (a plan
 note containing the stored note is taken as is, the new part cut to fit at 2,000 characters);
 replacing the note needs `replace_persona_notes` and its own proposal `persona_notes`. A new agent
-gets the plan's persona. The response lists per capability whether it writes (`capabilities[].writes`).
+gets the plan's personality. The response lists per capability whether it writes (`capabilities[].writes`).
 *Source: ADR 0385 items 10, 19; ADR 0400 items 1–2.*
 
 <a id="agt-129"></a>**AGT-129** — Readiness per capability: `not_installed`, `config_required`,
@@ -138,8 +138,8 @@ gets the plan's persona. The response lists per capability whether it writes (`c
 `not_installed`, never a setup value, field name or connection detail. Not ready is a warning
 (`capability_not_installed`, `capability_not_connected`); an uninstalled plugin's grant step has
 `request: null`, `unavailable: 'system_not_installed'`. No install or configuration route, no
-credential in a plan; a plugin is granted whole; for `depends_on` chains the parents that are not
-ready are listed in `requires` (`capability_requires_system`) and never granted. Standard-archetype
+secret in a plan; a plugin is granted whole; for `depends_on` chains the parents that are not
+ready are listed in `requires` (`capability_requires_system`) and never granted. Standard-blueprint
 templates of capability plugins may be referenced as `agents[].template` (`{ capability, id }`),
 information only; an unknown template is dropped from a model's answer or warned (`unknown_template`).
 *Source: ADR 0385 items 13–14.*
@@ -150,7 +150,7 @@ grant by itself. Where the team covers lead → direct member, the plan writes n
 that pair (`consult_covered_by_team`, dropped from a model's answer); members stay available to
 nobody; a team led by the instance default covers nothing (`team_lead_is_default_agent`). With
 several leads allowed, each missing pair is one step and no step removes an agent from a team.
-Role, description, instructions and persona notes never name colleagues (`text_names_agents`; names
+Job, description, instructions and personality notes never name colleagues (`text_names_agents`; names
 under four letters are not matched). Where broad-reach confirmation applies, the compile marks the
 steps it expects (`steps[].confirmation`) and warns `reach_needs_confirmation`; a plan never confirms
 ahead and no compiled request carries `confirmBroadReach`.
@@ -173,7 +173,7 @@ routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before a
 <a id="agt-149"></a>**AGT-149** — A web routine (`channel = 'web'`) runs its turns with the account origin built from
 `routine.userId`; routines of other channels run without an origin. `routines.origin_scope` (routines migration 0013): a
 `manage_routine` `create` stores the creating turn's `sessionScope` only for a routine that writes back into that
-conversation on a channel (not `web`, not with `targetEmail`); the delivery lookup of [AGT-41](agent-model.md#agt-41) reads
+chat on a channel (not `web`, not with `targetEmail`); the delivery lookup of [AGT-41](agent-model.md#agt-41) reads
 it. Accepted: routines created before have no `origin_scope` and get no delivery context until re-created; the block shows
 the run's answer, not a template routine's card.
 *Source: ADR 0182; ADR 0279.*
@@ -184,7 +184,7 @@ closed on `per_user` OAuth servers, with a message that tells the owner to re-cr
 sign in); a repeated identical create of an active routine returns the existing routine. Accepted by the maintainers:
 a routine created before the column existed has no identity and keeps failing on `per_user` servers until re-created;
 the recorded identity is the creator's, so after a disconnect the routine fails closed, after reassignment it still
-acts as the creator, and `POST /routines/:id/trigger` by an operator runs with the owner's per-user token;
+acts as the creator, and `POST /routines/:id/trigger` by an administrator runs with the owner's per-user token;
 `routines.user_id` may come from `resolveUserId` (header fallback) while `mcp_user_key` comes only from the session or
 an attested identity, so the two can name different people, and the MCP identity is the trustworthy one.
 *Source: ADR 0206.*

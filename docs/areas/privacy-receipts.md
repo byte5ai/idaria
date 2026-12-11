@@ -8,8 +8,8 @@
 
 ## Cleared fields
 
-<a id="prv-9"></a>**PRV-9** — The privacy guard's `non_personal_fields` (empty by default) clears fields only by a scoped
-operator entry, per source and model (`odoo_execute:hr.employee/department_id`, `dataset:<uuid>/Abteilung`,
+<a id="prv-9"></a>**PRV-9** — The Privacy Shield's `non_personal_fields` (empty by default) clears fields only by a scoped
+administrator entry, per source and model (`odoo_execute:hr.employee/department_id`, `dataset:<uuid>/Abteilung`,
 `some_tool:-/category`); legacy entries (`tool:field`, `*:field`, `field`) clear every model of the source; `*` never
 covers `sub-agent`; link keys anywhere in a path are refused. A listed field clears as type `label` only when every value
 is text or an Odoo pair. The scope is fixed at intern time: `query_dataset` rows → the dataset uuid; an Odoo tool → its
@@ -21,7 +21,7 @@ detects no names, so a listed field holding names sends them to the model (the s
 Tested by: `test/privacyNonPersonalFields1556.test.ts` › reads tool:field, *:field and bare fields; refuses link keys and junk · legacy tool:field and *:field still clear every model · parses scoped entries, CSV headers with inner spaces included · a * rule does not cover a sub-agent narration; link keys anywhere in a path are refused · without the setting nothing changes · a listed field of the listed tool clears as a label; names stay masked · a value that is neither text nor a pair keeps the field masked · scopeOf: Odoo input model, envelope model, dataset id, else - · a generic tool cannot borrow a confirmed scope through its input model · contradicting input and envelope models clear no scoped entry; legacy still applies · a join or union of two scopes clears only when both are covered · a union with a tool the rule does not list masks the field again · a detector hit is no label: not reported as cleared, not cleared by a later filter · another tool, or a value the identity detector flags, keeps the field masked
 Tested by: `test/privacyDeclaredPiiFields.test.ts` › a declared column stays masked even where the operator cleared it
 
-<a id="prv-10"></a>**PRV-10** — idaria suggests, an admin or a narrow auto-approval decides. The guard records masked
+<a id="prv-10"></a>**PRV-10** — idaria suggests, an admin or a narrow auto-approval decides. The shield records masked
 fields per tool, scope and field with a bounded in-memory value sample (50 values, 24 h, 200 fields, at most 500
 observations; never persisted or logged). The kernel classifies on plugin activation, at boot, every 6 h and on demand,
 never per turn: a person-model target is `personal` and never sent to a model; an unknown target goes to the small model
@@ -55,9 +55,9 @@ Tested by: `test/privacyFieldAutoApprove.test.ts` › (a) every target known non
 detector, one per distinct value; `verifierEgress` (request count, span types); `operatorClearedFields` with scope;
 `nameDetector: 'failed' | 'unconfigured'`; `identityValuesOnWire` (a notice, never a masking driver). Agent names exempt
 under ADR 0036 are not booked. Only a turn in which the shield acted emits one; a missing receipt never means the turn
-did not happen. One row per request: the receipts of all passes (first run, verifier re-entries, a pass that threw or
+did not happen. One row per request: the receipts of all passes (first run, fact-check re-entries, a pass that threw or
 was cut off) merge into one `turn_receipts` row, owned by the earliest pass with a receipt; on streams it goes out with
-`done` after the verifier, with `receiptId`; a subscription-CLI turn's receipt is drained once and rides its `done`. The
+`done` after the fact check, with `receiptId`; a subscription-CLI turn's receipt is drained once and rides its `done`. The
 store is `PgTurnReceiptStore` behind the service `turnReceiptStore`, Postgres only (the in-memory backend persists
 nothing); it is read through the session-gated `/api/v1/operator/receipts`. Best-effort: a failed write is counted
 (`persistFailures`) and logged, the turn never fails, nothing is retried. Stored-text masking outside a turn books no

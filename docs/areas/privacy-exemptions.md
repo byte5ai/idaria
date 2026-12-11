@@ -13,7 +13,7 @@ failure discards the result and answers JSON-RPC `-32603` ("privacy masking fail
 call; a sibling tool is still served. Every other result that did not cross the boundary is refused with `-32603`
 ("privacy masking did not run"), a non-string or origin-less result included; it is served only when masked or
 result-checked, dispatcher-authored, an idempotent replay, or a tool-reported error; a refused result is not replayed.
-The operator bypass is pinned off here. Intern-exempt tools, tools with exempt operations and field-exempt tools are
+The administrator bypass is pinned off here. Intern-exempt tools, tools with exempt operations and field-exempt tools are
 removed at the allow-list for `tools/list` and `tools/call` whatever a binding lists; the file producers
 `render_diagram`, `create_xlsx`, `create_docx` are served only when `checkResult` finds the result clean (no span,
 detector not degraded). With no privacy provider, `tools/call` refuses (`-32603`, audited "privacy provider absent")
@@ -22,7 +22,7 @@ provably carry no personal data) sends results out unchanged. Without the gate n
 dispatcher requires a privacy handle, and the server refuses a dispatcher that cannot take the gate. A throwing handler is
 answered with the dispatcher's withheld notice (exception class, sanitised code, request id); a returned tool error
 (`Error:` text, connect prompt) is answered as `isError: true` with `toolReportedErrorMessage(name)` only, logged "tool
-reported an error", and never retained for idempotency. Sub-agents inside a tool run under the same gate
+reported an error", and never retained for idempotency. Helpers inside a tool run under the same gate
 (`forNestedCalls()`): inner results are interned before their model sees them, the bypass stays off, and nested masking
 does not count as masking the call's result. Accepted: callers get identity-free digests; a provider outage fails every
 call; some chat tools are unavailable here by construction.
@@ -67,7 +67,7 @@ is not exempt. The only entry is `query_dataset` with `list_datasets` and `get_s
 stored `sample` is dropped); `query_rows` stays interned. A plugin-provided exempt tool (`render_diagram` from
 `@idaria/diagrams`, `create_xlsx`/`create_docx` from `@idaria/plugin-office`) is exempt only when its bundled provider
 served the call, else it is interned. Known deviation: see [#2858](https://github.com/byte5ai/idaria/issues/2858). Every seam with the call's input asks
-(orchestrator, `LocalSubAgent`, `ToolDispatchService`); the lists stay in `privacyInternPolicy.ts`, pinned by a test.
+(agent runtime, `LocalSubAgent`, `ToolDispatchService`); the lists stay in `privacyInternPolicy.ts`, pinned by a test.
 The file producers run on the user's restored values, unlike the other exempt tools, and what they echo is masked
 again. Accepted by the owner: dataset and file names the user typed reach the model in clear; column names do too, and a
 CSV without a header turns its first row into column names.
@@ -82,7 +82,7 @@ of this turn's uploads as the channel stated them (`ChatTurnInput.storedAttachme
 never counts. Such a result goes through `maskUserPrompt` with origin `context`: PII spans become the turn's surrogates
 while prompt masking is on, the answer gets the real values back; a blocked mask withholds the result
 (`internFailedNotice`); its `Error:` text is redacted like an exempt tool's. Any other key is interned, and the
-sub-agent and plugin seams always intern (only the orchestrator knows the turn's uploads). For an agent with
+helper and plugin seams always intern (only the agent runtime knows the turn's uploads). For an agent with
 `upload_ingest: off`, `transcribe_recording` is not offered. Accepted by the owner: with masking off a transcript reaches
 the model as spoken.
 *Source: ADR 0198; ADR 0433.*

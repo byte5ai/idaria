@@ -47,7 +47,7 @@ its exports.
 saved choice from whichever sibling carries it before removing the other, and writes the same value onto the one it keeps;
 the choice is kept verbatim also when the boot falls back to in-memory (Postgres applies again once `DATABASE_URL` is
 back); with no saved choice nothing is written. `GET /api/v1/admin/memory/backend` reports `current` (running; `desired`
-when no provider is registered) and `desired` (what the next boot applies). Accepted: an operator who later sets
+when no provider is registered) and `desired` (what the next boot applies). Accepted: an administrator who later sets
 `MEMORY_BACKEND` must switch in the UI while a choice is saved.
 *Source: ADR 0192.*
 
@@ -60,7 +60,7 @@ idaria user id; a uuid that is an account id resolves through the `web:<users.id
 id plus each linked channel identity's `<kind>:<id>` and AAD object id (also matched as a turn's `user_id`), and the
 context trees `/memories/contexts/<agent>/user/<kind>~<id>` of every linked identity, listed during planning. Erasing
 an owner deletes entries the person owns alone with their excerpts, and removes the person from shared entries (one
-`memory_acl_audit` `shrink` row each, the operator or the nil system actor); deleted, de-owned and excerpt counts are
+`memory_acl_audit` `shrink` row each, the administrator or the nil system actor); deleted, de-owned and excerpt counts are
 reported apart. For a resolved person (and an unresolved uuid) it also deletes datasets they own, processes they created
 (`processes.created_by_idaria_user_id`, stamped by `write_process` from the turn, never chosen by a plugin; a process
 belongs to its first writer, and this is the one exception to append-only `process_history`) and their identity nodes,
@@ -79,11 +79,11 @@ candidate before any model call; `false` or a throw counts the turn `skipped` an
 kernel puts the gate on every run, whoever provides the service (`decorateOnProvide('bulkPromotion', …)`); no run option
 drops it. The gate reads the label set the turn record persisted and runs the flow check with egress `memory`; readers
 are the owners of a member-scoped turn, else unknown; a refusal is audited (`target: bulk-promotion`). One context label
-is the turn's own conversation and passes into its own tier; with several, the readers must cover every context;
+is the turn's own chat and passes into its own tier; with several, the readers must cover every context;
 unlabelled turns pass; a failed label lookup retires the turns. `GET /api/v1/admin/bulk-promote/retired` and `POST
-…/unretire` (audit `memory.promotion_unretire` first; a failed write refuses) let an operator lift a retirement of a turn
+…/unretire` (audit `memory.promotion_unretire` first; a failed write refuses) let an administrator lift a retirement of a turn
 whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise); a lifted `discretion` turn passes the gate
 again on the next run. Known deviation: see [#2874](https://github.com/byte5ai/idaria/issues/2874). Accepted: a turn whose own label was never stored but that
-read one foreign conversation is treated as its own; any operator can lift a `memory_deleted` retirement; a plugin granted
+read one foreign chat is treated as its own; any administrator can lift a `memory_deleted` retirement; a plugin granted
 `bulkPromotion@1` can `replace()` the service without the decorator.
 *Source: ADR 0263; ADR 0190.*

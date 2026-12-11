@@ -1,7 +1,7 @@
 # Agents are virtual employees: direct, unadulterated interaction
 
 > **Terms (2026-12-11):** the product words follow the glossary in
-> [`docs/terminology.md`](../../docs/terminology.md) (ADR-0453 to ADR-0457): moderator and
+> [`docs/terminology.md`](../../docs/terminology.md) (ADR-0464, ADR-0465, ADR-0455 to ADR-0457): moderator and
 > moderation (formerly facilitator, facilitation), blueprint (archetype), system function
 > (system module), chat (conversation), helper (internal helper). Identifiers in code
 > formatting (`facilitator`, `archetype`, `conversationMessages`, package and file names)

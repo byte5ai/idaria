@@ -21,13 +21,13 @@ tag only and is under no service's `environment:`, and when the updater recreate
 unauthenticated callers on `/health` (release tags are public); an unstamped build is only warned about.
 *Source: ADR 0148.*
 
-<a id="dep-2"></a>**DEP-2** — The middleware's `GET /health` needs no session. It answers `200` with `status: 'ok'`, or
+<a id="dep-2"></a>**DEP-2** — The kernel's `GET /health` needs no session. It answers `200` with `status: 'ok'`, or
 `503` with `status: 'error'` when the graph pool is dead. The body holds `status`, `version`, `checks` (the database
 verdict), `kg` (capability states), `disclosure` (the AI-Act marking posture: levels and booleans only) and
 `attachments` (backend kind only); new fields are additive only, because the updater's health gate and the desktop
 supervisor key on `status`, the HTTP code and `version`. Where the master keys come from is not on `/health`
 ([AUT-23](auth-secrets.md#aut-23)). The UI's `/health` is static liveness JSON `{ status, service, version }`, rendered
-per request and independent of the middleware ([WUI-1](web-ui.md#wui-1)).
+per request and independent of the kernel ([WUI-1](web-ui.md#wui-1)).
 *Source: ADR 0148.*
 
 ## The self-hosted stack
@@ -56,8 +56,8 @@ flagged) and the platform; the update check reads `GET /repos/<repo>/releases` (
 highest published version that is neither a draft nor a prerelease, never `releases/latest`. Without an updater,
 `POST /api/v1/admin/update` answers `409 updater_not_configured`. The executor is the opt-in overlay
 `docker-compose.update.yaml`: `updater` (`ghcr.io/byte5ai/idaria-updater`, a zero-dependency `.mjs` service) and
-`docker-socket-proxy`; setting `IDARIA_UPDATER_URL` on the middleware switches the admin page to update-capable (without
-`IDARIA_UPDATER_TOKEN` the middleware does not boot). Reachability is the boundary: the Docker socket is mounted into
+`docker-socket-proxy`; setting `IDARIA_UPDATER_URL` on the kernel switches the admin page to update-capable (without
+`IDARIA_UPDATER_TOKEN` the kernel does not boot). Reachability is the boundary: the Docker socket is mounted into
 the proxy alone, which joins only the `internal` network `idaria-control`, whose only other member is the updater; the
 proxy's flags narrow what a compromised updater can do and are not a sandbox. The updater refuses to start without a
 bearer token of at least 16 characters, accepts semver release tags only (floating tags are refused) and keeps the
@@ -65,20 +65,20 @@ hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`. Known de
 app reports platform `desktop` and updates itself ([DSK-8](desktop.md#dsk-8)).
 *Source: ADR 0156; ADR 0372.*
 
-<a id="dep-5"></a>**DEP-5** — `POST /api/v1/admin/update` sits behind `requireAuth`; the operator retypes the exact target
+<a id="dep-5"></a>**DEP-5** — `POST /api/v1/admin/update` sits behind `requireAuth`; the administrator retypes the exact target
 tag, checked server-side (`400 confirmation_mismatch`); a malformed target is `400 invalid_target_version`, the running
 one `400 already_on_target`, an unreachable updater `502 updater_unreachable`, a running update
 `409 update_in_progress`, and without an audit store it refuses (`409 audit_unavailable`); otherwise it answers `202`
 without waiting and the UI polls. The updater resolves the targets, pulls every image before stopping anything, pins
 `IDARIA_VERSION` in the project-root `.env` (a failed pin write refuses the update), recreates each service from its
-own inspect output with only `Image` changed, and gates on the middleware's `/health` reporting the new version
+own inspect output with only `Image` changed, and gates on the kernel's `/health` reporting the new version
 (default window 300 s, `UPDATER_HEALTH_TIMEOUT_MS`, redirects not followed); on any failure it restores the pin and
 recreates the replaced containers on the previous image in reverse order. Ordering, gate, rollback and the protected
 list live in `updateJob.mjs`; an engine owns only what differs: `docker` (default) and `fly` (Machines API, one
 app-scoped deploy token per managed app, no public address, enabled with `IDARIA_WITH_UPDATER=1` in `fly/deploy.sh`).
 Accepted by the maintainers: with the overlay on the updater is host-root-equivalent, and anything controlling the
-middleware process holds its token and can start an update to any release tag, an older one included; rollback does
-not undo forward-only migrations, so operators snapshot the Postgres volume before a major bump; the Fly engine cannot
+kernel process holds its token and can start an update to any release tag, an older one included; rollback does
+not undo forward-only migrations, so administrators snapshot the Postgres volume before a major bump; the Fly engine cannot
 persist the pin, so a later `fly deploy` from a local `fly.toml` overrides it; a version that needs a new boot secret
 fails the gate as `never_reachable` and rolls back.
 *Source: ADR 0156.*
@@ -141,18 +141,18 @@ still reinstalls everything.
 *Source: ADR 0374.*
 
 <a id="dep-10"></a>**DEP-10** — Release CI checks out the operator UI at the commit `admin-ui.json` pins into `./web-ui`
-and builds `./web-ui/Dockerfile` with the same `IDARIA_VERSION` stamp and the same tags as the middleware image, so the
+and builds `./web-ui/Dockerfile` with the same `IDARIA_VERSION` stamp and the same tags as the kernel image, so the
 UI's `/health` reports the kernel's version; a pinned commit without a `Dockerfile` fails the web-ui leg and is never
 skipped (a tag cut before the split builds its own in-tree `web-ui/`). The image name `ghcr.io/byte5ai/idaria-web-ui`, the
 Compose service `web-ui`, `UPDATER_SERVICES` (`middleware,web-ui`), `fly/web-ui.fly.toml` and `render.yaml` stay. The
 Dockerfile's `INSTALL_SUBSCRIPTION_CLIS` (default `false`) decides whether the subscription CLI is built in, at a pinned
-version; the release pipeline builds the published middleware image with it `true`
+version; the release pipeline builds the published kernel image with it `true`
 ([MOD-12](models.md#mod-12)). Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
 *Source: ADR 0364; ADR 0086.*
 
 ## The image and the entrypoint
 
-<a id="dep-11"></a>**DEP-11** — The middleware image creates the system user `idaria-mcp` (own group, home
+<a id="dep-11"></a>**DEP-11** — The kernel image creates the system user `idaria-mcp` (own group, home
 `/home/idaria-mcp` mode 0700, shell `nologin`), installs `sudo` with exactly `node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`
 and `Defaults:node !use_pty, !lecture, runcwd=~` (`/etc/sudoers.d/idaria-mcp`, 0440, checked by `visudo -c`), and sets
 `ENV MCP_STDIO_RUN_AS=idaria-mcp`: `node` may start commands as `idaria-mcp` only, never as root
@@ -161,7 +161,7 @@ creates `/data` 0700 owned by `node`; the entrypoint (as root) re-applies `chown
 every start, sets the Fly Machines API socket `/.fly/api` to 0600 when it is a socket (a failure only logs, never stops
 the boot), and drops to `node` through `gosu`. The web-ui image mounts nothing and runs as `USER node`. Accepted by the
 owner: the image grows by `sudo` (about 2 MB); `/proc` is not mounted with `hidepid`, so other processes' command lines
-stay visible to a stdio child (they carry no secrets; a deployment may remount with `hidepid=2`); whether `/.fly/api` is
+stay visible to a stdio child (they carry no secrets; an instance may remount with `hidepid=2`); whether `/.fly/api` is
 reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks.
 Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 *Source: ADR 0270; ADR 0150.*
@@ -172,15 +172,15 @@ Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 `middleware/compose.defaults.env`, loaded before `middleware/.env` (which overrides it) and not under the service's
 `environment:` key; turning stdio on by default in Compose is a separate decision, and every other target keeps the
 built-in `true` ([MCP-17](mcp-servers.md#mcp-17)); `composePublicUrls.test.ts` pins it. The local stack overrides
-`NODE_ENV` with `${NODE_ENV:-development}` so the dev key-file fallback works; its comments tell any deployment beyond
+`NODE_ENV` with `${NODE_ENV:-development}` so the dev key-file fallback works; its comments tell any instance beyond
 local development to drop that override and set both `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY` in `.env`, each from
 `openssl rand -base64 32`, two different values (never reuse `VAULT_KEY` for the keychain), kept stable because losing
 them loses the data ([AUT-23](auth-secrets.md#aut-23)). Object storage in Compose is the overlay
 `docker-compose.storage.yaml`: SeaweedFS (`weed mini`, S3 on port 9000 published only on `127.0.0.1`) plus a one-shot
-`amazon/aws-cli` container that creates the bucket and its 90-day expiration rule before the middleware starts, both
+`amazon/aws-cli` container that creates the bucket and its 90-day expiration rule before the kernel starts, both
 images pinned to a version tag and the overlay's credentials local-only defaults ([MEM-9](memory.md#mem-9)). The default
 stack runs without the PII name detector and sets no `PRIVACY_C1_DETECTOR_URL`, so only C0 runs; with
-`docker-compose.pii-detector.yaml` the middleware points at `http://pii-detector:8812` ([PRV-8](privacy-shield.md#prv-8)).
+`docker-compose.pii-detector.yaml` the kernel points at `http://pii-detector:8812` ([PRV-8](privacy-shield.md#prv-8)).
 *Source: ADR 0211; ADR 0139; ADR 0270; ADR 0112; ADR 0115; ADR 0090.*
 
 ## Cloud targets
@@ -214,7 +214,7 @@ happens only after a release, and a merge alone produces no update; the deploy s
 
 <a id="dep-15"></a>**DEP-15** — Only `auto-release.yml` publishes the four SDK packages ([PLG-37](plugin-platform-services.md#plg-37)),
 after `publish-release` published the release, from the release tag: for each package the `package.json` version npm
-does not have yet, so every npm version is in a published core release; a version npm already has (also one that
+does not have yet, so every npm version is in a published kernel release; a version npm already has (also one that
 appeared meanwhile, `E409`) counts as done. A version older than the current `latest` is published under the dist-tag
 `previous`, so `latest` never moves backwards. Nobody publishes by hand and no plugin repository publishes SDK packages,
 except the owner's one-off bootstrap. The npm organisation `idaria` belongs to byte5 and requires two-factor

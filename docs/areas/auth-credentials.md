@@ -80,12 +80,12 @@ Tested by: none for the no-break-glass and vendor-header risks
 
 <a id="aut-17"></a>**AUT-17** — The broker reaches agents only as kernel capability `credentialBroker@1` with tools
 `credential_request` and `credential_ask`, never as a global tool, offered only to an agent holding at least one
-operator grant of named credentials (`agent_credential_grants`, PK `(agent_id, credential_id)`, no wildcard),
+administrator grant of named credentials (`agent_credential_grants`, PK `(agent_id, credential_id)`, no wildcard),
 re-read on every call. Grant and revoke are audited `agent.credential_grant_change`; every broker decision
 `credential.broker_use` (decision, principal, host, method, pathname, the compared agent id and the grant; never a
 query string, body or secret). The agent's reach lists its granted credentials and hosts. Every call runs as
 `user:<idaria_user_id>` of the account the turn speaks for: on a web account turn the session account; on a channel
-turn only the account an operator linked the identity to; an unlinked identity, a directory person without account,
+turn only the account an administrator linked the identity to; an unlinked identity, a directory person without account,
 an identity linked to a disabled account, or an HTTP turn whose user id a client may choose speaks for none, and
 both tools then refuse `account_not_linked` (service credentials too); outside an agent turn `no_turn`. A principal
 or agent in the tool input (`principal`, `user`, `userId`, `user_id`, `requester`, `owner`, `on_behalf_of`, `agent`,
@@ -96,7 +96,7 @@ Tested by: `test/credentialBrokerPersonal.test.ts` › stops when the credential
 Tested by: `test/agentCredentialGrants.pg.test.ts` › puts a grant once, lists it, and removes it
 Tested by: `test/credentialBrokerSurfaces.test.ts` › grant, list and revoke a named credential, audited · registers both tools as write tools, lists granted hosts and posts a decision once
 
-<a id="aut-18"></a>**AUT-18** — Gates: the operator's agent grant decides which credentials the agent may name (an
+<a id="aut-18"></a>**AUT-18** — Gates: the administrator's agent grant decides which credentials the agent may name (an
 ungranted or unknown name gets the same `not_granted`); the account's own grant, checked by the broker, decides the
 call. A `personal` credential is served only under an active grant that belongs to the turn's account, is bound to
 the agent the call runs as (stated by the kernel, matched exactly in the store and again in the broker), and was
@@ -134,7 +134,7 @@ Tested by: `test/credentialAsks.test.ts` › a caller-supplied owner that is not
 Tested by: `test/postgresCredentialAskStore.pg.test.ts` › refuses an ask without an agent, and against a credential the broker could not serve
 Tested by: none for the lifetime and tool limits
 
-<a id="aut-20"></a>**AUT-20** — Approve and deny are owner-only (`403 credential_ask.forbidden`), with no operator
+<a id="aut-20"></a>**AUT-20** — Approve and deny are owner-only (`403 credential_ask.forbidden`), with no administrator
 override; unknown id `404 credential_ask.not_found`; not actionable `409 credential_ask.not_actionable`.
 Askability is checked under `FOR SHARE` at create and again at approve; a credential that stopped qualifying, or an
 ask without agent, closes the ask `expired` with no grant (route 409, nothing posted). Claim then act: one `UPDATE …
@@ -143,7 +143,7 @@ grant and revokes an earlier active grant for the same person, credential and ag
 person, credential and agent (per process). A new ask produces a `system` notice to the owner in their own messaging
 channel (never `web`, `http`, `api`) linking the owner-only inbox (`/admin/credentials/asks?ask=<id>`), never carrying
 the secret or the agent-written purpose; delivery is best effort. The requesting turn is answered "asked, pending";
-the decision (approved or denied) is posted once to the requesting conversation by `system`; a failed post never
+the decision (approved or denied) is posted once to the requesting chat by `system`; a failed post never
 turns a recorded decision into an error. Grants approved before the agent binding stay unusable for `personal`
 credentials. Accepted: the same credential through two agents is asked twice; the one-open-ask lock is per process.
 *Source: ADR 0102; ADR 0290; ADR 0394.*

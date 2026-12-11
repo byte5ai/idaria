@@ -1,4 +1,4 @@
-# 0425 — Plugin data outlives the uninstall; deleting it is a separate, previewed and audited operator action
+# 0425 — Plugin data outlives the uninstall; deleting it is a separate, previewed and audited administrator action
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), decisions on issues #2574 (option B) and #2650 (the install job asks)
@@ -15,7 +15,7 @@ What happens to plugin data at the uninstall, how is it deleted, and where is a 
 ## Considered Options
 
 - **A — Honour a policy inside the uninstall:** lost because it ties irreversible deletion to a
-  troubleshooting and reinstall step, and lets the author set the default for the operator's data.
+  troubleshooting and reinstall step, and lets the author set the default for the administrator's data.
 - **B — The uninstall keeps the data; deleting it is a separate, previewed, audited action.**
 - **C — Drop the field, document that data stays:** lost because personal data stays with no tool
   to erase it and reinstalls still attach it silently.
@@ -31,19 +31,19 @@ Where the reinstall asks:
 
 ## Decision
 
-Chosen: **B** and **R4**: the uninstall stays reversible, the operator decides, and every operator
+Chosen: **B** and **R4**: the uninstall stays reversible, the administrator decides, and every administrator
 install passes the install job while the purge can still run.
 
-Uninstalling keeps the data. An operator deletes a removed plugin's data separately: the kernel
+Uninstalling keeps the data. An administrator deletes a removed plugin's data separately: the kernel
 attributes it by evidence from the plugin's package (never by name alone), previews it, takes the
-typed plugin id, deletes exactly what was previewed and audits it with the operator's name; no
+typed plugin id, deletes exactly what was previewed and audits it with the administrator's name; no
 audit store, no purge. Before an install adopts kept memory, kernel rows or files, it asks: adopt,
 or delete first; the first SQL grant asks about database data. Adoptions are audited.
 
 ## Consequences
 
 - 🟢 **Good:** A reinstall brings the data back, after asking; a purge deletes what was previewed.
-- 🔴 **Bad (accepted residual):** Data stays until an operator deletes it; one who only uninstalls
+- 🔴 **Bad (accepted residual):** Data stays until an administrator deletes it; one who only uninstalls
   keeps personal data unnoticed. A bundled plugin on the dated SQL ramp adopts its old rows unasked
   (no grant step), and a contested relation's rows can attach unasked (it raises no question).
 - 🔴 **Bad (accepted residual):** The purge does not reach knowledge-graph entities and facts the
@@ -55,10 +55,10 @@ or delete first; the first SQL grant asks about database data. Adoptions are aud
   ([ADR-0426](0426-the-user-purge-reaches-plugin-data-through-declared-person-tables.md)). A
   contested relation needs manual database work; an installed plugin with migrations the scanner
   cannot read makes every name outside a prefix contested. Including an unattributed or
-  outside-prefix relation rests on the operator's judgement: a wrong include deletes another
+  outside-prefix relation rests on the administrator's judgement: a wrong include deletes another
   plugin's table, an installed one's too.
 - 🔴 **Bad (accepted residual):** Without Postgres plugin memory cannot be purged here; without
-  `CREATEROLE` an archetype plugin's data cannot be purged, and after its purge its agents remain
+  `CREATEROLE` a blueprint plugin's data cannot be purged, and after its purge its agents remain
   disabled without process data. An author can no longer ask for the data to go with the plugin.
 - 🔴 **Bad (accepted residual):** A plugin with owned kernel tables and a SQL grant is asked twice.
   Kept data can change between install check and activation (the configure re-check narrows the

@@ -22,7 +22,7 @@ plugin state about a turn's user?
 - **C — Remove `run` from `turnContext`:** lost: breaks plugin-api; readers still trust a shared object.
 - **U1 — Only the channel's holder names the user.** **U2 — No origin-less user:** lost for now
   (breaks iMessage). **U3 — Leave it:** any plugin names the user.
-- **F2 — `fastLaneCall` from system modules:** lost: no such producer.
+- **F2 — `fastLaneCall` from system functions:** lost: no such producer.
 - **Token-guarded global stores:** lost: the token needs a private home; the store stays enterable.
 - **Unattended mark from the scope:** lost: plugin code changes it before the turn opens.
 - **An `exports` map instead of boot handles:** lost: breaks module-path imports; files stay readable.
@@ -61,7 +61,7 @@ identity from their scope (fail closed: no user).
   minutes old, parks no sign-in, offers no choice, consults no lead; `isUnattended()` can be true
   without a turn id.
 - 🔴 **Bad (accepted residual):** A second package copy fails closed silently; a second
-  orchestrator sharing telemetry throws.
+  runtime sharing telemetry throws.
 - 🔴 **Bad (accepted residual):** A holder loading after plugins finds its slot open; one without
   the marker fails; outside code building a holder gets a typed error; MCP waits for the grant store.
 

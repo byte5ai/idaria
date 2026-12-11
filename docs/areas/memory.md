@@ -88,7 +88,7 @@ with one Privacy Shield run per set; ownerless entries get no topic. `list(viewe
 /api/v1/admin/topics` passes the session user (`401 auth.required` without); the detail route reads through
 `getMemorableKnowledge(id, viewer)` and must agree with `list` for every viewer. `GET /api/dev/graph/topics` takes no
 viewer; `POST /api/v1/admin/topics/recluster` is open to every signed-in account. Accepted: different owner sets never
-share a topic; one query per topic; deleting a memory hides its topic until a re-cluster; old mixed topics stay hidden by
+share a topic; one query per topic; deleting a memory entry hides its topic until a re-cluster; old mixed topics stay hidden by
 the read gate.
 *Source: ADR 0045.*
 

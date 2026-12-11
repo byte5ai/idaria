@@ -25,17 +25,17 @@ Kernel tools with no agent:
 
 - **K1 — Allowed when the manifest lists it:** lost: self-declared, silently extendable, no consent.
 - **K2 — Refused for good:** lost: closes a use the issue named as wanted.
-- **K3 — Refused until an operator confirmed the declaration.**
+- **K3 — Refused until an administrator confirmed the declaration.**
 
-System modules (the canvas helper) that name no agent:
+System functions (the canvas helper) that name no agent:
 
 - **T1 — A transition:** lost: exceptions by kind tend to stay.
 - **T2 — Refuse at once.**
-- **T3 — A permanent exception:** lost: one grant model would not hold for system modules.
+- **T3 — A permanent exception:** lost: one grant model would not hold for system functions.
 
 Who may name the agent:
 
-- **N1 — System modules only.**
+- **N1 — System functions only.**
 - **N2 — Any plugin granted to that agent:** lost: it could pick among its agents from a job.
 - **N3 — Only the kernel:** lost: the canvas helper runs outside any kernel frame.
 
@@ -46,11 +46,11 @@ decided on facts no plugin can write.
 
 A plugin's own tool always runs; kernel tools bound to one agent's loop never do. For an agent, that
 agent's grant alone decides, as in its tool loop: a plugin in an agent's envelope has the agent's
-reach, not its own. The agent is named by a system module (operator-confirmed at install), stated
+reach, not its own. The agent is named by a system function (administrator-confirmed at install), stated
 by kernel code for the fast lane, or known from its turn, which the kernel records where plugins
-cannot write; it lends its reach only to plugins it holds and system modules. With no
+cannot write; it lends its reach only to plugins it holds and system functions. With no
 agent, another plugin's tool runs only when the caller lists that plugin in `depends_on`, and no
-kernel tool runs except under an operator grant (ADR 0407). No plugin kind is exempt. The kernel's
+kernel tool runs except under an administrator grant (ADR 0407). No plugin kind is exempt. The kernel's
 tool and agent registries are bundled-only services.
 
 ## Consequences
@@ -58,13 +58,13 @@ tool and agent registries are bundled-only services.
 - 🟢 **Good:** the grant model of ADR-0016 holds on `ctx.tools.invoke` for every plugin kind; the
   fast lane is checked by the kernel against the answering agent.
 - 🟢 **Good:** "whose turn is this" has one answer, kept by the kernel.
-- 🔴 **Bad:** canvas helper versions that name no agent lose the fast path, refresh, row details and
+- 🔴 **Bad:** canvas helper versions that name no agent lose the fast lane, refresh, row details and
   deterministic actions until updated; non-bundled plugins no longer reach the tool and agent
   registries; agentless calls without `depends_on` are refused.
-- 🔴 **Bad (accepted residual):** a system module chooses the agent it names, bounded by that
+- 🔴 **Bad (accepted residual):** a system function chooses the agent it names, bounded by that
   agent's grants: the trust `agentEnvelope@1` already places in it.
 - 🔴 **Bad (accepted residual):** `depends_on` is the plugin's own declaration, and an update may add
-  an entry without a new confirmation; it is not an operator grant.
+  an entry without a new confirmation; it is not an administrator grant.
 - 🔴 **Bad (accepted residual):** a refusal tells the caller that a tool exists and whether the agent
   holds it.
 - 🔴 **Bad (accepted residual):** code that bypasses the plugin API in the kernel's process is not
@@ -75,3 +75,5 @@ tool and agent registries are bundled-only services.
 The rules that implement this decision: [AGT-132](../areas/agent-model-access.md#agt-132), [AGT-133](../areas/agent-model-access.md#agt-133), [PLG-54](../areas/plugin-platform-tools.md#plg-54), [PLG-55](../areas/plugin-platform-tools.md#plg-55), [PLG-59](../areas/plugin-platform-tools.md#plg-59), [TRN-25](../areas/turn-pipeline-origin.md#trn-25), [TRN-35](../areas/turn-pipeline-origin.md#trn-35), [CON-34](../areas/conductor-actions.md#con-34).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

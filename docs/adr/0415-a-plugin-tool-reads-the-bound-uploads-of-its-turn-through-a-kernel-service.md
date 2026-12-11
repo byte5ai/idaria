@@ -20,7 +20,7 @@ copy end, and when may a tool write it without asking again?
 ## Considered Options
 
 - **A — A kernel service `turnUploads@1`:** opaque handles, bytes only inside a turn of an agent that
-  holds the plugin, bound to conversation and sender, with release and retention.
+  holds the plugin, bound to chat and sender, with release and retention.
 - **B — The storage key in the tool context:** lost because a key outlives the turn and lets the
   plugin read the store past the binding: the hole ADR-0178 closed.
 - **C — `read_attachment` returns the bytes:** lost because they would pass through the model context
@@ -30,17 +30,17 @@ copy end, and when may a tool write it without asking again?
 
 ## Decision
 
-Chosen option: **A**, because it fails closed on conversation, sender, open turn, hand-over and
+Chosen option: **A**, because it fails closed on chat, sender, open turn, hand-over and
 assignment, and no key leaves the kernel.
 
 A plugin that declares `permissions.turn_uploads` reads only what the person its turn answers handed
-over in this conversation, with the message the turn answers or in reply to this plugin's message,
+over in this chat, with the message the turn answers or in reply to this plugin's message,
 after the plugin was assigned to the agent; anything else is `not_found`. Assigning the plugin is the
-operator's consent; if the Hub opens to other publishers it becomes an operator grant. Bytes go to
+administrator's consent; if the Hub opens to other publishers it becomes an administrator grant. Bytes go to
 plugin code only. A delivered upload is released; one read and not released ends 14 days after the
 first read; `chat_upload_retention_days` (unset by default) bounds every upload. Reads and releases are
 audited and purged with the person. Attaching a handed-over file skips the confirm step only in a
-private conversation, with exactly one target record found without a model's judgement and owned by
+private chat, with exactly one target record found without a model's judgement and owned by
 the kernel-stated caller, adding only the file, named afterwards with a take-back. Whether the agent's
 own model sees an upload is the agent's upload-ingest setting (ADR 0433).
 
@@ -49,13 +49,13 @@ own model sees an upload is the agent's upload-ingest setting (ADR 0433).
 - 🟢 **Good:** One bounded path; a newly assigned plugin reads nothing older than its assignment.
 - 🟢 **Good:** A taken file stays at most 14 days; a receipt is handed over in one step.
 - 🔴 **Bad (accepted residual):** By default an upload no plugin read stays without a limit, unless
-  the operator sets the retention.
+  the administrator sets the retention.
 - 🔴 **Bad (accepted residual):** A file read and not released is gone for `read_attachment` after
   14 days too; the person sends it again.
 - 🔴 **Bad (accepted residual):** "The bytes go nowhere else" is a rule for plugin code, checked in
   review, not enforced by the kernel.
 - 🔴 **Bad (accepted residual):** A person who sends the file first and explains afterwards is asked
-  again, unless the operator set `turn_upload_window_minutes`.
+  again, unless the administrator set `turn_upload_window_minutes`.
 - 🔴 **Bad (accepted residual):** A steered model can name a handle, but only pass on a file the same
   person handed over in this exchange.
 - 🔴 **Bad (accepted residual):** The ADR-0005 exception writes without a second look; a reply to the

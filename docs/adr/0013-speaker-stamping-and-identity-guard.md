@@ -7,8 +7,8 @@
 ## Context
 
 Nothing prevented an agent from answering "as" another agent: no harness guard, no prompt rule.
-The fact verifier checks claims against tool traces, not speakers, and is off by default.
-User-visible output leaves the kernel on many paths (model loop, fast path, deterministic actions,
+The fact check tests claims against tool traces, not speakers, and is off by default.
+User-visible output leaves the kernel on many paths (model loop, fast lane, deterministic actions,
 Conductor `say`, notices, errors), not all of which knew who was speaking, and the web chat showed
 no speaker per message. AI disclosure must stay: agents are humanised transparently, never
 deceptively.
@@ -21,8 +21,8 @@ someone else, or to be human?
 - **A — Harness-stamped speaker, one typed emitter, mandatory identity guard:** a structural
   guarantee plus a textual guard with defined coverage; every output path must move onto the
   emitter.
-- **B — Prompt rules plus the existing fact verifier:** cheap; lost because prompts are not
-  enforcement, and the verifier is optional and checks facts, not speakers.
+- **B — Prompt rules plus the existing fact check:** cheap; lost because prompts are not
+  enforcement, and the fact check is optional and covers facts, not speakers.
 - **C — Speaker stamping only, no textual guard:** simple and deterministic; lost because an agent
   can still write "Mira says …" or "I am Anna from sales" in its own text.
 
@@ -40,7 +40,7 @@ has a type that decides its checks: model prose passes the identity guard, templ
 management-layer notices pass template rules without a model, and side-channel data
 ([ADR 0021](0021-deterministic-first-side-channels-and-uncluttered-answers.md)) passes discretion
 and audience checks and is never seen by a model. The identity guard is mandatory, fails closed
-and is independent of the fact verifier: it blocks claims to be human and claims to be, or quote,
+and is independent of the fact check: it blocks claims to be human and claims to be, or quote,
 another agent outside a harness consultation reference, with a deterministic check against the
 directory of names first and a model judge second. A streamed sentence is released only after it
 passes together with all text so far; a failure or timeout blocks the rest and appends an honest
@@ -65,3 +65,5 @@ defined by tests, and the guard is never called a proof.
 The rules that implement this decision: [AGT-7](../areas/agent-model.md#agt-7), [AGT-8](../areas/agent-model.md#agt-8), [AGT-9](../areas/agent-model.md#agt-9), [AGT-10](../areas/agent-model.md#agt-10), [AGT-11](../areas/agent-model.md#agt-11), [AGT-69](../areas/agent-model-consultation.md#agt-69), [AGT-71](../areas/agent-model-consultation.md#agt-71), [PRV-34](../areas/privacy-runtime.md#prv-34), [CHN-20](../areas/channels-adapters.md#chn-20).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

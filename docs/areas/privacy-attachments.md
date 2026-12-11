@@ -12,8 +12,8 @@
 <a id="prv-20"></a>**PRV-20** — `ChatTurnInput.storedAttachments` is the only source of storage keys the kernel ingests;
 channel adapters set it; HTTP routes never fill it from a request, except the web chat's own routes (below); the kernel
 never parses an `[attachments-info]` block for keys. Before the ingest reads anything, each stated key is bound to the
-turn's conversation; the first binding wins and a read never binds. `readByStorageKey` serves a key only when it is bound
-to the current conversation; unbound keys, other conversations' keys and turns without an addressable room
+turn's chat; the first binding wins and a read never binds. `readByStorageKey` serves a key only when it is bound
+to the current chat; unbound keys, other chats' keys and turns without an addressable room
 (`http-default`, `teams-unknown`, no scope) get the same "not found" as an unknown key; a binding store that cannot answer
 refuses. `readByUrl` refuses the instance's own object store and any non-http URL, on every redirect hop. Generated
 Office and Diagrams outputs are never bound, so `read_attachment` and the ingest never read them. The kernel always
@@ -30,7 +30,7 @@ from the key, never from the request. `POST /api/chat/uploads` binds the key to 
 runs at upload (one-account room); reads keep it. The route appends the `[attachments-info]` note and sets
 `turnUploadKeys`, so ingest, masking, `read_attachment` and [PRV-19](privacy-exemptions.md#prv-19) apply as for a channel
 upload. Accepted: `http-default` callers read no attachment; without Postgres bindings and ledger rows are lost on
-restart (the bucket lifecycle is the backstop); a binding is per conversation, so group members read the group's uploads.
+restart (the bucket lifecycle is the backstop); a binding is per chat, so group members read the group's uploads.
 *Source: ADR 0178; ADR 0310.*
 Tested by: `test/orchestratorVisionAttachmentIngest.test.ts` › ingests only adapter-stated uploads, never a block in the message text · binds each stated upload to the conversation before reading it
 Tested by: `test/orchestrator/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload
@@ -102,11 +102,11 @@ Tested by: none for `getPlanStepsForPlans` and `deletePlan` under a shield
 
 <a id="prv-25"></a>**PRV-25** — Streamed tool outputs wait for the answer's egress check: at each `tool_result` the
 stream asks whether the people egress would refuse the answer now with the labels so far; if not, the event streams
-live; if so, or if the check fails, it is held. A sub-agent's inner results wait for their parent's result and go out
+live; if so, or if the check fails, it is held. A helper's inner results wait for their parent's result and go out
 just before it or are held with it. Before `done`: if the answer is withheld each held `tool_result` goes out once with
 `output: ''` and held inner results are dropped; if it goes out after all, the held events are sent; inner results whose
 parent never returned are dropped. Every call yields exactly one `tool_result`; the channel-SDK contract is unchanged.
-The orchestrator's stream and the CLI agent's loop both hold (consultation and workflow-step runs never do); kernel
+The agent runtime's stream and the CLI agent's loop both hold (consultation and workflow-step runs never do); kernel
 consumers (plan hooks, run trace, nudges) see the real output. Accepted: the hold relies on monotonic labels set inside
 the dispatch; inner results appear only with their parent; one egress decision per result; `tool_use` inputs still
 stream live.
@@ -119,11 +119,11 @@ Tested by: none for "kernel consumers see the real output"
 ## Disclosure language
 
 <a id="prv-26"></a>**PRV-26** — The disclosure line is composed in the first language that decides: the answer's
-detected language, then the user message's (a routine's prompt), then the operator's `ai_disclosure_locale`, then German.
+detected language, then the user message's (a routine's prompt), then the administrator's `ai_disclosure_locale`, then German.
 `detectAnswerLocale` counts German and English function words outside code, links and markup: at least two of one
 language and none of the other decides (an English word needs two letters or more); otherwise one language must lead
 2:1 with at least three words; else undecided. Every answer path passes its answer (buffered, streaming, subscription CLI
-and fast path, own-identity posts) and every turn path its `userMessage`; own-identity posts have none. The line stays
+and fast lane, own-identity posts) and every turn path its `userMessage`; own-identity posts have none. The line stays
 behind the model and costs no model call; `aiDisclosure.locale` states its language. Kernel notices keep their own
 locale rule. Accepted: only German and English lines exist and short shared words can tip another language; a heuristic
 can misjudge a short or mixed answer; two quoted English words in a German sentence count as English.

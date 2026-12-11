@@ -11,19 +11,18 @@ An agent used to get one memory stack at build time: a note from one Teams team 
 another on the next turn, and once web and API turns carried an account or key origin, every account
 and key read what the others had asked it to remember. A turn's context comes from an independently
 versioned channel plugin that must not widen a scope; an unknown context must never read as
-"everything"; deliberate sharing has to stay possible.
+"everything"; deliberate sharing must stay possible.
 
-How is an agent's memory partitioned by chat context, and what happens when the context is not
-known?
+How is an agent's memory partitioned by chat context, and what happens when the context is unknown?
 
 ## Considered Options
 
 - **A — A per-turn binder that builds the memory stack from the turn's origin,** a mode per agent,
   context tiers in a separate top-level tree.
 - **B — One agent-wide tree with per-file owner metadata, filtered on read:** lost because the
-  store has no per-file metadata, so every read path would have to filter itself.
-- **C — One agent per context:** lost because operators would maintain copies of one agent and
-  there would be no shared agent tier.
+  store has no per-file metadata, so every read path must filter itself.
+- **C — One agent per context:** lost because administrators would maintain copies of one agent,
+  with no shared agent tier.
 - **D — Leave existing agents on `off`, at most with a warning:** the original no-flag-day rollout
   kept them unchanged; lost because it keeps cross-account reading on every older agent, against
   the owner decision that private knowledge stays private.
@@ -40,21 +39,21 @@ Each agent has one of four modes: `off` (one shared tree for every turn), `enfor
 writes its own tier and reads the agent tier read-only), `enforce-strict` (no agent tier) and
 `members` (knowledge belongs to the people present when it was created). New agents start on
 `members`; older standard agents on `off` were moved there, the switch recorded and shown to the
-operator. Choosing `off` requires confirming the agent is shared, and never applies to an agent with
+administrator. Choosing `off` requires confirming the agent is shared, and never applies to an agent with
 capability grants. A missing or unresolvable context falls back to the shared core and the agent's
 own tree, never more. A channel plugin can only name team, channel or user tiers. Transcripts stay
 in one shared tree: `enforce-strict` and `members` context turns cannot read them, an `enforce`
-context turn can. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Moving notes between tiers of one agent is an
-audited operator act. Related: [ADR-0019](0019-discretion-as-information-flow-control.md),
+context turn can. Known deviation: [#2867](https://github.com/byte5ai/idaria/issues/2867). Moving notes between tiers of one agent is an
+audited administrator act. Related: [ADR-0019](0019-discretion-as-information-flow-control.md),
 [ADR-0040](0040-one-graph-read-boundary-per-turn.md).
 
 ## Consequences
 
 - 🟢 **Good:** A note from one room or account is not readable in another; the default for new
   agents is the strictest audience rule.
-- 🟢 **Good:** Sharing is a recorded operator act, reversible per agent.
+- 🟢 **Good:** Sharing is a recorded administrator act, reversible per agent.
 - 🔴 **Bad (accepted residual):** Migrated agents no longer read notes written under `off`; they
-  stay in the agent tier until an operator returns the agent to `off` or promotes them.
+  stay in the agent tier until an administrator returns the agent to `off` or promotes them.
 - 🔴 **Bad (accepted residual):** `members` gives a group tier only when the channel reports a
   complete roster; groups on other channels lost shared memory after the switch. A channel that
   marks its roster complete must refresh it on membership events.
@@ -72,3 +71,5 @@ The rules that implement this decision: [CHN-21](../areas/channels-adapters.md#c
 [WUI-26](../areas/web-ui-agents.md#wui-26).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

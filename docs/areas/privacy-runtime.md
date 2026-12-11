@@ -10,9 +10,9 @@
 
 <a id="prv-33"></a>**PRV-33** — A detected span is exempt from masking only when it equals an agent's name exactly (case,
 surrounding whitespace and quotes, trailing punctuation ignored; partial names and possessives stay masked; names under
-2 characters ignored); the operator's terms always win; exempt names are not booked. Human veto: `humanNames@1` is fed
+2 characters ignored); the administrator's terms always win; exempt names are not booked. Human veto: `humanNames@1` is fed
 from active users, each `display_name` and every word of it (words under 2 characters dropped, punctuation stripped);
-a name a human bears is never exempt; comparison uses the guard's normalisation; the per-process cache is invalidated on
+a name a human bears is never exempt; comparison uses the shield's normalisation; the per-process cache is invalidated on
 user change, with a 5-minute TTL; names are never logged. Fail safe: before the first load, after a failed load or
 without the service the snapshot is `null` and nothing is exempt; a turn reads the roster once. Every turn and every
 background job applies the same rule. Accepted by the owner: a person without an idaria login who bears an agent's name
@@ -28,12 +28,12 @@ Tested by: `test/humanNamesRegistryWiring.test.ts` › yields null (unknown) whi
 
 <a id="prv-34"></a>**PRV-34** — Agents are humanised transparently, never deceptively: AI disclosure as the EU AI Act
 requires, in the most discreet form the channel offers. The structured field is on every answer; how often visible
-markers appear is an operator setting: `channel_default` (default; the line on the first answer of a conversation
+markers appear is an administrator setting: `channel_default` (default; the line on the first answer of a chat
 scope and channel chips on every answer), `per_answer`, `per_conversation` (the first answer of an agent, a speaker
 change, and after a pause, default 60 minutes); a publisher without the field counts as `channel_default`; any doubt (no
 scope, no store, a throwing store) shows the marker. A capability result's label carries the privacy field
 classification; a label is lowered only by a named deterministic transformation, Privacy Shield masking being one:
-masked fields add no classification label, and a turn whose shield let classified fields through (operator bypass) gets
+masked fields add no classification label, and a turn whose shield let classified fields through (administrator bypass) gets
 `classification:personal`.
 *Source: ADR 0013; ADR 0019; ADR 0021.*
 Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_conversation marks the first answer, a speaker change and a pause
@@ -43,7 +43,7 @@ Tested by: `test/discretion/fieldRights.test.ts` › criterion 18: a classificat
 
 ## The subscription-CLI runtime
 
-<a id="prv-35"></a>**PRV-35** — A subscription-CLI turn under a guard is masked before the spawn: the user message and
+<a id="prv-35"></a>**PRV-35** — A subscription-CLI turn under a shield is masked before the spawn: the user message and
 the steering hint under `mask_user_prompt`, recalled context always, the replayed history as context (a blocked replay
 mask drops the whole replay); a blocked mask ends the turn with the privacy notice before any spawn, and the turn still
 finalizes. The v4 verb and render tools are served over the loopback server by the turn's handle and the system prompt
@@ -52,10 +52,10 @@ result is re-masked and interned through the ambient handle. The stream is resto
 surrogate can be open (the last line break, or whitespace at least 96 characters back whose restored prefix agrees; a
 surrogate is never split); a room that may not see personal fields gets surrogates; `done` is authoritative. The final
 answer is the server render when one ran, restored, persisted restored, checked by the people egress; the receipt rides
-`done`. A CLI sub-agent asked inside a guarded turn is not an operator job: it masks its prompt through the caller's
+`done`. A CLI helper asked inside a guarded turn is not an operator job: it masks its prompt through the caller's
 handle without restoring, gets the v4 verbs but not `v4_render_answer`, gets surrogates restored in tool inputs and
 results re-masked, and is not spawned when the caller handle cannot mask its prompt. Routine deliveries joined as
-conversation context are masked like the user's message (origin `context`); a block that cannot be masked is dropped
+chat context are masked like the user's message (origin `context`); a block that cannot be masked is dropped
 with a text-free log line and the turn runs; on the CLI the block is its own `System Hint:` line with role markers
 neutralised. Accepted: the stream holds back up to a line or 96 characters; the CLI's own `tool_use` events show
 placeholders.

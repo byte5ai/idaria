@@ -78,7 +78,7 @@ Tested by: none for "who, never may"
 `loopback`, `linklocal`, `uniquelocal`, at most 16; empty (default, or `none`) trusts no hop; a bare number, `true`, a
 `/0` block or anything else fails the boot with its reason. `requestIsSecure` reads `req.secure` (under
 `PUBLIC_SCHEME=auto`), never a header, for all three cookie writers (session, login device, OIDC PKCE).
-`PUBLIC_SCHEME` (`auto` | `https` | `http`, default and empty `auto`; anything else fails the boot) is the operator's
+`PUBLIC_SCHEME` (`auto` | `https` | `http`, default and empty `auto`; anything else fails the boot) is the administrator's
 statement for a TLS proxy that cannot be named; it governs the cookies and the pairing descriptor's `wss://`/`https://`
 alike. Security decisions never read `req.ip`, `req.ips` or `req.protocol`; the sign-in limiter has its own address
 policy and the dev loopback guard reads the socket peer. Accepted: `PUBLIC_SCHEME=https` (and the UI's
@@ -99,7 +99,7 @@ Tested by: none for the `PUBLIC_SCHEME` wiring into the pairing descriptor
 once per route entry: it reads `Authorization: Bearer` and nothing else; a session cookie neither opens nor is consulted.
 The verifier accepts a token only with `alg` RS256 and a valid signature against the tenant's Entra keys (`kid`
 required); `tid` the tenant of a configured bot and `iss` its v2 or v1 issuer; `aud` that bot's app id (bare, or
-`api://<host>/<appId>` only for the deployment's own host); `azp`/`appid` one of Microsoft's Teams/M365 clients (7 ids);
+`api://<host>/<appId>` only for the instance's own host); `azp`/`appid` one of Microsoft's Teams/M365 clients (7 ids);
 `scp` and `oid` present (never app-only); no foreign `idp` (guests refused); `exp` required and `exp`/`nbf` within 5
 minutes of skew; at most 16 KB. Audiences are the bots of the installed, active Teams channel (its `teams_bots` plus the
 legacy app id/tenant pair), read per request; with none, every token is refused and no key is fetched. Only a
@@ -109,7 +109,7 @@ Every failure is one `401 auth.teams_sso_required` ("Microsoft Teams sign-in req
 `Cache-Control: no-store`, `Vary: Authorization`; the reason goes to the log only; a verifier crash is a refusal. The
 handler gets `req.teamsSsoUser = { oid, tenantId, appId, upn? }`, cleared first by the gate. A real Teams tab also needs
 "Expose an API" on the bot's app registration. Accepted by the owner: every member of a bot's tenant passes; the
-operator's grant of the prefix is the consent (narrowing: Entra "Assignment required", a handler check on `oid`, or an
+administrator's grant of the prefix is the consent (narrowing: Entra "Assignment required", a handler check on `oid`, or an
 access scope).
 *Source: ADR 0114; ADR 0449.*
 Tested by: `test/platform/teamsSsoRouteAuth.test.ts` › an operator session cookie alone does NOT open it · a session cookie next to a forged token is still refused · a deactivated teams-sso route answers 404, not 401 · ${label} → 401 with the generic body, reason only in the server log · valid Teams token → 200, and the handler sees the verified user · a request cannot smuggle its own teamsSsoUser past the gate

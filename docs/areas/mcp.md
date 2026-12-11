@@ -41,7 +41,7 @@ transport's long-lived stream, so a future consumer of server notifications must
 `PUT /mcp-servers/:id/headers` and `DELETE /mcp-servers/:id/token` drop the server's connections in the Builder
 router's manager and, through the `onMcpServerChanged` callback, in the runtime manager; an invalidation failure never
 fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager so stdio children
-do not outlive the middleware. Known deviation: see [#2903](https://github.com/byte5ai/idaria/issues/2903).
+do not outlive the kernel. Known deviation: see [#2903](https://github.com/byte5ai/idaria/issues/2903).
 *Source: ADR 0008.*
 
 ## Tool-list cache
@@ -122,9 +122,9 @@ plugin's `ctx.mcp` is [PLG-67](plugin-platform-identity.md#plg-67).
 *Source: ADR 0409.*
 
 <a id="mcp-9"></a>**MCP-9** — The audit row's caller is derived in this order: an explicit skill or plugin override, the
-sub-agent named by `LocalSubAgent` (`mcpSubAgentName`), an API-key dispatch (`ToolDispatchCallerContext.principalKind =
-'api_key'`, set by the public MCP endpoint), the orchestrator turn, the dispatching agent. A turn id marked
-`turnIdIsPlaceholder` is recorded as no turn. Accepted by the maintainers: the fast path's own turn id is not visible to
+helper named by `LocalSubAgent` (`mcpSubAgentName`), an API-key dispatch (`ToolDispatchCallerContext.principalKind =
+'api_key'`, set by the public MCP endpoint), the agent runtime's turn, the dispatching agent. A turn id marked
+`turnIdIsPlaceholder` is recorded as no turn. Accepted by the maintainers: the fast lane's own turn id is not visible to
 the audit, so its rows carry no turn.
 *Source: ADR 0206.*
 

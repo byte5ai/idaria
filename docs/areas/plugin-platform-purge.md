@@ -128,7 +128,7 @@ a version that declares once, or by the plugin-data purge.
 <a id="plg-116"></a>**PLG-116** — Accepted by the owner: a declaration is the author's statement, and a wrong
 or missing column leaves data the preview reports as reached; free text naming the person in other rows
 stays; an unfitting `set` skips the table for that purge; plugins without a declaration only warn; no
-per-row conditions (a `teams_conversation_refs` row of a group conversation goes too); a running plugin is
+per-row conditions (a `teams_conversation_refs` row of a group chat goes too); a running plugin is
 not told and can write the person back; a manifest can declare an outside-prefix table that is not its own
 and the purge then deletes the person's rows there under the kernel's role (bounded to plugins with
 database access, kernel relations and evidenced names excluded); a stored declaration can make another

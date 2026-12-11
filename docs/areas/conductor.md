@@ -1,4 +1,4 @@
-# Conductor — rules (channel triggers, operator routes, webhooks, event ids, previews, actions, discussions)
+# Conductor — rules (channel triggers, administrator routes, webhooks, event ids, previews, actions, discussions)
 
 <!-- Part 1 of the conductor spec; the parts are conductor.md and the files conductor-*.md beside it. Paths are
 relative to `middleware/` unless they name another top folder. -->
@@ -11,7 +11,7 @@ relative to `middleware/` unless they name another top folder. -->
 
 <a id="con-1"></a>**CON-1** — A channel event starts only workflows whose agent steps all run as the addressed agent.
 `ConductorEventRouter` resolves the addressed agent from the payload's `botId` with the step rule's owner resolution
-(provisioned identity, else the configured default bot through the conversation binding, then fallback); a workflow with
+(provisioned identity, else the configured default bot through the chat binding, then fallback); a workflow with
 an agent step of any other agent is not started, and the router logs workflow, addressed agent and step agents and
 returns it in `skippedWorkflows`. Channel events are today the `teams.` prefix; non-channel events, events without
 `botId`, bots resolving to no active agent and a failing lookup start the run, and the step rule
@@ -20,7 +20,7 @@ addressed bot's agent runs or nothing runs. Accepted by the owner: a workflow wi
 agent step is not started either (every agent step of the graph is checked).
 *Source: ADR 0028; ADR 0435.*
 
-## Operator routes
+## Administrator routes
 
 <a id="con-2"></a>**CON-2** — `createConductorRouter` guards `runId`, `awaitId`, `workflowId` and `subscriptionId` with
 `requireUuidParam('conductor.invalid_input', 400)`, before any store call and before the `503
@@ -51,7 +51,7 @@ before any endpoint lookup; a timestamped request is signed over `<timestamp>.<d
 per-endpoint advisory lock in their own namespace, never blocking the delivery claim. With
 `CONDUCTOR_WEBHOOKS_ENABLED=false` the inbound route answers `503 webhook.inbound_disabled` before any lookup; `GET
 /conductors/webhooks/posture` reports it and the windows. The inbound delivery-id ledger has no retention. Accepted:
-subscriptions stop sending context until an operator opts in; replay protection is off until every sender stamps;
+subscriptions stop sending context until an administrator opts in; replay protection is off until every sender stamps;
 stored context is cleared by the 30-day window, not backfilled.
 *Source: ADR 0041.*
 
@@ -83,24 +83,24 @@ tool names, the built-in `webhook.post`, and `mcp:<serverId>:<toolName>` (the se
 colons delimit). A run has no acting user, so only MCP servers with `delegation === 'service'` are callable (allowlist;
 `per_user` and unknown values fail closed), never a `pluginOnly` server; the invoker applies the agent runtime's
 scan-verdict and disabled-server gate and resolves the server per call; the catalog offered to builder and designer uses
-the same gate. `webhook.post` posts to an operator URL behind the shared SSRF guard (at most 20 headers of 4,096
+the same gate. `webhook.post` posts to an administrator URL behind the shared SSRF guard (at most 20 headers of 4,096
 characters, excess dropped; a 256 KB body), never wired to vault secrets; a non-2xx answer is `{ ok, status }` and the
 default postcondition (`ok` true) makes it `unmet`; a step's own postcondition replaces it; a guard rejection, oversized
 body or transport error throws (`effect_threw`); a throwing action step takes its fallback like an unmet postcondition
 (the third throw of the same step ends the run `failed`), and without a fallback the run ends `failed`. Action results are
 plain data in the run context; `input` strings are interpolated per call, keys never. Unknown action ids stay in a builder
-draft as "connector missing" placeholders. Accepted: workflows cannot call per-user MCP servers and actions run with
-operator authority whoever triggered the run; only `webhook.post` has a default postcondition; action ids are untyped.
+draft as "integration missing" placeholders. Accepted: workflows cannot call per-user MCP servers and actions run with
+administrator authority whoever triggered the run; only `webhook.post` has a default postcondition; action ids are untyped.
 *Source: ADR 0125; ADR 0419; ADR 0418.*
 
 ## Agent discussions
 
-<a id="con-8"></a>**CON-8** — `Step.say` publishes an agent step's answer into the run's conversation, from
+<a id="con-8"></a>**CON-8** — `Step.say` publishes an agent step's answer into the run's chat, from
 `ctx.conversationId` (never in the graph), capped at 4,000 characters, with fenced `json` verdict blocks stripped. The
 transcript is the bus: each utterance is appended to `ctx.transcript` (40 entries, rendered text at most 12,000
 characters trimmed from the front), also when delivery failed, and the next prompt interpolates `{{ctx.transcriptText}}`;
 both keys are executor-owned and stripped from start payloads; the pattern tells speakers to treat the transcript as data.
-The floor is run-derived: the conversation's ephemeral attachment must belong to this run's workflow or be `pending`
+The floor is run-derived: the chat's ephemeral attachment must belong to this run's workflow or be `pending`
 (no workflow yet, before the first `attachToWorkflow`); a lookup failure or none refuses (`no_attachment`), another
 workflow's refuses (`foreign_workflow`). Known deviation: see [#2880](https://github.com/byte5ai/idaria/issues/2880). One chat hosts one discussion (`409
 conductor.discussion_conversation_busy`). A dry run or preview never speaks. An agent posts only through its own bot, or
@@ -112,14 +112,14 @@ recorded on the step (`said`, `sayError`); a failed delivery never fails the run
 conductor.discussion_agent_has_no_identity`), the peer gate of each (the agent's `agent_to_agent` switch and an enabled
 `agent_channel_policies` row for that chat; an unreadable store answers false) and mutual consultation grants of every
 pair (`403 conductor.discussion_not_granted` / `conductor.discussion_peer_disabled`; a failed lookup refuses); the chat
-start also requires every participant's bot to be present in the chat (`teams_conversation_refs`), the operator route
+start also requires every participant's bot to be present in the chat (`teams_conversation_refs`), the administrator route
 `POST /conductors/discussions` does not. Known deviation: see [#2881](https://github.com/byte5ai/idaria/issues/2881). `conductorDiscussions@1` takes neither a
-conversation nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
+chat nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
 refused. A discussion run is marked `authorization: 'mutual_consultation_grants'`; before every contribution the
 speaker's peer gate and grants are checked again (`peer_disabled`; a missing grant ends the run). The same gate
 filters the roster an agent sees (`chatPeerAgents@1`: caller and each peer must pass). The floor rotates
 through `ctx.participants`; a speaker ends it by declaring `converged`; `ctx.maxTurns` defaults to 16 (2–40); the scaffold
-lives 2 hours. Operators see and stop running discussions in the execution view; the workflow library hides them.
-Accepted: in practice Teams only; one discussion per conversation, and a stale scaffold blocks the chat until its TTL or
-an operator stop; the transcript is continuous where the chat missed a turn.
+lives 2 hours. Administrators see and stop running discussions in the execution view; the workflow library hides them.
+Accepted: in practice Teams only; one discussion per chat, and a stale scaffold blocks the chat until its TTL or
+an administrator stop; the transcript is continuous where the chat missed a turn.
 *Source: ADR 0126 (with errata).*

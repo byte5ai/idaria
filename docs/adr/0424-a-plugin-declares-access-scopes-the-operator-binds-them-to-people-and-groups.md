@@ -1,4 +1,4 @@
-# 0424 — Plugins declare access scopes, operators bind them to people and groups, the kernel checks them
+# 0424 — Plugins declare access scopes, administrators bind them to people and groups, the kernel checks them
 
 - **Date:** 2026-12-08
 - **Deciders:** owner (decisions of 2026-12-08), idaria maintainers
@@ -15,7 +15,7 @@ restrict a route or tool to some people without a second role system or per-plug
 ## Considered Options
 
 - **A — Fixed account roles:** lost: no "personnel only", nothing for Teams tabs.
-- **B — Scopes declared in the manifest, bound by the operator, checked by the kernel.**
+- **B — Scopes declared in the manifest, bound by the administrator, checked by the kernel.**
 - **C — Entra groups checked by the plugin:** lost: fails without Entra.
 - **D — Per-plugin allow-lists:** lost: no shared membership.
 - **E — Free roles with a permission matrix:** lost: a second role system.
@@ -37,14 +37,14 @@ unattended run uses a scoped tool only while its originator holds the scope) and
 result carries the scope as a discretion label). B covers pages, Teams tabs and tools with one
 rule built from existing groups, audience floor and labels.
 
-The operator binds each declared scope to people or groups; unbound means administrators only. A
-scoped route admits holders; a scoped tool runs only when every reader of the conversation holds
+The administrator binds each declared scope to people or groups; unbound means administrators only. A
+scoped route admits holders; a scoped tool runs only when every reader of the chat holds
 the scope (unattended: its originator); its result keeps the scope, and every later egress asks
 again. What the kernel cannot establish is refused.
 
 ## Consequences
 
-- 🟢 **Good:** "only these people" is a manifest entry and an operator choice; no plugin keeps lists.
+- 🟢 **Good:** "only these people" is a manifest entry and an administrator choice; no plugin keeps lists.
 - 🔴 **Bad (accepted residual):** administrators are always included; their audit row is no
   control. Local-password administrators count only in the browser.
 - 🔴 **Bad (accepted residual):** until non-administrator accounts exist, session routes narrow

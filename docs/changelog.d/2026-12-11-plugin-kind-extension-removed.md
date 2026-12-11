@@ -12,7 +12,8 @@ keeps the grants both versions declare; a plugin that was inactive stays inactiv
 started, and one blocked for another reason keeps that block. To free a blocked built-in id, uninstall the plugin and then remove its package. A hub version of that kind is no longer listed. The plugin egress
 guard counts only kind `model` as a model plugin; the fallback for manifests with an
 `llm_provider:` block is removed. Kind `agent` is unchanged. Before updating, install the
-current version of every plugin that is still of kind `extension` ("Legacy" chip), the LLM
+current version of every plugin that is still of kind `extension` ("Legacy" chip), the model
 plugins first; see
-`docs/upgrading.md`. No migration. The Operator UI (`byte5ai/idaria-admin`) and the hub follow
+`docs/upgrading.md`. No migration. The rules are PLG-125 to PLG-130 in
+`docs/areas/plugin-platform.md`; PLG-8, PLG-55 and ADR 0014 no longer describe the kind as read. The Operator UI (`byte5ai/idaria-admin`) and the hub follow
 in their own repositories.

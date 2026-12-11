@@ -1,4 +1,4 @@
-# Plugin platform — rules (archetype plugins, graph services, SDK and package contract)
+# Plugin platform — rules (blueprint plugins, graph services, SDK and package contract)
 
 <!-- Part 2 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
@@ -8,38 +8,38 @@
 `middleware/src/platform/sqlTableGuard.ts`, `middleware/src/platform/kernelSqlRelations.ts`,
 `middleware/src/platform/memoryTrees.ts`, `middleware/src/plugins/envSeededConfig.ts`,
 `middleware/src/plugins/coreCompat.ts`, `middleware/packages/plugin-api`, `middleware/assets/boilerplate`
-**Decisions:** [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent archetypes,
+**Decisions:** [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent blueprints,
 [ADR-0044](../adr/0044-plugins-read-the-graph-through-bounded-services.md) bounded graph services,
 [ADR-0049](../adr/0049-plugin-api-semver-snapshot-and-compat-core.md) plugin-api versioning
 
-## Archetype plugins
+## Blueprint plugins
 
-<a id="plg-23"></a>**PLG-23** — Every action of an archetype plugin's process (model turns, posts,
+<a id="plg-23"></a>**PLG-23** — Every action of a blueprint plugin's process (model turns, posts,
 direct messages, card updates, checks, deliveries) needs a kernel execution authorization under a
 bounded execution scope: deadline, budget (actions and model calls, at most 1,000,000), run counter
 and allowed targets (at most 2,000), lifetime at most 365 days. Only the plugin that delivers the
-agent's archetype is answered, and only about its own processes and scopes; without a database
+agent's blueprint is answered, and only about its own processes and scopes; without a database
 `agentTurn@2` refuses (`not_authorized`, `unavailable`). Execution grants (`protocol_dispatch`,
 `followup_scheduling`, `followup_reminders`) live only while their scope is open.
 *Source: ADR 0015.*
 
-<a id="plg-24"></a>**PLG-24** — An archetype plugin owns its database: schema `plg_<plugin id>`, a
+<a id="plg-24"></a>**PLG-24** — A blueprint plugin owns its database: schema `plg_<plugin id>`, a
 runtime login role limited to that schema and a migration role that owns schema and tables, reached
 only through `ctx.sql`; kernel tables are unreachable. Setup failure fails the activation
 (`no_database`, `postgres_too_old` below PostgreSQL 16, `cannot_create_roles`, `not_isolated`,
-`login_failed`); the plugin never runs with more. An archetype plugin never gets the shared pool:
-`graphPool` throws `SharedPoolRefusedError` whatever it declares or the operator granted, and then it
-gets no `ctx.sql` either. An update that moves an archetype's database needs confirmation. Known
+`login_failed`); the plugin never runs with more. A blueprint plugin never gets the shared pool:
+`graphPool` throws `SharedPoolRefusedError` whatever it declares or the administrator granted, and then it
+gets no `ctx.sql` either. An update that moves a blueprint's database needs confirmation. Known
 deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
 *Source: ADR 0015; ADR 0166.*
 
-<a id="plg-25"></a>**PLG-25** — Installing an archetype plugin needs explicit confirmation that a new
+<a id="plg-25"></a>**PLG-25** — Installing a blueprint plugin needs explicit confirmation that a new
 kind of agent is added (`confirm_archetype: true` → `confirmedArchetype`; else `409
 install.archetype_confirmation_required` with the descriptor in the params). Uninstalling one is
 kernel-guarded before the plugin's own `onUninstall`, while it is still installed: every enabled agent
-of the archetype runs the end-of-service procedure (the plugin ends its processes, outcome recorded;
+of the blueprint runs the end-of-service procedure (the plugin ends its processes, outcome recorded;
 message subscriptions end; scopes end and reservations are released; one `system` notice per home
-conversation through the outbox, never under the agent's bot; audit) and is then disabled, never
+chat through the outbox, never under the agent's bot; audit) and is then disabled, never
 converted or deleted; afterwards every remaining scope and reservation of the plugin is revoked; plugin
 jobs stop on deactivate. The guard never throws. The plugin's own tables keep their last state.
 *Source: ADR 0015.*
@@ -62,9 +62,9 @@ contract are unreachable. `stats` passes. `findEntities` outside a turn or in `o
 all hits; in a context-bound turn only entities no turn captured plus entities captured by a turn the
 boundary admits; inside a turn without the kernel's boundary only uncaptured entities. Turn reads
 (`searchTurns`, `findEntityCapturedTurns`, `searchTurnsByEmbedding`, `getSession`, `getNeighbors`) go
-through the turn's boundary. Plans: only inside a turn and only the turn's own conversation; another
+through the turn's boundary. Plans: only inside a turn and only the turn's own chat; another
 scope's plan reads as missing and a write throws `out-of-scope`; `listPlansForScope` answers only in
-`off`/`enforce` for the own conversation. Kernel-only methods (curated memory and its ACL, purges,
+`off`/`enforce` for the own chat. Kernel-only methods (curated memory and its ACL, purges,
 topics, review queues, datasets, run traces, `ingestTurn`, `listSessions`, `listRecentPlans`, channel
 identities) throw `kernel-only`. `topicClustering@1` is kernel-only.
 *Source: ADR 0044; ADR 0167.*
@@ -90,7 +90,7 @@ the tree at most). The first plugin to use a declared tree claims it (`/memories
 `{ pluginId, claimedAt }`); claims are serialised in process and by the store's unique path across
 processes; an unreadable record owns the tree for nobody; a confirmed ownership is cached until
 restart; uninstall keeps the record. Legacy row: `pairings` → `@idaria/channel-telegram`. Accepted:
-first come, first served, with no release UI (an operator deletes the record); a tree that already held data
+first come, first served, with no release UI (an administrator deletes the record); a tree that already held data
 with no record is adopted with its data by the first declarer.
 *Source: ADR 0256; ADR 0044.*
 
@@ -105,7 +105,7 @@ names, so on a host without a provider a plugin may register one itself.
 *Source: ADR 0257; ADR 0044.*
 
 <a id="plg-31"></a>**PLG-31** — `graphPool` has no bounded form: it needs a declaration, `permissions.sql`
-and an operator grant. Every plugin whose catalog origin is not `bundled` gets it behind the SQL table
+and an administrator grant. Every plugin whose catalog origin is not `bundled` gets it behind the SQL table
 guard: a frozen facade offering only `query`, `connect`, `end` (pool) and `query`, `release` (client);
 `end()` of a borrowed pool and `query` after `release()` throw `PoolLifecycleError`. The guard
 tokenises the statement (skipping comments and string literals), compares every identifier case-folded
@@ -127,8 +127,8 @@ is refused (rename it); the guard does not contain a hostile upload in the kerne
 read the connection string and open its own pool); it reads names, not meaning (a kernel function no
 migration created, an extension function running SQL text, or catalog views like
 `pg_stat_activity` and `information_schema` stay reachable); plugin-owned rows are keyed by an id that
-is no credential. In a context-bound `enforce-strict`/`members` room the plan runner finds no earlier
-plans and `findEntities` drops entities only another conversation captured; a job calling
+is no secret. In a context-bound `enforce-strict`/`members` room the plan runner finds no earlier
+plans and `findEntities` drops entities only another chat captured; a job calling
 `searchTurns` gets an error.
 *Source: ADR 0255; ADR 0044.*
 
@@ -141,7 +141,7 @@ system) and the bounded service. Kernel namespaces are never an entity system: `
 `plan`, `planstep`, `user`, `mk`, `excerpt`, `inconsistency`, `merge`, `excerpt-merge`, `topic`, `run`,
 `agent`, `tool`, `fact`, `process`, `dataset`, every channel kind, and any value with a colon; the
 loader drops them. `odoo` and `confluence` are declarable; no system belongs to one plugin. Raw-service
-holders are not bound. Accepted: any plugin may declare `odoo` or `confluence` (the operator, who sees
+holders are not bound. Accepted: any plugin may declare `odoo` or `confluence` (the administrator, who sees
 the declaration before install, is the bound); a fact's `sourceTurnId` is not checked.
 *Source: ADR 0167; ADR 0169.*
 
@@ -149,7 +149,7 @@ the declaration before install, is the bound); a fact's `sourceTurnId` is not ch
 
 <a id="plg-34"></a>**PLG-34** — Boot-seeded plugin settings follow `applyEnvSeeds`, with ownership in the
 hidden config key `_env_seeded` (a corrupt marker owns nothing). A variable counts as unset when absent
-or blank. Set variable and boot-owned key → the variable's value; set variable and a differing operator
+or blank. Set variable and boot-owned key → the variable's value; set variable and a differing administrator
 value → the value stays and the boot logs that the variable is ignored; unset variable and boot-owned
 key → the key is removed, or the seed's `fallback` is written and recorded. Before the marker existed a
 value equal to the built-in default or to the set variable counts as boot-owned. Seeds are strings and
@@ -158,8 +158,8 @@ run on first install and every boot (`reconcileEnvSeeds`): memory (`seed_dir` wi
 with fallback `2`), orchestrator-extras (`fact_extractor_model`, `topic_classifier_model`, both from
 `TOPIC_CLASSIFIER_MODEL`, and the topic thresholds), knowledge-graph-neon (the four
 `GRAPH_EMBEDDING_BACKFILL_*`). Accepted: on an install without the marker, a model or threshold that differs from both the built-in default
-and the current variable counts as the operator's, so a changed variable is logged as shadowed, not applied;
-an operator who saved exactly the default before the marker is
+and the current variable counts as the administrator's, so a changed variable is logged as shadowed, not applied;
+an administrator who saved exactly the default before the marker is
 treated as not having chosen; an editor replacing the whole config drops the marker.
 *Source: ADR 0193; ADR 0264.*
 
@@ -193,7 +193,7 @@ whose range no longer admits the host still boots and fails at first use.
 (`access: public`, `provenance: true`), licence MIT and `files`; a tarball holds only `dist/` JS and
 declarations, `package.json`, `README.md`, `LICENSE` and (plugin-api) `CHANGELOG.md`; no `dependencies`,
 no lifecycle scripts, every peer has a range. No other package is published. A plugin needing a symbol
-from another kernel package gets it moved into one of the four in a core PR of its own
+from another kernel package gets it moved into one of the four in a kernel PR of its own
 (`idaria-ui-support` is the one exception). Plugins consume them as exact `devDependencies` plus
 `peerDependencies`, bundlers keep them external, ZIPs carry no `node_modules`; the exact plugin-api
 version equals the lower bound of `compat.core`. The kernel never installs from npm: the image carries
@@ -234,10 +234,10 @@ fails when an in-tree manifest text (`identity.description`, `setup.guide`, fiel
 (`byte5ai/idaria-dev-platform`), not gated but absent: no import, route, config key or i18n key here,
 and the `ctx.devJobs` accessor is gone. What a plugin needs is built as a generic feature: plugin
 navigation (`ctx.uiRoutes.registerNav`, served by `GET /api/v1/ui/navigation`, labels resolved on the
-server per locale, every field validated as untrusted), operator-granted public paths, plugin-owned SQL
+server per locale, every field validated as untrusted), administrator-granted public paths, plugin-owned SQL
 migrations in the ZIP, disposal of routes and services on deactivation, a plugin UI host and the
 plugin-api snapshot. The plugin owns its images, compose overlay, runner protocol and API types. The
-historical core migrations 0022–0030 still create the `dev_*` tables, which the kernel lists as
+historical kernel migrations 0022–0030 still create the `dev_*` tables, which the kernel lists as
 plugin-owned. Known deviation: see [#2795](https://github.com/byte5ai/idaria/issues/2795). Accepted: no machine guard keeps Dev Platform code
 from returning.
 *Source: ADR 0063.*
@@ -256,7 +256,7 @@ not model calls of that gate). A failure never ends a job but backs off: after c
 runs only as a recovery probe, at most once per window, the window doubling up to one hour (a cron job's
 base window is one minute, an interval job's its interval); the first success resets it; a run that
 returns normally is a success. Each job's last run, status, error, failure streak and next probe are kept
-for the operator view.
+for the administrator view.
 *Source: ADR 0020.*
 
 <a id="plg-119"></a>**PLG-119** — The bounded graph reads (`getSession`, `getNeighbors`, turn searches) hand
@@ -269,7 +269,7 @@ is no scanner, no scheduler and no verdict row. `scheduleScan` runs fire-and-for
 ingest (upload, Hub, Builder); the verdict is cached by ZIP SHA-256 and `PLUGIN_SCANNER_VERSION`. `scan()`
 never throws: an outage, timeout, non-zero exit, non-JSON output or unknown report schema is `scan_failed`,
 never `no_signals`, and the install is unaffected. A `lifecycle.entry` the scanner would skip is refused at
-upload (`package.entry_unscannable`). The operator acknowledges a verdict at `POST /:id/verdict/ack` (Store).
+upload (`package.entry_unscannable`). The administrator acknowledges a verdict at `POST /:id/verdict/ack` (Store).
 Accepted: the scan runs after install and activation and informs; it does not prevent.
 *Source: ADR 0061.*
 

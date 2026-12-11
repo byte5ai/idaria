@@ -11,9 +11,9 @@
 execution contexts, [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM
 contract, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware
 
-## Several LLM providers, one gateway
+## Several model providers, one gateway
 
-<a id="mod-16"></a>**MOD-16** — Several providers of one capability coexist only for LLMs, outside the
+<a id="mod-16"></a>**MOD-16** — Several providers of one capability coexist only for generative models, outside the
 service registry: descriptors in the `LlmProviderCatalog` (built-ins plus manifests' `llm_provider`
 blocks, registered at manifest load), built lazily per provider id by the kernel pool, chosen per plugin
 (`POST /api/v1/admin/providers/assignment`) and per agent (model policy). Embedding, transcription and other
@@ -40,7 +40,7 @@ coverage rests on the call-site test.
 with: built-in CLI tools off, only the kernel's loopback MCP server, every tool call through kernel dispatch
 with the agent's grants and the Privacy Shield, an exact tool-set check at start (no foreign tool, no idaria
 tool not offered this turn, loopback connected; otherwise nothing runs), an empty temp working directory, and
-the prompt masked before spawn. The CLI loop is part of the orchestrator system module against the built-in
+the prompt masked before spawn. The CLI loop is part of the agent runtime (a system function) against the built-in
 `claude-cli` descriptor and is admitted in any execution context, also operator jobs (the Builder preview).
 Every spawn uses the profile `IDARIA_CLI_PROFILE` selects: `isolated` points `HOME` and `CLAUDE_CONFIG_DIR`
 at one kernel-managed directory holding only the login and refuses a spawn that finds an instruction file
@@ -48,40 +48,40 @@ there; `auto` (default) keeps the inherited home while the login sits in a macOS
 isolation off. Known deviation: see [#2835](https://github.com/byte5ai/idaria/issues/2835). Runaway protection, not cost metering: a CLI turn keeps its
 wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
 is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be guarded (an
-installed guard, a guard that fails to answer, or `IDARIA_PRIVACY_FORCE_GUARDED`) and has neither its own
+installed Privacy Shield, a shield that fails to answer, or `IDARIA_PRIVACY_FORCE_GUARDED`) and has neither its own
 privacy handle nor a caller's is refused before the spawn, and the log names the cause; otherwise it runs
-masked (masking rules are in the privacy spec). Exception: an operator job's CLI sub-agent (Builder agent,
-preview chat) is refused only under `IDARIA_PRIVACY_FORCE_GUARDED`; with only a guard installed it runs unmasked
+masked (masking rules are in the privacy spec). Exception: an operator job's CLI helper (Builder agent,
+preview chat) is refused only under `IDARIA_PRIVACY_FORCE_GUARDED`; with only a shield installed it runs unmasked
 ([BLD-27](builder-plugin-builder.md#bld-27)).
 *Source: ADR 0017; ADR 0195; ADR 0196.*
 
 ## Kernel provider credentials
 
 <a id="mod-19"></a>**MOD-19** — Provider API keys (`provider:<id>/api_key`, legacy `anthropic_api_key`) and
-OAuth tokens live in `KERNEL_PROVIDER_CREDENTIAL_SCOPE` (`@idaria/orchestrator`); LLM access, the device
+OAuth tokens live in `KERNEL_PROVIDER_CREDENTIAL_SCOPE` (`@idaria/orchestrator`); model access, the device
 flow (`POST /api/v1/admin/providers/oauth/poll`) and the token store write and read only there. The
-orchestrator, verifier and `orchestrator-extras` build providers from `llmProviderPool@1` (their own scope
-only on a host without a pool); the verifier refuses `claude-cli` before asking the pool. A key change
-through LLM access or the orchestrator's editor invalidates the pool entry and rebuilds every installed LLM
-plugin in `rebuildOrder` (orchestrator last). OM-102 precedence: a usable Anthropic key in the kernel scope (a
-paid key) keeps the system modules on it whatever the orchestrator's assignment says, so they are never moved onto
-the subscription CLI by it; the candidate chain is unchanged (the module's own `llm_provider`, that key, the
-orchestrator's provider, `anthropic`).
-A provider key written to the verifier's or extras' scope is refused `400
+agent runtime, the fact check and `orchestrator-extras` build providers from `llmProviderPool@1` (their own scope
+only on a host without a pool); the fact check refuses `claude-cli` before asking the pool. A key change
+through model access or the agent runtime's editor invalidates the pool entry and rebuilds every installed model
+plugin in `rebuildOrder` (agent runtime last). OM-102 precedence: a usable Anthropic key in the kernel scope (a
+paid key) keeps the system functions on it whatever the agent runtime's assignment says, so they are never moved onto
+the subscription CLI by it; the candidate chain is unchanged (the function's own `llm_provider`, that key, the
+agent runtime's provider, `anthropic`).
+A provider key written to the fact check's or extras' scope is refused `400
 runtime.provider_key_in_kernel_scope`. The `/setup` seed writes the Anthropic key once into the kernel scope
 and reactivates consumers; its failure is logged, not rolled back.
 *Source: ADR 0215; ADR 0275.*
 
 <a id="mod-20"></a>**MOD-20** — `consolidateProviderCredentials` runs on every boot before any plugin
-activates: per provider key in the verifier's or extras' scope, a copy equal to the kernel's is dropped,
+activates: per provider key in the fact check's or extras' scope, a copy equal to the kernel's is dropped,
 another is renamed `superseded:<key>` (`#<n>` when taken), kept but no longer read, and never promoted into
-the kernel scope (the boot log asks the operator to enter it); empty values are deleted; for OAuth a module
-copy with a newer `oauth_updated_at` (or where the kernel holds none) replaces the kernel's, then module OAuth
-keys are deleted; logs name scope and key or provider only; it is idempotent. A revoke under LLM access
-also deletes module copies and their `superseded:` copies; a provider plugin's uninstall purge removes its
-`superseded:` copies. Accepted: no dedicated key for background jobs; a module losing a key it alone held
-loses that provider until the operator enters it; the verifier shares the pool's retry budget; a newer but
-broken module token wins once.
+the kernel scope (the boot log asks the administrator to enter it); empty values are deleted; for OAuth a system function's
+copy with a newer `oauth_updated_at` (or where the kernel holds none) replaces the kernel's, then the system functions' OAuth
+keys are deleted; logs name scope and key or provider only; it is idempotent. A revoke under model access
+also deletes the system functions' copies and their `superseded:` copies; a provider plugin's uninstall purge removes its
+`superseded:` copies. Accepted: no dedicated key for background jobs; a system function losing a key it alone held
+loses that provider until the administrator enters it; the fact check shares the pool's retry budget; a newer but
+broken system-function token wins once.
 *Source: ADR 0215; ADR 0275.*
 
 ## Transcription
@@ -102,13 +102,13 @@ session-log entries.
 
 <a id="mod-22"></a>**MOD-22** — Guardrails: per-call cap `max_call_minutes` (default 240) and per-agent quota
 `agent_quota_minutes` (default 600); an exceeded quota throws `TranscriptionQuotaExceededError` before the
-call; billed minutes go to the operator log; the cap only tightens a caller's `maxDurationMs`; the agent key
+call; billed minutes go to the administrator log; the cap only tightens a caller's `maxDurationMs`; the agent key
 is read at call time. A stream is cut at the cap when the provider delivers its next piece past it; for files
 the cap is advisory and billed minutes count afterwards. Known deviation: see [#2836](https://github.com/byte5ai/idaria/issues/2836). The quota is in
 memory per process. Live transcription (`gpt-live-transcribe`) runs only with
 `TRANSCRIPTION_REALTIME_EXPERIMENTAL` = `1`/`true` (else `TranscriptionRealtimeDisabledError`); batch is not
 gated. Accepted: the quota resets on restart and is per process, and minutes are not in `token_usage`; the
-batch cap cannot stop a long file before it is billed; one provider for the installation.
+batch cap cannot stop a long file before it is billed; one provider for the instance.
 *Source: ADR 0087.*
 
 ## Usage ledger
@@ -143,8 +143,8 @@ calls; EUR uses today's rate for every row.
 one call resolves it at the call (`EmbeddingClientSource`): the context retriever, inconsistency and
 merge-candidate detectors, bulk merge services, topic detector, `search_turns_semantic` and durable-rules
 promotion, which answer "embeddings not configured" or promote without a vector after an uninstall. The topic
-detector is published whenever an LLM is available and answers continue-default without embeddings, and
-`memoryFeatureStatus@1` reports its state at read time; the recall judge's default model resolves `class:fast` per call (an operator-set model stays fixed). Accepted:
+detector is published whenever a model is available and answers continue-default without embeddings, and
+`memoryFeatureStatus@1` reports its state at read time; the recall judge's default model resolves `class:fast` per call (an administrator-set model stays fixed). Accepted:
 one registry lookup per call; extras use the registry's client, not the graph gate's approved one; a new
 consumer capturing the client at activation regresses this.
 *Source: ADR 0194 item 1.*
@@ -153,7 +153,7 @@ consumer capturing the client at activation regresses this.
 host and `"$config.allowed_hosts"` in `permissions.network.outbound`; `allowed_hosts` is a setup field
 (hosts or URLs, empty by default); at activation the adapter checks every endpoint it will call (base URL,
 and the live URL when enabled) and publishes nothing for an undeclared host, reporting `ctx.status` `error`
-"Endpoint nicht freigegeben" with a detail naming the host. LLM descriptors carry fixed base URLs and are not covered. Accepted: an install
+"Endpoint nicht freigegeben" with a detail naming the host. Provider descriptors (`LlmProviderDescriptor`) carry fixed base URLs and are not covered. Accepted: an install
 already using a custom endpoint stops publishing until the host is listed; the plugin rate limit and the
 audience-host prohibition do not apply to these adapters' own clients.
 *Source: ADR 0200.*

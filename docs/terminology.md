@@ -14,7 +14,7 @@ in the same pull request, and the other way round.
 ## Naming rules
 
 Decided with the glossary of 2026-12-08
-([ADR-0453](adr/0453-the-glossary-keeps-industry-english-and-one-word-per-thing.md)):
+([ADR-0464](adr/0464-the-glossary-keeps-industry-english-and-one-word-per-thing.md)):
 
 1. **English stays where the word is usual in the industry** (Tool, Trigger, Secret, Vault,
    Turn, Tenant, Provider, Kernel, Chat), in the German column too. Doublets and mixed
@@ -117,7 +117,7 @@ is no orchestrator agent.
 | **Management layer** | Verwaltungsebene | The deterministic part of the kernel below the agents: routing, identity, permissions, discretion, Privacy Shield, memory scoping, scheduling, audit, Conductor. Never answers, never uses a model to choose who answers. | Not an agent. Formerly "orchestrator" in the product sense. | |
 | **Agent runtime** | Agentenlaufzeit | The code that runs one agent's turns. Its package is still named `harness-orchestrator` for historical reasons. | | open: `orchestrator` |
 | **Orchestrator** | (not used) | **Retired as a product term.** Only a code name of the agent runtime package and part of the plugin name `idaria-ui-orchestrator`. Never in UI texts, docs for users or administrators, specs or marketing. idaria has no orchestrator agent. | | |
-| **System function** | Systemfunktion | Infrastructure of idaria itself that serves all agents and administrators, whether built into the kernel or delivered as a plugin. For example Conductor, memory, fact check, idaria Proof, idaria UI, the dev platform, the agent runtime, the fast lane. No identity; agents use it through kernel services and their grants. The plugin kind is shown in the store as "System" ([ADR-0454](adr/0454-system-function-replaces-system-module-as-the-product-term.md)). | Not an agent, not a capability; being delivered as a plugin does not make it a capability. Formerly "system module" / "Systemmodul"; "Basis-Module" of the instance default is the "Grundausstattung". | changes: plugin kind `extension` goes away; open: `system-module` → `system-function`? |
+| **System function** | Systemfunktion | Infrastructure of idaria itself that serves all agents and administrators, whether built into the kernel or delivered as a plugin. For example Conductor, memory, fact check, idaria Proof, idaria UI, the dev platform, the agent runtime, the fast lane. No identity; agents use it through kernel services and their grants. The plugin kind is shown in the store as "System" ([ADR-0465](adr/0465-system-function-replaces-system-module-as-the-product-term.md)). | Not an agent, not a capability; being delivered as a plugin does not make it a capability. Formerly "system module" / "Systemmodul"; "Basis-Module" of the instance default is the "Grundausstattung". | the plugin kind `extension` is removed (ADR 0458); open: `system-module` → `system-function`? |
 | **Conductor** | Conductor | The system function for administrator-designed workflows (triggers, steps, human steps). | Not the management layer as a whole; not a plugin. | |
 | **Privacy Shield** | Privacy Shield | The function that masks personal and classified data before a model sees it and restores it for permitted readers. Its plugin is the "Privacy Shield plugin". | Formerly also "Privacy Guard". | open: `privacy-guard` → `privacy-shield`? |
 | **Fact check** | Faktenprüfung | The check of an answer against excerpts before it goes out. | Formerly "verifier", "Antwort-Verifier". | open: `verifier` → `fact-check`? |
@@ -143,7 +143,7 @@ is no orchestrator agent.
 | **Source** | Quelle | What the store is fed from. The standard source carries the proper name "idaria Hub". "Registries" are "Plugin-Quellen". | | open: `registry`, `hub` → `source`? |
 | **Capability plugin** | Fähigkeits-Plugin | A plugin that delivers capabilities (kinds `integration`, `tool`, `skill`). Installing it attaches it to no agent. | Formerly "agent plugin"; kind `agent` is retired. | |
 | **Channel plugin** | Kanal-Plugin | A plugin that delivers a channel (kind `channel`). | | |
-| **Model plugin** | Modell-Plugin | A plugin that delivers a model, embeddings or transcription (kind `model`, today `extension`, for example `idaria-llm-anthropic`). Only the model gateway calls it. | | changes: plugin kind `extension` goes away |
+| **Model plugin** | Modell-Plugin | A plugin that delivers a model, embeddings or transcription (kind `model`, for example `idaria-llm-anthropic`). Only the model gateway calls it. | Formerly of kind `extension`, which is removed (ADR 0458). | |
 | **Blueprint plugin** | Blueprint-Plugin | A plugin that delivers a blueprint (kind `archetype`), for example `idaria-agent-facilitator`. The administrator then creates agents of that blueprint; the kernel runs them under all agent rules. Installing it needs an explicit confirmation. | Not a plugin that is attached to an agent. Formerly "archetype plugin". | open: kind `archetype` → `blueprint`? |
 | **Capability** | Fähigkeit | Something an agent may be granted: a tool, access to a system (read or write), a skill. | | `capability` |
 | **Grant** | Freigabe | The permission that gives one agent one capability (or one consultation). "Grant" does not appear in the German UI. | Not an approval (a yes in a workflow), not freeing a reserved chat ("frei machen"). | `grant` |

@@ -10,7 +10,7 @@
 Recall already bounded what a turn reads: per context-memory mode it passes the viewer, the agent,
 the audience or the shared tier. The other read paths did not share that bound. The canary sweep
 (ADR 0039) showed the knowledge-graph tool reading other agents' turns and other users' private
-chats, the durable recall leg leaking private operator notes into a context-bound room, neighbour
+chats, the durable recall leg leaking private administrator notes into a context-bound room, neighbour
 lookups and graph walks one or two hops out without an access check, and the process tools without
 an agent or mode bound. An agent must get no other agent's memory.
 
@@ -58,3 +58,5 @@ The rules that implement this decision: [MEM-34](../areas/memory-recall.md#mem-3
 [TRN-2](../areas/turn-pipeline.md#trn-2).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

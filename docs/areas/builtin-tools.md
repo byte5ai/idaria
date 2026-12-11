@@ -41,11 +41,11 @@ The signature is HMAC-SHA256 over `<route prefix><key>.<exp>` (`SIGNED_ROUTE_PRE
 moved to the other route fails; an expired or tampered link is `403`, an unknown key `404`, and each router serves only
 its own key layout (`isDiagramKey`: `<tenant>/<sha256>.png`; `isDocumentKey`: `documents/<tenant>/<sha256>/<filename>`)
 and answers `404` otherwise; a malformed request is `400 bad_request` and a failure `500 failed`, as readable error
-pages. The middleware streams the bytes itself and never redirects. Any further plugin that signs object links binds
+pages. The kernel streams the bytes itself and never redirects. Any further plugin that signs object links binds
 its route in the payload the same way; a shared secret is never a reason to accept another route's link. The default
 link lifetime is 3600 s per plugin (`signed_url_ttl_sec`; the env install's `DIAGRAM_SIGNED_URL_TTL_SEC`). Both routes
 register with `auth: 'custom'` and declare `permissions.public_paths` (`/diagrams/dl`, `/documents/dl`), served without
-a session only once the operator grants the prefix ([PLG-46](plugin-platform-access.md#plg-46)). Each plugin stays inactive
+a session only once the administrator grants the prefix ([PLG-46](plugin-platform-access.md#plg-46)). Each plugin stays inactive
 without its signing secret (vault secrets `diagram_url_secret` and `document_url_secret`; the env install seeds them
 once from `DIAGRAM_URL_SECRET`, a later env change does nothing); rotating it invalidates every link in flight.
 Accepted by the maintainers: anyone holding an unexpired link can fetch the file, which must be tightened before
@@ -77,7 +77,7 @@ links for good; Teams and other channels without an idaria session keep expiring
 ## Delivery with the producing turn
 
 <a id="tls-5"></a>**TLS-5** — Office and Diagrams outputs are delivered as signed download links only: the tool result
-and the turn's attachment carry the link, never the bytes, and the files are never bound to a conversation, so no
+and the turn's attachment carry the link, never the bytes, and the files are never bound to a chat, so no
 kernel reader returns them to the model ([PRV-20](privacy-attachments.md#prv-20)). `PerTurnBuffer` (`@idaria/diagrams`)
 files each output under the id of the turn whose tool call produced it and returns only that turn's outputs on drain,
 all of them (two diagrams give two images), bounded by `MAX_PENDING_TURNS` (256, oldest turn dropped); Office and
@@ -98,7 +98,7 @@ Diagram kinds are a closed list (`ALLOWED_DIAGRAM_KINDS`: mermaid, plantuml, gra
 are capped (`max_source_bytes` 1 000 000, `max_png_bytes` 900 000 by default). `render_diagram` is no blob fetcher: a
 brand asset is read from the object store only under an allowlisted key prefix (`BRAND_ASSET_PREFIXES`,
 `teams-attachments/`) and only when the kernel's `attachmentKeyCheck@1` says the key is an upload bound to this
-conversation, resolved per call and failing closed (no service or a `false` answer refuses with "Brand asset not
+chat, resolved per call and failing closed (no service or a `false` answer refuses with "Brand asset not
 available in this conversation"); a turn that keeps uploads from its model leaves the logo placeholder unchanged.
 *Source: ADR 0137; ADR 0178.*
 
@@ -109,7 +109,7 @@ at activation from the configured Kroki endpoint: `sideEffects: 'none'` when the
 its subdomains are never internal, even with the flag; `localhost`, loopback and private IPv4 (127/8, 10/8, 172.16/12,
 192.168/16), IPv6 `::1` and unique-local `fc00::/7` (Fly's `fdaa::/16` included), host names ending `.internal`,
 `.flycast`, `.local`, `.svc` or `.cluster.local`, and single-label names (the Compose service `kroki`) are internal by
-name, without DNS resolution; any other host is internal only when the operator sets the setup field `kroki_internal`
+name, without DNS resolution; any other host is internal only when the administrator sets the setup field `kroki_internal`
 (boolean, default `false`). Accepted by the owner: a wrong `kroki_internal` sends the diagram source, chart data
 included, to an outside renderer without the integration egress check.
 *Source: ADR 0298; ADR 0299.*
@@ -145,7 +145,7 @@ against the refused names and can reach a function the user's own Excel has load
 
 <a id="tls-10"></a>**TLS-10** — Web search is a plugin capability: the plugin publishes `WebSearchService` as
 `webSearch@1` and registers the native tool `web_search`, both through the same service, so cache and normalisation
-are shared. One provider per install: the operator picks `tavily` (default) or `brave` and fills in only that
+are shared. One provider per install: the administrator picks `tavily` (default) or `brave` and fills in only that
 provider's key (an unknown id falls back to `tavily` with a log line); providers are thin wrappers behind a factory,
 and default `topK`, cache and cache-key shape live in the service. `permissions.network.outbound` lists exactly
 `api.tavily.com` and `api.search.brave.com`. The cache is plugin-local, TTL plus LRU bounded by entry count (defaults

@@ -34,7 +34,7 @@ reaches the desktop without porting, with full SQL compatibility and real poolin
 
 The shell supervises, it never reimplements: it starts the embedded database, then the kernel, then
 the web UI, all ordinary builds shipped unpacked in the installer; the web UI is built from the
-operator-UI commit the core pins ([ADR-0364](0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)).
+operator-UI commit the kernel pins ([ADR-0364](0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)).
 The children run on Electron's own embedded Node, so no separate Node is installed; servers, CI and
 development run the kernel on Node 22. The kernel connects to the bundled PostgreSQL through its
 normal database URL and runs all existing migrations. The shell tells the kernel how it runs
@@ -64,3 +64,5 @@ The rules that implement this decision: [DEP-13](../areas/deployment.md#dep-13),
 [DSK-1](../areas/desktop.md#dsk-1), [DSK-2](../areas/desktop.md#dsk-2).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

@@ -8,8 +8,8 @@
 
 ## Teams delegated sign-out
 
-<a id="chn-18"></a>**CHN-18** — `teamsProvisioner@1` offers (connector ≥ 0.15.0) the optional `forgetLocalDelegatedTokens({
-tokens? })` returning `{ outcome: 'discard-stored-tokens' | 'not-signed-in', adminConsentUrl?, note }` (`adminConsentUrl` only with `discard-stored-tokens`, when a credential was passed in): synchronous and
+<a id="chn-18"></a>**CHN-18** — `teamsProvisioner@1` offers (integration ≥ 0.15.0) the optional `forgetLocalDelegatedTokens({
+tokens? })` returning `{ outcome: 'discard-stored-tokens' | 'not-signed-in', adminConsentUrl?, note }` (`adminConsentUrl` only with `discard-stored-tokens`, when a secret was passed in): synchronous and
 local by contract (no network call, nothing changes at Microsoft); the provider holds no tokens, and the result tells the
 caller to discard what it stored and names where the surviving consent can be withdrawn. `revokeDelegatedSignIn` stays,
 deprecated, unchanged within `@1`. `supportsDelegatedCatalogUpload` requires exactly the five working methods
@@ -19,9 +19,9 @@ deprecated, unchanged within `@1`. `supportsDelegatedCatalogUpload` requires exa
 store in every case (also when the provider throws); kernel names say `signOut`. `DELETE /api/v1/operator/teams/sign-in`
 answers `cleared`, `remote`, `tenantGrant: 'unchanged'` and the validated `adminConsentUrl` (absolute https only; `note`
 cut at 1,000 characters and dropped when it quotes a token). `getDelegatedSignInStatus` describes the token set handed to
-it (`signedIn: true` means a credential is stored, not that Microsoft accepts it); the kernel answers status from its own
+it (`signedIn: true` means a secret is stored, not that Microsoft accepts it); the kernel answers status from its own
 store. A provider sets `recoverableByRefresh` on every `DelegatedTokenExpiredError`; only a literal `true` refreshes
-silently, anything else needs a human (`reason` is diagnostic, no fallback). Every kernel/connector pairing works (old
+silently, anything else needs a human (`reason` is diagnostic, no fallback). Every kernel/integration pairing works (old
 kernel with 0.15.0 by alias; new kernel with 0.6.0–0.14.x by fallback; older or none: store cleared, no call). A
 device-code flow is not resumed after a restart. Accepted by the owner: sign-out leaves the tenant-wide consent and a
 refresh token at Microsoft until it expires (withdrawing consent is manual in Entra); a restart during a flow costs a
@@ -42,8 +42,8 @@ with channel type, operation and code, never the text); a code that is not lower
 segment, segments up to 32 characters) becomes `channel_error`. A provider that throws is never quoted: the kernel answers
 with its own sentence, code `channel_error`, and logs the error. Known deviation: see [#2899](https://github.com/byte5ai/idaria/issues/2899). Covered: send,
 reaction, card update, question card, targeted and scoped send (`unreachable` with `code`, `message`); roster
-`statusDetail`/`statusCode`; own bots and co-invite; readiness, directory and people sources, role holders. Not covered:
-plugin tool results, activation failures, what `chat()` reports to a channel. A plugin's own operator-facing status
+`statusDetail`/`statusCode`; own bots and co-invite; readiness, directory and people sources, group members. Not covered:
+plugin tool results, activation failures, what `chat()` reports to a channel. A plugin's own administrator-facing status
 follows the same rule by review. The bound is a net: a plugin passing foreign text still breaks the rule. Accepted:
-operators read codes, not the platform's words (the log has them); the shape check can withhold a harmless sentence.
+administrators read codes, not the platform's words (the log has them); the shape check can withhold a harmless sentence.
 *Source: ADR 0406.*

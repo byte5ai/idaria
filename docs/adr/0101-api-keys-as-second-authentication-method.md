@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); issues #438 and
-  #439 (PR #549), lifecycle, scope catalog and admin audit #1327–#1329 (PR #1425)
+  #439 (PR #549), lifecycle, scope catalog and administration audit #1327–#1329 (PR #1425)
 - **Replaces:** bearer keys implemented inside the `@idaria/channel-api` plugin only
 
 ## Context
@@ -22,9 +22,9 @@ whose identity does it carry, what may it do, how is it stored, and where does t
   maintained.
 - **B — Keys act on behalf of a user (delegation or impersonation):** per-user permissions would
   apply to API calls, but it is a trust boundary to design and police, and nothing needed it.
-- **C — A key synthesises an operator session, so existing routes just work:** lost because every
+- **C — A key synthesises an administrator session, so existing routes just work:** lost because every
   session carries the administrator role, so every session-reading route would treat a key as an
-  operator.
+  administrator.
 - **D — Keep the implementation in the channel plugin and copy it into the kernel:** lost because a
   second implementation of a credential check is how it quietly diverges.
 
@@ -34,15 +34,15 @@ Chosen option: **A**, because it gives one implementation, an auditable identity
 privilege per key.
 
 One package, `@idaria/api-key-auth`, serves the kernel and plugins alike. A key is its own service
-identity; nothing lets it act on behalf of a user, and it never produces an operator session: a
+identity; nothing lets it act on behalf of a user, and it never produces an administrator session: a
 route accepts machine callers only by opting in. Scopes are `<resource>:<action>` strings or the
 global `*`, matched exactly with no prefix wildcards; creation accepts only known scopes. An
 upgrade never widens a key: an old record without scopes keeps the one capability it had when
 minted, never `*`, and a malformed scope field authorises nothing. The plaintext is shown once;
 only a hash of a 256-bit random value is stored. Keys expire, revoke at once, and can be deleted
 only once inactive, so a delete is never an unaudited revoke. Every call past verification is
-logged with its real outcome, and key administration stays behind the operator session and is
-audited with the operator as actor.
+logged with its real outcome, and key administration stays behind the administrator session and is
+audited with the administrator as actor.
 
 ## Consequences
 
@@ -63,3 +63,5 @@ The rules that implement this decision: [AUT-1](../areas/auth.md#aut-1),
 [AUT-2](../areas/auth.md#aut-2), [AUT-3](../areas/auth.md#aut-3), [AUT-4](../areas/auth.md#aut-4).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

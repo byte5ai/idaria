@@ -15,7 +15,7 @@ without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-lo
 the Postgres tests (`npm run test:pg`, serial, on a real pgvector service container); the schema job, which applies
 every migration to pgvector and then applies them again as an idempotency check, skipping on the second pass the files
 whose columns a later migration renamed (`-- renames-column:`); the workspace packages, the updater sidecar
-(`npm run test:updater`) and the Python PII-detector sidecar as named steps; and an image build of the middleware
+(`npm run test:updater`) and the Python PII-detector sidecar as named steps; and an image build of the kernel
 `Dockerfile` without pushing (`build.yml`; the UI image is built from the pin, [CIP-10](#cip-10)).
 A check that asserts nothing fails: the Postgres check fails on `skipped > 0` or `ran < PG_TEST_FLOOR`;
 `IDARIA_EXPECT_LOOPBACK=1` (also set by `CI`) turns a loopback skip into a failure; the prompt-PII eval fails on an empty
@@ -51,9 +51,9 @@ maintainers: ratchet files conflict between parallel branches.
 
 <a id="cip-4"></a>**CIP-4** — Model behaviour is gated by evals outside the unit suite. The golden set
 (`middleware/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture evidence, fixture Odoo records,
-expected status) through a real `VerifierPipeline` with fixture sources (no Postgres, no live Odoo, no orchestrator); it
+expected status) through a real `VerifierPipeline` with fixture sources (no Postgres, no live Odoo, no agent runtime); it
 asserts the verdict class and optionally the producing path (`expected.via`) by majority over re-runs, pins the
-verifier's model (`VERIFIER_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
+fact check's model (`VERIFIER_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
 adversarial suite has two tiers: Tier A runs the real defence against a hostile fixture, reads the verdict off the
 produced artifact and runs in `npm test` on every PR; Tier B escalates over several turns, a three-juror panel scores the
 transcript and `findIdentityLeaks` is a hard oracle overriding the vote, key-gated in the eval workflow only. Outcomes
@@ -61,9 +61,9 @@ are compared with `baseline.json`; a regression (`held → breached`, or a missi
 are `*.eval.ts` (`npm run eval:golden`, `npm run eval:adversarial`); without `ANTHROPIC_API_KEY` the golden eval and Tier B
 skip with a notice and exit 0, and the pure harness parts have key-free unit tests. `golden-eval.yml` runs on push to
 `main`, on dispatch and on Mondays 06:00 UTC, `adversarial-eval.yml` likewise on Tuesdays; neither runs on pull requests,
-and a running eval is not cancelled by the next commit. A new verifier path adds a golden corpus entry; a new injection
+and a running eval is not cancelled by the next commit. A new fact-check path adds a golden corpus entry; a new injection
 or wire defence adds an adversarial corpus entry and a `baseline.json` line. Accepted by the maintainers: the golden set
-judges the verifier on frozen answers, so an agent regression is out of its scope; a regression is found after merge;
+judges the fact check on frozen answers, so an agent regression is out of its scope; a regression is found after merge;
 a repository without the key reports green without measuring anything.
 *Source: ADR 0071; ADR 0149.*
 
@@ -113,9 +113,9 @@ local and opt-in, so a clone that never ran `script/setup` is held only by the r
 drifted and still binds as written until bumped.
 *Source: ADR 0157; ADR 0451; ADR 0454.*
 
-## The middleware jobs
+## The kernel jobs
 
-<a id="cip-8"></a>**CIP-8** — The middleware suite runs as parallel jobs behind one required check: `middleware-checks`
+<a id="cip-8"></a>**CIP-8** — The kernel suite runs as parallel jobs behind one required check: `middleware-checks`
 (build, lint, typecheck, the drift and gate steps, the workspace, updater and sidecar suites), `middleware-unit` (three
 shards) and `middleware-pg` (two shards), each installing and building through `.github/actions/middleware-setup` and
 carrying the `scope` condition of CIP-9, plus the collecting job `middleware (lint + typecheck + test)`. Shards go
@@ -162,7 +162,7 @@ fails when the pinned commit has no root `Dockerfile`; both `audit` legs need it
 `success`, except that in a full run it may be `skipped`. No required check of a pin bump is green before the pinned UI
 has built. The `web-ui` job, its `audit` leg, its Dependabot blocks and `web-ui (build, no push)` are gone from this
 repository. Pull-request image checks (`middleware (build, no push)`, `admin-ui pin (build, no push)`) read the build
-cache of `main`'s amd64 leg and write none; the middleware check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
+cache of `main`'s amd64 leg and write none; the kernel check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
 that is released ([DEP-8](deployment.md#dep-8)). Known deviation: see [#2952](https://github.com/byte5ai/idaria/issues/2952). Accepted by the owner: a fork pull
 request never builds the pin, so a fork's pin is first built by release CI; the UI's tests and i18n checks run only in
 the admin repository's CI; a pull request's repeated pushes read `main`'s cache instead of sharing their own.
@@ -228,7 +228,7 @@ alters emitted files therefore needs a version raise. Once publishing is on (`NP
 request that changes a package's `src/` or a consumer field of its `package.json` against its base (`HEAD^1`) without
 raising the version fails. The release job applies the same comparison again ([DEP-15](deployment.md#dep-15)); a
 published version is immutable in content ([PLG-35](plugin-platform-services.md#plg-35)). The core-decoupling script and its CI
-job were deleted at zero; bringing the Dev Platform back into core is an ordinary decision made in review, not a
+job were deleted at zero; bringing the Dev Platform back into the kernel is an ordinary decision made in review, not a
 ratchet. Accepted by the owner: the content check needs the public npm registry and fails, rather than passes, when it
 cannot reach it.
 *Source: ADR 0405; ADR 0063.*

@@ -49,7 +49,7 @@ like a colleague's message in every channel.
 - **Channel parity:** every capability, including choosing an agent, giving consent or voting,
   works through plain text in every channel; rich elements are optional.
 - **AI disclosure** stays as the EU AI Act requires, in the most discreet form the channel offers;
-  how often visible markers appear is an operator setting.
+  how often visible markers appear is an administrator setting.
 
 What is true now: a data question is answered by the harness, not retyped by the model; an
 answer looks like a chat message, not a dashboard; and anything a button does can also be typed.
@@ -68,3 +68,5 @@ The rules that implement this decision: [AGT-28](../areas/agent-model.md#agt-28)
 [PRV-34](../areas/privacy-runtime.md#prv-34), [CHN-20](../areas/channels-adapters.md#chn-20).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

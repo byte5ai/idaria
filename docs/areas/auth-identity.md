@@ -15,9 +15,9 @@
 login router dispatches by `provider.id`; a new provider is one class plus one registration (the legacy alias `GET
 /api/v1/auth/callback` is pinned to `entra`). `LocalPasswordProvider` hashes with argon2id (19,456 KiB, time cost 2,
 parallelism 1); `EntraProvider` uses the code flow with PKCE `S256` and a `state` check (mismatch: `400
-state_mismatch`). `AUTH_PROVIDERS` (default `local,entra`) is the deployment's whitelist; a whitelisted provider
+state_mismatch`). `AUTH_PROVIDERS` (default `local,entra`) is the instance's whitelist; a whitelisted provider
 without its secrets and an unknown id are skipped with a log line. `platform_settings.auth.active_providers` is the
-runtime subset an admin toggles; empty, or a subset none of which is whitelisted any more, means all whitelisted.
+runtime subset an administrator toggles; empty, or a subset none of which is whitelisted any more, means all whitelisted.
 Enabling a non-whitelisted id is `409 admin_auth.not_in_whitelist`; disabling an unknown id `404
 admin_auth.unknown_provider`, the own session's provider `409 admin_auth.self_lockout`, the last active one `409
 admin_auth.last_active_provider`; a missing id `400 admin_auth.missing_id`. Toggles are audited
@@ -36,8 +36,8 @@ not vault) gates every provider except `local`: at sign-in an address off the li
 `users` row and no session; on every later evaluation `403 auth.not_whitelisted`. Known deviation: see [#2839](https://github.com/byte5ai/idaria/issues/2839).
 One role: `UserRole` is the literal `'admin'` (column default and CHECK); every signed-in account can create users,
 mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400). Guard rails are
-structural: an admin cannot disable or delete their own row (`409 admin_users.self_lockout`). An API key never fills
-`req.session`. Accepted by the maintainers: no least privilege among operators (the audit trail is the only control);
+structural: an administrator cannot disable or delete their own row (`409 admin_users.self_lockout`). An API key never fills
+`req.session`. Accepted by the maintainers: no least privilege among administrators (the audit trail is the only control);
 one person with a local and an Entra account has two identities; code assuming "session ⇒ admin" must be found again
 when roles arrive.
 *Source: ADR 0113.*
@@ -95,7 +95,7 @@ is cleared by any password change in the statement that stores the hash and by a
 bound to the verified hash. Column, audit row and log carry no reason or length of the password (the audit names the
 policy's minimum); the log names the account by id. The user list shows `password_below_policy_since`; unmarked means
 "not known to be below". Accepted by the owner: relaxed can run in production; at 15 characters the list catches little
-and keyboard walks are not caught; the mark tells operators a password is weak; the list's source licence is unstated;
+and keyboard walks are not caught; the mark tells administrators a password is weak; the list's source licence is unstated;
 only accounts that sign in are marked and nothing forces a change; a decomposed Unicode password does not verify when
 sent composed.
 *Source: ADR 0396.*
@@ -107,11 +107,11 @@ Tested by: `test/auth/adminUsersRoute.test.ts` › users carry the below-policy 
 ## Channel account links
 
 <a id="aut-29"></a>**AUT-29** — A channel account is linked to an idaria user only by the kernel, on an
-operator-issued offer: the fact `(channel kind, channel user id) → user` lives on the channel identity node
+administrator-issued offer: the fact `(channel kind, channel user id) → user` lives on the channel identity node
 (`linkedUserId`, `linkedBy`, `linkedAt`, or `linkedDirectoryPersonId`), audited `channel_identity.link` with the
-offering operator as actor, written first (nothing is linked that cannot be recorded: `unavailable`). Linkable kinds:
-`telegram`, `teams`, `slack`, `discord`, `whatsapp`, `imessage` (else `unsupported_channel`). The operator picks from
-active accounts (listed only to an operator session, at most 500); `offerLink` refuses `no_session` and `unknown_user`
+offering administrator as actor, written first (nothing is linked that cannot be recorded: `unavailable`). Linkable kinds:
+`telegram`, `teams`, `slack`, `discord`, `whatsapp`, `imessage` (else `unsupported_channel`). The administrator picks from
+active accounts (listed only to an administrator session, at most 500); `offerLink` refuses `no_session` and `unknown_user`
 (also disabled); the deep link carries an opaque single-use offer id (at most 15 minutes) bound to its channel type and
 the validated user, never free text. The plugin redeems with the offer id and the channel user id it received; no
 plugin field names the user, and a plugin links only its own channel type. A linked identity resolves to the user's
@@ -120,7 +120,7 @@ an Entra account linked before its first sign-in joins its AAD cluster; an unlin
 cluster joined by e-mail or AAD alone is no link; a graph failure leaves the raw id. A link to a deleted or disabled
 account, or one whose account-status lookup fails, is not applied: an origin-stated turn runs as its raw channel id
 (as an unlinked one), a turn with a dispatcher-minted `channelIdentity` gets no identity at all; the link stays and
-works again once the account is enabled. Unlinking needs an operator session and a link (`not_linked`), is audited `channel_identity.unlink`,
+works again once the account is enabled. Unlinking needs an administrator session and a link (`not_linked`), is audited `channel_identity.unlink`,
 and gives the identity a fresh cluster; nothing written while linked moves.
 *Source: ADR 0225; ADR 0280; ADR 0302.*
 Tested by: `test/channelIdentityLinks.test.ts` › offer → redeem links the sender to the account, audited under the offering operator · links nothing it cannot record · lists only active accounts, and only to an operator session · refuses an offer without a session, for an unknown or disabled account, or a non-channel type · an offer is single-use, bound to its channel type, and expires · a plugin links accounts of its own channel type only · refuses a missing channel user id instead of throwing · links an Entra account that never signed in into its AAD cluster · a link to an account that was disabled later names nobody · unlink needs a session and a link, and gives the sender its own identity again
@@ -154,14 +154,14 @@ a completed full read misses them; never after a failed or partial run, and neve
 at least ten active people (the run fails). Order: audit `directory_person.deprovision` (a failed write is logged and
 does not keep a leaver's tokens); per-person MCP tokens revoked and deleted server by server (a failing server sets
 `revoke_pending`, retried before every later run); linked channel identities unlinked (audited, system actor); then the
-row turns `deprovisioned`. Memories, chats and datasets stay (erasure is the user purge). Reactivation needs evidence (the
+row turns `deprovisioned`. Memory entries, chats and datasets stay (erasure is the user purge). Reactivation needs evidence (the
 source reports the account enabled, or a full read lists it enabled); tokens are not restored. Per-person tokens are
 keyed on the AAD object id, as an Entra web login's `sub`; a person with a web login is shown with it, nothing else joins
 the lists. A Teams turn whose sender is an active person keys `per_user` MCP tokens on the object id (bot-framework `29:`
 ids ignored); a deprovisioned or unknown sender gets no directory key. Other channels reach a person only through an
-operator link: the picker lists active people without an Entra account as `directory:<id>`; redeeming joins the
+administrator link: the picker lists active people without an Entra account as `directory:<id>`; redeeming joins the
 person's Teams cluster; a deprovisioned person can be neither offered nor reported; turns of such a link key on the
-person while active, else have no identity (minted) or the raw id. The directory API is session-gated; every operator act
+person while active, else have no identity (minted) or the raw id. The directory API is session-gated; every administrator act
 on it is audited first (`directory.sync`, `channel_identity.unlink`, `directory_person.revoke_connection`). Accepted:
 the directory needs Postgres and a Teams plugin with `User.Read.All`; deprovisioning lags Entra by up to 6 hours; a
 Teams sender is a person by the plugin's attestation.

@@ -16,7 +16,7 @@ container per scope, [ADR-0065](../adr/0065-plugin-self-extension-is-operator-ga
 
 ## The agent's computer
 
-<a id="bld-1"></a>**BLD-1** — Agent-issued commands never run in the middleware process; they run only
+<a id="bld-1"></a>**BLD-1** — Agent-issued commands never run in the kernel process; they run only
 through the `Sandbox` contract (`run`, `read`, `write`, `list`, `teardown`; `provision({ scopeKey, profile })`
 idempotent per scope). Optional abilities (process sessions, backup, blob staging) are found only by type
 guards; the Docker backend offers none. The default profile is closed: `persistent: false`, `egress: false`
@@ -27,7 +27,7 @@ session scope; an unscoped turn gets `unscoped:<turnId>`; a turn without an id i
 *Source: ADR 0055.*
 
 <a id="bld-2"></a>**BLD-2** — Every container gets memory 512 MiB (also the swap ceiling), 1 CPU and 256
-processes, per field from the orchestrator setup field (`sandbox_memory_mb`, `sandbox_cpus`,
+processes, per field from the agent runtime's setup field (`sandbox_memory_mb`, `sandbox_cpus`,
 `sandbox_pids_limit`), else `IDARIA_SANDBOX_*`, else the default. There is no "unlimited": a value outside
 Docker's real range (memory 6–1,048,576 MiB, CPUs 0.01–1,024, pids 1–4,194,304) falls to the next source.
 An existing container gets the current limits by `docker update`, and `docker inspect` must show each in
@@ -36,7 +36,7 @@ never re-rooted); `timeoutSeconds` is clamped down to `maxRunSeconds`.
 *Source: ADR 0055.*
 
 <a id="bld-3"></a>**BLD-3** — `execute` is registered only with `sandbox_execute_enabled === true` on the
-orchestrator plugin (default off). Before touching a sandbox it applies `defaultCommandPolicy()` (recursive
+agent runtime plugin (default off). Before touching a sandbox it applies `defaultCommandPolicy()` (recursive
 `rm`, force-push, destructive SQL, fork bombs, pipe-to-shell). The dispatch-time `guardToolCommands` reads
 `TurnContextValue.commandPolicy`, which no kernel code sets, so only this floor applies. Known deviation:
 see [#2823](https://github.com/byte5ai/idaria/issues/2823). an
@@ -56,10 +56,10 @@ write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. Witho
 answers 503.
 *Source: ADR 0361; ADR 0055.*
 
-<a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the middleware needs a `docker` CLI and daemon,
-which is host-level power; isolation is by kernel namespaces, not a VM; without an operator idle containers
+<a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the kernel needs a `docker` CLI and daemon,
+which is host-level power; isolation is by kernel namespaces, not a VM; without an administrator idle containers
 accumulate; a teardown racing a provision in another process can leave a stray row or container until the
-next provision or sweep; an operator can remove a persistent sandbox and its files.
+next provision or sweep; an administrator can remove a persistent sandbox and its files.
 *Source: ADR 0055; ADR 0361.*
 
 ## Published apps
@@ -92,16 +92,16 @@ history is lost on restart while containers run.
 to 100 JSON patches against its own `AgentSpec`, Builder-made plugins) or *template* (id and params of an
 `ExtensionTemplate` the plugin exports in `selfExtend.templates`, with the sub-surface it `requires`).
 Before a person sees it, the escalation guard reduces the spec to its permission surface (`depends_on`,
-graph reads, writes and entity systems, sub-agent calls, models, `network.outbound`, `web_scanner`,
+graph reads, writes and entity systems, helper calls, models, `network.outbound`, `web_scanner`,
 `external_reads`, privacy class); the proposed surface must be a wildcard-aware subset of the current one,
 and unprovable coverage is widening. A widening is `denied_escalation` and never `pending`; a patch changing
 `/id` is `invalid_spec`; a template's `requires` must be covered by the installed manifest.
 *Source: ADR 0065.*
 
-<a id="bld-9"></a>**BLD-9** — Operator gate: `pending → approved → installed | install_failed`, or `denied`;
+<a id="bld-9"></a>**BLD-9** — Administrator gate: `pending → approved → installed | install_failed`, or `denied`;
 narrowing patches on approval must stay within the proposed surface (`NarrowingWidensError`). Agents may
 only ask: the kernel tool `request_self_extension` (registered for every agent) submits template proposals
-as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through operator routes.
+as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through administrator routes.
 Spec path: a new draft with the approved spec, then the Builder install; template path: an
 `ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on
 every activation with the same scoped `ctx` as `activate()`; the package stays read-only. New tools run through
@@ -118,7 +118,7 @@ dimension not added to it is invisible to the guard; the guard proves the manife
 the plugin links its host page with `ctx.uiRoutes.registerNav` (`href: /plugin-ui/<id>`). One static
 handler decides file safety: decoded paths with `..` or NUL refused, containment and realpath checked, no
 listing, an extension allow-list that sets `Content-Type`. No plugin stylesheet: `.css` is not allowed in a
-ZIP; a plugin links core's generated stylesheet (`/api/_harness/plugin-ui.css`, host path
+ZIP; a plugin links the kernel's generated stylesheet (`/api/_harness/plugin-ui.css`, host path
 `/bot-api/_harness/plugin-ui.css`, alias `admin-ui.css`), generated by
 `middleware/scripts/build-plugin-ui-css.mjs` from `middleware/assets/plugin-ui/src/` into the committed
 `plugin-ui.css` (`npm run plugin-ui:css:check` fails on drift in CI). Only the listed utility classes exist;
@@ -131,7 +131,7 @@ style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; for
 sandbox`). Every stylesheet rule reads custom properties; the roles contract is
 `middleware/assets/plugin-ui/host-theme-roles.json` (version 1: colour roles, `--font-sans`, `--font-mono`,
 `--radius-*`, `--shadow-*`, `--harness-admin-max-width`, `--harness-admin-padding`; removing or renaming a
-role raises the version), each with a core fallback (`pluginUiHostThemeRoles.test.ts`), so a host setting
+role raises the version), each with a kernel fallback (`pluginUiHostThemeRoles.test.ts`), so a host setting
 none renders the Lume fallback. Ingest rejects a `style` attribute, a `<style>` element or an `<h1>` in
 `ui/**/*.html` and `setAttribute('style', …)` in `ui/**/*.{js,mjs}` (`package.ui_markup`); a plugin UI
 renders no page title. `.harness-btn--primary` takes its text from `--accent-fg`.
@@ -139,7 +139,7 @@ renders no page title. `.harness-btn--primary` takes its text from `--accent-fg`
 
 <a id="bld-12"></a>**BLD-12** — Trust model: the same origin adds nothing a malicious plugin author lacks,
 because the server half runs in-process. Accepted: a browser-only compromise of a plugin UI inherits the
-operator's same-origin admin surface (no CSRF layer); with `allow-scripts` and `allow-same-origin` the frame
+administrator's same-origin admin surface (no CSRF layer); with `allow-scripts` and `allow-same-origin` the frame
 can remove its own sandbox; the vocabulary is closed; a host themes colours, type, radii and shadows only;
 a plugin relying on inline styles is refused at its next upload. When plugin server code is actually
 sandboxed, serving bundles from a distinct origin becomes mandatory.
@@ -159,19 +159,19 @@ unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (
 `instruction_override`, `system_prompt_reference`, `tool_coercion`, `data_exfiltration`, `hidden_content`,
 `credential_harvest`, `silent_permission_escalation`) only warns. Verdict: none → `no_signals`; one or two →
 `flagged`; three or more, or `data_exfiltration`, `credential_harvest`, `silent_permission_escalation` →
-`high_risk`. The model scan runs only on an explicit operator action (`POST …/skills/:id/verdict/llm-scan`)
+`high_risk`. The model scan runs only on an explicit administrator action (`POST …/skills/:id/verdict/llm-scan`)
 as an operator job, never from a GET; the worse of both counts; bodies over 20,000 characters are
 `too_large_to_scan`; order `no_signals` < `pending` < `scan_failed` < `too_large_to_scan` < `flagged` <
 `high_risk`; a failed scan stores `scan_failed:<code>` and logs provider text only on the server.
 Acknowledgement is per `(content_hash, verifier_version)` with who and when; a description that differs
 from the frontmatter is part of the hash. Accepted: nothing stops attaching a `high_risk` skill, and there is no policy for who may acknowledge a
-verdict (one operator role); the regex
+verdict (every account is an administrator); the regex
 layer is easy to evade; a rolling deploy can hold two verifier versions.
 *Source: ADR 0061.*
 
 <a id="bld-14"></a>**BLD-14** — `skills.owner_scope` is a `personal`, `group` or `org` scope (`NULL` =
-legacy, unowned). Team or organisation ownership comes only by promoting a published skill that has an
-owner (`POST /api/v1/admin/skills/:skillId/promote`, mounted with a graph pool, any operator session,
+legacy, unowned). Group or organisation ownership comes only by promoting a published skill that has an
+owner (`POST /api/v1/admin/skills/:skillId/promote`, mounted with a graph pool, any administrator session,
 audited `skill.promote`; else `409 skill_promotion.not_eligible`, unknown `404 skill_promotion.not_found`).
 The manifest is signed: `canonicalSkillManifest` fixes `slug`, `name`, `ownerScope`, `status`, `contentHash`,
 `requiredCapabilities` (deduplicated, sorted by code point, never case-folded) as `key=value` lines (a
@@ -179,28 +179,28 @@ change breaks the signing format, locked by a byte-exact test); HMAC-SHA256 with
 `core:skills`, kept separate from the session key, compared in constant time; promotion re-signs. `frontmatter.requiredCapabilities` is the one source of what a skill needs
 (malformed → `SkillManifestError`). An actor of kind `system` may not write skills (`403
 skill_promotion.automation_blocked`). The lifecycle transitions, personal owner assignment, name resolution
-and sharing exist in code without a caller. Accepted: any operator may promote; rotating the key invalidates
+and sharing exist in code without a caller. Accepted: any administrator may promote; rotating the key invalidates
 every signature; `skills.slug` stays globally unique.
 *Source: ADR 0068.*
 
 ## Issue reporting
 
-<a id="bld-15"></a>**BLD-15** — The operator flow under `/api/v1/issues` is session-gated with no public
+<a id="bld-15"></a>**BLD-15** — The administrator flow under `/api/v1/issues` is session-gated with no public
 callback or client secret: GitHub device authorization with the public client id (`GITHUB_OAUTH_CLIENT_ID`
-overrides), scope `public_repo`; the `device_code` stays on the server, one flow per operator, polling at
+overrides), scope `public_repo`; the `device_code` stays on the server, one flow per administrator, polling at
 GitHub's interval. `POST /preview` lets the model rewrite the note into an English title and body; `POST
-/create` files it under the operator's account. A diagnostics excerpt never reaches the model; it is
-redacted in full, tail-cut to 8 KB and appended collapsed. The operator's note and the model's text get
+/create` files it under the administrator's account. A diagnostics excerpt never reaches the model; it is
+redacted in full, tail-cut to 8 KB and appended collapsed. The administrator's note and the model's text get
 only mention, reference and HTML defanging. Known deviation: see [#2816](https://github.com/byte5ai/idaria/issues/2816).
 *Source: ADR 0069.*
 
 <a id="bld-16"></a>**BLD-16** — The Builder's `idaria_report_core_bug` drops what is the draft's own
 problem; only platform-pointing failures with a model classification `Platform` at confidence ≥ 0.7 reach a
 person. A fingerprint (normalised frame path plus error code) is looked up first (unauthenticated reads,
-ETag, 1-hour cache, back-off on 403). At most 3 submissions per operator per 24 hours. The sanitizer
-replaces credentials, e-mail addresses, IBANs, internal hosts and private addresses with
-`[REDACTED:<kind>]` and cuts at 64 KB; the operator approves exactly that text. Default path: a pre-filled
-`issues/new` URL the operator submits, confirmed afterwards by label and fingerprint marker; direct path
+ETag, 1-hour cache, back-off on 403). At most 3 submissions per administrator per 24 hours. The sanitizer
+replaces secrets, e-mail addresses, IBANs, internal hosts and private addresses with
+`[REDACTED:<kind>]` and cuts at 64 KB; the administrator approves exactly that text. Default path: a pre-filled
+`issues/new` URL the administrator submits, confirmed afterwards by label and fingerprint marker; direct path
 only with `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` and an upstream on the
 allow-list (`byte5ai/idaria`), after confirmation. `githubIssueCreator.ts` is the only write path (no token
 logged, no response echoed, no PAT). A filed issue becomes a tracked workaround so a paused draft resumes
@@ -214,7 +214,7 @@ replaces, review; a fork falls back to browser submit; flows are in memory.
 is loopback-only when `DEV_ENDPOINTS_LOOPBACK_ONLY` (default `false`) or `NODE_ENV === 'production'`; the
 image bakes `NODE_ENV=production`, compose sets `development`; the boot log says `loopback-only`. Accepted
 by the owner: a reverse proxy on the same host makes every request loopback (keep `DEV_ENDPOINTS_ENABLED`
-off there); the rule follows `NODE_ENV`, which a deployment can override.
+off there); the rule follows `NODE_ENV`, which an instance can override.
 *Source: ADR 0260.*
 
 ## The workflow builder
@@ -222,6 +222,6 @@ off there); the rule follows `NODE_ENV`, which a deployment can override.
 <a id="bld-30"></a>**BLD-30** — The workflow builder agent only proposes templates: at most three visible templates
 (`MAX_TEMPLATE_PROPOSALS`), prefills checked server-side (declared slot keys only; ref values must resolve against the
 live known refs; text values plain strings; a stripped guess renders as an empty field); nothing is instantiated from chat.
-It leaves person slots unfilled: a named person goes into `people` as written for a directory lookup and the operator
+It leaves person slots unfilled: a named person goes into `people` as written for a directory lookup and the administrator
 picks.
 *Source: ADR 0132; ADR 0252.*

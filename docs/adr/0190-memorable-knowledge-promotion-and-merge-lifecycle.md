@@ -9,7 +9,7 @@
 ## Context
 
 Memorable knowledge in the graph ([ADR-0004](0004-knowledge-graph-as-memory-substrate.md)) comes
-from three writers: a person saving it, live auto-promotion after a turn, and the operator's bulk
+from three writers: a person saving it, live auto-promotion after a turn, and the administrator's bulk
 promotion over stored turns. Two jobs curate it: a duplicate detector that also deletes duplicates
 itself, and a contradiction detector. They disagreed: deleted or merged entries were minted again
 by the next bulk run, bulk entries skipped the excerpt rule and per-agent isolation
@@ -34,7 +34,7 @@ a person?
 Within A, mapping a Public API key to its owning user was rejected, because it would put what a
 key's caller said into a person's memory; marking every hand-saved entry as manually authored was
 rejected, because that also moves it into the durable recall tier and, in member-scoped rooms,
-shows it as an operator-authored row.
+shows it as an administrator-authored row.
 
 ## Decision
 
@@ -49,7 +49,7 @@ promoted. Bulk promotion produces the same entry as live promotion. Auto-merge f
 pairs, but resolves one itself only when both sides are textually the same once case, whitespace
 and punctuation are dropped, and it only ever retires a machine-made entry no person corrected; a
 date, an amount or "approved" versus "rejected" may be a correction and stays an open pair for an
-operator. A job's change is audited as the job's. Deleting an entry closes its open pairs, and no
+administrator. A job's change is audited as the job's. Deleting an entry closes its open pairs, and no
 resolution may keep a side that no longer exists. A contradiction check whose verdict was lost is
 retried, a bounded number of times.
 
@@ -61,9 +61,9 @@ retried, a bounded number of times.
   surfaces as an open pair and to the contradiction check.
 - 🟢 **Good:** The audit trail tells a job's delete from a person's.
 - 🔴 **Bad (accepted residual):** Fewer pairs resolve by themselves; paraphrased auto-saved
-  duplicates below the near-exact threshold wait for an operator.
+  duplicates below the near-exact threshold wait for an administrator.
 - 🔴 **Bad (accepted residual):** A turn retired by mistake is promoted again only by a manual save
-  or by an operator lifting the retirement; no job brings it back.
+  or by an administrator lifting the retirement; no job brings it back.
 - ⚪ **Neutral:** "Hand-saved" is derived from who created the entry, not from the
   manually-authored flag. Purge is a separate path and does not retire turns (ADR 0120).
 
@@ -74,3 +74,5 @@ The rules that implement this decision: [AUT-54](../areas/auth-access.md#aut-54)
 [WUI-35](../areas/web-ui-admin.md#wui-35).
 
 ## Changes
+
+- 2026-12-11, #2978: wording follows the glossary (docs/terminology.md); no change of the decision.

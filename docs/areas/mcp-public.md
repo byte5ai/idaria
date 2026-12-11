@@ -45,7 +45,7 @@ instances.
 <a id="mcp-32"></a>**MCP-32** — A file producer's result (`render_diagram`, `create_xlsx`, `create_docx`, the
 `PUBLIC_RESULT_CHECKED_TOOLS`; every other intern-exempt tool stays unservable, [PRV-16](privacy-exemptions.md#prv-16))
 is served only when `PublicMcpPrivacyGate.checkResult`, the shield's free-text detectors (`redactToolErrorText`:
-baseline, operator deny-list, C1), finds it clean: outcome `redacted`, no span, detector not degraded. A span,
+baseline, administrator deny-list, C1), finds it clean: outcome `redacted`, no span, detector not degraded. A span,
 `withheld`, a degraded C1, a provider without the contract (no verdict) or a throw leave `resultChecked()` false, and
 the call is refused like an unmasked result ("privacy masking did not run", `-32603`); nothing is served redacted. The
 check runs inside `validateResult`, before the idempotency store keeps a body, so a refused result is never cached or
@@ -55,7 +55,7 @@ renames it); each call costs one detector run, and a false positive refuses a ha
 *Source: ADR 0271.*
 
 <a id="mcp-33"></a>**MCP-33** — A tool error is answered as a tool error without its text (PRV-16): the caller learns
-nothing about why a tool failed, the operator has the server log (accepted by the maintainers). `ToolDispatchService`
+nothing about why a tool failed, the administrator has the server log (accepted by the maintainers). `ToolDispatchService`
 returns guarded control-flow results (`Error:` text, the connect prompt) as `{ isError: true, origin: 'tool' }`
 (`fromToolError`); the loopback MCP server forwards `isError` for such results to the CLI.
 *Source: ADR 0212.*
@@ -83,7 +83,7 @@ write tools must match the `mcp:write:<tool>` grammar (`[A-Za-z0-9_-]{1,64}`), e
 `400 invalid_request` `write_tool_name_invalid` naming the offenders, nothing stored. `BindingExistenceCheck.keyStates()`
 reports each Vault key as `active`, `revoked` or `expired`; binding warnings are `key_revoked`, `key_expired` and
 `key_id_unknown`, and only `key_id_unknown` may suggest a typo. Accepted by the maintainers: a script that relied on
-the upsert must send `replace: true`; check and write are not atomic, so two operators binding one key in the same
+the upsert must send `replace: true`; check and write are not atomic, so two administrators binding one key in the same
 moment can race.
 *Source: ADR 0213.*
 
@@ -94,6 +94,6 @@ only orphans; a Vault read failure or a missing database keeps the binding (`una
 deletes a live binding, and an empty key id or one over 200 characters is `none`. `@idaria/channel-api` declares
 `optional_requires: publicMcpKeyBindings@1` and calls `forgetDeletedKey` from `DELETE /admin/keys/:id` only after the
 delete succeeded; a failure is logged and the delete stands, and an older kernel without the service leaves the
-binding. Bindings of keys deleted before this keep their `key_id_unknown` warning and reach nothing; the operator
+binding. Bindings of keys deleted before this keep their `key_id_unknown` warning and reach nothing; the administrator
 removes them in the Bindings tab. Accepted by the maintainers: re-creating access needs a new key and a new binding.
 *Source: ADR 0213; ADR 0273.*
