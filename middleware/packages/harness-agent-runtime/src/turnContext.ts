@@ -909,9 +909,9 @@ export interface AgentTurnWriters {
  */
 export const installAgentTurns = consumerHandles(
   'agent turn',
-  ['cli', 'kernel', 'agent-runtime'] as const,
+  ['cli', 'kernel', 'agentRuntime'] as const,
   { open: openAgentTurn, publishAccess: publishAgentTurnAccess, publishGraphRead: publishAgentTurnGraphRead } as AgentTurnWriters,
-  { agentRuntime: 'agent-runtime', cli: 'CLI runtime' },
+  { agentRuntime: 'agent runtime', cli: 'CLI runtime' },
 );
 
 /**

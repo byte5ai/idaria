@@ -527,9 +527,9 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       '/memories/Agents/@idaria/channel-teams/refs-alice.json',
       '/memories/ui-prefs/default/u-a/operator.json',
       '/memories/loose-alice.md',
-      '/memories/core/../agentRuntimes/atlas/secret-alice.md',
+      '/memories/core/../private/atlas/secret-alice.md',
       '/memories//sessions/atlas/2026-11-25.md',
-      '/memories/AgentRuntimes/atlas/secret-alice.md',
+      '/memories/Private/atlas/secret-alice.md',
       '/etc/passwd',
     ]) {
       await assert.rejects(

@@ -241,7 +241,7 @@ describe('operator memory-contexts scope guard', () => {
   const escapes: ReadonlyArray<{ label: string; path: string; leak: string }> = [
     {
       label: 'a traversal out of the root',
-      path: `${CONTEXTS_ROOT}/../agentRuntimes/${SLUG}/private.md`,
+      path: `${CONTEXTS_ROOT}/../private/${SLUG}/private.md`,
       leak: AGENT_TIER_SECRET,
     },
     {

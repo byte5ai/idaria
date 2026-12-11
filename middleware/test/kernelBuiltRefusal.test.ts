@@ -227,11 +227,11 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
       (err: unknown) => {
         // ADR-0404 — a failed turn rejects with the fixed sentence; the refusal is its cause.
         assert.ok(isChatTurnError(err), `expected a ChatTurnError, got ${String(err)}`);
-        return refusalOf('agent-runtime')(causeOf(err));
+        return refusalOf('agent runtime')(causeOf(err));
       },
     );
     assert.equal(model.requests.length, 0, 'no model call for a refused turn');
-    assertAudited(watch.audit(), 'agent-runtime');
+    assertAudited(watch.audit(), 'agent runtime');
 
     const marked = markKernelBuilt(new AgentRuntime(options));
     const answer = await marked.chat({ userMessage: 'Hallo', sessionScope: 'refusal-orch-marked' });
@@ -255,9 +255,9 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
     const refused = await streamOutcome(
       unmarked.chatStream({ userMessage: 'Hallo', sessionScope: 'refusal-orch-stream' }),
     );
-    assert.ok(refusalOf('agent-runtime')(refused.failure), 'the refusal ends the stream');
+    assert.ok(refusalOf('agent runtime')(refused.failure), 'the refusal ends the stream');
     assert.equal(model.requests.length, 0, 'no model call for a refused turn');
-    assertAudited(watch.audit(), 'agent-runtime');
+    assertAudited(watch.audit(), 'agent runtime');
 
     const marked = markKernelBuilt(new AgentRuntime(options));
     const passed = await streamOutcome(

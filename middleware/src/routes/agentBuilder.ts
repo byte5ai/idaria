@@ -3078,12 +3078,12 @@ export function createAgentBuilderRouter(
   // agent runtime that handles a chat. This is the same grant the Builder
   // canvas creates (same fail-closed gate), reachable without the canvas.
 
-  router.get('/mcp-agent-runtimes', async (_req: Request, res: Response) => {
+  router.get('/mcp-agents', async (_req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
       const agents = await l.config.listAgents();
-      res.json({ agentRuntimes: agents.map((a) => ({ id: a.id, slug: a.slug, name: a.name })) });
+      res.json({ agents: agents.map((a) => ({ id: a.id, slug: a.slug, name: a.name })) });
     } catch (err) {
       fail(res, err);
     }

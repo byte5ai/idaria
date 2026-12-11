@@ -474,7 +474,7 @@ import {
  * when this module loads. ADR 0447 rule 3: it writes only for an agent runtime
  * the kernel built, so every write names `this`.
  */
-const agentTurnsFor = installAgentTurns('agent-runtime');
+const agentTurnsFor = installAgentTurns('agentRuntime');
 
 /** ADR 0447 rules 3 and 8 — the agent runtime's slots of the pending MCP input store and its replayer. */
 const pendingMcpInputStoreFor = installPendingMcpInputStore('agentRuntime');
@@ -6509,7 +6509,7 @@ export class AgentRuntime {
     try {
       // ADR 0447 rule 4 — an agent runtime the kernel did not build is refused
       // before the turn does any work (screening, privacy handle, identity).
-      assertKernelBuilt(this, 'agent-runtime');
+      assertKernelBuilt(this, 'agent runtime');
       return await this.runTurnBody(input, turnId);
     } catch (err) {
       throw this.failedTurnError(err, turnId);
@@ -8762,7 +8762,7 @@ export class AgentRuntime {
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {
     // ADR 0447 rule 4 — refused before any work, as in `runTurnCore`.
-    assertKernelBuilt(this, 'agent-runtime');
+    assertKernelBuilt(this, 'agent runtime');
     // Mirror of `runTurnCore`: the request's replay ledger, read on the
     // caller's object before `input` is re-bound.
     const boundLedger = this.toolReplayLedgers.get(input);

@@ -209,7 +209,7 @@ describe('memoryPromote (operator tier promotion)', () => {
       },
       {
         req: baseRequest({
-          target: { tier: 'agent', path: '../../agentRuntimes/other-agent/stolen.md' },
+          target: { tier: 'agent', path: '../../private/other-agent/stolen.md' },
         }),
         code: 'invalid_path',
       },
@@ -227,7 +227,7 @@ describe('memoryPromote (operator tier promotion)', () => {
       },
       {
         req: baseRequest({
-          source: { axis: 'channel', ctxKey: CHANNEL_KEY, path: '../../../agentRuntimes/other/x.md' },
+          source: { axis: 'channel', ctxKey: CHANNEL_KEY, path: '../../../private/other/x.md' },
         }),
         code: 'invalid_path',
       },

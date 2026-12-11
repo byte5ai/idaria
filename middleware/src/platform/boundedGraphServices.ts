@@ -832,7 +832,7 @@ type TreeAccess = 'none' | 'read' | 'own';
 
 /**
  * The access to `tree` (lower-cased: a case-insensitive filesystem store
- * resolves `AgentRuntimes` to the private tree). `core` and the `_*` trees
+ * resolves `Private` to the private tree). `core` and the `_*` trees
  * (operator-seeded: `_rules`, `_brand`) are read-only; a declared tree is the
  * plugin's own; every other tree is another plugin's or nobody's.
  */

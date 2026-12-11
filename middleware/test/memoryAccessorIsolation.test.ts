@@ -123,8 +123,8 @@ test('tool store: non-/memories and traversal paths throw MemoryPathError', asyn
     '/etc/passwd',
     '/memoriesX/a.md',
     'memories/a.md',
-    '/memories/../agentRuntimes/other/secret.md',
-    '/memories/a/../../agentRuntimes/other/secret.md',
+    '/memories/../private/other/secret.md',
+    '/memories/a/../../private/other/secret.md',
     '/memories/a\u0000.md',
   ]) {
     await assert.rejects(() => view.readFile(bad), MemoryPathError, bad);

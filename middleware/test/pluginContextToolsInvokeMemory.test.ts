@@ -246,7 +246,7 @@ describe('#909 — plugin WITH permissions.memory', () => {
     const out = await invoke(h, 'memory', { command: 'view', path: '/memories' });
     assert.match(out, /\/memories\/mine\.md/);
     assert.doesNotMatch(out, /other-agent/);
-    assert.doesNotMatch(out, /agentRuntimes/);
+    assert.doesNotMatch(out, /private/);
     assert.equal(h.registryMemoryCalls.length, 0);
   });
 
@@ -290,7 +290,7 @@ describe('#909 — plugin WITH permissions.memory', () => {
   it('a traversal path yields an error string and leaks nothing', async () => {
     const out = await invoke(h, 'memory', {
       command: 'view',
-      path: '/memories/../agentRuntimes/other-agent/secret.md',
+      path: '/memories/../private/other-agent/secret.md',
     });
     assert.match(out, /^Error:/);
     assert.doesNotMatch(out, new RegExp(SECRET));

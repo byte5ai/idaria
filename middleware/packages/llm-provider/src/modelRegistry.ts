@@ -53,7 +53,7 @@ const RAW_MODELS: ReadonlyArray<ModelInfo> = [];
  *  Haiku = fast) so role→class→model resolution is a no-op for the Anthropic
  *  default path. */
 export const ROLE_DEFAULT_CLASS: Readonly<Record<ModelRole, ModelClass>> = {
-  agentRuntime: 'frontier',
+  agent: 'frontier',
   helper: 'frontier',
   classifier: 'fast',
   verifier: 'fast',

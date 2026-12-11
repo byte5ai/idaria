@@ -391,7 +391,7 @@ const pendingStoreHandles = consumerHandles(
       sharedStore = undefined;
     },
   } as PendingMcpInputKernelWriter,
-  { agentRuntime: 'agent-runtime' },
+  { agentRuntime: 'agent runtime' },
 );
 
 /** The agent runtime's slot: the store, for an agent runtime the kernel built (ADR 0447 rule 3). */
@@ -444,7 +444,7 @@ const replayerHandles = consumerHandles(
     },
     read: () => sharedReplayer,
   } as McpInputReplayerWriter,
-  { agentRuntime: 'agent-runtime' },
+  { agentRuntime: 'agent runtime' },
 );
 
 /**

@@ -51,7 +51,7 @@ test('list round-trips entries back into the model namespace', async () => {
   // The model only ever sees the `/memories` namespace — never the physical
   // `agent runtimes/<slug>` prefix — and its files round-trip back out.
   assert.ok(paths.every((p) => p === '/memories' || p.startsWith('/memories/')));
-  assert.ok(!paths.some((p) => p.includes('/agentRuntimes/')));
+  assert.ok(!paths.some((p) => p.includes('/private/')));
   assert.ok(paths.includes('/memories/a.md'));
   assert.ok(paths.includes('/memories/sub'));
 });

@@ -2765,7 +2765,6 @@ async function main(): Promise<void> {
   // works on a chat-disabled (key-less) boot too. Spec 2042 §5.10 — there are
   // no per-plugin domain tools to reconcile any more: a capability plugin's
   // tools are in the kernel-wide native tool registry, gated per agent.
-  const AGENT_RUNTIME_PLUGIN_ID = '@idaria/orchestrator';
 
   // #2054 / INV-8 (spec 2042) — no install path attaches a plugin to any
   // agent. Hub install, upload, store reinstall, profile apply and the
