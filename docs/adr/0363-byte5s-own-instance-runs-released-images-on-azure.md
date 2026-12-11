@@ -32,8 +32,8 @@ byte5's own instance is `idaria.byte5.net` (API `api.idaria.byte5.net`) on Azure
 the Fly instance's state was archived, not restored. It runs only published release images and is
 updated through Admin → Update, the self-update path every Compose operator has
 ([ADR-0156](0156-operator-triggered-self-update-through-an-isolated-updater.md)), so its `/health`
-reports a release tag. A change is live there only after it is merged to `main`, tagged by the
-release workflow and applied by an update; deploying a commit to it is not a supported path. The
+reports a release tag. A change is live there only after it is merged to `main`, tagged in a
+release a code owner cuts and applied by an update; deploying a commit to it is not a supported path. The
 Fly apps and their deploy script are gone. Fly stays a deployment target of the product: its deploy
 command, templates and the updater's Fly engine are unchanged. The infrastructure description of
 the Azure host stays outside the public repository.
@@ -43,8 +43,8 @@ the Azure host stays outside the public repository.
 - 🟢 **Good:** One instance, one set of bot registrations and redirect URIs, no script in the
   repository that names private apps.
 - 🔴 **Bad (accepted residual):** No instance runs an unreleased commit. Live verification of a
-  change happens after its release; before that it is local (Compose) or in CI. A `chore:` or
-  `docs:` merge alone produces no release and therefore no update.
+  change happens after its release; before that it is local (Compose) or in CI. A merge alone
+  produces no release and therefore no update.
 - 🔴 **Bad (accepted residual):** The deploy script's live checks (a `wss://` upgrade answered 401
   without a session, `Secure` cookies on both hosts) no longer run after every deploy.
 

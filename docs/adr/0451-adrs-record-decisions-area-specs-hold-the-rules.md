@@ -43,7 +43,7 @@ Chosen option: **A**.
   the ADR that records the posture; tightening or clarifying one does not.
 - **Numbers are permanent.** Records that hold the same decision fold into the lowest number; every
   number that leaves has a row in `REDIRECTS.md` with a link to its last text in git history.
-- **Review:** every merge needs the approval of a code owner other than the author (ADR 0454).
+- **Review:** every merge needs the approval of a code owner other than the author ([ADR-0454](0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md)).
 - **Reading rule:** before a task, read the area spec and the ADRs it lists. Git history is history.
 - **Enforcement:** a guard test checks budgets, the index, that every ADR is linked from
   an area spec, and that every redirect resolves.

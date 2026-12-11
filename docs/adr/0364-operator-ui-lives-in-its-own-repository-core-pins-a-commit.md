@@ -47,8 +47,8 @@ repository.
 - 🟢 **Good:** The update path is unchanged for every existing install.
 - 🟢 **Good:** The UI is developed and tested on its own, without slowing the core's CI.
 - 🔴 **Bad (accepted residual):** A UI fix merged in the admin repository is not shipped until
-  someone bumps the pin, and only a `feat:` or `fix:` merge cuts a release
-  ([ADR-0158](0158-tag-only-automated-releases-with-two-phase-publish.md)).
+  someone bumps the pin and a code owner cuts a release
+  ([ADR-0453](0453-releases-are-cut-by-hand-by-a-code-owner.md)).
 - 🔴 **Bad (accepted residual):** The pin is the only compatibility statement: a kernel API change
   the pinned UI does not follow breaks the UI at release, and no test in this repository exercises
   the UI against the kernel.

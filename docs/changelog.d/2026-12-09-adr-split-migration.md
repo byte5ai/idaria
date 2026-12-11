@@ -17,3 +17,5 @@ moved to `docs/areas/README.md`; AGENTS.md ("ADR-Abgleich"), CLAUDE.md, `docs/RE
 template's "ADR check" follow it. `middleware/test/adrIndexGuard.test.ts` now checks the index, the
 budgets (ADR 700, spec 4,000 words), that no ADR names a code path or has a status, that every ADR
 is linked from a spec, rule-id uniqueness, and that every redirect resolves.
+
+ADRs 0453 (releases cut by hand by a code owner) and 0454 (one long-lived branch, a code owner's approval) arrived from #2749 in the old format and are rewritten to the short one. Their rules are DEP-6 and the new CIP-14. ADRs 0157 and 0158 are edited in place, each with a line under "Changes".

@@ -22,8 +22,8 @@ UI half lived in `web-ui/` keep their kernel half binding here; their UI half is
 runtime contract is unchanged by the move: Next.js standalone, its own `Dockerfile` at the admin repository root, entry
 `idaria-server.mjs`, port 3000, `MIDDLEWARE_URL` (read at runtime), `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`, the
 `IDARIA_VERSION` build stamp, `/health`, the `/bot-api/*` and `/p/*` proxies, the `/idaria-ui/canvas` WebSocket relay
-and `/.well-known/idaria-ui`. Accepted by the owner: a UI fix reaches users only through a pin bump in the core and a
-`feat:`/`fix:` merge that cuts a release; the pin is the only compatibility statement, and no test in this repository
+and `/.well-known/idaria-ui`. Accepted by the owner: a UI fix reaches users only through a pin bump in the core, merged
+as `feat:`/`fix:`, and the next release a code owner cuts; the pin is the only compatibility statement, and no test in this repository
 runs the UI against the kernel.
 *Source: ADR 0364.*
 

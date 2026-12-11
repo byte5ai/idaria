@@ -6,7 +6,7 @@ over the GitHub REST API. -->
 **Code:** `.github/workflows/`, `.github/scripts/`, `.github/audit-exceptions.json`, `.github/dependabot.yml`, `.hooks/`,
 `script/setup`, `scripts/admin-ui-checkout.mjs`, `middleware/scripts/check-*.mjs`, `middleware/test/golden/`, `middleware/test/adversarial/`
 **Decisions:** [ADR-0157](../adr/0157-spec-driven-workflow-and-worktree-discipline.md) specs, worktrees and squash-merged PRs, [ADR-0437](../adr/0437-main-lands-without-up-to-date-via-rest-squash-merge.md) landing
-without "up to date", no merge queue
+without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) one long-lived branch, a code owner's approval
 
 ## Test layers
 
@@ -103,15 +103,15 @@ with spec-kit scaffolding in `.specify/`; the constitution (`.specify/memory/con
 and PRs (plugin isolation and lifecycle, contract-first extensibility through `plugin-api`, server-side business logic,
 the test-green gate, privacy by capability, observability) and binds as written until its version is bumped. The main
 clone never receives commits: `.hooks/pre-commit` refuses a commit from the main tree whatever the branch, and
-`.hooks/pre-push` refuses a direct push to `main` or `master`; `script/setup` activates both
-(`git config core.hooksPath .hooks`). The bypasses are explicit: `ALLOW_MAIN_TREE_BRANCH=1` and `ALLOW_PUSH_TO_MAIN=1`
-for one command, and `git config engineering-standards.main-tree-discipline false` per repository. `main` is reached only
+`script/setup` activates it (`git config core.hooksPath .hooks`). The bypasses are explicit: `ALLOW_MAIN_TREE_BRANCH=1`
+for one command, and `git config engineering-standards.main-tree-discipline false` per repository. There is no local push
+guard: the ruleset on `main` refuses direct pushes ([CIP-14](#cip-14)). `main` is reached only
 through PRs with Conventional Commit subjects, squash-merged, the PR title becoming the commit subject, without
 `Co-Authored-By` trailers for AI agents. `scripts/*.workflow.mjs` never push or merge on their own; opening or merging a
-PR is an explicit step of a top-level session. Known deviation: see [#2951](https://github.com/byte5ai/idaria/issues/2951). Accepted by the maintainers: hooks are
-local and opt-in, so a clone that never ran `script/setup` is held only by branch protection; the constitution has
+PR is an explicit step of a top-level session. Known deviation: see [#2951](https://github.com/byte5ai/idaria/issues/2951). Accepted by the maintainers: the hook is
+local and opt-in, so a clone that never ran `script/setup` is held only by the ruleset on `main`; the constitution has
 drifted and still binds as written until bumped.
-*Source: ADR 0157; ADR 0451.*
+*Source: ADR 0157; ADR 0451; ADR 0454.*
 
 ## The middleware jobs
 
@@ -193,7 +193,7 @@ ruleset has no `merge_queue` rule; adding a queue again is a new decision. What 
 (`middleware (lint + typecheck + test)`, `schema (migrations on pgvector)`, `desktop (typecheck + test)`,
 `audit (high+critical block) (middleware)`, `audit (high+critical block) (desktop)`), `enforce_admins` and the pull
 request requirement. Squash merges take the pull request title as subject (`squash_merge_commit_title: PR_TITLE`), so
-the title's Conventional Commit type decides the release ([DEP-6](deployment.md#dep-6)). One coordinating session lands,
+the title's Conventional Commit type decides the next release's version ([DEP-6](deployment.md#dep-6)). One coordinating session lands,
 serially, over REST: `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, only with
 the required checks green on the current head, never when `mergeable_state` is `dirty` or `blocked`, never with
 `update-branch` (a conflicting pull request goes back to its author, one merely behind lands as it is), about 30 s apart.
@@ -201,11 +201,22 @@ After each batch it checks the `push` runs on `main`; when `main` turns red, lan
 requests land only after review. The `merge_group` trigger, the `scope` answer for merge groups (always full) and the
 pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is
 `gh api -X PATCH …/branches/main/protection/required_status_checks -F strict=true` plus the ruleset flag. Known deviation:
-see [#2953](https://github.com/byte5ai/idaria/issues/2953). Accepted by the owner: two pull requests that are each green can break `main` together, and a
-`feat`/`fix` among them is released before anyone notices; the guards are procedure of the coordinating session, not
+see [#2953](https://github.com/byte5ai/idaria/issues/2953). Accepted by the owner: two pull requests that are each green can break `main` together; the guards are procedure of the coordinating session, not
 enforced by GitHub. The ruleset's bypass actor (the owner) stays for emergencies; a bypass merge is noted in a
 changelog fragment.
 *Source: ADR 0437; ADR 0158; ADR 0381.*
+
+<a id="cip-14"></a>**CIP-14** — `main` is the only long-lived branch. Every change starts on a topic branch from `main`
+(`feat/…`, `fix/…`, …) and ends in a squash-merged pull request into it; external contributors fork. A larger feature is
+built on one branch and lands in one pull request: the draft opens on the first day, `main` is merged into it at least
+weekly (merged, not rebased, when more than one person pushes to it), and it passes the same gates as any other pull
+request. A pull request into `main` needs one approval from a code owner listed in `.github/CODEOWNERS`; a push after
+an approval dismisses it, and the most recent push must be approved by someone other than its pusher. The ruleset on
+`main` refuses direct pushes, force pushes and merges without the approval and the required checks; these approval
+settings are changed by the owner in the repository settings. The owner's emergency bypass stays, noted in a changelog
+fragment. Known deviation: see [#2772](https://github.com/byte5ai/idaria/issues/2772). Accepted: a larger feature still
+ends in one large pull request, and a direct push is refused by the server, not locally.
+*Source: ADR 0454.*
 
 ## SDK checks
 

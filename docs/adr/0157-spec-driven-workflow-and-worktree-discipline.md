@@ -36,8 +36,9 @@ feature's spec lives in `specs/<number>-<slug>/` and says what the feature must 
 is accepted. Since [ADR-0451](0451-adrs-record-decisions-area-specs-hold-the-rules.md) an ADR records
 one decision and the area specs in `docs/areas/` hold the rules; a change without its documentation
 update is not finished. The main clone never receives commits: every change is made in a git
-worktree, and local hooks refuse a commit from the main tree and a direct push to `main`, with
-explicit bypasses. `main` is reached only through pull requests with Conventional Commit titles,
+worktree, and a local hook refuses a commit from the main tree, with explicit bypasses; the server's
+rules on `main` refuse a direct push
+([ADR-0454](0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md)). `main` is reached only through pull requests with Conventional Commit titles,
 squash-merged with the title as subject and approved by a code owner other than the author, without
 `Co-Authored-By` trailers for AI agents. Orchestration scripts never push or merge on their own;
 opening or merging a pull request is an explicit step of a top-level session.
@@ -46,8 +47,8 @@ opening or merging a pull request is an explicit step of a top-level session.
 
 - 🟢 **Good:** Large changes have a reviewed text that ADRs and tests can cite, and a session whose
   `HEAD` was moved by another cannot commit by accident.
-- 🔴 **Bad (accepted residual):** The hooks are local and opt-in; a clone that never ran the setup
-  script is held only by branch protection on GitHub.
+- 🔴 **Bad (accepted residual):** The commit hook is local and opt-in; a clone that never ran the
+  setup script is held only by the server's rules on `main`.
 - 🔴 **Bad (accepted residual):** The constitution has drifted since 2026-05-21 (an old Node
   version, a retired plugin monorepo, an i18n rule the operator UI's rules override) and still binds
   as written until someone bumps its version.
@@ -62,3 +63,6 @@ The rules that implement this decision: [CIP-7](../areas/ci-process.md#cip-7),
 [DOC-23](../areas/product-docs.md#doc-23).
 
 ## Changes
+
+- 2026-12-09, #2749: the local pre-push guard is gone; the server's rules on `main` refuse a direct
+  push (ADR-0454).

@@ -6,7 +6,7 @@
 `docker-entrypoint.sh`, `middleware/compose.defaults.env`, `render.yaml`, `fly/`,
 `.github/workflows/{auto-release,release,publish-images}.yml`, `.github/scripts/sdk-packages.mjs`
 **Decisions:** [ADR-0150](../adr/0150-compose-minimal-core-with-opt-in-overlays-and-prebuilt-images.md) the three-service core and overlays, [ADR-0156](../adr/0156-operator-triggered-self-update-through-an-isolated-updater.md) notify-only
-self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits
+self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand
 
 ## Version and health
 
@@ -85,20 +85,25 @@ fails the gate as `never_reachable` and rolls back.
 
 ## Releases and image tags
 
-<a id="dep-6"></a>**DEP-6** — On each push to `main`, `auto-release.yml` reads the commit subjects and bodies since the
-last `vX.Y.Z` tag: `fix:` gives a patch, `feat:` a minor, any type with `!` or a `BREAKING CHANGE` a minor while the
+<a id="dep-6"></a>**DEP-6** — `auto-release.yml` runs only on `workflow_dispatch`: a code owner starts it on `main`
+(`gh workflow run auto-release.yml --ref main`), and merging into `main` releases nothing. Before the version is computed,
+the `release` job fails unless `GITHUB_REF` is `refs/heads/main` and the actor is listed as an `@login` in
+`.github/CODEOWNERS` (case-insensitive), so a refused run leaves no tag. The file keeps its name because npm's trusted
+publishers are bound to it. The run reads the commit subjects and bodies since the last `vX.Y.Z` tag: `fix:` gives a patch, `feat:` a minor, any type with `!` or a `BREAKING CHANGE` a minor while the
 major is 0, anything else no release. The tag is the version of record: no `package.json` is bumped. The same job writes
 Added/Changed/Fixed notes from the commit subjects (`.github/scripts/generate-changelog.mjs`) before the tag is pushed,
 so nothing is tagged without notes; GitHub Releases are the changelog's source of truth. A release made with
 `GITHUB_TOKEN` fires no `release` event, so `publish-images.yml` runs as a job of the same workflow. The release is
 created as a draft (never `--latest`) and `publish-release` publishes it, without the latest flag, once
 `publish-images` succeeded; if an image leg failed, it stays a draft and the job fails red. The latest flag belongs to
-the desktop installers ([DSK-6](desktop.md#dsk-6)). Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a wrong commit type
+the desktop installers ([DSK-6](desktop.md#dsk-6)). Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a merged fix reaches nobody until
+a code owner releases it; the CODEOWNERS check lives in the workflow file, so it stops mistakes, not a writer who can
+already run workflow code (a tag ruleset would close that); a wrong commit type
 releases too much or nothing, and `chore`, `docs`, `test` and `ci` never appear in release notes; a stuck draft's commits
 appear in no published notes until someone publishes it (the recovery command is printed in the run); a kernel older
 than the release-list rule reads `releases/latest` and is moved once by an update to any release; a burst of more than
 30 releases between two checks could hide a higher version.
-*Source: ADR 0158; ADR 0372.*
+*Source: ADR 0158; ADR 0372; ADR 0453.*
 
 <a id="dep-7"></a>**DEP-7** — Every push to `main` gets image tags `:edge` and `:sha-<short>` (`release.yml`). A release
 build pushes only `:X.Y.Z` and `:vX.Y.Z`; the separate `floating` job then points `:latest` at the highest version that
@@ -195,13 +200,13 @@ serialised database-wide ([AGT-120](agent-model-workforce.md#agt-120)).
 
 <a id="dep-14"></a>**DEP-14** — byte5's own instance is `idaria.byte5.net` (API `api.idaria.byte5.net`) on Azure. It runs
 only the published release images and is updated only through Admin → Update ([DEP-5](#dep-5)), so its
-`/health` reports a release tag, never `sha-<8>`; a change is live there only after it is merged to `main`, tagged by
-`auto-release` and applied by an update, and deploying a commit to it is not a supported path. The Fly instance and its
+`/health` reports a release tag, never `sha-<8>`; a change is live there only after it is merged to `main`, tagged in
+a release a code owner cuts ([DEP-6](#dep-6)) and applied by an update, and deploying a commit to it is not a supported path. The Fly instance and its
 deploy script (`scripts/fly-deploy.sh`, `docs/fly-deploy.md`) are gone. The infrastructure description of the Azure host
 (Bicep, cloud-init, runbook) stays outside the public repository. On instances byte5 runs live, schema changes ship
 expand/contract so a running machine is never broken mid-update; there are no compatibility layers, deprecation periods
 or upgrade paths for customers. Accepted by the owner: no instance runs an unreleased commit, so live verification
-happens only after a release, and a `chore:`/`docs:` merge alone produces no update; the deploy script's live checks
+happens only after a release, and a merge alone produces no update; the deploy script's live checks
 (`wss://` upgrade answered 401 without a session, `Secure` cookies on both hosts) no longer run after every deploy.
 *Source: ADR 0363; ADR 0148; ADR 0012.*
 
