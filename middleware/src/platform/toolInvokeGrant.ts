@@ -82,7 +82,7 @@ export type ToolInvokeRefusal =
   | 'bound_to_the_agents_own_loop'
   | 'kernel_tool_needs_an_agent'
   | 'plugin_not_a_dependency'
-  | 'system_module_names_no_agent';
+  | 'system_function_names_no_agent';
 
 export type ToolInvokeDecision =
   | {
@@ -154,7 +154,7 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
   // A system module is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
-  if (req.callerIsSystemFunction) return refuse('system_module_names_no_agent');
+  if (req.callerIsSystemFunction) return refuse('system_function_names_no_agent');
   // No kernel tool runs without an agent otherwise.
   if (tool.ownerPluginId === undefined) return refuse('kernel_tool_needs_an_agent');
   return refuse('plugin_not_a_dependency');
@@ -198,7 +198,7 @@ export function toolInvokeRefusalMessage(
       return `${head} — a kernel tool runs only for an agent that holds it`;
     case 'plugin_not_a_dependency':
       return `${head} — outside an agent's turn a plugin reaches another plugin's tool only when it lists that plugin under depends_on`;
-    case 'system_module_names_no_agent':
+    case 'system_function_names_no_agent':
       return `${head} — name the agent the call runs for (options.agentId, @idaria/plugin-api 1.118.0); a version of this plugin built for it is needed`;
   }
 }

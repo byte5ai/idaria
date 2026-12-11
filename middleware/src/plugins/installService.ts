@@ -393,7 +393,7 @@ export class InstallService {
     // the kind the refusal named.
     if (entry.plugin.kind === 'system-function' && opts.confirmedArchetype !== true) {
       throw new InstallError(
-        'install.system_module_confirmation_required',
+        'install.system_function_confirmation_required',
         `'${pluginId}' is a system module (infrastructure of idaria itself); confirm the install explicitly`,
         409,
         { kind: entry.plugin.kind },

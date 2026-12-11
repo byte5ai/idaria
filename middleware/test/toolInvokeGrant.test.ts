@@ -188,7 +188,7 @@ describe('a call that runs for no agent', () => {
       // A system module is told what it has to do instead: name the agent.
       assert.deepEqual(
         decideToolInvoke(request({ tool, ...EVERY_DECLARATION })),
-        { allowed: false, reason: 'system_module_names_no_agent' },
+        { allowed: false, reason: 'system_function_names_no_agent' },
         tool.name,
       );
     }
@@ -205,7 +205,7 @@ describe('a call that runs for no agent', () => {
   it('makes no exception for a system module, and tells it what to do', () => {
     assert.deepEqual(decideToolInvoke(request({ callerIsSystemFunction: true })), {
       allowed: false,
-      reason: 'system_module_names_no_agent',
+      reason: 'system_function_names_no_agent',
     });
     assert.deepEqual(decideToolInvoke(request(EVERY_DECLARATION)), {
       allowed: true,
@@ -259,7 +259,7 @@ describe('the refusal text', () => {
     assert.match(textOf('other_read', 'plugin_not_a_dependency'), /depends_on/);
     assert.match(textOf('execute', 'agent_not_granted'), /does not hold it/);
     assert.match(textOf('ask_user_choice', 'bound_to_the_agents_own_loop'), /only as the agent's own tool call/);
-    assert.match(textOf('other_read', 'system_module_names_no_agent'), /name the agent .*options\.agentId/);
+    assert.match(textOf('other_read', 'system_function_names_no_agent'), /name the agent .*options\.agentId/);
     assert.match(textOf('other_read', 'naming_an_agent_not_allowed'), /only a system module may name an agent/);
     assert.match(textOf('other_read', 'named_agent_unavailable'), /named agent is not available/);
   });

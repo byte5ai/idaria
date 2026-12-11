@@ -139,7 +139,7 @@ describe('model passthrough for system modules', () => {
     for (const id of ['@acme/tool', '@acme/coach', '@acme/unknown']) {
       assert.throws(
         () => registry.get('operatorJobs', caller(id)),
-        (err: unknown) => err instanceof ModelPassthroughError && err.code === 'model_passthrough.not_system_module',
+        (err: unknown) => err instanceof ModelPassthroughError && err.code === 'model_passthrough.not_system_function',
         id,
       );
     }

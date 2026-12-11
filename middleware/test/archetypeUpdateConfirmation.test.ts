@@ -30,8 +30,8 @@ const archetypeOwnDb = { kind: 'archetype', archetype: DESCRIPTOR, requires: [] 
 describe('#2088 archetypeUpdateReasons', () => {
   it('spec 2042 §5.10: an update that makes a plugin a system module is confirmed; one that already is one is not', () => {
     const systemFunction = { kind: 'system-function', requires: [] } as never;
-    assert.deepEqual(archetypeUpdateReasons(tool, systemFunction), ['becomes_system_module']);
-    assert.deepEqual(archetypeUpdateReasons({ kind: 'model' } as never, systemFunction), ['becomes_system_module']);
+    assert.deepEqual(archetypeUpdateReasons(tool, systemFunction), ['becomes_system_function']);
+    assert.deepEqual(archetypeUpdateReasons({ kind: 'model' } as never, systemFunction), ['becomes_system_function']);
     assert.deepEqual(archetypeUpdateReasons(systemFunction, systemFunction), []);
   });
 

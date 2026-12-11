@@ -28,7 +28,7 @@ export interface AgentEnvelopeSource<TAgent> {
 }
 
 export class AgentEnvelopeRefusedError extends Error {
-  readonly code = 'agent_envelope.not_system_module';
+  readonly code = 'agent_envelope.not_system_function';
   constructor(pluginId: string) {
     super(`'agentEnvelope' is only given to system modules; plugin '${pluginId}' is not one`);
     this.name = 'AgentEnvelopeRefusedError';

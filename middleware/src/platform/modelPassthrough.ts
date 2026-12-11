@@ -33,7 +33,7 @@ export class ModelPassthroughError extends Error {
       | 'model_passthrough.unknown_job'
       | 'model_passthrough.no_credentials'
       | 'model_passthrough.invalid_job'
-      | 'model_passthrough.not_system_module',
+      | 'model_passthrough.not_system_function',
     message: string,
   ) {
     super(message);
@@ -142,7 +142,7 @@ export function systemFunctionOnlyService<T>(
     const kind = kindOf(caller.pluginId);
     if (kind !== 'system-function') {
       throw new ModelPassthroughError(
-        'model_passthrough.not_system_module',
+        'model_passthrough.not_system_function',
         `'${name}' is only given to system modules; plugin '${caller.pluginId}' reaches models through ctx.llm`,
       );
     }

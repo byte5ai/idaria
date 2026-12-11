@@ -229,7 +229,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
           : {}),
       });
       if (decision.allowed) return decision.via;
-      if (decision.reason === 'system_module_names_no_agent') warnAgentNotNamedOnce(toolName);
+      if (decision.reason === 'system_function_names_no_agent') warnAgentNotNamedOnce(toolName);
       throw new ToolInvokePermissionError(
         toolInvokeRefusalMessage(pluginId, toolName, decision.reason),
       );

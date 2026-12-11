@@ -874,7 +874,7 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
 });
 
 describe('ADR 0413 — a system module brings no model-facing tools', () => {
-  const SM_TOOL = 'adr0413_system_module_tool';
+  const SM_TOOL = 'adr0413_system_function_tool';
   const register = (h: Harness, name: string): void => {
     const fn = h.ctx.tools.register;
     assert.ok(fn, 'ctx.tools.register must be present');

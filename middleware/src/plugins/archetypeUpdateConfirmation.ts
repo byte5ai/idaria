@@ -13,7 +13,7 @@
 //                        (it no longer asks for the shared pool): the tables
 //                        are moved once and the installed version cannot
 //                        read them afterwards;
-//   becomes_system_module  (spec 2042 §5.10) the plugin was a capability,
+//   becomes_system_function  (spec 2042 §5.10) the plugin was a capability,
 //                        channel or model and now is infrastructure of idaria
 //                        itself, which a fresh install confirms too.
 //
@@ -58,7 +58,7 @@ export type ArchetypeUpdateReason =
   | 'becomes_archetype'
   | 'descriptor_changed'
   | 'moves_database'
-  | 'becomes_system_module'
+  | 'becomes_system_function'
   | 'adds_kernel_capabilities'
   | 'adds_directory'
   | 'adds_direct_messages'
@@ -90,7 +90,7 @@ function enforcedPart(archetype: PluginArchetype | undefined): string {
 
 export function archetypeUpdateReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
   if (next.kind === 'system-function') {
-    return installed.kind === 'system-function' ? [] : ['becomes_system_module'];
+    return installed.kind === 'system-function' ? [] : ['becomes_system_function'];
   }
   if (next.kind !== 'archetype') return [];
   const reasons: ArchetypeUpdateReason[] = [];
