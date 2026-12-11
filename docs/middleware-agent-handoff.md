@@ -1049,7 +1049,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
      andere Plugin, das `agentId` übergibt, wird abgelehnt (Kind aus dem installierten
      Manifest, dieselbe Prüfung wie `agentEnvelope@1`).
   2. **Kernel-Code nennt ihn** über `actingAgent.run(grants, …)` (`@idaria/orchestrator`, kein
-     Teil von plugin-api): `wrapChatAgentWithFastPath` für die Triage (`fastPathAgent.ts`,
+     Teil von plugin-api): `wrapChatAgentWithFastLane` für die Triage (`fastLaneAgent.ts`,
      `grants: orchestrator` aus `buildOrchestrator.ts`), weil sie vor dem Turn läuft. Endet,
      wenn die Triage zurückkehrt.
   3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` und das
@@ -1526,7 +1526,7 @@ Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
   (`activation_state`, `InstallActivationState extends …`),
   `PATCH …/installed/:id/secrets`, `PATCH …/installed/:id/config`,
   `POST …/secrets/from-json` (`activation`) und die Ingest-Routen
-  `POST /install/registry/:id` + `POST /install/packages` (`activation`,
+  `POST /install/source/:id` + `POST /install/packages` (`activation`,
   neben dem bisherigen `activation_error`). Aus der Registry zurückgelesen,
   `activationResultOf()`. Readiness bekommt `error_code` (für `errored`
   immer gesetzt, `unknown` bei Alt-Einträgen), `GET /runtime/installed[/:id]`
@@ -1849,13 +1849,13 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > Installationen behalten ihren Registry-Eintrag, Config und Vault-Scope (gleiche
 > ID); bis das Paket hochgeladen ist, wird es beim Boot nicht aktiviert und
 > `canvasChatAgent` fehlt — Canvas-Turns der `idaria-ui-channel` laufen dann ins
-> Leere. Peers vom Host: `@idaria/{plugin-api,channel-sdk,orchestrator,fast-path}`;
+> Leere. Peers vom Host: `@idaria/{plugin-api,channel-sdk,orchestrator,fast-lane}`;
 > `ajv` und die Canvas-Schemas aus `@idaria/canvas-core` werden gebundelt. Der
 > Core kennt die ID nur noch im Provider-Key-Mirror (`bootstrap.ts`, nur wenn
 > installiert — `security-architecture.md` §10u). Die Pfadangaben unten
 > (`packages/idaria-ui-orchestrator/…`) beziehen sich jetzt auf
 > `packages/ui-orchestrator/src/` im Plugin-Repo; die Tests (u. a.
-> `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Path-/Privacy-Tests)
+> `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Lane-/Privacy-Tests)
 > liegen dort unter `packages/ui-orchestrator/test/`.
 
 > **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Eine
@@ -2681,8 +2681,8 @@ trug bis dahin nur `err.message` — und undici meldet *jeden* Transportfehler a
 blankes `fetch failed` und legt den Grund in `err.cause`, also lasen DNS-Miss,
 Connection-Refused und Protokoll-Mismatch identisch. Drei Punkte dagegen:
 
-- `platform/describeError.ts` (gemeinsam mit dem `RegistryClient`, dessen
-  Ein-Ebenen-Variante aus #1482 dorthin gewandert ist — `registryClient.ts`
+- `platform/describeError.ts` (gemeinsam mit dem `PluginSourceClient`, dessen
+  Ein-Ebenen-Variante aus #1482 dorthin gewandert ist — `pluginSourceClient.ts`
   re-exportiert sie nur noch) hängt die `cause`-Kette an die Message:
   `fetch failed (getaddrinfo ENOTFOUND doesnotexist.invalid)` bzw.
   `fetch failed (connect ECONNREFUSED 172.18.0.2:5432)`. Maximal drei Ebenen,
@@ -3600,7 +3600,7 @@ geschrieben von „Re-scan all“ und vom periodischen Re-Scan, `recordMcpServer
 `transport` ∈ stdio/http/sse, Endpoint Pflicht, bei http/sse eine http(s)-URL (`{platzhalter}`
 erlaubt) → 400 mit `code` (`name_required`, `endpoint_invalid`, …); doppelter Name → 409
 `name_taken` (auch Katalog-Import und Registries). Ein Nicht-UUID-`:id` unter `/mcp-servers/…`
-und `/mcp-registries/…` → 404 `not_found` vor jedem Handler (MCP-Präzedenz #1318/#1398; Conductor antwortet laut ADR-0038 mit 400).
+und `/mcp-sources/…` → 404 `not_found` vor jedem Handler (MCP-Präzedenz #1318/#1398; Conductor antwortet laut ADR-0038 mit 400).
 
 **Statische Header / API-Keys (#1912, ADR-0210):** `GET/PUT /api/v1/operator/mcp-servers/:id/headers`
 (und `headers` beim `POST /mcp-servers`), nur http/sse. Body `[{name, value?, secret}]`; ein geheimer
@@ -3684,7 +3684,7 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
 ### Kuratierter MCP-Katalog, Plugin-Werkzeuglisten, `plugin_only` (ADR-0418, 2026-12-08)
 
 - **Katalog:** `services/mcpCuratedCatalog.ts` liest `/registry/mcp-catalog.json`
-  (`catalog_version: 1`) aus den eingetragenen Plugin-Registries (`registryConfigStore`), Cache
+  (`catalog_version: 1`) aus den eingetragenen Plugin-Quellen (`pluginSourceConfigStore`), Cache
   5 min, Fehler 30 s. Vertrauenswürdig nur `https://registry.idaria.ai` und `https://hub.idaria.ai`
   (`isTrustedCatalogSource`), und nur mit kanonischer Basis-URL (Pfad leer oder `/`, ohne Query,
   Fragment oder Zugangsdaten). Abruf über `guardedOutboundFetch` (SSRF-Schutz beim Verbinden, gegen
@@ -4716,7 +4716,7 @@ Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Ko
 - **Dekorations-Registry** (`decorations.ts`): jede Zeile, jeder Chip, Footer, jede Reaction, jeder Button oder jede Karte über oder unter einer Antwort ist einmal mit Begründung (`legal` oder `next_action`) und den rendernden Kanälen deklariert. Kanäle schicken Dekorationen durch `admitDecorations(channelType, …)`; Undeklariertes, Entferntes (`REMOVED_DECORATIONS`: Verifier-Badge, System-Data-Chip, „Konsultiert"-Footer, „Direkte Antwort von", „Kürzer/Mehr Details", Direct-Line-Buttons, 👀) und Kanal-Fremdes wird verworfen. `test/decorationRegistry.test.ts` pinnt die Id-Liste der Registry: Eine neue Dekoration braucht Registry-Eintrag, Begründung und bewusste Anpassung der erwarteten Liste im Test (Review). Dass ein Kanal nur durch `admitDecorations` rendert, prüft der Kanal in seinem eigenen Repo (die Plugin-Tests von Teams, Slack, Discord und iMessage tun es); der Kernel erzwingt es nicht.
 - **Details** (`answerDetails.ts`): `buildAnswerDetails(answer)` ist die eine Projektion von Verifikation, Beiträgen, Systemdaten-Herkunft, Privacy-Zählern und Speicher-Nutzung; `answerDetailsText` die Klartextform (für Kanäle ohne eingeklapptes Element und für „woher weißt du das?"). Nichts davon gehört in den Nachrichtentext.
 - **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-orchestrator/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Verifier-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
-- **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-orchestrator/src/summaryBoundaryGuard.ts` prüft im Fast-Path-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
+- **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-orchestrator/src/summaryBoundaryGuard.ts` prüft im Fast-Lane-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
 - **Klartext-Renderer** (`plainAnswer.ts`, `speakerLine.ts`, `questionCardText.ts`): Kanäle ohne Rich-Elemente rendern über `renderPlainAnswer`. Namenszeile nur wo INV-4 sie verlangt (Kanal ohne eigene Identität und mehr als ein Agent oder erster Beitrag nach Sprecherwechsel), Beiträge anderer Agenten als „Mira: …", `system`-Notices als eigener Text, Karten als nummerierter Text. `renderCardAsText`/`parseCardReply` machen Umfragen, Zustimmung und Auswahl über Klartext nutzbar (Kanalparität, Kriterium 30).
 - **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Orchestrator-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Verifier-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
 - **Pace** (`pace.ts`): `runPacedTurn` gibt jedem Kanal dasselbe Zeitverhalten: Typing-Indikator ab Start, genau eine Bestätigung nach `ackThresholdMs` (Template, kein Modell), und `deliverAsFollowUp`, wenn die Arbeit das Antwortfenster des Kanals überschreitet. Kein Fortschritts-Chatter.
@@ -6038,7 +6038,7 @@ löschen. Die Absage ist vollständig — Store-Index, Ordner und laufende Insta
 bleiben unberührt, es läuft keine Migration.
 
 **Zustimmung.** `allowDowngrade` auf `IngestInput`:
-`POST /api/v1/install/registry/:id?version=X&allow_downgrade=1` (Query) und
+`POST /api/v1/install/source/:id?version=X&allow_downgrade=1` (Query) und
 `POST /api/v1/install/packages/upload` mit Multipart-Feld `allow_downgrade`
 (Query ebenfalls akzeptiert). Beide lesen über `http/requestFlags.ts`
 (`isTruthyFlag`), damit die akzeptierten Schreibweisen nicht auseinanderlaufen.
@@ -6082,7 +6082,7 @@ einem installierten Child zurückgerollt.
 ### Ein Fehlervertrag für Upload, Hub-Install und Builder (#1477, #1488, #1489)
 
 Drei Routen füttern `PackageUploadService.ingest`: ZIP-Upload
-(`routes/packages.ts`), Hub-Install (`routes/registryInstall.ts`) und
+(`routes/packages.ts`), Hub-Install (`routes/pluginSourceInstall.ts`) und
 Builder-Install (`plugins/builder/installCommit.ts` → `routes/builderInstall.ts`).
 Jede hatte ihre eigene Code→Status-Tabelle, und sie liefen auseinander (Hub 422
 statt 409 ohne `params`/`details`, Builder 500 für `incompatible_core` und alle
@@ -6310,7 +6310,7 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten); das entscheidet
   der Writer aus dem Diskretions-Zustand des Turns, den er schreibt
   (`SessionLogEntry.accessScoped`, gesetzt von `TurnRecordWriter` bzw. dem
-  Fast-Path), nicht der Scope, in dem der Schreibvorgang läuft. Der Writer
+  Fast-Lane), nicht der Scope, in dem der Schreibvorgang läuft. Der Writer
   schreibt einen solchen Turn wie bei ausgeschaltetem Auto-Memory (ADR 0428)
   als `tailOnly`, und die Faktenextraktion lernt nichts aus ihm. Eine
   Routine-Zustellung mit Scope-Daten (`carriedScopedData`) wird nicht als
@@ -7432,10 +7432,10 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 
 | Variable | Wirkung |
 |---|---|
-| `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess der Middleware, mit deren OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/operator/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-registry`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`middleware/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Middleware-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `middleware/.env`. |
+| `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess der Middleware, mit deren OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/operator/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-source`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`middleware/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Middleware-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `middleware/.env`. |
 | `MCP_STDIO_RUN_AS` | Optional, POSIX-Benutzername (#2306, ADR-0270). Jedes stdio-MCP-Kind startet über `sudo -n -E -H -u <user> --`; das Image setzt `idaria-mcp`, legt den System-User an und liefert die sudoers-Regel (`node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`, `!use_pty`, `runcwd=~`). Das Kind läuft unter eigener UID: kein Lesen von `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`, Provider-Keys) und kein Zugriff auf `/data` (Entrypoint setzt `0700`). Gesetzt und der Wechsel klappt nicht (Probe `sudo … -- true`, Erfolg gecacht, Fehler 30 s): Connect wird mit `code: stdio_isolation_unavailable` abgewiesen (Discover → 502 `mcp_discover_failed`), kein Prozess, kein Fallback. Ungesetzt (from-source, Desktop): Kind läuft unter dem Middleware-User. Die Env des Kinds ist immer bereinigt: SDK-Basis + `LANG`/`LC_ALL`/`LC_CTYPE`/`TZ` + Config-Env der Zeile (`stdioLaunch`). Ein `/bin/sh`-Shim setzt `umask 077` und pro Server einen eigenen npm-Cache (`$HOME/.npm-cache/<sha256(id)[:16]>`); er ist zugleich Supervisor (#2329, ADR-0317): Server in eigener Prozessgruppe (`setsid`), bei SIGTERM oder totem sudo-Elternprozess TERM an die Gruppe, nach `MCP_STDIO_STOP_GRACE_S` (3 s) KILL — kein Waisenprozess unter `idaria-mcp`. Alle stdio-Server teilen den einen User und können gegenseitig ihre Config-Werte lesen (Restrisiko ADR-0270). Netz und CPU teilt das Kind weiter mit der Middleware. `GET /mcp-servers` meldet `stdioIsolationError`, wenn die Probe scheitert. |
-| `REGISTRY_URLS` | JSON-Liste `[{name,url,token?}]` der Plugin-Registries (Hub-Quellen). Wird **nur beim ersten Boot** gelesen (#1483): `seedRegistriesOnFirstBoot` schreibt die Liste nach `platform_settings` → `registry.list`; danach verwaltet Admin · Registries sie, und eine geleerte Liste bleibt über Neustarts leer. Ungesetzt → `registry.idaria.ai` (ADR-0365; ältere Instanzen mit `hub.idaria.ai` laden dort weiter); `'[]'` → Instanz ohne Registry (ZIP-Upload geht weiter). DB-loser Boot seedet weiterhin bei jedem Start. |
-| `REGISTRY_FETCH_TIMEOUT_MS` | Deadline für den Index-Abruf einer Registry, Body inklusive (#1458). Default `5000`, Werte über `8000` werden geklemmt, damit `GET /api/v1/store/plugins` unter dem 10-s-Budget der Web-UI (`RSC_FETCH_TIMEOUT_MS`) antwortet. Ergebnisse cacht `RegistryClient` pro Registry (5 min ok, 60 s Fehler), parallele Anfragen teilen einen Abruf, jede Admin-Änderung leert den Cache. Artefakt-Downloads haben eine eigene 120-s-Deadline. |
+| `PLUGIN_SOURCES` | JSON-Liste `[{name,url,token?}]` der Plugin-Quellen (Hub-Quellen). Wird **nur beim ersten Boot** gelesen (#1483): `seedPluginSourcesOnFirstBoot` schreibt die Liste nach `platform_settings` → `plugin_source.list`; danach verwaltet die Admin-Oberfläche (Plugin-Quellen) sie, und eine geleerte Liste bleibt über Neustarts leer. Ungesetzt → `registry.idaria.ai` (ADR-0365; ältere Instanzen mit `hub.idaria.ai` laden dort weiter); `'[]'` → Instanz ohne Quelle (ZIP-Upload geht weiter). DB-loser Boot seedet weiterhin bei jedem Start. |
+| `PLUGIN_SOURCE_FETCH_TIMEOUT_MS` | Deadline für den Index-Abruf einer Quelle, Body inklusive (#1458). Default `5000`, Werte über `8000` werden geklemmt, damit `GET /api/v1/store/plugins` unter dem 10-s-Budget der Web-UI (`RSC_FETCH_TIMEOUT_MS`) antwortet. Ergebnisse cacht `PluginSourceClient` pro Quelle (5 min ok, 60 s Fehler), parallele Anfragen teilen einen Abruf, jede Admin-Änderung leert den Cache. Artefakt-Downloads haben eine eigene 120-s-Deadline. |
 | `MCP_RESCAN_INTERVAL_MS` | Intervall des periodischen Re-Scans aller aktiven MCP-Server in ms (`src/index.ts`), Default 6 h, `0` schaltet ihn ab. Prüft bei jedem Lauf dieselbe Outbound-Regel und denselben stdio-Schalter wie ein manueller Discover. |
 
 ### Öffentlicher MCP-Endpunkt (#542, #1952, ADR-0142/0143)
@@ -8983,7 +8983,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 
 - **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
   in `idaria-ui-support` nennt den Agenten des Canvas-Turns (`{ agentId }`) und wird
-  veröffentlicht; bis dahin fehlen dem Canvas Fast-Path, Refresh, Zeilendetails und native
+  veröffentlicht; bis dahin fehlen dem Canvas Fast-Lane, Refresh, Zeilendetails und native
   deterministische Aktionen. (2) Operator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
   (3) Übrige veröffentlichte Services gegen dieselbe Regel prüfen. (4) `agentToolInvoker@1`
   stilllegen: erledigt mit #2508. (5) Weiteren Kernel-Code, der
@@ -9008,7 +9008,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 - **Zeitzone pro Person (#2379, ADR-0350) — Reste:** Telegram sendet fest `Europe/Berlin`,
   Discord/Slack/WhatsApp senden keine `userTimeZone` (dort gilt `TURN_TIME_ZONE`); eine
   gespeicherte Zone pro Person (ADR-0350 Option B) wäre der Weg für diese Kanäle. Die Fast Lane
-  löst `{today}` weiter in `fast_path_timezone` auf, nicht in der Zone des Sprechers — kurz vor
+  löst `{today}` weiter in `fast_lane_timezone` auf, nicht in der Zone des Sprechers — kurz vor
   Mitternacht kann sie ein anderes „heute“ nennen als der Agent.
 - **MCP Welle 6 — Reste (2026-11-27):** #2312 Per-User-OAuth-Connect für Kanal-Nutzer ohne
   idaria-Login — erledigt (ADR-0301, Teams-SSO-gebunden; andere Kanäle nur per Identitäts-Verknüpfung
@@ -9465,21 +9465,21 @@ C0 scheitert; ein ausgefallener C1-Detektor lässt den Rest des Turns auf C0
 laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
 
 - **Publisher-signierte Plugin-Pakete.** Heute gibt es nur SHA-256-Pinning
-  (Registry-Index bzw. Hash beim Upload), keine Signatur und keinen Trust Root;
+  (Index der Quelle bzw. Hash beim Upload), keine Signatur und keinen Trust Root;
   `Plugin.signed` ist fest `false`. Für echte Signaturen: Signatur beim Publish,
-  Prüfung in `RegistryClient` und `PackageUploadService`, `signed`/`signed_by`
+  Prüfung in `PluginSourceClient` und `PackageUploadService`, `signed`/`signed_by`
   aus dem Prüfergebnis, Schlüsselverwaltung für Publisher. Danach README-Zeile
   „Hash-pinned plugins“, ADR-0001-Status und §4 nachziehen.
-- **`http://`-Registries und Schema-Pinning.** `parseRegistries`
-  (`src/config.ts`) nimmt jede URL an, `RegistryClient` erzwingt kein TLS.
+- **`http://`-Quellen und Schema-Pinning.** `parsePluginSources`
+  (`src/config.ts`) nimmt jede URL an, `PluginSourceClient` erzwingt kein TLS.
   `assertHostPinned` vergleicht nur `URL.host` (Host und Port), nicht das
   Schema: Ein `https://`-Index kann eine `http://`-Download-URL auf demselben
   Host listen, die dann im Klartext geladen wird, mit dem Bearer-Token der
-  Registry, falls eines konfiguriert ist. Die Integrität hält über den Hash im
+  Quelle, falls eines konfiguriert ist. Die Integrität hält über den Hash im
   Index, Token und Transport nicht. Nicht-HTTPS außer Loopback ablehnen (mit
-  ausdrücklichem Override für lokale Test-Registries) und im Pin die ganze
+  ausdrücklichem Override für lokale Test-Quellen) und im Pin die ganze
   Origin (Schema + Host + Port) vergleichen, mindestens `http://`-Artefakte
-  einer `https://`-Registry ablehnen.
+  einer `https://`-Quelle ablehnen.
 - **Builder-Build-Template aus npm.** `ensureBuildTemplate` installiert beim
   ersten Boot (und bei geänderter Liste) die Boilerplate-Abhängigkeiten plus
   `BUILD_TIME_ONLY_DEPS` per Semver-Range, ohne Lockfile. Eine Builder-Preview
@@ -11771,7 +11771,7 @@ byte5-interne Endpunkte treffen). Zwei Stufen in einem Entrypoint:
 
 | Stufe | Was sie beweist | Netz/Seiteneffekte |
 |---|---|---|
-| **STAGE 1** | Das auf dem Hub publizierte channel-teams-Artefakt kommt durch das *produktive* Ingest-Gate (`RegistryClient` → sha256 → `extractZipToDir` mit den Limits aus `packageUploadService.ts:165-167`). Der Check, der bei 0.21.0 gefehlt hat (#880). | nur lesend, nur der Hub |
+| **STAGE 1** | Das auf dem Hub publizierte channel-teams-Artefakt kommt durch das *produktive* Ingest-Gate (`PluginSourceClient` → sha256 → `extractZipToDir` mit den Limits aus `packageUploadService.ts:165-167`). Der Check, der bei 0.21.0 gefehlt hat (#880). | nur lesend, nur der Hub |
 | **STAGE 2** | Die Live-Kette: `POST /api/v1/operator/agents/:slug/teams-identity` (202) → Polling `GET …/teams-identity` durch `pending → app_registered → bot_created → package_built → catalog_uploaded → installed` → Messaging-Endpoint des neuen Bots ist gebunden. | **schreibend** — siehe Guard |
 
 ### ⚠ Production-Write-Guard (fail-closed, kein Default-Ziel)
@@ -12815,23 +12815,42 @@ Entschieden (Marcel, 2026-10-16): sichtbarer Manifest-Text wird als
   Werte als `{en, de}`-Map ins Manifest. Bei bestehenden einsprachigen Angaben
   wird der vorhandene Text in beiden Sprachen angezeigt.
 
-## Plugin-Registries: Status sichtbar, Seed nur beim ersten Boot, Änderungen im Audit (#1458 / #1482 / #1483 / #1487, 2026-10-28)
+## Plugin-Quellen: Status sichtbar, Seed nur beim ersten Boot, Änderungen im Audit (#1458 / #1482 / #1483 / #1487, 2026-10-28)
 
-- `RegistryClient.listAll()` liefert neben `plugins`/`errors` jetzt `sources`:
-  ein `RegistrySourceStatus` pro konfigurierter Registry (`ok`, `checked_at`,
+- `PluginSourceClient.listAll()` liefert neben `plugins`/`errors` jetzt `sources`:
+  ein `PluginSourceStatus` pro konfigurierter Quelle (`ok`, `checked_at`,
   `plugin_count` bzw. `error.code`/`error.message`). Er wird nie rejected.
-- `GET /api/v1/store/plugins` reicht das als `registries` durch (fehlt, wenn keine
-  Registry konfiguriert ist); die Liste ist bei einem Ausfall partiell, lokale und
-  installierte Plugins sind immer da. `GET /api/v1/admin/registries` hängt den
+- `GET /api/v1/store/plugins` reicht das als `sources` durch (fehlt, wenn keine
+  Quelle konfiguriert ist); die Liste ist bei einem Ausfall partiell, lokale und
+  installierte Plugins sind immer da. `GET /api/v1/admin/plugin-sources` hängt den
   Status als `status` an jede Zeile.
-- `POST /api/v1/install/registry/:id`: Plugin nicht gefunden **und** eine Registry
-  nicht lesbar → 502 `registry_install.registry_unavailable` mit
-  `params.registries`; die Web-UI baut den Satz aus `store.install.registryUnavailable`.
-  Die Gründe in Hub-Tab und Admin · Registries kommen aus `registryStatus.errors.*`
+- `POST /api/v1/install/source/:id`: Plugin nicht gefunden **und** eine Quelle
+  nicht lesbar → 502 `source_install.source_unavailable` mit
+  `params.sources`; die Web-UI baut den Satz aus `store.install.registryUnavailable`.
+  Die Gründe in Hub-Tab und die Admin-Oberfläche (Plugin-Quellen) kommen aus `registryStatus.errors.*`
   (per `error.code`), die englische Server-Message nur als technisches Detail.
-- Admin-Mutationen schreiben `registry.create` / `registry.update` /
-  `registry.delete` nach `admin_audit` (Actor via `auditActorFromRequest`, `url` und
+- Admin-Mutationen schreiben `plugin_source.create` / `plugin_source.update` /
+  `plugin_source.delete` nach `admin_audit` (Actor via `auditActorFromRequest`, `url` und
   `has_token` vorher/nachher, nie das Token). Best-effort wie bei `install.ts`.
+
+**Nachtrag (Glossar, 2026-12-11): „Registry“ heißt Quelle, „Fast Path“ heißt Fast Lane.** Harter
+Schnitt ohne Alias. Plugin-Quelle: `pluginSource*` (`PluginSourceClient`,
+`pluginSourceConfigStore.ts`, `routes/adminPluginSources.ts`, `routes/pluginSourceInstall.ts`,
+`api/plugin-source-v1.ts`), MCP-Quelle: `mcpSource*`, Tabelle `mcp_sources`, Spalte
+`mcp_servers.mcp_source_id` (Core-Migration `0159_plugin_and_mcp_sources.sql`). Gespeichertes
+außerhalb der Migration zieht der Kernel vor dem Lesen um: den Settings-Key `registry.list` →
+`plugin_source.list` vor dem Seed und `uploaded_by` `registry:<name>` → `source:<name>`
+(`plugins/pluginSourceStoredNames.ts`), die Setup-Keys `fast_path_*` → `fast_lane_*` von
+`@idaria/fast-path` in `installed.json` direkt nach `installedRegistry.load()`
+(`plugins/fastLaneStoredConfig.ts`), damit eine abgeschaltete Fast Lane abgeschaltet bleibt.
+Abgelehnt mit Namen werden: `REGISTRY_URLS` / `REGISTRY_FETCH_TIMEOUT_MS` beim Boot
+(`retiredPluginSourceEnv.ts`), ein alter Setup-Key bei der Aktivierung (`config_key_retired`),
+der Omission-Wert `fast_path` im Manifest. Bewusst unverändert: Plugin-Id `@idaria/fast-path`,
+Memory-Pfade `fastpath/*.json`, Vault-Owner `__registries__` und `@idaria/mcp-registry`, das
+Wire-Format der Quelle (`/registry/index.json`, Key `registry`, `/registry/mcp-catalog.json`)
+und die Hosts. Wächter: `test/fastLaneVocabularyGuard.test.ts`,
+`test/pluginSourceVocabularyGuard.test.ts`; Daten: `test/sourceRenameMigration.pg.test.ts`,
+`test/fastLaneStoredConfig.test.ts`, `test/pluginSourceStoredNames.test.ts`.
 
 ## Chat-Turn-Start: Recall parallel zu `onBeforeTurn`, Plan-Gate-Skip per `routeHint`, leerer Memory-Index (2026-10-30)
 
@@ -12854,9 +12873,9 @@ einleitende `memory`-View des Modells auf ein `/memories`, das es nicht gab
   die Prompt-Map des Turns verwirft — sonst legte dessen Maske die Map mit
   Realwerten neu an, und nichts löschte sie mehr.
 - **`TurnHookPayload.routeHint`** (Host-Hook-Vertrag, kein plugin-api-Bump):
-  das Fast-Path-Urteil (`ChatTurnInput.routeHint`) reist mit `onBeforeTurn`.
+  das Fast-Lane-Urteil (`ChatTurnInput.routeHint`) reist mit `onBeforeTurn`.
   Der Plan-Runner überspringt bei `simple` Gate und Materialisierung
-  (`[plan-runner] skipped (fast-path routed simple)`); Prozess-Reuse läuft davor
+  (`[plan-runner] skipped (fast-lane routed simple)`); Prozess-Reuse läuft davor
   weiter, denn ein gelernter Prozess ist per Konstruktion mehrschrittig.
 - **`memoryIndexPrefetch.ts`:** „The path /memories does not exist" ist seit
   #1635 ein leerer Index (`EMPTY_MEMORY_INDEX`), kein Skip — genau der live
@@ -12870,7 +12889,7 @@ Tests: `test/orchestrator/turnStartOverlap.test.ts` (Overlap via Hook-Gate,
 `routeHint` im Payload, leerer Index im Hint, beide Pfade),
 `test/planRunnerRouteHint.test.ts`, `memoryIndexPrefetch.test.ts` ergänzt.
 
-## Fast Path: Entscheidungsmodell vor der Triage + MCP-Reads (`decisionModel@1`, 2026-11-03)
+## Fast Lane: Entscheidungsmodell vor der Triage + MCP-Reads (`decisionModel@1`, 2026-11-03)
 
 Ziel: Jeder Turn, der kein Sprachmodell braucht, läuft ohne Modellaufruf; der
 Rest geht ohne Umweg zum Agenten. Ein typisiertes Entscheidungsmodell (erster
@@ -12884,10 +12903,10 @@ dafür schneller und billiger als der Forced-Tool-Router.
   `decisionModel@1`; `@idaria/fast-path` hat es in `optional_requires` und
   löst es pro Turn auf (`ctx.services.getOptional`).
 - **Ablauf (`triageTurn.ts` → `decisionRouter.ts`):** Answer-Cache (lokal,
-  0 Calls) → Maskierung der Turn-Nachricht → **Gate** `fast-path.gate`
+  0 Calls) → Maskierung der Turn-Nachricht → **Gate** `fast-lane.gate`
   (`model_simple` / `model_complex` → Agent mit `routeHint`, 0 LLM-Calls;
-  `data` → weiter) → **Quelle** `fast-path.source` (ein Option pro
-  angebotenem Tool, inkl. MCP) → **Direktplan** `fast-path.direct-plan`
+  `data` → weiter) → **Quelle** `fast-lane.source` (ein Option pro
+  angebotenem Tool, inkl. MCP) → **Direktplan** `fast-lane.direct-plan`
   (aktiver gelernter Plan ohne Platzhalter/Top-N, Konfidenz ≥ 0,85, keine
   Ziffer in der Frage, Privacy Shield läuft und hat nichts maskiert, kein
   Follow-up) → sonst EIN Planner-Call nur für die gewählte Quelle. Der
@@ -12906,26 +12925,26 @@ dafür schneller und billiger als der Forced-Tool-Router.
   `Orchestrator.offeredToolDefinitions` bietet solche Tools mit eigenem
   `invoke` an; `isPlannableReadTool` verlangt zusätzlich Lese-Verb im
   Tool-Teil und kein Schreib-Verb (camelCase-aware). Ausführung über
-  `invokeFastPathMcpTool` (Registrierung, Angebot, Readiness, Grant,
+  `invokeFastLaneMcpTool` (Registrierung, Angebot, Readiness, Grant,
   `mcpUserKey` im Turn-Scope — sonst Miss). Kanal-Turns ohne äußeren
   Identitäts-Scope (Teams/Telegram) und der Canvas planen MCP-Tools daher
   noch nicht.
-- **Setup:** `fast_path_decision_model` (Default an — wirkt nur mit
-  installiertem Provider), `fast_path_decision_direct_plans` (Default an).
+- **Setup:** `fast_lane_decision_model` (Default an — wirkt nur mit
+  installiertem Provider), `fast_lane_decision_direct_plans` (Default an).
   `@idaria/fast-path` 0.2.0.
 
 - **Sichtbarkeit im Web-Chat:** Jede Entscheidung wird als `DecisionTrace`
   (`router.ts`: Provider, Modell, Urteil `data`/`model`, Route, Quelle,
   Konfidenz, ms, `direct`) über `TriageOutcome` → `ChatTriageOutcome` →
-  `fastPathAgent.ts` als `done.fastPathDecision` (channel-sdk
-  `FastPathDecision`) ausgeliefert — bei FastPath-Antworten
+  `fastLaneAgent.ts` als `done.fastLaneDecision` (channel-sdk
+  `FastLaneDecision`) ausgeliefert — bei FastLane-Antworten
   (`answered: true`) UND bei Agent-Turns, die Jev geroutet hat (der `done`
   des Agenten wird gestempelt; der Wrapper sitzt außerhalb des Verifiers).
   Web-UI: `DecisionBadge` oben in der Assistant-Karte („Jev → ohne LLM
   beantwortet · odoo_query · 91 % · 14 ms“ bzw. „Modell nötig · komplex“),
-  persistiert über `MessageSchema.fastPathDecision` (`chatSessions.ts`).
+  persistiert über `MessageSchema.fastLaneDecision` (`chatSessions.ts`).
 
-Tests: `test/fastPathDecisionModel.test.ts`,
+Tests: `test/fastLaneDecisionModel.test.ts`,
 `test/helperToolHydrationTopLevel.test.ts` (readOnly-Hint, Kürzung),
 `test/chatSessionsMirrorVerifier.test.ts` (Persistenz),
 `web-ui/app/_components/chat/__tests__/DecisionBadge.test.tsx`.
@@ -12941,7 +12960,7 @@ Ansicht (`idaria-ui-orchestrator/src/decisionCanvas.ts`, `skeletonTurn.ts`).
   `data` / `model`+Route / `none`) genau einmal, sobald es geantwortet hat;
   `onDecisionStep` meldet jede Jev-Antwort. Der Canvas wartet höchstens
   `GATE_PEEK_MS` = 600 ms (nur reine Text-Turns, nur mit
-  `fast_path_decision_canvas`, Default an).
+  `fast_lane_decision_canvas`, Default an).
 - **Ansicht:** `data` → Triage abwarten → `planSkeleton(plan)` (Überschrift +
   Tabelle `results`), kein Composer; ein Miss komponiert danach für den Agenten.
   `model` + `simple` → `simpleSkeleton` (Frage + Text-Platzhalter), kein
@@ -12958,9 +12977,9 @@ Ansicht (`idaria-ui-orchestrator/src/decisionCanvas.ts`, `skeletonTurn.ts`).
   dann ein zweiter Snapshot mit `chart` statt Tabelle, Punkte `label`/`value`,
   Rezept-Map `{label, value}` (Refresh liefert dieselben Punkte). Learning,
   Answer-Cache und Summary laufen weiter über den Original-Plan.
-- **Sichtbarkeit:** `DecisionTrace.steps` / `FastPathDecision.steps`, `.ui`
+- **Sichtbarkeit:** `DecisionTrace.steps` / `FastLaneDecision.steps`, `.ui`
   (`plan` / `cache` / `simple` / `composer`, `layout`), `.fallback` (Gate
-  unsicher → Modell entschied). Canvas-`done` trägt `fastPathDecision` bei
+  unsicher → Modell entschied). Canvas-`done` trägt `fastLaneDecision` bei
   Treffern UND Agent-Turns; `idaria-ui-channel` reicht es als
   `turn_complete.decision` (`toTurnDecision`, nur bekannte Felder) weiter.
   idaria-ui: Jev-Chip unten links mit Hover-Popover (alle Schritte, Konfidenz,
@@ -12969,7 +12988,7 @@ Ansicht (`idaria-ui-orchestrator/src/decisionCanvas.ts`, `skeletonTurn.ts`).
   Turn-Nachricht und feste Optionstexte — nie Spaltennamen oder Zeilen. Die
   Diagramm-Eignung wird lokal an den Zeilen geprüft.
 
-Tests: `test/canvasDecisionModel.test.ts`, `test/fastPathDecisionModel.test.ts`.
+Tests: `test/canvasDecisionModel.test.ts`, `test/fastLaneDecisionModel.test.ts`.
 
 ## Jev Turn-Gate: alle Entscheidungen eines Turns in EINER Anfrage (2026-11-03)
 
@@ -12983,7 +13002,7 @@ Wahrscheinlichkeiten und trennen schärfer.
 - **Vertrag:** `DecisionModelService.decideAll?` (plugin-api 1.53.0) —
   `questions: {id: {kind:'choice'|'yesno', …}}` → `answers`; optional,
   ohne ihn bleibt der sequenzielle Pfad (`decisionRouter.ts`).
-- **`turnGate.ts`** (fast-path 0.4.0): EIN Request mit `data` (yes/no),
+- **`turnGate.ts`** (fast-lane 0.4.0): EIN Request mit `data` (yes/no),
   `complex` (yes/no), `plan` (yes/no), `source` (Choice über alle angebotenen
   Tools), spekulativ `direct` (Choice über gelernte Pläne) und `slot_i_j`
   (Choice über Kandidaten-Spans der maskierten Nachricht je Platzhalter).
@@ -12999,9 +13018,9 @@ Wahrscheinlichkeiten und trennen schärfer.
 - **`planHint`** (`ChatTurnInput`, `TurnHookPayload`): `direct` → der
   Plan-Runner überspringt Gate und Materialisierung, `plan` → nur sein Gate.
 - Jev-Plugin 0.2.0: `decideAll` = ein System-One-Request (yes/no → Noul,
-  choice → Choice); Task `fast-path.turn-gate`.
+  choice → Choice); Task `fast-lane.turn-gate`.
 
-Tests: `test/fastPathTurnGate.test.ts`, `test/planRunnerRouteHint.test.ts`.
+Tests: `test/fastLaneTurnGate.test.ts`, `test/planRunnerRouteHint.test.ts`.
 
 **Nachtrag 2026-11-03 (Canvas-Gate):** Live wurden Diagrammwünsche („als
 Balkendiagramm“, „vergleiche … je Rechnung“) als komplex gegated, und
@@ -13011,7 +13030,7 @@ Datenfrage an, und zwar an beide Gate-Varianten: `GATE_INSTRUCTION` und die
 `data`-Frage des Batch-Gates aus #1670 (`turnGate.ts`). Darstellung oder der
 Vergleich EINER Spalte über die Zeilen braucht dort kein Modell, Summen je
 Gruppe weiterhin schon. `canvasDecision` liest beim Fallback auch
-`fast-path.turn-gate.data` (ja/nein). Web-Chat: Der `DecisionBadge` zeigt beim
+`fast-lane.turn-gate.data` (ja/nein). Web-Chat: Der `DecisionBadge` zeigt beim
 Hovern bzw. Fokus alle `steps` (i18n `chat.decision.task.*` / `choice.*`).
 Live (sha-5b755fdb): „Zeige die 10 größten offenen Rechnungen als
 Balkendiagramm“ → Batch-Gate data 0,88, `canvas.layout` chart_bar 0,96 →
@@ -13019,7 +13038,7 @@ Balkendiagramm ohne LLM in 3,7 s (vorher als komplex gegated: Agent, ~28 s).
 Passt ein gewähltes Diagramm nicht zu den Zeilen (z. B. 69 > 50), meldet
 `ui.layout` jetzt `table` (was gezeigt wird), und der Client nennt den Grund.
 
-## Fast Path: Lese-Tools von Helfern (`fast_path_agent_tools`, 2026-11-03)
+## Fast Lane: Lese-Tools von Helfern (`fast_lane_agent_tools`, 2026-11-03)
 
 Live-Befund: Der Builder-Agent `@idaria/agent-github-issue-tracker` lief als
 Helfer (`query_github_issue_tracker`). Jev gatete „alle offenen Issues“
@@ -13033,18 +13052,18 @@ korrekt als Daten (0,85), fand aber keine Quelle (`source=none`): Das Tool
   `agentId` aus, mit eigenem `invoke` (der Tool-Handler, ohne Modell). Nur
   solange das Domain-Tool angeboten wird; dem Modell werden sie nie
   angeboten (`offeredToolNames` bleibt unverändert).
-- `FastPathService.admitToolDefinitions` (Web: `triageChatTurn`, Canvas:
-  `openTurnGate`) lässt `via`-Tools nur durch, wenn `fast_path_agent_tools` sie
+- `FastLaneService.admitToolDefinitions` (Web: `triageChatTurn`, Canvas:
+  `openTurnGate`) lässt `via`-Tools nur durch, wenn `fast_lane_agent_tools` sie
   nennt (Tool-Name, Plugin-ID oder `*`, Standard leer), und nimmt ihre Namen
   in `permitted` auf. Der Lese-Klassifikator (`isPlannableReadTool`) gilt wie
   für alle generischen Tools, Schreib-Tools werden nie geplant.
 - Ausführung: Web wie bisher über `turnInvoker`; der Canvas plant jetzt
-  `via`-Tools (MCP weiterhin nicht) und führt sie in `runFastPath` über
+  `via`-Tools (MCP weiterhin nicht) und führt sie in `runFastLane` über
   `turnInvoker` aus. Bekannte Grenze: Canvas-Refresh, Varianten und
   Zeilendetails spielen Rezepte über `ctx.tools.invoke` ab und erreichen
   `via`-Tools noch nicht (Miss → Agent).
 
-Tests: `test/fastPathGenericToolSpecs.test.ts` §8.
+Tests: `test/fastLaneGenericToolSpecs.test.ts` §8.
 
 **Nachtrag (itemsPath-Rückfall):** Live scheiterte `list_open_issues` danach
 an `unmappable`. Das Tool liefert `{ ok, items: [...] }`, beschreibt sich aber
@@ -13055,17 +13074,17 @@ Array-Eigenschaft auf oberster Ebene). Ein Pfad auf ein echtes Nicht-Array-Feld
 und mehrere Kandidaten bleiben ein Miss. `unmappable` loggt jetzt die Form
 (`itemsPath=… map=… output={ok:boolean,items:array[30]}`), nie Werte.
 
-**Nachtrag (#1876, Fast Lane):** Der Fast-Path-Wrapper des Agenten
+**Nachtrag (#1876, Fast Lane):** Der Fast-Lane-Wrapper des Agenten
 (`buildOrchestrator.ts`) übergibt nur noch Tool-Definitionen ohne `via`; die
 Fast Lane plant also nur die eigenen Lese-Tools des Agenten, und
-`fast_path_agent_tools` wirkt auf diesem Pfad nicht mehr.
+`fast_lane_agent_tools` wirkt auf diesem Pfad nicht mehr.
 
-## Fast Lane: der Fast Path gehört dem angesprochenen Agenten (#1876, Spec 2042 §5.2, §8 Punkt 10)
+## Fast Lane: die Fast Lane gehört dem angesprochenen Agenten (#1876, Spec 2042 §5.2, §8 Punkt 10)
 
 - **Schalter pro Agent:** `agents.fast_lane` (Migration 0096, Default `true`
   = bisheriges Verhalten), `GET/PUT /api/v1/operator/agents/:slug/fast-lane`
-  (abgelehnt für ein Archetyp, das `fast_path` auslässt), Checkbox im
-  Modell-Tab des Agenten. Aus → der Agent wird ohne Fast-Path-Wrapper gebaut.
+  (abgelehnt für ein Archetyp, das `fast_lane` auslässt), Checkbox im
+  Modell-Tab des Agenten. Aus → der Agent wird ohne Fast-Lane-Wrapper gebaut.
   Ein Facilitator nimmt nie die Fast Lane.
 - **Nur eigene Lese-Tools** (siehe Nachtrag oben).
 - **KI-Kennzeichnung:** Eine Fast-Lane-Antwort trägt die Kennzeichnung des
@@ -13087,8 +13106,8 @@ Fast Lane plant also nur die eigenen Lese-Tools des Agenten, und
   `deliver_data` und Trigger-Datenaktionen.
 
 Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
-`test/agentFastLane.pg.test.ts`, `test/fastPathAnswerCache.test.ts`,
-`test/fastPathGenericToolSpecs.test.ts`.
+`test/agentFastLane.pg.test.ts`, `test/fastLaneAnswerCache.test.ts`,
+`test/fastLaneGenericToolSpecs.test.ts`.
 
 ## Automatisches Merken: Schalter pro Agent (#2582, ADR-0428)
 
@@ -13148,7 +13167,7 @@ zurück). Jetzt gilt es für jede Integration, ohne Sonderfall
    API-URLs und interne Schlüssel werden ausgeblendet; die eigene Browser-URL
    des Datensatzes erscheint als „Link“. Verschachtelte Objekte werden über ihr
    Namensfeld gezeigt, lange Texte auf 600 Zeichen gekappt.
-5. `done.fastPathDecision` trägt die Wahl (Chip/Badge: „Detail-Abfrage“).
+5. `done.fastLaneDecision` trägt die Wahl (Chip/Badge: „Detail-Abfrage“).
 
 `odoo_query` bleibt beim bisherigen Pfad mit den Katalog-Beschriftungen.
 Tests: `test/uiOrchestratorRowDetailsGeneric.test.ts` (GitHub-artiger
@@ -13455,7 +13474,7 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   Memory-Tool/-Binder, kein Recall (`contextRetriever`, `sessionBriefing`),
   kein Capture (`sessionLogger`, Knowledge Graph), kein Learning
   (`factExtractor`, `excerptExtractor`, Auto-Promote), keine Kalender-Tools,
-  keine Arbeitsmodi, kein Fast Path. `Orchestrator.agentKind` dreht die
+  keine Arbeitsmodi, keine Fast Lane. `Orchestrator.agentKind` dreht die
   Grant-Regel um: ein Facilitator bekommt **nur** Tools seiner gegranteten
   Plugins (kein Owner oder kein Grant-Set = verweigert).
 - **Assistenz-Verweigerung:** `facilitatorAgent.ts` umschließt den
@@ -14028,7 +14047,7 @@ Leserkreis, Offenlegungsstufe).
   - Recall und Wissensgraph nur bei `discreet` und nur, wenn B `members` fährt
     (dann begrenzt auf A's Leserkreis);
   - kein `sessionScope`: nichts wird geloggt, ingestiert oder promotet; der
-    Fast Path läuft nicht;
+    Fast Lane läuft nicht;
   - Audience-Floor = der des fragenden Turns (`audienceFloorFor`): B antwortet in A's
     Raum, also begrenzen die Rechte der Menschen dort B's Tools und Feldrechte,
     unabhängig von `memory_access`. Die User-Id reicht der Broker weiter nur bei
@@ -14385,14 +14404,14 @@ Entscheidung: [ADR 0244](adr/REDIRECTS.md#0244).
   sendet es aus den vier Detail-Panels.
 - **Zustellungs-Kontext als eigenes Feld (#2317, ADR-0278, channel-sdk 0.3.20):**
   `ChatTurnInput.conversationContextHint` trägt den Block aus `routineDeliveriesHint`; kein
-  Fast-Path-Pass-Through-Grund; maskiert wie `extraSystemHint`, aber bei Block/Fehler fällt nur
+  Fast-Lane-Pass-Through-Grund; maskiert wie `extraSystemHint`, aber bei Block/Fehler fällt nur
   der Block aus dem Turn (`wireConversationContextHint`, CLI `maskContextOrDrop`).
 - **Zustellungs-Kontext in Kanal-Chats (#2316, ADR-0279, Routines-Migration 0013):**
   `routines.origin_scope` = Session-Scope des anlegenden Kanal-Turns (`manage_routine` create);
   Kernel-Service `conversationContext@1` (`createChannelDeliveryContext`, boundary-only) liest
   die gelieferten Läufe der Routinen des Turn-Agenten (`RoutineStore.recentDeliveriesForScope`,
   24 h, max. 3; ein anderer Agent im selben Chat sieht sie nicht);
-  `wrapChatAgentWithConversationContext` (vor dem Fast-Path) füllt `conversationContextHint`.
+  `wrapChatAgentWithConversationContext` (vor der Fast Lane) füllt `conversationContextHint`.
   Keine Plugin-Änderung nötig.
 - **Trigger-Zone (#2339, ADR-0297):** Ein Agent-Trigger ohne eigene `timezone` bekommt die
   Zone des Users aus dem Turn (`userTimeZone`), sonst `PROACTIVE_TIMEZONE`
@@ -14425,7 +14444,7 @@ Ersetzt den Platzhalter aus #2007.
   - `cliChatAgent`: kein Loopback-MCP-Server, kein `memory`-Binding, eine
     mcp-config ohne Server, kein `--allowedTools`. Das Gate aus
     `buildCliToolGateArgv` bleibt unverändert.
-  - Fast Path: `passThroughReason` → `'system'`.
+  - Fast Lane: `passThroughReason` → `'system'`.
   - Verifier und Facilitator geben das Feld per Spread weiter
     (`withCorrectionHint` ist getestet). Der Verifier darf für seine
     Belegprüfung weiter lesend auf Odoo zugreifen.
@@ -14725,7 +14744,7 @@ und ohne Doppel-Lesen.
 - **Installation:** `422 install.retired_kind` mit `details.kind` für ein Paket, das noch im
   lokalen Store liegt, nicht `404 store.plugin_not_found`.
 - **Store:** ein Hub-Eintrag dieses Kinds wird nicht mehr gelistet (früher `incompatible`);
-  `registryClient` verwirft ihn wie jeden Eintrag unbekannten Kinds. `retiredKindEntry` in
+  `pluginSourceClient` verwirft ihn wie jeden Eintrag unbekannten Kinds. `retiredKindEntry` in
   `routes/store.ts` erreicht `agent` und die lokalen Pakete mit `retired_kind`.
 - **Netz-Sandbox:** Modell-Plugin ist nur noch Kind `model`. Der Rückfall „Manifest mit
   `llm_provider:`-Block zählt als Modell-Plugin“ in `platform/pluginEgressSource.ts` ist weg.
@@ -14750,7 +14769,7 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
 
 - **Kind:** `PluginKind` und `PLUGIN_KINDS` (`src/api/admin-v1.ts`) führen `system-function`;
   die neun Built-in-Manifeste (`harness-{knowledge-graph-inmemory,knowledge-graph-neon,memory,
-  memory-postgres,orchestrator,orchestrator-extras,plugin-fast-path,plugin-plan-runner,verifier}`)
+  memory-postgres,orchestrator,orchestrator-extras,plugin-fast-lane,plugin-plan-runner,verifier}`)
   deklarieren es.
 - **Bezeichner:** `src/platform/systemFunctionTools.ts` (`systemFunctionToolNotice`,
   `createSystemFunctionToolWarner`, `warnSystemFunctionTool`), `systemFunctionOnlyService`

@@ -49,7 +49,7 @@ Line numbers drift; the names are what to search for.
 | Site | Operation | Context | Note |
 |---|---|---|---|
 | `harness-verifier/src/claimExtractor.ts`, `evidenceJudge.ts` | complete | AT | after the loop, inside the wrapper |
-| `harness-plugin-fast-path/src/router.ts`, `planner.ts` (`ctx.llm`) | complete | AT | |
+| `harness-plugin-fast-lane/src/router.ts`, `planner.ts` (`ctx.llm`) | complete | AT | |
 | `harness-plugin-plan-runner/src/gate.ts`, `materializer.ts`, `stepMapper.ts`, `replanner.ts`, `gc.ts` (`ctx.llm`) | complete | AT | turn hooks |
 | `evidenceDecision.ts`, `decisionRouter.ts`, `turnGate.ts`, `recallRelevanceJudge.ts`, `significanceScorer.ts` (`decideAll` / `choose`) | `decisionModel@1` | AT, **not gated** | see "Not gated" |
 

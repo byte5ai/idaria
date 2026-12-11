@@ -54,7 +54,7 @@ Id-Regel: jede `@omadia/<name>` wird `@idaria/<name>`, dazu die `--map`-Paare. E
 | `token_usage.source` (`plugin @omadia/x`) | Token | pg-Test |
 | `admin_audit.target/before/after` (nicht verkettet) | Token / JSON | pg-Test |
 | `mcp_call_log.caller_agent`, `server_name` (`omadia-public-mcp` → `idaria-public-mcp`) | Id / exakt | Unit-Test |
-| `platform_settings` `registry.list`: Name `omadia-public` → `idaria-public`, URL `https://hub.omadia.ai` → `https://hub.idaria.ai`; dazu der Vault-Schlüssel in `__registries__` | Sonderfall | pg-Test |
+| `platform_settings` `plugin_source.list`: Name `omadia-public` → `idaria-public`, URL `https://hub.omadia.ai` → `https://hub.idaria.ai`; dazu der Vault-Schlüssel in `__registries__` | Sonderfall | pg-Test |
 | `conductor_templates.id`, `conductor_template_versions.template_id/manifest`, `conductor_template_instantiations.template_id`, `conductor_workflows.template_id/created_by_agent`, `conductor_workflow_versions.graph`, `conductor_runs.trigger_source` | Token / JSON; der FK `conductor_template_versions_template_id_fkey` wird für die Transaktion entfernt und validierend neu angelegt | pg-Test |
 | `graph_nodes.external_id/scope/properties`, `processes.scope`, `sandbox_registry.scope_key`, `publish_versions.source_scope_key`, `attachment_scope_bindings.scope_ref`, `agent_trigger_spend.scope`, `privacy_field_candidates.scope` | Token / JSON | pg-Test (`graph_nodes`) |
 | `memory_files.virtual_path` (`…/plugins/@omadia/x/…`, `/memories/agents/@omadia/x`, `/memories/sessions/omadia-channel-api-…`) und Inhalt von `/memories/_plugin-trees/*.json` | Pfad / JSON | pg-Test |
@@ -105,7 +105,7 @@ Ohne beides lehnt `--apply` ab. Das Paket vom Hub: `GET https://hub.idaria.ai/re
 
 Ob ein hochgeladenes Paket weg muss, entscheidet, was es **importiert**, nicht seine Id: Ein Paket, dessen `package.json` (`dependencies`, `peerDependencies`, `optionalDependencies`) oder dessen gebautes JavaScript `@omadia/` nennt, lädt unter dem neuen Kernel nicht. Das Skript verschiebt sein Verzeichnis ins Backup und entfernt den `index.json`-Eintrag. Zwei Fälle:
 
-- **Alte Id** (`@omadia/<x>`): Config, Secrets und Grants liegen nach der Migration unter `@idaria/<x>`. Neu holen vom Hub: `POST /api/v1/install/registry/<id url-kodiert>` (oder der Install-Knopf im Store).
+- **Alte Id** (`@omadia/<x>`): Config, Secrets und Grants liegen nach der Migration unter `@idaria/<x>`. Neu holen vom Hub: `POST /api/v1/install/source/<id url-kodiert>` (oder der Install-Knopf im Store).
 - **Id bleibt** (`de.byte5.agent.monty-python`, `de.byte5.agent.seo-dashboard`, `de.byte5.agent.x` auf der Azure-Instanz): `installed.json`-Eintrag, Config, Vault und Grants bleiben **unverändert**; der Report listet sie unter `reinstall-rebuilt` mit Id und Version. Ein gegen `@idaria/*` neu gebautes Paket hochladen: `POST /api/v1/install/packages/upload`.
 
 Was der Kernel beim Boot mit einem solchen Eintrag ohne Paket tut (`middleware/src/plugins/packagelessEntries.ts`): Er bleibt gelistet, läuft nicht, und es wird **nichts** entfernt oder gelöscht; der Kernel schreibt eine Warnzeile pro Boot („… no package and … not running … Nothing is removed automatically“). Kein Laufzeitpfad besucht den Eintrag, weil die Runtimes über die Pakete laufen, nicht über die Registry.
@@ -192,7 +192,7 @@ fly deploy -a odoo-bot-middleware --build-arg IDARIA_VERSION=sha-<8>
 fly secrets unset -a odoo-bot-middleware OMADIA_UPDATER_TOKEN OMADIA_UPDATER_URL
 
 # 7. Nacharbeiten aus dem Report ([operator]-Zeilen): Pakete per
-#    POST /api/v1/install/registry/<id> neu holen, MCP-Server neu autorisieren.
+#    POST /api/v1/install/source/<id> neu holen, MCP-Server neu autorisieren.
 ```
 
 Der `--map`-Eintrag gilt nur, wenn die Instanz dieses Plugin hat; der Dry run zeigt es.
