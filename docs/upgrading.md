@@ -359,6 +359,13 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+> **The sections from here to "persona skills are working modes" ship in one release.** Each
+> describes one rename and spells the other names as they were when it was written. Where two
+> sections disagree, the later name is the current one: the route prefix is `/api/v1/admin/`
+> (only `/api/v1/operator/mcp-oauth/callback` stays), the manifest block is `blueprint`
+> (`blueprint.omits`), the service is `adminJobs@1`, the types are `PrivacyShieldService` and
+> `AgentRuntimeWorkingMode`, and the refusal code is `blueprint_omission`.
+
 ## Next release — `archetype` is `blueprint`, `facilitator` is `moderator` (ADR 0456, ADR 0457)
 
 **Breaking** for every instance that has the moderation engine installed
@@ -431,7 +438,7 @@ names are not aliased: what still carries one is refused by name.
   | plugin kind in store and catalog answers | `archetype` | `blueprint` |
   | audit action of a settings change | `agent.archetype_settings_change` | `agent.blueprint_settings_change` |
 
-  `POST /api/v1/operator/agents` with the field `archetype`, or with
+  `POST /api/v1/admin/agents` with the field `archetype`, or with
   `blueprint: "facilitator"`, answers `400` and names the new word.
 - **Reserved slug.** No agent can be created with the slug `moderation-engine` (before:
   `facilitation-engine`); the path above would shadow it. The migrations
@@ -1113,7 +1120,7 @@ they said `operator`. The cut is hard: the kernel serves no old path and reads n
 **Breaking** for an instance that has a system function installed that is not built in (the
 Dev Platform `@idaria/dev-platform`, the UI orchestrator `@idaria/ui-orchestrator`, or one of
 your own), for plugin authors who declare `kind: "system-module"`, and for every client that
-matches one of the codes below. The built-in system functions (agent runtime, verifier, fast
+matches one of the codes below. The built-in system functions (agent runtime, fact check, fast
 lane, plan runner, memory, knowledge graph) are renamed with the kernel and need nothing.
 
 - **There is a gap, and it is accepted.** The old kernel only knows `system-module`, the new
@@ -1155,8 +1162,9 @@ lane, plan runner, memory, knowledge graph) are renamed with the kernel and need
 - **Logs.** Kernel lines that said `system module '…'` and `system-module scopes` say
   `system function '…'` and `system-function scopes`. Adjust log filters that match them.
 - **Plugin authors:** declare `kind: "system-function"`. Nothing else in the manifest and no
-  symbol of `@idaria/plugin-api` changes; the services `agentEnvelope@1`, `operatorJobs@1`,
-  `modelPassthrough@1` and `ctx.tools.invoke(..., { agentId })` keep their names. A plugin
+  symbol of `@idaria/plugin-api` changes; the services `agentEnvelope@1`, `modelPassthrough@1`
+  and `ctx.tools.invoke(..., { agentId })` keep their names (`operatorJobs@1` is `adminJobs@1`,
+  see the admin section). A plugin
   that matches the two refusal codes above follows them.
 - **No environment variable, config key or database column** carries the old name; nothing to
   change there.
