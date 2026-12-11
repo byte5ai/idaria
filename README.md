@@ -34,7 +34,7 @@ infrastructure, and answers you have to stand behind.
 - 🧮 **[Excel from real rows](docs/trust-and-privacy.md#trust--privacy-architecture)**: Get workbooks filled server-side with the real rows, straight from the data source into the file. Sums and pivots stay live Excel formulas.
 - 🧾 **[Traces and receipts](docs/trust-and-privacy.md#controls-and-defaults)**: Follow a run step by step in the call-stack viewer. Hash-chained receipts record where the Privacy Shield stepped in.
 - 👥 **[Multiplayer by design](docs/teams-multi-agent-identities.md)**: Work with the same agents as a team in web chat, Teams, Slack, Telegram, Discord or WhatsApp, in one shared context.
-- 🤖 **[Agent teams](docs/architecture.md)**: Ask once, and an agent runtime hands the turn to the specialist agent that fits it.
+- 🤖 **[Agent teams](docs/architecture.md)**: Ask once, and the management layer hands the turn to the specialist agent that fits it.
 - 🧭 **[Conductor workflows](docs/architecture.md#component-map)**: Chain agent, action and human steps into deterministic workflows, with durable approvals, crash-safe resume and a visual designer.
 - 🧩 **[No-code builder](docs/creating-plugins.md)**: Describe an agent in plain words, and the Builder generates, typechecks and smoke-tests it. Install it as a hash-pinned ZIP.
 - 🔌 **[30 plugins in the hub](https://hub.idaria.ai)**: Connect Microsoft 365, Google Workspace, Odoo, Confluence, GitHub, Dynamics CRM and bexio, and run on Anthropic, OpenAI, Mistral, MiniMax or a local Ollama.
@@ -79,8 +79,8 @@ connect your LLM under **System → LLM access** (`/system/llm`).
 
 </div>
 
-Channels hand each turn to the agent runtime, which routes it to specialist
-agents and dispatches their tools. Everything below it is a plugin behind
+Channels hand each turn to the management layer, which routes it to an agent;
+the agent runtime runs the turn and dispatches its tools. Everything below them is a plugin behind
 [`@idaria/plugin-api`](middleware/packages/plugin-api), and model requests
 pass the Privacy Shield on their way to your LLM provider. The
 [architecture overview](docs/architecture.md) walks through the component map
@@ -89,7 +89,7 @@ and request flow.
 ## Two repositories
 
 idaria is split into a backend and an admin UI (ADR
-[0364](docs/adr/0364-administrator-ui-lives-in-its-own-repository-core-pins-a-commit.md)):
+[0364](docs/adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)):
 
 | Repository | Contains | Stack |
 |---|---|---|

@@ -1,7 +1,7 @@
 # Plan: Plugin-driven canvas context actions
 
 Status: proposal (2026-06-10) · Owner: idaria UI · Depends on: PR
-`fix/ui-agent-runtime-skeleton-fallback` (canvas_publish_rows producer tool)
+`fix/ui-orchestrator-skeleton-fallback` (canvas_publish_rows producer tool)
 
 ## Goal
 

@@ -143,7 +143,7 @@ Grenzen wie für `integration` (dort ausführlicher):
   der Routen und Tools prüft, plugin-api ab 1.135.0). `compat.core` auf
   `>=1.135.0`; ein Kernel von 1.126.0 bis 1.134.x lehnt die Registrierung ab, die
   Aktivierung scheitert sichtbar.
-  Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
+  Wer Zugriff bekommt, bindet der Admin; das Plugin nennt nie Personen.
   Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
   (Routine, Trigger, Workflow, API-Key) muss der Urheber des Laufs den Scope
   halten; ein Tool, dessen Daten dort nie fließen dürfen, fragt

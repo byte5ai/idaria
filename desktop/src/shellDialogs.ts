@@ -100,7 +100,7 @@ export async function showBootFailure(
  * shortcut here is how an intact file gets thrown away. Starting over is
  * described as a manual step instead, next to the stage-specific advice.
  *
- * "Show file" does not end the chat: the file manager opens and the
+ * "Show file" does not end the conversation: the file manager opens and the
  * dialog comes back, so the instructions stay readable during the restore.
  */
 export async function showSecretsUnreadable(

@@ -491,7 +491,7 @@ des Tenants durch, `'session'` jedes Konto. Eine Route nur für einen Teil der
 Organisation bekommt einen Scope: deklariert in `permissions.access_scopes`
 (`id`, `label`, `reason`), registriert mit `{ auth, scope }` (nur `'session'`
 und `'teams-sso'`, nie mit `body: 'raw'`), gebunden an Personen und Gruppen
-durch den Betreiber. Der Kernel prüft nach der Authentifizierung und antwortet
+durch den Admin. Der Kernel prüft nach der Authentifizierung und antwortet
 ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
 `req.idariaCaller` (`readRouteCaller`, `requireRouteScope`, `routeScopeGuard`).
 Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein

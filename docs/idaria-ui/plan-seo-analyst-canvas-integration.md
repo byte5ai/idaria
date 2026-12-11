@@ -1,7 +1,7 @@
 # Plan — Propagate capability output-schemas through the canvas pipeline (general)
 
 Status: proposed · Scope: `@idaria/ui-orchestrator` (generic) + `@idaria/agent-seo-analyst`
-(first consumer) · Anchor PR: #277 (`fix/ui-agent-runtime-skeleton-fallback`)
+(first consumer) · Anchor PR: #277 (`fix/ui-orchestrator-skeleton-fallback`)
 
 > **Design principle (per product owner):** This is a GENERAL solution, not a SEO hack.
 > **Agents offer capabilities; the agent runtime consumes them. The only missing piece is
@@ -162,7 +162,7 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 
 ## Validation process (per repo convention)
 
-1. `EnterWorktree` off `fix/ui-agent-runtime-skeleton-fallback` (or a follow-up branch).
+1. `EnterWorktree` off `fix/ui-orchestrator-skeleton-fallback` (or a follow-up branch).
 2. Implement phase-by-phase; **no `npm run build`** — `lint:fix` + `typecheck` only
    (per CLAUDE.md), plus `vitest run` for the touched packages
    (`uiCanvasRefresh.test.ts`, `uiSupportComposition.test.ts`, new SEO toolkit tests).

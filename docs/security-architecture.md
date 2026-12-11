@@ -1545,7 +1545,7 @@ The surfaces that boundary must cover, and how each one does:
   reads follow the turn's boundary and are refused outside a turn; methods
   across users or agents are kernel-only; `findEntities` in a context-bound
   turn keeps synced master data and entities a visible turn captured; the
-  private `/memories` trees (`agentRuntimes`, `contexts`, `sessions`,
+  private `/memories` trees (`private`, `contexts`, `sessions`,
   `chat-sessions`, `_plugin-trees`) and loose root files are never reachable,
   `core` and the `_*` trees are read-only, and a plugin reads and changes only
   the top-level trees its manifest declares (`permissions.memory.trees`) and

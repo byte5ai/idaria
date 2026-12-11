@@ -1842,7 +1842,7 @@ Canvas-Agent-runtime (PR-9, erster Consumer).
 
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt mit
 > `@idaria/ui-channel` und der Bibliothek `@idaria/canvas-core` im Repo
-> `byte5ai/idaria-ui-support` (`packages/ui-agent-runtime`, gleiche Plugin-ID
+> `byte5ai/idaria-ui-support` (`packages/ui-orchestrator`, gleiche Plugin-ID
 > `@idaria/ui-orchestrator`, ab `0.2.0`) und wird wie jedes Standalone-Plugin
 > über den Hub oder ZIP-Upload installiert — es wird **nicht** mehr vom
 > `builtInPackageStore` entdeckt und nicht mehr im Image gebaut. Bestehende
@@ -1854,9 +1854,9 @@ Canvas-Agent-runtime (PR-9, erster Consumer).
 > Core kennt die ID nur noch im Provider-Key-Mirror (`bootstrap.ts`, nur wenn
 > installiert — `security-architecture.md` §10u). Die Pfadangaben unten
 > (`packages/@idaria/ui-orchestrator/…`) beziehen sich jetzt auf
-> `packages/ui-agent-runtime/src/` im Plugin-Repo; die Tests (u. a.
+> `packages/ui-orchestrator/src/` im Plugin-Repo; die Tests (u. a.
 > `uiSupport*.test.ts` und die Canvas-Hälften der Fast-Lane-/Privacy-Tests)
-> liegen dort unter `packages/ui-agent-runtime/test/`.
+> liegen dort unter `packages/ui-orchestrator/test/`.
 
 > **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Eine
 > Systemfunktion bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
@@ -10987,7 +10987,7 @@ in `TurnContextValue` fließen — analog `turnId`. `DiagramService` liest dann
 ### Phase 13 — Cross-Channel Chat Memory
 
 Durable, user-scoped Chat-Memory über Channel-Grenzen hinweg.
-Treiber: idaria-ui-Agent-runtime deklariert `requires:
+Treiber: idaria-ui-Orchestrator deklariert `requires:
 crossChannelChatMemory@1`. Use-Case ist die "S-Bahn → Büro"-
 Continuity (Telegram unterwegs → Desktop-App im Büro nahtlos weiter).
 
@@ -11039,7 +11039,7 @@ PR-Sequenz (additiv gegen `main`, **source-mergeable**; Deployment
 gekettet, weil `requires` beim Boot enforced wird): docs-RFC (diese PR)
 → `platformIdentity@1`-Provider → `ccm@1`-Provider → Adapter im SDK
 (plus `TurnContextValue`-Extension) → vier Per-Channel-Opt-in-PRs →
-idaria-ui-Agent-runtime-Consumer. Details + per-PR-Doc-Pflichten in §15
+idaria-ui-Orchestrator-Consumer. Details + per-PR-Doc-Pflichten in §15
 des RFC.
 
 ### Phase 14 — Admin-UI für Dataset-Upload/Schema/Delete (#430 Follow-up) — **erledigt (#532)**
