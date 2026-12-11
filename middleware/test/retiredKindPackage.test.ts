@@ -474,7 +474,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
 
     it('a plugin that was inactive stays inactive and is not started by the update', async () => {
       // The control: the same update over an old package of a live kind.
-      const control = await updated({ oldCapabilities: [], newCapabilities: [], oldKind: 'model', status: 'inactive' });
+      const control = await updated({ oldCapabilities: [], newCapabilities: [], oldKind: CURRENT_KIND, status: 'inactive' });
       assert.equal((await control.run()).ok, true);
       assert.deepEqual(control.started, []);
       assert.equal(control.registry.get(ID)?.status, 'inactive');
@@ -497,7 +497,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
         assert.equal(shown?.retired_kind, GONE_KIND);
         assert.equal(shown?.readiness?.state, 'errored');
         assert.equal(shown?.readiness?.error_code, 'kind_retired');
-        assert.match(shown?.readiness?.error_detail ?? '', /retired kind 'extension'/);
+        assert.match(shown?.readiness?.error_detail ?? '', new RegExp(`retired kind '${GONE_KIND}'`));
       } finally {
         await new Promise<void>((resolve) => {
           server.close(() => {
@@ -508,7 +508,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
 
       const result = await h.run();
       assert.equal(result.ok, true, JSON.stringify(result));
-      assert.equal(h.catalog.get(ID)?.plugin.kind, 'model');
+      assert.equal(h.catalog.get(ID)?.plugin.kind, CURRENT_KIND);
       assert.deepEqual(h.started, [], 'the update starts nothing the administrator stood down');
       const entry = h.registry.get(ID);
       assert.equal(entry?.status, 'inactive');
@@ -521,7 +521,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
       const control = await updated({
         oldCapabilities: [],
         newCapabilities: [],
-        oldKind: 'model',
+        oldKind: CURRENT_KIND,
         blockedBy: 'provider_conflict',
       });
       assert.equal((await control.run()).ok, true);
@@ -534,7 +534,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
 
       const result = await h.run();
       assert.equal(result.ok, true, JSON.stringify(result));
-      assert.equal(h.catalog.get(ID)?.plugin.kind, 'model');
+      assert.equal(h.catalog.get(ID)?.plugin.kind, CURRENT_KIND);
       assert.deepEqual(h.started, [], 'the update does not walk around the other block');
       const entry = h.registry.get(ID);
       assert.equal(entry?.status, 'errored');
