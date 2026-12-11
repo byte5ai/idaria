@@ -6,7 +6,7 @@
  * Every model call that reaches `recordUsage` adds its billed cost to each
  * cost meter around it. Unlike summing `token_usage` by turn afterwards, this
  * needs no database, no flush and no turn id, and it includes the helper
- * calls (routers, verifiers, helper helpers) a turn makes on the way.
+ * calls (routers, verifiers, helpers) a turn makes on the way.
  *
  * Process-wide `Symbol.for` slot: a package loaded twice still feeds the one
  * meter the kernel opened.

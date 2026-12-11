@@ -29,3 +29,6 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
 - ADR 0460 names the types as they are in the code (`AgentRuntimeConfig.workingModes`,
   `HydrateDeps`). Comments and test names that said "personality" for a working mode are
   corrected, and the persona guard exempts only the `.sql` files of a migration series.
+- `docs/upgrading.md` says that an `.env` copied from `.env.example` carries three of the
+  renamed `SUB_AGENT_*` variables. Two comments in `coreCompat.ts` no longer present the 1.x
+  range of old packages as 2.x.

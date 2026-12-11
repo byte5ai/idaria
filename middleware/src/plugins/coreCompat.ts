@@ -6,8 +6,8 @@
  * `ensureHostNodeModulesLink` lays down), so the version that matters is the
  * host's `@idaria/plugin-api`: a plugin built against a newer one can name an
  * export this host lacks, and an ESM named import of a missing export fails
- * the whole module at link time. Until now `compat.core` was only read
- * (manifestLoader's `compat_core`, default ">=2.0 <3.0"), never enforced.
+ * the whole module at link time. Before #1463 `compat.core` was only read
+ * (manifestLoader's `compat_core`, with a default range), never enforced.
  *
  * Enforced where a package comes in:
  *  - `PackageUploadService.ingest` — every ZIP (operator upload, hub install,
@@ -88,8 +88,9 @@ export function hostPluginApiVersion(): string {
 }
 
 /**
- * #1463 — published versions this core can no longer start although their
- * `compat.core` (">=2.0 <3.0") still admits it.
+ * #1463 — published versions a core could no longer start although their
+ * `compat.core` admitted it (">=1.0 <2.0", written for plugin-api 1.x; a 2.x
+ * host refuses that range as well, ADR 0462).
  *
  * They resolved services through the legacy grant rows that #839 retired
  * (`STANDALONE_LEGACY_SERVICE_GRANTS_2026_08_20` in pluginServiceGrants.ts

@@ -438,6 +438,9 @@ image.
   | `LONG_RUNNING_SUBAGENT_TOOLS` | `LONG_RUNNING_HELPER_TOOLS` |
 
   The refusal reads `Invalid configuration: - SUB_AGENT_MODEL: renamed to HELPER_MODEL (ADR 0462)…`.
+  Check this even if you never set them on purpose: `middleware/.env.example` shipped
+  `SUB_AGENT_MODEL`, `SUB_AGENT_MAX_TOKENS` and `SUB_AGENT_MAX_ITERATIONS` with values, so an
+  `.env` that was copied from it has all three.
 - **Orchestrator config key.** A stored `sub_agent_model` in the configuration of
   `@idaria/orchestrator` does **not** stop the kernel (it is not an environment variable; a
   plugin that fails to start never stops the boot). What happens instead: the kernel starts,
