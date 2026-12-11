@@ -95,6 +95,7 @@ const BOT_FRAMEWORK_KEY = new RegExp(
     `\\b${STEM}: \\{`, // { <key>: { id } } literal of a reference
     `\\\\?"${STEM}\\\\?":\\s*\\{`, // the same inside a JSON string
     `\\['${STEM}'\\]`, // ref[<key>]
+    `#>> '\\{${STEM},[a-zA-Z]+\\}'`, // SQL path into a stored reference (jsonb)
     `\\b${STEM}\\?: unknown \\}\\)\\.${STEM}\\b`, // structural read of a reference
     `\`${STEM}\\.(?:id|name)\``, // prose naming the key path
     `${STEM}\\?\\.id`, // quoted code of the Teams channel plugin
@@ -159,6 +160,10 @@ const ALLOWED_PLACES: readonly AllowedPlace[] = [
   {
     file: /^test\/teamsChatRefsMigration\.pg\.test\.ts$/,
     reason: 'runs the applied knowledge-graph migration 0031 alone, in the shape it creates (before 0043 renames the table)',
+  },
+  {
+    file: /^test\/botPresenceStoredRef\.pg\.test\.ts$/,
+    reason: 'stores a Bot Framework reference as Teams sends it and pins that the kernel reads the topic under Microsoft\'s key',
   },
   {
     file: /^test\/migrationReapplySkips\.test\.ts$/,

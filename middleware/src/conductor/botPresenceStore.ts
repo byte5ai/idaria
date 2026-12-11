@@ -69,7 +69,7 @@ export function createBotPresenceStore(pool: Pool, log?: (msg: string) => void):
         }>(
           `SELECT r.chat_id,
                   r.teams_type,
-                  r.ref #>> '{chat,name}' AS name,
+                  r.ref #>> '{conversation,name}' AS name,
                   r.updated_at,
                   (SELECT array_agg(DISTINCT lower(o.bot_app_id))
                      FROM teams_chat_refs o
@@ -108,8 +108,8 @@ export function createBotPresenceStore(pool: Pool, log?: (msg: string) => void):
         }>(
           `SELECT chat_id,
                   (array_agg(teams_type ORDER BY updated_at DESC))[1] AS teams_type,
-                  (array_agg(ref #>> '{chat,name}' ORDER BY updated_at DESC)
-                     FILTER (WHERE coalesce(ref #>> '{chat,name}', '') <> ''))[1] AS name,
+                  (array_agg(ref #>> '{conversation,name}' ORDER BY updated_at DESC)
+                     FILTER (WHERE coalesce(ref #>> '{conversation,name}', '') <> ''))[1] AS name,
                   max(updated_at) AS updated_at,
                   array_agg(DISTINCT lower(bot_app_id)) FILTER (WHERE bot_app_id <> '') AS bot_app_ids
              FROM teams_chat_refs
