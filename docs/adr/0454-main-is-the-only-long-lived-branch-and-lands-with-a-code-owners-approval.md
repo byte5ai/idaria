@@ -63,3 +63,6 @@ The rules that implement this decision: [CIP-7](../areas/ci-process.md#cip-7),
 [CIP-14](../areas/ci-process.md#cip-14), [DOC-19](../areas/product-docs.md#doc-19).
 
 ## Changes
+
+- 2026-12-11, #2979: the approval rules are switched on in the ruleset, the classic branch protection
+  is removed, and the owner's bypass can no longer push directly.
