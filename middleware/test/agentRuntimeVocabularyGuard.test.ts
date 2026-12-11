@@ -90,7 +90,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
   {
     pattern: /\/migrations\/\d{4}_[a-z0-9_]+\.sql$/,
     reason:
-      'applied migrations are never edited; the renaming migrations (core 0162, knowledge-graph 0045, routines 0016) name the old values they move',
+      'applied migrations are never edited; the renaming migrations (core 0162, routines 0016 and 0017) name the old values they move',
   },
   {
     pattern: /^src\/retiredAgentRuntimeEnv\.ts$/,
@@ -109,6 +109,10 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'the one module that spells the retired per-agent seed folder, to refuse seeding by name',
   },
   {
+    pattern: /^packages\/harness-knowledge-graph-neon\/src\/agentRuntimeNamesBackfill\.ts$/,
+    reason: 'the one module that spells the former stored values of the knowledge graph, to move them in the background',
+  },
+  {
     pattern: /^src\/platform\/kernelSqlRelations\.ts$/,
     reason:
       'the settings table of migration 0001 stays protected from plugin SQL while applied migrations still name it',
@@ -123,7 +127,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
   },
   {
     pattern: /^test\/agentRuntimeRenameMigration\.pg\.test\.ts$/,
-    reason: 'builds the old-shaped rows that core 0162, knowledge-graph 0045 and routines 0016 move',
+    reason: 'builds the old-shaped rows that core 0162, routines 0016 and 0017 and the knowledge-graph backfill move',
   },
 ];
 

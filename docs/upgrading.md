@@ -729,10 +729,27 @@ the update does not come up, restore the database backup together with the old i
 the *agent runtime*; the deterministic layer below it (routing, configuration, memory scoping,
 migrations) is the *management layer*. The former word for both is gone as a hard cut: no alias,
 nothing is read under two names. The kernel moves its own stored data at boot (core migration
-`0162`, knowledge-graph `0045`, routines `0016`, and a rename of the core migration ledger before
-it is read). These are renames of stored data, not additive migrations: the previous kernel does
+`0162`, routines `0016` and `0017`, a rename of the core migration ledger before it is read, and
+a background step for the knowledge graph, see below). These are renames of stored data, not additive migrations: the previous kernel does
 not find its ledger, its memory tree or its usage source again. If the update does not come up,
 restore the database backup together with the old image. Back up before you update.
+
+**Large knowledge graphs: usage history and old run traces follow after the start, not during
+it.** Three stored values of the knowledge graph grow with the instance: `token_usage.source` of
+the agent's own loop, the `agentContext` of every top-level tool-call node, and node properties
+that hold a file of the private memory tree. The knowledge-graph plugin starts inside a
+10-second limit, and rewriting these in one migration took longer than that on a graph of
+300,000 tool-call nodes; the plugin would then have failed to start on every boot. So this is
+not a migration file. After the plugin is up, the kernel moves the values in the background, in
+batches of 2,000 rows, each its own short transaction (300,000 nodes and 300,000 usage rows took
+14 seconds on a laptop, the slowest batch 0.2 seconds). A start never waits for it and never
+fails with it: an error is logged (`[graph] moving the stored names of the agent runtime did not
+finish …`) and the next start continues where rows are left. When a run reaches the end it
+records `backfill:agent_runtime_names` in `_graph_migrations`, and later starts do one lookup.
+Until then the usage page can list the former source next to `agent-runtime`, and an old run can
+show its own tool calls as those of a helper; new rows carry the new value from the first
+moment. Only a property whose whole value is such a path is moved; text that quotes a path (a
+stored answer) stays as written.
 
 What stays, on purpose: the plugin ids and npm names `@idaria/orchestrator`,
 `@idaria/orchestrator-extras` and `@idaria/ui-orchestrator`. They key installed plugins, grants
@@ -793,7 +810,9 @@ What changes for callers and plugins:
   `RoutineAgentProfile`; `RoutineTarget.orchestratorProfile` → `agentProfile` (stored routine
   targets are rewritten by routines migration `0016`); `RunTrace.orchestratorToolCalls` and
   `RunTraceView.orchestratorToolCalls` → `agentToolCalls`; the documented value of
-  `RunToolCall.agentContext` for a top-level tool call is `'agent-runtime'`.
+  `RunToolCall.agentContext` for a top-level tool call is `'agent-runtime'`. Run traces stored
+  with a routine run (`routine_runs.run_trace`, returned as stored by the run-detail route) are
+  rewritten by routines migration `0017`: the key and the runtime's own `agentContext`.
 - **Channel SDK.** `orchestratorToolCalls` on the turn result → `agentToolCalls`.
 - **LLM provider API.** The `ModelRole` value `'orchestrator'` is `'agent'`.
 - **Services and memory scopes.** The bundled-only service `orchestratorRegistry@1` is

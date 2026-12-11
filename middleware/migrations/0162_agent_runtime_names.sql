@@ -26,8 +26,10 @@
 -- `@idaria/ui-orchestrator`, which key stored configuration, grants and vault
 -- scopes and stay as they are.
 --
--- The knowledge-graph counterpart is 0045_agent_runtime_names.sql, the
--- routines counterpart 0016_routine_target_agent_profile.sql.
+-- The knowledge-graph counterpart is a background step of that plugin
+-- (agentRuntimeNamesBackfill.ts), the routines counterparts are
+-- 0016_routine_target_agent_profile.sql and
+-- 0017_routine_run_trace_agent_names.sql.
 --
 -- Idempotent: only rows still under the old tree are touched; applying the
 -- file twice changes nothing. A file that already exists under the new path

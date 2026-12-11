@@ -9,7 +9,7 @@
  *     in the labels keyed by a file's path, refuses to overwrite a file that
  *     already exists under the new path, and is a no-op without the memory
  *     store's table;
- *   - knowledge-graph 0045 moves the usage source, the tool-call context and
+ *   - the knowledge-graph backfill moves the usage source, the tool-call context and
  *     the paths quoted in graph properties;
  *   - routines 0016 moves the routine target's profile key whatever the
  *     handle's column is called;
@@ -29,6 +29,11 @@ import { Pool } from 'pg';
 
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { CORE_LEDGER, RETIRED_CORE_LEDGER } from '../packages/harness-agent-runtime/src/registry/retiredCoreLedger.js';
+import {
+  BACKFILL_LEDGER_ID,
+  runAgentRuntimeNamesBackfill,
+  startAgentRuntimeNamesBackfill,
+} from '../packages/harness-knowledge-graph-neon/src/agentRuntimeNamesBackfill.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -40,14 +45,15 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORE_MIGRATIONS = resolve(HERE, '..', 'migrations');
 const CORE_FILE = '0162_agent_runtime_names.sql';
-const GRAPH_FILE = resolve(HERE, '..', 'packages/harness-knowledge-graph-neon/src/migrations/0045_agent_runtime_names.sql');
 const ROUTINES_FILE = resolve(HERE, '..', 'src/plugins/routines/migrations/0016_routine_target_agent_profile.sql');
+const RUN_TRACE_FILE = resolve(HERE, '..', 'src/plugins/routines/migrations/0017_routine_run_trace_agent_names.sql');
 const MEMORY_FILES_DDL = resolve(HERE, '..', 'packages/harness-memory-postgres/src/migrations/0001_memory_files.sql');
 
 const OLD_TREE = '/memories/orchestrators';
 const NEW_TREE = '/memories/private';
 const OLD_PROFILE_KEY = 'orchestratorProfile';
 const OLD_SOURCE = 'orchestrator';
+const OLD_TOOL_CALLS_KEY = 'orchestratorToolCalls';
 
 function scratch(name: string): string {
   return `agent_runtime_${name}_${String(process.pid)}`;
@@ -195,25 +201,33 @@ describe('migration 0162 — the private memory tree', { skip: !pgAvailable }, (
   });
 });
 
-describe('knowledge-graph 0045 and routines 0016 — stored values', { skip: !pgAvailable }, () => {
+describe('knowledge-graph backfill and routines 0016 / 0017 — stored values', { skip: !pgAvailable }, () => {
   const schema = scratch('values');
   let pool: Pool;
 
   before(async () => {
     pool = await freshPool(schema);
-    // Old-shaped tables, reduced to the columns the files touch.
-    await pool.query('CREATE TABLE token_usage (id SERIAL PRIMARY KEY, source TEXT NOT NULL)');
-    await pool.query(`CREATE TABLE graph_nodes (id SERIAL PRIMARY KEY, type TEXT NOT NULL, properties JSONB NOT NULL DEFAULT '{}')`);
+    // Old-shaped tables, reduced to the columns the rewrites touch.
+    await pool.query('CREATE TABLE _graph_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+    await pool.query('CREATE TABLE token_usage (id BIGSERIAL PRIMARY KEY, source TEXT NOT NULL)');
+    await pool.query(
+      `CREATE TABLE graph_nodes (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), seq SERIAL, type TEXT NOT NULL, properties JSONB NOT NULL DEFAULT '{}')`,
+    );
     await pool.query('CREATE TABLE routines (id SERIAL PRIMARY KEY, chat_ref JSONB NOT NULL, originator JSONB NULL)');
-    await pool.query(`INSERT INTO token_usage (source) VALUES ($1), ('helper research'), ('fact-check')`, [OLD_SOURCE]);
+    await pool.query('CREATE TABLE routine_runs (id SERIAL PRIMARY KEY, run_trace JSONB NULL)');
+    await pool.query(
+      `INSERT INTO token_usage (source) VALUES ($1), ('helper research'), ('fact-check'), ($1), ($1), ($1), ($1)`,
+      [OLD_SOURCE],
+    );
     await pool.query(
       `INSERT INTO graph_nodes (type, properties) VALUES
          ('ToolCall', $1), ('ToolCall', '{"agentContext":"research","toolName":"x"}'),
-         ('Turn', $2), ('MemoryFile', $3)`,
+         ('Turn', $2), ('MemoryFile', $3), ('Turn', $4), ('ToolCall', $1), ('ToolCall', $1), ('Entity', '{}')`,
       [
         JSON.stringify({ agentContext: OLD_SOURCE, toolName: 'memory' }),
         JSON.stringify({ agentContext: OLD_SOURCE }),
-        JSON.stringify({ path: `${OLD_TREE}/mira/a.md` }),
+        JSON.stringify({ path: `${OLD_TREE}/mira/a.md`, size: 3 }),
+        JSON.stringify({ answer: `I saved it under "${OLD_TREE}/mira/a.md" for you.` }),
       ],
     );
     await pool.query(`INSERT INTO routines (chat_ref, originator) VALUES ($1, NULL), ($2, '{"kind":"account"}'), ('[]', NULL)`, [
@@ -227,20 +241,110 @@ describe('knowledge-graph 0045 and routines 0016 — stored values', { skip: !pg
     await dropSchema(schema);
   });
 
-  it('0045 moves the usage source, the tool-call context and quoted paths; twice changes nothing', async () => {
-    const sql = await readFile(GRAPH_FILE, 'utf8');
-    await pool.query(sql);
-    await pool.query(sql);
+  const nodesNow = async (): Promise<Array<[string, Record<string, unknown>]>> =>
+    (
+      await pool.query<{ type: string; properties: Record<string, unknown> }>('SELECT type, properties FROM graph_nodes ORDER BY seq')
+    ).rows.map((r) => [r.type, r.properties]);
+
+  it('a stopped backfill records nothing and the next run continues where rows are left', async () => {
+    let batches = 0;
+    const first = await runAgentRuntimeNamesBackfill(pool, { batchSize: 2, pauseMs: 0, stopped: () => batches++ >= 1 });
+    assert.equal(first.outcome, 'stopped');
+    assert.equal(first.usageRows, 2);
+    const ledger = await pool.query('SELECT 1 FROM _graph_migrations WHERE id = $1', [BACKFILL_LEDGER_ID]);
+    assert.equal(ledger.rows.length, 0);
+  });
+
+  it('the backfill moves the usage source, the tool-call context and file references, in batches', async () => {
+    const logged: string[] = [];
+    const run = await runAgentRuntimeNamesBackfill(pool, { batchSize: 2, pauseMs: 0, log: (m) => logged.push(m) });
+    assert.deepEqual(run, { outcome: 'completed', usageRows: 3, nodes: 4 });
+    assert.match(logged.join('\n'), /3 usage row\(s\), 4 graph node\(s\)/);
     const sources = await pool.query<{ source: string }>('SELECT source FROM token_usage ORDER BY id');
-    assert.deepEqual(sources.rows.map((r) => r.source), ['agent-runtime', 'fact-check', 'helper research']);
-    const nodes = await pool.query<{ type: string; properties: Record<string, unknown> }>(
-      'SELECT type, properties FROM graph_nodes ORDER BY id',
+    assert.deepEqual(
+      sources.rows.map((r) => r.source),
+      ['agent-runtime', 'helper research', 'fact-check', 'agent-runtime', 'agent-runtime', 'agent-runtime', 'agent-runtime'],
     );
-    assert.deepEqual(nodes.rows.map((r) => [r.type, r.properties]), [
+    assert.deepEqual(await nodesNow(), [
       ['ToolCall', { agentContext: 'agent-runtime', toolName: 'memory' }],
       ['ToolCall', { agentContext: 'research', toolName: 'x' }],
+      // A property of the same name on another node type is not the tool-call context.
       ['Turn', { agentContext: OLD_SOURCE }],
-      ['MemoryFile', { path: `${NEW_TREE}/mira/a.md` }],
+      ['MemoryFile', { path: `${NEW_TREE}/mira/a.md`, size: 3 }],
+      // Text that quotes the old tree is a stored answer and stays as written.
+      ['Turn', { answer: `I saved it under "${OLD_TREE}/mira/a.md" for you.` }],
+      ['ToolCall', { agentContext: 'agent-runtime', toolName: 'memory' }],
+      ['ToolCall', { agentContext: 'agent-runtime', toolName: 'memory' }],
+      ['Entity', {}],
+    ]);
+  });
+
+  it('a finished backfill is recorded and later starts do no work', async () => {
+    await pool.query(`INSERT INTO token_usage (source) VALUES ($1)`, [OLD_SOURCE]);
+    const again = await runAgentRuntimeNamesBackfill(pool, { batchSize: 2, pauseMs: 0 });
+    assert.deepEqual(again, { outcome: 'done', usageRows: 0, nodes: 0 });
+    await pool.query('DELETE FROM token_usage WHERE source = $1', [OLD_SOURCE]);
+  });
+
+  it('a failing backfill never rejects into the plugin start; it logs and waits for the next boot', async () => {
+    const broken = await freshPool(scratch('nograph'));
+    try {
+      const logged: string[] = [];
+      const stop = startAgentRuntimeNamesBackfill(broken, { log: (m) => logged.push(m) });
+      assert.equal(typeof stop, 'function');
+      for (let i = 0; i < 100 && logged.length === 0; i += 1) await new Promise((r) => setTimeout(r, 20));
+      assert.match(logged.join('\n'), /did not finish .* it continues on the next start/);
+      stop();
+    } finally {
+      await broken.end();
+    }
+  });
+
+  it('no migration file of the knowledge-graph series rewrites these rows inside the 10-second activation', async () => {
+    const dir = resolve(HERE, '..', 'packages/harness-knowledge-graph-neon/src/migrations');
+    const files = (await readdir(dir)).filter((f) => f.endsWith('.sql') && f > '0044');
+    for (const f of files) {
+      const sql = (await readFile(join(dir, f), 'utf8')).replace(/--.*$/gm, '');
+      assert.doesNotMatch(sql, /UPDATE\s+(graph_nodes|token_usage)\b/i, `${f} rewrites a table that grows with the instance`);
+    }
+  });
+
+  it('0017 moves the key and the runtime\'s own context in stored run traces; twice changes nothing', async () => {
+    const oldTrace = {
+      turnId: 't-1',
+      iterations: 2,
+      [OLD_TOOL_CALLS_KEY]: [
+        { callId: 'c1', toolName: 'memory', agentContext: OLD_SOURCE },
+        { callId: 'c2', toolName: 'graph', agentContext: OLD_SOURCE, isError: false },
+      ],
+      agentInvocations: [{ agentName: 'research', toolCalls: [{ callId: 'c3', toolName: 'search', agentContext: 'research' }] }],
+    };
+    await pool.query(`INSERT INTO routine_runs (run_trace) VALUES ($1), (NULL), ($2), ($3), ($4)`, [
+      JSON.stringify(oldTrace),
+      JSON.stringify({ turnId: 't-2', agentToolCalls: [{ callId: 'n1', agentContext: 'agent-runtime' }] }),
+      JSON.stringify({ turnId: 't-3', [OLD_TOOL_CALLS_KEY]: [{ callId: 'o' }], agentToolCalls: [{ callId: 'kept' }] }),
+      JSON.stringify({ turnId: 't-4', [OLD_TOOL_CALLS_KEY]: [] }),
+    ]);
+    const sql = await readFile(RUN_TRACE_FILE, 'utf8');
+    await pool.query(sql);
+    const once = await pool.query<{ run_trace: unknown }>('SELECT run_trace FROM routine_runs ORDER BY id');
+    await pool.query(sql);
+    const twice = await pool.query<{ run_trace: unknown }>('SELECT run_trace FROM routine_runs ORDER BY id');
+    assert.deepEqual(twice.rows, once.rows);
+    assert.deepEqual(once.rows.map((r) => r.run_trace), [
+      {
+        turnId: 't-1',
+        iterations: 2,
+        agentToolCalls: [
+          { callId: 'c1', toolName: 'memory', agentContext: 'agent-runtime' },
+          { callId: 'c2', toolName: 'graph', agentContext: 'agent-runtime', isError: false },
+        ],
+        agentInvocations: [{ agentName: 'research', toolCalls: [{ callId: 'c3', toolName: 'search', agentContext: 'research' }] }],
+      },
+      null,
+      { turnId: 't-2', agentToolCalls: [{ callId: 'n1', agentContext: 'agent-runtime' }] },
+      { turnId: 't-3', agentToolCalls: [{ callId: 'kept' }] },
+      { turnId: 't-4', agentToolCalls: [] },
     ]);
   });
 

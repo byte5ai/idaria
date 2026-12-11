@@ -7,6 +7,7 @@ import {
   createNeonPool,
   waitForPostgres,
 } from './neonKnowledgeGraph.js';
+import { startAgentRuntimeNamesBackfill } from './agentRuntimeNamesBackfill.js';
 import { runGraphMigrations } from './migrator.js';
 import {
   startEmbeddingBackfill,
@@ -177,6 +178,12 @@ export async function activate(
   // crash-loops. Bounded to stay inside the 10s activate() timeout.
   await waitForPostgres(graphPool, { log: (msg) => { ctx.log(msg); } });
   await runGraphMigrations(graphPool, (msg) => { console.log(msg); });
+  // Stored values that named the agent runtime by its former word are moved
+  // in the background, in batches: the rewrite grows with the graph and must
+  // never run inside this 10-second activation (`agentRuntimeNamesBackfill.ts`).
+  const stopAgentRuntimeNamesBackfill = startAgentRuntimeNamesBackfill(graphPool, {
+    log: (msg) => { ctx.log(msg); },
+  });
 
   // Re-embed nodes whose post-commit `embedAndStoreTurn` failed (Ollama
   // timeout / 500), and finish any stale-vector clear the gate capped.
@@ -697,6 +704,7 @@ export async function activate(
       disposeAgentPriorities();
       disposeLifecycle();
       backfill?.stop();
+      stopAgentRuntimeNamesBackfill();
       disposePool();
       disposeBus();
       disposeGraph();
