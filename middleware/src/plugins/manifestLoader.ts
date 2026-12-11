@@ -66,6 +66,7 @@ import {
   type RetiredManifestName,
   type RetiredManifestNamePackage,
 } from './retiredManifestNames.js';
+import { renamedChatNameOf } from './retiredChatManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /**
@@ -792,6 +793,14 @@ export function adaptManifestV1(
   // not dropped and not read as something else: the author removes the key.
   if (retiredPermissionOf(doc)) {
     console.warn(`[catalog] manifest rejected: plugin '${id}': ${retiredPermissionMessage()}.`);
+    return null;
+  }
+
+  // Wave R3 — a kernel service or blueprint addition that was renamed to
+  // "chat" with plugin-api 2.0.0 rejects the manifest by name; no alias is read.
+  const renamedChatName = renamedChatNameOf(doc);
+  if (renamedChatName) {
+    console.warn(`[catalog] manifest rejected: plugin '${id}': ${renamedChatName.message}.`);
     return null;
   }
 

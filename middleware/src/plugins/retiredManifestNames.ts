@@ -21,6 +21,7 @@
  */
 import { renamedTemplateKeyOf } from './agentTemplateManifest.js';
 import { renamedOmissionOf } from './archetypeManifest.js';
+import { renamedChatNameOf } from './retiredChatManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /** The last segment of the refusal code (`package.<reason>`, `install.<reason>`). */
@@ -72,6 +73,8 @@ export function retiredManifestNameOf(manifest: unknown): RetiredManifestName | 
   if (omission) return { reason: 'retired_manifest_name', ...omission };
   const templateKey = renamedTemplateKeyOf(doc['agent_templates']);
   if (templateKey) return { reason: 'retired_manifest_name', ...templateKey };
+  const chatName = renamedChatNameOf(doc);
+  if (chatName) return { reason: 'retired_manifest_name', ...chatName };
   return undefined;
 }
 

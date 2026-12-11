@@ -529,6 +529,7 @@ import {
   OAuthBrokerService,
   PendingFlowStore,
 } from './plugins/oauth/index.js';
+import { rewriteChatStoredConfig } from './plugins/chatStoredConfig.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
 import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
@@ -1737,6 +1738,9 @@ async function main(): Promise<void> {
     INSTALLED_REGISTRY_PATH,
   );
   await installedRegistry.load();
+  // Wave R3 — a stored disclosure frequency of the former name is moved to its
+  // new name before any plugin reads its configuration.
+  await rewriteChatStoredConfig(installedRegistry, (message) => console.log(message));
   // ADR 0446 — the Teams attachment prefix, one source for the Teams key
   // space of `tigrisStore@1` and the object deletion of ADR-0425/0426: the
   // plugin's setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`.
