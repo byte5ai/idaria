@@ -36,7 +36,7 @@ design and the file:line integration anchors.
 
 ## Develop
 
-Requires a built middleware + web-ui in the repo (Node 22.x via nvm). The
+Requires a built middleware + web-ui in the repo (Node from `.nvmrc` via nvm). The
 web-ui is the operator UI from `byte5ai/idaria-admin`, checked out at the
 commit `admin-ui.json` pins (ADR 0364):
 
@@ -55,7 +55,7 @@ npm test                             # unit + build-script tests
 
 `npm test` runs plain `node --test` — the TypeScript unit tests under `test/` rely
 on Node's native type stripping, so they need **Node >= 22.18** (the repo's
-`.nvmrc` pins 22.22.3) and no test dependency. Test files live in `test/`, never
+`.nvmrc` pins Node 26; CI runs them on Node 24, Electron's Node) and no test dependency. Test files live in `test/`, never
 in `src/`: `tsconfig.json` compiles `src/**/*.ts` only, which is what keeps them
 out of `dist/` and out of the shipped bundle.
 

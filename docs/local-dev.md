@@ -17,7 +17,7 @@ damit beide nebeneinander laufen.
 
 ## Einrichtung (einmalig)
 
-Voraussetzungen: Docker mit Compose v2, Node 22 (über nvm, das Skript findet es selbst),
+Voraussetzungen: Docker mit Compose v2, Node 26 (`.nvmrc`; über nvm, das Skript findet es selbst),
 `git`, `curl`, `openssl`, `zip`. Für Teams zusätzlich die `az`-CLI (angemeldet) und
 `devtunnel` (`brew install --cask devtunnel`).
 
@@ -315,7 +315,7 @@ läuft.
 | Teams: App-Upload abgelehnt | Sideloading im Tenant aus, oder Version nicht erhöht (`IDARIA_DEV_APP_REVISION`) |
 | Teams: Rückfrage endet mit `not_connected`, Tab-Dialog zeigt `public_path.not_granted`, Log „declares `permissions.sql` but the operator has not granted it“ | dem Plugin `@idaria/channel-teams` fehlen die Freigaben für Datenbank und `/p/channel-teams`. Eine Installation oder ein Paket-Upload erteilt sie nicht: `idaria-dev teams` holt sie nach (`ensureDeclaredGrants`), sonst Store → Plugin → Permissions. Nach jedem Plugin-Upload prüfen: `GET /api/v1/admin/runtime/installed/<id>/grants`, Feld `missing` |
 | Teams: Bot antwortet „nicht verfügbar“ | Standard-Agent für `teams` fehlt oder ist nicht für dich verfügbar: `idaria-dev seed` |
-| `next dev` startet mit falscher Node-Version | Node 22 per nvm installieren (`nvm install 22`); das Skript nimmt die neueste 22.x |
+| `next dev` startet mit falscher Node-Version | Node 26 per nvm installieren (`nvm install 26`); das Skript nimmt die neueste Version der Major-Linie aus `.nvmrc` |
 
 ## Aufräumen
 

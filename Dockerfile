@@ -17,7 +17,7 @@
 # them to link the @idaria/* workspaces; with the sources next to them, any
 # code change would invalidate the install. COPY --from this stage is cached by
 # content, so it stays a hit while no manifest changes.
-FROM node:22.23.5-slim AS manifests
+FROM node:26.15.0-slim AS manifests
 WORKDIR /manifests
 COPY middleware/packages ./packages
 RUN find packages -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -rf {} +
@@ -27,7 +27,7 @@ RUN find packages -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -rf {} +
 # botbuilder (@azure/msal-node family) have post-install hooks that break on
 # Alpine's musl libc without extra build tools. Slim keeps the image small
 # while staying on glibc.
-FROM node:22.23.5-slim AS builder
+FROM node:26.15.0-slim AS builder
 ARG TARGETARCH
 WORKDIR /app
 
@@ -81,7 +81,7 @@ COPY middleware/scripts ./scripts
 RUN npm run build:unlocked && rm -rf packages/*/node_modules
 
 # --- runtime ----------------------------------------------------------------
-FROM node:22.23.5-slim AS runtime
+FROM node:26.15.0-slim AS runtime
 ARG TARGETARCH
 WORKDIR /app
 

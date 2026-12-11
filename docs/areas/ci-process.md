@@ -24,7 +24,7 @@ than run with `--passWithNoTests`; `desktop-apps.yml` takes `require_release`, s
 attaching nothing; `npm run test:filetimes` fails when a test file uses more than half of the file-scoped
 `--test-timeout`. Generated artifacts are drift-checked (`plugin-ui:css:check`, `manifest:i18n:check`, the compose
 overlay render, "overlay images are pullable"). Known deviation: see [#2949](https://github.com/byte5ai/idaria/issues/2949). Accepted by the maintainers: the
-kernel suite runs on Node 22 only, although the desktop app runs the kernel on Electron's Node.
+kernel suite runs on Node 26 only, although the desktop app runs the kernel on Electron's Node.
 *Source: ADR 0149; ADR 0364; ADR 0369; ADR 0375.*
 
 <a id="cip-2"></a>**CIP-2** — A test that needs Postgres is named `*.pg.test.ts`; a suite with both legs is split into

@@ -93,7 +93,7 @@ idaria is split into a backend and an operator UI (ADR
 
 | Repository | Contains | Stack |
 |---|---|---|
-| [`byte5ai/idaria`](https://github.com/byte5ai/idaria) (this one) | kernel, built-in plugins, desktop shell, deployment files, release pipeline | Node 22, Express, Postgres with pgvector |
+| [`byte5ai/idaria`](https://github.com/byte5ai/idaria) (this one) | kernel, built-in plugins, desktop shell, deployment files, release pipeline | Node 26, Express, Postgres with pgvector |
 | [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) | operator UI (admin pages, chat, Builder) | Next.js 16, React 19, next-intl |
 
 The UI talks to the kernel only through the admin API, behind its own
@@ -105,7 +105,7 @@ self-updater keep working as before; the UI image is still called
 
 ### Develop from source
 
-You need Node 22.22.x, Docker with Compose v2 and git.
+You need Node 26.x (see `.nvmrc`), Docker with Compose v2 and git.
 
 ```bash
 # 1. Core
@@ -149,7 +149,7 @@ until both /health endpoints answer, and give me the setup token and the URLs.
 Do not change any tracked file.
 ```
 
-The agent needs a shell with Docker, Node 22 and git. It reports the one-time
+The agent needs a shell with Docker, Node 26 and git. It reports the one-time
 setup token; you create the first admin in the browser yourself.
 
 ## Build your own agent

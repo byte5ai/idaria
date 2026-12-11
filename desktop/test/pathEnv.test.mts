@@ -1,8 +1,8 @@
 /**
  * Unit tests for the desktop PATH augmentation (#925, follow-on from #906).
  *
- * They run on Node's native TypeScript type stripping (Node >= 22.18; the
- * repo's `.nvmrc` pins 22.22.3), so the desktop package needs no test
+ * They run on Node's native TypeScript type stripping (Node >= 22.18; CI runs
+ * them on Node 24, Electron's embedded Node), so the desktop package needs no test
  * dependency at all. The `.mts` extension keeps this file unambiguously ESM —
  * `desktop/package.json` declares no `"type"`.
  *

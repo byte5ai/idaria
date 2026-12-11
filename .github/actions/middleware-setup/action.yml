@@ -1,17 +1,17 @@
 # Installs and builds the middleware workspace the way every middleware job of
-# ci.yml needs it (ADR 0375): Node 22 with the npm cache, `npm ci`, the
+# ci.yml needs it (ADR 0375): Node from .nvmrc with the npm cache, `npm ci`, the
 # linux-x64 sharp binary, and the compiled workspace packages that
 # cross-package imports resolve through. One definition, so the checks, unit
 # and Postgres jobs cannot drift apart. Run it after actions/checkout.
 name: Middleware install + build
-description: setup-node (22, npm cache), npm ci, sharp linux-x64, npm run build in ./middleware.
+description: setup-node (.nvmrc, npm cache), npm ci, sharp linux-x64, npm run build in ./middleware.
 
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version-file: .nvmrc
         cache: 'npm'
         cache-dependency-path: middleware/package-lock.json
 

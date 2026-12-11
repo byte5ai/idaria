@@ -47,6 +47,13 @@ updates:
       # died at `npm ci` because typescript-eslint's peer caps at <6.1.0).
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
+      # @types/node stays on the oldest Node that runs the kernel: Electron's
+      # embedded Node in the desktop app (24 for Electron 45), not the Node 26
+      # of the server image and the toolchain. Typing against 26 would let
+      # kernel code call an API the desktop runtime lacks. It moves together
+      # with the Electron major that moves Node (see /desktop).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   # Desktop (Electron shell). `electron` is a devDependency but it IS the
   # shipped runtime, and Electron only patches its three newest majors, so
@@ -79,7 +86,7 @@ updates:
         update-types: ['patch']
     ignore:
       # @types/node tracks the desktop's runtime, which is Electron's embedded
-      # Node (24 for Electron 44), not the Node 22 of the server image: it moves
+      # Node (24 for Electron 45), not the Node 26 of the server image: it moves
       # together with the Electron major that moves Node. typescript 7.x is the
       # Go-native rewrite (see /middleware).
       - dependency-name: '@types/node'
@@ -114,10 +121,10 @@ updates:
     commit-message:
       prefix: 'chore(deps,docker)'
     ignore:
-      # Stay on Node 22 LTS: the middleware ABI guard (check-node-version.mjs)
-      # hard-pins NODE_MODULE_VERSION 127 for better-sqlite3, so a major Node
-      # bump silently breaks the native binary. Major Node moves are a
-      # deliberate migration, not a weekly bot PR — 22.x patch/minor still flow.
+      # Stay on the Node 26 LTS line of .nvmrc, `engines` and
+      # check-node-version.mjs: a major Node move changes all of them together
+      # (and the CI setup-node pins read .nvmrc), so it is a deliberate
+      # migration, not a weekly bot PR. 26.x patch/minor still flow.
       - dependency-name: 'node'
         update-types: ['version-update:semver-major']
   # Updater sidecar (middleware/sidecars/updater/Dockerfile) — the one
@@ -135,7 +142,7 @@ updates:
     commit-message:
       prefix: 'chore(deps,docker,updater)'
     ignore:
-      # Same Node 22 line as the middleware image; major Node bumps are a
+      # Same Node 26 line as the middleware image; major Node bumps are a
       # deliberate migration, not a weekly bot PR.
       - dependency-name: 'node'
         update-types: ['version-update:semver-major']

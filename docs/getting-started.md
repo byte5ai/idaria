@@ -15,10 +15,10 @@ The quickstart runs entirely in containers, so the host stays light:
 That is the whole list for running idaria. A local Node toolchain is only
 needed when you build the services from source or develop plugins:
 
-- **Node 22.x** for the middleware and admin UI outside Docker. The pinned
+- **Node 26.x** for the middleware and admin UI outside Docker. The pinned
   version lives in `.nvmrc`, so `nvm use` picks it up. The middleware blocks
-  installation on a mismatched major version, because native modules are
-  built against a specific ABI.
+  installation on a mismatched major version, so the kernel is built and
+  tested on the one Node line the images ship.
 
 See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the full from-source setup.
 
