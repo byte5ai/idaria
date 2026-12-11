@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RETIRED_PERMISSION_KEY, RETIRED_PERMISSION_PATH } from '../retiredPluginPermissions.js';
 
 import {
   ACCESS_SCOPE_ID_MAX_LENGTH,
@@ -247,7 +248,6 @@ export type JobSpec = z.infer<typeof JobSpecSchema>;
 // Manifest-mirrored permission block. Each sub-key gates a corresponding
 // `ctx.*` accessor at runtime:
 //   permissions.graph.entity_systems   → ctx.knowledgeGraph
-//   permissions.subAgents.calls        → ctx.subAgent
 //   permissions.llm.models_allowed     → ctx.llm
 // `permissions.memory.{reads,writes}` lives in the boilerplate manifest
 // template directly (auto-populated with `agent:<id>:*`) so memory is
@@ -480,26 +480,26 @@ export function effectivePluginKind(spec: PluginKindSource): PluginBuilderKind {
 
 export const RETIRED_SPEC_KEYS = ['skill', 'persona', 'quality'] as const;
 
-/** Spec 2042 §5.4 — a capability plugin never consults an agent:
- *  `permissions.subAgents` (`ctx.subAgent`) is retired with the agent kind. */
-export const RETIRED_PERMISSION_KEY = 'subAgents';
+/** Spec 2042 §5.4 — a capability plugin never consults an agent: the
+ *  permission that let it is retired (`retiredPluginPermissions.ts`). */
+export { RETIRED_PERMISSION_KEY, RETIRED_PERMISSION_PATH };
 
-/** The retired key a JSON pointer targets, if any: a top-level key, or
- *  `permissions.subAgents` (also inside a `permissions` object being set). */
+/** The retired key a JSON pointer targets, if any: a top-level key, or the
+ *  retired permission (also inside a `permissions` object being set). */
 export function retiredSpecKeyOf(
   pointer: string,
   value?: unknown,
-): (typeof RETIRED_SPEC_KEYS)[number] | 'permissions.subAgents' | undefined {
+): (typeof RETIRED_SPEC_KEYS)[number] | typeof RETIRED_PERMISSION_PATH | undefined {
   const [, first, second] = pointer.split('/');
   const top = RETIRED_SPEC_KEYS.find((k) => k === first);
   if (top) return top;
-  if (first === 'permissions' && second === RETIRED_PERMISSION_KEY) return 'permissions.subAgents';
+  if (first === 'permissions' && second === RETIRED_PERMISSION_KEY) return RETIRED_PERMISSION_PATH;
   if (first === 'permissions' && second === undefined && isRecord(value) && RETIRED_PERMISSION_KEY in value) {
-    return 'permissions.subAgents';
+    return RETIRED_PERMISSION_PATH;
   }
   if (first === undefined || first === '') {
     const perms = isRecord(value) ? value['permissions'] : undefined;
-    if (isRecord(perms) && RETIRED_PERMISSION_KEY in perms) return 'permissions.subAgents';
+    if (isRecord(perms) && RETIRED_PERMISSION_KEY in perms) return RETIRED_PERMISSION_PATH;
   }
   return undefined;
 }
@@ -752,7 +752,7 @@ export const AgentSpecSchema = z
     jobs: z.array(JobSpecSchema).default([]),
 
     // Phase B platform-parity — gate-block for the higher-privilege ctx
-    // accessors (ctx.knowledgeGraph, ctx.subAgent, ctx.llm). Codegen maps
+    // accessors (ctx.knowledgeGraph, ctx.llm). Codegen maps
     // each sub-block into manifest.permissions.<key>; the kernel only
     // hands out the corresponding accessor when the permission is present
     // and non-empty. Omit to keep the principle of least authority.

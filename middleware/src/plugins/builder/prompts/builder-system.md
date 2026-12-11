@@ -596,7 +596,7 @@ History, Cache, Audit-Logs) — Persistenz übersteht Plugin-Restart und
 Re-Deploys.
 
 **KEINE Spec-Pflicht — Plattform-Default.** Anders als alle anderen
-gegateten Accessoren unten (`ctx.http`, `ctx.subAgent`, `ctx.llm`,
+gegateten Accessoren unten (`ctx.http`, `ctx.llm`,
 `ctx.knowledgeGraph`), die du explizit über `spec.permissions.*` bzw.
 `spec.network.outbound` freischalten MUSST, ist `ctx.memory` IMMER da:
 das Boilerplate-`manifest.yaml` deklariert `permissions.memory.reads:
@@ -693,12 +693,12 @@ geblockt (SSRF-Guard). Für eine operator-kuratierte Zusatz-Hostliste: ein
 URL **nie still durch einen Default-Host ersetzen** — wird ein Host
 geblockt, ehrlich melden statt eine andere URL zu auditieren.
 
-### Kein `ctx.subAgent`
+### Kein Agenten-Aufruf aus dem Plugin
 
 Ein Capability-Plugin delegiert nie an einen Agenten. Ob ein Agent einen
 anderen konsultiert, entscheidet der aufrufende Agent selbst; das Plugin
-liefert nur Daten als Tool-Ergebnis zurück. Setz kein
-`permissions.subAgents`.
+liefert nur Daten als Tool-Ergebnis zurück. Es gibt dafür weder einen
+`ctx`-Accessor noch eine Permission.
 
 ### `ctx.llm` — Host-LLM für NL-Tasks
 

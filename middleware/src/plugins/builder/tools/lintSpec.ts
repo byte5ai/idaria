@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RETIRED_CTX_ACCESSOR } from '../../retiredPluginPermissions.js';
 
 import {
   safeParseAgentSpec,
@@ -223,7 +224,7 @@ function lintNameCollision(
  * agent, so it is omitted by design.
  */
 interface GatedAccessor {
-  /** Accessor property on `ctx`, e.g. 'subAgent'. */
+  /** Accessor property on `ctx`, e.g. 'llm'. */
   readonly accessor: string;
   /** Human-readable spec field the operator must set to grant it. */
   readonly specField: string;
@@ -254,7 +255,7 @@ const GATED_ACCESSORS: readonly GatedAccessor[] = [
  * `ctx.<accessor>!.foo`, or `ctx.<accessor>?.foo`) but the spec never granted
  * the matching permission — at runtime that accessor is `undefined`, so the
  * handler throws (or, with optional chaining, silently no-ops). A bare
- * boolean guard like `if (ctx.subAgent)` is intentionally NOT matched: the
+ * boolean guard like `if (ctx.llm)` is intentionally NOT matched: the
  * trailing-dot requirement keeps the check to real usage and lets defensive
  * guards pass.
  *
@@ -287,19 +288,19 @@ function lintAccessorPermissions(
 }
 
 /**
- * Spec 2042 §5.4 — a capability plugin never consults an agent: `ctx.subAgent`
- * is not offered to it (no spec field grants it), so using it is an error,
+ * Spec 2042 §5.4 — a capability plugin never consults an agent: the
+ * retired accessor (`retiredPluginPermissions.ts`) is not offered to it (no spec field grants it), so using it is an error,
  * not a missing permission.
  */
 function lintRetiredAccessors(slots: Record<string, string | undefined>): LintIssue[] {
-  const usage = /\bctx\.subAgent\s*[!?]?\s*\.\s*\w/;
+  const usage = new RegExp(`\\bctx\\.${RETIRED_CTX_ACCESSOR}\\s*[!?]?\\s*\\.\\s*\\w`);
   return Object.entries(slots)
     .filter(([, source]) => typeof source === 'string' && usage.test(source))
     .map(([key]) => ({
       severity: 'error' as const,
       code: 'retired_accessor',
       message:
-        `slot '${key}' uses ctx.subAgent: a capability plugin never consults an agent ` +
+        `slot '${key}' uses ctx.${RETIRED_CTX_ACCESSOR}: a capability plugin never consults an agent ` +
         '(spec 2042 §5.4). Return data to the agent that calls the tool instead.',
       path: `/slots/${key}`,
     }));

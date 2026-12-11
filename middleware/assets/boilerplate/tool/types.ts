@@ -289,24 +289,6 @@ export interface HttpAccessor {
 }
 
 // ---------------------------------------------------------------------------
-
-export interface SubAgentAccessor {
-  /** Ask a registered agent a single question. Returns the final answer.
-   *  Throws `SubAgentPermissionDeniedError` when target not in
-   *  `permissions.subAgents.calls` whitelist;
-   *  `SubAgentRecursionError` on self-call;
-   *  `SubAgentBudgetExceededError` when per-tool-handler budget exhausted. */
-  ask(targetAgentId: string, question: string): Promise<string>;
-
-  /** True iff the target is currently registered in the host (no permission
-   *  filter — use for introspection of what's installed). */
-  has(targetAgentId: string): boolean;
-
-  /** All reachable target agentIds (no permission filter). */
-  list(): readonly string[];
-}
-
-// ---------------------------------------------------------------------------
 // Host-LLM accessor (Phase B platform-parity)
 // ---------------------------------------------------------------------------
 

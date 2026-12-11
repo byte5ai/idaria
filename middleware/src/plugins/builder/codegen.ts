@@ -431,8 +431,8 @@ function reproduceManifestCapabilities(
     doc.set('jobs', doc.createNode(spec.jobs));
   }
 
-  // Phase B — permissions.{graph,llm} from spec.permissions (no subAgents:
-  // a capability plugin never consults an agent, spec 2042 §5.4).
+  // Phase B — permissions.{graph,llm} from spec.permissions (nothing that
+  // lets a plugin consult an agent, spec 2042 §5.4).
   // Each sub-block is optional; only non-empty entries land in the manifest
   // so the principle-of-least-authority default holds (kernel sees no
   // permission → withholds the corresponding ctx accessor). Boilerplate

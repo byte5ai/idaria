@@ -38,7 +38,6 @@ export interface ExtensionRequiredSurface {
   readonly graphReads?: readonly string[];
   readonly graphWrites?: readonly string[];
   readonly graphEntitySystems?: readonly string[];
-  readonly subAgentCalls?: readonly string[];
   readonly llmModels?: readonly string[];
   readonly networkOutbound?: readonly string[];
   readonly webScanner?: boolean;

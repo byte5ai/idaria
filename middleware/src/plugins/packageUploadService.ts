@@ -40,7 +40,8 @@ import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
-import { loadManifestFromPath, loadRetiredKindManifest } from './manifestLoader.js';
+import { loadManifestFromPath, loadRetiredKindManifest, loadRetiredPermissionOf } from './manifestLoader.js';
+import { retiredPermissionMessage } from './retiredPluginPermissions.js';
 import { checkPluginBoundary, retiredKindViolation } from './pluginBoundary.js';
 import { isDataOnlyPlugin, pluginRuntimeOf } from './pluginRuntimeOf.js';
 import type { MigrationRunner } from './migrationRunner.js';
@@ -381,6 +382,11 @@ export class PackageUploadService {
         if (retired) {
           const violation = retiredKindViolation(retired);
           return fail(violation.code, violation.message, { field: violation.field }, { ...violation.params });
+        }
+        // ADR 0462 — so is a permission that is gone.
+        const retiredPermission = await loadRetiredPermissionOf(manifestPath);
+        if (retiredPermission) {
+          return fail('package.retired_permission', retiredPermissionMessage(), { field: retiredPermission });
         }
         return fail(
           'package.manifest_invalid',

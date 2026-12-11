@@ -286,14 +286,6 @@ export interface PluginPermissionsSummary {
    *  kernel (600). Absent when the manifest declares none or an unusable
    *  value; the budget is then the default of 60. */
   network_rate_limit_per_minute?: number;
-  /** OB-29-1: agentId whitelist this plugin may call via `ctx.subAgent.ask`.
-   *  Wildcards allowed (`'de.byte5.agent.*'`). Optional to keep legacy
-   *  fixtures buildable; the loader always populates with `[]` when the
-   *  manifest omits it. Empty array → `ctx.subAgent` is `undefined`. */
-  sub_agents_calls?: string[];
-  /** OB-29-1: per tool-handler invocation, max number of `ctx.subAgent.ask`
-   *  calls. Optional; loader defaults to 5 when the manifest omits it. */
-  sub_agents_calls_per_invocation?: number;
   /** OB-29-2: free-form system-namespace strings this plugin may use as
    *  `EntityIngest.system` when writing PluginEntity nodes via
    *  `ctx.knowledgeGraph.ingestEntities` and the bounded `knowledgeGraph@1`
