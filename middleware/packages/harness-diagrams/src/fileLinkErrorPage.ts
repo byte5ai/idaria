@@ -31,7 +31,7 @@ const PAGES: Readonly<Record<FileLinkError, { title: string; de: string; en: str
   },
   failed: {
     title: 'Download fehlgeschlagen · Download failed',
-    de: 'Die Datei konnte gerade nicht geladen werden. Versuche es gleich noch einmal; wenn es weiter fehlschlägt, sag dem Betreiber Bescheid.',
+    de: 'Die Datei konnte gerade nicht geladen werden. Versuche es gleich noch einmal; wenn es weiter fehlschlägt, sag dem Administrator Bescheid.',
     en: 'The file could not be loaded right now. Try again in a moment; if it keeps failing, tell the administrator.',
   },
   bad_request: {

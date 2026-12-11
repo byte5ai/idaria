@@ -401,7 +401,7 @@ describe('#470 C7 — createSqlGate', () => {
         assert.equal(err.reason, 'ungranted');
         // The two reasons must not read alike — one is the author's to fix,
         // the other the administrator's.
-        assert.match(err.message, /admin has not granted/);
+        assert.match(err.message, /administrator has not granted/);
         return true;
       },
     );

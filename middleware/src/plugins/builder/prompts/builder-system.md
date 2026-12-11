@@ -493,7 +493,7 @@ bekommen einen Zugriffsbereich (nächster Abschnitt).
 ### Zugriffsbereiche: Daten nur für bestimmte Personen und Gruppen (ADR 0424)
 
 Ein Plugin benennt, **was** geschützt werden muss; **wer** es sieht, bindet
-der Betreiber auf der Plugin-Seite an Personen und **Gruppen**
+der Administrator auf der Plugin-Seite an Personen und **Gruppen**
 (Administratoren halten jeden Scope). Du nennst nie Personen.
 
 1. Deklarieren in `spec.permissions.access_scopes`: `id` (kleine, durch Punkte
@@ -527,7 +527,7 @@ registriert. Ein Tool mit Scope läuft nur, wenn alle, die die Antwort erreicht,
 den Scope halten (in einer Routine, einem Trigger oder Workflow: wer ihn
 eingerichtet hat). Danach geht im selben Turn ein Aufruf aus dem Kernel heraus
 nur noch an ein Tool mit **demselben** Scope oder an ein System, dessen
-Leserschaft der Betreiber deklariert hat und das den Scope hält; jedes andere
+Leserschaft der Administrator deklariert hat und das den Scope hält; jedes andere
 Tool, auch eines dieses Plugins ohne oder mit anderem Scope, wird abgelehnt.
 Also andere Daten vorher holen. `external_reads[].access_scope` gibt es ebenso.
 Ein Tool mit Scope verschickt nichts selbst (Mail, Webhook).

@@ -124,7 +124,7 @@ ${contract}
 export function buildAnswerVerbosityBlock(level: AnswerVerbosity): string {
   if (level === 'standard') return '';
   const label = LEVEL_LABEL[level];
-  return `Antwortumfang (vom Betreiber auf «${label}» gestellt):
+  return `Antwortumfang (vom Administrator auf «${label}» gestellt):
 ${LEVEL_CONTRACT[level]}
 - Ergebnisse von Fach-Werkzeugen sind Rohmaterial: verdichte sie auf diesen Umfang, gib sie nicht wörtlich oder nacherzählt weiter.
 - Bittet der User in seiner Nachricht ausdrücklich um mehr oder weniger Umfang («kurz», «nur die Zahl», «ausführlich», «alle Details»), gewinnt seine Bitte für diesen Turn.

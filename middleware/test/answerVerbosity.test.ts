@@ -233,7 +233,7 @@ describe('buildOrchestratorForAgent — answerVerbosity reaches the system promp
   it('tldr splices its block right after the language rule', async () => {
     const prompt = await systemPromptFor('tldr');
     const langIdx = prompt.indexOf('Sprache: Antworte in der Sprache, in der der Nutzer');
-    const blockIdx = prompt.indexOf('Antwortumfang (vom Betreiber auf «TL;DR» gestellt)');
+    const blockIdx = prompt.indexOf('Antwortumfang (vom Administrator auf «TL;DR» gestellt)');
     assert.ok(langIdx >= 0, 'language rule missing');
     assert.ok(blockIdx > langIdx, 'verbosity block must follow the language rule');
     // Everything else is untouched: the block is an insertion, not a rewrite.
@@ -244,7 +244,7 @@ describe('buildOrchestratorForAgent — answerVerbosity reaches the system promp
 
   it("the agent's own level replaces the installation default — one block, never two", async () => {
     const prompt = await systemPromptFor('max', 'tldr');
-    assert.match(prompt, /Antwortumfang \(vom Betreiber auf «TL;DR» gestellt\)/);
+    assert.match(prompt, /Antwortumfang \(vom Administrator auf «TL;DR» gestellt\)/);
     assert.doesNotMatch(prompt, /«Maximal»/);
     assert.equal(prompt.match(/Antwortumfang \(/g)?.length, 1);
   });
@@ -276,10 +276,10 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
     const { prompt, answer } = await turnFor('tldr', undefined, 'max');
     // Both present: the configured block in the stable prompt (cache key
     // unchanged) and the turn block that explicitly overrides it.
-    assert.match(prompt, /Antwortumfang \(vom Betreiber auf «TL;DR» gestellt\)/);
+    assert.match(prompt, /Antwortumfang \(vom Administrator auf «TL;DR» gestellt\)/);
     assert.match(prompt, /ANTWORTUMFANG FÜR DIESEN TURN \(vom User per Card-Button auf «Maximal» gestellt\)/);
     assert.ok(
-      prompt.indexOf('ANTWORTUMFANG FÜR DIESEN TURN') > prompt.indexOf('Antwortumfang (vom Betreiber'),
+      prompt.indexOf('ANTWORTUMFANG FÜR DIESEN TURN') > prompt.indexOf('Antwortumfang (vom Administrator'),
       'the turn hint comes after the stable prompt',
     );
     assert.deepEqual(answer.answerVerbosity, { effective: 'max', source: 'turn' });

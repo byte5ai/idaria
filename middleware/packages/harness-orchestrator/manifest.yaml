@@ -389,10 +389,10 @@ setup:
         - value: "off"
           label:
             en: "Off — no disclosure (administrator decision, self-hosted)"
-            de: "Aus — keine Kennzeichnung (Betreiber-Entscheidung, self-hosted)"
+            de: "Aus — keine Kennzeichnung (Administrator-Entscheidung, self-hosted)"
       help:
         en: "Default AI disclosure level for all channels without their own override. Leave empty = shipped default (standard, active). 'off' applies ONLY because the administrator explicitly sets it here — a turn cannot mute itself."
-        de: "Voreingestellte Stufe der KI-Kennzeichnung für alle Kanäle ohne eigenen Override. Leer lassen = Auslieferungszustand (standard, aktiv). 'off' greift NUR, weil der Betreiber es hier ausdrücklich setzt — ein Turn kann sich nicht selbst stummschalten."
+        de: "Voreingestellte Stufe der KI-Kennzeichnung für alle Kanäle ohne eigenen Override. Leer lassen = Auslieferungszustand (standard, aktiv). 'off' greift NUR, weil der Administrator es hier ausdrücklich setzt — ein Turn kann sich nicht selbst stummschalten."
     - key: "ai_disclosure_level_overrides"
       label:
         en: "AI disclosure: level per channel"
@@ -432,12 +432,12 @@ setup:
     - key: "ai_disclosure_admin_note"
       label:
         en: "AI disclosure: administrator note"
-        de: "KI-Kennzeichnung: Zusatztext des Betreibers"
+        de: "KI-Kennzeichnung: Zusatztext des Administrators"
       type: "string"
       required: false
       help:
         en: "Optional administrator text, appended verbatim (e.g. a contact or compliance notice). ALWAYS output AFTER the disclosure as a separate paragraph; it can only supplement the disclosure, never replace it: at level 'off' the note is dropped as well. Follows the pattern of a static Markdown section — no LLM, no data."
-        de: "Optionaler, wortgetreu angehängter Betreiber-Text (z. B. Kontakt- oder Compliance-Hinweis). Wird IMMER NACH der Kennzeichnung als eigener Absatz ausgegeben und kann sie nur ergänzen, nie ersetzen: bei Stufe 'off' entfällt auch der Zusatztext. Folgt dem Muster einer statischen Markdown-Sektion — kein LLM, keine Daten."
+        de: "Optionaler, wortgetreu angehängter Administrator-Text (z. B. Kontakt- oder Compliance-Hinweis). Wird IMMER NACH der Kennzeichnung als eigener Absatz ausgegeben und kann sie nur ergänzen, nie ersetzen: bei Stufe 'off' entfällt auch der Zusatztext. Folgt dem Muster einer statischen Markdown-Sektion — kein LLM, keine Daten."
     # #2087 — wie oft die SICHTBAREN Kennzeichnungen erscheinen. Das
     # strukturierte Feld und maschinenlesbare Markierungen bleiben bei jeder
     # Einstellung auf jeder Antwort.

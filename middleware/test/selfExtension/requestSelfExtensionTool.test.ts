@@ -51,7 +51,7 @@ describe('request_self_extension (auto-author tool)', () => {
   it('submits a pending proposal + notifies the admin', async () => {
     const { gate, tool, notes } = setup();
     const out = await tool.handler({ targetPluginId: AGENT, rationale: 'delta needed', templateId: 'odata.delta', params: { entitySet: 'salesorders' } });
-    assert.match(out, /PENDING admin approval/);
+    assert.match(out, /PENDING administrator approval/);
     assert.equal(gate.list({ pluginId: AGENT, status: 'pending' }).length, 1);
     assert.deepEqual(notes, [AGENT]);
   });

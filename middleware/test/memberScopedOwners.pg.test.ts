@@ -140,7 +140,7 @@ describe('member-scoped memory · Neon owner filters', () => {
     };
     await make('group fact', [A, B, C], false);
     await make('team-visible but from another room', [P], false);
-    await make('admin rule', [], true);
+    await make('rule of the administrator', [], true);
     // T3 durable auto-promotion marks a conversation row manually_authored too.
     await make('auto-durable from another room', [P], true, `auto:${P}`);
     const search = async (audience: string[]): Promise<string[]> =>
@@ -156,7 +156,7 @@ describe('member-scoped memory · Neon owner filters', () => {
       )
         .map((h) => String(h.mk.props['summary']))
         .sort();
-    assert.deepEqual(await search([A, C]), ['group fact', 'admin rule']);
-    assert.deepEqual(await search([A, P]), ['admin rule'], 'team visibility must not widen the room rule');
+    assert.deepEqual(await search([A, C]), ['group fact', 'rule of the administrator']);
+    assert.deepEqual(await search([A, P]), ['rule of the administrator'], 'team visibility must not widen the room rule');
   });
 });

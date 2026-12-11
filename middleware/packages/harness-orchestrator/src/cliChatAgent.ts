@@ -1388,7 +1388,7 @@ export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE =
   'Subscription CLI), und für diese Anfrage stand der Datenschutz-Schild ' +
   'nicht bereit. Deshalb ' +
   'wurde nichts an das Sprachmodell gesendet. Bitte wende dich an deinen ' +
-  'Betreiber: Er kann dem Agenten unter LLM-Zugang einen Anbieter mit ' +
+  'Administrator: Er kann dem Agenten unter LLM-Zugang einen Anbieter mit ' +
   'API-Schlüssel zuweisen.';
 /** #1535 — the same answer in English. */
 export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_EN =

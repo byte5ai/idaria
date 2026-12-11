@@ -1261,7 +1261,7 @@ describe('codegen.generate', () => {
     });
     const html = out.get('assets/admin-ui/index.html')!.toString('utf-8');
     assert.match(html, /<h2>Custom UI<\/h2>/);
-    assert.match(html, /Admin-defined content/);
+    assert.match(html, /Administrator-defined content/);
     // Default placeholder text must be replaced, not appended alongside.
     assert.ok(!html.includes('admin-ui-body</code> füllen'));
   });

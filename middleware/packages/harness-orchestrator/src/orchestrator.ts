@@ -1581,7 +1581,7 @@ const PROMPT_MASK_BLOCKED_ANSWER_DE =
   'Diese Nachricht konnte nicht verarbeitet werden: Der Datenschutz für ' +
   'deinen Text war nicht sicherzustellen (die Maskierung ist fehlgeschlagen), ' +
   'deshalb wurde sie nicht an das Sprachmodell gesendet. Versuche es bitte ' +
-  'erneut oder wende dich an deinen Betreiber.';
+  'erneut oder wende dich an deinen Administrator.';
 const PROMPT_MASK_BLOCKED_ANSWER_EN =
   'This message could not be processed: privacy protection for your text ' +
   'could not be guaranteed (prompt masking failed), so it was not sent to ' +
@@ -1593,7 +1593,7 @@ const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_DE =
   'war nicht sicherzustellen, deshalb wurde der Turn vor dem Antwortmodell ' +
   'gestoppt. Ein vorbereitender Schritt, etwa die Planerkennung, kann deine ' +
   'Nachricht bereits so erhalten haben, wie du sie geschrieben hast. Versuche ' +
-  'es bitte erneut oder wende dich an deinen Betreiber.';
+  'es bitte erneut oder wende dich an deinen Administrator.';
 const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_EN =
   'This message could not be processed: privacy protection for part of the ' +
   "turn's context (such as an attachment or an earlier conversation) could " +
@@ -1631,7 +1631,7 @@ export class PrivacyShieldRequiredError extends PromptMaskBlockedError {
 const PRIVACY_SHIELD_REQUIRED_ANSWER_DE =
   'Diese Nachricht wurde nicht verarbeitet: Die Organisation verlangt den ' +
   'Datenschutz-Schild, er läuft aber gerade nicht. Deshalb wurde nichts an ' +
-  'das Sprachmodell gesendet. Bitte wende dich an deinen Betreiber.';
+  'das Sprachmodell gesendet. Bitte wende dich an deinen Administrator.';
 const PRIVACY_SHIELD_REQUIRED_ANSWER_EN =
   'This message was not processed: your organisation requires the Privacy ' +
   'Shield, but it is not running right now, so nothing was sent to the ' +
