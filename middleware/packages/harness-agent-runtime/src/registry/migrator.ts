@@ -192,13 +192,31 @@ export async function applyCoreMigrations(
 async function ensureLedger(client: PoolClient): Promise<void> {
   // The ledger's former name is moved first: creating the ledger before the
   // move would leave an empty one beside the applied history.
-  await client.query(ADOPT_RETIRED_CORE_LEDGER_SQL);
+  //
+  // Two replicas booting together can both see the old ledger; the one that
+  // comes second then renames a table the first has already renamed and
+  // fails with 42P01 (the old name is gone) or 42P07 (the new name exists).
+  // The ledger is adopted either way, so the statement is run once more: it
+  // now finds no old ledger and does nothing. Without this the second replica
+  // exited once at boot.
+  try {
+    await client.query(ADOPT_RETIRED_CORE_LEDGER_SQL);
+  } catch (err) {
+    if (!isAdoptedMeanwhile(err)) throw err;
+    await client.query(ADOPT_RETIRED_CORE_LEDGER_SQL);
+  }
   try {
     await client.query(LEDGER_DDL);
   } catch (err) {
     if (!isDuplicateObjectError(err)) throw err;
     await client.query(LEDGER_DDL);
   }
+}
+
+/** The other replica renamed the ledger between this one's check and its rename. */
+function isAdoptedMeanwhile(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === '42P01' || code === '42P07';
 }
 
 function isDuplicateObjectError(err: unknown): boolean {
