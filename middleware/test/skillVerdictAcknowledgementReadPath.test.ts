@@ -16,7 +16,7 @@ const SKILL_ID = '00000000-0000-4000-8000-000000000002';
 const CONTENT_HASH = 'hash-acknowledged';
 const ACKED_AT = new Date('2026-11-01T08:00:00.000Z');
 
-interface AckQuery {
+interface AcknowledgementQuery {
   contentHash: string;
   verifierVersion: string;
 }
@@ -24,7 +24,7 @@ interface AckQuery {
 function makeGraph(opts: {
   contentHash: string | null;
   acknowledgement: { acknowledgedBy: string; acknowledgedAt: Date } | undefined;
-  ackQueries: AckQuery[];
+  acknowledgementQueries: AcknowledgementQuery[];
 }): unknown {
   return {
     getSkill: () =>
@@ -49,7 +49,7 @@ function makeGraph(opts: {
         computedAt: ACKED_AT,
       }),
     getSkillVerdictAcknowledgement: (contentHash: string, verifierVersion: string) => {
-      opts.ackQueries.push({ contentHash, verifierVersion });
+      opts.acknowledgementQueries.push({ contentHash, verifierVersion });
       return Promise.resolve(opts.acknowledgement);
     },
     listHelpersBySkillId: () => Promise.resolve([]),
@@ -93,36 +93,36 @@ describe('GET /skills/:id — persisted verdict acknowledgement', () => {
   }
 
   it('returns who acknowledged the verdict and when, keyed like the POST', async () => {
-    const ackQueries: AckQuery[] = [];
+    const acknowledgementQueries: AcknowledgementQuery[] = [];
     const verdict = await getSkillVerdict(
       makeGraph({
         contentHash: CONTENT_HASH,
         acknowledgement: { acknowledgedBy: 'admin@example.test', acknowledgedAt: ACKED_AT },
-        ackQueries,
+        acknowledgementQueries,
       }),
     );
     assert.equal(verdict['acknowledgedBy'], 'admin@example.test');
     assert.equal(verdict['acknowledgedAt'], ACKED_AT.toISOString());
     assert.equal(verdict['severity'], 'high_risk');
-    assert.deepEqual(ackQueries, [
+    assert.deepEqual(acknowledgementQueries, [
       { contentHash: CONTENT_HASH, verifierVersion: CURRENT_VERIFIER_VERSION },
     ]);
   });
 
   it('omits the acknowledgement fields when the verdict is not acknowledged', async () => {
     const verdict = await getSkillVerdict(
-      makeGraph({ contentHash: CONTENT_HASH, acknowledgement: undefined, ackQueries: [] }),
+      makeGraph({ contentHash: CONTENT_HASH, acknowledgement: undefined, acknowledgementQueries: [] }),
     );
     assert.ok(!('acknowledgedBy' in verdict));
     assert.ok(!('acknowledgedAt' in verdict));
   });
 
   it('does not look up an acknowledgement for a skill that was never hashed', async () => {
-    const ackQueries: AckQuery[] = [];
+    const acknowledgementQueries: AcknowledgementQuery[] = [];
     const verdict = await getSkillVerdict(
-      makeGraph({ contentHash: null, acknowledgement: undefined, ackQueries }),
+      makeGraph({ contentHash: null, acknowledgement: undefined, acknowledgementQueries }),
     );
-    assert.deepEqual(ackQueries, []);
+    assert.deepEqual(acknowledgementQueries, []);
     assert.equal(verdict['notYetScanned'], true);
   });
 });

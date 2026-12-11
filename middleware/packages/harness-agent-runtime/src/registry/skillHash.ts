@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
  * of served from cache. It joins the payload only when it adds bytes the
  * frontmatter does not already carry: an imported skill's description IS its
  * frontmatter `description`, and appending it again would re-key every
- * imported skill (and void its verdict acks) for no new information. A skill
+ * imported skill (and void its verdict acknowledgements) for no new information. A skill
  * without a distinct description hashes exactly as before.
  */
 export function computeSkillHash(

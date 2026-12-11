@@ -26,7 +26,7 @@ const SEVERITY_ORDER: Record<string, number> = {
 class FakePluginVerdictStore implements PluginVerdictStore {
   readonly rows = new Map<string, PluginVerdictRow>();
   /** Severity at acknowledgement time, keyed like `rows` — mirrors `acknowledged_severity`. */
-  readonly ackSeverities = new Map<string, string>();
+  readonly acknowledgedSeverities = new Map<string, string>();
   upsertCalls = 0;
 
   async getPluginVerdict(
@@ -55,17 +55,17 @@ class FakePluginVerdictStore implements PluginVerdictStore {
     // only while the new severity is equal or BETTER than the severity the
     // administrator acknowledged (a worse re-scan result clears the acknowledgement).
     const existing = this.rows.get(key);
-    const ackedSeverity =
-      this.ackSeverities.get(key) ?? (existing ? existing.severity : undefined);
-    const ackSurvives =
+    const acknowledgedSeverity =
+      this.acknowledgedSeverities.get(key) ?? (existing ? existing.severity : undefined);
+    const acknowledgementSurvives =
       existing?.acknowledgedBy != null &&
-      ackedSeverity !== undefined &&
-      SEVERITY_ORDER[row.severity]! <= SEVERITY_ORDER[ackedSeverity]!;
-    if (!ackSurvives) this.ackSeverities.delete(key);
+      acknowledgedSeverity !== undefined &&
+      SEVERITY_ORDER[row.severity]! <= SEVERITY_ORDER[acknowledgedSeverity]!;
+    if (!acknowledgementSurvives) this.acknowledgedSeverities.delete(key);
     this.rows.set(key, {
       ...row,
-      acknowledgedBy: ackSurvives ? existing.acknowledgedBy : null,
-      acknowledgedAt: ackSurvives ? existing.acknowledgedAt : null,
+      acknowledgedBy: acknowledgementSurvives ? existing.acknowledgedBy : null,
+      acknowledgedAt: acknowledgementSurvives ? existing.acknowledgedAt : null,
     });
   }
 
@@ -90,7 +90,7 @@ class FakePluginVerdictStore implements PluginVerdictStore {
     const existing = this.rows.get(key);
     if (!existing) return undefined;
     const acknowledgement = { acknowledgedBy: acknowledgedBy, acknowledgedAt: new Date() };
-    this.ackSeverities.set(key, existing.severity);
+    this.acknowledgedSeverities.set(key, existing.severity);
     this.rows.set(key, { ...existing, acknowledgedBy: acknowledgement.acknowledgedBy, acknowledgedAt: acknowledgement.acknowledgedAt });
     return acknowledgement;
   }

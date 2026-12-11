@@ -42,7 +42,7 @@ const setMcpKgIngestServers = installMcpKgIngestServers('grantPolicy');
 /** Severities that must be explicitly acknowledged before a grant is usable.
  *  `scan_failed`/`too_large_to_scan` are "not scanned clean" — treating them
  *  as silently grantable would make crashing the scanner a bypass. */
-export const MCP_SEVERITIES_NEEDING_ACK: ReadonlySet<Severity> = new Set([
+export const MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT: ReadonlySet<Severity> = new Set([
   'high_risk',
   'scan_failed',
   'too_large_to_scan',
@@ -96,7 +96,7 @@ export async function refreshMcpGrantPolicy(): Promise<void> {
   for (const v of verdicts) {
     const k = key(v.serverId, v.toolName);
     nextScanned.add(k);
-    if (!MCP_SEVERITIES_NEEDING_ACK.has(v.severity)) continue;
+    if (!MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has(v.severity)) continue;
     const acknowledgement = acknowledgementByKey.get(k);
     if (!acknowledgement || acknowledgement.contentHash !== v.contentHash) {
       nextBlocked.set(k, v.severity);

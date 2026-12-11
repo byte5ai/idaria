@@ -1279,7 +1279,7 @@ export class AgentGraphStore {
          WHEN 'flagged' THEN 4
          WHEN 'high_risk' THEN 5
          ELSE 6 END`;
-    const ackSurvives =
+    const acknowledgementSurvives =
       `plugin_verdicts.acknowledged_by IS NOT NULL AND ` +
       `${rank('EXCLUDED.severity')} <= ` +
       `${rank('COALESCE(plugin_verdicts.acknowledged_severity, plugin_verdicts.severity)')}`;
@@ -1294,9 +1294,9 @@ export class AgentGraphStore {
          scanner_version = EXCLUDED.scanner_version,
          rationale       = EXCLUDED.rationale,
          computed_at     = EXCLUDED.computed_at,
-         acknowledged_by          = CASE WHEN ${ackSurvives} THEN plugin_verdicts.acknowledged_by ELSE NULL END,
-         acknowledged_at          = CASE WHEN ${ackSurvives} THEN plugin_verdicts.acknowledged_at ELSE NULL END,
-         acknowledged_severity    = CASE WHEN ${ackSurvives} THEN plugin_verdicts.acknowledged_severity ELSE NULL END`,
+         acknowledged_by          = CASE WHEN ${acknowledgementSurvives} THEN plugin_verdicts.acknowledged_by ELSE NULL END,
+         acknowledged_at          = CASE WHEN ${acknowledgementSurvives} THEN plugin_verdicts.acknowledged_at ELSE NULL END,
+         acknowledged_severity    = CASE WHEN ${acknowledgementSurvives} THEN plugin_verdicts.acknowledged_severity ELSE NULL END`,
       [
         row.contentHash,
         row.verifierVersion,

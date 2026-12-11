@@ -123,7 +123,7 @@ import {
 } from './mcpServerInput.js';
 import { redactSecrets } from '../services/secretRedaction.js';
 import {
-  MCP_SEVERITIES_NEEDING_ACK,
+  MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT,
   refreshMcpGrantPolicy,
 } from '../services/mcpGrantPolicy.js';
 import {
@@ -2001,7 +2001,7 @@ export function createAgentBuilderRouter(
           acknowledgements.filter((a) => a.serverId === id).map((a) => [a.toolName, a]),
         );
         const unacknowledged = verdicts
-          .filter((v) => v.serverId === id && MCP_SEVERITIES_NEEDING_ACK.has(v.severity))
+          .filter((v) => v.serverId === id && MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has(v.severity))
           .filter((v) => {
             const acknowledgement = acknowledgementByTool.get(v.toolName);
             return !acknowledgement || acknowledgement.contentHash !== v.contentHash;
@@ -3827,7 +3827,7 @@ export function createAgentBuilderRouter(
             severity: v?.severity ?? null,
             notYetScanned: v === undefined,
             acknowledged: acknowledgementValid,
-            blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACK.has(v.severity) && !acknowledgementValid,
+            blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has(v.severity) && !acknowledgementValid,
           };
         });
       // Matrix extension (W6, issue #463): skill bindings (#456) and plugin
@@ -3854,7 +3854,7 @@ export function createAgentBuilderRouter(
           severity: v?.severity ?? null,
           notYetScanned: v === undefined,
           acknowledged: acknowledgementValid,
-          blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACK.has(v.severity) && !acknowledgementValid,
+          blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has(v.severity) && !acknowledgementValid,
         };
       });
       const pluginRows = pluginGrants.map((g) => ({
@@ -4018,7 +4018,7 @@ async function assertMcpToolAllowed(
       `mcp_tool_not_scanned: tool "${toolName}" has no current scan verdict; run Discover on server "${server.name}" first`,
     );
   }
-  if (MCP_SEVERITIES_NEEDING_ACK.has(verdict.severity)) {
+  if (MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has(verdict.severity)) {
     const acknowledgement = await l.graph.getMcpToolVerdictAcknowledgement(
       mcpServerId,
       toolName,

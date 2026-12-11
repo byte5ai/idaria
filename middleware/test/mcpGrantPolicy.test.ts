@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import {
   isMcpGrantBlocked,
-  MCP_SEVERITIES_NEEDING_ACK,
+  MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT,
   mcpDispatchDenial,
 } from '../src/services/mcpGrantPolicy.js';
 import { computeMcpToolVerdict } from '../src/services/mcpToolGuard.js';
@@ -98,8 +98,8 @@ describe('mcpGrantPolicy', () => {
   });
 
   it('treats scan_failed and too_large_to_scan as acknowledgement-requiring, not silently clean', async () => {
-    assert.ok(MCP_SEVERITIES_NEEDING_ACK.has('scan_failed'));
-    assert.ok(MCP_SEVERITIES_NEEDING_ACK.has('too_large_to_scan'));
+    assert.ok(MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has('scan_failed'));
+    assert.ok(MCP_SEVERITIES_NEEDING_ACKNOWLEDGEMENT.has('too_large_to_scan'));
     await refreshMcpGrantPolicyFrom(fakeGraph([verdict('crashy', 'scan_failed')], []));
     assert.equal(isMcpGrantBlocked(SERVER, 'crashy'), true);
   });
