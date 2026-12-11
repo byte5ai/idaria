@@ -165,7 +165,7 @@ außerhalb von Epic #2043.
 **Aufrufer eines Tools (ADR 0032):** `NativeToolCallContext.callerPrincipalId` ist die
 Gesprächs-Form `user:<Kanal-User-Id>`, dieselbe wie `author.principalId` gespeicherter
 Nachrichten und die Teilnehmer der Mitgliederliste. Beide Wege nutzen den einen Helfer
-`conversationPrincipal` (`@idaria/orchestrator`); `buildToolCallContext` wendet ihn auf Sprecher bzw.
+`chatPrincipal` (`@idaria/orchestrator`); `buildToolCallContext` wendet ihn auf Sprecher bzw.
 Kanal-Identität an. `TurnOrigin.principal` ist bei Discord, Slack und Telegram die
 Routing-Form aus Spec 2042 §5.3 (`user:discord-user:<id>`, `user:<e-mail>`) und zählt nur ohne
 Kanal-User (Web-Chat). Wer die Routing-Form im Tool braucht, bildet sie mit

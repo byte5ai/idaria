@@ -359,6 +359,110 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — "conversation" is "chat" everywhere (wave R3)
+
+**Breaking** for every deployment that sets one of five environment variables, for every
+caller of the public API, for every plugin that uses stored chat messages, sending, rosters or
+trigger targets, for the operator UI and for scripts that call the operator API. The code now
+uses the glossary word **chat** for the place people and agents talk in. Old names are not
+aliased: what still carries one is refused by name, or moved once by a migration.
+
+**Back up the database before you update, and do not rely on the automatic rollback.** This
+release renames ten tables and their columns (core migration `0161_conversation_to_chat.sql`,
+knowledge-graph `0043_conversation_to_chat.sql`, Conductor `0024_conversation_to_chat.sql`,
+routines `0015_conversation_to_chat.sql`). The self-updater rolls back images, not migrations:
+the previous kernel cannot read the renamed schema. If the update does not come up, restore
+the database backup together with the old image.
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets *before* you update:
+
+  | Old | New |
+  |---|---|
+  | `CONVERSATION_MESSAGES_GRACE_MS` | `CHAT_MESSAGES_GRACE_MS` |
+  | `CONVERSATION_MESSAGES_MAX_AGE_DAYS` | `CHAT_MESSAGES_MAX_AGE_DAYS` |
+  | `CONVERSATION_MESSAGES_PURGE_INTERVAL_MS` | `CHAT_MESSAGES_PURGE_INTERVAL_MS` |
+  | `CONVERSATION_MESSAGES_LISTEN` | `CHAT_MESSAGES_LISTEN` |
+  | `CONVERSATION_MESSAGES_RECONCILE_INTERVAL_MS` | `CHAT_MESSAGES_RECONCILE_INTERVAL_MS` |
+
+  The refusal reads `Invalid configuration: - CONVERSATION_MESSAGES_LISTEN: renamed to
+  CHAT_MESSAGES_LISTEN…`.
+
+- **Public API.** The optional body field of `POST /api/public/v1/chat` is `chatId`
+  (was `conversationId`). The body is strict, so a caller that still sends the old field gets
+  `400`. The value keeps its meaning; a thread continued under the same value and key stays
+  the same thread.
+
+- **Operator API and plugin routes.** Every JSON field and path parameter follows one rule:
+  `conversationId` → `chatId`, `conversation_id` → `chat_id`, `conversationRef` /
+  `conversation_ref` → `chatRef` / `chat_ref`, `conversationKey` → `chatKey`. Codes that
+  carried the word follow too, among them `chat_busy`,
+  `conductor.discussion_chat_busy`, `triggers.chat_unknown`, `unsupported_chat`, `no_chat`,
+  `direct_chat` and `not_in_chat`. The memory purge report counts `chatHistoryCount` and
+  `chatHistoryDeleted`. Use the operator UI that this release pins; an older UI build sends
+  the old fields.
+
+- **Stored configuration.** The disclosure frequency `per_conversation` is `per_chat`. The
+  kernel moves a stored value itself (instance configuration at boot, per-agent configuration
+  in migration 0161), so the marking you chose stays. A value you set through a script or an
+  agent blueprint must be `per_chat` from now on; the old one is not accepted.
+
+- **Database (applied automatically at boot).**
+
+  | Series | Old | New |
+  |---|---|---|
+  | core | `conversation_message_subscriptions`, `conversation_message_events`, `conversation_process_messages` | `chat_message_subscriptions`, `chat_message_events`, `chat_process_messages` |
+  | core | `conversation_reservations`, `conversation_link_requests`, `conversation_team_invites` | `chat_reservations`, `chat_link_requests`, `chat_team_invites` |
+  | core | `conversation_agent_presence`, `conversation_room_access`, `observed_conversation_invites` | `chat_agent_presence`, `chat_room_access`, `observed_chat_invites` |
+  | knowledge graph | `teams_conversation_refs` | `teams_chat_refs` |
+  | all | columns `conversation_id`, `conversation_key`, `conversation_ref`, `channel_conversation_id` | `chat_id`, `chat_key`, `chat_ref`, `channel_chat_id` |
+  | core | `memory_purge_audit.conversation_deleted` | `chat_history_deleted` |
+  | core | NOTIFY channel `conversation_message_subscriptions_changed` | `chat_message_subscriptions_changed` |
+
+  Constraints, indexes and the event sequence are renamed with their tables. Stored values
+  move in the same files: the trigger context kind and target kind `conversation` → `chat`,
+  the kernel's trigger events `conversation.message.created`, `conversation.members.added`
+  and `conversation.members.removed` → `chat.*`, the paths `ctx.conversationId` and
+  `event.conversationId` in stored trigger filters, trigger actions and workflow graphs, the
+  targets of execution scopes and authorizations, the context of running workflow runs, and
+  the kernel's own delivery references (`{ conversationId }`, `{ kind: "channel", … }`). A
+  Bot Framework reference keeps Microsoft's keys (`conversation.id`). Memory keys do not
+  change: the hashed tuple of a chat scope keeps its first part, so every existing memory tree
+  is found again. Audit rows keep their old action strings.
+
+  Processes that are running during the update keep running: their subscriptions,
+  reservations, scopes and workflow runs are moved, not ended. SQL of your own that reads
+  these tables (dashboards, exports) must use the new names.
+
+- **Plugins: update them together with the kernel.** A manifest that still names a renamed
+  service or blueprint addition is refused at upload, at install and at boot
+  (`package.retired_manifest_name`, `install.retired_manifest_name`,
+  `manifest_name_retired`), and the message names the new word:
+
+  | Old | New |
+  |---|---|
+  | `conversationMessages@2` | `chatMessages@2` |
+  | `conversationSend@2` | `chatSend@2` |
+  | `conversationRosters` | `chatRosters` |
+  | `conversationEvents` | `chatEvents` |
+  | `conversationContext@1` | `chatContext@1` |
+  | `facilitatorConversations@1` | `facilitatorChats@1` |
+  | blueprint addition `conversation_messages` | `chat_messages` |
+
+  The service majors stay; only the names change. In `@idaria/plugin-api` 2.0.0 the types
+  follow (`ChatMessageRecord`, `ChatSendRequest`, `ChatSendService`, `ChatMessagesService`,
+  `ChatMessageScope`, `ChatReservation`, `LinkedChatState`, `ChatHistoryTurn`, the field
+  `chatId` everywhere, `sendToChat`, `reserveChat`, `releaseChat`, `chatRef`, the card value
+  `candidates: 'chat_members'`), and in `@idaria/channel-sdk` `ChatRoster`,
+  `ChatRosterMember`, `ChatRosterProvider`, `ChatSendProvider`, `ChatMessageEvent`,
+  `ChatMembershipEvent`, `ChatHistoryStore`, `ChatType`, `isGroupChat` and `chatPrincipal`.
+  The Teams channel plugin reads `teams_chat_refs`; an older Teams plugin does not start
+  against the renamed table. Install the plugin versions released with this kernel version in
+  the same maintenance window.
+
+- **No way back without the backup.** A downgrade needs the database snapshot taken before
+  the update.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the

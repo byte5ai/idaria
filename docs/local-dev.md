@@ -304,7 +304,7 @@ läuft.
 | Seed: `503 multi_orchestrator_unavailable` / `no_llm_access` | kein LLM-Key: `ANTHROPIC_API_KEY` in `dev.env`, dann `seed` erneut |
 | Seed: `409 default_agent_base_only` | ein Agent mit Freigaben soll Instanz-Standard werden (ADR 0366); nur pro Kanal möglich |
 | Seed: Routine fehlt nach dem Turn | LLM-Antwort ohne Werkzeugaufruf; `seed` erneut oder Routine im Web-Chat mit Karen anlegen |
-| Routine pausiert: „web chat conversation 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |
+| Routine pausiert: „web chat 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |
 | UI-Login schlägt nach `reset` fehl | neue Datenbank, alte Sitzung: abmelden bzw. Cookies für `localhost:3410` löschen |
 | `kernel not healthy after 240s` | `idaria-dev logs middleware`; beim Worktree-Build meist ein Build- oder Migrationsfehler |
 | Teams: keine Antwort, im Log nichts | Tunnel aus (`idaria-dev status`), Endpunkt am Azure Bot falsch, oder Kernel ohne `TEAMS_PUBLIC_BASE_URL` (`up` nach Ändern von `dev.env`) |

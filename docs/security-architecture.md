@@ -407,7 +407,7 @@ working across it:
   it protects routines on the CLI path only. `availableHere` reads the same
   `routineTurnContext`, so a stale Teams `enterWith` context can show the
   discussion tools on a later turn, and `startHere` would act on that stale
-  conversation. That was already true before #1346 (the tools were always
+  chat. That was already true before #1346 (the tools were always
   offered); the gate neither adds nor removes that exposure.
 
   **The declaration is part of the mechanism, not bookkeeping.** Both
@@ -469,9 +469,9 @@ working across it:
   smart-card actions in `integration.ts` are a second door onto the same
   mutations and were equally unscoped — the card carries the id, so a replayed
   payload reached pause/resume/trigger/delete for any row. And
-  `triggerRoutineNow` delivers into the routine's *own* `conversationRef`, so
+  `triggerRoutineNow` delivers into the routine's *own* `chatRef`, so
   an unscoped trigger let one principal push messages into another tenant's
-  conversation on demand. The operator HTTP router stays deliberately
+  chat on demand. The operator HTTP router stays deliberately
   cross-tenant, stated once as `OPERATOR_SCOPE`. Precisely: it sits behind
   `requireAuth`, which verifies the session JWT and, for every provider but
   `local` (§10k), the `ADMIN_ALLOWED_EMAILS` whitelist — it checks neither role nor tenant, so
@@ -538,9 +538,9 @@ working across it:
   restored 7 red.
 - **Web routine delivery writes into an unowned chat (#1071, accepted gap).**
   A routine created from the browser chat delivers its runs into the chat
-  named by the creating turn: `conversationRef.sessionId` is the `sessionId`
+  named by the creating turn: `chatRef.sessionId` is the `sessionId`
   of that authenticated `/api/chat` request, taken from the request body and
-  checked only for syntax (`validateConversationRef`), not for existence or
+  checked only for syntax (`validateChatRef`), not for existence or
   ownership. Chat sessions have no per-user owner anywhere in the codebase —
   `GET /api/chat/sessions` lists every session to every authenticated user,
   and `PUT`/`DELETE` and chat turns accept any id — so this is not a new
@@ -556,7 +556,7 @@ working across it:
   owner model for chat sessions, which is a separate change. Follow-up
   (handoff §13, "Web-Routine-Zustellung"): stamp an owner on each chat
   session and check it in `GET`/`PUT`/`DELETE` and in
-  `validateConversationRef`; have `validateConversationRef` check that the
+  `validateChatRef`; have `validateChatRef` check that the
   chat exists. (A routine whose chat was deleted is paused on its next fire,
   before the agent turn runs — `ProactiveTargetGoneError`.)
   **Closed by #1762 (ADR-0180):** a chat belongs to the account that created
@@ -1275,7 +1275,7 @@ diagram tenant other than `default` is not among the kernel roots.
 
 ### Recipient grants: where a proactive message may go (criterion 24)
 
-A trigger posts into the conversation it was created in, or into a target an
+A trigger posts into the chat it was created in, or into a target an
 operator granted the agent (`agent_recipient_grants`). The agent names a
 target only by grant id, so no model-made delivery reference reaches a
 sender; the grant is re-checked at every send and its stored reference is
@@ -1489,12 +1489,12 @@ member-scoped memory (`completeRoster`) is stricter.
 ### Context memory: what a turn may recall (`enforce-strict`, `members`)
 
 Per-agent switch `agents.context_memory`. Two modes put a boundary around
-**everything** a turn can read from conversation memory, not just the memory
+**everything** a turn can read from chat memory, not just the memory
 tree:
 
 | Mode | Boundary | Unknown case |
 |---|---|---|
-| `enforce-strict` | the turn's own conversation (graph scope) | no conversation scope → nothing |
+| `enforce-strict` | the turn's own chat (graph scope) | no chat scope → nothing |
 | `members` | knowledge of this agent whose `owners` include everyone present (audience ⊆ owners) | room not known (incomplete roster, unresolved member) → nothing, and the turn is owned by nobody |
 
 The surfaces that boundary must cover, and how each one does:
@@ -1528,7 +1528,7 @@ The surfaces that boundary must cover, and how each one does:
 - **Where the boundary is read (#2551, ADR-0409):** the memory binding writes
   the boundary into the turn scope's `graphReadScope` holder and onto the
   kernel's record of the agent turn (`publishAgentTurnGraphRead`), with the
-  shield, the privacy handle, the turn id and the own conversation (the
+  shield, the privacy handle, the turn id and the own chat (the
   in-process turn hands its own values; a later binding replaces only the
   boundary and never drops a shield). The boundary readers (the bounded
   graph services, the node viewer, the process tools, the kernel's
@@ -1552,7 +1552,7 @@ The surfaces that boundary must cover, and how each one does:
   owns: the first plugin to use a tree owns it, recorded in
   `/memories/_plugin-trees/<tree>.json`; `pairings` stays channel-telegram's
   through a dated legacy row (ADR-0256, #2232); plan reads and writes reach only the turn's own
-  conversation, process writes only this agent's scopes, entity and fact
+  chat, process writes only this agent's scopes, entity and fact
   writes only the plugin's declared `graph.entity_systems` (ADR-0167;
   a plugin that declares none writes no entity or fact, ADR-0169, #2244;
   `odoo`/`confluence` are declared like any system, so any plugin may declare
@@ -1591,7 +1591,7 @@ The surfaces that boundary must cover, and how each one does:
   in-turn `query_knowledge_graph` and a plugin's `searchTurns` /
   `findEntityCapturedTurns` see this agent's turns the turn's user sent
   (`agentScopePrefix` + `userId`, `getSession(scope, { userId })`), plus the
-  turn's own conversation in full. A turn without a user sees nothing; the
+  turn's own chat in full. A turn without a user sees nothing; the
   registered (CLI-path) handler knows no turn and sees nothing in every mode.
 - **Graph walks (#2208, #1825):** a plugin's `getNeighbors` and the `kg_graph` /
   `kg_insert` walk sent to the client keep only nodes the turn may see
@@ -1691,7 +1691,7 @@ Agent A may ask agent B through the harness tool `consult`. The boundary:
   logged, ingested or promoted. Past its deadline B gets no tool at all (the run
   cannot be aborted) and its answer is discarded.
 - **Connected colleagues only (ADR-0379):** B is consulted only where it speaks under
-  an identity of its own: its own bot is in the group conversation, or the turn is the
+  an identity of its own: its own bot is in the group chat, or the turn is the
   web chat of a signed-in account. The shared bot, one-to-one messenger chats, API and
   unattended turns are refused (`not_connected`) before B runs. Unknown counts as no.
 - **Available colleagues only (ADR-0382):** in a turn routed for a sender, `consult` lists
@@ -1721,7 +1721,7 @@ of the turn carries all of it.
 |---|---|
 | Tool result | its plugin or MCP server; `restricted` when the operator declared the integration so; `classification:personal` when the shield let fields through unmasked (bypass) |
 | Recall | the label set the recalled turn was written with (`discretion_labels`, persisted transitively) |
-| The conversation | its key and the room's readers; a turn without origin (web chat, API) is the owner's private context `owner:<id>` |
+| The chat | its key and the room's readers; a turn without origin (web chat, API) is the owner's private context `owner:<id>` |
 | A colleague's contribution | B's labels |
 
 | Egress | Rule | Where |
@@ -1729,19 +1729,19 @@ of the turn carries all of it.
 | Answer to people | every reader may know every label, a `classification` label only when every reader holds the field right for it (below); otherwise the result is rebuilt from bookkeeping fields only (no attachments, files, cards, canvas, recall or contributions) and the session row stores only the replacement. On the streaming path the `done` event is rebuilt the same way; text deltas already sent are the residual | `guardAnswerEgress`, `guardStreamedDone`, `beforeTurnWritten` |
 | Contribution to an agent | the receiver's grants cover every source and its readers may know it; then the grant's disclosure level caps what is new to the receiver | consultation broker |
 | Persistence | a written turn keeps its label set | `onTurnWritten` |
-| Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
+| Memory write | another chat's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own chat may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
 | Write to an integration | its declared readership (`integration_readerships`) covers every label; undeclared integrations get nothing from foreign contexts, restricted sources or classified fields. Effect of a tool: `write` (manifest `capabilities[].side_effects: write`, `writeCapabilities`, MCP without `readOnlyHint`) is checked against every label; `read`/`none` is not checked; a tool that declared nothing is `unknown` and checked like a write, against every label (since the contract step, S3b). A tool whose input and output leave the instance only with the answer (Office `create_xlsx`/`create_docx`) declares `none`: the answer's people egress gates its file (#2338, ADR-0298). Diagrams declares its effect at activation (`ToolRegistrationOptions.sideEffects`, ADR-0299): `none` only while its Kroki endpoint is internal (private address or name, or the setup field `kroki_internal`; never `kroki.io`), else checked like a write, since the source and chart data go to Kroki. A streamed tool output goes out live only while the egress check, with the labels collected so far, would let the answer through; otherwise it is held, and a withheld answer never sends it (#2342, ADR-0316) | `guardIntegrationEgress`, before the call runs |
 
 **Exception for a writing team member (ADR-0431, owner decision).** In a team
 consultation (ADR-0387) a member whose plugin declares a tool with `side_effects: write`
-starts its run with the lead's labels minus the `context` labels of other conversations
+starts its run with the lead's labels minus the `context` labels of other chats
 the lead recalled; it is still asked with the lead's wording. The inbound check reads
 the lead's full set first (every reader of the room may know it), `source` and
 `classification` labels stay, and whatever the member's run stores keeps the dropped
 labels (`keptLabels`). The broker audits the dropped label ids with the marker
-`write_member_current_conversation`. Accepted residual risk: knowledge the lead recalled
-from another conversation can be written into an integration whose readers are wider
-than that conversation's; bounded by the inbound check and, for CRM writes, by the
+`write_member_current_chat`. Accepted residual risk: knowledge the lead recalled
+from another chat can be written into an integration whose readers are wider
+than that chat's; bounded by the inbound check and, for CRM writes, by the
 preview the person confirms (ADR-0421).
 
 A refused flow is never redacted afterwards. The agent gets a structured refusal;
@@ -1792,11 +1792,11 @@ B never saw.
 
 `slack`, `discord`, `whatsapp` and `imessage` are in `CONTEXT_MEMORY_CHANNEL_TYPES` and `CHANNEL_KIND_BY_ORIGIN`, like `teams` and `telegram`. The effect is narrow:
 
-- A turn reaches a tier only through the `TurnOrigin` the channel plugin sends. No origin, an `unscoped` or `system` scope, or a blank group or user id stays context-free. A conversation or group gets its own `channel:` tier, a 1:1 chat its `user:` tier, two groups never share one (`test/memoryAxesForOrigin.test.ts`).
+- A turn reaches a tier only through the `TurnOrigin` the channel plugin sends. No origin, an `unscoped` or `system` scope, or a blank group or user id stays context-free. A chat or group gets its own `channel:` tier, a 1:1 chat its `user:` tier, two groups never share one (`test/memoryAxesForOrigin.test.ts`).
 - Member-scoped memory (`members`) needs a known audience. A group is known only when the plugin marks its roster complete. A Slack, Discord, WhatsApp or iMessage plugin that does not stays `unknown`, so no member-owned knowledge comes in (`test/turnAudience.test.ts`). The scope kind and the completeness flag come from the channel plugin, the same trust as for Teams and Telegram.
 - An allowlist entry is a deliberate act: a channel without a reviewed recipe in §4 of the memory design stays context-free.
 
-A typed reply is turned into a `card_answer` only for a question the receiving identity posted itself (`identityFor(agent, channel)` equals the event's `receivedByChannelKey`), only where the channel leaves the message alone (it reported it, or a process reads everything), and never for a forwarded message. The kernel sets `answererVerified: true` from the channel's statement of who wrote the message, so the authenticity of the sender rests on the channel plugin, as it does for `emitConversationMessage`. Like a native card, a question takes an answer from anyone in the conversation until it closes (at most seven days); each answer is one event and the receiver decides which counts. `core.reportConversationMessage` is scoped like `emitConversationMessage`: a channel reports only events of its own channel type (`test/scopedCoreApi.test.ts`).
+A typed reply is turned into a `card_answer` only for a question the receiving identity posted itself (`identityFor(agent, channel)` equals the event's `receivedByChannelKey`), only where the channel leaves the message alone (it reported it, or a process reads everything), and never for a forwarded message. The kernel sets `answererVerified: true` from the channel's statement of who wrote the message, so the authenticity of the sender rests on the channel plugin, as it does for `emitChatMessage`. Like a native card, a question takes an answer from anyone in the chat until it closes (at most seven days); each answer is one event and the receiver decides which counts. `core.reportChatMessage` is scoped like `emitChatMessage`: a channel reports only events of its own channel type (`test/scopedCoreApi.test.ts`).
 
 Explicit addressing by agent id (`metadata.agentId`, canvas and UI pickers) goes through `ChannelResolver.resolveAgent`: the agent is checked like any routing target (status, tombstone, channel and sender availability). A refusal is answered by the management layer as a `system` notice naming the agent. It never becomes another agent, and a platform without `resolveAgent` refuses the turn. A provisioned bot identity on the channel key outranks the id, so a bot never answers for another agent (`test/channelResolverExplicitAgent.test.ts`, `test/dispatcherAgentAddressing.test.ts`).
 
@@ -1859,7 +1859,7 @@ left. The bounds:
 
 `operatorDirectSend@1` (`src/channels/operatorDirectSend/`) lets a plugin's deterministic code
 have an agent write a private message to a person of the directory. It is a separate ground
-from `targetedSend` with `asAgentSlug` (facilitators writing to people of a conversation they
+from `targetedSend` with `asAgentSlug` (facilitators writing to people of a chat they
 moderate); those rules are unchanged.
 
 - **The policy is the boundary.** The plugin declares `permissions.direct_messages` (channel
@@ -1922,9 +1922,9 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   segment (`teams-…`, `slack:…`, `<channel>::…`) must all be its own; a scope naming no channel
   (`personal:`, `group:`, an opaque id) attests nothing. Every other plugin-stated turn runs with the attestation cleared, so a
   plugin cannot start a "person turn" of its own, also not from inside a real one.
-- **What is readable.** The sender's live uploads of the same conversation that came with this
+- **What is readable.** The sender's live uploads of the same chat that came with this
   turn's message, answered a message this plugin delivered through this agent in the same
-  channel conversation (send log of ADR-0420; message ids repeat across conversations), or fall
+  channel chat (send log of ADR-0420; message ids repeat across chats), or fall
   in the operator's window (`turn_upload_window_minutes`, default 0). Never bound before the
   plugin's assignment to the agent, never released, never past a retention. Everything else is
   `not_found`, decided before size and type so no answer describes a foreign upload.
@@ -1932,7 +1932,7 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   control or bidi characters, 120 characters), the stated type, size and time. The bytes are
   checked against the manifest (`permissions.turn_uploads`, ≤ 25 MiB) and known signatures
   (`media_type_mismatch`). A read writes the first-read mark and an audit row (plugin, agent,
-  conversation, sender, handle, SHA-256, size, type, extension) before the bytes leave; an audit
+  chat, sender, handle, SHA-256, size, type, extension) before the bytes leave; an audit
   that fails withholds them. That the bytes reach no model, log or memory is a rule for plugin
   code (boilerplate checklist), not enforced by the kernel.
 - **Retention.** `release` and the hourly sweep mark the binding released (unreadable for every
@@ -1944,13 +1944,13 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   with the person in the user purge (`turnUploads`), found by `sender_principal`.
 - **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
 - **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
-  `attachmentKeyCheck` confirms it as an upload of the conversation the kernel recorded for the
+  `attachmentKeyCheck` confirms it as an upload of the chat the kernel recorded for the
   open turn (a plugin-made scope naming another room reads nothing); the attachment reader's
   `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs, and follows
   redirects by hand (at most 5), refusing any hop into the own store or to an internal host
   (`urlNamesInternalHost`, the C13 predicate, literal host only). Both service names are reserved
   for the kernel. A released or expired binding is refused on every read.
-- **Accepted residual risks.** The conversation principal carries no channel kind (ADR-0032), so
+- **Accepted residual risks.** The chat principal carries no channel kind (ADR-0032), so
   two channels with the same raw user id share it; channel adapters are first-party. A channel
   that re-stores a quoted file under a new key makes the quoting person its sender (adapters must
   reuse the key). The bytes rule for plugin code is a review rule (ADR-0411). The user purge
@@ -2220,7 +2220,7 @@ never the URL or signature. Channel users without a session cannot renew.
 A storage key is a string; anyone who saw a download link knows one. So the kernel reads a key
 only when a **channel adapter** stated it as an upload in the turn it arrived
 (`ChatTurnInput.storedAttachments`, never text parsed from the message) and only in that
-conversation: the ingest binds each stated key to the turn's room first (first binding wins), and
+chat: the ingest binds each stated key to the turn's room first (first binding wins), and
 `readByStorageKey` refuses every key not bound to the current room with the ordinary "not found".
 Office reports and diagrams are never bound, so they are reachable only through their signed
 links, never through `read_attachment`; that keeps the tool's intern exemption ("the user's own
@@ -2479,7 +2479,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   passes only into a tool of the declaring plugin registered with the same scope; an orphaned
   label reaches administrators only; a scoped turn is stored in the knowledge graph as
   session continuity only; a routine delivery with scoped data is never reused as
-  conversation context. `ctx.accessScopes.turnAudienceHolds` answering `held` labels the turn
+  chat context. `ctx.accessScopes.turnAudienceHolds` answering `held` labels the turn
   as a scoped tool does.
 - **Closed on purpose (not labelled yet).** A system's declared readership is never taken to
   hold a scope (its readers are knowledge-graph ids no binding names), so a scope label never
@@ -2514,7 +2514,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
   administrator, and neither does an operator link of a channel account (§5b-2). A
   local-password account is an administrator in the browser only.
-- **What it narrows today.** Teams tab routes, tool calls in channel conversations, and runs
+- **What it narrows today.** Teams tab routes, tool calls in channel chats, and runs
   started by people who are not administrators. A
   `'session'` route with a scope stays open to every account, because every account is an
   administrator (ADR-0113).
@@ -2536,7 +2536,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   answers only for the destination they fixed when creating the routine, trigger or workflow;
   a recipient chosen while the run is under way, a message a tool sends and a write to another
   system are checked like any later egress. A run a person's channel message set off is not
-  unattended; the readers of that conversation count, enumerated again at every call.
+  unattended; the readers of that chat count, enumerated again at every call.
 - **Outside the kernel's reach.** The channel's own message history, and administrators, who
   hold every scope. Delivery to people goes through the kernel's send services; the
   write-back case (a scope label passing into the declaring plugin's tool with the same scope)
@@ -2547,8 +2547,8 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   that is not a bundled module and whose manifest does not say `kind: channel` gets the
   `turnContext` service read-only: the `turnContext@1` facade (ADR-0427) and the bridge's
   reading members, no way to run work in a turn scope, and its copy of the turn carries no label
-  state. A channel plugin sets its conversation's roster, as it delivers the
-  conversation anyway. The kind is the manifest's own statement. These are controls against
+  state. A channel plugin sets its chat's roster, as it delivers the
+  chat anyway. The kind is the manifest's own statement. These are controls against
   honest over-reach: plugin code runs in the kernel process (ADR-0411) and can reach the
   orchestrator module by other means, so none of this holds against a plugin that sets out to
   get around it.
@@ -2898,7 +2898,7 @@ installs stop attaching.
 
 ## 6. Defence in depth for cached data
 
-The Odoo / external-system response cache and the in-memory conversation
+The Odoo / external-system response cache and the in-memory chat
 history are convenience layers, not security layers. They:
 
 - Honour the same scope filters as the underlying graph queries.
@@ -2949,7 +2949,7 @@ stays refused.
 Within that context, discretion (§5.11, INV-9, #2079) holds for trigger
 output too:
 
-- When an agent sets a trigger, the trigger stores its conversation's context
+- When an agent sets a trigger, the trigger stores its chat's context
   key, the room's roster as the turn resolved it, and the creating turn's
   label set (`currentTurn` in `src/triggers/wiring.ts`; the
   `agent_triggers.labels` column). The roster is stored on its own. The room
@@ -2961,7 +2961,7 @@ output too:
 - A post or delivery the room may not receive is refused when the trigger is
   set (`Error: (discretion)`), not only on every firing.
 - A firing's turn runs seeded with them (`runWithSeededDiscretion`,
-  `discretion/seededTurn.ts`). It is a labelled turn of that conversation, and
+  `discretion/seededTurn.ts`). It is a labelled turn of that chat, and
   its answer passes the same people-egress check as a person's turn.
 - An answer refused there is not sent; nobody asked, so there is nothing to
   decline. The refusal counts as a failure for the trigger's breaker.
@@ -2972,12 +2972,12 @@ output too:
   label set. It is never read as "no discretion".
 
 Residual: the readers are a snapshot taken when the trigger was created. A
-person who joins the conversation later is not among them, and the trigger's
+person who joins the chat later is not among them, and the trigger's
 output can still reach them there until the trigger ends (at most 30 days for
 recurring triggers, 90 for a one-shot). Further residuals:
 
 - Triggers from routines, schedules and batch jobs were not created in a
-  conversation and carry no labels; routines run under their owner's
+  chat and carry no labels; routines run under their owner's
   identity.
 - Agent triggers set before this change carry none either (`[]`). Their posts
   and deliveries go out unchecked, as before, until they end.
@@ -3827,7 +3827,7 @@ search (#1507). On an instance that ran without a shield, every turn so far is
 stored `unprotected`, so installing one later drops that history from
 cross-session recall. A session-briefing summary of such a
 turn inherits the flag. Not covered: the same chat's tail and briefing keep
-them (conversation continuity); turns stored before the flag existed carry
+them (chat continuity); turns stored before the flag existed carry
 none.
 
 Content derived from such a turn follows it (#1536). Under a shield the
@@ -3892,7 +3892,7 @@ The same provenance reaches three more readers (#1540):
 - **A plugin's plan reads (#2333, ADR-0315).** Under a privacy handle the
   bounded `listPlansForScope`, `getPlan`, `getPlanSteps`,
   `getPlanStepsForPlans`, `deletePlan` and `setPlanStepStatus` see only the
-  own conversation's plans linked to a known protected Turn, plus the current
+  own chat's plans linked to a known protected Turn, plus the current
   turn's own plan (its Turn lands after the turn). The session tail's
   continuity residual does not extend to plans.
 - **A plugin's `ctx.knowledgeGraph.getNeighbors`.** Inside a turn with a
@@ -3946,7 +3946,7 @@ real values restored, protected or not, and `memory` is intern-exempt. While a
 memory namespacers refuse that tree for every operation (`MemoryPathDenied`,
 `SHIELDED_SEGMENTS` in `orchestratorMemoryNamespacer.ts`, #1534). Masking the
 text on the way out would only catch detector-visible spans. The check is read
-per call, so a cached binding follows the provider. Earlier conversations
+per call, so a cached binding follows the provider. Earlier chats
 reach the model through recall, which masks and skips `unprotected` turns.
 Without a shield the transcripts stay readable: nothing is masked then anyway.
 
@@ -4513,7 +4513,7 @@ way in. The reserved set lives in one place,
 - `steps` — per-step results. A seeded entry presents a result for a step that
   never ran, and the next postcondition / transition guard believes it.
 - `transcript` / `transcriptText` — the agent dialogue bus; a seeded one
-  fabricates a conversation the next speaker answers as if real.
+  fabricates a chat the next speaker answers as if real.
 
 `sanitizeRunContext` is applied in `ConductorRunExecutor.startRun` and
 `previewRun` — the single gate every trigger kind passes through (event /
@@ -5679,19 +5679,19 @@ explicit here so a deployment can reason about them:
   outcomes are all named — no silent recipient). Principal resolution is
   kernel-only by construction: channel plugins receive one already-resolved
   user per delivery and can neither enumerate nor widen a role. The
-  `targetedSend` / `conversationRosters` / `conversationEvents` services are
-  deny-by-default like every kernel service, and `conversationEvents` is
+  `targetedSend` / `chatRosters` / `chatEvents` services are
+  deny-by-default like every kernel service, and `chatEvents` is
   published subscribe-only — emitting membership events (e.g. the
   Facilitator's `bot_added` handshake trigger) stays a channel-adapter
   privilege on the CoreApi, so a granted agent plugin cannot spoof an
   invitation.
-- **Proactive group posting is conversation-scoped and identity-bound
-  (#2043, replaces #330 C3b).** The `conversationSend` service
+- **Proactive group posting is chat-scoped and identity-bound
+  (#2043, replaces #330 C3b).** The `chatSend` service
   (deny-by-default, per calling plugin) posts INTO a group only as the
-  agent's OWN channel identity and only into a conversation that agent holds
+  agent's OWN channel identity and only into a chat that agent holds
   a message subscription for, created by the calling plugin. No own identity
   is `no_identity`; there is no fallback to the default bot. Everything else
-  — foreign conversations, guessed thread ids, a call without
+  — foreign chats, guessed thread ids, a call without
   `asOwnIdentity` — is a named `not_permitted` outcome, and without a
   database there are no subscriptions, so the service **fails closed**. The
   earlier scope (an ephemeral attachment, posted through the default bot)
@@ -5703,33 +5703,33 @@ explicit here so a deployment can reason about them:
   (installed only on the operator's explicit confirmation); every
   other plugin, tool or MCP grant, memory, recall and capture, working
   modes, the fast path, agent-to-agent talk and consultation are refused at
-  write time and not wired at runtime. Every human message of a conversation
+  write time and not wired at runtime. Every human message of a chat
   it moderates is stored by the kernel with the platform-stated author
-  (`conversationMessages@1`, migration 0068) and handed only to the engine
+  (`chatMessages@1`, migration 0068) and handed only to the engine
   plugin, only for its own subscriptions; a subscription needs the agent's
-  own identity, the bot observed in the conversation and channel readiness.
-  A tool handler learns its conversation and caller from the kernel
+  own identity, the bot observed in the chat and channel readiness.
+  A tool handler learns its chat and caller from the kernel
   (`NativeToolCallContext`), never from a model argument. The engine runs
   turns through `agentTurn@1` inside the agent's normal envelope (neutrality
   block, model policy, Privacy Shield, receipts). Stored messages are purged
   a grace period after the subscription ends and after a maximum age. The channel-side provider registries enforce first-registrant
   ownership per channel type, so a second plugin can neither hijack the
   delivery path nor speak through another channel's identity.
-- **Linked session conversations (#2076, #2089, ADR-0026, migration 0107).**
-  A facilitation reads a second conversation (a meeting chat) only after a
-  link request was made INSIDE that conversation: a mention of the
+- **Linked session chats (#2076, #2089, ADR-0026, migration 0107).**
+  A facilitation reads a second chat (a meeting chat) only after a
+  link request was made INSIDE that chat: a mention of the
   facilitator where none of its processes reads is handed to the archetype
   plugin as a typed request (author as the platform stated it, text only;
-  not stored, no read access) and recorded in `conversation_link_requests`.
-  `reserveConversation` takes a session conversation only with such a
-  request from exactly that conversation, offered to that process, unused
+  not stored, no read access) and recorded in `chat_link_requests`.
+  `reserveChat` takes a session chat only with such a
+  request from exactly that chat, offered to that process, unused
   and unexpired; it is consumed atomically with the reservation. Whether the
   author may link (an active home participant who names the facilitation) is
   checked by the plugin; the kernel guarantees the "from inside" part. The
   kernel keeps the session state of the reservation and reads by it
   (`scheduled` addressed only, `live`/`confirming` everything, `closed`/
   `cancelled` nothing and the subscription ends); `live` needs the channel's
-  readiness for every message there. A released session conversation is
+  readiness for every message there. A released session chat is
   written to only from a `closing` scope, a `confirming` one only with
   consent, status and stop. A process takes back its own home reservation
   after losing it, but never after an operator released it. Records of
@@ -5941,7 +5941,7 @@ kernel's database can send on every channel, with any payload of up to 8000
 bytes. Since archetype plugins have database roles of their own
 (`idaria_plg_<id>_rt`, `idaria_plg_<id>_mig`), a plugin can send on the
 channels the kernel listens on: `agents_changed` (agent registry) and
-`conversation_message_subscriptions_changed` (message subscriptions). Schema
+`chat_message_subscriptions_changed` (message subscriptions). Schema
 limits and table rights do not help here; nothing in Postgres does.
 
 So the rule is on the receiving side, in `ReloadBus`
@@ -5964,7 +5964,7 @@ kernel's only `LISTEN` consumer:
   possible; each re-reads the agent registry's snapshot or the active
   subscriptions.
 
-What does not depend on notifications at all: execution scopes, conversation
+What does not depend on notifications at all: execution scopes, chat
 reservations, kill switches and grants. They are read from the database at
 every authorization. The Conductor's triggers (`conductor_await_resolved`,
 `conductor_group_changed`) send notifications nobody in the kernel listens to.
@@ -8622,13 +8622,13 @@ The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
 the operator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
-Deleting a web chat or a routine (#1753, ADR-0323) runs the same conversation-history
-selection, restricted to that conversation (`conversationScopes`), after removing its
+Deleting a web chat or a routine (#1753, ADR-0323) runs the same chat-history
+selection, restricted to that chat (`chatScopes`), after removing its
 transcripts. It has no preview: the deletion itself is the confirmation, and memorable
-knowledge promoted from the conversation stays.
+knowledge promoted from the chat stays.
 
 - **Complete.** Besides scratch memory and the knowledge graph's
-  `MemorableKnowledge`, a purge deletes the conversation history of its
+  `MemorableKnowledge`, a purge deletes the chat history of its
   selection: `Turn` nodes (the full user message and answer), their `Session`,
   `Run`, `AgentInvocation`, `ToolCall`, `Plan`, `PlanStep` and the `Fact`s
   derived only from deleted turns (by edge or, when the edge is missing, by
@@ -9066,9 +9066,9 @@ control characters replaced and its length capped before it reaches a log
 line; agentId is limited to 256 characters at the boundary.
 
 **Webhooks and the run context (resolved by #1707).** The facilitation start
-payload includes `conversationId` and an optional `deadline`, and `run.context`
+payload includes `chatId` and an optional `deadline`, and `run.context`
 used to go out in conductor run webhooks like every other context key — every
-subscriber to conductor run events saw the conversation ids of facilitations.
+subscriber to conductor run events saw the chat ids of facilitations.
 Since #1707 (§7d) the context is opt-in per subscription and off by default, so
 a subscription only sees them if an operator deliberately switched that on for
 it.
@@ -9136,7 +9136,7 @@ upgrade on `/idaria-ui/canvas` is a raw 404. Pairing discovery
 ## 10z. One agent speaks: routing, speaker, identity guard (spec 2042, #2045 #2046 #2055 #1880)
 
 **Routing never hands a turn to a broader agent.** Before #2055 a binding to a
-disabled agent, an unknown channel key or an unbound conversation reached the
+disabled agent, an unknown channel key or an unbound chat reached the
 fallback agent, which typically held every installed plugin: a quiet privilege
 escalation. Routing is now deterministic and closed: the addressed, selected,
 bound or default-table agent answers, or nobody does and the sender gets a
@@ -9150,7 +9150,7 @@ of it go with the purge.
 **Room access (ADR-0389).** One deliberate widening of availability: a person
 who may use an agent by its own availability and adds the agent's own bot to a
 room gives the agent to the people on that room's complete roster, in that
-room only (`conversation_room_access`, migration 0135). It fails closed: an
+room only (`chat_room_access`, migration 0135). It fails closed: an
 inviter the kernel cannot identify by e-mail, a roster that is partial,
 unknown, missing or slower than the kernel's bound, a person without an
 e-mail, a person's own chat, `bot_present` and member bots the kernel brought
@@ -9161,7 +9161,7 @@ agent by its **own** availability, read on every turn; room access is never
 read to decide who may give, so it cannot be handed on. It counts only for a
 turn routed in that room and only for the matches a person chooses (own bot,
 explicit address, selection) and for a binding of that room, never for a
-default entry. An operator who binds a conversation gives its roster the agent
+default entry. An operator who binds a chat gives its roster the agent
 the same way (item 12), only when the operator may use the agent by its own
 availability, and a binding's access counts only while the binding still
 names the agent. People
@@ -9403,7 +9403,7 @@ links or mentions in a `system` message); the owner reads it in the inbox. One o
 person and credential bounds notice spam, serialised in-process so parallel tool calls of one
 model message cannot each pass the check (a second machine can still race). `valid_minutes`
 counts from the approval (`requested_grant_valid_seconds`, migration 0125); a standing ask
-without it lasts until revoked. The decision is posted back to the asking conversation once
+without it lasts until revoked. The decision is posted back to the asking chat once
 (`credential_ask_deliveries`, read-and-delete), with no secret and no grant detail; rows whose
 ask expired or was resolved elsewhere are swept hourly. Dropped header names in audit rows are
 capped (20 names, 64 characters).
@@ -9599,7 +9599,7 @@ database means no setting (`on`); a failing read means `off`. With `off`:
 - The message the turn runs on has no `[attachments-info]` block (cut by the builder's shape, in
   the message and in earlier turns, also when the channel stated no file), no inline or URL-only
   attachments, and one `[file received: #n, type, size]` line per file: no name, key or link.
-- The ingest binds stored uploads to the conversation (plugins read them through
+- The ingest binds stored uploads to the chat (plugins read them through
   `turnUploads@1`), marks the binding `withheld_from_models` and reads, extracts, transcribes and
   imports nothing. The guarded attachment reader refuses every key and URL on such a turn and a
   marked binding on every turn of every agent (a second agent of the room included).
@@ -9752,7 +9752,7 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   `kept_data: null`); an unknown or estimated count counts as data.
 - **Audit.** The `memory_purge_audit` row carries counts, table names and the unreachable list,
   never a person value, never an object key (the files left are a count: keys carry
-  conversation ids).
+  chat ids).
 
 **Residual risks (accepted in ADR-0426).**
 
@@ -9783,7 +9783,7 @@ transaction, so the labels survive a restart with the checkpoint (ADR-0128). A r
 column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
 
 - **Where labels come from.** A channel-triggered run starts with the context label of its
-  conversation and that room's readers (`eventRouter.ts`, `channelEventLabels`; no conversation id
+  chat and that room's readers (`eventRouter.ts`, `channelEventLabels`; no chat id
   gives an unreadable label). A run an agent starts begins with what the agent's turn holds
   (`ephemeralRunService.ts`; without a turn state, the unreadable label). An operator's
   start (`POST /discussions`) begins with an empty set, like a start payload. A start payload and a human step's answer add no label. An agent
@@ -9801,11 +9801,11 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   own answer guards stay off; the run's egresses are checked where they leave the run. Another
   turn of the same agent that runs in the step's context keeps its guards. A preview performs no
   egress and records no decision.
-- **People egress (`say`).** Before a step posts into a conversation, the run's labels are checked
-  against that conversation's readers, their field rights (`fieldClassesOfReaders`) and the access
+- **People egress (`say`).** Before a step posts into a chat, the run's labels are checked
+  against that chat's readers, their field rights (`fieldClassesOfReaders`) and the access
   scopes they hold (ADR-0424). A refusal posts nothing in an unattended run: the step records
   `discretion_refused` and the run's end opens an incident (ADR-0419). In a channel-triggered run
-  the conversation gets the neutral withheld text instead of the answer.
+  the chat gets the neutral withheld text instead of the answer.
 - **Integration egress (action steps, webhooks).** Before an action step writes, the run's labels
   are checked against the target system (`checkIntegration`): a plugin by its declaration, an MCP
   server and `webhook.post` as undeclared systems. A read checks only access-scope labels. A

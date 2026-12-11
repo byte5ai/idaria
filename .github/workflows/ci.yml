@@ -640,8 +640,8 @@ jobs:
           # receiptChainOrder.pg, 2 tests).
           # 423 → 427 with the agent kind constraints (#2060, agentKind.pg,
           # 4 tests).
-          # 427 → 433 with stored conversation messages (#2043,
-          # conversationMessages.pg, 6 tests).
+          # 427 → 433 with stored chat messages (#2043,
+          # chatMessages.pg, 6 tests).
           # 433 → 434 with the agent language column (#2043,
           # agentIdentityStore.pg, 1 test).
           # 434 → 444 with the facilitator kernel contract suite (#2068,
