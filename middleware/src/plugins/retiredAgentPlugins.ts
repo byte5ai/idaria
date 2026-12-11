@@ -1,23 +1,33 @@
 import type { PluginCatalog } from './manifestLoader.js';
 import type { InstalledRegistry } from './installedRegistry.js';
+import { retiredKindInstalledMessage, retiredManifestKind } from './retiredPluginKinds.js';
 
 /**
- * Spec 2042 §5.10, ADR-0014 — the kernel has no runtime for plugins of the
- * retired kind `agent`. A new one is refused at upload and install
- * (`pluginBoundary.ts`, `install.retired_kind`); this covers a package that
- * was installed before the kind was retired and is still in the registry.
+ * Spec 2042 §5.10, ADR-0014, ADR 0458 — the kernel has no runtime for a
+ * plugin of a retired kind: `agent`, whose manifest it still reads, and the
+ * kinds that are gone altogether (`retiredPluginKinds.ts`), whose manifest
+ * the loader rejects. A new one is refused at upload and install
+ * (`package.retired_kind`, `install.retired_kind`); this covers a package
+ * that was installed before the kind was retired and is still in the
+ * registry.
  *
  * Such a plugin starts no code. It is left `errored` with the code
  * `kind_retired` and a message that says what to do, so the store shows it
  * like any other plugin that did not start and the operator can update or
  * uninstall it. Its stored config, secrets and grants stay untouched: a
- * version of a capability or template kind under the same id takes them over.
+ * version of a current kind under the same id takes them over.
  */
 export class RetiredPluginKindError extends Error {
-  constructor(readonly pluginId: string) {
+  constructor(
+    readonly pluginId: string,
+    readonly kind: string = 'agent',
+  ) {
+    const gone = retiredManifestKind(kind);
     super(
-      `'${pluginId}' is of the retired kind 'agent'. The kernel runs no agent plugins: ` +
-        `update it to a version of a capability or template kind, or uninstall it.`,
+      gone
+        ? retiredKindInstalledMessage(pluginId, gone)
+        : `'${pluginId}' is of the retired kind 'agent'. The kernel runs no agent plugins: ` +
+            `update it to a version of a capability or template kind, or uninstall it.`,
     );
     this.name = 'RetiredPluginKindError';
   }
@@ -25,30 +35,35 @@ export class RetiredPluginKindError extends Error {
 
 /**
  * Why a plugin the kernel has no runtime for (`pluginRuntimeOf` → `none`) did
- * not start: the retired kind `agent`, or no catalog entry at all (a package
- * missing from every store). Only the first is `kind_retired`.
+ * not start: a retired kind, or no package at all (missing from every store).
+ * Only the first is `kind_retired`.
+ *
+ * `kind` is the catalog entry's kind, or, for a plugin without an entry, the
+ * retired kind its rejected manifest declares (`PluginCatalog.retiredKindOf`).
  */
 export function noRuntimeError(pluginId: string, kind: string | undefined): Error {
-  return kind === 'agent'
-    ? new RetiredPluginKindError(pluginId)
+  return kind === 'agent' || retiredManifestKind(kind) !== undefined
+    ? new RetiredPluginKindError(pluginId, kind)
     : new Error(`'${pluginId}' is not in the plugin catalog: no package of it was found, so nothing was started`);
 }
 
 /**
- * At boot: every installed plugin of the retired kind `agent` is recorded as
- * `errored` with `kind_retired`. Never throws, so a registry write that fails
- * for one entry neither crashes the boot nor stops the others. Returns the ids
- * it recorded.
+ * At boot: every installed plugin of a retired kind is recorded as `errored`
+ * with `kind_retired`. Never throws, so a registry write that fails for one
+ * entry neither crashes the boot nor stops the others. Returns the ids it
+ * recorded.
  */
 export async function blockRetiredAgentPlugins(deps: {
   readonly registry: Pick<InstalledRegistry, 'list' | 'markActivationBlocked'>;
-  readonly catalog: Pick<PluginCatalog, 'get'>;
+  readonly catalog: Pick<PluginCatalog, 'get' | 'retiredKindOf'>;
   readonly log: (message: string) => void;
 }): Promise<string[]> {
   const blocked: string[] = [];
   for (const entry of deps.registry.list()) {
-    if (deps.catalog.get(entry.id)?.plugin.kind !== 'agent') continue;
-    const error = new RetiredPluginKindError(entry.id);
+    const kind =
+      deps.catalog.get(entry.id)?.plugin.kind === 'agent' ? 'agent' : deps.catalog.retiredKindOf(entry.id)?.kind;
+    if (kind === undefined) continue;
+    const error = new RetiredPluginKindError(entry.id, kind);
     try {
       await deps.registry.markActivationBlocked(entry.id, { message: error.message, code: 'kind_retired' });
       blocked.push(entry.id);

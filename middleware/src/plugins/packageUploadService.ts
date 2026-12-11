@@ -40,8 +40,8 @@ import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
-import { loadManifestFromPath } from './manifestLoader.js';
-import { checkPluginBoundary } from './pluginBoundary.js';
+import { loadManifestFromPath, loadRetiredKindManifest } from './manifestLoader.js';
+import { checkPluginBoundary, retiredKindViolation } from './pluginBoundary.js';
 import { isDataOnlyPlugin } from './pluginRuntimeOf.js';
 import type { MigrationRunner } from './migrationRunner.js';
 import {
@@ -375,6 +375,13 @@ export class PackageUploadService {
       const manifestPath = path.join(packageRoot, 'manifest.yaml');
       const entry = await loadManifestFromPath(manifestPath);
       if (!entry) {
+        // ADR 0458 — a kind that is gone is refused by name, not as an
+        // unreadable manifest: the author learns which kind to declare.
+        const retired = await loadRetiredKindManifest(manifestPath);
+        if (retired) {
+          const violation = retiredKindViolation(retired);
+          return fail(violation.code, violation.message, { field: violation.field }, { ...violation.params });
+        }
         return fail(
           'package.manifest_invalid',
           'manifest.yaml entspricht nicht dem schema_version "1".',
@@ -395,9 +402,9 @@ export class PackageUploadService {
       }
 
       // --- 5c. Agent/plugin boundary (spec 2042 §5.10) ---------------------
-      // No persona, speaker or retired kind (`agent`, `extension`), not even
-      // as an update of a package installed under one: that one keeps
-      // running as legacy until it is rebuilt.
+      // No persona, speaker or retired kind (`agent`), not even as an update
+      // of a package installed under one: that one stays listed as legacy
+      // until it is rebuilt.
       const boundary = checkPluginBoundary({
         pluginId: plugin.id,
         kind: plugin.kind,

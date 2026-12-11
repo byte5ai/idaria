@@ -50,6 +50,7 @@ import {
 import type { BuiltInOptOutStore } from './builtInOptOuts.js';
 import { checkCoreCompat } from './coreCompat.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
+import { retiredKindInstallMessage } from './retiredPluginKinds.js';
 import { readGrantGap } from './grantGap.js';
 import { extractTemplateDeclarations } from './manifestLoader.js';
 import { uninstallVoidsForceGuarded } from './privacyPosture.js';
@@ -301,6 +302,14 @@ export class InstallService {
   ): PluginCatalogEntry {
     const entry = this.deps.catalog.get(pluginId);
     if (!entry) {
+      // ADR 0458 — a package in the store whose kind is gone has no catalog
+      // entry. It is refused by name instead of reading as "no such plugin".
+      const retired = this.deps.catalog.retiredKindOf(pluginId);
+      if (retired) {
+        throw new InstallError('install.retired_kind', retiredKindInstallMessage(pluginId, retired), 422, {
+          kind: retired.kind,
+        });
+      }
       throw new InstallError(
         'store.plugin_not_found',
         `no plugin with id '${pluginId}'`,
@@ -337,15 +346,13 @@ export class InstallService {
       });
     }
 
-    // Spec 2042 §5.10, criterion 15 — the kinds `agent` and `extension` are
-    // retired: never installed anew. A package uploaded before the boundary
-    // existed may still sit in the store; it stays there, uninstalled.
+    // Spec 2042 §5.10, criterion 15 — the kind `agent` is retired: never
+    // installed anew. A package uploaded before the boundary existed may
+    // still sit in the store; it stays there, uninstalled.
     if (!isInstallableKind(entry.plugin.kind)) {
       throw new InstallError(
         'install.retired_kind',
-        entry.plugin.kind === 'agent'
-          ? `'${pluginId}' is of the retired kind 'agent'; a plugin delivers capabilities and may ship agent templates, never an agent of its own`
-          : `'${pluginId}' is of the retired kind '${entry.plugin.kind}'; install a version that declares 'system-module' or 'model'`,
+        `'${pluginId}' is of the retired kind 'agent'; a plugin delivers capabilities and may ship agent templates, never an agent of its own`,
         422,
         { kind: entry.plugin.kind },
       );

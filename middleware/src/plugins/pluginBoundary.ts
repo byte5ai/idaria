@@ -1,4 +1,5 @@
 import { isInstallableKind, type PluginKind } from '../api/admin-v1.js';
+import { retiredKindUploadMessage, type RetiredKindManifest } from './retiredPluginKinds.js';
 
 /**
  * Spec 2042 §5.10, ADR-0014 — the agent/plugin boundary, checked when a
@@ -57,19 +58,18 @@ function asRecord(v: unknown): Record<string, unknown> | undefined {
  * enter. Pure, so every rule is asserted directly in tests.
  */
 export function checkPluginBoundary(input: BoundaryCheckInput): BoundaryViolation | undefined {
-  // The contract step (S3b): a retired kind never enters, not even as an
-  // update of a package installed under it. The installed version keeps
-  // running as legacy; its successor is a capability (`tool`/`integration`,
-  // plus an agent built in the Agent Builder) or a `system-module`/`model`.
+  // The contract step (S3b): the retired kind `agent` never enters, not even
+  // as an update of a package installed under it. Its successor is a
+  // capability (`tool`/`integration`) plus an agent built in the Agent
+  // Builder. A kind that is gone altogether never gets here: its manifest is
+  // rejected by the loader and refused by `retiredKindViolation` below.
   if (!isInstallableKind(input.kind)) {
     return {
       code: 'package.retired_kind',
       field: 'identity.kind',
       params: { pluginId: input.pluginId, kind: input.kind },
       message:
-        input.kind === 'agent'
-          ? "kind 'agent' is retired: a plugin delivers capabilities and may ship agent templates, never an agent of its own (spec 2042 §5.10)"
-          : `kind '${input.kind}' is retired: declare 'system-module' (infrastructure of idaria) or 'model' (a model provider) instead (spec 2042 §5.10)`,
+        "kind 'agent' is retired: a plugin delivers capabilities and may ship agent templates, never an agent of its own (spec 2042 §5.10)",
     };
   }
 
@@ -89,6 +89,20 @@ export function checkPluginBoundary(input: BoundaryCheckInput): BoundaryViolatio
     return personaViolation(input.pluginId, 'AGENT.md');
   }
   return undefined;
+}
+
+/**
+ * ADR 0458 — the refusal of a package whose manifest declares a kind that is
+ * gone. Same code as the retired kind `agent`; the message names the kinds to
+ * declare instead. Built from what the loader kept of the rejected manifest.
+ */
+export function retiredKindViolation(retired: RetiredKindManifest): BoundaryViolation {
+  return {
+    code: 'package.retired_kind',
+    field: 'identity.kind',
+    params: { pluginId: retired.pluginId, kind: retired.kind },
+    message: retiredKindUploadMessage(retired),
+  };
 }
 
 function personaViolation(id: string, where: string): BoundaryViolation {

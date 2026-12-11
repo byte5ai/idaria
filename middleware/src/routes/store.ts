@@ -639,8 +639,8 @@ function hubOfferOverStaleDownload(
   resolved: ResolvedRegistryPlugin,
   packages: StoreDeps['uploadedPackages'],
 ): Plugin | undefined {
-  // An uninstalled download of a retired kind (`incompatible` for that
-  // reason alone) yields to the hub's migrated version too.
+  // An uninstalled download of the retired kind `agent` (`incompatible` for
+  // that reason alone) yields to the hub's migrated version too.
   const retiredOnly =
     existing.install_state === 'incompatible' &&
     !isInstallableKind(existing.kind) &&

@@ -1008,7 +1008,7 @@ async function main(): Promise<void> {
   // register into them during the activation sequence further down. Today
   // only the ServiceRegistry participates in the happy path (plumbed into
   // every createPluginContext call) — the others are infrastructure waiting
-  // for Phase 1+ consumers (KG, Verifier, uploaded tool/extension packages).
+  // for Phase 1+ consumers (KG, Verifier, uploaded plugin packages).
   const serviceRegistry = new ServiceRegistry();
   // Kernel-held facades (ADR-0408): no plugin may provide, wrap or replace
   // these names. Reserved before ANY plugin is activated — a plugin that
@@ -2876,7 +2876,7 @@ async function main(): Promise<void> {
     },
     onInstalled: async (agentId) => {
       // A plugin may contribute an `llm_provider` block regardless of its kind
-      // (provider plugins ship as `extension`). Register it FIRST — mirroring
+      // (the LLM plugins are of kind `model`). Register it FIRST — mirroring
       // the boot-time loop — so a runtime-installed provider lands in the
       // catalog + model registry and appears on the admin Providers page
       // without a restart. No-ops when the manifest declares no provider.
@@ -2919,11 +2919,13 @@ async function main(): Promise<void> {
           await propagatePluginInstall(agentId);
           return;
         case 'none':
-          // Spec 2042 §5.10 — the retired kind `agent` has no runtime. A new
+          // Spec 2042 §5.10, ADR 0458 — a retired kind has no runtime. A new
           // one is refused at install; this is a reactivation (setup save) of
-          // one installed before. The caller records the error's
-          // `kind_retired` (another code for a plugin the catalog lacks).
-          throw noRuntimeError(agentId, kind);
+          // one installed before. A kind that is gone has no catalog entry,
+          // so it is read from what the loader kept of the rejected manifest.
+          // The caller records the error's `kind_retired` (another code for a
+          // plugin the catalog lacks).
+          throw noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind);
       }
     },
     // ADR 0446 — the Teams attachment prefix of its own setup field leaves
@@ -3196,9 +3198,11 @@ async function main(): Promise<void> {
     uploadedStore: uploadedPackageStore,
   });
 
-  // Spec 2042 §5.10 — the kernel runs no plugin of the retired kind `agent`.
-  // One still installed is recorded `errored` (`kind_retired`) so the store
-  // shows it as not started; the boot goes on. Right after the retry above
+  // Spec 2042 §5.10, ADR 0458 — the kernel runs no plugin of a retired kind:
+  // `agent`, and the kinds that are gone (their manifest is rejected, the
+  // catalog keeps only which kind it declared). One still installed is
+  // recorded `errored` (`kind_retired`) so the store shows it as not started
+  // and says which kind to update to; the boot goes on. Right after the retry above
   // (which may have lifted it to `active`) and before any runtime or the
   // capability resolution reads the registry.
   await blockRetiredAgentPlugins({
@@ -3373,7 +3377,7 @@ async function main(): Promise<void> {
       : '[middleware] core migrations applied (middleware/migrations)',
   );
 
-  // Activate tool / extension / integration plugins FIRST. Their
+  // Activate the plugins of the tool runtime FIRST. Their
   // activate() populates nativeToolRegistry + pluginRouteRegistry +
   // serviceRegistry (incl. the MemoryStore provided by @idaria/memory
   // and the Microsoft365Accessor provided by @idaria/integration-microsoft365).
@@ -3473,14 +3477,14 @@ async function main(): Promise<void> {
 
   await toolPluginRuntime.activateAllInstalled();
   console.log(
-    `[middleware] tool plugin runtime: ${toolPluginRuntime.activeIds().length} tool/extension/integration package(s) active`,
+    `[middleware] tool plugin runtime: ${toolPluginRuntime.activeIds().length} package(s) active`,
   );
   // Entries of the registry whose package is gone are visited by no runtime
   // (each walks the packages), so nothing ever reports them. Once per boot.
   warnPackagelessEntries(installedRegistry, packageSources, (message) => {
     console.warn(message);
   });
-  // #1070 — the orchestrator (an extension) has now had its chance to provide
+  // #1070 — the orchestrator plugin has now had its chance to provide
   // `configStore`; purge the bindings of plugins bootstrap removed above.
   await pendingBindingPurge.flush();
   // #2043 — and the facilitation engine to facilitators that predate it.
@@ -8528,10 +8532,10 @@ async function main(): Promise<void> {
             return;
           }
           case 'none':
-            // Spec 2042 §5.10 — never reached by an upload (ingest refuses the
-            // retired kind `agent`); a throw, so the caller records
+            // Spec 2042 §5.10, ADR 0458 — never reached by an upload (ingest
+            // refuses every retired kind); a throw, so the caller records
             // `kind_retired` instead of a successful activation.
-            throw noRuntimeError(agentId, kind);
+            throw noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind);
         }
       },
       log: (msg) => console.log(msg),
@@ -9978,7 +9982,7 @@ async function main(): Promise<void> {
   // DynamicChannelPluginResolver dynamic-imports `dist/plugin.js` from
   // each channel package's uploadedStore/builtInStore source and calls
   // its bare `activate(ctx, core)` export — same path
-  // ToolPluginRuntime takes for tool/extension/integration plugins.
+  // ToolPluginRuntime takes for every plugin that is not a channel.
   // Each channel plugin sources every dependency it needs from
   // `ctx.services` (anthropicClient / tigrisStore / graphPool /
   // graphTenantId / embeddingClient / topicDetector / turnContext /
