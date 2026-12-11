@@ -91,10 +91,10 @@ const RENAMED_OMISSIONS: Readonly<Record<string, { readonly to: BlueprintOmissio
  * code said bot (as an identity of the agent on a channel). Refused the same
  * way: by name, with the word to write instead.
  */
-const RENAMED_ADDITIONS: Readonly<Record<string, ArchetypeAddition>> = {
+const RENAMED_ADDITIONS: Readonly<Record<string, BlueprintAddition>> = {
   [['own', 'identity', 'send'].join('_')]: 'own_bot_send',
 };
-const RENAMED_REQUIREMENTS: Readonly<Record<string, ArchetypeRequirement>> = {
+const RENAMED_REQUIREMENTS: Readonly<Record<string, BlueprintRequirement>> = {
   [['own', 'channel', 'identity'].join('_')]: 'own_bot',
 };
 
@@ -108,21 +108,21 @@ function renamedBotWordIn(
     const to = typeof name === 'string' && Object.hasOwn(renamed, name) ? renamed[name] : undefined;
     if (to !== undefined) {
       return {
-        field: `archetype.${field}`,
+        field: `blueprint.${field}`,
         name: String(name),
         renamedTo: to,
-        message: `archetype.${field} names '${String(name)}', which is called '${to}' since an agent's channel account is its bot: rename it in the manifest`,
+        message: `blueprint.${field} names '${String(name)}', which is called '${to}' since an agent's channel account is its bot: rename it in the manifest`,
       };
     }
   }
   return undefined;
 }
 
-/** The renamed bot word an `archetype:` block still names in `adds` or `requires`. */
-function renamedBotWordOf(rawArchetype: Record<string, unknown>): RenamedManifestWord | undefined {
+/** The renamed bot word an `blueprint:` block still names in `adds` or `requires`. */
+function renamedBotWordOf(rawBlueprint: Record<string, unknown>): RenamedManifestWord | undefined {
   return (
-    renamedBotWordIn(rawArchetype['adds'], 'adds', RENAMED_ADDITIONS) ??
-    renamedBotWordIn(rawArchetype['requires'], 'requires', RENAMED_REQUIREMENTS)
+    renamedBotWordIn(rawBlueprint['adds'], 'adds', RENAMED_ADDITIONS) ??
+    renamedBotWordIn(rawBlueprint['requires'], 'requires', RENAMED_REQUIREMENTS)
   );
 }
 
@@ -164,7 +164,7 @@ export function renamedOmissionOf(rawBlueprint: unknown): RenamedManifestWord | 
   if (inOmits) return inOmits;
   const reasons = rawBlueprint['omission_reasons'];
   const inReasons = isObject(reasons) ? renamedOmissionIn(Object.keys(reasons), 'omission_reasons') : undefined;
-  return inReasons ?? renamedBotWordOf(rawArchetype);
+  return inReasons ?? renamedBotWordOf(rawBlueprint);
 }
 
 /**
