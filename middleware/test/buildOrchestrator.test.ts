@@ -54,7 +54,7 @@ function deps(): OrchestratorDeps {
     nativeToolRegistry: fakeNativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
   };
 }
 
@@ -81,7 +81,7 @@ test('the built bundle exposes the orchestrator as its raw + bare agent', () => 
     deps(),
   );
   assert.equal(built.bundle.raw, built.orchestrator);
-  // No verifier bundle in deps → the chatAgent is the Orchestrator behind the
+  // No fact check bundle in deps → the chatAgent is the Orchestrator behind the
   // two layers every agent has (#2045 speaker, #2046 identity guard).
   assert.deepEqual(speakerOf(built.bundle.agent), {
     kind: 'agent',

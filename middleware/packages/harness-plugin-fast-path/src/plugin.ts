@@ -1,10 +1,10 @@
 import {
   DECISION_MODEL_SERVICE_NAME,
-  PRIVACY_FORCE_GUARDED_ENV_VAR,
+  PRIVACY_FORCE_SHIELDED_ENV_VAR,
   type DecisionModelService,
   PRIVACY_REDACT_SERVICE_NAME,
   type PluginContext,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 
 import { createFastPathService, FAST_PATH_SERVICE } from './service.js';
@@ -28,8 +28,8 @@ export interface FastPathPluginHandle {
 export async function activate(ctx: PluginContext): Promise<FastPathPluginHandle> {
   ctx.log('activating fast-path');
   const services = ctx.services as PluginContext['services'] | undefined;
-  const privacyGuard = (): PrivacyGuardService | undefined =>
-    services?.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME);
+  const privacyShield = (): PrivacyShieldService | undefined =>
+    services?.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME);
   const toolsAccessor = ctx.tools as PluginContext['tools'] | undefined;
   const invoke = toolsAccessor?.invoke?.bind(toolsAccessor);
   const service = createFastPathService({
@@ -40,8 +40,8 @@ export async function activate(ctx: PluginContext): Promise<FastPathPluginHandle
     // ONE tenant-wide plan file for every Agent: the plugin-wide tree, not
     // the per-Agent view (which resolves by the active turn's Agent)
     ...(ctx.memory ? { memory: ctx.memory.pluginWide ?? ctx.memory } : {}),
-    privacyGuard,
-    privacyForced: () => process.env[PRIVACY_FORCE_GUARDED_ENV_VAR] === 'true' && privacyGuard() === undefined,
+    privacyShield,
+    privacyForced: () => process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] === 'true' && privacyShield() === undefined,
     // lazily per turn: a decision-model plugin may come up (or go) later
     decisionModel: () => services?.getOptional?.<DecisionModelService>(DECISION_MODEL_SERVICE_NAME),
     log: (m) => ctx.log(m),

@@ -15,21 +15,21 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { PrivacyGuardService, PromptPiiDetector } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PromptPiiDetector } from '@idaria/plugin-api';
 import { createPrivacyTurnHandle } from '@idaria/orchestrator/dist/privacyHandle.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   baselineHasIdentityPii,
   createBaselineDetector,
   createC1StubDetector,
   dedupSpans,
   maskPrompt,
-} from '@idaria/plugin-privacy-guard/dist/promptMask.js';
-import { findIdentityLeaks } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
+} from '@idaria/plugin-privacy-shield/dist/promptMask.js';
+import { findIdentityLeaks } from '@idaria/plugin-privacy-shield/dist/v4/onTheWire.js';
 import {
   createPromptPseudonymMap,
   resolvePseudonyms,
-} from '@idaria/plugin-privacy-guard/dist/v4/pseudonym.js';
+} from '@idaria/plugin-privacy-shield/dist/v4/pseudonym.js';
 
 const RFC_PROMPT =
   'What should we pay Anna Schmidt (32, lives at Bahnhofstr. 5, 60311 Frankfurt) ' +
@@ -613,7 +613,7 @@ describe('C0 precision on the committed negatives (#482 no-regression guard)', (
     dirname(fileURLToPath(import.meta.url)),
     '..',
     'packages',
-    'harness-plugin-privacy-guard',
+    'harness-plugin-privacy-shield',
     'src',
     'validation',
     'fixtures',
@@ -649,21 +649,21 @@ describe('C0 precision on the committed negatives (#482 no-regression guard)', (
   }
 });
 
-describe('PrivacyGuardService.maskUserPrompt', () => {
+describe('PrivacyShieldService.maskUserPrompt', () => {
   const req = (turnId: string) => ({ sessionId: 's', turnId, text: RFC_PROMPT });
 
   it('reports disabled without a readConfig (flag-off ⇒ byte-identical path)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     assert.deepEqual(await svc.maskUserPrompt!(req('t-off')), { outcome: 'disabled' });
   });
 
   it('reports disabled when the flag is off/unset', async () => {
-    const svc = createPrivacyGuardService({ readConfig: () => 'off' });
+    const svc = createPrivacyShieldService({ readConfig: () => 'off' });
     assert.deepEqual(await svc.maskUserPrompt!(req('t-off2')), { outcome: 'disabled' });
   });
 
   it('masks when the flag is on; wire text carries zero detected real values', async () => {
-    const svc = createPrivacyGuardService({ readConfig: () => 'on' });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on' });
     const result = await svc.maskUserPrompt!(req('t-on'));
     assert.equal(result.outcome, 'masked');
     if (result.outcome !== 'masked') return;
@@ -678,7 +678,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
   });
 
   it('restores surrogates in the answer and surfaces spans in the receipt', async () => {
-    const svc = createPrivacyGuardService({ readConfig: () => 'on' });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on' });
     const masked = await svc.maskUserPrompt!(req('t-restore'));
     assert.equal(masked.outcome, 'masked');
     if (masked.outcome !== 'masked') return;
@@ -696,7 +696,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
   });
 
   it('shares one surrogate map across repeated calls in a turn', async () => {
-    const svc = createPrivacyGuardService({ readConfig: () => 'on' });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on' });
     const a = await svc.maskUserPrompt!({
       sessionId: 's',
       turnId: 't-shared',
@@ -724,7 +724,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
         throw new Error('transformer down');
       },
     };
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: () => 'on',
       c1Detector: throwingC1,
     });
@@ -740,7 +740,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
   });
 
   it('uses C1 spans when the detector works (stub seam contract)', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: () => 'on',
       c1Detector: createC1StubDetector(),
     });
@@ -774,7 +774,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
 
     it('calls the sidecar once for repeated identical text in one turn', async () => {
       const c1 = countingC1();
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: c1.detector,
       });
@@ -786,7 +786,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
 
     it('still calls the sidecar for DIFFERENT text in the same turn', async () => {
       const c1 = countingC1();
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: c1.detector,
       });
@@ -818,7 +818,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
           throw new Error('sidecar timed out after 15000ms');
         },
       };
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: failing,
       });
@@ -850,7 +850,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
           throw new Error('sidecar timed out after 15000ms');
         },
       };
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: failing,
       });
@@ -884,7 +884,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
           return [];
         },
       };
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: flaky,
       });
@@ -902,7 +902,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
 
     it('does not reuse one turn cache for another turn', async () => {
       const c1 = countingC1();
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: c1.detector,
       });
@@ -913,7 +913,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
 
     it('drops cached spans at finalizeTurn (they carry real PII)', async () => {
       const c1 = countingC1();
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: () => 'on',
         c1Detector: c1.detector,
       });
@@ -930,7 +930,7 @@ describe('PrivacyGuardService.maskUserPrompt', () => {
 });
 
 describe('PrivacyTurnHandle prompt-mask delegation', () => {
-  function stubService(overrides: Partial<PrivacyGuardService>): PrivacyGuardService {
+  function stubService(overrides: Partial<PrivacyShieldService>): PrivacyShieldService {
     return {
       internToolResultV4: async () => ({ digestText: '', datasetId: 'ds' }),
       recordBypassedTool: async () => undefined,

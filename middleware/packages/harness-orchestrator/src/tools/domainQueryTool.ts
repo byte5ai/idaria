@@ -17,11 +17,11 @@ export interface AskObserver {
     isError: boolean;
     /** #130 — present when the bridge ran an optional output Zod schema
      * on the tool's return value and it failed. RunTraceCollector copies
-     * the issues onto the RunToolCall so the verifier can pick them up. */
+     * the issues onto the RunToolCall so the fact check can pick them up. */
     postcondition?: {
       issues: readonly string[];
     };
-    /** The call did not run in this pass: a verifier re-entry handed back
+    /** The call did not run in this pass: a fact check re-entry handed back
      *  the first run's result (`toolReplayLedger.ts`). RunTraceCollector
      *  copies it onto the RunToolCall. */
     replayed?: boolean;

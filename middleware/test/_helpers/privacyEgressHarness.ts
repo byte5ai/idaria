@@ -1,6 +1,6 @@
 /**
- * Shared harness for the verifier's privacy hand-over tests against the REAL
- * Orchestrator and the REAL privacy-guard service: a recording provider for
+ * Shared harness for the fact check's privacy hand-over tests against the REAL
+ * Orchestrator and the REAL privacy-shield service: a recording provider for
  * the turn's own model, a finalize-counting privacy service and a turn
  * receipt store that records what it persists.
  */
@@ -16,10 +16,10 @@ import {
   type ChatStreamEvent,
 } from '@idaria/orchestrator';
 import type {
-  PrivacyGuardService,
+  PrivacyShieldService,
   TurnReceiptRecordInput,
 } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from './kernelBuiltHolders.js';
 
 const providerCapabilities = {
@@ -39,20 +39,20 @@ export const SURROGATE_EMAIL = /[a-z]+\.[a-z]+@example\.net/;
 /** Any e-mail address in a serialized request. */
 const ANY_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
-/** The real privacy-guard service with `finalizeTurn` counted. */
+/** The real privacy-shield service with `finalizeTurn` counted. */
 export function countingService(
   maskUserPrompt = true,
-  overrides: Partial<PrivacyGuardService> = {},
+  overrides: Partial<PrivacyShieldService> = {},
 ): {
-  service: PrivacyGuardService;
+  service: PrivacyShieldService;
   finalizeCalls: () => number;
 } {
-  const inner = createPrivacyGuardService({
+  const inner = createPrivacyShieldService({
     readConfig: (key: string) =>
       key === 'mask_user_prompt' && maskUserPrompt ? 'on' : undefined,
   });
   let calls = 0;
-  const service: PrivacyGuardService = {
+  const service: PrivacyShieldService = {
     ...inner,
     ...overrides,
     finalizeTurn: async (turnId, turnInput) => {
@@ -114,7 +114,7 @@ const sessionLogger = {
 } as unknown as OrchestratorOptions['sessionLogger'];
 
 export function buildOrch(opts: {
-  readonly service: PrivacyGuardService;
+  readonly service: PrivacyShieldService;
   readonly provider: LlmProvider;
   readonly recorded?: TurnReceiptRecordInput[];
   readonly domainTools?: OrchestratorOptions['domainTools'];
@@ -127,7 +127,7 @@ export function buildOrch(opts: {
     domainTools: opts.domainTools ?? [],
     nativeToolRegistry: new NativeToolRegistry(),
     sessionLogger,
-    privacyGuard: () => opts.service,
+    privacyShield: () => opts.service,
     turnReceiptStore: () => ({
       record: async (entry: TurnReceiptRecordInput) => {
         opts.recorded?.push(entry);

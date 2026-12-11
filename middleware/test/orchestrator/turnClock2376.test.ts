@@ -136,7 +136,7 @@ describe('#2376 · the orchestrator sends the time only in its uncached date blo
       nativeToolRegistry: new NativeToolRegistry(),
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
     };
     const built = buildOrchestratorForAgent(
       { agentId: 'solo', model: 'test', maxTokens: 256, maxToolIterations: 2 },

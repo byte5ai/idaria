@@ -157,7 +157,7 @@ export function guardTurnInputOrigin<T extends Pick<ChatTurnInput, 'origin' | 'c
  *  - an `origin` / `channelIdentity` of a channel the plugin does not hold
  *    (ADR-0302, {@link guardTurnInputOrigin});
  *  - `fastLaneCall`: the kernel's fast-lane wrapper sets it below this facade,
- *    no plugin does (the verifier counts it as evidence);
+ *    no plugin does (the fact check counts it as evidence);
  *  - `userId`, unless the plugin is a channel plugin that holds the channel
  *    of the turn: the origin or channel identity it states passed the check,
  *    or it states neither (the turn is its own channel's). Otherwise the

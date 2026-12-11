@@ -37,7 +37,7 @@ import { LabelledMemoryStore } from '../../packages/harness-orchestrator/src/dis
 import { MemoryBinder } from '../../packages/harness-orchestrator/src/memoryBinder.js';
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
 import { scriptedModel, text, toolCalls, verifiedTurn } from '../_helpers/replayTurnFixture.js';
-import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
+import { approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_DM = 'teams:dm-hr';
@@ -333,7 +333,7 @@ describe('memory through the real orchestrator', () => {
     assert.equal((result as { recalled?: unknown }).recalled, undefined);
   });
 
-  it('a verifier re-entry that replays the memory read keeps the note\'s labels', async () => {
+  it('a fact check re-entry that replays the memory read keeps the note\'s labels', async () => {
     const narrow = unionLabels([hrContext]);
     const { port } = fakePort([['memory_file', '/memories/p.md', narrow]]);
     const memory = new InMemoryMemoryStore();

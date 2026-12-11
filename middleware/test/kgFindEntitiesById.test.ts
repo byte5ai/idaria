@@ -29,7 +29,7 @@ runFindEntitiesByIdContract('InMemoryKnowledgeGraph', () => {
   return graph;
 });
 
-// The verifier gets the knowledge graph through the orchestrator-extras
+// The fact check gets the knowledge graph through the orchestrator-extras
 // decorators. `findEntities` must reach the backend with `id` intact — a
 // wrapper that rebuilt the options field by field would silently drop it and
 // turn the exact lookup back into a model-wide one.

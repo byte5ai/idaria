@@ -2,12 +2,12 @@
  * ADR-0195 (#2239) — `Orchestrator.cliTurnPrivacy`, the shield a CLI turn
  * gets: the v4 tools are served by the handle, a data tool runs on the user's
  * values and its echo is masked again, the render swaps in the server answer,
- * and no guard means no shield (the CLI agent then refuses a guarded turn).
+ * and no guard means no shield (the CLI agent then refuses a shielded turn).
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
@@ -18,7 +18,7 @@ import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 const REAL = 'Projekt Falkenstein';
 const PLACEHOLDER = 'PLATZHALTER-CUSTOM-1';
 
-function service(log: string[]): PrivacyGuardService {
+function service(log: string[]): PrivacyShieldService {
   return {
     v4ToolSpecs: () => [
       { name: 'v4_render_answer', description: 'render', input_schema: { type: 'object', properties: {} } },
@@ -35,10 +35,10 @@ function service(log: string[]): PrivacyGuardService {
       log.push('finalize');
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
-function orchestrator(guard: PrivacyGuardService | undefined): Orchestrator {
+function orchestrator(guard: PrivacyShieldService | undefined): Orchestrator {
   return new Orchestrator({
     provider: scriptedModel([text('ok')]).provider,
     model: 'test',
@@ -47,12 +47,12 @@ function orchestrator(guard: PrivacyGuardService | undefined): Orchestrator {
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     agentId: 'mira',
-    privacyGuard: () => guard,
+    privacyShield: () => guard,
   } as unknown as OrchestratorOptions);
 }
 
 describe('Orchestrator.cliTurnPrivacy (ADR-0195)', () => {
-  it('is undefined without a privacy guard', () => {
+  it('is undefined without a privacy shield', () => {
     assert.equal(orchestrator(undefined).cliTurnPrivacy({ userMessage: 'x' }, 't0', 'sonnet'), undefined);
   });
 

@@ -2,7 +2,7 @@
  * ADR-0044 — the plan runner gets the bounded `knowledgeGraph@1` and
  * `processMemory@1`, not the raw services. Its hooks run inside a turn with a
  * bound graph boundary and touch only the turn's own plans, so the whole
- * lifecycle (plan, step progress, turn end, verifier block) keeps working
+ * lifecycle (plan, step progress, turn end, fact check block) keeps working
  * through the bounded form, and a process of another agent is not reused.
  */
 import { strict as assert } from 'node:assert';
@@ -79,7 +79,7 @@ describe('ADR-0044 · the plan runner through the bounded graph services', () =>
     ['off / enforce', USER],
     ['enforce-strict', STRICT],
   ] as const) {
-    it(`${label}: plans, advances, finishes and records a verifier block on its own plan`, async () => {
+    it(`${label}: plans, advances, finishes and records a fact check block on its own plan`, async () => {
       const { raw, hooks, handle } = await planRunner();
       await inTurn(bound, async () => {
         await hooks.get('onBeforeTurn')!(hookCtx, { userMessage: 'Bitte in Schritten', planHint: 'plan' });
@@ -89,7 +89,7 @@ describe('ADR-0044 · the plan runner through the bounded graph services', () =>
           assistantAnswer: 'Fertig.',
         });
         assert.ok(annotation, 'the final plan snapshot');
-        await hooks.get('onVerifierBlocked')!(hookCtx, { blockReason: 'contradiction' });
+        await hooks.get('onFactCheckBlocked')!(hookCtx, { blockReason: 'contradiction' });
       });
       const plan = await raw.getPlan(planNodeId('t-1'));
       assert.equal(plan?.props['scope'], 'atlas::web-1');

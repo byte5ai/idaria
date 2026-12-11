@@ -406,13 +406,13 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
         }
       }
       // Live apply: reactivate every touched plugin so it re-reads config.
-      // The orchestrator captures the verifier's and extras' services in its
+      // The orchestrator captures the fact check's and extras' services in its
       // own activate(), so it goes last (#1394) — otherwise the first key save
       // on a fresh stack left it holding extras' key-less boot instances (fact
       // extraction off until a restart).
       if (deps.reactivate) {
         // #2240 / ADR-0215 — the key sits in the kernel scope only, but the
-        // agent runtime, the verifier and extras each built a provider from it
+        // agent runtime, the fact check and extras each built a provider from it
         // at activation: a key change rebuilds every installed one, so one
         // rotation reaches all of them.
         const isInstalled = (id: string) => deps.installedRegistry.has(id);

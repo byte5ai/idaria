@@ -71,7 +71,7 @@ function deps(extra: Partial<OrchestratorDeps> = {}): OrchestratorDeps {
     nativeToolRegistry: fakeNativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: 'You are a colleague.',
     ...extra,
   } as unknown as OrchestratorDeps;

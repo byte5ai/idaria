@@ -351,8 +351,8 @@ describe('ADR-0404 — the wrap covers the whole turn', () => {
   });
 });
 
-describe('ADR-0404 — a verifier re-entry keeps throwing', () => {
-  it('a replayed tool followed by a throw rejects (the verifier falls back to the first answer)', async () => {
+describe('ADR-0404 — a fact check re-entry keeps throwing', () => {
+  it('a replayed tool followed by a throw rejects (the fact check falls back to the first answer)', async () => {
     const orch = build(
       [{ tools: ['tool_a'] }, { text: 'Erledigt.' }, { tools: ['tool_a'] }, { throws: new Error('provider exploded') }],
       [],

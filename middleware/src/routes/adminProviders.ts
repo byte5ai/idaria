@@ -153,7 +153,7 @@ async function storeProviderOAuthTokens(
     Date.now(),
   );
   if (deps.reactivate) {
-    // Capture order (#1394): the orchestrator captures the verifier's and
+    // Capture order (#1394): the orchestrator captures the fact check's and
     // extras' services in its own activate(), so it is rebuilt last.
     const installed = LLM_PLUGINS.map((d) => d.id).filter((id) =>
       deps.installedRegistry.has(id),

@@ -33,7 +33,7 @@ import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { createDomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { createPrivacyGuardService } from '../../packages/harness-plugin-privacy-guard/src/index.js';
+import { createPrivacyShieldService } from '../../packages/harness-plugin-privacy-shield/src/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const EMAIL = 'erika.mustermann@example.com';
@@ -379,7 +379,7 @@ describe('helper — a THROWING inner tool', () => {
 });
 
 /**
- * The parent side of a domain tool, with the REAL privacy-guard service: once a
+ * The parent side of a domain tool, with the REAL privacy-shield service: once a
  * helper interned a dataset, the parent hands the helper's narration on
  * through `helperResultV4`, which concatenates it unchanged. So whatever the
  * helper answers with — including the text of a failure — must already be
@@ -425,9 +425,9 @@ describe('helper bridge — no tool error text reaches the parent model', () => 
         }),
       ],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => service,
+      privacyShield: () => service,
     } as ConstructorParameters<typeof Orchestrator>[0]);
-    const service = createPrivacyGuardService();
+    const service = createPrivacyShieldService();
     await orchestrator.runTurn({ userMessage: 'Wie viel Urlaub hat das Team?' });
     return parent.seen;
   }

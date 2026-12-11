@@ -73,9 +73,9 @@ import {
   PRIVACY_FIELD_SAMPLES_SERVICE_NAME,
   PRIVACY_REDACT_SERVICE_NAME,
   type PrivacyFieldSampleService,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
-import { DATASET_TOOL } from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
+import { DATASET_TOOL } from '@idaria/plugin-privacy-shield/dist/nonPersonalFields.js';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../../auth/adminAuditLog.js';
 import { assertSignedIn } from '../../auth/signedInUser.js';
@@ -117,7 +117,7 @@ import {
   type FieldStatus,
   type ModelVerdictSummary,
 } from './engine.js';
-import { NON_PERSONAL_FIELDS_KEY, readNonPersonalFieldsConfig } from './guardConfig.js';
+import { NON_PERSONAL_FIELDS_KEY, readNonPersonalFieldsConfig } from './shieldConfig.js';
 import { baseOf, cachedVerdicts, fieldVisitorKey, isRatedPersonal, liveStatus, subjectOf } from './live.js';
 import { PREVIEW_LIMIT, fieldKeyOf, type RecomputeResult } from './recompute.js';
 import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
@@ -331,8 +331,8 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
     withDeclaration(liveStatus(candidate, config, verdicts, decision), candidate, declarations, decision);
   const rawConfig = (): string | undefined =>
     readNonPersonalFieldsConfig(deps.installedRegistry, deps.catalog);
-  const guard = (): PrivacyGuardService | undefined =>
-    deps.serviceRegistry.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME);
+  const shield = (): PrivacyShieldService | undefined =>
+    deps.serviceRegistry.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME);
   /** Real values: the kernel-only service no plugin can resolve. */
   const fieldSamples = (): PrivacyFieldSampleService | undefined =>
     deps.serviceRegistry.get<PrivacyFieldSampleService>(PRIVACY_FIELD_SAMPLES_SERVICE_NAME);
@@ -539,7 +539,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         before: { [NON_PERSONAL_FIELDS_KEY]: change.before },
         after: {
           conversion: 'legacy_to_scoped',
-          plugin: change.guardId,
+          plugin: change.shieldId,
           [NON_PERSONAL_FIELDS_KEY]: change.after,
           added,
           skipped: skipped.length,
@@ -581,7 +581,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         return;
       }
       const key = fieldKeyOf(candidate);
-      const service = guard();
+      const service = shield();
       let maskedSamples: readonly string[] = candidate.maskedPreview;
       if (maskedSamples.length === 0) {
         maskedSamples = service?.maskedFieldPreview?.({ ...key, limit: PREVIEW_LIMIT }) ?? [];
@@ -752,7 +752,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
           status: shownAfter.status,
           fingerprint: candidate.fingerprint,
           ...(configChange !== undefined
-            ? { plugin: configChange.guardId, [NON_PERSONAL_FIELDS_KEY]: configChange.after }
+            ? { plugin: configChange.shieldId, [NON_PERSONAL_FIELDS_KEY]: configChange.after }
             : {}),
         },
       });

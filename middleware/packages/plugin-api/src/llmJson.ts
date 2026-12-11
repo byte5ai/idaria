@@ -1,7 +1,7 @@
 /**
  * #1527 — parse the JSON a Haiku helper call was asked to return.
  *
- * Every Haiku helper prompt (orchestrator-extras, the privacy guard) asks
+ * Every Haiku helper prompt (orchestrator-extras, the privacy shield) asks
  * for "JSON only, no markdown fence", and Haiku still often wraps the reply in a fenced ```json block,
  * sometimes with a sentence before or after it. The old per-file copies
  * only removed a fence at the very start and the very end of the reply, so

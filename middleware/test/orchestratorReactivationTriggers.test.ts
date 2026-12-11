@@ -40,7 +40,7 @@ import { createAdminSettingsRouter } from '../src/routes/adminSettings.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 const HELPER = 'ask_research_helper'; // a DB-defined helper of the fallback Agent
 
@@ -135,7 +135,7 @@ async function settingsServer(
   reactivated: string[],
 ): Promise<{ baseUrl: string; close(): Promise<void> }> {
   const registry = new InMemoryInstalledRegistry();
-  for (const id of [ORCH, VERIFIER, EXTRAS]) {
+  for (const id of [ORCH, FACT_CHECK, EXTRAS]) {
     await registry.register({
       id,
       installed_version: '0.1.0',
@@ -248,7 +248,7 @@ describe('orchestrator re-activation keeps agent tools (cluster C02)', () => {
     assertHasAgentTools(world.fallback(), 'fallback after the first key save');
     assert.equal(reactivated.at(-1), ORCH, `orchestrator rebuilt last: ${reactivated.join(', ')}`);
     assert.ok(reactivated.indexOf(EXTRAS) < reactivated.indexOf(ORCH));
-    assert.ok(reactivated.indexOf(VERIFIER) < reactivated.indexOf(ORCH));
+    assert.ok(reactivated.indexOf(FACT_CHECK) < reactivated.indexOf(ORCH));
   });
 
   it('re-binding twice is idempotent (no duplicate-name throw)', () => {

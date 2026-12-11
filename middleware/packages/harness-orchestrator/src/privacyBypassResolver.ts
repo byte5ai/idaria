@@ -19,12 +19,12 @@ import {
  *
  * A tool that already has an owner is decided by that owner alone and never
  * falls through to path 3: an ownerless kernel registration (memory,
- * `query_dataset`, …) always stays guarded, and another agent's domain tool
+ * `query_dataset`, …) always stays shielded, and another agent's domain tool
  * follows that agent's setting. Before this rule, a helper owner set to
  * `bypass`, or with a `per_tool` list naming such a tool, unmasked results
  * whose owner never opted out (#1507 security review).
  *
- * `IDARIA_PRIVACY_FORCE_GUARDED` is honoured inside
+ * `IDARIA_PRIVACY_FORCE_SHIELDED` is honoured inside
  * `resolveEffectivePrivacyMode` for every path.
  */
 export interface PrivacyBypassResolverDeps {
@@ -79,7 +79,7 @@ export function createPrivacyBypassResolver(
     if (mcp) return mcp;
     // Path 1 — a kernel registration is authoritative for its tool. With an
     // owner it follows the owner's setting; without one it is a kernel
-    // meta-tool and stays guarded.
+    // meta-tool and stays shielded.
     const reg = deps.nativeTool(toolName);
     if (reg !== undefined) {
       if (reg.agentId !== undefined && reg.readConfig !== undefined) {

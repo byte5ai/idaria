@@ -31,7 +31,7 @@ import {
 } from '../src/platform/providerAssignment.js';
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 
 async function makeDeps(
@@ -178,20 +178,20 @@ describe('autoAssignSubscriptionCli (OM-79)', () => {
   it('switches every installed LLM plugin that is still on the credential-less default', async () => {
     const { registry, reactivated, deps } = await makeDeps([
       { id: ORCH, config: {} },
-      { id: VERIFIER, config: {} },
+      { id: FACT_CHECK, config: {} },
       { id: EXTRAS, config: {} },
     ]);
 
     const outcome = await autoAssignSubscriptionCli(deps);
 
     assert.deepEqual([...outcome.assigned].sort(), [EXTRAS, ORCH].sort());
-    // #1583 — the verifier cannot run on the subscription CLI; the hand-off
+    // #1583 — the fact check cannot run on the subscription CLI; the hand-off
     // leaves it on its own provider instead of silently switching it off.
     assert.ok(
-      outcome.skipped.some((s) => s.pluginId === VERIFIER && s.reason === 'subscription_cli_unsupported'),
+      outcome.skipped.some((s) => s.pluginId === FACT_CHECK && s.reason === 'subscription_cli_unsupported'),
       JSON.stringify(outcome.skipped),
     );
-    assert.equal(registry.get(VERIFIER)?.config?.['llm_provider'], undefined);
+    assert.equal(registry.get(FACT_CHECK)?.config?.['llm_provider'], undefined);
     const model = defaultSubscriptionCliModel();
     assert.ok(model);
     for (const id of [ORCH, EXTRAS]) {

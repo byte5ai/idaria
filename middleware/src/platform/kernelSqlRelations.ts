@@ -229,8 +229,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'update_audit',
   'users',
   'users_set_updated_at',
-  'verifier_contradictions',
-  'verifier_verdicts',
+  'fact_check_contradictions',
+  'fact_check_verdicts',
 ]);
 
 /**

@@ -244,7 +244,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     nativeToolRegistry: nativeTools,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
     isEngineDrivenConversation: (slug: string, channelType: string, conversationId: string) =>
       runtimeLookup().isEngineDriven(slug, channelType, conversationId),

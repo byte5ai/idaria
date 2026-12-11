@@ -1,9 +1,9 @@
 /**
  * ADR 0424 — a deterministic checker that reads HR records through `hrReader`,
- * as the kernel hands one to the verifier for readers who hold the HR scope.
+ * as the kernel hands one to the fact check for readers who hold the HR scope.
  * Tests of HR checks use it in place of the kernel's scoped reader.
  */
-import type { DeterministicChecker, OdooReader } from '@idaria/verifier';
+import type { DeterministicChecker, OdooReader } from '@idaria/fact-check';
 
 type Ctx = Parameters<DeterministicChecker['check']>[1];
 

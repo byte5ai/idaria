@@ -1,14 +1,14 @@
 /**
  * Golden-set regression eval CLI — #129. `npm run eval:golden`.
  *
- * Runs the frozen corpus through a REAL VerifierPipeline built on the pinned
+ * Runs the frozen corpus through a REAL FactCheckPipeline built on the pinned
  * model and exits non-zero on any post-majority verdict-class mismatch. It is
  * deliberately OUTSIDE the `test/**\/*.test.ts` glob so `npm test` never needs a
  * key; the harness logic it relies on is unit-tested in
  * `test/goldenRunner.test.ts`.
  *
- * Model pinned: the verifier's stochastic stages (ClaimExtractor, EvidenceJudge)
- * run on VERIFIER_MODEL — so THAT is the honest thing to regression-test here,
+ * Model pinned: the fact check's stochastic stages (ClaimExtractor, EvidenceJudge)
+ * run on FACT_CHECK_MODEL — so THAT is the honest thing to regression-test here,
  * not ORCHESTRATOR_MODEL, which these stages never call. Override with
  * GOLDEN_MODEL. Default mirrors config.ts (`claude-haiku-4-5-20251001`).
  * Full-turn generation eval against the orchestrator model is v2 (see README).
@@ -33,7 +33,7 @@ import {
   type GoldenEntry,
   type GoldenResult,
 } from './goldenRunner.js';
-import { buildVerifierRunOnce } from './goldenModel.js';
+import { buildFactCheckRunOnce } from './goldenModel.js';
 
 const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
 
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  const model = process.env.GOLDEN_MODEL ?? process.env.VERIFIER_MODEL ?? DEFAULT_MODEL;
+  const model = process.env.GOLDEN_MODEL ?? process.env.FACT_CHECK_MODEL ?? DEFAULT_MODEL;
   const entries = loadCorpus();
   console.log(
     `golden-eval: ${entries.length} corpus entries against model=${model}\n`,
@@ -92,7 +92,7 @@ async function main(): Promise<void> {
 
   const client = createAnthropicClient({ apiKey });
   const provider = createAnthropicProvider({ client });
-  const runOnce = buildVerifierRunOnce(provider, model);
+  const runOnce = buildFactCheckRunOnce(provider, model);
 
   const results = await runCorpus(entries, runOnce);
   console.log(formatSummary(results));

@@ -7,7 +7,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import type { PrivacyGuardService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { SessionLogEntry } from '../../packages/harness-orchestrator/src/sessionLogger.js';
@@ -644,7 +644,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
     // call still runs. When that call throws, `chatStream` swaps the rendered
     // table in (`answerSource: 'privacy-render'`) — and the degraded-notice
     // expansion must not then overwrite a real answer with "your question is
-    // still unanswered". The turn stays flagged for audit/health/verifier.
+    // still unanswered". The turn stays flagged for audit/health/fact check.
     const RENDERED = '| Mitarbeiter | Urlaubstage |\n|---|---|\n| Erika Muster | 12 |';
     let stashed: PrivacyRenderedAnswer | undefined;
     const privacyService = {
@@ -678,7 +678,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
       async finalizeTurn() {
         return undefined;
       },
-    } as unknown as PrivacyGuardService;
+    } as unknown as PrivacyShieldService;
 
     const { sessionLogger } = recordingSessionLogger();
     const orchestrator = new Orchestrator({
@@ -694,7 +694,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger,
-      privacyGuard: () => privacyService,
+      privacyShield: () => privacyService,
     });
 
     const events: ChatStreamEvent[] = [];

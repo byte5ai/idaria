@@ -5,18 +5,18 @@ import { strict as assert } from 'node:assert';
 // rationale as aiDisclosure.test.ts: fields added after the last dist build.
 import {
   toSemanticAnswer,
-  verifierSummaryHasEvidence,
+  factCheckSummaryHasEvidence,
 } from '../packages/harness-channel-sdk/src/toSemanticAnswer.js';
 import type {
   ChatTurnResult,
-  VerifierResultSummary,
+  FactCheckResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
 
 const base: ChatTurnResult = { answer: 'Hallo.', toolCalls: 0, iterations: 0 };
 
-function verifierSummary(
-  overrides: Partial<VerifierResultSummary> = {},
-): VerifierResultSummary {
+function factCheckSummary(
+  overrides: Partial<FactCheckResultSummary> = {},
+): FactCheckResultSummary {
   return {
     badge: 'verified',
     status: 'approved',
@@ -30,26 +30,26 @@ function verifierSummary(
   };
 }
 
-describe('toSemanticAnswer — verifier badge gate', () => {
-  it('forwards the badge when the verifier actually checked claims', () => {
-    const sa = toSemanticAnswer({ ...base, verifier: verifierSummary() });
-    assert.deepEqual(sa.verifier, { status: 'verified' });
+describe('toSemanticAnswer — fact check badge gate', () => {
+  it('forwards the badge when the fact check actually checked claims', () => {
+    const sa = toSemanticAnswer({ ...base, factCheck: factCheckSummary() });
+    assert.deepEqual(sa.factCheck, { status: 'verified' });
   });
 
   it('suppresses the badge when zero claims were extracted (nothing was checked)', () => {
     const sa = toSemanticAnswer({
       ...base,
-      verifier: verifierSummary({ claimCount: 0 }),
+      factCheck: factCheckSummary({ claimCount: 0 }),
     });
-    assert.equal(sa.verifier, undefined);
+    assert.equal(sa.factCheck, undefined);
   });
 
   it('suppresses a pipeline failure (unavailable, nothing checked)', () => {
-    // verifierService reports a pipeline that threw as `unavailable` — that
+    // factCheckService reports a pipeline that threw as `unavailable` — that
     // must never render as "✓ Antwort geprüft", nor as any other chip.
     const sa = toSemanticAnswer({
       ...base,
-      verifier: verifierSummary({
+      factCheck: factCheckSummary({
         badge: 'unavailable',
         status: 'unavailable',
         reason: 'pipeline_error',
@@ -57,66 +57,66 @@ describe('toSemanticAnswer — verifier badge gate', () => {
         latencyMs: 0,
       }),
     });
-    assert.equal(sa.verifier, undefined);
+    assert.equal(sa.factCheck, undefined);
   });
 
   it('never forwards the unverified / unavailable badges to a connector', () => {
     for (const summary of [
-      verifierSummary({ badge: 'unverified', status: 'skipped', reason: 'no_trigger', claimCount: 0 }),
-      verifierSummary({ badge: 'unavailable', status: 'unavailable', reason: 'extractor_error', claimCount: 0 }),
+      factCheckSummary({ badge: 'unverified', status: 'skipped', reason: 'no_trigger', claimCount: 0 }),
+      factCheckSummary({ badge: 'unavailable', status: 'unavailable', reason: 'extractor_error', claimCount: 0 }),
       // Defensive: the gate is not a claim count alone. A summary claiming
       // checked claims but carrying a no-evidence badge or status still gets
       // no chip — the connector wire union has no value for it.
-      verifierSummary({ badge: 'unverified', status: 'skipped', claimCount: 3 }),
-      verifierSummary({ badge: 'verified', status: 'skipped', claimCount: 3 }),
-      verifierSummary({ badge: 'verified', status: 'unavailable', claimCount: 3 }),
+      factCheckSummary({ badge: 'unverified', status: 'skipped', claimCount: 3 }),
+      factCheckSummary({ badge: 'verified', status: 'skipped', claimCount: 3 }),
+      factCheckSummary({ badge: 'verified', status: 'unavailable', claimCount: 3 }),
     ]) {
-      const sa = toSemanticAnswer({ ...base, verifier: summary });
-      assert.equal(sa.verifier, undefined, `${summary.status}/${summary.badge}`);
+      const sa = toSemanticAnswer({ ...base, factCheck: summary });
+      assert.equal(sa.factCheck, undefined, `${summary.status}/${summary.badge}`);
     }
   });
 
   it('keeps corrected/failed badges as long as claims were checked', () => {
     const sa = toSemanticAnswer({
       ...base,
-      verifier: verifierSummary({ badge: 'corrected', retryCount: 1 }),
+      factCheck: factCheckSummary({ badge: 'corrected', retryCount: 1 }),
     });
-    assert.deepEqual(sa.verifier, { status: 'corrected' });
+    assert.deepEqual(sa.factCheck, { status: 'corrected' });
     const failed = toSemanticAnswer({
       ...base,
-      verifier: verifierSummary({ badge: 'failed', status: 'blocked', contradictionCount: 1 }),
+      factCheck: factCheckSummary({ badge: 'failed', status: 'blocked', contradictionCount: 1 }),
     });
-    assert.deepEqual(failed.verifier, { status: 'failed' });
+    assert.deepEqual(failed.factCheck, { status: 'failed' });
   });
 
   it('forwards partial for an answer checked only in part', () => {
     const sa = toSemanticAnswer({
       ...base,
-      verifier: verifierSummary({
+      factCheck: factCheckSummary({
         badge: 'partial',
         status: 'approved_with_disclaimer',
         unverifiedCount: 1,
         uncheckedCount: 1,
       }),
     });
-    assert.deepEqual(sa.verifier, { status: 'partial' });
+    assert.deepEqual(sa.factCheck, { status: 'partial' });
   });
 
   it('never forwards a badge the summary counts do not back', () => {
     for (const summary of [
       // Green needs every claim confirmed on an approved verdict.
-      verifierSummary({ badge: 'verified', unverifiedCount: 1 }),
-      verifierSummary({ badge: 'verified', status: 'approved_with_disclaimer', unverifiedCount: 1 }),
+      factCheckSummary({ badge: 'verified', unverifiedCount: 1 }),
+      factCheckSummary({ badge: 'verified', status: 'approved_with_disclaimer', unverifiedCount: 1 }),
       // Claims were checked, but none was confirmed.
-      verifierSummary({ badge: 'partial', status: 'approved_with_disclaimer', unverifiedCount: 2 }),
-      verifierSummary({ badge: 'corrected', status: 'approved_with_disclaimer', unverifiedCount: 2, retryCount: 1 }),
+      factCheckSummary({ badge: 'partial', status: 'approved_with_disclaimer', unverifiedCount: 2 }),
+      factCheckSummary({ badge: 'corrected', status: 'approved_with_disclaimer', unverifiedCount: 2, retryCount: 1 }),
       // Blocked without a contradiction settles nothing.
-      verifierSummary({ badge: 'failed', status: 'blocked', unverifiedCount: 2 }),
+      factCheckSummary({ badge: 'failed', status: 'blocked', unverifiedCount: 2 }),
       // A corrected answer is not still contradicted.
-      verifierSummary({ badge: 'corrected', status: 'blocked', contradictionCount: 1, retryCount: 1 }),
+      factCheckSummary({ badge: 'corrected', status: 'blocked', contradictionCount: 1, retryCount: 1 }),
       // Corrected, like verified, needs every claim confirmed: a retry that
       // confirmed one claim and left three unchecked is only partly verified.
-      verifierSummary({
+      factCheckSummary({
         badge: 'corrected',
         status: 'approved_with_disclaimer',
         claimCount: 4,
@@ -125,19 +125,19 @@ describe('toSemanticAnswer — verifier badge gate', () => {
         retryCount: 1,
       }),
     ]) {
-      const sa = toSemanticAnswer({ ...base, verifier: summary });
-      assert.equal(sa.verifier, undefined, JSON.stringify(summary));
+      const sa = toSemanticAnswer({ ...base, factCheck: summary });
+      assert.equal(sa.factCheck, undefined, JSON.stringify(summary));
     }
   });
 
   it('never forwards a badge whose counts contradict each other', () => {
-    // The verifier never builds such a summary; one from elsewhere (a foreign
+    // The fact check never builds such a summary; one from elsewhere (a foreign
     // ChatAgent) backs no badge, however its badge and status read.
-    const inconsistent: VerifierResultSummary[] = [
+    const inconsistent: FactCheckResultSummary[] = [
       // Every claim confirmed, yet one unchecked and one not covered.
-      verifierSummary({ claimCount: 1, uncheckedCount: 1, uncoveredCount: 1 }),
+      factCheckSummary({ claimCount: 1, uncheckedCount: 1, uncoveredCount: 1 }),
       // More coverage entries than unchecked claims.
-      verifierSummary({
+      factCheckSummary({
         badge: 'partial',
         status: 'approved_with_disclaimer',
         claimCount: 3,
@@ -146,7 +146,7 @@ describe('toSemanticAnswer — verifier badge gate', () => {
         uncoveredCount: 1,
       }),
       // More contradicted and unconfirmed claims than claims.
-      verifierSummary({
+      factCheckSummary({
         badge: 'failed',
         status: 'blocked',
         claimCount: 1,
@@ -154,11 +154,11 @@ describe('toSemanticAnswer — verifier badge gate', () => {
         unverifiedCount: 1,
       }),
       // Counts that are not nonnegative integers.
-      verifierSummary({ claimCount: 1.5 }),
-      verifierSummary({ claimCount: Number.NaN }),
-      verifierSummary({ contradictionCount: -1 }),
-      verifierSummary({ uncheckedCount: 0.5, unverifiedCount: 1, status: 'approved_with_disclaimer', badge: 'partial' }),
-      verifierSummary({ unverifiedCount: '0' as unknown as number }),
+      factCheckSummary({ claimCount: 1.5 }),
+      factCheckSummary({ claimCount: Number.NaN }),
+      factCheckSummary({ contradictionCount: -1 }),
+      factCheckSummary({ uncheckedCount: 0.5, unverifiedCount: 1, status: 'approved_with_disclaimer', badge: 'partial' }),
+      factCheckSummary({ unverifiedCount: '0' as unknown as number }),
       // Required counts missing: never read as 0.
       {
         badge: 'verified',
@@ -167,12 +167,12 @@ describe('toSemanticAnswer — verifier badge gate', () => {
         retryCount: 0,
         latencyMs: 1,
         mode: 'enforce',
-      } as unknown as VerifierResultSummary,
+      } as unknown as FactCheckResultSummary,
     ];
     for (const summary of inconsistent) {
-      assert.equal(verifierSummaryHasEvidence(summary), false, JSON.stringify(summary));
-      const sa = toSemanticAnswer({ ...base, verifier: summary });
-      assert.equal(sa.verifier, undefined, JSON.stringify(summary));
+      assert.equal(factCheckSummaryHasEvidence(summary), false, JSON.stringify(summary));
+      const sa = toSemanticAnswer({ ...base, factCheck: summary });
+      assert.equal(sa.factCheck, undefined, JSON.stringify(summary));
     }
   });
 });

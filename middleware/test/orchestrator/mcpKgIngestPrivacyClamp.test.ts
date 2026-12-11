@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
@@ -17,18 +17,18 @@ import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
  *
  * A server flagged for KG ingestion stores a value-free digest of each result,
  * and the raw result only while its operator `privacy_bypass` is in force.
- * `IDARIA_PRIVACY_FORCE_GUARDED=true` clamps every bypass back to guarded, so
+ * `IDARIA_PRIVACY_FORCE_SHIELDED=true` clamps every bypass back to guarded, so
  * the ingest branch must store the digest too: a stored raw result would reach
  * recall, the relevance judge and the embedder unmasked later on.
  *
- * Drives the real `Orchestrator` through the real `privacyGuard` seam and reads
+ * Drives the real `Orchestrator` through the real `privacyShield` seam and reads
  * the `rationale` handed to `createMemorableKnowledge`. All values are synthetic.
  */
 
 const SERVER_ID = 'srv-crm';
 const EMAIL = 'erika.mustermann@example.com';
 const RAW_RESULT = JSON.stringify({ customer: 'K-1001', email: EMAIL });
-const CLAMP = 'IDARIA_PRIVACY_FORCE_GUARDED';
+const CLAMP = 'IDARIA_PRIVACY_FORCE_SHIELDED';
 
 const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 
@@ -73,7 +73,7 @@ const done = {
   usage,
 } as unknown as LlmResponse;
 
-function maskingPrivacyService(): PrivacyGuardService {
+function maskingPrivacyService(): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       return {
@@ -97,7 +97,7 @@ function maskingPrivacyService(): PrivacyGuardService {
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 /** Runs one turn that calls the ingest-flagged MCP tool; returns the stored
@@ -142,7 +142,7 @@ async function ingestOneResult(
     domainTools: [crm],
     nativeToolRegistry: new NativeToolRegistry(),
     knowledgeGraph,
-    privacyGuard: () => privacy,
+    privacyShield: () => privacy,
     // ADR-0428 — the agent's automatic memory switch.
     memoryExtractionAllowed: () => Promise.resolve(autoMemory),
   } as OrchestratorOptions);

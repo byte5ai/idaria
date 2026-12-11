@@ -25,7 +25,7 @@ import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
  */
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 
 interface Harness {
@@ -136,7 +136,7 @@ describe('admin settings route — GET /', () => {
   });
 
   it('exposes the shared Anthropic key as an installed secret when all scopes are present', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const body = await getSettings(h);
     assert.ok(body.vault_available);
     const key = findSetting(body, 'ANTHROPIC_API_KEY');
@@ -147,14 +147,14 @@ describe('admin settings route — GET /', () => {
 
   it('flags the key not-installed when the kernel scope plugin is missing', async () => {
     // ADR-0215 — only the kernel scope (`@idaria/orchestrator`) is written.
-    h = await makeHarness([{ id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: FACT_CHECK }, { id: EXTRAS }]);
     const body = await getSettings(h);
     const key = findSetting(body, 'ANTHROPIC_API_KEY');
     assert.equal(key?.installed, false);
   });
 
   it('reports secret set/unset without leaking the value', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, {
       [providerApiKeyVaultKey('anthropic')]: 'sk-ant-supersecret',
     });
@@ -172,45 +172,45 @@ describe('admin settings route — PATCH /', () => {
   });
 
   it('writes the Anthropic secret to the kernel scope only and rebuilds every LLM plugin (ADR-0215)', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' },
     ]);
     assert.equal(status, 200);
     assert.ok((await h.vault.listKeys(ORCH)).includes(providerApiKeyVaultKey('anthropic')));
-    for (const scope of [VERIFIER, EXTRAS]) {
+    for (const scope of [FACT_CHECK, EXTRAS]) {
       assert.deepEqual(await h.vault.listKeys(scope), [], `no copy in ${scope}`);
     }
-    assert.deepEqual(h.reactivated.sort(), [ORCH, EXTRAS, VERIFIER].sort());
+    assert.deepEqual(h.reactivated.sort(), [ORCH, EXTRAS, FACT_CHECK].sort());
   });
 
-  // #1394 case 2 — the orchestrator captures extras' and the verifier's
+  // #1394 case 2 — the orchestrator captures extras' and the fact check's
   // services in its own activate(). Catalog order (orchestrator first) left it
   // holding extras' key-less boot instances after the first key save.
-  it('rebuilds the verifier and extras BEFORE the orchestrator that captures them', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+  it('rebuilds the fact check and extras BEFORE the orchestrator that captures them', async () => {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' },
     ]);
     assert.equal(status, 200);
-    assert.deepEqual(h.reactivated, [VERIFIER, EXTRAS, ORCH]);
+    assert.deepEqual(h.reactivated, [FACT_CHECK, EXTRAS, ORCH]);
   });
 
   it('writes the Mistral secret to the kernel scope and accepts a key with no special prefix', async () => {
     // Mistral keys have no public sk-/sk-ant- prefix, so the handler must NOT
     // prefix-validate them — any non-empty value is accepted and lands in
     // provider:mistral/api_key of the kernel scope.
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, body } = await patch(h, [
       { key: 'MISTRAL_API_KEY', value: 'aB3xY7qP9random32charMistralKeyValue' },
     ]);
     assert.equal(status, 200, JSON.stringify(body));
     assert.ok((await h.vault.listKeys(ORCH)).includes(providerApiKeyVaultKey('mistral')));
-    assert.deepEqual(h.reactivated.sort(), [ORCH, EXTRAS, VERIFIER].sort());
+    assert.deepEqual(h.reactivated.sort(), [ORCH, EXTRAS, FACT_CHECK].sort());
   });
 
   it('exposes the Mistral key as set/unset without leaking its value', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, {
       [providerApiKeyVaultKey('mistral')]: 'mistral-super-secret-value',
     });
@@ -227,8 +227,8 @@ describe('admin settings route — PATCH /', () => {
     // legacy key and the revoke is ineffective (Forge S4a #1).
     const legacy = legacyProviderApiKeyVaultKey('anthropic');
     assert.ok(legacy !== undefined);
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
-    for (const scope of [ORCH, VERIFIER, EXTRAS]) {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
+    for (const scope of [ORCH, FACT_CHECK, EXTRAS]) {
       await h.vault.setMany(scope, {
         [providerApiKeyVaultKey('anthropic')]: 'sk-ant-canonical',
         [legacy]: 'sk-ant-legacy',
@@ -236,7 +236,7 @@ describe('admin settings route — PATCH /', () => {
     }
     const { status } = await patch(h, [{ key: 'ANTHROPIC_API_KEY', value: null }]);
     assert.equal(status, 200);
-    for (const scope of [ORCH, VERIFIER, EXTRAS]) {
+    for (const scope of [ORCH, FACT_CHECK, EXTRAS]) {
       const keys = await h.vault.listKeys(scope);
       assert.ok(
         !keys.includes(providerApiKeyVaultKey('anthropic')),
@@ -247,7 +247,7 @@ describe('admin settings route — PATCH /', () => {
   });
 
   it('#2240 — a revoke also deletes the superseded copies the boot migration left', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, { [providerApiKeyVaultKey('anthropic')]: 'sk-ant-kernel' });
     await h.vault.setMany(EXTRAS, {
       'superseded:provider:anthropic/api_key': 'sk-ant-old',
@@ -262,7 +262,7 @@ describe('admin settings route — PATCH /', () => {
   it('setting the key deletes the now-redundant legacy key (convergence)', async () => {
     const legacy = legacyProviderApiKeyVaultKey('anthropic');
     assert.ok(legacy !== undefined);
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, { [legacy]: 'sk-ant-stale-legacy' });
     const { status } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'sk-ant-fresh' },
@@ -274,7 +274,7 @@ describe('admin settings route — PATCH /', () => {
   });
 
   it('rejects an Anthropic key without the sk-ant- prefix', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, body } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'nope' },
     ]);
@@ -291,7 +291,7 @@ describe('admin settings route — PATCH /', () => {
   // the key is simply not a setting this server offers — so the page's field
   // list is stale and reloading is the action that helps.
   it('errors on an unknown setting key', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, body } = await patch(h, [
       { key: 'ORCHESTRATOR_MODEL', value: 'claude-opus-4-8' },
     ]);
@@ -306,7 +306,7 @@ describe('admin settings route — PATCH /', () => {
   });
 
   it('errors when the kernel scope plugin is not installed', async () => {
-    h = await makeHarness([{ id: VERIFIER }, { id: EXTRAS }]); // orchestrator missing
+    h = await makeHarness([{ id: FACT_CHECK }, { id: EXTRAS }]); // orchestrator missing
     const { status, body } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' },
     ]);
@@ -333,7 +333,7 @@ describe('admin settings route — runtime-installed provider plugin', () => {
   // was rejected as `unknown setting` (SEIBERTGPT_API_KEY, 2026-10-09).
   it('accepts the API key of a provider registered after the router was mounted', async () => {
     const providers: Array<{ id: string; label: string }> = [];
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], providers);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], providers);
     providers.push({ id: 'seibertgpt', label: 'SeibertGPT' });
 
     const body = await getSettings(h);
@@ -349,7 +349,7 @@ describe('admin settings route — runtime-installed provider plugin', () => {
 
   it('rejects the key again once the provider is unregistered', async () => {
     const providers = [{ id: 'seibertgpt', label: 'SeibertGPT' }];
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], providers);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], providers);
     providers.length = 0;
 
     const { status, body } = await patch(h, [{ key: 'SEIBERTGPT_API_KEY', value: 'sgpt_test1234567890' }]);
@@ -369,7 +369,7 @@ describe('admin settings route — one field per keyed provider (#1331)', () => 
     body.categories.flatMap((c) => c.settings.map((s) => s.key));
 
   it('lists the built-in Mistral provider once, not twice', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], [
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], [
       { id: 'anthropic', label: 'Anthropic' },
       { id: 'openai', label: 'OpenAI' },
       { id: 'mistral', label: 'Mistral' },
@@ -380,7 +380,7 @@ describe('admin settings route — one field per keyed provider (#1331)', () => 
   });
 
   it('offers no key field for a provider that signs in without a key', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], [
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], [
       {
         id: 'claude-cli',
         label: 'Claude (subscription CLI)',
@@ -409,7 +409,7 @@ describe('admin settings route — one field per keyed provider (#1331)', () => 
   });
 
   it('keeps one field when two provider ids normalise to the same key', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], [
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], [
       { id: 'foo-bar', label: 'Foo Bar' },
       { id: 'foo_bar', label: 'Foo_Bar' },
     ]);
@@ -420,7 +420,7 @@ describe('admin settings route — one field per keyed provider (#1331)', () => 
 
 describe('admin settings route — key format checks (#1330/#1331)', () => {
   it('accepts a short gateway token for a plugin provider', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], [
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], [
       { id: 'litellm', label: 'LiteLLM' },
     ]);
     const { status } = await patch(h, [{ key: 'LITELLM_API_KEY', value: 'sk-1234' }]);
@@ -443,7 +443,7 @@ describe('admin settings route — key format checks (#1330/#1331)', () => {
   ];
   for (const c of cases) {
     it(`rejects ${c.key}=${JSON.stringify(c.value)} with ${c.code}`, async () => {
-      h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], [
+      h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], [
         { id: 'minimax', label: 'MiniMax' },
       ]);
       const { status, body } = await patch(h, [{ key: c.key, value: c.value }]);
@@ -470,7 +470,7 @@ describe('admin settings route — an unexpected write error', () => {
   });
 
   it('PATCH / answers settings.write_failed with a neutral text', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     h.vault.setMany = () => Promise.reject(new Error('internal-detail: vault file /data/vault.enc is locked'));
     const { status, body } = await patch(h, [{ key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' }]);
     assert.equal(status, 500);

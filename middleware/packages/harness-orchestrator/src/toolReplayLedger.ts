@@ -4,7 +4,7 @@
  *
  * ## The problem
  *
- * In `enforce` mode the answer verifier re-enters a turn: a borderline verdict
+ * In `enforce` mode the fact check re-enters a turn: a borderline verdict
  * draws a second sample, a contradiction a correction retry (buffered and,
  * since this ledger, streamed), a contradicting resample both. Every re-entry
  * used to be a complete fresh turn that executed whatever the model called, so
@@ -35,13 +35,13 @@
  *    seam knows the tool is read-only; any other miss is refused (the seam
  *    answers with {@link replayMissNotice}) and marks the re-entry abandoned
  *    ({@link ToolReplayLedger.abortedTool}). The orchestrator then throws
- *    {@link ToolReplayAbortError} and the verifier keeps its first answer.
+ *    {@link ToolReplayAbortError} and the fact check keeps its first answer.
  *
  * Independently of re-entries, a call whose outcome is unknown — its handler
  * threw, or its wrapper returned the withheld exception notice — is never
  * repeated identically within the request unless it is read-only: the repeat
  * is refused (`refuse-repeat`). Every turn carries a ledger for that, also
- * when no verifier is installed; such a turn-local ledger keeps no results.
+ * when no fact check is installed; such a turn-local ledger keeps no results.
  *
  * Below the seams, while a request ledger is bound, each seam runs its
  * handler through {@link runHandlerAtMostOnce}: no call beneath it is re-sent
@@ -50,7 +50,7 @@
  * ledger, which sees one handler call, could not stop.
  *
  * A request ledger also holds the request's record (`requestTurnRecord.ts`):
- * its passes offer their session-log row there, and the verifier writes the
+ * its passes offer their session-log row there, and the fact check writes the
  * row of the pass it delivers. It keeps the first run's attachment ingestion
  * too ({@link ToolReplayLedger.ingestAttachmentsOnce}): a re-entry reuses it
  * instead of importing the request's uploads again. Work that outlives the
@@ -102,7 +102,7 @@ export type ToolReplaySeam = 'orchestrator' | 'dispatch' | `helper:${string}`;
 /**
  * One helper observer event a domain-tool dispatch emitted in the first run.
  * Replayed with the domain tool's result so the re-entry's run trace — and the
- * verifier evidence read from it (inner calls, postconditions) — matches the
+ * fact check evidence read from it (inner calls, postconditions) — matches the
  * first run's. Token, phase and usage callbacks are not recorded: they are
  * liveness and cost signals of a model call the replay does not make.
  */
@@ -190,7 +190,7 @@ export class ToolReplayLedger {
   #ingestion: Promise<unknown> | undefined;
   /** The request's privacy receipts, one per pass (`requestReceipts.ts`). */
   readonly receipts = new RequestReceipts();
-  /** The request's recorded turn: the row of the pass the verifier delivers
+  /** The request's recorded turn: the row of the pass the fact check delivers
    *  (`requestTurnRecord.ts`). Used only while {@link defersTurnRecord}. */
   readonly turnRecord = new RequestTurnRecord();
   /**
@@ -210,14 +210,14 @@ export class ToolReplayLedger {
   /**
    * #1578 — true once a pass of this request folded the AI disclosure line
    * (the conversation's first turn). The fold marks the conversation seen, so
-   * without this a verifier re-entry of that first turn — the answer the
+   * without this a fact check re-entry of that first turn — the answer the
    * user actually receives — would go out unmarked. Every later pass of the
    * request folds the line too (`requestDisclosureSeen` in the orchestrator).
    */
   disclosureFolded = false;
   /**
    * #2087 — the `per_conversation` marker state as it was BEFORE this request
-   * first looked at it. Every pass of one request (a verifier correction, a
+   * first looked at it. Every pass of one request (a fact check correction, a
    * resample) decides "is the marker due" from this same state, so the answer
    * the user receives carries the marker whichever pass it comes from.
    */
@@ -243,9 +243,9 @@ export class ToolReplayLedger {
   }
 
   /**
-   * True for a request ledger — the one a verifier binds to a request it may
+   * True for a request ledger — the one a fact check binds to a request it may
    * re-enter: each pass offers its record to {@link turnRecord} instead of
-   * writing it, and the verifier commits the pass it delivers. False for a
+   * writing it, and the fact check commits the pass it delivers. False for a
    * turn-local ledger, whose turn writes its record itself.
    */
   get defersTurnRecord(): boolean {
@@ -400,7 +400,7 @@ export class ToolReplayLedger {
 /**
  * Runs one seam's tool handler (`Orchestrator.dispatchToolDeadlined`,
  * `LocalHelper.dispatch`, `ToolDispatchService.invoke`, the MCP input-card
- * replay). Inside a request a verifier bound a ledger to (`retainsResults`),
+ * replay). Inside a request a fact check bound a ledger to (`retainsResults`),
  * every call beneath the handler is sent at most once
  * (`runSendingEachCallOnce`, `toolIdempotency.ts`): the MCP client does not
  * re-send a call after a transient transport failure, which cannot tell
@@ -422,7 +422,7 @@ export function runHandlerAtMostOnce<T>(
  *
  * Everything else of the turn context carries over unchanged. Only the ledger
  * must not: the runner keeps working after the request's first run, also
- * while the verifier re-enters the request, and a request ledger in replay
+ * while the fact check re-enters the request, and a request ledger in replay
  * mode would refuse the runner's calls as misses outside the first run (and
  * abandon the re-entry running at that moment) or hand them first-run
  * results. The runner would also keep the request's raw results alive for as

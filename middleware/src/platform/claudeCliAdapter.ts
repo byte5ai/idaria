@@ -3,7 +3,7 @@
  *
  * Drives the local official `claude` CLI as a single-shot completion endpoint on
  * the operator's subscription, so high-volume tool-less calls (session summary,
- * fact extraction, classifier, verifier-judge) can run on a Claude Pro/Max plan
+ * fact extraction, classifier, fact-check-judge) can run on a Claude Pro/Max plan
  * instead of a metered API key. idaria keeps its own orchestration loop; this
  * provider only answers one prompt at a time.
  *
@@ -67,7 +67,7 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const CAPABILITIES: ProviderCapabilities = {
   // No general agent-loop tool use over this single-shot provider — that path
   // is Shape 3 (CliChatAgent owns the loop). But the FORCED single-tool
-  // structured-output pattern (verifier claimExtractor / evidenceJudge:
+  // structured-output pattern (fact check claimExtractor / evidenceJudge:
   // `toolChoice:{type:'tool'}`) IS supported via a JSON-schema prompt (below).
   tools: false,
   vision: false,
@@ -143,7 +143,7 @@ function toCliModel(model: string): string {
 }
 
 /** The FORCED single-tool structured-output pattern: `toolChoice:{type:'tool'}`
- *  naming a tool present in `tools` (the verifier's claimExtractor/evidenceJudge),
+ *  naming a tool present in `tools` (the fact check's claimExtractor/evidenceJudge),
  *  or `required` with exactly one tool. Returns that spec, else undefined.
  *  General/auto multi-tool use is NOT this — it stays rejected (needs Shape 3). */
 function forcedTool(req: LlmRequest): ToolSpec | undefined {
@@ -301,7 +301,7 @@ function spawnClaude(
       }
       if (code !== 0) {
         // OM-94 — record the exit here too; the completion path serves the
-        // summariser, fact extractor and verifier judge, whose failures reach
+        // summariser, fact extractor and fact check judge, whose failures reach
         // no chat bubble at all. stderr ONLY: on this path stdout is the
         // model's answer, i.e. conversation-derived text, and the log must not
         // become a second copy of it.
@@ -336,7 +336,7 @@ function spawnClaude(
           : {}),
       };
       // OM-103 — Shape-2 completions are subscription calls too (session
-      // summary, fact extraction, classifiers, the verifier judge). They were
+      // summary, fact extraction, classifiers, the fact check judge). They were
       // absent from the cost ledger for the same reason the chat turns were:
       // the only capture points sat on the metered API path.
       recordUsage({

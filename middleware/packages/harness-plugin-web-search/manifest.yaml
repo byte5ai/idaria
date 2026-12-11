@@ -155,7 +155,7 @@ playbook:
   when_to_use: |
     Aktiviere dieses Plugin, wenn Agents tagesaktuelle Web-Informationen
     brauchen — Recherche-Agent, News-Briefing, Marktbeobachtung,
-    Verifier-Citations für externe Fakten. Das Plugin published die
+    Quellenangaben der Faktenprüfung für externe Fakten. Das Plugin published die
     `webSearch@1`-Capability; konsumierende Plugins müssen
     `requires: ["webSearch@^1"]` deklarieren. Das `web_search`-Tool
     bekommen nur Agenten, denen das Plugin zugewiesen ist (unter

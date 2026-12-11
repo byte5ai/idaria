@@ -1,7 +1,7 @@
 // ADR-0433 — the rest of part 3a: an agent with `upload_ingest: off` keeps
 // files from every model also outside its chat agent's turns (public MCP
 // endpoint, routines), in its tool results (name net), in `render_diagram`'s
-// key check, in its exported template and in the verifier's correction hint.
+// key check, in its exported template and in the fact check's correction hint.
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import type { ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
 import * as channelSdk from '@idaria/channel-sdk';
 import { DiagramService } from '@idaria/diagrams';
-import { buildCorrectionPrompt, detectFailureReplay, type VerifierVerdict } from '@idaria/verifier';
+import { buildCorrectionPrompt, detectFailureReplay, type FactCheckVerdict } from '@idaria/fact-check';
 
 import { createAttachmentKeyCheck } from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
 import type { AttachmentBindingStore } from '../packages/harness-orchestrator/src/attachmentBinding.js';
@@ -293,8 +293,8 @@ describe('ADR-0433 · gap 6: the exported template', () => {
   });
 });
 
-describe('ADR-0433 · gap 7: the verifier’s correction hint', () => {
-  const verdict: VerifierVerdict = {
+describe('ADR-0433 · gap 7: the fact check’s correction hint', () => {
+  const verdict: FactCheckVerdict = {
     status: 'blocked',
     claims: [],
     contradictions: [

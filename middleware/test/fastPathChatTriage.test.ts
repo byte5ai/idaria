@@ -4,7 +4,7 @@
  *   - service: ONE fast-model triage per turn; a deterministic decision runs
  *     the ONE query and renders summary + markdown table (rows capped, never
  *     sent to a model); an agent decision carries the simple/complex route;
- *     misses are reasoned; the prompt is masked through the privacy guard's
+ *     misses are reasoned; the prompt is masked through the privacy shield's
  *     stored-text scope and skipped under the force-guarded policy; the
  *     channel filter; the shared learned store feeds the triage and books
  *     executions; the previous query of a conversation rides along;
@@ -23,7 +23,7 @@ import type {
   EntityRefBus,
   KnowledgeGraph,
   MemoryStore,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyPromptMaskResult,
 } from '@idaria/plugin-api';
 
@@ -80,7 +80,7 @@ interface ServiceHarness {
   plans: LearnedPlanStore;
 }
 
-function fakeGuard(opts: { refuse?: boolean } = {}): PrivacyGuardService {
+function fakeGuard(opts: { refuse?: boolean } = {}): PrivacyShieldService {
   return {
     openStoredTextScope: () => ({
       maskStoredText: (text: string): Promise<PrivacyPromptMaskResult> =>
@@ -91,13 +91,13 @@ function fakeGuard(opts: { refuse?: boolean } = {}): PrivacyGuardService {
         ),
       restoreStoredText: (text: string) => text.split('Lukas Becker').join('Anna Schmidt'),
     }),
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 function serviceHarness(opts: {
   config?: Record<string, string>;
   invoke?: (name: string, input: unknown) => Promise<string>;
-  guard?: PrivacyGuardService;
+  guard?: PrivacyShieldService;
   forced?: boolean;
   plans?: LearnedPlanStore;
   /** the answering agent's own tools (default: odoo_query) */
@@ -121,7 +121,7 @@ function serviceHarness(opts: {
       invokes.push({ name, input });
       return opts.invoke ? opts.invoke(name, input) : Promise.resolve(odooOutput(EMPLOYEES));
     },
-    privacyGuard: () => opts.guard,
+    privacyShield: () => opts.guard,
     privacyForced: () => opts.forced === true,
     log: (m) => logs.push(m),
     plans,
@@ -391,7 +391,7 @@ describe('fast-path chat triage — wrapper', () => {
         logged.push(e);
         return Promise.resolve({ turnExternalId: 'turn:sess-1:t' });
       },
-      privacyGuarded: () => true,
+      privacyShielded: () => true,
       permittedTools: () => new Set(['odoo_query']),
       log: () => {},
     });
@@ -429,7 +429,7 @@ describe('fast-path chat triage — wrapper', () => {
     const inner = innerAgent();
     const routed = wrapChatAgentWithFastPath(inner, {
       fastPath: () => port({ kind: 'agent', route: 'simple', reason: 'agent:simple', ms: 1 }),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       permittedTools: () => new Set(['odoo_query']),
       log: () => {},
     });
@@ -438,7 +438,7 @@ describe('fast-path chat triage — wrapper', () => {
     const input: ChatTurnInput = { userMessage: 'Erkläre X', sessionScope: 'sess-1' };
     const missed = wrapChatAgentWithFastPath(inner, {
       fastPath: () => port({ kind: 'agent', reason: 'tool-error', ms: 1 }),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       permittedTools: () => new Set(['odoo_query']),
       log: () => {},
     });
@@ -446,7 +446,7 @@ describe('fast-path chat triage — wrapper', () => {
     assert.equal(inner.inputs[1], input, 'the very same input object');
     assert.equal(events.at(-1)?.type, 'done');
     // no service at all → inner unchanged
-    const none = wrapChatAgentWithFastPath(inner, { fastPath: () => undefined, privacyGuarded: () => false,
+    const none = wrapChatAgentWithFastPath(inner, { fastPath: () => undefined, privacyShielded: () => false,
       permittedTools: () => new Set(['odoo_query']), log: () => {} });
     await none.chat(input);
     assert.equal(inner.inputs[2], input);
@@ -459,7 +459,7 @@ describe('fast-path chat triage — wrapper', () => {
     const agent = wrapChatAgentWithFastPath(inner, {
       fastPath: () => port(HIT, calls),
       permittedTools: () => undefined,
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       log: (m) => logs.push(m),
     });
     await collect(agent.chatStream({ userMessage: 'Geburtstage?', sessionScope: 'tab_1' }));
@@ -471,7 +471,7 @@ describe('fast-path chat triage — wrapper', () => {
   it('commands, attachments, canvas, actions, system and empty turns are never triaged', async () => {
     const calls: string[] = [];
     const inner = innerAgent();
-    const agent = wrapChatAgentWithFastPath(inner, { fastPath: () => port(HIT, calls), privacyGuarded: () => false,
+    const agent = wrapChatAgentWithFastPath(inner, { fastPath: () => port(HIT, calls), privacyShielded: () => false,
       permittedTools: () => new Set(['odoo_query']), log: () => {} });
     const skipped: ChatTurnInput[] = [
       { userMessage: '/help', sessionScope: 's' },
@@ -533,7 +533,7 @@ function orchestratorDeps(
     } as unknown as NativeToolRegistry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     markKernelBuilt,
     ...(fastPath ? { fastPath } : {}),
   };
@@ -575,7 +575,7 @@ describe('fast-path chat triage — orchestrator wiring', () => {
     assert.equal(without.bundle.agent.offeredToolNames?.().has('odoo_query'), false);
   });
 
-  it('every built bundle agent answers a hit itself (outside the verifier)', async () => {
+  it('every built bundle agent answers a hit itself (outside the fact check)', async () => {
     const built = buildForAgent(AGENT_ROW, orchestratorDeps(() => port(HIT)), RUNTIME);
     const events = await collect(built.bundle.agent.chatStream({ userMessage: 'Geburtstage?', sessionScope: 'tab_1' }));
     // #2046 — the identity guard releases the text sentence by sentence, so

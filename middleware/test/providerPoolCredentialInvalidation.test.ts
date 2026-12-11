@@ -109,8 +109,8 @@ describe('#1080 — provider pool credential listener (spy pool)', () => {
 
   it('a write to another scope is ignored', () => {
     const pool = spyPool();
-    listen(pool)({ scope: '@idaria/verifier', keys: ['provider:anthropic/api_key'] });
-    listen(pool)({ scope: '@idaria/verifier', purged: true });
+    listen(pool)({ scope: '@idaria/fact-check', keys: ['provider:anthropic/api_key'] });
+    listen(pool)({ scope: '@idaria/fact-check', purged: true });
     assert.deepEqual(pool.calls, []);
   });
 

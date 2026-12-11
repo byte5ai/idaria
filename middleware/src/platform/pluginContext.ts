@@ -2187,7 +2187,7 @@ function createLlmAccessor(
       });
 
       // ADR-0017 — the privacy shield covers plugin model calls too: inside a
-      // guarded turn the prompt is masked before it leaves and the answer is
+      // shielded turn the prompt is masked before it leaves and the answer is
       // restored before the plugin reads it (`pluginLlmPrivacy.ts`).
       const shielded = await shieldPluginLlmCall(
         turnContext.current()?.privacyHandle,

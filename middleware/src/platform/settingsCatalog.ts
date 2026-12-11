@@ -11,7 +11,7 @@
  * What remains here are only the settings that genuinely DON'T map 1:1 to a
  * single plugin's setup field — the LLM provider API keys. Since ADR-0215
  * (#2240) they live in ONE vault scope, the kernel's
- * (`KERNEL_PROVIDER_CREDENTIAL_SCOPE`); the agent runtime, the verifier and
+ * (`KERNEL_PROVIDER_CREDENTIAL_SCOPE`); the agent runtime, the fact check and
  * orchestrator-extras read them through the kernel provider pool, and a key
  * change rebuilds all three (see `adminSettings.ts`). Before, each key was
  * written into three scopes. The web UI edits them under Admin → LLM
@@ -88,13 +88,13 @@ const C_MODELS = 'Models & routing';
 
 export const SETTINGS_CATALOG: readonly SettingDef[] = [
   // ── Models & routing — cross-plugin secret only ────────────────────────
-  // Everything else that used to live here (orchestrator/verifier/embeddings/
+  // Everything else that used to live here (orchestrator/fact check/embeddings/
   // knowledge-graph/diagrams/integration settings) is now edited per-plugin via
   // the runtime editor, driven by each plugin's manifest setup.fields.
   {
     key: 'ANTHROPIC_API_KEY',
     label: 'Anthropic API key',
-    help: 'Used by the orchestrator, the verifier and the background tasks. Starts with "sk-ant-". The stored value is never shown. Stored once in the vault for the agent runtime, the verifier and the background tasks.',
+    help: 'Used by the orchestrator, the fact check and the background tasks. Starts with "sk-ant-". The stored value is never shown. Stored once in the vault for the agent runtime, the fact check and the background tasks.',
     category: C_MODELS,
     type: 'secret',
     placeholder: 'sk-ant-…',
@@ -111,7 +111,7 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
   {
     key: 'OPENAI_API_KEY',
     label: 'OpenAI API key',
-    help: 'Optional. For the provider "openai" (chosen per plugin via llm_provider). Starts with "sk-". The stored value is never shown. Stored once in the vault for the agent runtime, the verifier and the background tasks.',
+    help: 'Optional. For the provider "openai" (chosen per plugin via llm_provider). Starts with "sk-". The stored value is never shown. Stored once in the vault for the agent runtime, the fact check and the background tasks.',
     category: C_MODELS,
     type: 'secret',
     placeholder: 'sk-…',
@@ -124,7 +124,7 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
   {
     key: 'MISTRAL_API_KEY',
     label: 'Mistral API key',
-    help: 'Optional. For the provider "mistral" (chosen per plugin via llm_provider). Mistral is hosted in the EU (France), so there is no third-country transfer. The stored value is never shown. Stored once in the vault for the agent runtime, the verifier and the background tasks.',
+    help: 'Optional. For the provider "mistral" (chosen per plugin via llm_provider). Mistral is hosted in the EU (France), so there is no third-country transfer. The stored value is never shown. Stored once in the vault for the agent runtime, the fact check and the background tasks.',
     category: C_MODELS,
     type: 'secret',
     placeholder: 'API key from console.mistral.ai …',
@@ -188,7 +188,7 @@ export function providerKeySettings(
     out.push({
       key: `${p.id.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`,
       label: `${p.label} API key`,
-      help: `Optional. For the provider "${p.id}" (chosen per plugin via llm_provider). The stored value is never shown. Stored once in the vault for the agent runtime, the verifier and the background tasks.`,
+      help: `Optional. For the provider "${p.id}" (chosen per plugin via llm_provider). The stored value is never shown. Stored once in the vault for the agent runtime, the fact check and the background tasks.`,
       category: C_MODELS,
       type: 'secret',
       secret: {

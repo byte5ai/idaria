@@ -14,7 +14,7 @@
  *    The cost dashboard simply shows no data, which is correct.
  *
  * The recorder is a singleton (not per-plugin) because the capture points live
- * in three different packages (orchestrator streaming, extras, verifier) that
+ * in three different packages (orchestrator streaming, extras, fact check) that
  * must all write to one place without threading a pool through every seam.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -24,7 +24,7 @@ import { computeCostUsd, type UsageTokens } from './pricing.js';
 
 /** A single LLM call's usage, as handed to {@link recordUsage}. */
 export interface UsageRecord extends UsageTokens {
-  /** Logical origin: 'orchestrator', 'helper', 'verifier', 'extras', … */
+  /** Logical origin: 'orchestrator', 'helper', 'fact-check', 'extras', … */
   readonly source: string;
   /** The model id the request was sent to (e.g. 'claude-opus-4-7'). */
   readonly model: string;
@@ -76,7 +76,7 @@ interface BufferedRow extends UsageRecord {
  * orchestrator registers a provider once (see `setUsageContextProvider`) and
  * the recorder reads `turnId`/`sessionId` from it at `recordUsage()` time.
  * Ids passed explicitly on a `UsageRecord` still win; off-turn callers (e.g.
- * background jobs, the verifier after the turn scope closed) get `undefined`
+ * background jobs, the fact check after the turn scope closed) get `undefined`
  * → NULL, never a throw.
  */
 export interface UsageContext {
@@ -98,7 +98,7 @@ export function setUsageContextProvider(
 
 /**
  * #1571 — an explicit attribution scope for work that runs for a turn after
- * that turn's own context has closed (the answer verifier). Inside
+ * that turn's own context has closed (the fact check). Inside
  * {@link runWithUsageContext} it wins over the registered provider; ids passed
  * on a `UsageRecord` still win over both.
  */

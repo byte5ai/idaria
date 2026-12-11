@@ -1,7 +1,7 @@
 /**
  * Privacy Shield v4 — service-wiring integration tests.
  *
- * Verifies the `PrivacyGuardService` v4 seam: the Dataset Store is minted
+ * Verifies the `PrivacyShieldService` v4 seam: the Dataset Store is minted
  * per turn, `internToolResultV4` returns an identity-free digest text,
  * `runV4Tool` runs verbs + the render directive, `finalizeTurn` drops the
  * store and emits the user-facing receipt.
@@ -10,7 +10,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', employee_id: '4471', days: 24 },
@@ -19,9 +19,9 @@ const HR_LEAVE = [
 ];
 const REAL_NAMES = ['Vomberg', 'Bärwald', 'Görres', 'Marvin', 'Matthias', 'Thomas'];
 
-describe('PrivacyGuardService.internToolResultV4', () => {
+describe('PrivacyShieldService.internToolResultV4', () => {
   it('returns an identity-free digest text', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const r = await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't-on',
@@ -39,7 +39,7 @@ describe('PrivacyGuardService.internToolResultV4', () => {
   });
 
   it('drops the turn store on finalizeTurn without throwing', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't-fin',
@@ -65,9 +65,9 @@ function datasetIdOf(text: string): string {
   return parsed.datasetId;
 }
 
-describe('PrivacyGuardService.v4ToolSpecs', () => {
+describe('PrivacyShieldService.v4ToolSpecs', () => {
   it('returns the 10 verb tools + the render tool', () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const specs = svc.v4ToolSpecs();
     assert.equal(specs.length, 11);
     for (const s of specs) {
@@ -77,9 +77,9 @@ describe('PrivacyGuardService.v4ToolSpecs', () => {
   });
 });
 
-describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
+describe('PrivacyShieldService.runV4Tool — end-to-end data path', () => {
   it('hands the canvas-table snapshot to the side channel, not the tool_result (#1402)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-table-envelope';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -137,7 +137,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('a non-table render returns the note and no canvas snapshot', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-list-note';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -156,7 +156,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('intern → verb → render → takeRenderedAnswer yields a real answer', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-e2e';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -224,7 +224,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
    * here.
    */
   it('flags a rendered tool error as isError', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-err';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -254,7 +254,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
     // The issue's own reproduction: the model rendered the interned error as a
     // one-item list under "ein Treffer gefunden". The flag is decided on the
     // source cell, so neither the prose nor the list framing hides it.
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-err-list';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -284,7 +284,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('leaves isError unset for an ordinary rendered answer', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-ok';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -307,7 +307,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('takeRenderedAnswerV4 surfaces the model prose apart from the rows — and none for blank prose', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const render = async (turnId: string, prose: string | undefined) => {
       const interned = await svc.internToolResultV4({
         sessionId: 's',
@@ -341,7 +341,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('keeps every render of a turn, joined in call order (#1769)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-two-renders';
     const renderOne = async (rows: unknown, prose: string): Promise<void> => {
       const interned = await svc.internToolResultV4({
@@ -379,7 +379,7 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('takeRenderedAnswerV4 clears the stash after taking', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-clear';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -404,16 +404,16 @@ describe('PrivacyGuardService.runV4Tool — end-to-end data path', () => {
   });
 
   it('finalizeTurn returns undefined for a turn that interned nothing', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const receipt = await svc.finalizeTurn('t-empty');
     assert.equal(receipt, undefined);
   });
 });
 
-describe('PrivacyGuardService — identityValuesOnWire (Slice 2B)', () => {
+describe('PrivacyShieldService — identityValuesOnWire (Slice 2B)', () => {
   it('counts identity values the requester named in their own message', async () => {
     // Fake Haiku schema classifier: marks the `employee` field as PII.
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       llmComplete: async () => ({ text: '["employee"]' }),
     });
     const turnId = 't-iow';
@@ -434,7 +434,7 @@ describe('PrivacyGuardService — identityValuesOnWire (Slice 2B)', () => {
   });
 
   it('reports 0 identity values when the requester named no one', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       llmComplete: async () => ({ text: '["employee"]' }),
     });
     const turnId = 't-iow-none';
@@ -456,7 +456,7 @@ describe('PrivacyGuardService — identityValuesOnWire (Slice 2B)', () => {
     ['when the classifier finds no PII', { llmComplete: async () => ({ text: '[]' }) }],
   ] as const) {
     it(`counts the values of a declared PII column ${label}`, async () => {
-      const svc = createPrivacyGuardService(options);
+      const svc = createPrivacyShieldService(options);
       const turnId = `t-iow-declared-${label}`;
       await svc.internToolResultV4({
         sessionId: 's',
@@ -480,9 +480,9 @@ describe('PrivacyGuardService — identityValuesOnWire (Slice 2B)', () => {
  * narrow any helpdesk dataset to exactly such a scalar, and the name behind the
  * prefix then went to the model in the digest.
  */
-describe('PrivacyGuardService — control-flow text is never a cleartext channel (#1097)', () => {
+describe('PrivacyShieldService — control-flow text is never a cleartext channel (#1097)', () => {
   it('keeps a verb-derived 1x1 `Error:` cell masked', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-launder';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -527,7 +527,7 @@ describe('PrivacyGuardService — control-flow text is never a cleartext channel
   });
 });
 
-describe('PrivacyGuardService.runV4Tool — render ack (#1542, #1543, #1559)', () => {
+describe('PrivacyShieldService.runV4Tool — render ack (#1542, #1543, #1559)', () => {
   const PAGE = {
     id: 98765,
     title: 'Kontaktliste Testteam',
@@ -536,7 +536,7 @@ describe('PrivacyGuardService.runV4Tool — render ack (#1542, #1543, #1559)', (
   const PAGE_VALUES = ['Jonas', 'Weber', 'jonas.weber@example.com', 'Kontaktliste'];
 
   it('names the unrenderable columns and the provenance — and no value', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-ack-1542';
     const interned = await svc.internToolResultV4({
       sessionId: 's',
@@ -567,7 +567,7 @@ describe('PrivacyGuardService.runV4Tool — render ack (#1542, #1543, #1559)', (
   });
 
   it('a list render carries the provenance too; the export flag reaches the footer', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const rows = Array.from({ length: 60 }, (_, i) => ({ employee: `Quentin Zabrowski ${String(i)}`, days: i }));
     for (const fileExportAvailable of [false, true]) {
       const turnId = `t-list-1559-${String(fileExportAvailable)}`;

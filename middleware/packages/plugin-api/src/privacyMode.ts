@@ -6,7 +6,7 @@
  * The operator selects how the orchestrator's dispatch hook should treat
  * raw tool results from that plugin:
  *
- *   - `guarded`  default — the plugin's raw results are interned behind the
+ *   - `shielded`  default — the plugin's raw results are interned behind the
  *                Privacy Shield v4 Data-Plane Boundary and the LLM gets an
  *                identity-free digest in their place. Not interned: the
  *                kernel's intern-exempt tools (results and errors) and
@@ -23,12 +23,12 @@
  *                notice.
  *   - `per_tool` advanced — the operator picks specific tool names via
  *                `_privacy_bypass_scopes`; non-listed tools stay
- *                `guarded`. Use when one plugin contributes both
+ *                `shielded`. Use when one plugin contributes both
  *                v4-friendly (search hits, row-shape) and v4-incompatible
  *                (document bodies) tools.
  *
  * Compliance override — the org-level env var
- * `IDARIA_PRIVACY_FORCE_GUARDED=true` clamps every plugin to `guarded`
+ * `IDARIA_PRIVACY_FORCE_SHIELDED=true` clamps every plugin to `shielded`
  * regardless of operator settings, for the results the model gets — and for
  * the orchestrator's MCP-to-knowledge-graph ingestion: a server flagged for
  * both ingestion and privacy bypass then stores a value-free digest of each
@@ -50,16 +50,16 @@ export const PRIVACY_MODE_CONFIG_KEY = '_privacy_mode';
 export const PRIVACY_BYPASS_SCOPES_CONFIG_KEY = '_privacy_bypass_scopes';
 
 /** Org-policy env var. When `'true'`, every plugin is clamped to
- *  `guarded` regardless of the operator's per-plugin setting. */
-export const PRIVACY_FORCE_GUARDED_ENV_VAR = 'IDARIA_PRIVACY_FORCE_GUARDED';
+ *  `shielded` regardless of the operator's per-plugin setting. */
+export const PRIVACY_FORCE_SHIELDED_ENV_VAR = 'IDARIA_PRIVACY_FORCE_SHIELDED';
 
 /** Allowed values for `_privacy_mode`. Order is the UI-display order. */
-export const PRIVACY_MODE_VALUES = ['guarded', 'bypass', 'per_tool'] as const;
+export const PRIVACY_MODE_VALUES = ['shielded', 'bypass', 'per_tool'] as const;
 
 export type PrivacyMode = (typeof PRIVACY_MODE_VALUES)[number];
 
 /** Universal default. Picked when the operator never opened the dropdown. */
-export const PRIVACY_MODE_DEFAULT: PrivacyMode = 'guarded';
+export const PRIVACY_MODE_DEFAULT: PrivacyMode = 'shielded';
 
 /**
  * Resolve the effective mode for a tool given (a) the plugin's stored
@@ -78,17 +78,17 @@ export function resolveEffectivePrivacyMode(input: {
   /** The tool name being dispatched. */
   readonly toolName: string;
   /** Process env — pass `process.env` from the caller. The hook reads
-   *  `PRIVACY_FORCE_GUARDED_ENV_VAR`; everything else is ignored. */
+   *  `PRIVACY_FORCE_SHIELDED_ENV_VAR`; everything else is ignored. */
   readonly env: NodeJS.ProcessEnv;
-}): 'guarded' | 'bypass' {
+}): 'shielded' | 'bypass' {
   // Org-policy override is absolute — it short-circuits before any other
-  // resolution so the audit story is simple: "FORCE_GUARDED was on → no
+  // resolution so the audit story is simple: "FORCE_SHIELDED was on → no
   // bypass ever fired this turn, end of story".
-  if (input.env[PRIVACY_FORCE_GUARDED_ENV_VAR] === 'true') return 'guarded';
+  if (input.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] === 'true') return 'shielded';
   const mode = isPrivacyMode(input.storedMode)
     ? input.storedMode
     : PRIVACY_MODE_DEFAULT;
-  if (mode === 'guarded') return 'guarded';
+  if (mode === 'shielded') return 'shielded';
   if (mode === 'bypass') return 'bypass';
   // per_tool — bypass iff the tool name is in the operator's whitelist.
   // Tolerant parsing — accept both forms the install flow may produce:
@@ -99,7 +99,7 @@ export function resolveEffectivePrivacyMode(input: {
   for (const tool of parseScopes(input.storedScopes)) {
     if (tool === input.toolName) return 'bypass';
   }
-  return 'guarded';
+  return 'shielded';
 }
 
 /** Parse the scope-list config value to a flat tool-name array. Trims

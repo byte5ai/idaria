@@ -23,7 +23,7 @@ import { InMemorySecretVault } from '../src/secrets/vault.js';
 
 const ORCH = '@idaria/orchestrator';
 const EXTRAS = '@idaria/orchestrator-extras';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 /** #1891 — a provider plugin: its manifest carries an `llm_provider` block. */
 const ANTHROPIC_PLUGIN = '@idaria/plugin-llm-anthropic';
 
@@ -300,21 +300,21 @@ describe('#1891 — a provider plugin config write rebuilds the LLM plugins', ()
   });
 
   it('PATCH config of the provider plugin rebuilds it, then the LLM plugins on its provider, the orchestrator last', async () => {
-    h = await makeHarness([{ id: ANTHROPIC_PLUGIN }, { id: ORCH }, { id: EXTRAS }, { id: VERIFIER }]);
+    h = await makeHarness([{ id: ANTHROPIC_PLUGIN }, { id: ORCH }, { id: EXTRAS }, { id: FACT_CHECK }]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ANTHROPIC_PLUGIN)}/config`, {
       anthropic_base_url: 'https://api.anthropic.com',
     });
     assert.equal(status, 200);
     assert.equal(h.reactivated[0], ANTHROPIC_PLUGIN);
-    assert.deepEqual([...h.reactivated].sort(), [ANTHROPIC_PLUGIN, EXTRAS, ORCH, VERIFIER].sort());
+    assert.deepEqual([...h.reactivated].sort(), [ANTHROPIC_PLUGIN, EXTRAS, ORCH, FACT_CHECK].sort());
     assert.equal(h.reactivated.at(-1), ORCH, 'the capturing orchestrator is rebuilt last');
   });
 
-  it('skips a verifier that runs on another provider; the agent runtime is always rebuilt', async () => {
+  it('skips a fact check that runs on another provider; the agent runtime is always rebuilt', async () => {
     h = await makeHarness([
       { id: ANTHROPIC_PLUGIN },
       { id: ORCH },
-      { id: VERIFIER, config: { llm_provider: 'openai' } },
+      { id: FACT_CHECK, config: { llm_provider: 'openai' } },
     ]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ANTHROPIC_PLUGIN)}/config`, {
       anthropic_base_url: 'https://api.anthropic.com',
@@ -376,22 +376,22 @@ describe('#2240 — provider keys are refused outside the kernel scope', () => {
     assert.deepEqual(h.reactivated, []);
   });
 
-  it('PATCH config of the verifier with the legacy key name answers 400', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }]);
-    const res = await patchWithBody(`${h.baseUrl}/installed/${encodeURIComponent(VERIFIER)}/config`, {
+  it('PATCH config of the fact check with the legacy key name answers 400', async () => {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }]);
+    const res = await patchWithBody(`${h.baseUrl}/installed/${encodeURIComponent(FACT_CHECK)}/config`, {
       anthropic_api_key: 'sk-ant-dedicated',
     });
     assert.equal(res.status, 400);
-    assert.equal(h.registry.get(VERIFIER)?.config['anthropic_api_key'], undefined);
+    assert.equal(h.registry.get(FACT_CHECK)?.config['anthropic_api_key'], undefined);
   });
 
   it('a key written to the kernel scope rebuilds every LLM plugin, the orchestrator last', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: EXTRAS }, { id: VERIFIER }]);
+    h = await makeHarness([{ id: ORCH }, { id: EXTRAS }, { id: FACT_CHECK }]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ORCH)}/secrets`, {
       set: { anthropic_api_key: 'sk-ant-kernel' },
     });
     assert.equal(status, 200);
-    assert.deepEqual([...h.reactivated].sort(), [EXTRAS, ORCH, VERIFIER].sort());
+    assert.deepEqual([...h.reactivated].sort(), [EXTRAS, ORCH, FACT_CHECK].sort());
     assert.equal(h.reactivated.at(-1), ORCH);
   });
 });

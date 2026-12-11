@@ -13,12 +13,12 @@ import { describe, it } from 'node:test';
 import {
   createDatasetStore,
   parseToolResult,
-} from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
+} from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
 import type {
   Classifier,
   Dataset,
   Digest,
-} from '@idaria/plugin-privacy-guard/dist/v4/types.js';
+} from '@idaria/plugin-privacy-shield/dist/v4/types.js';
 
 // --- stubs -----------------------------------------------------------------
 

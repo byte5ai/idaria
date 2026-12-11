@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
 import type {
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyToolErrorRequest,
 } from '@idaria/plugin-api';
 import { NativeToolRegistry } from '@idaria/orchestrator';
@@ -20,7 +20,7 @@ import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
  * the persisted session.
  *
  * This file is the fence around the fix. It drives the REAL `Orchestrator`
- * through the REAL `privacyGuard` seam (`runTurn` mints its own per-turn handle
+ * through the REAL `privacyShield` seam (`runTurn` mints its own per-turn handle
  * from it) and asserts: the model gets a withheld notice — class name,
  * sanitised code, a log reference — never the message; the full error goes to
  * the server log under that same reference; the turn's receipt records the
@@ -98,12 +98,12 @@ function recordingProvider(responses: readonly LlmResponse[]): {
 }
 
 /**
- * The REAL `privacyGuard` seam the orchestrator builds its per-turn handle from
+ * The REAL `privacyShield` seam the orchestrator builds its per-turn handle from
  * — not a handle injected into `turnContext`, which `runTurn` would overwrite
  * with its own. Interns for real (so "masking ran" is observable as a missing
  * raw string) and records every tool-error entry it is handed.
  */
-function maskingPrivacyService(recorded: PrivacyToolErrorRequest[]): PrivacyGuardService {
+function maskingPrivacyService(recorded: PrivacyToolErrorRequest[]): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       return {
@@ -138,7 +138,7 @@ function maskingPrivacyService(recorded: PrivacyToolErrorRequest[]): PrivacyGuar
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 function registryWith(name: string, behaviour: () => Promise<string>): NativeToolRegistry {
@@ -185,7 +185,7 @@ function toolResultBlocks(messages: readonly unknown[][]): ResultBlock[] {
 function orchestratorWith(
   provider: LlmProvider,
   registry: NativeToolRegistry,
-  privacy: PrivacyGuardService | undefined,
+  privacy: PrivacyShieldService | undefined,
 ): Orchestrator {
   return new Orchestrator({
     provider,
@@ -196,7 +196,7 @@ function orchestratorWith(
     nativeToolRegistry: registry,
     // The production seam: `runTurn` mints its own per-turn handle from this
     // and threads it through `turnContext` itself.
-    ...(privacy ? { privacyGuard: () => privacy } : {}),
+    ...(privacy ? { privacyShield: () => privacy } : {}),
   });
 }
 

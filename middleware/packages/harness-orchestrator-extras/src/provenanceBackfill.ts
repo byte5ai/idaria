@@ -6,7 +6,7 @@
  * #1536/#1540 carry no provenance, so under a Privacy Shield they count as
  * protected. Marking all of them would hide every curated rule from shielded
  * turns; marking none leaves a rule that names a person readable in clear.
- * This pass marks the legacy items the privacy guard's own detectors flag:
+ * This pass marks the legacy items the privacy shield's own detectors flag:
  * identity shapes (C0: e-mail, IBAN, phone, address, ID number — not dates
  * or amounts, which every convention holds) and, when the C1 sidecar is
  * configured, person names and addresses.

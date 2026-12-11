@@ -10,7 +10,7 @@
  *  - `deliver_data` delivers no rows.
  *
  * Each case runs against the same room without the denial as its control.
- * Built orchestrator with the REAL privacy-guard service, scripted models.
+ * Built orchestrator with the REAL privacy-shield service, scripted models.
  */
 
 import assert from 'node:assert/strict';
@@ -154,7 +154,7 @@ function hrOrchestrator(provider: LlmProvider, denied?: string, extra: Record<st
     // The operator bypassed the shield for the HR plugin.
     pluginConfigGet: (agentId: string, key: string) =>
       agentId === '@idaria/odoo-hr' && key === '_privacy_mode' ? 'bypass' : undefined,
-    privacyGuard: () => countingService().service,
+    privacyShield: () => countingService().service,
     ...extra,
   } as never);
 }
@@ -276,7 +276,7 @@ describe('field rights per audience member: through a real turn (criterion 18)',
         agentId: 'mira',
         knowledgeGraph,
         audienceGrants: grants(denied),
-        privacyGuard: () => countingService().service,
+        privacyShield: () => countingService().service,
       } as never);
     const masked = await inGroup(() => build('c').chat(groupInput(`Schreib an ${RAW_EMAIL} heute`)));
     assert.equal(masked.text.includes(RAW_EMAIL), false, 'the surrogate stays for this room');
@@ -382,7 +382,7 @@ describe('field rights travel with a trigger (criterion 18)', () => {
       agentId: 'mira',
       knowledgeGraph,
       audienceGrants: grants(),
-      privacyGuard: () => countingService().service,
+      privacyShield: () => countingService().service,
     } as never);
 
   it('criterion 18: a firing restores only what its creating room could know; absent rights fail closed', async () => {
@@ -451,7 +451,7 @@ describe('a firing reads field rights now, never wider than at creation (criteri
       agentId: 'mira',
       knowledgeGraph,
       audienceGrants: grants(),
-      privacyGuard: () => countingService().service,
+      privacyShield: () => countingService().service,
     } as never);
     const fieldClasses = (await firingFieldClasses(own, stored, room, sources('b'))) ?? [];
     const answer = await runWithSeededDiscretion(
@@ -495,7 +495,7 @@ describe('contribution header by provenance (spec §5.4 step 4)', () => {
       ],
       nativeToolRegistry: new NativeToolRegistry(),
       agentId: 'mira',
-      privacyGuard: () => countingService().service,
+      privacyShield: () => countingService().service,
     } as never);
     await orchestrator.chat({ userMessage: 'Frag nach', sessionScope: 's', userId: 'a' } as never);
     assert.ok(requests.length >= 2);

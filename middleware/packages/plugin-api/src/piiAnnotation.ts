@@ -22,7 +22,7 @@
  * Stable-id tokenization sidesteps all three: tools whose underlying
  * data store gives them a stable identifier per entity (e.g. Odoo
  * `employee_id`, Confluence `accountId`) declare the JSON path to
- * that identifier alongside the PII-bearing field. The privacy-guard
+ * that identifier alongside the PII-bearing field. The privacy-shield
  * mints `«PERSON_<id>»` tokens deterministically from that id, so:
  *
  *   1. The whole value is masked as a single unit (no partial leak).
@@ -31,7 +31,7 @@
  *   3. Masking no longer depends on a probabilistic detector at all.
  *
  * The NER sidecar has since been removed entirely: redaction is now the
- * Privacy Shield v4 Data-Plane Boundary (@idaria/plugin-privacy-guard), which
+ * Privacy Shield v4 Data-Plane Boundary (@idaria/plugin-privacy-shield), which
  * interns every tool result into a server-held Dataset Store and lets only a
  * shape-classified, masked Digest cross the LLM wire. These tool-side
  * annotations remain the precise, id-anchored layer on top of that boundary.
@@ -95,7 +95,7 @@ export interface ToolPIIField {
   /** JSON path to the PII-bearing field, e.g. `"employees[].name"`. */
   readonly path: string;
   /**
-   * JSON path to the stable identifier the privacy-guard uses as the
+   * JSON path to the stable identifier the privacy-shield uses as the
    * token DEDUP KEY, e.g. `"employees[].employee_id"`. Must walk
    * through the same `[]` spreads as `path`. The identifier is
    * stringified, so numeric ids (Odoo) and opaque strings (Confluence

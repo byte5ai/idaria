@@ -9,7 +9,7 @@
  *                           observability plugins)
  *   - `onAfterTurn`       — after the turn has produced its final answer
  *                           (consumer e.g. future @idaria/knowledge-graph
- *                           FactExtractor, Verifier-equivalent side-channels)
+ *                           FactExtractor, Fact check-equivalent side-channels)
  *
  * v1 (this file): registry exists, hook-points are wired into the Orchestrator,
  * but no plugin registers yet. The built-ins (ContextRetriever,
@@ -25,8 +25,8 @@ export type TurnHookPoint =
   | 'onBeforeTurn'
   | 'onAfterToolCall'
   | 'onAfterTurn'
-  /** #133 (E6) — fired by VerifierService on a `blocked` verdict. */
-  | 'onVerifierBlocked';
+  /** #133 (E6) — fired by FactCheckService on a `blocked` verdict. */
+  | 'onFactCheckBlocked';
 
 /** Opaque turn-context. Shape evolves with the registry's consumers; for v1
  *  we keep it narrow — `turnId` is enough for correlation, everything else
@@ -50,7 +50,7 @@ export interface TurnHookPayload {
   readonly toolFailed?: boolean;
   /** #1502 — `onAfterToolCall`: the tool serves the turn, not the task. */
   readonly toolIsBookkeeping?: boolean;
-  /** #133 (E6) — verifier block reason, set on `onVerifierBlocked`. */
+  /** #133 (E6) — fact check block reason, set on `onFactCheckBlocked`. */
   readonly blockReason?: string;
   /** #133 (E8) — persisted Turn node id, set on `onAfterTurn`. */
   readonly turnExternalId?: string;
@@ -136,7 +136,7 @@ export class TurnHookRegistry {
       onBeforeTurn: this.byPoint.get('onBeforeTurn')?.length ?? 0,
       onAfterToolCall: this.byPoint.get('onAfterToolCall')?.length ?? 0,
       onAfterTurn: this.byPoint.get('onAfterTurn')?.length ?? 0,
-      onVerifierBlocked: this.byPoint.get('onVerifierBlocked')?.length ?? 0,
+      onFactCheckBlocked: this.byPoint.get('onFactCheckBlocked')?.length ?? 0,
     };
   }
 }

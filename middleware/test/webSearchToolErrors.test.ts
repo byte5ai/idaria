@@ -3,7 +3,7 @@ import { describe, it, mock } from 'node:test';
 import { inspect } from 'node:util';
 
 import { createPrivacyTurnHandle, guardControlFlowResult } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   WEB_SEARCH_TOOL_NAME,
   WebSearchError,
@@ -168,14 +168,14 @@ describe('web_search tool — provider failures keep foreign text off the model'
     assertLoggedUnderRef(result, log, NAME);
   });
 
-  it('through the dispatch seam with the real privacy guard: no name, hint intact', async () => {
+  it('through the dispatch seam with the real privacy shield: no name, hint intact', async () => {
     // The seam redacts identity patterns, the deny-list and C1 when it is
     // configured — a name in running prose passes it. So the name must not
     // be in the tool result in the first place.
     const handler = handlerFor(createBraveProvider({ apiKey: 'k', fetch: throwingFetch }));
     const { result } = await runCapturingLog(handler);
     const privacy = createPrivacyTurnHandle({
-      service: createPrivacyGuardService(),
+      service: createPrivacyShieldService(),
       sessionId: 'session-web-search',
       turnId: 'turn-web-search',
     });

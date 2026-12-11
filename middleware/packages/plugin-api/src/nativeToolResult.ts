@@ -10,7 +10,7 @@
  *    operation, truncated page). The kernel appends a short note to `output`
  *    so the model does not take partial data for complete (`limitSignal.ts`).
  *  - `postcondition` — the tool's own output check failed. The kernel records
- *    the issues on the turn's run trace; the verifier raises a
+ *    the issues on the turn's run trace; the fact check raises a
  *    `tool_postcondition` claim for them and drives its correction loop.
  *  - `structured` — data for a caller that reads it (the capability's
  *    result as data, §5.10). Never sent to the model: the model sees

@@ -3,13 +3,13 @@ import { strict as assert } from 'node:assert';
 import {
   buildCorrectionPrompt,
   type ClaimVerdict,
-  type VerifierVerdict,
-} from '@idaria/verifier';
+  type FactCheckVerdict,
+} from '@idaria/fact-check';
 
 // The correction hint goes to the turn's model, and from there into an
-// answer for the turn's user. What the verifier measured is fetched with the
-// verifier's own access — a tenant-wide knowledge-graph lookup, the Odoo
-// reader of the verifier plugin — not with the user's grants, so none of it
+// answer for the turn's user. What the fact check measured is fetched with the
+// fact check's own access — a tenant-wide knowledge-graph lookup, the Odoo
+// reader of the fact check plugin — not with the user's grants, so none of it
 // may ride along: no `truth`, no `detail`. The hint names the claims (the
 // answer's own words) and says what to do. All values are synthetic.
 
@@ -30,11 +30,11 @@ function contradiction(
   };
 }
 
-function blocked(contradictions: ClaimVerdict[]): VerifierVerdict {
+function blocked(contradictions: ClaimVerdict[]): FactCheckVerdict {
   return { status: 'blocked', claims: contradictions, contradictions, latencyMs: 0 };
 }
 
-describe('buildCorrectionPrompt — no verifier evidence in the hint', () => {
+describe('buildCorrectionPrompt — no fact check evidence in the hint', () => {
   it('names a contradicted claim, never what the check measured', () => {
     const prompt = buildCorrectionPrompt(
       blocked([contradiction('c_1', 'Erika arbeitet im Vertrieb')]),

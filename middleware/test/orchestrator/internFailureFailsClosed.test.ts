@@ -2,10 +2,10 @@
  * A tool result the Privacy Shield cannot intern never reaches a model raw.
  *
  * When `internToolResultV4` threw, the seams used to send the raw result to
- * the model instead — every tool but `query_dataset`. A verifier re-entry
+ * the model instead — every tool but `query_dataset`. A fact check re-entry
  * replays the first run's raw result through the same seam, so a result the
  * first pass had interned could reach the model unmasked on the second pass,
- * and from its answer the verifier's claim extractor. Every seam now fails
+ * and from its answer the fact check's claim extractor. Every seam now fails
  * closed with the kernel's withheld notice: the orchestrator's dispatch (here),
  * a `LocalHelper`'s inner calls (here), `ToolDispatchService`
  * (`cliBridge/toolDispatchPrivacySeam.test.ts`) and the MCP input-card replay
@@ -19,7 +19,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import type { LlmRequest } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
@@ -39,7 +39,7 @@ import {
   toolResultContents,
   verifiedTurn,
 } from '../_helpers/replayTurnFixture.js';
-import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
+import { approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const ROW = `{"customer":"K-1001","contact":"${EMAIL}"}`;
@@ -47,8 +47,8 @@ const NOTICE = /^Error: tool `lookup_customer` ran, but the privacy boundary cou
 
 /** `maskingPrivacy` whose interning throws for every turn after the first
  *  `internable` turns it saw. Create it once per test: the orchestrator calls
- *  its `privacyGuard` thunk per turn. */
-function failingInterning(internable: number): PrivacyGuardService {
+ *  its `privacyShield` thunk per turn. */
+function failingInterning(internable: number): PrivacyShieldService {
   const { service } = maskingPrivacy();
   const turns: string[] = [];
   return {
@@ -86,7 +86,7 @@ describe('the orchestrator withholds a result the shield could not intern', () =
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: lookupRegistry(),
-      privacyGuard: () => failingInterning(0),
+      privacyShield: () => failingInterning(0),
     } as OrchestratorOptions);
 
     await orchestrator.runTurn(REQUEST);
@@ -105,7 +105,7 @@ describe('the orchestrator withholds a result the shield could not intern', () =
       registry: lookupRegistry(),
       responses: [...run(), ...run()],
       verdicts: [blocked(), approved()],
-      orchestrator: { privacyGuard: () => privacy } as Partial<OrchestratorOptions>,
+      orchestrator: { privacyShield: () => privacy } as Partial<OrchestratorOptions>,
     });
 
     await t.service.chat(REQUEST);

@@ -1,6 +1,6 @@
 /**
  * Replayed assistant answers on their way to the model:
- * `PrivacyGuardService.maskReplayedAnswer` and the turn handle that carries it
+ * `PrivacyShieldService.maskReplayedAnswer` and the turn handle that carries it
  * to the orchestrator.
  *
  * Teams and Telegram replay the answer they delivered as `priorTurns`, and an
@@ -18,13 +18,13 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type {
-  PrivacyGuardService,
+  PrivacyShieldService,
   PromptPiiDetector,
   PromptPiiSpan,
 } from '@idaria/plugin-api';
 import { createPrivacyTurnHandle } from '@idaria/orchestrator/dist/privacyHandle.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
-import { findIdentityLeaks } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
+import { findIdentityLeaks } from '@idaria/plugin-privacy-shield/dist/v4/onTheWire.js';
 
 const TURN = { sessionId: 's-replay', turnId: 't-replay' };
 const MAIL = 'jana.beispiel@firma.example';
@@ -51,9 +51,9 @@ function namesC1(...names: readonly string[]): PromptPiiDetector {
   };
 }
 
-describe('privacy-guard — replayed assistant answers', () => {
+describe('privacy-shield — replayed assistant answers', () => {
   it('masks identity values with mask_user_prompt off (the shipped default)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     // The user's own words follow the flag: off, so untouched.
     assert.deepEqual(await svc.maskUserPrompt!({ ...TURN, text: RENDERED }), {
       outcome: 'disabled',
@@ -76,7 +76,7 @@ describe('privacy-guard — replayed assistant answers', () => {
   });
 
   it('restores through the turn map and books the spans as the turn\'s own egress', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const masked = await svc.maskReplayedAnswer!({ ...TURN, text: `Kontakt: ${MAIL} bitte` });
     assert.equal(masked.outcome, 'masked');
     if (masked.outcome !== 'masked') return;
@@ -96,11 +96,11 @@ describe('privacy-guard — replayed assistant answers', () => {
       ['email'],
     );
     assert.equal(receipt.maskedPromptSpans, undefined);
-    assert.equal(receipt.verifierEgress, undefined, 'a replayed answer is no verifier request');
+    assert.equal(receipt.verifierEgress, undefined, 'a replayed answer is no fact check request');
   });
 
   it('shares one placeholder with the masked prompt when mask_user_prompt is on', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
     });
     const prompt = await svc.maskUserPrompt!({ ...TURN, text: `Schreib an ${MAIL} bitte` });
@@ -117,7 +117,7 @@ describe('privacy-guard — replayed assistant answers', () => {
   });
 
   it('masks names through C1 and terms on the operator deny-list, with the flag off', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key: string) => (key === 'custom_terms' ? 'Projekt Apfel' : undefined),
       c1Detector: namesC1(NAME),
     });
@@ -137,7 +137,7 @@ describe('privacy-guard — replayed assistant answers', () => {
   });
 
   it('degrades to the baseline when C1 fails, instead of blocking the replay', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: {
         id: 'c1-down',
         detect: async () => {
@@ -155,7 +155,7 @@ describe('privacy-guard — replayed assistant answers', () => {
   it('blocks when a detector fails inside the masking pass', async () => {
     // `(?:q|qq)+z` passes vetting (no nested quantifier, no probe holds a
     // run of q) but backtracks exponentially on one (#1553).
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key: string) => (key === 'custom_patterns' ? 'PRJ-\\d{4}\n(?:q|qq)+z' : undefined),
     });
     const first = await svc.maskReplayedAnswer!({ ...TURN, text: 'Ticket PRJ-1234 ist erledigt' });
@@ -172,7 +172,7 @@ describe('privacy-guard — replayed assistant answers', () => {
 });
 
 describe('PrivacyTurnHandle — replayed answers', () => {
-  function stubService(overrides: Partial<PrivacyGuardService>): PrivacyGuardService {
+  function stubService(overrides: Partial<PrivacyShieldService>): PrivacyShieldService {
     return {
       internToolResultV4: async () => ({ digestText: '', datasetId: 'ds' }),
       recordBypassedTool: async () => undefined,

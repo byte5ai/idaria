@@ -3,7 +3,7 @@
  * with one turn's placeholder read as a fact about another term in a later
  * turn: placeholders are only unique within a turn.
  *
- * The first block drives the REAL `Orchestrator` with the REAL privacy-guard
+ * The first block drives the REAL `Orchestrator` with the REAL privacy-shield
  * service over two turns; the second pins the fail-closed branches of
  * `memoryNoteSurrogates.ts` with a stub handle.
  */
@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import {
   MEMORY_NOTE_STALE_SURROGATE_NOTICE,
@@ -29,8 +29,8 @@ const ZEBRA = 'Projekt Zebra';
 const PLACEHOLDER = /PLATZHALTER-CUSTOM-\d+/g;
 const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) =>
       key === 'mask_user_prompt'
         ? 'on'
@@ -118,7 +118,7 @@ function orchestrator(provider: LlmProvider, registry: NativeToolRegistry): Orch
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
-    privacyGuard: () => service,
+    privacyShield: () => service,
   } as ConstructorParameters<typeof Orchestrator>[0]);
 }
 

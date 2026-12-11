@@ -6,10 +6,10 @@
  * operator could never answer "what did the system disclose or mask for turn X
  * last Tuesday?". This service persists that receipt into a kernel-owned store
  * (`turn_receipts`, migration `0039`) for every turn that produces one. The
- * privacy guard's `finalizeTurn()` produces one only when the shield acted in
+ * privacy shield's `finalizeTurn()` produces one only when the shield acted in
  * the turn (a dataset was interned, a bypass or a tool's structured payload was
  * recorded, the prompt was masked, a tool error's text was withheld or
- * redacted, or an answer-verifier request was sent under the turn's privacy
+ * redacted, or a fact-check request was sent under the turn's privacy
  * view); a turn without shield activity has no receipt and leaves no row
  * (#1081).
  *

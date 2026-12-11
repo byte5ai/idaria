@@ -3,7 +3,7 @@
  *
  * Decides, for one masked field of one SOURCE — a tool and the scope its rows
  * belong to (an Odoo model, an uploaded dataset's id, or `-`) — whether the
- * admin page SUGGESTS listing it in the privacy guard's `non_personal_fields`,
+ * admin page SUGGESTS listing it in the privacy shield's `non_personal_fields`,
  * asks the admin to clarify, or marks it personal. Nothing here writes
  * config: a suggestion is applied by an admin's confirm, or — for the narrow
  * set `autoApprove.ts` defines — by the recompute's auto-approval.
@@ -65,7 +65,7 @@ import {
   parseNonPersonalFields,
   type FieldSource,
   type NonPersonalFieldEntry,
-} from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
+} from '@idaria/plugin-privacy-shield/dist/nonPersonalFields.js';
 
 import { catalogVerdictOf, isPersonModel } from './modelCatalog.js';
 
@@ -146,7 +146,7 @@ export type FieldReason =
    *  rating; the reasons after it say why the classifier rates it personal. */
   | { readonly code: 'operator_override' };
 
-/** What the privacy guard's vetting said about the field's sample. */
+/** What the privacy shield's vetting said about the field's sample. */
 export interface SampleVerdictSummary {
   readonly sampleCount: number;
   readonly identityHit: boolean;

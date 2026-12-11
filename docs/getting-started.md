@@ -108,7 +108,7 @@ for it:
    best-effort for each turn in which the Privacy Shield acted. A turn whose
    receipt write failed has none, and the server log records the failure.
 
-What the Privacy Shield, the answer verifier and the receipts cover, and where
+What the Privacy Shield, the fact check and the receipts cover, and where
 they stop, is listed in [Trust & privacy](trust-and-privacy.md).
 
 **Users are all administrators.** Every account you add under **Access → Users** (`/access/users`)

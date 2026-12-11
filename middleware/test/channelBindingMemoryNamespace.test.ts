@@ -57,7 +57,7 @@ function deps(
     nativeToolRegistry: fakeNativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
   };
 }
 

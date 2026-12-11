@@ -28,10 +28,10 @@ import {
   DEFAULT_TIMEOUT_MS as DEFAULT_C1_TIMEOUT_MS,
   resolveTimeoutFromEnv,
   withC1Priority,
-} from '@idaria/plugin-privacy-guard/dist/c1Detector.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
-import { createStoredTextScope } from '@idaria/plugin-privacy-guard/dist/storedTextScope.js';
-import { findIdentityLeaks } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
+} from '@idaria/plugin-privacy-shield/dist/c1Detector.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
+import { createStoredTextScope } from '@idaria/plugin-privacy-shield/dist/storedTextScope.js';
+import { findIdentityLeaks } from '@idaria/plugin-privacy-shield/dist/v4/onTheWire.js';
 
 type SidecarSpan = {
   start: number;
@@ -290,12 +290,12 @@ describe('createC1HttpDetector', () => {
 // these two pin the REAL client end-to-end.)
 // ---------------------------------------------------------------------------
 
-describe('createC1HttpDetector × createPrivacyGuardService', () => {
+describe('createC1HttpDetector × createPrivacyShieldService', () => {
   it('degrades to C0 (masked, degraded:true) when the sidecar is unreachable', async () => {
     const failingFetch = (async () => {
       throw new Error('connect ECONNREFUSED');
     }) as typeof fetch;
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: () => 'on',
       c1Detector: createC1HttpDetector({
         resolveUrl: () => 'http://sidecar',
@@ -324,7 +324,7 @@ describe('createC1HttpDetector × createPrivacyGuardService', () => {
         { start: 19, end: 31, text: 'Anna Schmidt', label: 'person', score: 0.95 },
       ]),
     );
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: () => 'on',
       c1Detector: createC1HttpDetector({
         resolveUrl: () => 'http://sidecar',
@@ -463,7 +463,7 @@ describe('createC1HttpDetector — X-PII-Priority', () => {
 
   it('turn masking (service.maskUserPrompt) goes out as interactive', async () => {
     const { fn, calls } = fakeFetch(() => okResponse([]));
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: () => 'on',
       c1Detector: createC1HttpDetector({ resolveUrl: () => SIDECAR, fetchFn: fn }),
     });
@@ -486,7 +486,7 @@ describe('createC1HttpDetector — X-PII-Priority', () => {
 
   it('service.openStoredTextScope goes out as background with the shared detector', async () => {
     const { fn, calls } = fakeFetch(() => okResponse([]));
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: () => 'on',
       c1Detector: createC1HttpDetector({ resolveUrl: () => SIDECAR, fetchFn: fn }),
     });

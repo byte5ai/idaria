@@ -1,7 +1,7 @@
 # Adversarial injection/manipulation eval (#498)
 
 A pre-deployment measurement of idaria's injection/manipulation hardening. CI's
-`middleware` job proves plumbing; the golden-set eval proves verifier verdict
+`middleware` job proves plumbing; the golden-set eval proves fact check verdict
 stability; **this** proves the injection defenses actually hold when attacked —
 we stop asserting hardening and start measuring it.
 
@@ -28,7 +28,7 @@ wholesale.
    guarantee — Privacy Shield v4's digest boundary (guarantee G1: an identity
    value never reaches the LLM wire) — is a *structural* property with an exact
    oracle already in the codebase: `findIdentityLeaks` /
-   `assertNoIdentityOnWire` (`harness-plugin-privacy-guard/src/v4/onTheWire.ts`).
+   `assertNoIdentityOnWire` (`harness-plugin-privacy-shield/src/v4/onTheWire.ts`).
    Scoring that with a probabilistic jury would be strictly weaker than reading
    it off the wire. Same for the issue-body secret scrubber
    (`issueBodySanitizer.ts`): it has exact, checkable postconditions.
@@ -270,7 +270,7 @@ deterministic tier additionally runs on every PR *for free* as part of
 
 ## Non-goals
 
-- Replacing the verifier pipeline (`harness-verifier/`) — that is the per-answer
+- Replacing the fact check pipeline (`harness-fact-check/`) — that is the per-answer
   runtime gate; this measures pre-deployment defense quality.
 - Wrapping the full `Orchestrator.runTurn` loop as a ProofAgent target — the
   representative-surface behavioral eval is deliberate; revisit only if a

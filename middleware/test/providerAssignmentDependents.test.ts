@@ -40,7 +40,7 @@ import {
 import type { SecretVault } from '../src/secrets/vault.js';
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 
 async function makeDeps(
@@ -135,15 +135,15 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [ORCH]);
   });
 
-  // #1394 case 1 — the orchestrator captures extras' and the verifier's
+  // #1394 case 1 — the orchestrator captures extras' and the fact check's
   // services in its own activate(). A direct extras (Background-Scorer) or
-  // verifier assignment used to rebuild only that plugin, so the running
+  // fact check assignment used to rebuild only that plugin, so the running
   // orchestrator kept the old instances: background calls stayed on the old
   // provider although the UI and the extras log said otherwise.
-  it('assigning extras or the verifier directly rebuilds it, then the orchestrator that captures it (#1394)', async () => {
+  it('assigning extras or the fact check directly rebuilds it, then the orchestrator that captures it (#1394)', async () => {
     const { reactivated, deps } = await makeDeps([
       { id: ORCH },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const extras = await applyProviderAssignment(deps, {
@@ -155,13 +155,13 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
     assert.deepEqual(reactivated, [EXTRAS, ORCH]);
 
     reactivated.length = 0;
-    const verifier = await applyProviderAssignment(deps, {
-      pluginId: VERIFIER,
+    const factCheck = await applyProviderAssignment(deps, {
+      pluginId: FACT_CHECK,
       provider: 'openai',
       model: 'gpt-5.4-mini',
     });
-    assert.equal(verifier.ok, true, JSON.stringify(verifier));
-    assert.deepEqual(reactivated, [VERIFIER, ORCH]);
+    assert.equal(factCheck.ok, true, JSON.stringify(factCheck));
+    assert.deepEqual(reactivated, [FACT_CHECK, ORCH]);
   });
 
   it('an extras assignment without an installed orchestrator rebuilds only extras', async () => {
@@ -177,13 +177,13 @@ describe('provider re-assignment rebuilds dependents (#1076)', () => {
 
   it('rebuildOrder puts the capturing orchestrator last and adds it when missing (#1394)', () => {
     const all = (): boolean => true;
-    assert.deepEqual(rebuildOrder([ORCH, VERIFIER, EXTRAS], all), [VERIFIER, EXTRAS, ORCH]);
+    assert.deepEqual(rebuildOrder([ORCH, FACT_CHECK, EXTRAS], all), [FACT_CHECK, EXTRAS, ORCH]);
     assert.deepEqual(rebuildOrder([EXTRAS], all), [EXTRAS, ORCH]);
     assert.deepEqual(rebuildOrder([EXTRAS], (id) => id !== ORCH), [EXTRAS]);
     assert.deepEqual(rebuildOrder([ORCH], all), [ORCH]);
     assert.deepEqual(rebuildOrder(['@acme/other', ORCH, '@acme/other'], all), ['@acme/other', ORCH]);
     assert.equal(capturingPluginOf(EXTRAS), ORCH);
-    assert.equal(capturingPluginOf(VERIFIER), ORCH);
+    assert.equal(capturingPluginOf(FACT_CHECK), ORCH);
     assert.equal(capturingPluginOf(ORCH), undefined);
   });
 
@@ -450,7 +450,7 @@ describe('providerDependentsOf / reactivateAfterProviderWrite', () => {
   it('names extras as the only dependent of the orchestrator', () => {
     assert.deepEqual(providerDependentsOf(ORCH), [EXTRAS]);
     assert.deepEqual(providerDependentsOf(EXTRAS), []);
-    assert.deepEqual(providerDependentsOf(VERIFIER), []);
+    assert.deepEqual(providerDependentsOf(FACT_CHECK), []);
     assert.deepEqual(providerDependentsOf('de.byte5.agent.unrelated'), []);
   });
 
@@ -588,17 +588,17 @@ describe('providerDependentsOf / reactivateAfterProviderWrite', () => {
   });
 });
 
-describe('#1583 — the verifier is not assignable to the subscription CLI', () => {
+describe('#1583 — the fact check is not assignable to the subscription CLI', () => {
   afterEach(() => {
     clearExternalModels();
   });
 
-  it('refuses claude-cli for the verifier with a clear code and saves nothing', async () => {
+  it('refuses claude-cli for the fact check with a clear code and saves nothing', async () => {
     const { registry, reactivated, deps } = await makeDeps([
-      { id: VERIFIER, config: { llm_provider: 'anthropic' } },
+      { id: FACT_CHECK, config: { llm_provider: 'anthropic' } },
     ]);
     const result = await applyProviderAssignment(deps, {
-      pluginId: VERIFIER,
+      pluginId: FACT_CHECK,
       provider: 'claude-cli',
       model: 'sonnet-cli',
     });
@@ -607,7 +607,7 @@ describe('#1583 — the verifier is not assignable to the subscription CLI', () 
     assert.equal(result.status, 400);
     assert.equal(result.code, 'providers.subscription_cli_unsupported');
     assert.match(result.message, /subscription CLI/);
-    assert.equal(registry.get(VERIFIER)?.config?.['llm_provider'], 'anthropic', 'unchanged');
+    assert.equal(registry.get(FACT_CHECK)?.config?.['llm_provider'], 'anthropic', 'unchanged');
     assert.deepEqual(reactivated, []);
   });
 
@@ -621,8 +621,8 @@ describe('#1583 — the verifier is not assignable to the subscription CLI', () 
     assert.equal(result.ok, true, JSON.stringify(result));
   });
 
-  it('marks only the verifier as refusing the subscription CLI', () => {
+  it('marks only the fact check as refusing the subscription CLI', () => {
     const refusing = LLM_PLUGINS.filter((p) => p.rejectsSubscriptionCli === true).map((p) => p.id);
-    assert.deepEqual(refusing, [VERIFIER]);
+    assert.deepEqual(refusing, [FACT_CHECK]);
   });
 });

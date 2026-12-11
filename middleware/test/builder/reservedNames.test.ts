@@ -14,7 +14,7 @@ describe('reservedNames', () => {
       assert.equal(isReservedToolId('query_memory').reserved, true);
       assert.equal(isReservedToolId('query_knowledge_graph').reserved, true);
       assert.equal(isReservedToolId('chat_agent').reserved, true);
-      assert.equal(isReservedToolId('verifier').reserved, true);
+      assert.equal(isReservedToolId('factCheck').reserved, true);
     });
 
     it('flags built-in prefix matches', () => {

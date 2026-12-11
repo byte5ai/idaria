@@ -8,17 +8,17 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   formatScopedEntry,
   nonPersonalFieldRule,
   parseNonPersonalFields,
-} from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createDatasetStore, scopeOf } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
-import type { DatasetRow } from '@idaria/plugin-privacy-guard/dist/v4/types.js';
-import { createVerbEngine } from '@idaria/plugin-privacy-guard/dist/v4/verbs/index.js';
+} from '@idaria/plugin-privacy-shield/dist/nonPersonalFields.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createDatasetStore, scopeOf } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+import type { DatasetRow } from '@idaria/plugin-privacy-shield/dist/v4/types.js';
+import { createVerbEngine } from '@idaria/plugin-privacy-shield/dist/v4/verbs/index.js';
 
 const RND = 'Research & Development';
 const EMPLOYEES: DatasetRow[] = [
@@ -124,7 +124,7 @@ describe('#1556 — verbs on a label', () => {
 
 describe('#1556 — service and receipt', () => {
   it('reads the setting, shows the label to the model and records it on the receipt', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key: string) =>
         key === 'non_personal_fields' ? 'odoo_execute:department_id' : undefined,
     });
@@ -143,7 +143,7 @@ describe('#1556 — service and receipt', () => {
   });
 
   it('without the setting nothing changes', async () => {
-    const svc = createPrivacyGuardService({ readConfig: () => undefined });
+    const svc = createPrivacyShieldService({ readConfig: () => undefined });
     const r = await svc.internToolResultV4({
       turnId: 't-svc-off',
       sessionId: 's',
@@ -418,7 +418,7 @@ describe('contract v2 — scoped entries', () => {
   });
 
   it('the receipt names the scope of a cleared field', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key: string) =>
         key === 'non_personal_fields' ? 'odoo_execute:hr.employee/department_id' : undefined,
     });

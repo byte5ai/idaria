@@ -16,11 +16,11 @@ describe('listCatalogToolsTool', () => {
 
   it('returns the injected catalog names sorted', async () => {
     harness = await createBuilderToolHarness({
-      catalogToolNames: ['query_memory', 'chat_agent', 'verifier'],
+      catalogToolNames: ['query_memory', 'chat_agent', 'factCheck'],
     });
     const result = await listCatalogToolsTool.run({}, harness.context());
     assert.equal(result.ok, true);
-    assert.deepEqual(result.tools, ['chat_agent', 'query_memory', 'verifier']);
+    assert.deepEqual(result.tools, ['chat_agent', 'query_memory', 'factCheck']);
   });
 
   it('returns empty array when no catalog names are registered', async () => {

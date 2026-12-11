@@ -25,7 +25,7 @@ import { format, inspect } from 'node:util';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
@@ -110,7 +110,7 @@ function recordingProvider(responses: readonly LlmResponse[]): {
 function markingPrivacyService(
   recorded: PrivacyToolErrorRequest[] = [],
   options: { readonly redactor?: boolean } = {},
-): PrivacyGuardService {
+): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       return {
@@ -149,7 +149,7 @@ function markingPrivacyService(
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 function registryWith(name: string, behaviour: () => Promise<string>): NativeToolRegistry {
@@ -184,7 +184,7 @@ function toolResultTexts(messages: readonly unknown[][]): string[] {
 function orchestratorWith(
   provider: LlmProvider,
   registry: NativeToolRegistry,
-  service: PrivacyGuardService = markingPrivacyService(),
+  service: PrivacyShieldService = markingPrivacyService(),
 ): Orchestrator {
   return new Orchestrator({
     provider,
@@ -193,7 +193,7 @@ function orchestratorWith(
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
-    privacyGuard: () => service,
+    privacyShield: () => service,
   } as ConstructorParameters<typeof Orchestrator>[0]);
 }
 
@@ -468,7 +468,7 @@ describe('#1097 — search_turns_semantic without embeddings falls back to searc
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       knowledgeGraph: graph,
-      privacyGuard: () => markingPrivacyService(),
+      privacyShield: () => markingPrivacyService(),
     } as ConstructorParameters<typeof Orchestrator>[0]);
 
     await orchestrator.runTurn({

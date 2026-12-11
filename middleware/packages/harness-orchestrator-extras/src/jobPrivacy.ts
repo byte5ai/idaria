@@ -5,7 +5,7 @@
  * recalled memories, a session's stored turns, pairs of memories, memory
  * summaries. Stored text holds real values (the session log keeps the user's
  * original message, and answers are persisted with their real values
- * restored), so with a privacy guard installed it is masked whatever
+ * restored), so with a privacy shield installed it is masked whatever
  * `mask_user_prompt` says. That flag is about the user's own words in the
  * turn's prompt; it never covered memories.
  *
@@ -20,19 +20,19 @@
  *    the flag-gated `maskUserPrompt`: a handle without `maskReplayedAnswer`
  *    skips the job. Only for jobs the turn AWAITS (the recall relevance judge,
  *    the session briefing): a fire-and-forget job can outlive the turn's map.
- *  - OUTSIDE a turn ({@link createJobPrivacy}): each run opens the guard's
+ *  - OUTSIDE a turn ({@link createJobPrivacy}): each run opens the shield's
  *    stored-text scope (`openStoredTextScope`) — identity shapes, the operator
  *    deny-list and C1 through the run's own surrogate map, which also restores
- *    the job's output. No privacy guard installed ⇒ today's behaviour; a guard
+ *    the job's output. No privacy shield installed ⇒ today's behaviour; a shield
  *    that predates the member ⇒ the job is skipped.
  *
  * Failure-closed throughout: anything but a `masked` result skips the job's
  * model call (`send: false`, with the reason for the job's log line).
  */
 
-import { PRIVACY_FORCE_GUARDED_ENV_VAR } from '@idaria/plugin-api';
+import { PRIVACY_FORCE_SHIELDED_ENV_VAR } from '@idaria/plugin-api';
 import type {
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyPromptMaskResult,
   PrivacyStoredTextScope,
 } from '@idaria/plugin-api';
@@ -66,8 +66,8 @@ export interface TurnPrivacyContext {
   current(): { readonly privacyHandle?: TurnPrivacyHandleLike } | undefined;
 }
 
-/** No privacy guard installed: the text goes out as stored, as before WP-10. */
-const UNGUARDED_RUN: JobPrivacyRun = {
+/** No privacy shield installed: the text goes out as stored, as before WP-10. */
+const UNSHIELDED_RUN: JobPrivacyRun = {
   mask: async (text) => ({ send: true, text }),
   restore: async (text) => text,
 };
@@ -87,7 +87,7 @@ function messageOf(err: unknown): string {
 export function outcomeOfMask(result: PrivacyPromptMaskResult): JobMaskOutcome {
   if (result.outcome === 'masked') return { send: true, text: result.maskedText };
   if (result.outcome === 'blocked') return { send: false, reason: `blocked: ${result.reason}` };
-  return { send: false, reason: 'the privacy guard reported masking disabled' };
+  return { send: false, reason: 'the privacy shield reported masking disabled' };
 }
 
 /** A run through the turn's privacy handle (see the module header). */
@@ -112,35 +112,35 @@ function turnRun(handle: TurnPrivacyHandleLike): JobPrivacyRun {
 }
 
 /**
- * The route for a job outside a turn. `resolveGuard` is read per run (a
- * privacy guard may be installed after this plugin activated); a lookup that
- * throws skips the run rather than guessing that no guard is installed.
+ * The route for a job outside a turn. `resolveShield` is read per run (a
+ * privacy shield may be installed after this plugin activated); a lookup that
+ * throws skips the run rather than guessing that no shield is installed.
  */
 export function createJobPrivacy(
-  resolveGuard: () => PrivacyGuardService | undefined,
-  /** #1535 — read for `IDARIA_PRIVACY_FORCE_GUARDED`; a seam for tests. */
+  resolveShield: () => PrivacyShieldService | undefined,
+  /** #1535 — read for `IDARIA_PRIVACY_FORCE_SHIELDED`; a seam for tests. */
   env: NodeJS.ProcessEnv = process.env,
 ): OpenJobPrivacy {
   return (job) => {
-    let guard: PrivacyGuardService | undefined;
+    let shield: PrivacyShieldService | undefined;
     try {
-      guard = resolveGuard();
+      shield = resolveShield();
     } catch (err) {
-      return refusedRun(`privacy guard lookup failed: ${messageOf(err)}`);
+      return refusedRun(`privacy shield lookup failed: ${messageOf(err)}`);
     }
-    if (guard === undefined) {
-      // #1535 — the org policy requires masking: no guard, no run, rather
+    if (shield === undefined) {
+      // #1535 — the org policy requires masking: no shield, no run, rather
       // than sending stored real values to the model unmasked.
-      return env[PRIVACY_FORCE_GUARDED_ENV_VAR] === 'true'
-        ? refusedRun('IDARIA_PRIVACY_FORCE_GUARDED=true and no privacy guard is running')
-        : UNGUARDED_RUN;
+      return env[PRIVACY_FORCE_SHIELDED_ENV_VAR] === 'true'
+        ? refusedRun('IDARIA_PRIVACY_FORCE_SHIELDED=true and no privacy shield is running')
+        : UNSHIELDED_RUN;
     }
-    if (guard.openStoredTextScope === undefined) {
-      return refusedRun('the installed privacy guard cannot mask stored text');
+    if (shield.openStoredTextScope === undefined) {
+      return refusedRun('the installed privacy shield cannot mask stored text');
     }
     let scope: PrivacyStoredTextScope;
     try {
-      scope = guard.openStoredTextScope({ job });
+      scope = shield.openStoredTextScope({ job });
     } catch (err) {
       return refusedRun(`opening the stored-text scope failed: ${messageOf(err)}`);
     }
@@ -148,7 +148,7 @@ export function createJobPrivacy(
   };
 }
 
-/** A run through the privacy guard's stored-text scope (outside a turn). */
+/** A run through the privacy shield's stored-text scope (outside a turn). */
 function storedTextRun(scope: PrivacyStoredTextScope): JobPrivacyRun {
   return {
     async mask(text) {
@@ -177,7 +177,7 @@ export function createInTurnJobPrivacy(deps: {
     try {
       handle = deps.turnContext()?.current()?.privacyHandle;
     } catch {
-      // No readable turn: the outside-turn route still knows whether a guard
+      // No readable turn: the outside-turn route still knows whether a shield
       // is installed, so this can only mask more, never less.
       handle = undefined;
     }

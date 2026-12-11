@@ -25,7 +25,7 @@ export function innerChatAgent(agent: ChatAgent): ChatAgent {
  * it (`currentAgentTurnExecutionContext`). This wrapper is the outermost
  * layer of an agent's chat agent, so what runs before and after that scope
  * is the agent's too: the fast lane's triage and planner before the loop,
- * the verifier's scorers after it, and the `claude-cli` runtime, which
+ * the fact check's scorers after it, and the `claude-cli` runtime, which
  * opens no turn scope of its own.
  *
  * Being outermost, it is also where a turn is entered in the list of running

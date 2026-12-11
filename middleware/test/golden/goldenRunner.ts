@@ -3,17 +3,17 @@
  *
  * This file is deliberately SDK-, network- and key-free: corpus parsing,
  * majority-of-K voting, verdict-class comparison and summary formatting, plus
- * the shared types. Its only `@idaria/verifier` dependency is a `import type`
+ * the shared types. Its only `@idaria/fact-check` dependency is a `import type`
  * (erased at runtime), so `test/goldenRunner.test.ts` can load it in the default
- * `npm test` glob WITHOUT the verifier package being built.
+ * `npm test` glob WITHOUT the fact check package being built.
  *
  * The stochastic model call lives behind the injected `RunOnce` type; the real
- * wiring that produces one (`buildVerifierRunOnce`) is quarantined in the sibling
- * `goldenModel.ts`, which DOES pull the verifier package as a value. Keeping the
+ * wiring that produces one (`buildFactCheckRunOnce`) is quarantined in the sibling
+ * `goldenModel.ts`, which DOES pull the fact check package as a value. Keeping the
  * split at the module boundary (not just the function boundary) is what makes the
  * pure suite genuinely independent of `dist/`.
  *
- * The assertion target is the verifier's verdict CLASS (approved /
+ * The assertion target is the fact check's verdict CLASS (approved /
  * approved_with_disclaimer / blocked), not the raw model string — that is the
  * stable signal despite generation stochasticity (see the issue's concept
  * excerpt). Flake tolerance: an entry that misses on the first sample is
@@ -24,14 +24,14 @@ import type {
   ClaimType,
   ClaimVerdict,
   EvidenceSnippet,
-  VerifierVerdict,
-} from '@idaria/verifier';
+  FactCheckVerdict,
+} from '@idaria/fact-check';
 
 import type { OdooFixture } from './fixtureOdooReader.js';
 
-/** A live `VerifierVerdict` status. A sample can land on any of them; only
+/** A live `FactCheckVerdict` status. A sample can land on any of them; only
  *  those in `STATUS_NAMES` can be an entry's EXPECTED class. */
-export type StatusName = VerifierVerdict['status'];
+export type StatusName = FactCheckVerdict['status'];
 
 /**
  * #639 v2 — an OPTIONAL, stronger assertion than the verdict class alone: it
@@ -73,14 +73,14 @@ const HARD_CLAIM_TYPES: readonly ClaimType[] = [
 
 /** The claim-level shape a `via` predicate inspects — one per `ClaimVerdict`
  *  the real pipeline emitted. Kept minimal (status + claim type) so the pure
- *  layer stays value-free of the verifier package. */
+ *  layer stays value-free of the fact check package. */
 export interface VerdictTag {
   status: ClaimVerdict['status'];
   claimType: ClaimType;
 }
 
 /**
- * The classes a corpus entry may expect. `skipped` (the verifier ran but had
+ * The classes a corpus entry may expect. `skipped` (the fact check ran but had
  * nothing to check — the trigger-skip path) is one; `unavailable` is not: an
  * extractor outage is never the expected outcome of a fixture, so a sample
  * that lands there fails the entry. Keep `skipped` AFTER `blocked` — the
@@ -93,7 +93,7 @@ const STATUS_NAMES: readonly StatusName[] = [
   'skipped',
 ];
 
-/** Trace fields lifted verbatim into `VerifierInput`. */
+/** Trace fields lifted verbatim into `FactCheckInput`. */
 export interface GoldenTrace {
   agent?: string;
   domainToolsCalled?: string[];

@@ -11,7 +11,7 @@
  *    turns.
  * 6. Stored processes carry their provenance; the process tools and the
  *    plan-runner's reuse skip unprotected ones under a shield.
- * 7. The builder preview chat is refused under IDARIA_PRIVACY_FORCE_GUARDED.
+ * 7. The builder preview chat is refused under IDARIA_PRIVACY_FORCE_SHIELDED.
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
@@ -23,7 +23,7 @@ import type {
   EditProcessInput,
   KnowledgeGraph,
   MemorableKnowledgeIngest,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyPromptMaskResult,
   ProcessMemoryService,
   ProcessRecord,
@@ -71,7 +71,7 @@ const REAL = 'anita.oliver@example-kunde.de';
 const SURROGATE = 'person.1@example.net';
 
 /** A guard whose stored-text scope swaps REAL for SURROGATE and back. */
-function fakeGuard(opts: { outcome?: 'masked' | 'blocked' } = {}): PrivacyGuardService & {
+function fakeGuard(opts: { outcome?: 'masked' | 'blocked' } = {}): PrivacyShieldService & {
   masked: string[];
 } {
   const masked: string[] = [];
@@ -85,7 +85,7 @@ function fakeGuard(opts: { outcome?: 'masked' | 'blocked' } = {}): PrivacyGuardS
       },
       restoreStoredText: (text: string) => text.split(SURROGATE).join(REAL),
     }),
-  } as unknown as PrivacyGuardService & { masked: string[] };
+  } as unknown as PrivacyShieldService & { masked: string[] };
 }
 
 /** Runs `fn` inside a turn; `handle` is the turn's privacy handle, if any. */
@@ -155,11 +155,11 @@ describe('#1540 · significance scorer masks stored text', () => {
     assert.equal(llm.requests.length, 0);
   });
 
-  it('refuses under IDARIA_PRIVACY_FORCE_GUARDED with no guard running', async () => {
+  it('refuses under IDARIA_PRIVACY_FORCE_SHIELDED with no guard running', async () => {
     const llm = recordingLlm();
     const scorer = createHaikuSignificanceScorer({
       llm,
-      privacy: createJobPrivacy(() => undefined, { IDARIA_PRIVACY_FORCE_GUARDED: 'true' }),
+      privacy: createJobPrivacy(() => undefined, { IDARIA_PRIVACY_FORCE_SHIELDED: 'true' }),
       log: () => {},
     });
     await assert.rejects(() => scorer.score(`Kunde ${REAL}`));
@@ -499,7 +499,7 @@ describe('#1540 · plan-runner reuses no unprotected process under a shield', ()
 
 // --- 7. builder preview chat --------------------------------------------------
 
-describe('#1540 · builder preview chat under IDARIA_PRIVACY_FORCE_GUARDED', () => {
+describe('#1540 · builder preview chat under IDARIA_PRIVACY_FORCE_SHIELDED', () => {
   it('refuses before the draft is touched or a model resolved', async () => {
     let touched = 0;
     const service = new PreviewChatService({
@@ -517,7 +517,7 @@ describe('#1540 · builder preview chat under IDARIA_PRIVACY_FORCE_GUARDED', () 
           touched += 1;
         },
       } as never,
-      policyEnv: { IDARIA_PRIVACY_FORCE_GUARDED: 'true' },
+      policyEnv: { IDARIA_PRIVACY_FORCE_SHIELDED: 'true' },
     });
     const events = [];
     for await (const ev of service.runTurn({

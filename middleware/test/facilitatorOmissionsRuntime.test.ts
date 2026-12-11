@@ -87,7 +87,7 @@ function setup(): { registry: NativeToolRegistry; calls: string[]; deps: Orchest
     nativeToolRegistry: registry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     markKernelBuilt,
     assistantIdentity: 'You are the platform assistant.',
     contextRetriever: {},

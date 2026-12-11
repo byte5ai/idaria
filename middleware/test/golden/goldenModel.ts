@@ -2,12 +2,12 @@
  * Golden-set regression runner — MODEL layer (#129).
  *
  * Split out of `goldenRunner.ts` on purpose: this is the only part that imports
- * the verifier package as a VALUE (real `ClaimExtractor` + `EvidenceJudge` +
- * `VerifierPipeline`), so it can only load once the workspace `dist/` is built.
+ * the fact check package as a VALUE (real `ClaimExtractor` + `EvidenceJudge` +
+ * `FactCheckPipeline`), so it can only load once the workspace `dist/` is built.
  * Anything importing this file therefore needs the build; the pure harness logic
  * (voting, parsing, comparison) stays in `goldenRunner.ts` and does not.
  *
- * It wires a real `VerifierPipeline` — real ClaimExtractor + EvidenceJudge on an
+ * It wires a real `FactCheckPipeline` — real ClaimExtractor + EvidenceJudge on an
  * injected `LlmProvider`, fixture-backed DeterministicChecker + EvidenceFetcher —
  * behind a `RunOnce`. The provider is injected, so this stays key-free: the CLI
  * (`goldenSet.eval.ts`) supplies the Anthropic adapter with a real key, while
@@ -19,12 +19,12 @@ import {
   ClaimExtractor,
   DeterministicChecker,
   EvidenceJudge,
-  VerifierPipeline,
+  FactCheckPipeline,
   type EvidenceFetcher,
   type EvidenceSnippet,
   type SoftClaim,
-  type VerifierInput,
-} from '@idaria/verifier';
+  type FactCheckInput,
+} from '@idaria/fact-check';
 import type { LlmProvider } from '@idaria/llm-provider-api';
 
 import { FixtureOdooReader } from './fixtureOdooReader.js';
@@ -35,7 +35,7 @@ import type {
   VerdictTag,
 } from './goldenRunner.js';
 
-function toVerifierInput(entry: GoldenEntry): VerifierInput {
+function toFactCheckInput(entry: GoldenEntry): FactCheckInput {
   const t = entry.trace;
   return {
     runId: `golden_${entry.id}`,
@@ -69,7 +69,7 @@ function buildPipeline(
   llm: LlmProvider,
   model: string,
   entry: GoldenEntry,
-): VerifierPipeline {
+): FactCheckPipeline {
   // #639 v2 — when the entry declares `odoo` records, the DeterministicChecker
   // re-queries them through a FixtureOdooReader, so a hard claim can resolve
   // `verified` (→ approved) or `contradicted` (→ blocked). Without it, hard
@@ -77,7 +77,7 @@ function buildPipeline(
   const deterministic = entry.odoo
     ? new DeterministicChecker({ odoo: new FixtureOdooReader(entry.odoo) })
     : new DeterministicChecker({});
-  return new VerifierPipeline({
+  return new FactCheckPipeline({
     extractor: new ClaimExtractor({ llm, model }),
     deterministic,
     judge: new EvidenceJudge({
@@ -96,7 +96,7 @@ function buildPipeline(
  * provider in a per-run token counter so the summary can report cost without
  * the pipeline having to surface usage.
  */
-export function buildVerifierRunOnce(
+export function buildFactCheckRunOnce(
   provider: LlmProvider,
   model: string,
 ): RunOnce {
@@ -114,7 +114,7 @@ export function buildVerifierRunOnce(
       classifyError: provider.classifyError.bind(provider),
     };
     const pipeline = buildPipeline(counting, model, entry);
-    const verdict = await pipeline.verify(toVerifierInput(entry));
+    const verdict = await pipeline.verify(toFactCheckInput(entry));
     // Project the per-claim verdicts so the runner can assert the PATH (`via`),
     // not just the class — an `approved` from an empty extraction carries no
     // `verified` tag and so cannot satisfy `deterministic-verified`.

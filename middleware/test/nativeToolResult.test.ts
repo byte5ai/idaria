@@ -5,12 +5,12 @@
  * helper path read these fields; a native tool could return text only.
  *
  *  - `limitSignal` — the model sees `output` plus the limit note.
- *  - `postcondition` — lands on the run trace, so the verifier raises a
- *    `tool_postcondition` claim; a verifier re-entry that replays the call
+ *  - `postcondition` — lands on the run trace, so the fact check raises a
+ *    `tool_postcondition` claim; a fact check re-entry that replays the call
  *    carries it again.
  *  - `structured` — never reaches the model.
  *
- * Drives the REAL `Orchestrator` under the REAL `VerifierService`. All values
+ * Drives the REAL `Orchestrator` under the REAL `FactCheckService`. All values
  * are synthetic.
  */
 
@@ -36,7 +36,7 @@ import {
   toolResultContents,
   verifiedTurn,
 } from './_helpers/replayTurnFixture.js';
-import { approved, blocked } from './_helpers/verifierVerdictFixtures.js';
+import { approved, blocked } from './_helpers/factCheckVerdictFixtures.js';
 
 const ROWS = '[{"partner":"K-1001"},{"partner":"K-1002"}]';
 const LIMIT = makeLimitSignal('row_cap', 'Only the first 2 partners were returned', { cap: 2, observed: 840 });
@@ -101,7 +101,7 @@ describe('a native tool’s structured result in a turn', () => {
     assert.equal(JSON.stringify(t.model.requests).includes('not for the model'), false);
   });
 
-  it('a postcondition reaches the verifier, and a re-entry that replays the call carries it again', async () => {
+  it('a postcondition reaches the fact check, and a re-entry that replays the call carries it again', async () => {
     const { registry, calls } = registryReturning({ output: ROWS, postcondition: { issues: ['partner: missing'] } });
     const t = verifiedTurn({
       registry,

@@ -65,7 +65,7 @@ function sharedDeps(overrides: Partial<OrchestratorDeps> = {}): OrchestratorDeps
     nativeToolRegistry: fakeNativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: PLATFORM_IDENTITY,
     ...overrides,
   } as unknown as OrchestratorDeps;

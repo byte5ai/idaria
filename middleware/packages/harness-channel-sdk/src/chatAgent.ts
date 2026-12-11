@@ -43,7 +43,7 @@ export interface AnswerVerbosityInfo {
 /**
  * Orchestrator surface contract — the duck-typed interface every chat-handling
  * implementation satisfies (the concrete `Orchestrator` class plus any
- * wrappers like the answer-verifier's `VerifierService`). Channel adapters
+ * wrappers like the fact check's `FactCheckService`). Channel adapters
  * (Teams, Telegram, the HTTP dev route) hold a `ChatAgent` and never depend
  * on the concrete class — that lets the kernel swap in wrappers without
  * touching the connector code.
@@ -51,7 +51,7 @@ export interface AnswerVerbosityInfo {
  * `chat()` returns the channel-agnostic `SemanticAnswer` — connector plugins
  * translate it to their native wire format (Adaptive Card / MarkdownV2 +
  * inline keyboards / …). `chatStream()` stays internal-observability-shaped
- * so dev UIs and the verifier wrapper can render a live trace.
+ * so dev UIs and the fact check wrapper can render a live trace.
  *
  * Lifted from `middleware/src/services/orchestrator.ts` in S+10-2 so the
  * orchestrator-plugin (S+10-3/4) and channel-plugins-final (S+11) can
@@ -95,10 +95,10 @@ export interface ChatAgent {
   ): AsyncGenerator<ChatStreamEvent>;
   /**
    * `true` when this agent's stream delivers a turn's content only once a
-   * verdict on it is in — the answer verifier in `enforce` mode. Until then
+   * verdict on it is in — the fact check in `enforce` mode. Until then
    * the stream carries liveness, progress and usage events only; a turn
    * whose content was withheld ends in a `done` marked `answerSource:
-   * 'verifier-blocked'`. A wrapper that adds content of its own to such a
+   * 'fact-check-blocked'`. A wrapper that adds content of its own to such a
    * stream must not put model claims in it: the canvas orchestrator sends its
    * skeleton (built from the user's request only, no figures) immediately and
    * replaces it with a status tree when the turn ends withheld or failed.
@@ -347,12 +347,12 @@ export interface RunToolCall {
   producedEntityIds?: string[];
   /** #130 — set when the bridge ran an optional output Zod schema on the
    *  tool's return value and it failed. Structural copy of KG-side
-   *  `RunToolCall.postcondition`; the verifier reads this to raise a
+   *  `RunToolCall.postcondition`; the fact check reads this to raise a
    *  `tool_postcondition` claim. */
   postcondition?: {
     issues: readonly string[];
   };
-  /** The call did not run in this pass: a verifier re-entry (resample or
+  /** The call did not run in this pass: a fact check re-entry (resample or
    *  correction retry) handed back the first run's result. Structural copy
    *  of KG-side `RunToolCall.replayed`. Absent on every call that ran. */
   replayed?: boolean;
@@ -372,7 +372,7 @@ export interface RunAgentInvocation {
   subIterations: number;
   status: RunStatus;
   toolCalls: RunToolCall[];
-  /** The helper did not run in this pass: a verifier re-entry handed back
+  /** The helper did not run in this pass: a fact check re-entry handed back
    *  the first run's answer and inner calls (see `RunToolCall.replayed`). */
   replayed?: boolean;
   /** #2050 — the run was the agent's own helper (a DB helper), not
@@ -438,20 +438,20 @@ export interface RunTracePayload {
 }
 
 /**
- * Why a verifier summary carries no evidence. `no_trigger` / `no_claims` /
+ * Why a fact check summary carries no evidence. `no_trigger` / `no_claims` /
  * `no_checkable_claims` explain a `skipped` turn (nothing checkable), and
  * `incomplete_coverage` one whose claim extraction covered only part of the
  * answer and found nothing checkable there, and `system_data` one whose
  * answer is system data only — rendered by Privacy Shield from the turn's tool
  * results, with no model prose to check; `extractor_error` /
- * `pipeline_error` an `unavailable` one (the verifier could not run, or its
+ * `pipeline_error` an `unavailable` one (the fact check could not run, or its
  * pipeline returned no usable verdict), and `privacy_shield` an `unavailable`
- * one whose answer was never sent to the verifier: in `enforce` mode an
+ * one whose answer was never sent to the fact check: in `enforce` mode an
  * answer behind a shield with no privacy view to verify through is withheld
  * unverified. A closed code set: the summary is forwarded verbatim on the
  * stream, so it never carries an error message.
  */
-export type VerifierSummaryReason =
+export type FactCheckSummaryReason =
   | 'no_trigger'
   | 'no_claims'
   | 'no_checkable_claims'
@@ -462,8 +462,8 @@ export type VerifierSummaryReason =
   | 'privacy_shield';
 
 /**
- * Compact verifier summary attached to `ChatTurnResult` and the streaming
- * `verifier` event.
+ * Compact fact check summary attached to `ChatTurnResult` and the streaming
+ * `fact-check` event.
  *
  * A summary is evidence only when a check settled a claim: a contradicted
  * claim for `blocked`, a verified one for `approved` /
@@ -471,11 +471,11 @@ export type VerifierSummaryReason =
  * unverifiedCount`). `skipped` (badge `unverified`), `unavailable` (badge
  * `unavailable`), summaries whose claims all stayed unverified and summaries
  * whose counts contradict each other carry none, and a consumer must never
- * render them as a check — see `verifierSummaryHasEvidence`.
+ * render them as a check — see `factCheckSummaryHasEvidence`.
  * `toSemanticAnswer` forwards a connector badge only when the counts back it.
  */
 /**
- * Why the verifier would not release an answer — what the withheld notice
+ * Why the fact check would not release an answer — what the withheld notice
  * says, and nothing it may overstate:
  *  - `contradicted`          — a check compared a claim with its source and
  *                              the source says otherwise (the ONLY cause that
@@ -488,13 +488,13 @@ export type VerifierSummaryReason =
  *  - `insufficient_evidence` — claims could not be backed by what the turn
  *                              retrieved (unconfirmed, a cited source the turn
  *                              never returned, parts not covered);
- *  - `check_failed`          — a technical fault: the verifier, its checks or
+ *  - `check_failed`          — a technical fault: the fact check, its checks or
  *                              a tool's result failed;
  *  - `not_checked`           — the answer could not be sent to the check at all
  *                              (Privacy Shield rendered it server-side).
  * A closed code set: the summary goes out verbatim on the stream.
  */
-export type VerifierWithheldCause =
+export type FactCheckWithheldCause =
   | 'contradicted'
   | 'tool_not_called'
   | 'citation_missing'
@@ -502,11 +502,11 @@ export type VerifierWithheldCause =
   | 'check_failed'
   | 'not_checked';
 
-export interface VerifierResultSummary {
+export interface FactCheckResultSummary {
   badge: 'verified' | 'partial' | 'corrected' | 'failed' | 'unverified' | 'unavailable';
   status: 'approved' | 'approved_with_disclaimer' | 'blocked' | 'skipped' | 'unavailable';
   /** Present only for `skipped` / `unavailable`. */
-  reason?: VerifierSummaryReason;
+  reason?: FactCheckSummaryReason;
   claimCount: number;
   contradictionCount: number;
   /** Claims not confirmed: checked without confirmation, failed in their
@@ -537,7 +537,7 @@ export interface VerifierResultSummary {
    * counts its claims as unconfirmed (`unverifiedCount`). Optional for
    * summaries built without it.
    */
-  withheldCause?: VerifierWithheldCause;
+  withheldCause?: FactCheckWithheldCause;
   retryCount: number;
   latencyMs: number;
   mode: 'shadow' | 'enforce';
@@ -588,7 +588,7 @@ export interface ChatTurnInput {
   priorTurns?: Array<{ userMessage: string; assistantAnswer: string }>;
   /**
    * Free-form addendum injected into the system prompt for this turn only.
-   * Currently used by the answer-verifier's retry path to hand back a
+   * Currently used by the fact check's retry path to hand back a
    * correction hint after contradictions were detected. Callers that don't
    * need it simply omit. It is wire content like `userMessage`: the
    * orchestrator masks it through the turn's prompt map before the model
@@ -629,7 +629,7 @@ export interface ChatTurnInput {
    * and answers in prose only: no domain tool, no `memory`, no helper, no
    * MCP server, no forced consult. A tool call the model emits anyway is
    * refused before dispatch and fails the turn. Everything else is the real
-   * turn — the agent's prompt, model, personality, privacy shield and verifier.
+   * turn — the agent's prompt, model, personality, privacy shield and fact check.
    *
    * Set by the Conductor's draft preview (ADR 0043), so an agent step's
    * output drives the preview's conditions the way it drives a live run
@@ -744,7 +744,7 @@ export interface ChatTurnInput {
    * answer). The orchestrator replays it as the turn's first tool round —
    * `tool_use` plus `tool_result`, through its ordinary dispatch path (Privacy
    * Shield, replay ledger, run trace) — so the agent does not run it again
-   * and the answer verifier counts it as evidence. `output` is raw tool
+   * and the fact check counts it as evidence. `output` is raw tool
    * output: it must never be put into a system block. An agent that cannot
    * replay a tool round ignores the output. Never set it from channel input.
    */
@@ -813,9 +813,9 @@ export interface ChatTurnInput {
 
 /**
  * Internal kernel-shaped result of a single chat turn — observability-rich
- * (`runTrace`, `toolCalls`, `iterations`) for dev UIs, verifier evidence and
+ * (`runTrace`, `toolCalls`, `iterations`) for dev UIs, fact check evidence and
  * session logging. Channel adapters never see this directly; they consume
- * the `SemanticAnswer` from `chat()`. Verifier wrappers that need the trace
+ * the `SemanticAnswer` from `chat()`. Fact check wrappers that need the trace
  * call `runTurn()` instead.
  */
 export interface ChatTurnResult {
@@ -832,7 +832,7 @@ export interface ChatTurnResult {
   /**
    * #1877 — the turn did not run and the management layer speaks instead:
    * `answer` is this notice's text. `toSemanticAnswer` turns it into a
-   * `system` answer, so every entry point (chat, verifier, routines) shows the
+   * `system` answer, so every entry point (chat, fact check, routines) shows the
    * same notice.
    */
   systemNotice?: SystemNotice;
@@ -859,14 +859,14 @@ export interface ChatTurnResult {
    */
   fileAttachments?: OutgoingFileAttachment[];
   /**
-   * Answer-verifier summary. Populated whenever the verifier is configured
+   * Fact-check summary. Populated whenever the fact check is configured
    * and ran for this turn — including turns it could not check (`skipped`:
-   * nothing checkable; `unavailable`: the verifier failed). Only
+   * nothing checkable; `unavailable`: the fact check failed). Only
    * `toSemanticAnswer`'s evidence gate decides whether a connector badge
    * follows from it; dev UIs can surface the full breakdown. State table:
    * docs/security-architecture.md §7c.
    */
-  verifier?: VerifierResultSummary;
+  factCheck?: FactCheckResultSummary;
   /**
    * Set when the orchestrator short-circuits after the model invoked
    * `ask_user_choice`. Channel adapters (Teams, web-ui UI) render this as a
@@ -947,8 +947,8 @@ export interface ChatTurnResult {
   /**
    * #1105 — set to `'privacy-render'` when this turn's `answer` was swapped
    * in from a Privacy-Shield v4 server-side render (i.e. it may diverge from
-   * the streamed `text_delta` preview), and to `'verifier-blocked'` when the
-   * answer verifier withheld the answer in `enforce` mode and `answer` is the
+   * the streamed `text_delta` preview), and to `'fact-check-blocked'` when the
+   * fact check withheld the answer in `enforce` mode and `answer` is the
    * notice saying so. Omitted / `'model'` for the ordinary case where
    * `answer` is the model's own streamed text. See `AnswerSource`.
    */
@@ -957,8 +957,8 @@ export interface ChatTurnResult {
    * #1097 — `true` when `answer` is not a result: a server-rendered tool
    * error (`Error: …`) or MCP auth prompt the model rendered as if it were
    * data (alongside `answerSource: 'privacy-render'`), or the notice for an
-   * answer the verifier withheld (alongside `answerSource:
-   * 'verifier-blocked'`, always). Channels MAY present the turn as a failure
+   * answer the fact check withheld (alongside `answerSource:
+   * 'fact-check-blocked'`, always). Channels MAY present the turn as a failure
    * (and localise around it) instead of showing success prose over it. Never
    * set without one of those two `answerSource` values; omitted for an
    * ordinary answer, so a client that ignores it keeps today's behaviour.
@@ -1131,7 +1131,7 @@ export type ChatStreamEvent =
     }
   /**
    * Answer text as the model streams it — a preview; `done.answer` is
-   * authoritative. Behind the answer verifier in `enforce` mode a turn's text
+   * authoritative. Behind the fact check in `enforce` mode a turn's text
    * arrives after the verdict instead, as one `text_delta`: the text of
    * `done.answer` without the AI-disclosure block, or the withheld-answer
    * notice.
@@ -1141,7 +1141,7 @@ export type ChatStreamEvent =
    * #1500 — take the last `chars` characters back out of the `text_delta`
    * preview: the model wrote them as preamble to a data-gathering tool call
    * ("I'll check my memory directory first."). Carries no text on purpose, so
-   * a hold that re-emits non-delta events (verifier `enforce`) leaks nothing.
+   * a hold that re-emits non-delta events (fact check `enforce`) leaks nothing.
    * `done.answer` stays authoritative and restores the text if no answer
    * follows it.
    */
@@ -1269,7 +1269,7 @@ export type ChatStreamEvent =
       fileAttachments?: OutgoingFileAttachment[];
       /**
        * Agentic run trace for this turn (same shape as ChatTurnResult.runTrace).
-       * Consumed by the verifier's chatStream wrapper to run the trace-
+       * Consumed by the fact check's chatStream wrapper to run the trace-
        * cross-check rule. Clients that don't need it can ignore it.
        */
       runTrace?: RunTracePayload;
@@ -1341,7 +1341,7 @@ export type ChatStreamEvent =
        * #1105 — `'privacy-render'` when `answer` was materialized server-side
        * by Privacy-Shield v4 this turn, meaning it can diverge from the
        * concatenated `text_delta` preview; `answer` is then authoritative.
-       * `'verifier-blocked'` when the answer verifier withheld the answer in
+       * `'fact-check-blocked'` when the fact check withheld the answer in
        * `enforce` mode: `answer` is the notice, and the stream carried exactly
        * one `text_delta` (the notice, without the AI-disclosure block that
        * `answer` may end with) and none of the model's text. Omitted /
@@ -1353,22 +1353,22 @@ export type ChatStreamEvent =
        * #1097 — `true` when `answer` is not a result: a server-rendered tool
        * error or MCP auth prompt (alongside `answerSource: 'privacy-render'`),
        * or the withheld-answer notice (alongside `answerSource:
-       * 'verifier-blocked'`, always). Additive and optional. See
+       * 'fact-check-blocked'`, always). Additive and optional. See
        * `ChatTurnResult.answerIsError`.
        */
       answerIsError?: boolean;
       /**
-       * The answer verifier's verdict on this turn, set by the verifier
+       * The fact check's verdict on this turn, set by the fact check
        * wrapper in `enforce` mode, where `done` is released only after the
        * verdict: the answer and its verdict arrive together. Same summary as
-       * the trailing `verifier` event (which still follows, for clients that
-       * read it there) and as `ChatTurnResult.verifier`. Absent in `shadow`
-       * mode (`done` goes out before the verdict), when the verifier is off,
+       * the trailing `fact-check` event (which still follows, for clients that
+       * read it there) and as `ChatTurnResult.fact check`. Absent in `shadow`
+       * mode (`done` goes out before the verdict), when the fact check is off,
        * and on turns it releases without a verdict (choice card, MCP input
        * form, slot picker, OAuth consent, a degraded turn's turn-incomplete
        * notice, a bare NO_REPLY).
        */
-      verifier?: VerifierResultSummary;
+      factCheck?: FactCheckResultSummary;
       /** #133 — persisted Turn node external id (`turn:<scope>:<time>`); see
        *  ChatTurnResult.turnId. Lets the UI resolve the turn's plan DAG. */
       turnId?: string;
@@ -1466,15 +1466,15 @@ export type ChatStreamEvent =
       systemNotice?: SystemNotice;
     }
   /**
-   * Emitted after `done` by the verifier wrapper (only when enabled). The
+   * Emitted after `done` by the fact check wrapper (only when enabled). The
    * client can render a badge or simply ignore the event. `summary.status` may
    * be `skipped` / `unavailable` — nothing was checked, so it must not render
    * as a check. In `shadow` mode it arrives after an answer the client already
    * has; in `enforce` mode `done` itself was held until the verdict and
-   * carries the same summary (`done.verifier`). Never emitted by the base
+   * carries the same summary (`done.fact check`). Never emitted by the base
    * orchestrator.
    */
-  | { type: 'verifier'; summary: VerifierResultSummary }
+  | { type: 'fact-check'; summary: FactCheckResultSummary }
   /**
    * #133 (E9) — opaque turn annotation a turn-hook emitted, forwarded by the
    * orchestrator without inspecting it (it stays plan-agnostic). `channel`

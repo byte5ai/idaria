@@ -1,5 +1,5 @@
 /**
- * Field classification — the ONE writer of the privacy guard's
+ * Field classification — the ONE writer of the privacy shield's
  * `non_personal_fields`: a read-modify-write through the installed-registry
  * update the `PATCH /admin/runtime/installed/:id/config` route uses,
  * serialized per plugin id. The admin routes (decision, legacy conversion,
@@ -17,7 +17,7 @@
 import type { InstalledRegistry } from '../../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../../plugins/manifestLoader.js';
 import { autoApproveSettingsOf, type AutoApproveSettings } from './autoApprove.js';
-import { NON_PERSONAL_FIELDS_KEY, privacyGuardInstalledId } from './guardConfig.js';
+import { NON_PERSONAL_FIELDS_KEY, privacyShieldInstalledId } from './shieldConfig.js';
 
 /** A refused edit; `body` is the 409 response the routes send. */
 export class ConfigEditConflict extends Error {
@@ -30,17 +30,17 @@ export class ConfigEditConflict extends Error {
 export interface ConfigChange {
   readonly before: string;
   readonly after: string;
-  readonly guardId: string;
+  readonly shieldId: string;
 }
 
 export interface NonPersonalFieldsEditor {
   /** Run `edit` on the current value under the plugin lock and store the
    *  result when it differs. `edit` may throw to refuse (nothing is written);
    *  it may be async — e.g. to re-read a decision inside the lock.
-   *  Throws `ConfigEditConflict({ error: 'privacy_guard_not_installed' })`
-   *  without a guard. */
+   *  Throws `ConfigEditConflict({ error: 'privacy_shield_not_installed' })`
+   *  without a shield. */
   edit(edit: (before: string) => string | Promise<string>): Promise<ConfigChange>;
-  /** The guard's auto-approval settings, read now. */
+  /** The shield's auto-approval settings, read now. */
   autoApproveSettings(): AutoApproveSettings;
 }
 
@@ -65,13 +65,13 @@ export function createNonPersonalFieldsEditor(deps: {
 }): NonPersonalFieldsEditor {
   const withPluginLock = createKeyedMutex();
   const notInstalled = (): ConfigEditConflict =>
-    new ConfigEditConflict({ error: 'privacy_guard_not_installed' });
+    new ConfigEditConflict({ error: 'privacy_shield_not_installed' });
   return {
     async edit(edit) {
-      const guardId = privacyGuardInstalledId(deps.installedRegistry, deps.catalog);
-      if (guardId === undefined) throw notInstalled();
-      return withPluginLock(guardId, async () => {
-        const entry = deps.installedRegistry.get(guardId);
+      const shieldId = privacyShieldInstalledId(deps.installedRegistry, deps.catalog);
+      if (shieldId === undefined) throw notInstalled();
+      return withPluginLock(shieldId, async () => {
+        const entry = deps.installedRegistry.get(shieldId);
         if (entry === undefined) throw notInstalled();
         const current = entry.config[NON_PERSONAL_FIELDS_KEY];
         const before = typeof current === 'string' ? current : '';
@@ -80,14 +80,14 @@ export function createNonPersonalFieldsEditor(deps: {
           const nextConfig: Record<string, unknown> = { ...entry.config };
           if (after.length === 0) delete nextConfig[NON_PERSONAL_FIELDS_KEY];
           else nextConfig[NON_PERSONAL_FIELDS_KEY] = after;
-          await deps.installedRegistry.updateConfig(guardId, nextConfig);
+          await deps.installedRegistry.updateConfig(shieldId, nextConfig);
         }
-        return { before, after, guardId };
+        return { before, after, shieldId };
       });
     },
     autoApproveSettings() {
-      const guardId = privacyGuardInstalledId(deps.installedRegistry, deps.catalog);
-      const config = guardId !== undefined ? deps.installedRegistry.get(guardId)?.config : undefined;
+      const shieldId = privacyShieldInstalledId(deps.installedRegistry, deps.catalog);
+      const config = shieldId !== undefined ? deps.installedRegistry.get(shieldId)?.config : undefined;
       return autoApproveSettingsOf(config);
     },
   };

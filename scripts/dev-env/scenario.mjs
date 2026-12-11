@@ -55,7 +55,7 @@ const ODOO_INTEGRATION = '@idaria/integration-odoo';
 const ODOO_ACCOUNTING = '@idaria/agent-odoo-accounting';
 const ODOO_HR = '@idaria/agent-odoo-hr';
 const ODOO_CRM = '@idaria/agent-odoo-crm';
-const PRIVACY_GUARD = '@idaria/plugin-privacy-guard';
+const PRIVACY_SHIELD = '@idaria/plugin-privacy-shield';
 // First connector release with the CRM scope and the CRM connection fields.
 const ODOO_CRM_MIN_VERSION = '0.9.0';
 
@@ -129,7 +129,7 @@ const MANAGEMENT = {
         },
         accent_color: '#8A4F7D',
       },
-      plugins: [ODOO_HR, PRIVACY_GUARD],
+      plugins: [ODOO_HR, PRIVACY_SHIELD],
       availability: NO_ONE,
     },
   ],
@@ -188,7 +188,7 @@ const SALES = {
         },
         accent_color: '#1B7F8C',
       },
-      plugins: [ODOO_CRM, PRIVACY_GUARD],
+      plugins: [ODOO_CRM, PRIVACY_SHIELD],
       availability: 'named',
     },
   ],

@@ -53,7 +53,7 @@ export const ConfigSchema = z.object({
   // Anthropic SDK — optional since OB-61: the operator can supply the key
   // after boot on the LLM access page (/admin/providers, vault-stored per
   // plugin), so an empty ENV is now a valid state. When unset AND the vault
-  // has no key either, the orchestrator + verifier + orchestrator-extras
+  // has no key either, the orchestrator + fact check + orchestrator-extras
   // plugins register but their LLM-bound capabilities stay unpublished until
   // the operator connects a provider there, or PATCHes a key via
   // /api/v1/admin/runtime/installed/:id/secrets. (Pre-S4 this said the /setup
@@ -777,18 +777,18 @@ export const ConfigSchema = z.object({
     .positive()
     .default(60 * 60 * 24 * 7), // 7 days — covers memory-based branding reuse across sessions
 
-  // Answer verifier. When VERIFIER_ENABLED=true, every orchestrator reply is
+  // Fact check. When FACT_CHECK_ENABLED=true, every orchestrator reply is
   // classified by the trigger router and — if it carries numeric/ID/date
-  // claims — re-checked against Odoo + knowledge-graph. VERIFIER_MODE picks
+  // claims — re-checked against Odoo + knowledge-graph. FACT_CHECK_MODE picks
   // the blast radius:
-  //   - shadow  : verifier runs + logs verdicts, never blocks or retries.
+  //   - shadow  : fact check runs + logs verdicts, never blocks or retries.
   //   - enforce : a delivery gate on /api/chat/stream and every other
   //               chatStream consumer as well as chat(): an answer with a
   //               contradiction (or a missing/invented citation, an uncalled
-  //               tool) or one the verifier could not check (it could not
+  //               tool) or one the fact check could not check (it could not
   //               run, every check failed) is replaced by a withheld-answer
   //               notice; one whose claims it could not all confirm goes out
-  //               unchanged, its state on the verifier badge;
+  //               unchanged, its state on the fact check badge;
   //               the stream sends no answer text before the verdict. Turns that end in an
   //               input card (and the answer it rides on) or a
   //               turn-incomplete notice go out unchecked; an answer Privacy
@@ -798,15 +798,15 @@ export const ConfigSchema = z.object({
   //               a second sample on the non-streaming path. Neither runs a
   //               tool again: the turn's tool results are replayed. The
   //               subscription-CLI runtime and routines are not wrapped by
-  //               the verifier.
-  // VERIFIER_RESAMPLE_ON_BORDERLINE=false switches that second sample off
+  //               the fact check.
+  // FACT_CHECK_RESAMPLE_ON_BORDERLINE=false switches that second sample off
   // (seeded into the plugin config on first boot only, like the others).
   // Leave OFF in production until the shadow-mode metrics are clean.
-  VERIFIER_ENABLED: z
+  FACT_CHECK_ENABLED: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .default(false),
-  VERIFIER_MODE: z.enum(['shadow', 'enforce']).default('shadow'),
+  FACT_CHECK_MODE: z.enum(['shadow', 'enforce']).default('shadow'),
   // Spec 2042 §5.10 — the model gateway and the plugin network sandbox are
   // always enforced since the contract step (S3b): a model call outside an
   // execution context and a plugin request outside its network permission
@@ -827,11 +827,11 @@ export const ConfigSchema = z.object({
   // over); `isolated` always (on a macOS keychain login: sign in once more);
   // `inherit` keeps the environment as it is.
   IDARIA_CLI_PROFILE: z.enum(['auto', 'isolated', 'inherit']).default('auto'),
-  VERIFIER_MODEL: z.string().min(1).default('claude-haiku-4-5-20251001'),
-  VERIFIER_MAX_CLAIMS: z.coerce.number().int().positive().default(20),
-  VERIFIER_AMOUNT_TOLERANCE: z.coerce.number().nonnegative().default(0.01),
-  VERIFIER_MAX_RETRIES: z.coerce.number().int().min(0).max(2).default(1),
-  VERIFIER_RESAMPLE_ON_BORDERLINE: z
+  FACT_CHECK_MODEL: z.string().min(1).default('claude-haiku-4-5-20251001'),
+  FACT_CHECK_MAX_CLAIMS: z.coerce.number().int().positive().default(20),
+  FACT_CHECK_AMOUNT_TOLERANCE: z.coerce.number().nonnegative().default(0.01),
+  FACT_CHECK_MAX_RETRIES: z.coerce.number().int().min(0).max(2).default(1),
+  FACT_CHECK_RESAMPLE_ON_BORDERLINE: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .default(true),

@@ -9,15 +9,15 @@
  *   spans are booked as the turn's own egress;
  * - `blocked`, or a handle that cannot mask, skips the job for that turn: no
  *   provider call, the cheap recall legs win;
- * - without a privacy guard the job keeps today's behaviour.
+ * - without a privacy shield the job keeps today's behaviour.
  *
- * Everything runs against the REAL privacy-guard service; values are synthetic.
+ * Everything runs against the REAL privacy-shield service; values are synthetic.
  */
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { PrivacyGuardService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
 import {
   createHaikuSessionSummaryGenerator,
   createRecallRelevanceJudge,
@@ -30,7 +30,7 @@ import {
 import type { TurnPrivacyContext } from '@idaria/orchestrator-extras/dist/jobPrivacy.js';
 import { createPrivacyTurnHandle } from '@idaria/orchestrator/dist/privacyHandle.js';
 import type { PrivacyTurnHandle } from '@idaria/orchestrator/dist/privacyHandle.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 const MAIL = 'jana.beispiel@firma.example';
 const NAME = 'Jana Beispielfrau';
@@ -58,10 +58,10 @@ function recordingLlm(reply: string): RecordingLlm {
   return { calls, llm: llm as never };
 }
 
-/** The privacy guard with the operator deny-list naming NAME and prompt
+/** The privacy shield with the operator deny-list naming NAME and prompt
  *  masking left at its shipped default (off). */
 function guardWithDenyList() {
-  return createPrivacyGuardService({
+  return createPrivacyShieldService({
     readConfig: (key) => (key === 'custom_terms' ? NAME : undefined),
   });
 }
@@ -75,7 +75,7 @@ const outsideAnyTurn = (): TurnPrivacyContext => ({ current: () => undefined });
 function judgeWith(
   llm: never,
   turnContext: () => TurnPrivacyContext | undefined,
-  resolveGuard: Parameters<typeof createJobPrivacy>[0],
+  resolveShield: Parameters<typeof createJobPrivacy>[0],
   logs: string[] = [],
 ) {
   return createRecallRelevanceJudge({
@@ -87,7 +87,7 @@ function judgeWith(
     },
     privacy: createInTurnJobPrivacy({
       turnContext,
-      outsideTurn: createJobPrivacy(resolveGuard),
+      outsideTurn: createJobPrivacy(resolveShield),
     }),
   });
 }
@@ -256,7 +256,7 @@ describe('session briefing — in a turn, through the turn handle', () => {
     assert.ok(logs.some((l) => l.includes('residual PII span')), JSON.stringify(logs));
   });
 
-  it("keeps today's behaviour without a privacy guard", async () => {
+  it("keeps today's behaviour without a privacy shield", async () => {
     const provider = echoingLlm();
     const generator = createHaikuSessionSummaryGenerator({
       llm: provider.llm,
@@ -274,9 +274,9 @@ describe('session briefing — in a turn, through the turn handle', () => {
   });
 });
 
-/** A privacy guard that predates the stored-text member. */
-function olderGuard(): PrivacyGuardService {
-  const { ...service } = guardWithDenyList() as PrivacyGuardService & {
+/** A privacy shield that predates the stored-text member. */
+function olderGuard(): PrivacyShieldService {
+  const { ...service } = guardWithDenyList() as PrivacyShieldService & {
     openStoredTextScope?: unknown;
   };
   delete service.openStoredTextScope;
@@ -297,7 +297,7 @@ describe('recall relevance judge — outside a turn', () => {
   });
 });
 
-describe('recall relevance judge — without a privacy guard', () => {
+describe('recall relevance judge — without a privacy shield', () => {
   it("keeps today's behaviour: the stored text reaches the provider as stored", async () => {
     const provider = recordingLlm('{"relevant":["plan-1"]}');
     const judge = judgeWith(provider.llm, outsideAnyTurn, () => undefined);

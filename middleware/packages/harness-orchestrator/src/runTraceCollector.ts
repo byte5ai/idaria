@@ -34,7 +34,7 @@ export interface InvocationHandle {
   readonly agentName: string;
   readonly index: number;
   readonly observer: AskObserver;
-  /** `replayed`: a verifier re-entry handed back the first run's result,
+  /** `replayed`: a fact check re-entry handed back the first run's result,
    *  the helper did not run in this pass. */
   finish(opts: { durationMs: number; status: RunStatus; replayed?: boolean }): void;
 }
@@ -48,16 +48,16 @@ export interface RunTraceCollectorOptions {
   /** ISO timestamp. Passed in so tests can pin it; production uses now(). */
   startedAt?: string;
   /** #1571 — the turn's id (the turn context's), kept beside the payload for
-   *  the verifier ({@link turnEvidenceOf}). */
+   *  the fact check ({@link turnEvidenceOf}). */
   turnId?: string;
   /** #1574 — the turn's EntityRef collection: the records its tools read,
-   *  kept beside the payload for the verifier ({@link turnEvidenceOf}). */
+   *  kept beside the payload for the fact check ({@link turnEvidenceOf}). */
   entityRefs?: SharedEntityRefs;
 }
 
 /**
  * #1574 — one turn's EntityRef collection, read by two consumers: the run
- * trace (for the verifier, at `finish()`) and the session-log row (at
+ * trace (for the fact check, at `finish()`) and the session-log row (at
  * `drain()`). The first read drains the bus collection; both see the same
  * refs. `drain()` keeps the bus semantics: the refs once, then `[]`. A ref
  * published after the trace finished (no tool runs then) is not collected.
@@ -88,7 +88,7 @@ export function shareEntityRefs(
   return source === undefined ? undefined : new SharedEntityRefs(source);
 }
 
-/** What the verifier reads about a finished turn beside its trace payload. */
+/** What the fact check reads about a finished turn beside its trace payload. */
 export interface TurnEvidence {
   readonly turnId?: string;
   readonly entityRefs: readonly EntityRef[];
@@ -287,7 +287,7 @@ export class RunTraceCollector {
 /**
  * The citable ids per finished trace, held BESIDE the payload rather than on
  * it: the payload goes out on the stream's `done`, into routine runs and to
- * `ingestRun`, and these ids are verifier input for this turn only. Keyed by
+ * `ingestRun`, and these ids are fact check input for this turn only. Keyed by
  * the payload object, so they live exactly as long as the trace does.
  */
 const KNOWLEDGE_GRAPH_REFS = new WeakMap<RunTracePayload, readonly string[]>();
@@ -305,7 +305,7 @@ export function knowledgeGraphRefsOf(trace: RunTracePayload): readonly string[] 
 /**
  * #1571 / #1574 — the turn id and the records the turn's tools read, per
  * finished trace, held BESIDE the payload like the knowledge-graph refs: they
- * are verifier input for this turn only and must not ride the stream's
+ * are fact check input for this turn only and must not ride the stream's
  * `done`, routine runs or `ingestRun`.
  */
 const TURN_EVIDENCE = new WeakMap<RunTracePayload, TurnEvidence>();

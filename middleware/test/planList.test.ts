@@ -5,7 +5,7 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { planNodeId } from '@idaria/plugin-api';
 
 // #133 (E6/E7) — listPlansForScope: scope-keyed plan lookup powering the
-// graph-view plan overlay + verifier-replan.
+// graph-view plan overlay + fact-check-replan.
 
 describe('#133 — listPlansForScope', () => {
   it('returns a scope’s plans most-recent first; isolates by scope', async () => {

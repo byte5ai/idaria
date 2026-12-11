@@ -1039,7 +1039,7 @@ async function runBridgedTool(
 function defaultBuildHelper(opts: BuilderHelperBuildOptions): Askable {
   // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an operator
   // job outside the Privacy Shield, like the `LocalHelper` below; only
-  // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
+  // IDARIA_PRIVACY_FORCE_SHIELDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
     return createCliHelper({
       ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),

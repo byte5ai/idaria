@@ -43,7 +43,7 @@ describe('profileLoader / built-in profiles', () => {
       [
         '@idaria/embeddings',
         '@idaria/orchestrator-extras',
-        '@idaria/verifier',
+        '@idaria/fact-check',
         '@idaria/orchestrator',
       ],
     );
@@ -61,7 +61,7 @@ describe('profileLoader / built-in profiles', () => {
       ids.has('@idaria/embeddings'),
       'minimal-dev must include embeddings — orchestrator-extras requires embeddingClient@^1',
     );
-    assert.ok(!ids.has('@idaria/verifier'));
+    assert.ok(!ids.has('@idaria/fact-check'));
   });
 
   it('loads blank.yaml as empty plugin list', async () => {

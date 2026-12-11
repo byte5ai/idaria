@@ -4,7 +4,7 @@
  *
  * Drives the REAL `Orchestrator` on each path that writes a turn: the buffered
  * chat turn (`runTurn`, what channels and routines call), the streamed turn
- * (`chatStream`, web chat), the verifier's commit-on-delivery (a deferred
+ * (`chatStream`, web chat), the fact check's commit-on-delivery (a deferred
  * row, buffered and streamed), and the CLI runtime's record
  * (`recordCliTurn`). Which automatic writer a path runs is today's
  * behaviour, unchanged here: the buffered turn extracts facts, the streamed
@@ -34,7 +34,7 @@ import {
   toolCalls,
   verifiedTurn,
 } from '../_helpers/replayTurnFixture.js';
-import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { approved } from '../_helpers/factCheckVerdictFixtures.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /** A synthetic tool result: what the agent fetched and must not keep. */
@@ -161,14 +161,14 @@ const PATHS: Array<[string, Writers, (rec: Recorders) => Promise<void>]> = [
     },
   ],
   [
-    'verifier commit-on-delivery, buffered (deferred row)',
+    'fact check commit-on-delivery, buffered (deferred row)',
     { facts: true, promotion: false },
     async (rec) => {
       await verified(rec).service.chat(INPUT);
     },
   ],
   [
-    'verifier commit-on-delivery, streamed (deferred row)',
+    'fact check commit-on-delivery, streamed (deferred row)',
     { facts: false, promotion: true },
     async (rec) => {
       await drain(verified(rec).service.chatStream(INPUT));

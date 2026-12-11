@@ -46,7 +46,7 @@ function deps(assistantIdentity?: string): OrchestratorDeps {
     } as unknown as NativeToolRegistry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     ...(assistantIdentity ? { assistantIdentity } : {}),
   } as unknown as OrchestratorDeps;
 }

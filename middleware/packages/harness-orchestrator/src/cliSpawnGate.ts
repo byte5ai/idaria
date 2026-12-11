@@ -7,7 +7,7 @@
  *      idaria's tools over a loopback MCP server.
  *   2. `platform/claudeCliAdapter.ts` — Shape 2, a single-shot completion
  *      endpoint for session summary, fact extraction, the classifier and the
- *      verifier-judge. It serves NO tools at all.
+ *      fact-check-judge. It serves NO tools at all.
  *
  * OM-81 (#991) closed the gate on the first path only. The second kept the
  * CLI's full default tool set, the operator's `settings.json` (including

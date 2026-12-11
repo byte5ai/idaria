@@ -75,8 +75,8 @@ describe('decoration registry', () => {
 
   it('criterion 31: the source scan catches an undeclared or removed decoration id', () => {
     assert.deepEqual(
-      decorationIdsIn('x.ts', "admitDecorations('web', [{ id: 'status_banner' }]); const b = 'verifier_badge';").map((u) => u.id).sort(),
-      ['status_banner', 'verifier_badge'],
+      decorationIdsIn('x.ts', "admitDecorations('web', [{ id: 'status_banner' }]); const b = 'fact_check_badge';").map((u) => u.id).sort(),
+      ['status_banner', 'fact_check_badge'],
     );
     assert.deepEqual(decorationIdsIn('x.ts', "isDecorationAllowed('consulted_footer', 'teams')").map((u) => u.id), ['consulted_footer']);
     assert.deepEqual(decorationIdsIn('x.ts', "const kind = 'adaptive_card';"), [], 'a generic *_card literal is not a decoration');
@@ -89,7 +89,7 @@ describe('decoration registry', () => {
       [
         { id: 'ai_disclosure_line' },
         { id: 'status_banner' },
-        { id: 'verifier_badge' },
+        { id: 'fact_check_badge' },
         { id: 'decision_card' },
       ],
       (r) => seen.push(`${r.id}:${r.reason}`),
@@ -97,7 +97,7 @@ describe('decoration registry', () => {
     assert.deepEqual(result.admitted.map((d) => d.id), ['ai_disclosure_line']);
     assert.deepEqual(seen, [
       'status_banner:undeclared',
-      'verifier_badge:removed',
+      'fact_check_badge:removed',
       'decision_card:channel_not_declared',
     ]);
   });

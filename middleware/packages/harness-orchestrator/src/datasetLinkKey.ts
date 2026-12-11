@@ -35,7 +35,7 @@ import { createHmac, hkdfSync } from 'node:crypto';
  *    the digit so a column can never fall out of S5 by bad luck.
  *  - **Tolerant:** {@link normalizeLinkValue} folds case, whitespace and
  *    Unicode compatibility forms, so "Max  Mustermann " and "max mustermann"
- *    link. Mirrors `normalizeKeyPart` in the privacy-guard verb engine.
+ *    link. Mirrors `normalizeKeyPart` in the privacy-shield verb engine.
  *
  * The secret is process-wide (`DATASET_LINK_KEY_SECRET`), falling back to a
  * key HKDF-derived from the vault master key (`VAULT_KEY`) so a standard

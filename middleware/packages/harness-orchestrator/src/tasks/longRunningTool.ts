@@ -589,7 +589,7 @@ export function defineLongRunningTool(
 
   function startRunner(taskId: string): void {
     // The runner outlives the request that started it — in `enforce` it also
-    // runs while the verifier re-enters that request — so it decides its tool
+    // runs while the fact check re-enters that request — so it decides its tool
     // calls on a ledger of its own, never on the request's replay ledger.
     const run = runDetachedFromRequestLedger(() => claimAndRun(taskId))
       .then(() => undefined)

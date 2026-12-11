@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.4 step 3 / §6 criterion 3 — the two views of a consultation
  * with the privacy shield active, end to end: a REAL consulting orchestrator
- * (A) and a REAL consulted orchestrator (B), each with the REAL privacy-guard
+ * (A) and a REAL consulted orchestrator (B), each with the REAL privacy-shield
  * service, joined by the REAL consultation broker.
  *
  *  - the user view (`contributions[]`) carries the value restored for the user;
@@ -156,7 +156,7 @@ async function consultation(
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     agentId: 'ben',
-    privacyGuard: () => countingService().service,
+    privacyShield: () => countingService().service,
     knowledgeGraph,
     audienceGrants: grants(opts.denied),
   } as never);
@@ -210,7 +210,7 @@ async function consultation(
     knowledgeGraph: opts.group ? knowledgeGraph : new InMemoryKnowledgeGraph(),
     audienceGrants: grants(opts.denied),
     consultation: recording,
-    privacyGuard: () => countingService().service,
+    privacyShield: () => countingService().service,
   } as never);
   return { anna, aRequests, bRequests, asked };
 }

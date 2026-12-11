@@ -43,7 +43,7 @@ import type { ConversationSendRegistry } from './conversationSendRegistry.js';
 /**
  * Orchestrator adapter the CoreApi delegates to. Intentionally narrow — we
  * don't leak the full Orchestrator class into channels. Slice 2.3 can widen
- * this when Teams actually needs tool-trace or verifier data.
+ * this when Teams actually needs tool-trace or fact check data.
  */
 export interface TurnDispatcher {
   streamTurn(input: {

@@ -296,7 +296,7 @@ void describe('ADR 0424 §10 — graph capture and the Teams tenant', () => {
     const scopedTurn = createDiscretionTurnState({ initial: label });
     const plainTurn = createDiscretionTurnState({});
     // The writer decides by the state of the turn it writes, not by the scope
-    // the write runs in: a deferred write (verifier) can run in another one.
+    // the write runs in: a deferred write (fact check) can run in another one.
     const scopedId = await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: plainTurn }, () =>
       writer.writeRow({ scope: 's1', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }, 'test', scopedTurn),
     );

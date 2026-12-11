@@ -13,12 +13,12 @@
  */
 
 import type { Speaker } from '@idaria/plugin-api';
-import type { AgentConsultation, SemanticAnswer, VerifierBadge } from './outgoing.js';
+import type { AgentConsultation, SemanticAnswer, FactCheckBadge } from './outgoing.js';
 
 export interface AnswerDetails {
   readonly speaker?: Speaker;
   /** The fact check, when a check settled at least one claim. */
-  readonly verification?: VerifierBadge['status'];
+  readonly verification?: FactCheckBadge['status'];
   /** Colleagues whose delivered contributions are part of this answer. */
   readonly consulted: readonly { readonly name: string; readonly status: 'delivered' | 'failed' }[];
   /** Specialists the harness's run trace shows were invoked (not the model's claim). */
@@ -50,7 +50,7 @@ export function buildAnswerDetails(answer: SemanticAnswer): AnswerDetails | unde
     status: c.status,
   }));
   const specialistsInvoked = answer.agentsConsulted ?? [];
-  const verification = answer.verifier?.status;
+  const verification = answer.factCheck?.status;
   const privacy = answer.privacyReceipt
     ? {
         fieldsMasked: answer.privacyReceipt.fieldsMasked,
@@ -88,7 +88,7 @@ export function buildAnswerDetails(answer: SemanticAnswer): AnswerDetails | unde
   };
 }
 
-const VERIFICATION_TEXT: Record<'de' | 'en', Record<VerifierBadge['status'], string>> = {
+const VERIFICATION_TEXT: Record<'de' | 'en', Record<FactCheckBadge['status'], string>> = {
   de: {
     verified: 'Alle Angaben geprüft.',
     partial: 'Teilweise geprüft.',

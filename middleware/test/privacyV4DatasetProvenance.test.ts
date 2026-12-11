@@ -12,7 +12,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 const EMPLOYEES = {
   model: 'hr.employee',
@@ -32,9 +32,9 @@ function datasetIdOf(text: string): string {
   return m[1] as string;
 }
 
-describe('PrivacyGuardService.datasetProvenance', () => {
+describe('PrivacyShieldService.datasetProvenance', () => {
   it('returns the originating tool + input for a directly interned dataset', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const r = await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't1',
@@ -51,7 +51,7 @@ describe('PrivacyGuardService.datasetProvenance', () => {
   });
 
   it('hands out a copy — mutating the result never touches the stored input', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const r = await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't-copy',
@@ -65,7 +65,7 @@ describe('PrivacyGuardService.datasetProvenance', () => {
   });
 
   it('records the verb chain (select → filter) from origin to the published dataset', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const r = await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't2',
@@ -99,7 +99,7 @@ describe('PrivacyGuardService.datasetProvenance', () => {
   });
 
   it('resolves a helper inner tool: the dataset the parent publishes by reference', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     // the helper's inner odoo_query is interned with its own input …
     const inner = await svc.internToolResultV4({
       sessionId: 's',
@@ -117,7 +117,7 @@ describe('PrivacyGuardService.datasetProvenance', () => {
   });
 
   it('has no provenance without a recorded tool input, for unknown ids, or after finalizeTurn', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const bare = await svc.internToolResultV4({
       sessionId: 's',
       turnId: 't4',
@@ -171,7 +171,7 @@ function digestOf(text: string): DigestJson {
 
 describe('odoo_query envelope → records-only dataset + metadata', () => {
   async function intern(turnId: string) {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const r = await svc.internToolResultV4({
       sessionId: 's',
       turnId,

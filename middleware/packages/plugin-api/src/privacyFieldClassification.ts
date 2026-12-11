@@ -1,13 +1,13 @@
 /**
- * Suggestions for the privacy guard's `non_personal_fields` setting (#1556
- * follow-up). The privacy guard OBSERVES which masked fields its tools return
+ * Suggestions for the privacy shield's `non_personal_fields` setting (#1556
+ * follow-up). The privacy shield OBSERVES which masked fields its tools return
  * and vets samples of their values; the kernel resolves what an Odoo relation
  * field points to, classifies, stores and shows the candidates. An admin
  * confirms every entry — nothing is ever added to the list automatically.
  *
  * Everything in these types is schema-only: tool names, field paths, model
  * names, counts and verdicts. No type here carries a field VALUE; the value
- * sample stays inside the privacy guard (bounded, in memory, never
+ * sample stays inside the privacy shield (bounded, in memory, never
  * persisted) and only its verdict crosses this contract.
  */
 
@@ -28,7 +28,7 @@ export interface FieldKey {
   readonly fieldPath: string;
 }
 
-/** One masked field the privacy guard saw in a tool result, per scope.
+/** One masked field the privacy shield saw in a tool result, per scope.
  *  Schema only. */
 export interface FieldObservation extends FieldKey {
   readonly valueShape: FieldValueShape;
@@ -51,7 +51,7 @@ export interface FieldObservation extends FieldKey {
 export type FieldSampleC1Verdict = 'hit' | 'near-miss' | 'clean' | 'unavailable';
 
 /** The verdict of vetting a field's buffered value sample. Values never leave
- *  the privacy guard; this is all the kernel learns. */
+ *  the privacy shield; this is all the kernel learns. */
 export interface FieldSampleVerdict extends FieldKey {
   /** Distinct values vetted (0 when the buffer held none). */
   readonly sampleCount: number;
@@ -101,8 +101,8 @@ export const PRIVACY_FIELD_SAMPLES_SERVICE_NAME = 'privacyFieldSamples';
 /**
  * The REAL buffered values of a masked field, for an admin deciding about it
  * on the field-classification page (decision Marcel, 2026-10-30). Published
- * by the privacy guard as a service of its own — separate from the
- * plugin-facing `PrivacyGuardService` — so no plugin that may call the guard
+ * by the privacy shield as a service of its own — separate from the
+ * plugin-facing `PrivacyShieldService` — so no plugin that may call the guard
  * can read values through it. The kernel restricts it to admins and audits
  * every call that returns values; the provider never logs, persists or sends
  * these values anywhere.

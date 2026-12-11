@@ -61,7 +61,7 @@ function orchestratorAnswering(text: string, locale?: 'de' | 'en') {
     nativeToolRegistry: new NativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     ...(locale ? { aiDisclosure: { level: 'standard' as const, locale } } : {}),
   };
   return buildOrchestratorForAgent(

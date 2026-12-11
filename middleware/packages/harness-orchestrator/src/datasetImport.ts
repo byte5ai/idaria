@@ -11,7 +11,7 @@
  * skip this or scan headers/sample-only").
  *
  * Scanning uses the SAME `createBaselineDetector()` (C0 regex) pass that
- * protects free-text user prompts today (`@idaria/plugin-privacy-guard`).
+ * protects free-text user prompts today (`@idaria/plugin-privacy-shield`).
  * Only `string`-typed columns are scanned. A `number`/`boolean`/`date`
  * column is, by construction, a cell that parsed cleanly as a
  * number/bool/date for EVERY row — there is no free-text surface left for
@@ -54,7 +54,7 @@ import { parse as parseCsvSync } from 'csv-parse/sync';
 import {
   createBaselineDetector,
   maskTableCells,
-} from '@idaria/plugin-privacy-guard';
+} from '@idaria/plugin-privacy-shield';
 import type {
   DatasetColumnSchema,
   DatasetColumnType,

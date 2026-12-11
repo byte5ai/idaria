@@ -5,7 +5,7 @@
  *
  * Covers the directory's snapshot cache (invalidation, TTL, fail safe before
  * the first load and after a failed one) and the end-to-end effect on the
- * REAL privacy-guard service. Values are synthetic. The real users table:
+ * REAL privacy-shield service. Values are synthetic. The real users table:
  * humanNamesFromUsers.pg.test.ts.
  */
 
@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import { parseDocument } from 'yaml';
 import { parseCapabilityRef } from '@idaria/plugin-api';
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import { agentOwnNames } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { HUMAN_NAMES_SERVICE } from '../packages/harness-orchestrator/src/plugin.js';
@@ -255,7 +255,7 @@ describe('end to end — Karen\'s own turn with a colleague Karen Müller', () =
       fakeUsers([{ displayName: 'Karen Müller', status: 'active' }]),
     );
     await settled(directory);
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: namesC1('Karen'),
       readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
     });
@@ -277,7 +277,7 @@ describe('end to end — Karen\'s own turn with a colleague Karen Müller', () =
       fakeUsers([{ displayName: 'Karen Müller', status: 'disabled' }]),
     );
     await settled(directory);
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: namesC1('Karen'),
       readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
     });

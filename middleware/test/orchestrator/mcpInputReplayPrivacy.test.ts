@@ -54,7 +54,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { ChatStreamEvent, PendingMcpInputCard } from '@idaria/channel-sdk';
-import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
 import {
   InMemoryPendingMcpInputStore,
   type McpInputReplayer,
@@ -128,7 +128,7 @@ function redactPii(text: string): string {
 
 /** Redacts for real on both paths — interning and the tool-error redactor —
  *  and records every tool-error receipt entry into `recorded`. */
-function redactingPrivacyService(recorded: PrivacyToolErrorRequest[] = []): PrivacyGuardService {
+function redactingPrivacyService(recorded: PrivacyToolErrorRequest[] = []): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       return {
@@ -164,7 +164,7 @@ function redactingPrivacyService(recorded: PrivacyToolErrorRequest[] = []): Priv
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 function buildMcpServerInstance(): McpSdkServer {
@@ -370,7 +370,7 @@ interface Harness {
 function harness(
   streams: LlmStreamEvent[][],
   options?: {
-    readonly privacyGuard?: () => PrivacyGuardService | undefined;
+    readonly privacyShield?: () => PrivacyShieldService | undefined;
     /** #1097 — installs an auth provider so a failing call takes the
      *  `handleFailure` → `onAuthFailure` branch, as it does in production. */
     readonly authPrompt?: string;
@@ -416,7 +416,7 @@ function harness(
     nativeToolRegistry: registry,
     pendingMcpInput: store,
     mcpInputReplay: replayer,
-    ...(options?.privacyGuard ? { privacyGuard: options.privacyGuard } : {}),
+    ...(options?.privacyShield ? { privacyShield: options.privacyShield } : {}),
   });
   return { orchestrator, seenRequests, store };
 }
@@ -514,7 +514,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     clearSharedState();
     serverArgs.length = 0;
     const h = harness([textStream('fertig')], {
-      privacyGuard: () => redactingPrivacyService(),
+      privacyShield: () => redactingPrivacyService(),
     });
     seedParkedCard(h, 'corr-intern');
 
@@ -539,7 +539,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     setMcpPrivacyBypassServers([CFG.id]);
     try {
       const h = harness([textStream('fertig')], {
-        privacyGuard: () => redactingPrivacyService(),
+        privacyShield: () => redactingPrivacyService(),
       });
       seedParkedCard(h, 'corr-bypass');
 
@@ -568,7 +568,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     serverArgs.length = 0;
     const recorded: PrivacyToolErrorRequest[] = [];
     const h = harness([textStream('fertig')], {
-      privacyGuard: () => redactingPrivacyService(recorded),
+      privacyShield: () => redactingPrivacyService(recorded),
     });
     seedParkedCard(h, 'corr-error', ERROR_CASE_ID);
 
@@ -604,7 +604,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     serverArgs.length = 0;
     const recorded: PrivacyToolErrorRequest[] = [];
     const h = harness([textStream('fertig')], {
-      privacyGuard: () => redactingPrivacyService(recorded),
+      privacyShield: () => redactingPrivacyService(recorded),
     });
     seedParkedCard(h, 'corr-error-pii', PII_ERROR_CASE_ID);
 
@@ -637,7 +637,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     serverArgs.length = 0;
     const recorded: PrivacyToolErrorRequest[] = [];
     const h = harness([textStream('bitte verbinden')], {
-      privacyGuard: () => redactingPrivacyService(recorded),
+      privacyShield: () => redactingPrivacyService(recorded),
       authPrompt: AUTH_PROMPT,
     });
     seedParkedCard(h, 'corr-auth', AUTH_CASE_ID);
@@ -667,7 +667,7 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     clearSharedState();
     serverArgs.length = 0;
     const h = harness([textStream('fertig')], {
-      privacyGuard: () => ({
+      privacyShield: () => ({
         ...redactingPrivacyService(),
         internToolResultV4: () => Promise.reject(new Error('privacy provider unavailable')),
       }),
@@ -695,6 +695,6 @@ describe('MCP input replay privacy boundary (#544 / W2-1)', () => {
     const wire = await replayWire(h, 'corr-legacy', { employeeId: 'E-99', pin: '1111' });
 
     assert.ok(wire.includes(RAW_ROW), `legacy raw replay result missing from the wire: ${wire}`);
-    assert.equal(wire.includes(DIGEST_MARKER), false, `digest should not appear without privacy guard: ${wire}`);
+    assert.equal(wire.includes(DIGEST_MARKER), false, `digest should not appear without privacy shield: ${wire}`);
   });
 });

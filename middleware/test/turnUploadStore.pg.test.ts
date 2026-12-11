@@ -144,7 +144,7 @@ describe('ADR-0415 · reach query (real PG)', () => {
     assert.equal(rows[0]?.storageKey, 'k-mine');
   });
 
-  it('a verifier re-entry of the same message still reads it (message id)', async (t) => {
+  it('a fact check re-entry of the same message still reads it (message id)', async (t) => {
     if (!pool) return t.skip('no test database');
     const upload = facts({ turnKey: 'first-pass' });
     await bind('k', upload);

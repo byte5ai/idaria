@@ -1,5 +1,5 @@
 /**
- * Per-turn privacy-guard handle — Privacy Shield v4 Data-Plane Boundary.
+ * Per-turn privacy-shield handle — Privacy Shield v4 Data-Plane Boundary.
  *
  * The orchestrator creates one of these at the start of a turn (when a
  * `privacy.redact@1` provider is registered) and threads it through the
@@ -13,7 +13,7 @@
 import type {
   PrivacyEgressStage,
   PrivacyPromptOrigin,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyPromptMaskResult,
   PrivacyReceipt,
   PrivacyRenderedAnswer,
@@ -71,7 +71,7 @@ export interface PrivacyTurnHandle {
    * Slice 2.5 — synchronous decision: should this tool's result bypass
    * the data-plane boundary? Resolves the originating plugin's
    * `_privacy_mode` (and `_privacy_bypass_scopes` in per-tool mode),
-   * honors the `IDARIA_PRIVACY_FORCE_GUARDED` org override. Returns the
+   * honors the `IDARIA_PRIVACY_FORCE_SHIELDED` org override. Returns the
    * plugin's agent-id when bypass fires (caller attributes the receipt
    * entry with it), `undefined` otherwise. Both the orchestrator's
    * `dispatchTool` and `LocalHelper.dispatchToolToTool` consult this
@@ -144,8 +144,8 @@ export interface PrivacyTurnHandle {
    * the provider predates the contract — the caller uses the original text
    * (byte-identical legacy behavior). `blocked` = failure-closed: the turn
    * MUST fail instead of sending the prompt. Repeated calls within the
-   * turn share one server-held surrogate map. `opts.stage: 'verifier'` books
-   * the call as an answer-verifier request; `opts.preview` asks whether the
+   * turn share one server-held surrogate map. `opts.stage: 'fact-check'` books
+   * the call as a fact-check request; `opts.preview` asks whether the
    * text WOULD change without keeping anything.
    */
   maskUserPrompt(
@@ -153,21 +153,21 @@ export interface PrivacyTurnHandle {
     opts?: PromptMaskOptions,
   ): Promise<PrivacyPromptMaskResult>;
   /**
-   * Project a verifier-composed text (claim + knowledge-graph evidence)
+   * Project a fact-check-composed text (claim + knowledge-graph evidence)
    * through this turn's surrogate map, independent of `mask_user_prompt`.
    * `blocked` when the provider cannot guarantee it — including a provider
    * that predates the contract: evidence is never sent unprojected.
    * Optional so hand-built handles (tests, wrappers) stay valid; absent ⇒
    * callers must treat it as blocked.
    */
-  projectVerifierText?(
+  projectFactCheckText?(
     text: string,
     identityValues: readonly string[],
   ): Promise<PrivacyPromptMaskResult>;
   /**
    * Mask an answer a channel replays as chat history (`priorTurns`) through
    * this turn's surrogate map, independent of `mask_user_prompt` (see
-   * `PrivacyGuardService.maskReplayedAnswer`). `blocked` = the caller must not
+   * `PrivacyShieldService.maskReplayedAnswer`). `blocked` = the caller must not
    * send it. A provider that predates the member answers through
    * `maskUserPrompt` instead, as before it existed. Optional so hand-built
    * handles (tests, wrappers) stay valid; absent ⇒ callers mask through
@@ -182,8 +182,8 @@ export interface PrivacyTurnHandle {
   ): Promise<PrivacyPromptMaskResult>;
   /**
    * How many of this turn's surrogates still occur in `text` (see
-   * `PrivacyGuardService.countUnresolvedSurrogates`). `0` when the provider
-   * predates the contract. Optional like `projectVerifierText`.
+   * `PrivacyShieldService.countUnresolvedSurrogates`). `0` when the provider
+   * predates the contract. Optional like `projectFactCheckText`.
    */
   countUnresolvedSurrogates?(
     text: string,
@@ -214,13 +214,13 @@ export interface PrivacyTurnHandle {
   snapshotPromptRestorer(): ((text: string) => string) | undefined;
   /**
    * #1544 — replace this turn's masked prompt values in `text` by their
-   * surrogates again (see `PrivacyGuardService.remaskPromptValues`). Optional:
+   * surrogates again (see `PrivacyShieldService.remaskPromptValues`). Optional:
    * absent when the provider predates the contract.
    */
   remaskPromptValues?(text: string): string;
   /**
    * #1544 — restore this turn's surrogates in a tool input (see
-   * `PrivacyGuardService.restoreToolInputValues`). Optional like
+   * `PrivacyShieldService.restoreToolInputValues`). Optional like
    * `remaskPromptValues`.
    */
   restoreToolInputValues?(text: string): string;
@@ -244,7 +244,7 @@ export interface PrivacyTurnHandle {
 }
 
 export function createPrivacyTurnHandle(deps: {
-  readonly service: PrivacyGuardService;
+  readonly service: PrivacyShieldService;
   readonly sessionId: string;
   readonly turnId: string;
   /**
@@ -260,7 +260,7 @@ export function createPrivacyTurnHandle(deps: {
   /**
    * The speaking agent's own names (display name, slug and identity name),
    * handed to the provider with every user-message, recalled-context and
-   * verifier mask so they are never masked in the agent's own turn.
+   * fact check mask so they are never masked in the agent's own turn.
    * Absent ⇒ nothing exempt.
    */
   readonly ownNames?: readonly string[];
@@ -370,14 +370,14 @@ export function createPrivacyTurnHandle(deps: {
       });
     },
 
-    async projectVerifierText(text, identityValues) {
-      if (deps.service.projectVerifierText === undefined) {
+    async projectFactCheckText(text, identityValues) {
+      if (deps.service.projectFactCheckText === undefined) {
         return {
           outcome: 'blocked',
-          reason: 'privacy provider cannot project verifier text',
+          reason: 'privacy provider cannot project fact check text',
         };
       }
-      return deps.service.projectVerifierText({
+      return deps.service.projectFactCheckText({
         sessionId: deps.sessionId,
         turnId: deps.turnId,
         text,

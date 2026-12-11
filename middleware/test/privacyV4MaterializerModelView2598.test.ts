@@ -12,12 +12,12 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { materialize } from '@idaria/plugin-privacy-guard/dist/v4/materializer.js';
-import { joinRenderedAnswers } from '@idaria/plugin-privacy-guard/dist/v4/renderedAnswers.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { materialize } from '@idaria/plugin-privacy-shield/dist/v4/materializer.js';
+import { joinRenderedAnswers } from '@idaria/plugin-privacy-shield/dist/v4/renderedAnswers.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 const OPPORTUNITIES = [
   { contact: 'Jana Beispiel', expected_revenue: 12000, deadline: '2027-01-15' },
@@ -90,7 +90,7 @@ describe('#2598 — joined renders and the service', () => {
   });
 
   it('the rendered answer the kernel takes carries the model view', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 'turn-2598-svc';
     const interned = await svc.internToolResultV4({
       turnId,

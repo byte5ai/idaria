@@ -476,7 +476,7 @@ describe('write-capable MCP tool — duplicate-write protection (#542 prerequisi
   });
 
   /**
-   * The chat path has no idempotency key. Inside a request an answer verifier
+   * The chat path has no idempotency key. Inside a request a fact check
    * may re-enter, the request's replay ledger holds every write to ONE
    * execution and counts every MCP tool as a write, so the seams send each
    * call once while that ledger is bound (`runHandlerAtMostOnce`): a lost

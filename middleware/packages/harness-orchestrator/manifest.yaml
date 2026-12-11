@@ -27,9 +27,9 @@ lifecycle:
 
 # Hard requires — activate() can't construct the Orchestrator without
 # these (ordering enforces topo-sort: knowledge-graph + memory + extras +
-# verifier activate BEFORE this plugin so their published capabilities
+# fact check activate BEFORE this plugin so their published capabilities
 # are visible at our late-resolve). embeddingClient + contextRetriever
-# + factExtractor + verifier are listed as `requires` for ORDERING, not
+# + factExtractor + fact check are listed as `requires` for ORDERING, not
 # hard-block — their respective plugins activate-without-publish on
 # missing config (matching the orchestrator-extras → embeddingClient
 # precedent), so our `ctx.services.get(…)` returns undefined gracefully.
@@ -41,7 +41,7 @@ requires:
   - "embeddingClient@^1"
   - "contextRetriever@^1"
   - "factExtractor@^1"
-  - "verifier@^1"
+  - "factCheck@^1"
 
 # #584 WS I — transcription@1 backs the transcribe_recording native tool.
 # OPTIONAL by design: the provider is an operator-installed adapter plugin
@@ -136,7 +136,7 @@ optional_requires:
 # agent). Bundle shape:
 #
 #   {
-#     agent:            ChatAgent             // verifier-wrapped or bare Orchestrator
+#     agent:            ChatAgent             // fact-check-wrapped or bare Orchestrator
 #     raw:              Orchestrator          // for attachOrchestrator + native-tool registration
 #     sessionLogger:    SessionLogger         // shared with graphBackfill + dev-route
 #     chatSessionStore: ChatSessionStore      // shared with /api/chat/sessions route
@@ -159,8 +159,8 @@ setup:
       type: "secret"
       required: false
       help:
-        en: "Anthropic API key for the agent runtime's main Claude loop. Without a key the plugin does NOT publish `chatAgent@1` — kernel + channels degrade to no-chat. Shared with @idaria/orchestrator-extras + @idaria/verifier (same Anthropic account). Bootstrap migrates ANTHROPIC_API_KEY from the legacy .env into the vault. (S+12.6: type: secret — the key is stored in the vault, not in installed.json config.)"
-        de: "Anthropic-API-Key für die Haupt-Claude-Loop der Agentenlaufzeit. Ohne Key publiziert das Plugin KEIN `chatAgent@1` — Kernel + Channels degradieren auf no-chat. Geteilt mit @idaria/orchestrator-extras + @idaria/verifier (gleicher Anthropic-Account). Bootstrap migriert ANTHROPIC_API_KEY aus dem legacy .env in den Vault. (S+12.6: type: secret — Key wird im Vault gespeichert, nicht in installed.json config.)"
+        en: "Anthropic API key for the agent runtime's main Claude loop. Without a key the plugin does NOT publish `chatAgent@1` — kernel + channels degrade to no-chat. Shared with @idaria/orchestrator-extras + @idaria/fact-check (same Anthropic account). Bootstrap migrates ANTHROPIC_API_KEY from the legacy .env into the vault. (S+12.6: type: secret — the key is stored in the vault, not in installed.json config.)"
+        de: "Anthropic-API-Key für die Haupt-Claude-Loop der Agentenlaufzeit. Ohne Key publiziert das Plugin KEIN `chatAgent@1` — Kernel + Channels degradieren auf no-chat. Geteilt mit @idaria/orchestrator-extras + @idaria/fact-check (gleicher Anthropic-Account). Bootstrap migriert ANTHROPIC_API_KEY aus dem legacy .env in den Vault. (S+12.6: type: secret — Key wird im Vault gespeichert, nicht in installed.json config.)"
     - key: "orchestrator_model"
       label:
         en: "Agent model"
@@ -559,7 +559,7 @@ playbook:
   when_to_use: |
     Wird automatisch installiert sobald die Empty-Middleware-Roadmap
     Phase S+10 abgeschlossen ist. Operator-Touchpoints:
-      - ANTHROPIC_API_KEY setzen (geteilt mit orchestrator-extras + verifier)
+      - ANTHROPIC_API_KEY setzen (geteilt mit orchestrator-extras + fact check)
       - Optional: ORCHESTRATOR_MODEL überschreiben (default Claude Sonnet 4.5)
       - Optional: ORCHESTRATOR_MAX_TOKENS / MAX_TOOL_ITERATIONS feinjustieren
     Ohne Key läuft der Bot weiter, aber Channel-Plugins die `requires:

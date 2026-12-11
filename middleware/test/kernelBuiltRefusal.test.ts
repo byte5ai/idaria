@@ -28,7 +28,7 @@ import {
   type ChatTurnInput,
   type SemanticAnswer,
 } from '@idaria/channel-sdk';
-import type { OdooReader, VerifierPipeline } from '@idaria/verifier';
+import type { OdooReader, FactCheckPipeline } from '@idaria/fact-check';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 import {
   currentPluginSandboxScope,
@@ -65,8 +65,8 @@ import { kernelCapabilityGrantId } from '@idaria/orchestrator/dist/kernelCapabil
 import {
   HR_RECORDS_TOOL,
   type VerificationContext,
-} from '@idaria/orchestrator/dist/verifierScope.js';
-import { VerifierService } from '@idaria/orchestrator/dist/verifierService.js';
+} from '@idaria/orchestrator/dist/factCheckScope.js';
+import { FactCheckService } from '@idaria/orchestrator/dist/factCheckService.js';
 
 import { createOrchestratorDispatcher } from '../src/channels/orchestratorDispatcher.js';
 import {
@@ -356,7 +356,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
     assert.equal(ran, 1);
   });
 
-  it('VerifierService: the call audience refuses the scoped HR read of its judge', async (t) => {
+  it('FactCheckService: the call audience refuses the scoped HR read of its judge', async (t) => {
     const watch = watchErrors(t);
     const run = async (
       mark: boolean,
@@ -406,8 +406,8 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
           }
           return { status: 'skipped', reason: 'no_trigger', claims: [], latencyMs: 1 };
         },
-      } as unknown as VerifierPipeline;
-      const service = new VerifierService({
+      } as unknown as FactCheckPipeline;
+      const service = new FactCheckService({
         orchestrator,
         pipeline,
         enabled: true,
@@ -420,9 +420,9 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
     };
 
     const unmarked = await run(false);
-    assert.ok(refusalOf('verifier service')(unmarked.readError));
+    assert.ok(refusalOf('fact check service')(unmarked.readError));
     assert.equal(unmarked.reads, 0, 'nothing was read');
-    assertAudited(watch.audit(), 'verifier service');
+    assertAudited(watch.audit(), 'fact check service');
 
     const marked = await run(true);
     assert.equal(marked.readError, undefined);
@@ -447,7 +447,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
       const wrapped = wrapChatAgentWithFastPath(inner.agent, {
         fastPath: () => port,
         permittedTools: () => new Set(['odoo_query']),
-        privacyGuarded: () => false,
+        privacyShielded: () => false,
         grants,
         agentSlug: 'nora',
         log: (line: string) => void log.push(line),

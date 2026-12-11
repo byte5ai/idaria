@@ -226,7 +226,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   });
 
   // GET /privacy-posture — #1507/#1508. Is a Privacy Shield provider live, and
-  // does the org-wide `IDARIA_PRIVACY_FORCE_GUARDED` clamp apply? Read by the
+  // does the org-wide `IDARIA_PRIVACY_FORCE_SHIELDED` clamp apply? Read by the
   // dashboard/admin banner and the per-plugin privacy picker. Behind
   // requireAuth with the rest of this router, never on /health.
   router.get('/privacy-posture', async (req: Request, res: Response) => {
@@ -1196,7 +1196,7 @@ function resolveJsonFileField(
  * write to `res` afterwards.
  */
 /**
- * #2240 / ADR-0215 — a provider API key written into the verifier's or
+ * #2240 / ADR-0215 — a provider API key written into the fact check's or
  * extras' own scope would never be read (they use the kernel pool), so the
  * write is refused with a pointer to LLM access instead of being saved as a
  * silent no-op. Answers the 400 and returns `true` when it refused.

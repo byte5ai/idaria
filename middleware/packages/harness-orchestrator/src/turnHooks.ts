@@ -21,10 +21,10 @@ export type TurnHookPoint =
   | 'onBeforeTurn'
   | 'onAfterToolCall'
   | 'onAfterTurn'
-  /** #133 (E6) — fired by VerifierService when a verdict is `blocked`. The
+  /** #133 (E6) — fired by FactCheckService when a verdict is `blocked`. The
    *  session scope is on ctx; the reason is in payload.blockReason. Observer:
-   *  the verifier runs its own retry regardless. */
-  | 'onVerifierBlocked';
+   *  the fact check runs its own retry regardless. */
+  | 'onFactCheckBlocked';
 
 export interface TurnHookContext {
   readonly turnId: string;
@@ -93,7 +93,7 @@ export interface TurnHookPayload {
    * that made no successful inner call.
    */
   readonly toolInnerCalls?: number;
-  /** #133 (E6) — verifier block reason, set on `onVerifierBlocked`. */
+  /** #133 (E6) — fact check block reason, set on `onFactCheckBlocked`. */
   readonly blockReason?: string;
   /**
    * #133 (E8) — the persisted Turn node external id (`turn:<scope>:<time>`),

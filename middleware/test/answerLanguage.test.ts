@@ -91,7 +91,7 @@ async function systemPromptFor(answerLanguage: AnswerLanguage | undefined): Prom
     nativeToolRegistry: new NativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     ...(answerLanguage ? { answerLanguage } : {}),
   };
   const built = buildOrchestratorForAgent(

@@ -23,17 +23,17 @@ import type {
   EntityRefBus,
   KnowledgeGraph,
   MemoryStore,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PromptPiiDetector,
   PromptPiiSpan,
 } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import { rosterAgentNames, type OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
-import { activate as activatePrivacyGuard } from '../packages/harness-plugin-privacy-guard/src/plugin.js';
+import { activate as activatePrivacyShield } from '../packages/harness-plugin-privacy-shield/src/plugin.js';
 import { createAgentNamesProvider } from '../src/platform/agentNamesService.js';
 
 const CLIPPY = 'Dark Clippy';
@@ -60,16 +60,16 @@ function namesC1(...names: readonly string[]): PromptPiiDetector {
 function guardWith(
   agentNames: (() => readonly string[] | null) | undefined,
   config: Readonly<Record<string, string>> = {},
-): PrivacyGuardService {
+): PrivacyShieldService {
   const settings: Readonly<Record<string, string>> = { mask_user_prompt: 'on', ...config };
-  return createPrivacyGuardService({
+  return createPrivacyShieldService({
     c1Detector: namesC1(CLIPPY, KAREN, MINERVA, HUMAN),
     readConfig: (key: string) => settings[key],
     ...(agentNames ? { agentNames } : {}),
   });
 }
 
-async function maskStored(svc: PrivacyGuardService, text: string, job = 'significance-scorer') {
+async function maskStored(svc: PrivacyShieldService, text: string, job = 'significance-scorer') {
   const scope = svc.openStoredTextScope!({ job });
   const result = await scope.maskStoredText(text);
   assert.equal(result.outcome, 'masked');
@@ -104,7 +104,7 @@ describe('#2191 — stored-text jobs leave agent names clear', () => {
   });
 
   it('a roster name only exempts an exact match: a longer name stays masked', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: namesC1('Minerva Schulz'),
       agentNames: () => [MINERVA],
     });
@@ -276,7 +276,7 @@ describe('OrchestratorRegistry.agentNames — the roster behind agentNames@1', (
       nativeToolRegistry: { has: () => false, register: () => () => true } as unknown as NativeToolRegistry,
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
     } as OrchestratorDeps;
     const registry = new OrchestratorRegistry(
       { loadSnapshot: () => Promise.resolve(snap) } as unknown as ConfigStore,
@@ -307,16 +307,16 @@ describe('agentNames@1 wiring', () => {
     assert.deepEqual(provider(), [MINERVA]);
   });
 
-  it('the privacy guard declares agentNames@1 and reads it when a scope opens', async () => {
+  it('the privacy shield declares agentNames@1 and reads it when a scope opens', async () => {
     const manifest = readFileSync(
-      new URL('../packages/harness-plugin-privacy-guard/manifest.yaml', import.meta.url),
+      new URL('../packages/harness-plugin-privacy-shield/manifest.yaml', import.meta.url),
       'utf8',
     );
     assert.match(manifest, /optional_requires:\n(?:\s+#.*\n)*\s+- "agentNames@1"/);
 
     const asked: string[] = [];
     const provided = new Map<string, unknown>();
-    const handle = await activatePrivacyGuard({
+    const handle = await activatePrivacyShield({
       log: () => undefined,
       config: { get: () => undefined },
       services: {
@@ -330,7 +330,7 @@ describe('agentNames@1 wiring', () => {
         },
       },
     } as never);
-    const svc = provided.get('privacyRedact') as PrivacyGuardService;
+    const svc = provided.get('privacyRedact') as PrivacyShieldService;
     svc.openStoredTextScope!({ job: 'significance-scorer' });
     assert.ok(asked.includes('agentNames'), asked.join(', '));
     await handle.close();

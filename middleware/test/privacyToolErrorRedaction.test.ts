@@ -1,5 +1,5 @@
 /**
- * Privacy-guard provider — tool-error redaction (`redactToolErrorText`) and
+ * Privacy-shield provider — tool-error redaction (`redactToolErrorText`) and
  * tool-error receipt accounting (`recordToolError` + `finalizeTurn`).
  *
  * A returned `Error:` string is control flow, so the dispatch seams never
@@ -15,7 +15,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 /** A small personnel dataset for the "field omitted otherwise" control. */
 const LEAVE_ROWS = [
@@ -29,9 +29,9 @@ const TE_PHONE = '+49 30 1234567';
 const TE_ADDRESS = 'Bahnhofstraße 5, 60311 Frankfurt';
 const TE_VAT = 'DE123456789';
 
-describe('PrivacyGuardService.redactToolErrorText', () => {
+describe('PrivacyShieldService.redactToolErrorText', () => {
   it('masks every C0 identity type irreversibly and reports only span types', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const text =
       ` delivery failed for ${TE_EMAIL}; iban ${TE_IBAN}; phone ${TE_PHONE}; ` +
       `ship to ${TE_ADDRESS}; vat ${TE_VAT}`;
@@ -53,7 +53,7 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
   });
 
   it('applies the operator deny-list even while prompt masking is off', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key) =>
         key === 'custom_terms' ? 'Projekt Nordwind' : key === 'mask_user_prompt' ? 'off' : undefined,
     });
@@ -72,7 +72,7 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
   });
 
   it('leaves PII-free hints byte-identical — dates and amounts are not identity', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const hints = [
       ' session_summary requires `scope`.',
       ' embeddings not configured — use `search_turns` for keyword-based search instead.',
@@ -101,7 +101,7 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
   });
 
   it('never throws on empty or odd input', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     for (const text of ['', ' ', '\u0000', `${'x'.repeat(20_000)} ${TE_EMAIL}`, '\uD800 lone']) {
       const r = await svc.redactToolErrorText!({ turnId: 't-te-4', toolName: 't', text });
       assert.equal(r.outcome, 'redacted');
@@ -110,7 +110,7 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
   });
 
   it('runs the C1 detector for names, and degrades to the baseline when it fails', async () => {
-    const withC1 = createPrivacyGuardService({
+    const withC1 = createPrivacyShieldService({
       c1Detector: {
         id: 'c1-test',
         async detect(text: string) {
@@ -130,7 +130,7 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
       assert.equal(named.degraded, false);
     }
 
-    const failing = createPrivacyGuardService({
+    const failing = createPrivacyShieldService({
       c1Detector: {
         id: 'c1-down',
         async detect() {
@@ -151,7 +151,7 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
   });
 
   it('sweeps values the turn already masked in the prompt, and never re-hydrates error text', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key) => (key === 'mask_user_prompt' ? 'on' : undefined),
       c1Detector: {
         id: 'c1-test',
@@ -188,9 +188,9 @@ describe('PrivacyGuardService.redactToolErrorText', () => {
   });
 });
 
-describe('PrivacyGuardService.recordToolError + finalizeTurn', () => {
+describe('PrivacyShieldService.recordToolError + finalizeTurn', () => {
   it('emits a receipt for a turn whose only shield activity was a tool error', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await svc.recordToolError!({
       turnId: 't-te-rec',
       toolName: 'odoo_search_partner',
@@ -223,7 +223,7 @@ describe('PrivacyGuardService.recordToolError + finalizeTurn', () => {
   });
 
   it('still returns undefined for a turn with no activity, and omits the field otherwise', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     assert.equal(await svc.finalizeTurn('t-te-none'), undefined);
     await svc.internToolResultV4({
       sessionId: 's',

@@ -125,7 +125,7 @@ function world(): World {
     nativeToolRegistry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
   } as unknown as OrchestratorDeps;
   const grants: Record<string, AgentTurnGrants> = {
@@ -156,7 +156,7 @@ function world(): World {
     llm: withRouterPlanner({ complete: () => Promise.resolve({ text: PLAN }) }),
     model: 'class:fast',
     invoke,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     privacyForced: () => false,
     log: () => {},
   });
@@ -174,7 +174,7 @@ function world(): World {
       fastPath: () => service,
       // Wrong on purpose for `plain`: the wrapper's own check is not the line.
       permittedTools: () => new Set(['odoo_query']),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       ...(grantsFor !== undefined ? { agentSlug: grantsFor, grants: grants[grantsFor] } : {}),
       log: () => {},
     });

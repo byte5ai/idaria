@@ -5,7 +5,7 @@
  *         transcripts under `/memories/sessions/`: `SessionLogger` writes
  *         them with every turn's real values restored, and `memory` is
  *         intern-exempt, so a `view` handed those values to the model.
- * #1535 — with `IDARIA_PRIVACY_FORCE_GUARDED=true` a turn that would run
+ * #1535 — with `IDARIA_PRIVACY_FORCE_SHIELDED=true` a turn that would run
  *         unmasked is refused: no provider running on the in-process path,
  *         and every turn on the subscription-CLI path. (That the canvas
  *         skeleton is then not composed by a model is tested in the
@@ -27,7 +27,7 @@ import {
   PRIVACY_SHIELD_REQUIRED_ANSWER,
 } from '@idaria/orchestrator/dist/orchestrator.js';
 import { createJobPrivacy } from '@idaria/orchestrator-extras/dist/jobPrivacy.js';
-import { PRIVACY_FORCE_GUARDED_ENV_VAR } from '@idaria/plugin-api';
+import { PRIVACY_FORCE_SHIELDED_ENV_VAR } from '@idaria/plugin-api';
 
 import {
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
@@ -166,22 +166,22 @@ function orchestrator(calls: { n: number }, hooks: string[] = []): Orchestrator 
     maxToolIterations: 2,
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
   });
 }
 
-describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
+describe('#1535 IDARIA_PRIVACY_FORCE_SHIELDED fails closed', () => {
   let saved: string | undefined;
   beforeEach(() => {
-    saved = process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+    saved = process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
-    else process.env[PRIVACY_FORCE_GUARDED_ENV_VAR] = saved;
+    if (saved === undefined) delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
+    else process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] = saved;
   });
 
   it('refuses a turn without a running provider; the model never runs', async () => {
-    process.env[PRIVACY_FORCE_GUARDED_ENV_VAR] = 'true';
+    process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] = 'true';
     const calls = { n: 0 };
     const hooks: string[] = [];
     const result = await orchestrator(calls, hooks).runTurn({
@@ -191,11 +191,11 @@ describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
     assert.equal(calls.n, 0, 'no model call');
     assert.deepEqual(hooks, [], 'no turn hook on a refused turn');
     assert.equal(result.answer, PRIVACY_SHIELD_REQUIRED_ANSWER);
-    assert.ok(isPromptMaskBlockedNotice(result.answer), 'the verifier treats it as a refusal');
+    assert.ok(isPromptMaskBlockedNotice(result.answer), 'the fact check treats it as a refusal');
   });
 
   it('refuses a streamed turn the same way', async () => {
-    process.env[PRIVACY_FORCE_GUARDED_ENV_VAR] = 'true';
+    process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] = 'true';
     const calls = { n: 0 };
     const hooks: string[] = [];
     const events = [];
@@ -215,7 +215,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
   });
 
   it('runs the turn as before without the policy', async () => {
-    delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+    delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
     const calls = { n: 0 };
     const hooks: string[] = [];
     const result = await orchestrator(calls, hooks).runTurn({
@@ -231,7 +231,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
     let spawned = 0;
     const agent = new CliChatAgent({
       dispatch: {} as unknown as ToolDispatchService,
-      policyEnv: { [PRIVACY_FORCE_GUARDED_ENV_VAR]: 'true' },
+      policyEnv: { [PRIVACY_FORCE_SHIELDED_ENV_VAR]: 'true' },
       spawnFn: (() => {
         spawned += 1;
         throw new Error('must not spawn');
@@ -255,7 +255,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
     const warned: Array<{ message: string; meta?: Readonly<Record<string, unknown>> }> = [];
     const agent = new CliChatAgent({
       dispatch: {} as unknown as ToolDispatchService,
-      policyEnv: { [PRIVACY_FORCE_GUARDED_ENV_VAR]: 'true' },
+      policyEnv: { [PRIVACY_FORCE_SHIELDED_ENV_VAR]: 'true' },
       noticeLocale: () => 'en-GB',
       logger: { info: () => {}, warn: (message, meta) => warned.push({ message, ...(meta ? { meta } : {}) }) },
       spawnFn: (() => {
@@ -271,7 +271,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
     // The operator learns which switch did it and both ways out.
     assert.equal(warned.length, 1);
     assert.equal(warned[0]?.message, CLI_PRIVACY_SHIELD_REQUIRED_LOG);
-    assert.match(CLI_PRIVACY_SHIELD_REQUIRED_LOG, /IDARIA_PRIVACY_FORCE_GUARDED/);
+    assert.match(CLI_PRIVACY_SHIELD_REQUIRED_LOG, /IDARIA_PRIVACY_FORCE_SHIELDED/);
     assert.match(CLI_PRIVACY_SHIELD_REQUIRED_LOG, /API key/);
     assert.deepEqual(warned[0]?.meta, { sessionScope: 's-5' });
   });
@@ -279,7 +279,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_GUARDED fails closed', () => {
 
 describe('#1535 the policy reaches the model calls around the turn', () => {
   it('memory jobs refuse outside a turn without a guard under the policy', async () => {
-    const forced = createJobPrivacy(() => undefined, { [PRIVACY_FORCE_GUARDED_ENV_VAR]: 'true' });
+    const forced = createJobPrivacy(() => undefined, { [PRIVACY_FORCE_SHIELDED_ENV_VAR]: 'true' });
     const refused = await forced('inconsistency-detector' as never).mask('Marc Demo');
     assert.equal(refused.send, false);
     const open = createJobPrivacy(() => undefined, {});

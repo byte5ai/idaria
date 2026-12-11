@@ -25,7 +25,7 @@ import { createModelCatalogSync } from '../src/platform/modelCatalogSync.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 
 const SEED: LlmProviderDescriptor = {
@@ -117,7 +117,7 @@ describe('class-default rebuild (#1359)', () => {
   });
 
   it('boot: the orchestrator built on the seed is rebuilt on the discovered frontier default', async () => {
-    const registry = await installed([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    const registry = await installed([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     // Stands in for the orchestrator plugin's activate(): resolve its default
     // `class:frontier` against the catalog as it is NOW.
     let orchestratorModel: string | undefined;
@@ -136,7 +136,7 @@ describe('class-default rebuild (#1359)', () => {
       rebuilder.noteActivated(id);
       if (id === ORCH) orchestratorModel = resolveConfiguredModel('class:frontier', 'anthropic');
     }
-    for (const id of [EXTRAS, VERIFIER, ORCH]) activate(id);
+    for (const id of [EXTRAS, FACT_CHECK, ORCH]) activate(id);
     assert.equal(orchestratorModel, 'claude-opus-5', 'boot activation sees the seed');
 
     // The boot discovery run lands after activation.
@@ -165,7 +165,7 @@ describe('class-default rebuild (#1359)', () => {
     });
     await sync.refresh('anthropic');
     assert.ok(pending, 'the discovery run reported a class-default change');
-    // Extras and the verifier default to concrete vendor ids: left alone.
+    // Extras and the fact check default to concrete vendor ids: left alone.
     assert.deepEqual(await pending, [ORCH]);
     assert.deepEqual(reactivated, [ORCH]);
     assert.equal(orchestratorModel, 'claude-opus-5-5');
@@ -238,12 +238,12 @@ describe('class-default rebuild (#1359)', () => {
   it('skips a concrete model, another provider, and a plugin that never activated', async () => {
     const registry = await installed([
       { id: ORCH, config: { orchestrator_model: 'claude-opus-5' } },
-      { id: VERIFIER, config: { llm_provider: 'openai', verifier_model: 'class:fast' } },
+      { id: FACT_CHECK, config: { llm_provider: 'openai', fact_check_model: 'class:fast' } },
       { id: EXTRAS, config: { fact_extractor_model: 'class:fast' } },
     ]);
     const { rebuilder, reactivated } = recordingRebuilder(registry);
     rebuilder.noteActivated(ORCH);
-    rebuilder.noteActivated(VERIFIER);
+    rebuilder.noteActivated(FACT_CHECK);
     assert.deepEqual(await rebuilder.onDefaultsChanged('anthropic'), []);
     assert.deepEqual(reactivated, []);
   });

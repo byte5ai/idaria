@@ -146,7 +146,7 @@ function fakeRetriever(opts: {
 /** Minimal `privacy.redact@1` service — enough that the orchestrator mints a
  *  privacy handle, which is what makes `dispatchTool` re-enter a nested scope
  *  holding a SHALLOW COPY of the turn store. */
-function stubPrivacyGuard(): NonNullable<OrchestratorOpts['privacyGuard']> {
+function stubPrivacyShield(): NonNullable<OrchestratorOpts['privacyShield']> {
   // Every member `privacyHandle.ts` reaches for — a missing one throws rather
   // than degrading, and the point of this stub is only to make the handle exist.
   const service = {
@@ -171,7 +171,7 @@ function buildOrchestrator(opts: {
   hits?: Array<{ origin: Origin; reason?: Reason }>;
   insights?: number;
   memoryResult?: string;
-  withPrivacyGuard?: boolean;
+  withPrivacyShield?: boolean;
 }): Orchestrator {
   return new Orchestrator({
     provider: fakeCreateProvider(opts.messages),
@@ -188,7 +188,7 @@ function buildOrchestrator(opts: {
       handle: async () => opts.memoryResult ?? WRITE_OK,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any,
-    ...(opts.withPrivacyGuard ? { privacyGuard: stubPrivacyGuard() } : {}),
+    ...(opts.withPrivacyShield ? { privacyShield: stubPrivacyShield() } : {}),
   });
 }
 
@@ -342,14 +342,14 @@ describe('Fresh-Check gate — memory tool calls', () => {
   });
 });
 
-describe('Fresh-Check gate — survives the privacy guard (regression)', () => {
+describe('Fresh-Check gate — survives the privacy shield (regression)', () => {
   // With a `privacy.redact@1` provider installed — the production
   // configuration — `dispatchTool` re-enters a nested turn scope holding a
   // SHALLOW COPY of the store. A memory read recorded on a plain field would
   // land on that copy and be discarded when the scope returns, so the gate
   // would work only on guard-less hosts. The flag is a mutable holder for
   // exactly this reason; without it this test fails and the others do not.
-  it('still arms on a memory file read when a privacy guard is installed', async () => {
+  it('still arms on a memory file read when a privacy shield is installed', async () => {
     const orch = buildOrchestrator({
       messages: [
         memoryToolMsg({ command: 'view', path: '/memories/observations/routine.md' }),
@@ -357,13 +357,13 @@ describe('Fresh-Check gate — survives the privacy guard (regression)', () => {
       ],
       hits: TAIL_ONLY,
       memoryResult: FILE_CONTENT('/memories/observations/routine.md'),
-      withPrivacyGuard: true,
+      withPrivacyShield: true,
     });
     const result = await orch.runTurn(turn);
     assert.equal(result.memoryUsed, true);
   });
 
-  it('still stays off on a tail-only turn when a privacy guard is installed', async () => {
+  it('still stays off on a tail-only turn when a privacy shield is installed', async () => {
     const orch = buildOrchestrator({
       messages: [
         memoryToolMsg({ command: 'view', path: '/memories' }),
@@ -371,7 +371,7 @@ describe('Fresh-Check gate — survives the privacy guard (regression)', () => {
       ],
       hits: TAIL_ONLY,
       memoryResult: DIR_LISTING('/memories'),
-      withPrivacyGuard: true,
+      withPrivacyShield: true,
     });
     const result = await orch.runTurn(turn);
     assert.equal(result.memoryUsed, undefined);

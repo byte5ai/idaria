@@ -25,7 +25,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import type { PluginContext, PrivacyGuardService, PrivacyStoredTextScopeRequest } from '@idaria/plugin-api';
+import type { PluginContext, PrivacyShieldService, PrivacyStoredTextScopeRequest } from '@idaria/plugin-api';
 import { parse as parseYaml } from 'yaml';
 
 import { defaultSummary, summaryLanguage } from '../packages/harness-plugin-fast-path/src/fastPath.js';
@@ -45,9 +45,9 @@ import {
 } from '../packages/harness-plugin-fast-path/src/storedTextPrivacy.js';
 import { parsePlan, plannerTool } from '../packages/harness-plugin-fast-path/src/planner.js';
 import { parseTriage, withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
-import { createC1HttpDetector } from '../packages/harness-plugin-privacy-guard/src/c1Detector.js';
-import { createPrivacyGuardService } from '../packages/harness-plugin-privacy-guard/src/service.js';
-import { createStoredTextScope } from '../packages/harness-plugin-privacy-guard/src/storedTextScope.js';
+import { createC1HttpDetector } from '../packages/harness-plugin-privacy-shield/src/c1Detector.js';
+import { createPrivacyShieldService } from '../packages/harness-plugin-privacy-shield/src/service.js';
+import { createStoredTextScope } from '../packages/harness-plugin-privacy-shield/src/storedTextScope.js';
 
 // ── fixtures ──────────────────────────────────────────────────────────────
 
@@ -218,7 +218,7 @@ describe('fast-path — a missing summary defaults instead of discarding the pla
       model: 'class:fast',
       invoke: async () =>
         JSON.stringify({ records: [{ id: 1, name: 'Anna', birthday: '1990-01-12' }, { id: 2, name: 'Peter', birthday: '1985-01-30' }] }),
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
       privacyForced: () => false,
       log: (m) => logs.push(m),
     });
@@ -268,7 +268,7 @@ describe('privacy stored-text scope — priority lane per request', () => {
 
   it('service.openStoredTextScope honours request.priority (default background)', async () => {
     const { detector, lanes } = sidecar();
-    const svc = createPrivacyGuardService({ readConfig: () => 'on', c1Detector: detector });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on', c1Detector: detector });
     await svc.openStoredTextScope!({ job: 'memory-job' }).maskStoredText('Hallo Anna');
     await svc.openStoredTextScope!({ job: 'fast-path-triage', priority: 'interactive' }).maskStoredText('Hallo Anna');
     assert.deepEqual(lanes, ['background', 'interactive']);
@@ -284,7 +284,7 @@ describe('privacy stored-text scope — priority lane per request', () => {
           restoreStoredText: (t: string) => t,
         };
       },
-    } as unknown as PrivacyGuardService;
+    } as unknown as PrivacyShieldService;
     await openSkeletonPrivacy(guard).mask('x');
     await openStoredTextPrivacy(guard, 'some-job').mask('x');
 
@@ -293,7 +293,7 @@ describe('privacy stored-text scope — priority lane per request', () => {
       llm: withRouterPlanner({ complete: async () => ({ text: JSON.stringify({ decision: 'agent', route: 'simple' }) }) }),
       model: 'class:fast',
       invoke: async () => '[]',
-      privacyGuard: () => guard,
+      privacyShield: () => guard,
       privacyForced: () => false,
       log: () => undefined,
     });

@@ -1,6 +1,6 @@
 /**
  * #1543 / #1559 — a Privacy Shield render, driven through the REAL
- * `Orchestrator` with the REAL privacy-guard service.
+ * `Orchestrator` with the REAL privacy-shield service.
  *
  * #1543: the render's ack carries the table's provenance (source tool, verb
  * chain, row count, columns) and the turn's persisted row starts with that
@@ -20,9 +20,9 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 import { NativeToolRegistry, today, turnContext } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /** 55 rows — above the 50-row chat cap, so the render is truncated. */
@@ -170,7 +170,7 @@ async function runRenderTurn(
   requests: Captured[];
   logged: LoggedRow[];
 }> {
-  const service: PrivacyGuardService = createPrivacyGuardService();
+  const service: PrivacyShieldService = createPrivacyShieldService();
   const { provider, requests } = scriptedProvider(finalText);
   const logged: LoggedRow[] = [];
   const sessionLogger = {
@@ -187,7 +187,7 @@ async function runRenderTurn(
     domainTools: [],
     nativeToolRegistry: registry(mode),
     ...(mode === 'ungranted' ? { grantedPluginIds: ['@idaria/plugin-hr'] } : {}),
-    privacyGuard: () => service,
+    privacyShield: () => service,
     sessionLogger,
   } as unknown as ConstructorParameters<typeof Orchestrator>[0]);
   const result = await turnContext.run(

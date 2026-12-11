@@ -56,7 +56,7 @@ function deps(): OrchestratorDeps {
     nativeToolRegistry: fakeNativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: PLATFORM_IDENTITY,
   } as unknown as OrchestratorDeps;
 }

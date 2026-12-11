@@ -11,7 +11,7 @@
  *
  * Past the guard, the turn is driven via `CoreApi.handleTurnStream` — the
  * SAME orchestrator dispatch every other channel uses, so PII masking
- * (privacy-guard), memory, and the knowledge graph all apply exactly as they
+ * (privacy-shield), memory, and the knowledge graph all apply exactly as they
  * do for Teams/Telegram/idaria UI. No second response-masking path here.
  *
  * NDJSON framing (one JSON event per line) mirrors `src/routes/chat.ts`'s
@@ -301,7 +301,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
           text: parsed.data.message,
           metadata: { origin: apiKeyOrigin(key.keyId) },
         };
-        // The orchestrator (or, with verifier mode on, the verifier wrapper)
+        // The orchestrator (or, with fact check mode on, the fact check wrapper)
         // can yield an in-band `{type:'error', ...}` event on this already-open
         // 200 stream WITHOUT throwing — the async iterator completes normally.
         // Track whether one was seen so we don't record 'ok' for a turn that

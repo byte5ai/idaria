@@ -1,5 +1,5 @@
 /**
- * #2301 (ADR-0268) — a CLI helper inside a guarded turn works under the
+ * #2301 (ADR-0268) — a CLI helper inside a shielded turn works under the
  * calling turn's Privacy Shield the way the main turn does.
  *
  * Its own tools are interned by `ToolDispatchService` through the ambient
@@ -28,7 +28,7 @@ import {
 import type { DispatchableToolSpec } from './toolDispatchService.js';
 import { V4_RENDER_TOOL_NAME } from './v4RenderSideChannel.js';
 
-/** The directive appended to a guarded CLI helper's system prompt. */
+/** The directive appended to a shielded CLI helper's system prompt. */
 export const CALLER_PRIVACY_HELPER_DIRECTIVE = [
   '# DATENSCHUTZ (Privacy Shield)',
   'Werkzeug-Ergebnisse kommen als Datensatz-Übersicht (Digest) mit Platzhaltern statt echter Werte.',
@@ -36,7 +36,7 @@ export const CALLER_PRIVACY_HELPER_DIRECTIVE = [
   'Gib Platzhalter unverändert weiter; deine Antwort geht an den aufrufenden Agenten, der die Darstellung übernimmt.',
 ].join('\n');
 
-/** The v4 verb tools a guarded helper gets: all but the render tool. */
+/** The v4 verb tools a shielded helper gets: all but the render tool. */
 export function callerPrivacyTools(handle: PrivacyTurnHandle): readonly DispatchableToolSpec[] {
   // A provider without the v4 data plane offers nothing to add.
   if (typeof handle.v4ToolSpecs !== 'function') return [];

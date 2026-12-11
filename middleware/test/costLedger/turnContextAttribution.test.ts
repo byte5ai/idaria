@@ -130,8 +130,8 @@ describe('#1098 — recordUsage picks up the real ambient turn context', () => {
     assert.equal(row.params[COL.sessionId], 'sess-real');
   });
 
-  it("writes NULL ids inside chat.ts's placeholder scope (verifier / claude-cli path)", async () => {
-    // What the verifier and the subscription runtime see: the route's outer
+  it("writes NULL ids inside chat.ts's placeholder scope (fact check / claude-cli path)", async () => {
+    // What the fact check and the subscription runtime see: the route's outer
     // scope, with the orchestrator's inner scope already closed (or never open).
     await turnContext.run(
       { turnId: 'http-chat-http-default', turnDate: '2026-09-21' },

@@ -17,10 +17,10 @@ import express from 'express';
 
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { FieldObservation, ToolPIIField } from '@idaria/plugin-api';
-import { nonPersonalFieldRule, parseNonPersonalFields } from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
+import { nonPersonalFieldRule, parseNonPersonalFields } from '@idaria/plugin-privacy-shield/dist/nonPersonalFields.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
 
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -37,7 +37,7 @@ import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassifica
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
-const GUARD_ID = '@idaria/plugin-privacy-guard';
+const GUARD_ID = '@idaria/plugin-privacy-shield';
 const PLUGIN_ID = '@acme/crm-writer';
 const OTHER_PLUGIN = '@acme/other';
 const TOOL = 'crm_write';

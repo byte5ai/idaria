@@ -12,7 +12,7 @@ import type { PrivacyRenderedAnswer } from '@idaria/plugin-api';
 
 import { personalFieldsWithheld } from './discretion/fieldRights.js';
 
-/** What the shield puts in place of a masked value (the privacy guard's `[masked]`). */
+/** What the shield puts in place of a masked value (the privacy shield's `[masked]`). */
 export const FIELD_MASK_PLACEHOLDER = '[masked]';
 
 const FIELD_WITHHELD_NOTICE_DE =

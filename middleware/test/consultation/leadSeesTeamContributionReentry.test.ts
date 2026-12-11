@@ -1,5 +1,5 @@
 /**
- * ADR-0390 — a verifier re-entry replays `consult` without running it. The
+ * ADR-0390 — a fact check re-entry replays `consult` without running it. The
  * pass that is delivered writes the turn's row: it must keep what the
  * colleague contributed and the labels the colleague's message rests on,
  * although the handler that added them ran in the first pass only.
@@ -19,7 +19,7 @@ import type { LabelSet } from '../../packages/harness-orchestrator/src/discretio
 import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
 import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import { text, toolCalls, verifiedTurn } from '../_helpers/replayTurnFixture.js';
-import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
+import { approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
 
 const HR_SYSTEM = '@idaria/agent-odoo-hr';
 const member: AgentSpeaker = { kind: 'agent', agentId: 'l', slug: 'lohnbert', displayName: 'Lohnbert' };
@@ -62,7 +62,7 @@ describe('ADR-0390: the delivered pass of a re-entered request keeps the contrib
     const graph = new InMemoryKnowledgeGraph();
     const ask = toolCalls(['consult', { agent: 'lohnbert', request: 'Wie viele sind aktiv?' }]);
     const { service, model } = verifiedTurn({
-      // Pass 1: consult, then an answer the verifier contradicts. Pass 2 (the
+      // Pass 1: consult, then an answer the fact check contradicts. Pass 2 (the
       // correction retry): the model calls consult again, which is replayed.
       responses: [ask, text('Das sind 13.'), ask, text('Das sind 12.')],
       verdicts: [blocked(), approved()],

@@ -84,13 +84,13 @@ const ToolEventSchema = z.object({
   subEvents: z.array(HelperEventSchema).optional(),
 });
 
-// The answer verifier's summary of a turn (`VerifierResultSummary`). Mirrored
+// The fact check's summary of a turn (`FactCheckResultSummary`). Mirrored
 // so a session resumed from the server shows the verdict and the withheld-
 // answer marker, not only after a local reload. A summary that does not fit is
 // dropped on its own (`.catch`) instead of failing the whole session write —
 // it is client-held state, and the web chat re-checks every summary it renders.
 const count = z.number().int().nonnegative();
-const VerifierSummarySchema = z.object({
+const FactCheckSummarySchema = z.object({
   badge: z.enum(['verified', 'partial', 'corrected', 'failed', 'unverified', 'unavailable']),
   status: z.enum(['approved', 'approved_with_disclaimer', 'blocked', 'skipped', 'unavailable']),
   reason: z
@@ -200,10 +200,10 @@ const MessageSchema = z.object({
     .object({ code: z.string().min(1).max(64), text: z.string().max(2000) })
     .optional()
     .catch(undefined),
-  verifier: VerifierSummarySchema.optional().catch(undefined),
-  // The answer verifier withheld this turn's answer (`enforce` mode); the
+  factCheck: FactCheckSummarySchema.optional().catch(undefined),
+  // The fact check withheld this turn's answer (`enforce` mode); the
   // content is the notice saying so.
-  verifierBlocked: z.literal(true).optional().catch(undefined),
+  factCheckBlocked: z.literal(true).optional().catch(undefined),
   // Privacy Shield v4 rendered the answer from the source system's data.
   systemData: z.literal(true).optional().catch(undefined),
   // The decision model's verdict (fast path, e.g. TypeSafe Jev) — kept so

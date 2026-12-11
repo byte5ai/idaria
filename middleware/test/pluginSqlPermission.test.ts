@@ -27,8 +27,8 @@ import {
 } from '../src/platform/pluginSqlGrants.js';
 import { PluginCatalog } from '../src/plugins/manifestLoader.js';
 
-const PLUGIN = '@idaria/verifier';
-const SANITIZED = 'idaria_verifier';
+const PLUGIN = '@idaria/fact-check';
+const SANITIZED = 'idaria_fact_check';
 const PREFIX = `${PLUGIN_LEDGER_NAMESPACE}${SANITIZED}_`;
 const LEDGER = `${PREFIX}migrations`;
 
@@ -56,14 +56,14 @@ function catalogWith(
 
 describe('#470 C7 — ledger name validation', () => {
   it('derives the prefix from the FULL plugin id, not its last segment', () => {
-    // The whole point: `@idaria/verifier` and `@acme/verifier` must not derive
+    // The whole point: `@idaria/fact-check` and `@acme/fact-check` must not derive
     // the same prefix, or the ownership check is blind to the collision it
     // exists to catch.
-    assert.equal(sanitizedPluginPrefix('@idaria/verifier'), 'idaria_verifier');
-    assert.equal(sanitizedPluginPrefix('@acme/verifier'), 'acme_verifier');
+    assert.equal(sanitizedPluginPrefix('@idaria/fact-check'), 'idaria_fact_check');
+    assert.equal(sanitizedPluginPrefix('@acme/fact-check'), 'acme_fact_check');
     assert.notEqual(
-      sanitizedPluginPrefix('@idaria/verifier'),
-      sanitizedPluginPrefix('@acme/verifier'),
+      sanitizedPluginPrefix('@idaria/fact-check'),
+      sanitizedPluginPrefix('@acme/fact-check'),
     );
   });
 
@@ -331,7 +331,7 @@ describe('#470 C7 — pool-gate decision table', () => {
   });
 
   it('#794 — the bundled ramp is the reason reported when both ramps apply', () => {
-    // Both true is the normal state for orchestrator/verifier/extras. The
+    // Both true is the normal state for orchestrator/fact check/extras. The
     // bundled reason is the accurate one and names the right remedy.
     assert.equal(
       classifySqlAccess({

@@ -356,7 +356,7 @@ describe('pinned primary unavailable (#1877)', () => {
     assert.match(answerOut.text, /auch das Ersatzmodell ist nicht verfügbar/);
   });
 
-  it('runTurn itself returns the notice, so the verifier and routines get it too', async () => {
+  it('runTurn itself returns the notice, so the fact check and routines get it too', async () => {
     const h = build(undefined);
     const result = await h.orchestrator.runTurn({ userMessage: 'Hallo', sessionScope: 's-u5' });
     assert.equal(result.systemNotice?.code, 'model_unavailable');

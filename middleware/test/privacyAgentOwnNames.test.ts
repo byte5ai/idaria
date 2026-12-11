@@ -14,7 +14,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type {
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyPromptMaskRequest,
   PrivacyReplayedAnswerRequest,
   PromptPiiDetector,
@@ -27,7 +27,7 @@ import {
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 import { createPrivacyTurnHandle } from '@idaria/orchestrator/dist/privacyHandle.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import {
   agentOwnNames,
@@ -61,15 +61,15 @@ function namesC1(...names: readonly string[]): PromptPiiDetector {
 function serviceWith(
   names: readonly string[],
   config: Readonly<Record<string, string>> = {},
-): PrivacyGuardService {
+): PrivacyShieldService {
   const settings: Readonly<Record<string, string>> = { mask_user_prompt: 'on', ...config };
-  return createPrivacyGuardService({
+  return createPrivacyShieldService({
     c1Detector: namesC1(...names),
     readConfig: (key: string) => settings[key],
   });
 }
 
-describe('privacy-guard — the agent\'s own name in its own turn', () => {
+describe('privacy-shield — the agent\'s own name in its own turn', () => {
   it('leaves the agent\'s own name in recalled context unmasked and unbooked', async () => {
     const svc = serviceWith([AGENT]);
     const text = `Ich bin ${AGENT}, ein KI-Agent.`;
@@ -106,7 +106,7 @@ describe('privacy-guard — the agent\'s own name in its own turn', () => {
   it('exempts the name with trailing punctuation and in another case', async () => {
     // The C1 span itself carries the period here; extension or not, the value
     // must still compare equal.
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: {
         id: 'c1-test',
         async detect(text: string): Promise<readonly PromptPiiSpan[]> {
@@ -191,18 +191,18 @@ describe('privacy-guard — the agent\'s own name in its own turn', () => {
     assert.ok(result.spans.length >= 1);
   });
 
-  it('keeps the name clear when the verifier projection ran first', async () => {
+  it('keeps the name clear when the fact check projection ran first', async () => {
     const svc = serviceWith([AGENT, OTHER]);
-    const verifier = await svc.projectVerifierText!({
+    const factCheck = await svc.projectFactCheckText!({
       ...TURN,
       text: `${AGENT} sagt, ${OTHER} hat bezahlt.`,
       identityValues: [AGENT, OTHER],
       ownNames: OWN_NAMES,
     });
-    assert.equal(verifier.outcome, 'masked');
-    if (verifier.outcome !== 'masked') return;
-    assert.ok(verifier.maskedText.startsWith(`${AGENT} sagt, `), verifier.maskedText);
-    assert.ok(!verifier.maskedText.includes(OTHER), verifier.maskedText);
+    assert.equal(factCheck.outcome, 'masked');
+    if (factCheck.outcome !== 'masked') return;
+    assert.ok(factCheck.maskedText.startsWith(`${AGENT} sagt, `), factCheck.maskedText);
+    assert.ok(!factCheck.maskedText.includes(OTHER), factCheck.maskedText);
 
     const text = `Ich bin ${AGENT}, ein KI-Agent.`;
     const replay = await svc.maskReplayedAnswer!({ ...TURN, text, ownNames: OWN_NAMES });
@@ -226,7 +226,7 @@ describe('privacy-guard — the agent\'s own name in its own turn', () => {
 });
 
 describe('PrivacyTurnHandle — the agent\'s own names', () => {
-  function stubService(overrides: Partial<PrivacyGuardService>): PrivacyGuardService {
+  function stubService(overrides: Partial<PrivacyShieldService>): PrivacyShieldService {
     return {
       internToolResultV4: async () => ({ digestText: '', datasetId: 'ds' }),
       recordBypassedTool: async () => undefined,
@@ -316,7 +316,7 @@ describe('PrivacyTurnHandle — the agent\'s own names', () => {
  * `buildOrchestrator.ts` (or in `buildPrivacyHandle`) must fail here.
  */
 describe('buildOrchestratorForAgent — own names reach the privacy handle', () => {
-  function deps(service: PrivacyGuardService): OrchestratorDeps {
+  function deps(service: PrivacyShieldService): OrchestratorDeps {
     return {
       provider: createAnthropicProvider({ client: createAnthropicClient({ apiKey: 'test-key' }) }),
       knowledgeGraph: {} as KnowledgeGraph,
@@ -325,14 +325,14 @@ describe('buildOrchestratorForAgent — own names reach the privacy handle', () 
       nativeToolRegistry: new NativeToolRegistry(),
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => service,
+      privacyShield: () => service,
       aiDisclosure: { level: 'standard', assistantName: 'idaria' },
     };
   }
 
   async function namesSeenBy(config: AgentRuntimeConfig): Promise<readonly string[] | undefined> {
     let seen: PrivacyPromptMaskRequest | undefined;
-    const service: PrivacyGuardService = {
+    const service: PrivacyShieldService = {
       internToolResultV4: async () => ({ digestText: '', datasetId: 'ds' }),
       recordBypassedTool: async () => undefined,
       runV4Tool: async () => ({ resultText: '' }),
@@ -348,7 +348,7 @@ describe('buildOrchestratorForAgent — own names reach the privacy handle', () 
     const built = buildOrchestratorForAgent(config, deps(service));
     const handle = (
       built.orchestrator as unknown as {
-        buildPrivacyHandle(s: PrivacyGuardService, sessionId: string, turnId: string): {
+        buildPrivacyHandle(s: PrivacyShieldService, sessionId: string, turnId: string): {
           maskUserPrompt(text: string): Promise<unknown>;
         };
       }

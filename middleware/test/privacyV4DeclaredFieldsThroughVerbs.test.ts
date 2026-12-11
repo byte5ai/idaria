@@ -9,11 +9,11 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
-import { createVerbEngine } from '@idaria/plugin-privacy-guard/dist/v4/verbs/index.js';
-import type { DatasetRow } from '@idaria/plugin-privacy-guard/dist/v4/types.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+import { createVerbEngine } from '@idaria/plugin-privacy-shield/dist/v4/verbs/index.js';
+import type { DatasetRow } from '@idaria/plugin-privacy-shield/dist/v4/types.js';
 
 /** Numbers the classifier alone would show in clear. */
 const ROWS: DatasetRow[] = Array.from({ length: 12 }, (_, i) => ({

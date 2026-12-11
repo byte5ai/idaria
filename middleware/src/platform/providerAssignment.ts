@@ -12,7 +12,7 @@
  * same as the runtime config PATCH does — so the agent follows the provider's
  * catalog instead of being pinned to today's frontier model. The consumers of
  * the keys written here resolve it with `resolveConfiguredModel` /
- * `resolveModelRefStrict` (#1079): the orchestrator, verifier and extras once
+ * `resolveModelRefStrict` (#1079): the orchestrator, fact check and extras once
  * at activation (the assignment reactivates the plugin; a later discovery run
  * that moves the class rebuilds them — `classDefaultRebuild.ts`, #1359), the
  * issue reformulation (`issuesRouter`, reading
@@ -68,7 +68,7 @@ export interface ProviderAssignmentInput {
   readonly provider: string;
   readonly model: string;
   /** Leave the rebuild of the plugin that captures this one (the
-   *  orchestrator, for extras and the verifier — #1394) to the caller. For a
+   *  orchestrator, for extras and the fact check — #1394) to the caller. For a
    *  batch that rebuilds the capturer itself afterwards. */
   readonly deferCapturerRebuild?: boolean;
 }
@@ -437,7 +437,7 @@ export async function autoAssignSubscriptionCli(
       log(`[providers] subscription hand-off: ${desc.id} ${verdict} (${result.code}: ${result.message})`);
     }
   }
-  // #1394 — a switched extras / verifier is captured by the orchestrator; when
+  // #1394 — a switched extras / fact check is captured by the orchestrator; when
   // the orchestrator's own step did not rebuild it (skipped: it has a
   // credential, an explicit provider, …), rebuild it once now.
   for (const capturer of capturersToRebuild) {

@@ -61,7 +61,7 @@ function sharedDeps(model: ScriptedModel): OrchestratorDeps {
     },
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     markKernelBuilt,
   } as unknown as OrchestratorDeps;
 }

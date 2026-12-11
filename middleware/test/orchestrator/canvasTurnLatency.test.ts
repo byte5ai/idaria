@@ -40,7 +40,7 @@ import {
   CANVAS_TURN_MEMORY_HINT,
 } from '@idaria/orchestrator/dist/orchestrator.js';
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 type OrchestratorOptions = ConstructorParameters<typeof Orchestrator>[0];
@@ -180,7 +180,7 @@ function buildWorld(recall?: RecallScript): World {
     },
   } as unknown as OrchestratorOptions['excerptExtractor'];
 
-  const privacy = createPrivacyGuardService({
+  const privacy = createPrivacyShieldService({
     readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
     c1Detector: recordingC1(c1Seen),
   });
@@ -197,7 +197,7 @@ function buildWorld(recall?: RecallScript): World {
     excerptExtractor,
     // One service for the world's lifetime, as the plugin provides it in
     // production — its process-wide C1 segment cache spans turns.
-    privacyGuard: () => privacy,
+    privacyShield: () => privacy,
   });
   return { orch, requests, hooks, c1Seen, logged, recallQueries, excerptCalls };
 }

@@ -20,13 +20,13 @@ import { describe, it } from 'node:test';
 import type { PromptPiiDetector, PrivacyReceipt } from '@idaria/plugin-api';
 import { createPrivacyTurnHandle } from '@idaria/orchestrator/dist/privacyHandle.js';
 import { mergePrivacyReceipts } from '@idaria/orchestrator/dist/requestReceipts.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   countIdentityValuesNamed,
   isPersonIdentifierValue,
   namesValue,
-} from '@idaria/plugin-privacy-guard/dist/identityOnWire.js';
-import { probeC1Health } from '@idaria/plugin-privacy-guard/dist/c1Detector.js';
+} from '@idaria/plugin-privacy-shield/dist/identityOnWire.js';
+import { probeC1Health } from '@idaria/plugin-privacy-shield/dist/c1Detector.js';
 
 const MAIL = 'jana.beispiel@firma.example';
 const OTHER_MAIL = 'tom.muster@firma.example';
@@ -44,7 +44,7 @@ function failingC1(): PromptPiiDetector {
 
 describe('#1541 — earlier conversations are not "your message"', () => {
   it('books a recalled / replayed answer as context with mask_user_prompt off', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turn = { sessionId: 's', turnId: 't-ctx-off' };
     const user = await svc.maskUserPrompt!({ ...turn, text: 'Wer ist die Ansprechpartnerin?' });
     assert.equal(user.outcome, 'disabled');
@@ -58,7 +58,7 @@ describe('#1541 — earlier conversations are not "your message"', () => {
   });
 
   it('counts a value of the message once, however many calls carried it', async () => {
-    const svc = createPrivacyGuardService({ readConfig: maskOn });
+    const svc = createPrivacyShieldService({ readConfig: maskOn });
     const turn = { sessionId: 's', turnId: 't-dedupe' };
     const text = `Schreib an ${MAIL} und ${OTHER_MAIL}`;
     // Screener bundle, pre-hook mask, main call — the same message three times.
@@ -71,7 +71,7 @@ describe('#1541 — earlier conversations are not "your message"', () => {
   });
 
   it('a value in both the message and the recalled context counts as the message', async () => {
-    const svc = createPrivacyGuardService({ readConfig: maskOn });
+    const svc = createPrivacyShieldService({ readConfig: maskOn });
     const turn = { sessionId: 's', turnId: 't-both' };
     await svc.maskReplayedAnswer!({ ...turn, text: `Frühere Antwort: ${MAIL} und ${OTHER_MAIL}` });
     await svc.maskUserPrompt!({ ...turn, text: `Ist ${MAIL} noch aktuell?` });
@@ -82,7 +82,7 @@ describe('#1541 — earlier conversations are not "your message"', () => {
   });
 
   it('a replayed user message (origin context) books as context', async () => {
-    const svc = createPrivacyGuardService({ readConfig: maskOn });
+    const svc = createPrivacyShieldService({ readConfig: maskOn });
     const turn = { sessionId: 's', turnId: 't-origin' };
     const handle = createPrivacyTurnHandle({ service: svc, ...turn });
     await handle.maskUserPrompt(`Mail an ${MAIL}`, { origin: 'context' });
@@ -116,7 +116,7 @@ describe('#1549 — a named person is a person', () => {
   });
 
   it('a department or a column name in the message does not turn the receipt red', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       // The classifier marks the many2one department as personal data, as Haiku did live.
       llmComplete: async () => ({ text: '["name","department_id"]' }),
     });
@@ -138,7 +138,7 @@ describe('#1549 — a named person is a person', () => {
   });
 
   it('a full name the user typed still counts', async () => {
-    const svc = createPrivacyGuardService({ llmComplete: async () => ({ text: '["name"]' }) });
+    const svc = createPrivacyShieldService({ llmComplete: async () => ({ text: '["name"]' }) });
     const turnId = 't-named';
     await svc.internToolResultV4({
       sessionId: 's',
@@ -153,7 +153,7 @@ describe('#1549 — a named person is a person', () => {
 
 describe('#1557 — a bypassed turn is marked unprotected', () => {
   it('the handle stamps the turn flag on the receipt', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const handle = createPrivacyTurnHandle({
       service: svc,
       sessionId: 's',
@@ -172,8 +172,8 @@ describe('#1557 — a bypassed turn is marked unprotected', () => {
     assert.equal(receipt?.datasetsInterned, 0);
   });
 
-  it('a guarded turn carries no flag', async () => {
-    const svc = createPrivacyGuardService();
+  it('a shielded turn carries no flag', async () => {
+    const svc = createPrivacyShieldService();
     const handle = createPrivacyTurnHandle({ service: svc, sessionId: 's', turnId: 't-guarded' });
     await handle.internToolResultV4({ toolName: 'x', rawResult: JSON.stringify([{ a: 'b' }]) });
     const receipt = await handle.finalize('frage');
@@ -183,7 +183,7 @@ describe('#1557 — a bypassed turn is marked unprotected', () => {
 
 describe('#1562 — the name detector state', () => {
   it('reports unconfigured on a turn that masked free text without C1', async () => {
-    const svc = createPrivacyGuardService({ readConfig: maskOn });
+    const svc = createPrivacyShieldService({ readConfig: maskOn });
     const turn = { sessionId: 's', turnId: 't-c1-off' };
     await svc.maskUserPrompt!({ ...turn, text: `Jonas Weber, ${MAIL}` });
     const receipt = await svc.finalizeTurn(turn.turnId);
@@ -191,7 +191,7 @@ describe('#1562 — the name detector state', () => {
   });
 
   it('reports a failed C1, also when nothing else was masked', async () => {
-    const svc = createPrivacyGuardService({ readConfig: maskOn, c1Detector: failingC1() });
+    const svc = createPrivacyShieldService({ readConfig: maskOn, c1Detector: failingC1() });
     const turn = { sessionId: 's', turnId: 't-c1-failed' };
     const r = await svc.maskUserPrompt!({ ...turn, text: 'Schreib Jonas Weber eine Begrüßung' });
     assert.equal(r.outcome, 'masked');
@@ -205,7 +205,7 @@ describe('#1562 — the name detector state', () => {
   });
 
   it('reports active on a turn with a working C1', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: maskOn,
       c1Detector: { id: 'c1-test', detect: async () => [] },
     });
@@ -216,10 +216,10 @@ describe('#1562 — the name detector state', () => {
 
   it('nameDetectorStatus follows the probe', async () => {
     const c1 = { id: 'c1-test', detect: async () => [] };
-    const off = createPrivacyGuardService({ c1Detector: c1, c1CacheScope: () => undefined });
+    const off = createPrivacyShieldService({ c1Detector: c1, c1CacheScope: () => undefined });
     assert.equal((await off.nameDetectorStatus!()).state, 'unconfigured');
 
-    const down = createPrivacyGuardService({
+    const down = createPrivacyShieldService({
       c1Detector: c1,
       c1CacheScope: () => 'http://pii-detector:8812',
       probeC1: async () => ({ source: 'env', reachable: false }),
@@ -231,7 +231,7 @@ describe('#1562 — the name detector state', () => {
       promptMasking: false,
     });
 
-    const up = createPrivacyGuardService({
+    const up = createPrivacyShieldService({
       c1Detector: c1,
       c1CacheScope: () => 'http://pii-detector:8812',
       probeC1: async () => ({ source: 'setup', reachable: true }),
@@ -259,7 +259,7 @@ describe('#1562 — the name detector state', () => {
 
 describe('#1599 — the helper bridge keeps scope refusals', () => {
   it('tells the model to pass on limitations other than masked values', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-bridge';
     const { datasetId } = await svc.internToolResultV4({
       sessionId: 's',

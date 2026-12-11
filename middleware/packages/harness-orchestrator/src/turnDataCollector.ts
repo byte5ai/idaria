@@ -11,7 +11,7 @@
  * there.
  *
  * The collector lives on the turn context by reference, so every nested
- * dispatch scope of the turn adds to the same one. A verifier-wrapped request
+ * dispatch scope of the turn adds to the same one. A fact-check-wrapped request
  * shares one collector across its passes: a re-entry replays `deliver_data`
  * from the request's tool ledger without running it again, and the retry's
  * answer must carry the data the first pass delivered.

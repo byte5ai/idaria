@@ -19,7 +19,7 @@ import type {
   DecisionModelService,
   KnowledgeGraph,
   NudgeProvider,
-  PrivacyGuardService,
+  PrivacyShieldService,
   ProcessMemoryService,
   Visibility,
 } from '@idaria/plugin-api';
@@ -539,12 +539,12 @@ export async function activate(
   }
 
   // WP-10 — Privacy Shield for the memory jobs, which send stored real values
-  // through `llm`. Both lookups run per job run (a privacy guard may be
+  // through `llm`. Both lookups run per job run (a privacy shield may be
   // installed after this plugin activated). Jobs outside a turn go through
   // `outsideTurnPrivacy`; the jobs a turn awaits (the recall relevance judge,
   // the session briefing) through the turn's handle when there is one.
   const outsideTurnPrivacy = createJobPrivacy(() =>
-    ctx.services.getOptional<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME),
+    ctx.services.getOptional<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME),
   );
   const inTurnPrivacy = createInTurnJobPrivacy({
     turnContext: () =>

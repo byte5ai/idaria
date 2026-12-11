@@ -19,8 +19,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
-import { assertNoIdentityOnWire } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
+import { assertNoIdentityOnWire } from '@idaria/plugin-privacy-shield/dist/v4/onTheWire.js';
 
 // --- the HR-Urlaubsranking fixture -----------------------------------------
 
@@ -50,7 +50,7 @@ function datasetIdOf(text: string): string {
 
 describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
   it('produces a real, correct answer with zero identity values on the wire', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-acceptance';
     const ids = { sessionId: 's', turnId };
 
@@ -136,7 +136,7 @@ describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
   });
 
   it('SC-004 — a fresh, un-annotated tool shape is interned and classified', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const fresh = [
       { ticket_id: 'T-1001', reporter: 'Brigitte Kaltenbach', priority: 'high' },
       { ticket_id: 'T-1002', reporter: 'Hans-Peter Donnerwetter', priority: 'low' },
@@ -159,7 +159,7 @@ describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
     // prose loses the real names for good. This proves the dataset-reference
     // bridge: the helper's interned datasets are handed to the parent
     // agent by id, and a render on them surfaces the REAL names.
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-helper';
     const ids = { sessionId: 's', turnId };
 

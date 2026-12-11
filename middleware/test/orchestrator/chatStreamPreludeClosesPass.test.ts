@@ -98,7 +98,7 @@ function preludeTurn(): PreludeTurn {
     maxToolIterations: 2,
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
-    privacyGuard: () => privacy.service,
+    privacyShield: () => privacy.service,
     turnReceiptStore: () => ({
       record(entry: TurnReceiptRecordInput) {
         rows.push(entry);

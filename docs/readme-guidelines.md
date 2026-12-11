@@ -56,7 +56,7 @@ it:
 
 | Content | Document |
 |---|---|
-| Defaults, scope and limits of the Privacy Shield, verifier, receipts, plugins | [`trust-and-privacy.md`](trust-and-privacy.md) |
+| Defaults, scope and limits of the Privacy Shield, fact check, receipts, plugins | [`trust-and-privacy.md`](trust-and-privacy.md) |
 | Prerequisites, install variants, first run, optional features, local troubleshooting | [`getting-started.md`](getting-started.md) |
 | Cloud targets, production secrets, deployment troubleshooting | [`deployment.md`](deployment.md) |
 | Enforcing code paths behind each security claim | [`security-architecture.md`](security-architecture.md) |

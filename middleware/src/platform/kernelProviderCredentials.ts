@@ -6,11 +6,11 @@
  * (provider readiness, model discovery, the ChatGPT token store, the shared
  * Anthropic client, the mirrored keys of the canvas and fast-path plugins)
  * already reads it, and renaming it would move every credential of every
- * install. The orchestrator, the verifier and orchestrator-extras build their
+ * install. The orchestrator, the fact check and orchestrator-extras build their
  * providers from that pool only.
  *
  * Before ADR-0215 the LLM access page wrote each key into three scopes and the
- * verifier and extras read their own copy. {@link consolidateProviderCredentials}
+ * fact check and extras read their own copy. {@link consolidateProviderCredentials}
  * clears those copies once per boot, key name by key name:
  *
  *   - a copy equal to the kernel's key for that provider is deleted;
@@ -48,7 +48,7 @@ export const KERNEL_PROVIDER_CREDENTIAL_SCOPE = '@idaria/orchestrator';
 
 /** System functions whose own scope held provider API keys before ADR-0215. */
 export const LEGACY_PROVIDER_CREDENTIAL_SCOPES: readonly string[] = [
-  '@idaria/verifier',
+  '@idaria/fact-check',
   '@idaria/orchestrator-extras',
 ];
 

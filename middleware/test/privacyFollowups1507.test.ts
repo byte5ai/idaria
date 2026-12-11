@@ -2,7 +2,7 @@
  * #1507 follow-ups.
  *
  *  - Uninstalling the LAST Privacy Shield provider is refused while the org
- *    policy `IDARIA_PRIVACY_FORCE_GUARDED=true` is on: without a provider the
+ *    policy `IDARIA_PRIVACY_FORCE_SHIELDED=true` is on: without a provider the
  *    orchestrator runs every turn unmasked, which voids the policy.
  *  - The bypass resolver: a tool that already has an owner is decided by that
  *    owner alone. A helper owner's `bypass` / `per_tool` setting reaches its
@@ -17,10 +17,10 @@ import { createPrivacyBypassResolver } from '../packages/harness-orchestrator/sr
 import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
-import { uninstallVoidsForceGuarded } from '../src/plugins/privacyPosture.js';
+import { uninstallVoidsForceShielded } from '../src/plugins/privacyPosture.js';
 import type { SecretVault } from '../src/secrets/vault.js';
 
-const GUARD = '@idaria/plugin-privacy-guard';
+const GUARD = '@idaria/plugin-privacy-shield';
 const OTHER_GUARD = '@acme/other-shield';
 const AGENT = '@idaria/agent-confluence';
 
@@ -48,10 +48,10 @@ async function registryWith(ids: string[]): Promise<InMemoryInstalledRegistry> {
   return registry;
 }
 
-const FORCED = { IDARIA_PRIVACY_FORCE_GUARDED: 'true' } as NodeJS.ProcessEnv;
+const FORCED = { IDARIA_PRIVACY_FORCE_SHIELDED: 'true' } as NodeJS.ProcessEnv;
 
 describe('#1507 — uninstalling the last shield under the org policy', () => {
-  it('refuses with 409 install.privacy_guard_required and keeps the plugin', async () => {
+  it('refuses with 409 install.privacy_shield_required and keeps the plugin', async () => {
     const registry = await registryWith([GUARD, AGENT]);
     const service = new InstallService({
       catalog: catalogOf({ [GUARD]: ['privacy.redact@1'], [AGENT]: [] }),
@@ -63,7 +63,7 @@ describe('#1507 — uninstalling the last shield under the org policy', () => {
       () => service.uninstall(GUARD),
       (err: unknown) =>
         err instanceof InstallError &&
-        err.code === 'install.privacy_guard_required' &&
+        err.code === 'install.privacy_shield_required' &&
         err.status === 409,
     );
     assert.ok(registry.get(GUARD), 'the guard is still installed');
@@ -78,15 +78,15 @@ describe('#1507 — uninstalling the last shield under the org policy', () => {
       [AGENT]: [],
     });
     const base = { pluginId: GUARD, installedRegistry: registry };
-    assert.equal(uninstallVoidsForceGuarded({ ...base, catalog: one, env: {} }), false);
+    assert.equal(uninstallVoidsForceShielded({ ...base, catalog: one, env: {} }), false);
     assert.equal(
-      uninstallVoidsForceGuarded({ ...base, catalog: one, env: { IDARIA_PRIVACY_FORCE_GUARDED: '1' } }),
+      uninstallVoidsForceShielded({ ...base, catalog: one, env: { IDARIA_PRIVACY_FORCE_SHIELDED: '1' } }),
       false,
       'only exactly "true" is the policy',
     );
-    assert.equal(uninstallVoidsForceGuarded({ ...base, catalog: two, env: FORCED }), false);
+    assert.equal(uninstallVoidsForceShielded({ ...base, catalog: two, env: FORCED }), false);
     assert.equal(
-      uninstallVoidsForceGuarded({ ...base, pluginId: AGENT, catalog: one, env: FORCED }),
+      uninstallVoidsForceShielded({ ...base, pluginId: AGENT, catalog: one, env: FORCED }),
       false,
     );
     // A second provider that is not running does not keep the shield up.
@@ -99,14 +99,14 @@ describe('#1507 — uninstalling the last shield under the org policy', () => {
       config: {},
     });
     assert.equal(
-      uninstallVoidsForceGuarded({ pluginId: GUARD, installedRegistry: withDead, catalog: two, env: FORCED }),
+      uninstallVoidsForceShielded({ pluginId: GUARD, installedRegistry: withDead, catalog: two, env: FORCED }),
       true,
       'an errored second provider does not count',
     );
     // Sanity: the same inputs with the policy and one provider DO block.
     const single = await registryWith([GUARD, AGENT]);
     assert.equal(
-      uninstallVoidsForceGuarded({ pluginId: GUARD, installedRegistry: single, catalog: one, env: FORCED }),
+      uninstallVoidsForceShielded({ pluginId: GUARD, installedRegistry: single, catalog: one, env: FORCED }),
       true,
     );
   });

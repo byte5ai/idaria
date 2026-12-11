@@ -351,7 +351,7 @@ describe('ADR-0404 — CliChatAgent: review follow-ups', () => {
     };
     const { agent } = harness(
       { calls: [{ name: 'v4_render_answer', result: { content: 'rendered' } }], exitCode: 1 },
-      { privacyGuarded: () => true, turnPrivacy: () => privacy, policyEnv: {} },
+      { privacyShielded: () => true, turnPrivacy: () => privacy, policyEnv: {} },
     );
     const terminal = await viaStream(agent);
     assert.equal(terminal.type, 'done');

@@ -6,7 +6,7 @@ import {
   type GeneratedObjectsService,
   type NativeToolAttachment,
   type PluginContext,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 import { createTigrisStore } from '@idaria/diagrams';
 import { turnContext } from '@idaria/orchestrator';
@@ -97,13 +97,13 @@ export async function activate(ctx: PluginContext): Promise<OfficePluginHandle> 
   //
   // The privacy provider is resolved LAZILY (per tool call), not captured here:
   // plugin activation order is not guaranteed (this plugin declares no
-  // depends_on on privacy-guard), so a capture at activate() time can miss a
+  // depends_on on privacy-shield), so a capture at activate() time can miss a
   // provider that activates afterwards. By tool-call time all plugins are up.
   const tool = new OfficeTool(service, maxRows, {
     log: (msg) => ctx.log(msg),
     currentTurnId: () => turnContext.current()?.turnId,
     getPrivacyResolver: () => {
-      const privacy = ctx.services.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME);
+      const privacy = ctx.services.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME);
       return privacy?.resolveDatasetForRender !== undefined
         ? (turnId: string, datasetId: string) =>
             privacy.resolveDatasetForRender!(turnId, datasetId)

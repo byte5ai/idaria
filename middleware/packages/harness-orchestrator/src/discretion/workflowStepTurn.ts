@@ -72,7 +72,7 @@ export function workflowStepFor(agentSlug: string): WorkflowStepTurnScope | unde
 }
 
 /**
- * The turns a step started itself (and their verifier passes): only these
+ * The turns a step started itself (and their fact check passes): only these
  * answer into the run. Another turn of the same agent that merely runs in the
  * step's async context (a channel turn it caused, a timer) keeps its own
  * guards; it still starts with the run's labels, which is only stricter.
@@ -96,7 +96,7 @@ export function isWorkflowStepRunOf(agentSlug: string, state: DiscretionTurnStat
 
 /**
  * Hand what the turn keeps back to the step. Unions with an earlier export of
- * the same step (a verifier pass), so a second pass never narrows the first.
+ * the same step (a fact check pass), so a second pass never narrows the first.
  */
 export async function exportWorkflowStepLabels(
   agentSlug: string,

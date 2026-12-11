@@ -75,7 +75,7 @@ const LEVEL_LABEL: Record<Exclude<AnswerVerbosity, 'standard'>, string> = {
 /**
  * The contract per level — what the answer text contains. Data tables are
  * rendered server-side from `v4_render_answer` (capped at 50 rows by the
- * privacy guard), so the short levels tell the model to trim the DATASET
+ * privacy shield), so the short levels tell the model to trim the DATASET
  * (`v4_top_n`, fewer columns) rather than the prose around it; the prose
  * rule alone would leave a 50-row table under a one-sentence answer.
  */

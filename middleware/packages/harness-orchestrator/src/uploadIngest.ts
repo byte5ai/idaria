@@ -5,7 +5,7 @@
  * a module-private store; everything later in that turn (the ingest, the
  * reader tools, helpers, the CLI runtime, `turnUploads@1`) reads it from
  * here. The wrapper sits outside everything that reads the message (fast
- * lane, verifier, identity guard, runtime), so with `off`:
+ * lane, fact check, identity guard, runtime), so with `off`:
  *  - the `[attachments-info]` block is removed from the message and from the
  *    earlier turns a channel hands in;
  *  - inline and URL-only attachments are dropped (they yield no content);

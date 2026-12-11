@@ -5,7 +5,7 @@
  *
  * Covers the keyer's properties (stable, per-user, token-shaped, tolerant),
  * secret resolution, the import pipeline writing the columns, and the
- * end-to-end contract with the privacy-guard v4 layer: an imported key
+ * end-to-end contract with the privacy-shield v4 layer: an imported key
  * column classifies `safe-cleartext` and is accepted by `distinct`.
  */
 
@@ -15,10 +15,10 @@ import { hkdfSync, randomBytes } from 'node:crypto';
 
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createVerbEngine } from '@idaria/plugin-privacy-guard/dist/v4/verbs/index.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createVerbEngine } from '@idaria/plugin-privacy-shield/dist/v4/verbs/index.js';
 
 import {
   LINK_KEY_LENGTH,

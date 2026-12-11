@@ -330,7 +330,7 @@ function harness(reply: Record<string, unknown>) {
       invokes.push(name);
       return Promise.resolve(JSON.stringify(ACCOUNTS));
     },
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     privacyForced: () => false,
     log: (m) => logs.push(m),
     plans: createLearnedPlanStore({ log: () => {} }),
@@ -465,7 +465,7 @@ function orchestratorDeps(fastPath: () => FastPathTriagePort, nativeEntries: rea
     } as unknown as NativeToolRegistry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     fastPath,
     markKernelBuilt,
   };
@@ -559,7 +559,7 @@ describe('helper tools — the operator allow-list', () => {
       createFastPathService({
         config: { get: <T>(k: string) => (k === 'fast_path_agent_tools' ? allow : undefined) as T | undefined },
         model: 'class:fast',
-        privacyGuard: () => undefined,
+        privacyShield: () => undefined,
         privacyForced: () => false,
         log: () => {},
       });

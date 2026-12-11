@@ -223,7 +223,7 @@ export type AuditAction =
   | 'plugin.privacy_change'
   // #1556 follow-up — an admin decided on a field-classification candidate
   // (confirm / reject / keep_masked / revert). Confirm and revert also change
-  // the privacy guard's `non_personal_fields`; `before`/`after` carry the
+  // the privacy shield's `non_personal_fields`; `before`/`after` carry the
   // shown status and, for those two, that setting. Never a field value.
   // Also a legacy-entry conversion (`legacy/convert`): `before`/`after`
   // carry the setting.

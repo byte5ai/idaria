@@ -195,7 +195,7 @@ export const DECORATION_REGISTRY: readonly DecorationDeclaration[] = Object.free
  * channel test can assert none of them is rendered any more.
  */
 export const REMOVED_DECORATIONS = Object.freeze([
-  'verifier_badge',
+  'fact_check_badge',
   'system_data_chip',
   'consulted_footer',
   'direct_answer_chip',

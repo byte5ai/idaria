@@ -1,5 +1,5 @@
 /**
- * ADR-0017 — a plugin's `ctx.llm` call inside a guarded turn is masked
+ * ADR-0017 — a plugin's `ctx.llm` call inside a shielded turn is masked
  * before it leaves and restored before the plugin reads the answer.
  */
 import assert from 'node:assert/strict';
@@ -49,7 +49,7 @@ test('no privacy handle: request and answer pass byte-identical', async () => {
   assert.equal(await shielded.restore(result), result);
 });
 
-test('guarded turn: system and messages are masked, answer and tool inputs restored', async () => {
+test('shielded turn: system and messages are masked, answer and tool inputs restored', async () => {
   const shielded = await shieldPluginLlmCall(handle(), 'p', {
     model: 'm',
     system: `Kunde ${REAL}`,

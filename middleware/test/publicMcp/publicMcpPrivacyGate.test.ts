@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import type { PrivacyTurnHandle } from '@idaria/orchestrator';
 import { createPrivacyTurnHandle } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import {
   createFailClosedPrivacyGate,
@@ -130,7 +130,7 @@ describe('#1561 — the public MCP digest is written for an API caller', () => {
   });
 
   it('with the real guard: no verb-tool instruction, no datasetId, no real value', async () => {
-    const service = createPrivacyGuardService();
+    const service = createPrivacyShieldService();
     const base = createPrivacyTurnHandle({ service, sessionId: 's', turnId: 't-mcp-1561' });
     const gate = createFailClosedPrivacyGate(base);
 

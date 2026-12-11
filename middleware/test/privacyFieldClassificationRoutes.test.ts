@@ -2,7 +2,7 @@
  * #1556 follow-up — the field-classification admin API against an in-memory
  * store and installed registry (express on 127.0.0.1 + fetch, like the other
  * admin-route suites). Confirm and revert edit exactly one `tool:field` line
- * of the privacy guard's `non_personal_fields`; reject / keep_masked never
+ * of the privacy shield's `non_personal_fields`; reject / keep_masked never
  * touch config; every decision lands in the audit trail with its actor.
  */
 
@@ -26,7 +26,7 @@ import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassifica
 import { candidateFingerprint } from '../src/privacy/fieldClassification/engine.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
-const GUARD_ID = '@idaria/plugin-privacy-guard';
+const GUARD_ID = '@idaria/plugin-privacy-shield';
 const DATASET = '0f5c1c3a-1111-4222-8333-444455556666';
 const USER_ID = '7b1f4a52-1111-4222-8333-444455556666';
 

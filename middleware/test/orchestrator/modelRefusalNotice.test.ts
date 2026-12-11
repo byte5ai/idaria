@@ -93,7 +93,7 @@ describe('stop_reason "refusal" is made explicit to the user', () => {
   ] as const) {
     // The streaming path folds the AI disclosure onto the end of the answer
     // (#644), so assertions pin the start and presence, not exact equality.
-    // runTurn is the internal shape (persisted, verifier input): bilingual.
+    // runTurn is the internal shape (persisted, fact check input): bilingual.
     // chatStream is delivery: one language, German by default.
     const expected = label.startsWith('streaming') ? NOTICE_DE : MODEL_REFUSAL_NOTICE;
 

@@ -2,7 +2,7 @@
  * Per-Agent Orchestrator construction (US3).
  *
  * `buildOrchestratorForAgent` is the parameterized factory that builds one
- * `Orchestrator` — plus its optional verifier wrapper and its `chatAgent`
+ * `Orchestrator` — plus its optional fact check wrapper and its `chatAgent`
  * bundle — for a named Agent. The orchestrator plugin's `activate()` calls it
  * once for the default Agent; the multi-orchestrator registry (US4) calls it
  * once per configured Agent.
@@ -46,13 +46,13 @@ import type {
   NudgeRegistry,
   NudgeStateStore,
   PalaiaExcerptExtractor,
-  PrivacyGuardService,
+  PrivacyShieldService,
   ProcessMemoryService,
   ResponseGuardService,
   SessionBriefingService,
   TurnReceiptStore,
 } from '@idaria/plugin-api';
-import type { VerifierBundle } from '@idaria/verifier';
+import type { FactCheckBundle } from '@idaria/fact-check';
 import type { Pool } from 'pg';
 
 import { MemoryToolHandler } from '@idaria/memory';
@@ -97,7 +97,7 @@ import {
 import type { TurnHookRunner } from './turnHooks.js';
 import type { ChatAgentBundle } from './plugin.js';
 import { SessionLogger, isChatSessionScope } from './sessionLogger.js';
-import { isPrivacyForceGuarded } from './privacyPolicy.js';
+import { isPrivacyForceShielded } from './privacyPolicy.js';
 import type { RunTraceOutcomeStats } from './runTraceObservability.js';
 import { AskUserChoiceTool } from './tools/askUserChoiceTool.js';
 import { BookMeetingTool } from './tools/bookMeetingTool.js';
@@ -106,7 +106,7 @@ import { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
 import { FindFreeSlotsTool } from './tools/findFreeSlotsTool.js';
 import { SuggestFollowUpsTool } from './tools/suggestFollowUpsTool.js';
 import type { AttachmentReader } from './tools/readAttachmentTool.js';
-import { VerifierService } from './verifierService.js';
+import { FactCheckService } from './factCheckService.js';
 import {
   wrapFacilitatorAgent,
   type EngineDrivenConversationLookup,
@@ -348,7 +348,7 @@ export interface AgentRuntimeConfig {
 export interface OrchestratorDeps {
   /**
    * ADR 0447 rule 2 — the kernel's marker for the holders this build makes
-   * (orchestrator, dispatch service, CLI runtime, verifier service, fast-lane
+   * (orchestrator, dispatch service, CLI runtime, fact check service, fast-lane
    * wrapper, identity guard, upload-ingest wrapper). Handed only by kernel
    * wiring: the bundled agent runtime resolves it from a bundled-only kernel
    * service. Without it the same objects are built, unmarked, and every
@@ -389,7 +389,7 @@ export interface OrchestratorDeps {
   /** Late-bound `responseGuard@1` lookup (see `OrchestratorOptions`). */
   readonly responseGuard: () => ResponseGuardService | undefined;
   /** Late-bound `privacy.redact@1` lookup (see `OrchestratorOptions`). */
-  readonly privacyGuard: () => PrivacyGuardService | undefined;
+  readonly privacyShield: () => PrivacyShieldService | undefined;
   /** #757 — late-bound persistent per-turn receipt store lookup (see
    *  `OrchestratorOptions.turnReceiptStore`). Optional: absent ⇒ receipts
    *  stay ephemeral. */
@@ -414,7 +414,7 @@ export interface OrchestratorDeps {
   /**
    * The deterministic fast path (`fastPath@1`, `@idaria/fast-path`), resolved
    * LAZILY per turn. When present, every bundle agent is wrapped in
-   * {@link wrapChatAgentWithFastPath} — outside the verifier — so every
+   * {@link wrapChatAgentWithFastPath} — outside the fact check — so every
    * non-canvas channel gets the one-call triage. Absent → no wrapper.
    */
   readonly fastPath?: () => FastPathTriagePort | undefined;
@@ -488,7 +488,7 @@ export interface OrchestratorDeps {
   /** #1815 / ADR-0194 — a fixed client or a per-call resolver. */
   readonly embeddingClient?: EmbeddingClientSource;
   readonly microsoft365?: Microsoft365Accessor;
-  readonly verifierBundle?: VerifierBundle;
+  readonly factCheckBundle?: FactCheckBundle;
   readonly nudgeStateStore?: NudgeStateStore;
   readonly processMemory?: ProcessMemoryService;
   /** Merged from main 2026-05-26: KG-ACL auto-promotion env flags. */
@@ -574,7 +574,7 @@ export interface OrchestratorDeps {
 /** What one `buildOrchestratorForAgent` call produces. */
 export interface BuiltOrchestrator {
   readonly orchestrator: Orchestrator;
-  /** The `chatAgent` bundle — verifier-wrapped agent + raw orchestrator. */
+  /** The `chatAgent` bundle — fact-check-wrapped agent + raw orchestrator. */
   readonly bundle: ChatAgentBundle;
   /**
    * The resolved orchestrator model after the per-Agent overlay was applied —
@@ -604,8 +604,8 @@ export interface BuiltOrchestrator {
 }
 
 /*
- * Comparison key of a name: the privacy guard's `normalizeOwnName`
- * (harness-plugin-privacy-guard/src/ownNames.ts), repeated here because the
+ * Comparison key of a name: the privacy shield's `normalizeOwnName`
+ * (harness-plugin-privacy-shield/src/ownNames.ts), repeated here because the
  * orchestrator cannot import the guard. Both sides must agree: an agent
  * "„Karen“" whose key kept the quotes would survive the human veto below and
  * then exempt a plain "Karen" in the guard.
@@ -665,7 +665,7 @@ export function rosterAgentNames(input: {
 }
 
 /**
- * Build one Agent's `Orchestrator`, its optional verifier wrapper, and its
+ * Build one Agent's `Orchestrator`, its optional fact check wrapper, and its
  * `chatAgent` bundle. Each call produces a fully independent instance set —
  * no mutable state is shared between two calls.
  */
@@ -717,7 +717,7 @@ export function buildOrchestratorForAgent(
     config.agentId,
     deps.runTraceStats,
   );
-  // Fast path for every non-canvas channel — outermost, outside the verifier
+  // Fast path for every non-canvas channel — outermost, outside the fact check
   // (fastPathAgent.ts says why a hit may bypass it). A hit is recorded
   // through THIS bundle's session logger like any other turn.
   // #2060 — a facilitator takes no fast path (it would answer for someone)
@@ -804,7 +804,7 @@ export function buildOrchestratorForAgent(
           // ADR-0428 — a fast-lane answer is a turn like any other: with the
           // agent's automatic memory off it is kept tail-only.
           logSession: async (entry) => sessionLogger.log(await asRemembered(rememberTurns, entry)),
-          privacyGuarded: () => deps.privacyGuard() !== undefined,
+          privacyShielded: () => deps.privacyShield() !== undefined,
           log: (m) => console.log(m),
           ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
         });
@@ -817,7 +817,7 @@ export function buildOrchestratorForAgent(
   // transcripts: they hold every turn's real values. The org policy counts
   // too, so a turn that slips past the fail-closed gate (#1535) still cannot.
   const shieldActive = (): boolean =>
-    deps.privacyGuard() !== undefined || isPrivacyForceGuarded(process.env);
+    deps.privacyShield() !== undefined || isPrivacyForceShielded(process.env);
   // #1540 — notes written in an unprotected turn are marked, and refused to
   // a turn the shield masks.
   const namespacedStore: MemoryStore = new OrchestratorMemoryNamespacer(
@@ -883,12 +883,12 @@ export function buildOrchestratorForAgent(
       ? agent
       : wrapChatAgentWithConversationContext(agent, config.agentId, deps.conversationContext);
   // Spec 2042 §5.10 — the outermost layer: everything this agent's chat
-  // agent runs (fast lane, loop, verifier, identity guard) is this agent's
+  // agent runs (fast lane, loop, fact check, identity guard) is this agent's
   // turn for the model gateway.
   // Criterion 29 — one record per conversation of this agent's last answer.
   const answerDetails = new AnswerDetailsMemory();
   // ADR-0433 — the turn decides `upload_ingest` once, when its message
-  // arrives, outside everything that reads the message (fast lane, verifier,
+  // arrives, outside everything that reads the message (fast lane, fact check,
   // identity guard, the runtime).
   const decideUploadIngest = uploadIngestDecider(deps.readUploadIngest, config.agentId);
   const finalize = (agent: ChatAgent): ChatAgent =>
@@ -1123,7 +1123,7 @@ export function buildOrchestratorForAgent(
     ...(bookMeetingTool ? { bookMeetingTool } : {}),
     responseGuard: deps.responseGuard,
     ...(config.quality ? { agentQuality: config.quality } : {}),
-    privacyGuard: deps.privacyGuard,
+    privacyShield: deps.privacyShield,
     ...(deps.turnReceiptStore
       ? { turnReceiptStore: deps.turnReceiptStore }
       : {}),
@@ -1255,13 +1255,13 @@ export function buildOrchestratorForAgent(
           drainTurnAttachments: () => orchestrator.drainCliTurnAttachments(),
           // #1582 — the AI disclosure, resolved and folded like an API-key turn.
           discloseAnswer: (answer, input) => orchestrator.discloseCliAnswer(answer, input),
-          // A refusal under IDARIA_PRIVACY_FORCE_GUARDED is worded in the
+          // A refusal under IDARIA_PRIVACY_FORCE_SHIELDED is worded in the
           // turn's language, by the same rule as the in-process notices.
           noticeLocale: (input) => orchestrator.noticeLocale(input),
-          // ADR-0195 — a guarded turn runs through its own privacy handle
+          // ADR-0195 — a shielded turn runs through its own privacy handle
           // (masks, interning, v4 tools, restore, receipt); one that gets no
           // handle is refused (fail closed), as under the org policy.
-          privacyGuarded: () => deps.privacyGuard() !== undefined,
+          privacyShielded: () => deps.privacyShield() !== undefined,
           turnPrivacy: (input, turnId) => orchestrator.cliTurnPrivacy(input, turnId, cliModel),
           model: cliModel,
           // #1391 — persist every successful CLI turn like an in-process one
@@ -1368,23 +1368,23 @@ export function buildOrchestratorForAgent(
     };
   }
 
-  // Verifier wrapper — only when the `verifier@1` capability is published.
+  // Fact check wrapper — only when the `factCheck@1` capability is published.
   // Without it the bare Orchestrator IS the chatAgent.
   let agent: ChatAgent = orchestrator;
-  if (deps.verifierBundle) {
-    agent = markBuilt(new VerifierService({
+  if (deps.factCheckBundle) {
+    agent = markBuilt(new FactCheckService({
       orchestrator,
-      pipeline: deps.verifierBundle.pipeline,
-      ...(deps.verifierBundle.store
-        ? { store: deps.verifierBundle.store }
+      pipeline: deps.factCheckBundle.pipeline,
+      ...(deps.factCheckBundle.store
+        ? { store: deps.factCheckBundle.store }
         : {}),
       enabled: true,
-      mode: deps.verifierBundle.mode,
-      maxRetries: deps.verifierBundle.maxRetries,
+      mode: deps.factCheckBundle.mode,
+      maxRetries: deps.factCheckBundle.maxRetries,
       // The operator's switch for the borderline resample
-      // (`verifier_resample_on_borderline`); absent → the service default (on).
-      ...(deps.verifierBundle.resampleOnBorderline !== undefined
-        ? { resampleOnBorderline: deps.verifierBundle.resampleOnBorderline }
+      // (`fact_check_resample_on_borderline`); absent → the service default (on).
+      ...(deps.factCheckBundle.resampleOnBorderline !== undefined
+        ? { resampleOnBorderline: deps.factCheckBundle.resampleOnBorderline }
         : {}),
       ...(deps.turnHookRegistry
         ? { turnHookRegistry: deps.turnHookRegistry }

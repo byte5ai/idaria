@@ -937,7 +937,7 @@ export interface ToolsAccessor {
    *  source query is re-executed with no LLM in the seat. Resolves to the
    *  handler's string result; rejects when the tool is unknown or was
    *  registered without a handler. NOTE: this bypasses the per-turn
-   *  dispatch hooks (privacy guard, telemetry) — callers replay only
+   *  dispatch hooks (privacy shield, telemetry) — callers replay only
    *  inputs a real turn of the same user already executed. Optional so
    *  narrow test contexts need not implement it.
    *
@@ -2642,7 +2642,7 @@ export class MigrationHookError extends Error {
  * permissions:
  *   sql:
  *     migrations: migrations   # optional; directory inside the package
- *     ledger: idaria_verifier_migrations
+ *     ledger: idaria_fact_check_migrations
  *     handoff: handoff-plan.json  # optional; run before `migrations`
  * ```
  */

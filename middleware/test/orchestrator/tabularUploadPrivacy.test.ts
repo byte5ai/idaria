@@ -8,7 +8,7 @@
  *   - `read_attachment` is intern-exempt, so what it returns reaches the model
  *     as it is. It refuses the table and points to `query_dataset`.
  *
- * Drives the REAL `Orchestrator` with the REAL privacy-guard service. All
+ * Drives the REAL `Orchestrator` with the REAL privacy-shield service. All
  * values are synthetic.
  */
 
@@ -18,7 +18,7 @@ import { describe, it } from 'node:test';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
 import { type AttachmentReader, NativeToolRegistry } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { statedUploads } from '../_helpers/statedUploads.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
@@ -105,7 +105,7 @@ describe('tabular upload behind the Privacy Shield, prompt masking off', () => {
       text('Die Liste liegt als Dataset vor.'),
     ]);
     // No `readConfig`: `mask_user_prompt` is off, as shipped.
-    const privacy = createPrivacyGuardService();
+    const privacy = createPrivacyShieldService();
     const orch = new Orchestrator({
       provider,
       model: 'test',
@@ -115,7 +115,7 @@ describe('tabular upload behind the Privacy Shield, prompt masking off', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       attachmentReader,
       knowledgeGraph: new InMemoryKnowledgeGraph(),
-      privacyGuard: () => privacy,
+      privacyShield: () => privacy,
     } as ConstructorParameters<typeof Orchestrator>[0]);
 
     await orch.runTurn({

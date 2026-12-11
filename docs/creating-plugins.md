@@ -14,7 +14,7 @@ ADR-0014); ein Plugin liefert genau eines davon:
 | `channel` | Wo Menschen Agenten erreichen (Transport + Adapter) | **`ChannelHandle` über `activate(ctx, core)`** | `@idaria/channel-whatsapp` |
 | `model` | Ein Modell (Text, Embeddings, Transkription); nur der Modell-Gateway ruft es | Provider über `llm_provider:` / `ctx.services.provide` | `idaria-llm-mistral` |
 | `archetype` | Ein Blueprint (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
-| `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
+| `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/fact-check` |
 | `agent-template` | Vorlagen für Agenten (inaktive Metadaten, §1) | – (reine Daten, kein Code) | |
 
 Kein Plugin ist ein Akteur: keine Persönlichkeit, kein Speaker, keine eigene Identität.
@@ -88,7 +88,7 @@ eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
   | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
 
   Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.
-  Kernel-Pakete außerhalb dieser vier (`orchestrator`, `verifier`, `diagrams`, …)
+  Kernel-Pakete außerhalb dieser vier (`orchestrator`, `fact-check`, `diagrams`, …)
   liegen nicht auf npm; was ein Plugin davon braucht, wandert ins SDK.
 - Solange die Pakete nicht auf npm liegen, oder für Repos, die noch nicht umgestellt
   sind: `@idaria/*` aus einem Geschwisterverzeichnis

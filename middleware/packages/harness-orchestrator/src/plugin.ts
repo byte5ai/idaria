@@ -70,11 +70,11 @@ import {
   RESPONSE_GUARD_SERVICE_NAME,
   TRANSCRIPTION_SERVICE_NAME,
   TURN_RECEIPT_STORE_SERVICE_NAME,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
   type TranscriptionService,
   type TurnReceiptStore,
 } from '@idaria/plugin-api';
-import type { VerifierBundle } from '@idaria/verifier';
+import type { FactCheckBundle } from '@idaria/fact-check';
 
 import type { Pool } from 'pg';
 import { initUsageRecorder, setUsageContextProvider } from '@idaria/usage-telemetry';
@@ -175,17 +175,17 @@ import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
  * **S+10-4a: capability lifetime flipped from kernel-bridge to
  * plugin-owned.** activate() reads its setup-fields, late-resolves the
  * service-stack (knowledgeGraph + memoryStore + entityRefBus hard;
- * embeddingClient + contextRetriever + factExtractor + verifier +
+ * embeddingClient + contextRetriever + factExtractor + fact check +
  * microsoft365.graph optional), constructs the Anthropic client, the
  * ChatSessionStore + SessionLogger pair, the five kernel-side native
  * tools (chatParticipants / askUserChoice / suggestFollowUps +
  * findFreeSlots/bookMeeting iff microsoft365.graph available), the
- * Orchestrator-Class itself, and an optional VerifierService wrapper
- * (when `verifier@1` is published), and publishes the bundle as
+ * Orchestrator-Class itself, and an optional FactCheckService wrapper
+ * (when `factCheck@1` is published), and publishes the bundle as
  * `chatAgent@1`:
  *
  *   {
- *     agent:            ChatAgent             // verifier-wrapped or bare
+ *     agent:            ChatAgent             // fact-check-wrapped or bare
  *     raw:              Orchestrator          // for attachOrchestrator
  *     sessionLogger:    SessionLogger         // shared with graphBackfill + dev-route
  *     chatSessionStore: ChatSessionStore      // shared with /api/chat/sessions
@@ -744,7 +744,7 @@ export async function activate(
   // briefing prepend, behaviour identical to pre-OB-75.
   const sessionBriefing =
     ctx.services.get<SessionBriefingService>('sessionBriefing');
-  const verifierBundle = ctx.services.get<VerifierBundle>('verifier');
+  const factCheckBundle = ctx.services.get<FactCheckBundle>('factCheck');
   const microsoft365 = ctx.services.get<Microsoft365Accessor>(
     'microsoft365.graph',
   );
@@ -786,11 +786,11 @@ export async function activate(
     ctx.services.get<ResponseGuardService>(RESPONSE_GUARD_SERVICE_NAME);
 
   // Privacy-Proxy Slice 2.1. Same late-bound pattern: install/uninstall
-  // of the privacy-guard plugin takes effect on the next turn without a
+  // of the privacy-shield plugin takes effect on the next turn without a
   // host restart. Absent provider → byte-identical pre-plugin behaviour
   // (no tokenisation, no receipt).
-  const privacyGuardGetter = (): PrivacyGuardService | undefined =>
-    ctx.services.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME);
+  const privacyShieldGetter = (): PrivacyShieldService | undefined =>
+    ctx.services.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME);
 
   // #757 — persistent per-turn receipt store, published by the kernel once
   // its pg pool resolves (in-memory backend: never provided, receipts stay
@@ -865,7 +865,7 @@ export async function activate(
   // provider served no model in the registry: the published `class:*` 404'd
   // every turn. Activation fails instead, leaving the plugin `errored` with a
   // message naming the setting to fix — the same trade the helper host
-  // (#1079) and the verifier already make.
+  // (#1079) and the fact check already make.
   const configuredModelRef =
     (ctx.config.get<string>('orchestrator_model') ?? '').trim() ||
     DEFAULT_MODEL;
@@ -1037,7 +1037,7 @@ export async function activate(
   // through each call site. Only the orchestrator's own turn scope counts
   // (streaming iterations, model and working-mode routers, the extras hooks run inside
   // it); the placeholder scopes routes and adapters open around a turn read as
-  // "no turn" → NULL — see `usageContextFromTurn`. NOT covered: the verifier
+  // "no turn" → NULL — see `usageContextFromTurn`. NOT covered: the fact check
   // scorers run after the orchestrator's scope has closed, and the claude-cli
   // runtime never opens one (`CliChatAgent` passes its own ids explicitly).
   setUsageContextProvider(currentUsageContext);
@@ -1320,7 +1320,7 @@ export async function activate(
     nativeToolRegistry,
     nudgeRegistry,
     responseGuard: responseGuardGetter,
-    privacyGuard: privacyGuardGetter,
+    privacyShield: privacyShieldGetter,
     turnReceiptStore: turnReceiptStoreGetter,
     ...(pluginConfigGet ? { pluginConfigGet } : {}),
     ...(isPluginToolsReady ? { isPluginToolsReady } : {}),
@@ -1376,7 +1376,7 @@ export async function activate(
     ...(excerptExtractor ? { excerptExtractor } : {}),
     embeddingClient: resolveEmbeddingClient,
     ...(microsoft365 ? { microsoft365 } : {}),
-    ...(verifierBundle ? { verifierBundle } : {}),
+    ...(factCheckBundle ? { factCheckBundle } : {}),
     ...(nudgeStateStore ? { nudgeStateStore } : {}),
     ...(processMemory ? { processMemory } : {}),
     autoPromote,
@@ -1603,7 +1603,7 @@ export async function activate(
   }
 
   ctx.log(
-    `[harness-orchestrator] chatAgent@1 published (model=${model}, maxTokens=${String(maxTokens)}, maxIter=${String(maxIterations)}, verifier=${verifierBundle ? 'on' : 'off'}, calendar=${microsoft365 ? 'on' : 'off'}, contextRetriever=${contextRetriever ? 'on' : 'off'}, factExtractor=${factExtractor ? 'on' : 'off'}, palaiaExcerpt=${excerptExtractor ? 'on' : 'off'}, autoPromote=${autoPromote ? `on@${autoPromoteThreshold.toFixed(2)}` : 'off'}, durableAutoPromote=${autoPromoteDurableMinSignificance !== undefined ? `on@${autoPromoteDurableMinSignificance.toFixed(2)}` : 'off'}, embeddingClient=live, now ${resolveEmbeddingClient() ? 'on' : 'off'}, responseGuard=late-bound)`,
+    `[harness-orchestrator] chatAgent@1 published (model=${model}, maxTokens=${String(maxTokens)}, maxIter=${String(maxIterations)}, fact check=${factCheckBundle ? 'on' : 'off'}, calendar=${microsoft365 ? 'on' : 'off'}, contextRetriever=${contextRetriever ? 'on' : 'off'}, factExtractor=${factExtractor ? 'on' : 'off'}, palaiaExcerpt=${excerptExtractor ? 'on' : 'off'}, autoPromote=${autoPromote ? `on@${autoPromoteThreshold.toFixed(2)}` : 'off'}, durableAutoPromote=${autoPromoteDurableMinSignificance !== undefined ? `on@${autoPromoteDurableMinSignificance.toFixed(2)}` : 'off'}, embeddingClient=live, now ${resolveEmbeddingClient() ? 'on' : 'off'}, responseGuard=late-bound)`,
   );
 
   return {

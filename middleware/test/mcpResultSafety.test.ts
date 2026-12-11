@@ -67,7 +67,7 @@ describe('ToolDispatchService result cap (#2309)', () => {
     });
   }
 
-  it('caps a result when no privacy guard is installed', async () => {
+  it('caps a result when no privacy shield is installed', async () => {
     const out = await dispatcher('probe_tool', big).dispatch('probe_tool', {});
     assert.ok(out.content.length < big.length);
     assert.match(out.content, /\[result truncated/);

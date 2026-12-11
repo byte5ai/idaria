@@ -11,7 +11,7 @@
  *    them itself (ADR-0379). Only that it could not answer shows here;
  *  - a `system` notice is its own text, never under an agent's name;
  *  - a card the channel cannot show degrades to numbered plain text;
- *  - no verifier badge, data chip, consulted footer or length buttons.
+ *  - no fact check badge, data chip, consulted footer or length buttons.
  *
  * The AI disclosure line is already part of `answer.text` according to the
  * operator's frequency setting (#2087, `applyAiDisclosure`).

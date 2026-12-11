@@ -26,7 +26,7 @@ import {
 import {
   exitConditionMet,
   isToolFailure,
-  markLatestPlanVerifierBlocked,
+  markLatestPlanFactCheckBlocked,
   replanRemainder,
 } from './replanner.js';
 import { remapPlanSteps, TRACE_RESULT_HEAD, type TraceEntry } from './stepMapper.js';
@@ -667,31 +667,31 @@ export async function activate(
     }),
   );
 
-  // #133 E6 — a verifier `blocked` verdict (fired by VerifierService, keyed by
-  // scope) marks the scope's latest plan as verifier-rejected. Advisory: the
-  // verifier runs its own retry; this surfaces the rejection on the plan.
+  // #133 E6 — a fact check `blocked` verdict (fired by FactCheckService, keyed by
+  // scope) marks the scope's latest plan as fact-check-rejected. Advisory: the
+  // fact check runs its own retry; this surfaces the rejection on the plan.
   disposers.push(
-    registrar.register('onVerifierBlocked', {
-      label: 'plan-runner:onVerifierBlocked',
+    registrar.register('onFactCheckBlocked', {
+      label: 'plan-runner:onFactCheckBlocked',
       priority: 10,
       hook: async (hookCtx, payload): Promise<void> => {
         if (!hookCtx.sessionScope) return;
         // Qualify identically to the write side so the plan is found.
         const scope = graphScopeFor(hookCtx.agentSlug, hookCtx.sessionScope);
-        const marked = await markLatestPlanVerifierBlocked(
+        const marked = await markLatestPlanFactCheckBlocked(
           scope,
           payload.blockReason ?? 'contradiction',
           kg,
         );
         if (marked) {
-          ctx.log(`[plan-runner] verifier block recorded on ${marked}`);
+          ctx.log(`[plan-runner] fact check block recorded on ${marked}`);
         }
       },
     }),
   );
 
   ctx.log(
-    '[plan-runner] ready (onBeforeTurn/onAfterToolCall/onAfterTurn/onVerifierBlocked hooks registered)',
+    '[plan-runner] ready (onBeforeTurn/onAfterToolCall/onAfterTurn/onFactCheckBlocked hooks registered)',
   );
   return {
     async close(): Promise<void> {

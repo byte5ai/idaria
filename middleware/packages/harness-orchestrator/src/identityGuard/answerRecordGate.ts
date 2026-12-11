@@ -5,7 +5,7 @@
  * The orchestrator writes a turn's record (session-log row → Knowledge-Graph
  * turn → the next turns' recall) INSIDE its turn, before the answer reaches
  * the identity guard, which wraps it from outside and decides last (on the
- * stream's `done`, after the verifier and the privacy render). A withheld
+ * stream's `done`, after the fact check and the privacy render). A withheld
  * draft was therefore recorded as if it had been said, and every later turn
  * read it back: live, Dark Clippy's blocked draft ("if I introduced myself as
  * … that was wrong") was repeated by every following "wer bist du" turn.
@@ -31,7 +31,7 @@ import type { IdentityRewriteCause, IdentityRewriteCheck } from './identityRewri
 /** What the guard decided about the turn's answer. */
 export interface AnswerVerdict {
   readonly kept: boolean;
-  /** Absent: the guard checked nothing (a system notice, the verifier's). */
+  /** Absent: the guard checked nothing (a system notice, the fact check's). */
   readonly guard?: TurnIdentityGuardVerdict;
 }
 
@@ -63,7 +63,7 @@ export class AnswerRecordGate {
    * ADR-0391 — the loop's last step before it ends a turn: undefined when the
    * draft may stand (or the turn's one rewrite is used, or no guard offered a
    * check), else why the guard blocked it. A rewrite is granted once; a later
-   * call, also from a verifier re-entry of the same turn, gets undefined.
+   * call, also from a fact check re-entry of the same turn, gets undefined.
    */
   async identityRewrite(answer: string): Promise<IdentityRewriteCause | undefined> {
     const check = this.#rewriteCheck;

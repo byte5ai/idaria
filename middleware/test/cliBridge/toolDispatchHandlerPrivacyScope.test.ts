@@ -141,7 +141,7 @@ for (const [branch, make, toolName] of BRANCHES) {
       assert.equal(result.isError, true);
       assert.equal(
         result.content,
-        `Error: tool \`${toolName}\` was not run: no privacy guard is active for this call.`,
+        `Error: tool \`${toolName}\` was not run: no privacy shield is active for this call.`,
       );
     });
 

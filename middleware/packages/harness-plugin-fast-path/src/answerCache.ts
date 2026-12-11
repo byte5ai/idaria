@@ -37,7 +37,7 @@ import { validatePlannedQuery, type PlannedQuery } from './triage.js';
 export const ANSWER_CACHE_PATH = 'fastpath/answer-cache.json';
 export const ANSWER_CACHE_SCHEMA_VERSION = 1;
 export const MAX_CACHE_ENTRIES = 500;
-/** PII-free job name the privacy guard logs with every check. */
+/** PII-free job name the privacy shield logs with every check. */
 export const ANSWER_CACHE_PRIVACY_JOB = 'fast-path-answer-cache';
 
 export interface AnswerCacheEntry extends CacheShape {

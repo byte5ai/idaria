@@ -34,7 +34,7 @@ import { NeonNudgeStateStore } from './nudgeStateStore.js';
  *     observations. New EntityRefBus instance per process — orthogonal to
  *     the storage backend (Fork-Decision #2).
  *   - `graphPool`      — the pg Pool, published so kernel-side consumers
- *     (verifier session-store, dev graph router) can reach it via
+ *     (fact check session-store, dev graph router) can reach it via
  *     ServiceRegistry without going through the KnowledgeGraph interface.
  *
  * Pulls from kernel bridges + capabilities:

@@ -238,7 +238,7 @@ export interface TurnContextValue {
   /**
    * Canvas sentinel tap (idaria UI). Set by the ui-orchestrator around a
    * canvas turn: every dispatch site hands a sentinel-bearing RAW tool
-   * result (`_pending*` canvas directives) here BEFORE the privacy guard
+   * result (`_pending*` canvas directives) here BEFORE the privacy shield
    * interns it. The surface synthesis then composes patches from ground
    * truth — including server-side resolved dataset rows the LLM must never
    * see — while the LLM keeps receiving only the interned digest.
@@ -363,7 +363,7 @@ export interface TurnContextValue {
    * mints a `[mcp_input_required:<id>]` sentinel. The Privacy Shield reads it
    * back to decide whether a result may skip interning: without this the
    * sentinel is interned like any other tool result and the whole #544 card
-   * flow is dead whenever a privacy guard is installed — which is the default.
+   * flow is dead whenever a privacy shield is installed — which is the default.
    *
    * Undefined when no privacy handle is active (nothing interns, so nothing
    * needs exempting) — dispatch then behaves byte-identically to before.
@@ -381,7 +381,7 @@ export interface TurnContextValue {
    * so the command + path are observable at dispatch time and nowhere after.
    *
    * Mutable holder, NOT a bare boolean, for the same reason as
-   * {@link helperBypassFlag}: with a privacy guard installed, `dispatchTool`
+   * {@link helperBypassFlag}: with a privacy shield installed, `dispatchTool`
    * re-enters a nested scope holding a SHALLOW COPY of this store, so a write to
    * a plain field would land on the copy and be discarded when that scope
    * returns — i.e. the flag would work only on guard-less hosts. The box is
@@ -409,7 +409,7 @@ export interface TurnContextValue {
    * (normalised — an MCP input-card reply is its label by then — and masked
    * under the turn's policy) and its final answer exactly as the model wrote
    * it, BEFORE surrogate restore. Written by the answer loops, read once when
-   * a verifier-wrapped turn hands its privacy state over: the answer verifier
+   * a fact-check-wrapped turn hands its privacy state over: the fact check
    * may see only this view — never the caller's raw text, never restored
    * values. Mutable holder for the same shallow-copy reason as
    * {@link memoryFileRead}.
@@ -490,7 +490,7 @@ export interface TurnContextValue {
   /**
    * The request's tool replay ledger (`toolReplayLedger.ts`). Set by the
    * orchestrator's turn entry point (`runTurnCore`, `chatStream`): the ledger a
-   * verifier bound to the input for this request, or a turn-local one that
+   * fact check bound to the input for this request, or a turn-local one that
    * keeps no results. Every seam that runs a tool handler consults it before
    * the handler runs — `Orchestrator.dispatchToolDeadlined`,
    * `LocalHelper.dispatch`, `ToolDispatchService.invoke` — so a re-entry

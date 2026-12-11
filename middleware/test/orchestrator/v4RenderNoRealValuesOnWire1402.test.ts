@@ -2,7 +2,7 @@
  * Issue #1402 — `v4_render_answer` must never hand the real table rows back to
  * the model as its `tool_result`.
  *
- * Drives the REAL `Orchestrator` with the REAL privacy-guard service: a domain
+ * Drives the REAL `Orchestrator` with the REAL privacy-shield service: a domain
  * tool returns HR rows (interned to a digest), the model renders them as a
  * table and is then asked once more (the request that carried the leak — the
  * loop always calls the model again after a tool round). Asserts that no
@@ -15,9 +15,9 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 import { NativeToolRegistry, today, turnContext } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const HR_ROWS = [
@@ -110,7 +110,7 @@ function registry(): NativeToolRegistry {
 describe('#1402 — v4_render_answer keeps real values off the LLM wire', () => {
   it('sends no real cell value to the model, still feeds the canvas and the user answer', async () => {
     const tapped: { tool: string; raw: string }[] = [];
-    const service: PrivacyGuardService = createPrivacyGuardService();
+    const service: PrivacyShieldService = createPrivacyShieldService();
     const { provider, requests } = scriptedProvider();
     const orchestrator = new Orchestrator({
       provider,
@@ -119,7 +119,7 @@ describe('#1402 — v4_render_answer keeps real values off the LLM wire', () => 
       maxToolIterations: 4,
       domainTools: [],
       nativeToolRegistry: registry(),
-      privacyGuard: () => service,
+      privacyShield: () => service,
     } as ConstructorParameters<typeof Orchestrator>[0]);
 
     const answer = await turnContext.run(

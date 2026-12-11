@@ -39,8 +39,8 @@ import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import type { Trigger } from '../src/triggers/types.js';
 import { webIdentityDelivery } from './_helpers/contributionDelivery.js';
-import { createVerifierHarness } from './_helpers/verifierServiceHarness.js';
-import { approved } from './_helpers/verifierVerdictFixtures.js';
+import { createFactCheckHarness } from './_helpers/factCheckServiceHarness.js';
+import { approved } from './_helpers/factCheckVerdictFixtures.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 import { createKernelExecutors } from './_helpers/kernelBuiltFactories.js';
@@ -113,8 +113,8 @@ describe('ADR-0404 wrappers: a degraded notice is the harness text, kept as it i
     assert.equal(out.degraded, true);
   });
 
-  it('the verifier delivers a degraded first pass without a verdict or a retry, expanded', async () => {
-    const h = createVerifierHarness({
+  it('the fact check delivers a degraded first pass without a verdict or a retry, expanded', async () => {
+    const h = createFactCheckHarness({
       mode: 'enforce',
       verdicts: [approved()],
       results: [

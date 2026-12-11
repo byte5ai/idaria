@@ -50,18 +50,18 @@ export type { AiDisclosure } from './aiDisclosure.js';
  * answer. A streaming client that reconstructs the answer from deltas MUST
  * treat the final answer as authoritative whenever this is not `'model'`.
  *
- * `'verifier-blocked'` — the answer verifier, in `enforce` mode, withheld the
+ * `'fact-check-blocked'` — the fact check, in `enforce` mode, withheld the
  * model's answer: a refuted claim, a missing or invented citation, data the
  * run never fetched, or a check that could not run or whose every check
  * failed. (An answer it merely could not fully confirm is released as
- * `'model'`, unchanged; the verifier badge carries its state.)
+ * `'model'`, unchanged; the fact check badge carries its state.)
  * The answer is
- * then a localized notice saying so (`composeVerifierBlockedText`), always
+ * then a localized notice saying so (`composeFactCheckBlockedText`), always
  * with `answerIsError: true`; the model's own text never reaches the client,
  * not even as earlier deltas — the stream carries exactly one `text_delta`,
  * the notice.
  */
-export type AnswerSource = 'model' | 'privacy-render' | 'verifier-blocked';
+export type AnswerSource = 'model' | 'privacy-render' | 'fact-check-blocked';
 
 /**
  * The top-level shape the orchestrator hands to a connector for rendering.
@@ -120,8 +120,8 @@ export interface SemanticAnswer {
    */
   textWithoutData?: string;
 
-  /** Visual verifier state — connectors may render as badge / icon / colour. */
-  verifier?: VerifierBadge;
+  /** Visual fact check state — connectors may render as badge / icon / colour. */
+  factCheck?: FactCheckBadge;
 
   /**
    * Spec 2042 §5.14, criterion 29 — the persisted turn id
@@ -222,7 +222,7 @@ export interface SemanticAnswer {
   /**
    * #1105 — `'privacy-render'` when `text` was materialized server-side by
    * Privacy Shield v4 this turn (the streaming sibling is `done.answerSource`);
-   * `'verifier-blocked'` when the answer verifier withheld the answer in
+   * `'fact-check-blocked'` when the fact check withheld the answer in
    * `enforce` mode and `text` is the notice saying so. Omitted / `'model'` for
    * the ordinary case. Non-streaming channels render `text` directly so this
    * is informational for them; it exists so a channel that also exposes the
@@ -234,7 +234,7 @@ export interface SemanticAnswer {
    * #1097 — `true` when `text` is not an answer but a server-composed
    * FAILURE: a rendered tool error or MCP auth prompt (alongside
    * `answerSource: 'privacy-render'`), or the notice for an answer the
-   * verifier withheld (alongside `answerSource: 'verifier-blocked'`, always).
+   * fact check withheld (alongside `answerSource: 'fact-check-blocked'`, always).
    * Connectors MAY render it as an error (their own wording, their own
    * styling) instead of presenting it as a result. Never set without one of
    * those two `answerSource` values; omitted otherwise, so a connector that
@@ -359,8 +359,8 @@ export interface OutgoingAttachment {
   cacheHit?: boolean;
 }
 
-/** Verifier result the connector renders as a visual badge. */
-export interface VerifierBadge {
+/** Fact check result the connector renders as a visual badge. */
+export interface FactCheckBadge {
   status: 'verified' | 'partial' | 'corrected' | 'failed';
   /** Optional short tooltip / long-press hint. */
   hint?: string;

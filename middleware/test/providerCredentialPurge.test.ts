@@ -55,7 +55,7 @@ describe('#1468 — purgeProviderCredentials', () => {
     const vault = await seeded();
     const failing = {
       listKeys: (scope: string) =>
-        scope === '@idaria/verifier'
+        scope === '@idaria/fact-check'
           ? Promise.reject(new Error('locked'))
           : vault.listKeys(scope),
       deleteKey: (scope: string, key: string) => vault.deleteKey(scope, key),
@@ -65,7 +65,7 @@ describe('#1468 — purgeProviderCredentials', () => {
       onError: (scope) => errors.push(scope),
     });
     assert.equal(removed.length, 6);
-    assert.deepEqual(errors, ['@idaria/verifier']);
+    assert.deepEqual(errors, ['@idaria/fact-check']);
   });
 
   it('refuses an empty or nested id instead of widening the match', async () => {

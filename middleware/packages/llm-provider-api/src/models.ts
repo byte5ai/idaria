@@ -20,7 +20,7 @@ export type ModelRole =
   | 'orchestrator'
   | 'helper'
   | 'classifier'
-  | 'verifier'
+  | 'factCheck'
   | 'codegen'
   | 'preview';
 

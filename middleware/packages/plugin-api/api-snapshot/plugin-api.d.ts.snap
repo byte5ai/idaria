@@ -3569,7 +3569,7 @@ readonly limit?: number;
 // ===== privacyMode.d.ts =====
 export declare const PRIVACY_MODE_CONFIG_KEY = "_privacy_mode";
 export declare const PRIVACY_BYPASS_SCOPES_CONFIG_KEY = "_privacy_bypass_scopes";
-export declare const PRIVACY_FORCE_GUARDED_ENV_VAR = "IDARIA_PRIVACY_FORCE_GUARDED";
+export declare const PRIVACY_FORCE_SHIELDED_ENV_VAR = "IDARIA_PRIVACY_FORCE_SHIELDED";
 export declare const PRIVACY_MODE_VALUES: readonly ["guarded", "bypass", "per_tool"];
 export type PrivacyMode = (typeof PRIVACY_MODE_VALUES)[number];
 export declare const PRIVACY_MODE_DEFAULT: PrivacyMode;
@@ -3628,7 +3628,7 @@ readonly maskedContextSpans?: readonly PromptMaskedSpanInfo[];
 readonly nameDetector?: PrivacyNameDetectorTurnState;
 readonly unprotected?: boolean;
 readonly structuredPayloads?: readonly StructuredPayloadEntry[];
-readonly verifierEgress?: VerifierEgressSummary;
+readonly verifierEgress?: FactCheckEgressSummary;
 readonly toolErrors?: readonly ToolErrorEntry[];
 }
 export type PrivacyNameDetectorTurnState = 'active' | 'unconfigured' | 'failed';
@@ -3638,7 +3638,7 @@ readonly source: 'setup' | 'env' | null;
 readonly lastFailureAt: string | null;
 readonly promptMasking: boolean;
 }
-export interface VerifierEgressSummary {
+export interface FactCheckEgressSummary {
 readonly requests: number;
 readonly maskedSpans: readonly PromptMaskedSpanInfo[];
 }
@@ -3733,7 +3733,7 @@ export interface PromptMaskedSpanInfo {
 readonly type: string;
 readonly detector: string;
 }
-export type PrivacyEgressStage = 'turn' | 'verifier';
+export type PrivacyEgressStage = 'turn' | 'fact-check';
 export interface PrivacyPromptMaskRequest {
 readonly sessionId: string;
 readonly turnId: string;
@@ -3744,7 +3744,7 @@ readonly origin?: PrivacyPromptOrigin;
 readonly ownNames?: readonly string[];
 }
 export type PrivacyPromptOrigin = 'message' | 'context';
-export interface PrivacyVerifierProjectionRequest {
+export interface PrivacyFactCheckProjectionRequest {
 readonly sessionId: string;
 readonly turnId: string;
 readonly text: string;
@@ -3804,7 +3804,7 @@ export interface UnresolvedSurrogateCountOptions {
 readonly unreadableLiterals?: boolean;
 readonly reservedShapes?: boolean;
 }
-export interface PrivacyGuardService {
+export interface PrivacyShieldService {
 internToolResultV4(request: PrivacyToolResultV4Request): Promise<PrivacyToolResultV4Result>;
 recordBypassedTool(request: PrivacyBypassedToolRequest): Promise<void>;
 recordStructuredPayload?(request: PrivacyStructuredPayloadRequest): Promise<void>;
@@ -3822,7 +3822,7 @@ restorePromptPseudonyms?(turnId: string, text: string): Promise<string>;
 snapshotPromptRestorer?(turnId: string): ((text: string) => string) | undefined;
 remaskPromptValues?(turnId: string, text: string): string;
 restoreToolInputValues?(turnId: string, text: string): string;
-projectVerifierText?(request: PrivacyVerifierProjectionRequest): Promise<PrivacyPromptMaskResult>;
+projectFactCheckText?(request: PrivacyFactCheckProjectionRequest): Promise<PrivacyPromptMaskResult>;
 maskReplayedAnswer?(request: PrivacyReplayedAnswerRequest): Promise<PrivacyPromptMaskResult>;
 openStoredTextScope?(request: PrivacyStoredTextScopeRequest): PrivacyStoredTextScope;
 countUnresolvedSurrogates?(turnId: string, text: string, options?: UnresolvedSurrogateCountOptions): Promise<number>;

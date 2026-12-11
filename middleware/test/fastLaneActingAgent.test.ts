@@ -48,7 +48,7 @@ function wrapped(grants: AgentTurnGrants | undefined, seen: Seen): ChatAgent {
       },
     }),
     permittedTools: () => new Set(['odoo_query']),
-    privacyGuarded: () => false,
+    privacyShielded: () => false,
     agentSlug: 'buchhaltung',
     ...(grants !== undefined ? { grants } : {}),
     log: () => {},

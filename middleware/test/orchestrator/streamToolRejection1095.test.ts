@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
-import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
@@ -339,7 +339,7 @@ describe('Issue #1095 — streaming path under a privacy provider: the message i
       async finalizeTurn() {
         return undefined;
       },
-    } as unknown as PrivacyGuardService;
+    } as unknown as PrivacyShieldService;
     return new Orchestrator({
       provider,
       model: 'test',
@@ -347,7 +347,7 @@ describe('Issue #1095 — streaming path under a privacy provider: the message i
       maxToolIterations: 5,
       domainTools: [],
       nativeToolRegistry: registry,
-      privacyGuard: () => service,
+      privacyShield: () => service,
     });
   }
 

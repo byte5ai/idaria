@@ -27,7 +27,7 @@ import type {
   PrivacyToolErrorRedactResult,
   PrivacyToolErrorRequest,
 } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { createPrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import {
@@ -240,7 +240,7 @@ describe('guardControlFlowResult — returned `Error:` text', () => {
 
   it('WITHHOLDS a util.inspect / %o record echo that the real provider would half-mask', async () => {
     const privacy = createPrivacyTurnHandle({
-      service: createPrivacyGuardService(),
+      service: createPrivacyShieldService(),
       sessionId: 's-inspect',
       turnId: 't-inspect',
     });
@@ -291,7 +291,7 @@ describe('guardControlFlowResult — returned `Error:` text', () => {
     });
     assert.equal(first.includes(EMAIL), false);
     // The notice names the contract, since the provider need not be the
-    // bundled privacy guard (which implements the redactor from 0.6.0 on).
+    // bundled privacy shield (which implements the redactor from 0.6.0 on).
     assert.match(first, /it lacks redactToolErrorText from the @idaria\/plugin-api 1\.20\.0 contract/);
     assert.equal(recorded.length, 2);
     assert.ok(recorded.every((e) => e.outcome === 'withheld' && e.carrier === 'returned'));

@@ -17,7 +17,7 @@ import {
   type ChatStreamEvent,
   type ChatTurnInput,
   type SemanticAnswer,
-  type VerifierResultSummary,
+  type FactCheckResultSummary,
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type AgentSpeaker } from '@idaria/plugin-api';
 
@@ -28,7 +28,7 @@ import {
 } from '../packages/harness-orchestrator/src/answerDetailsRecall.js';
 import { answerWithheldText } from '../packages/harness-orchestrator/src/discretion/disclosure.js';
 import { buildSystemNotice } from '../packages/harness-orchestrator/src/management/systemNotices.js';
-import { withCorrectionHint } from '../packages/harness-orchestrator/src/verifierEnforceStream.js';
+import { withCorrectionHint } from '../packages/harness-orchestrator/src/factCheckEnforceStream.js';
 
 /** Both halves as the kernel composes them (recorder outside, note inside). */
 function recalling(agent: ChatAgent, memory = new AnswerDetailsMemory()): ChatAgent {
@@ -36,7 +36,7 @@ function recalling(agent: ChatAgent, memory = new AnswerDetailsMemory()): ChatAg
 }
 
 const mira: AgentSpeaker = { kind: 'agent', agentId: 'id-mira', slug: 'mira', displayName: 'Mira' };
-const verified: VerifierResultSummary = {
+const verified: FactCheckResultSummary = {
   badge: 'verified',
   status: 'approved',
   claimCount: 2,
@@ -68,7 +68,7 @@ describe('criterion 29 — trace reference in the answer details', () => {
     const answer = toSemanticAnswer({ answer: 'Es sind 3 Rechnungen offen.', toolCalls: 1, iterations: 1, turnId: 'turn:tab_1:2026' });
     assert.equal(answer.turnId, 'turn:tab_1:2026');
     assert.equal(answer.text.includes('turn:'), false, 'never in the body');
-    const details = buildAnswerDetails({ ...answer, verifier: { status: 'verified' } });
+    const details = buildAnswerDetails({ ...answer, factCheck: { status: 'verified' } });
     assert.deepEqual(details?.trace, { turnId: 'turn:tab_1:2026' });
   });
 
@@ -83,7 +83,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
       text: 'Es sind 3 Rechnungen offen, Kunde Müller AG.',
       speaker: mira,
       turnId: 'turn:tab_1:1',
-      verifier: { status: 'verified' },
+      factCheck: { status: 'verified' },
       maskedValues: ['Müller AG'],
       answerSource: 'privacy-render',
       privacyReceipt: { datasetsInterned: 1, fieldsMasked: 4, fieldsCleartext: 0, verbsExecuted: [], pseudonymProjectionUsed: false },
@@ -107,7 +107,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
     assert.equal(hint.includes('Rechnungen'), false, 'not the answer text either');
   });
 
-  it('keeps a verifier retry hint and appends the record after it', async () => {
+  it('keeps a fact check retry hint and appends the record after it', async () => {
     const { agent, inputs } = scripted([{ text: 'a', speaker: mira, turnId: 't1' }]);
     const recalled = recalling(agent);
     await recalled.chat({ userMessage: 'x', sessionScope: 's' });
@@ -121,7 +121,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
   it('a withheld answer (system notice) records nothing; conversations stay apart', async () => {
     const memory = new AnswerDetailsMemory();
     const { agent, inputs } = scripted([
-      { text: 'a', speaker: mira, verifier: { status: 'verified' } },
+      { text: 'a', speaker: mira, factCheck: { status: 'verified' } },
       { text: 'Ich kann das nicht sagen.', speaker: SYSTEM_SPEAKER },
       { text: 'b', speaker: mira },
     ]);
@@ -137,8 +137,8 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
   it('an answer refused by discretion records nothing, though it carries the agent as speaker', async () => {
     const memory = new AnswerDetailsMemory();
     const { agent, inputs } = scripted([
-      { text: 'a', speaker: mira, verifier: { status: 'verified' } },
-      { text: answerWithheldText('de'), speaker: mira, verifier: { status: 'verified' } },
+      { text: 'a', speaker: mira, factCheck: { status: 'verified' } },
+      { text: answerWithheldText('de'), speaker: mira, factCheck: { status: 'verified' } },
       { text: 'b', speaker: mira },
     ]);
     const recalled = recalling(agent, memory);
@@ -156,13 +156,13 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
         inputs.push(input);
         yield { type: 'text_delta', text: 'Drei.' };
         yield { type: 'done', answer: 'Drei.', toolCalls: 1, iterations: 1, turnId: 'turn:s:1' };
-        yield { type: 'verifier', summary: verified };
+        yield { type: 'fact-check', summary: verified };
       },
     };
     const recalled = recalling(agent);
     const seen: string[] = [];
     for await (const ev of recalled.chatStream({ userMessage: 'Wie viele?', sessionScope: 's' })) seen.push(ev.type);
-    assert.deepEqual(seen, ['text_delta', 'done', 'verifier'], 'every event passes unchanged');
+    assert.deepEqual(seen, ['text_delta', 'done', 'fact-check'], 'every event passes unchanged');
     for await (const _ of recalled.chatStream({ userMessage: 'Wie weißt du das?', sessionScope: 's' })) void _;
     const hint = inputs[1]?.extraSystemHint ?? '';
     assert.match(hint, /All claims checked/);
@@ -227,7 +227,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
     const agent: ChatAgent = {
       chat: (input) => {
         inputs.push(input);
-        return fail ? Promise.reject(new Error('boom')) : Promise.resolve({ text: 'a', speaker: mira, verifier: { status: 'verified' } });
+        return fail ? Promise.reject(new Error('boom')) : Promise.resolve({ text: 'a', speaker: mira, factCheck: { status: 'verified' } });
       },
       async *chatStream(input): AsyncGenerator<ChatStreamEvent> {
         inputs.push(input);
@@ -249,7 +249,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
     assert.equal(memory.get('s'), undefined);
   });
 
-  it('a verifier correction retry keeps the record and adds the correction', () => {
+  it('a fact check correction retry keeps the record and adds the correction', () => {
     const retry = withCorrectionHint({ userMessage: 'x', extraSystemHint: 'RECORD' }, 'Correct claim 2.');
     assert.equal(retry.extraSystemHint, 'RECORD\n\nCorrect claim 2.');
     assert.equal(withCorrectionHint({ userMessage: 'x' }, 'C').extraSystemHint, 'C');

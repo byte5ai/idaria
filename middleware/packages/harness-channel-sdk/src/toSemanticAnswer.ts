@@ -2,14 +2,14 @@ import type {
   ChatTurnResult,
   PendingMcpInputCard,
   RunTracePayload,
-  VerifierResultSummary,
+  FactCheckResultSummary,
 } from './chatAgent.js';
 import type {
   AgentConsultation,
   OutgoingAttachment,
   OutgoingInteractive,
   SemanticAnswer,
-  VerifierBadge,
+  FactCheckBadge,
 } from './outgoing.js';
 import {
   applyAiDisclosure,
@@ -18,9 +18,9 @@ import {
 import { stripCitationMarkers } from './citationMarkers.js';
 import { withDataText, withoutDataText } from './sideChannelData.js';
 
-/** Claims the verifier confirmed: every claim it neither found contradicted
+/** Claims the fact check confirmed: every claim it neither found contradicted
  *  nor left unconfirmed. */
-function confirmedClaims(summary: VerifierResultSummary): number {
+function confirmedClaims(summary: FactCheckResultSummary): number {
   return Math.max(0, summary.claimCount - summary.contradictionCount - summary.unverifiedCount);
 }
 
@@ -32,11 +32,11 @@ function isCount(value: unknown): value is number {
  * Whether the summary's counts can describe one claim list: each a
  * nonnegative integer (the optional `uncheckedCount` / `uncoveredCount` count
  * as 0 when absent), `uncoveredCount ≤ uncheckedCount ≤ unverifiedCount`, and
- * `contradictionCount + unverifiedCount ≤ claimCount`. The verifier never
+ * `contradictionCount + unverifiedCount ≤ claimCount`. The fact check never
  * builds any other; a summary that breaks this comes from elsewhere and backs
  * no badge.
  */
-function countsAgree(summary: VerifierResultSummary): boolean {
+function countsAgree(summary: FactCheckResultSummary): boolean {
   const { claimCount, contradictionCount, unverifiedCount } = summary;
   const unchecked = summary.uncheckedCount ?? 0;
   const uncovered = summary.uncoveredCount ?? 0;
@@ -54,9 +54,9 @@ function countsAgree(summary: VerifierResultSummary): boolean {
  * `approved_with_disclaimer` — and its counts agree with each other. A
  * summary whose claims all stayed unconfirmed, one whose counts contradict
  * each other, `skipped` and `unavailable` never do. Any consumer that renders
- * a verification signal from a `VerifierResultSummary` gates on this.
+ * a verification signal from a `FactCheckResultSummary` gates on this.
  */
-export function verifierSummaryHasEvidence(summary: VerifierResultSummary): boolean {
+export function factCheckSummaryHasEvidence(summary: FactCheckResultSummary): boolean {
   if (!countsAgree(summary)) return false;
   switch (summary.status) {
     case 'approved':
@@ -76,8 +76,8 @@ export function verifierSummaryHasEvidence(summary: VerifierResultSummary): bool
  * an `approved` summary, `partial` an answer that is not contradicted.
  */
 function countsBackBadge(
-  summary: VerifierResultSummary,
-  badge: VerifierBadge['status'],
+  summary: FactCheckResultSummary,
+  badge: FactCheckBadge['status'],
 ): boolean {
   switch (badge) {
     case 'verified':
@@ -92,8 +92,8 @@ function countsBackBadge(
 
 /** Narrows a summary badge to the connector wire union (`outgoing.ts`). */
 function isConnectorBadge(
-  badge: VerifierResultSummary['badge'],
-): badge is VerifierBadge['status'] {
+  badge: FactCheckResultSummary['badge'],
+): badge is FactCheckBadge['status'] {
   switch (badge) {
     case 'verified':
     case 'partial':
@@ -108,10 +108,10 @@ function isConnectorBadge(
 
 /** The connector badge for a turn, or undefined when no check settled a
  *  claim or the counts do not back the badge. */
-function connectorVerifierBadge(
-  summary: VerifierResultSummary | undefined,
-): VerifierBadge | undefined {
-  if (!summary || !verifierSummaryHasEvidence(summary)) return undefined;
+function connectorFactCheckBadge(
+  summary: FactCheckResultSummary | undefined,
+): FactCheckBadge | undefined {
+  if (!summary || !factCheckSummaryHasEvidence(summary)) return undefined;
   const { badge } = summary;
   if (!isConnectorBadge(badge) || !countsBackBadge(summary, badge)) return undefined;
   return { status: badge };
@@ -170,7 +170,7 @@ export function deriveAgentsConsulted(
  * Convert the internal kernel-shaped `ChatTurnResult` to the channel-agnostic
  * `SemanticAnswer` contract. Observability-only fields (runTrace, toolCalls,
  * iterations) are dropped — connectors must not see them. Retrieval of
- * `runTrace` for verifier evidence / session logs goes via
+ * `runTrace` for fact check evidence / session logs goes via
  * `Orchestrator.runTurn()` which returns the full internal shape.
  *
  * Lifted from `middleware/src/services/orchestrator.ts` in S+10-2 — colocated
@@ -301,7 +301,7 @@ export function toSemanticAnswer(
   // every claim confirmed, so a coverage gap or an unchecked claim keeps the
   // answer at `partial`) or contradict each other. This is the single badge
   // gate for every connector (Teams card, Telegram, …).
-  const verifier = connectorVerifierBadge(r.verifier);
+  const factCheck = connectorFactCheckBadge(r.factCheck);
 
   // #332 Layer 1 — curate a tamper-evident consulted-agents footer from the
   // deterministic run-trace. This is the ONLY helper signal Teams/Telegram
@@ -315,7 +315,7 @@ export function toSemanticAnswer(
   // empty) pre-question prose and give the user NO indication that a named
   // server is blocked waiting for input. So the prompt is also folded into
   // `text`, which every connector MUST render.
-  // #131 — the `[ref:…]` markers the verifier checked are not for the reader;
+  // #131 — the `[ref:…]` markers the fact check checked are not for the reader;
   // removed here, the one text every connector renders.
   // #2085 — side-channel data goes after the prose and before the disclosure
   // fold, so a connector that renders only `text` still shows it, marked.
@@ -361,7 +361,7 @@ export function toSemanticAnswer(
   return {
     text: disclosed.text,
     ...(disclosed.aiDisclosure ? { aiDisclosure: disclosed.aiDisclosure } : {}),
-    ...(verifier ? { verifier } : {}),
+    ...(factCheck ? { factCheck } : {}),
     ...(r.turnId ? { turnId: r.turnId } : {}),
     ...(r.memoryUsed ? { memoryUsed: true } : {}),
     ...(r.answerVerbosity ? { answerVerbosity: r.answerVerbosity } : {}),

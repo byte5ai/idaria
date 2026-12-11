@@ -3,9 +3,9 @@
  * whether or not the Privacy Shield masks it.
  *
  * A masked result is bounded where it is interned (`MAX_INTERN_CHARS` in the
- * privacy guard, 200 000 characters) and the model reads a digest of it. A
+ * privacy shield, 200 000 characters) and the model reads a digest of it. A
  * result the shield passes raw — an operator bypass, a helper that ran in
- * bypass, or a turn with no privacy guard installed — had no limit at all: a
+ * bypass, or a turn with no privacy shield installed — had no limit at all: a
  * 400 KB text went to the provider in full. This applies the same number on
  * those paths and tells the model that the result was cut.
  *

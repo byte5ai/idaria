@@ -318,7 +318,7 @@ function builtAgentDeps(fastPath: FastPathTriagePort): OrchestratorDeps {
     },
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     fastPath: () => fastPath,
     markKernelBuilt: markSrcKernelBuilt,
   } as unknown as OrchestratorDeps;

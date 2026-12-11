@@ -9,7 +9,7 @@
 import { Orchestrator as KernelOrchestrator } from '@idaria/orchestrator/dist/orchestrator.js';
 import { CliChatAgent as KernelCliChatAgent } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import { ToolDispatchService as KernelToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
-import { VerifierService as KernelVerifierService } from '@idaria/orchestrator/dist/verifierService.js';
+import { FactCheckService as KernelFactCheckService } from '@idaria/orchestrator/dist/factCheckService.js';
 import { McpManager as KernelMcpManager } from '@idaria/orchestrator/dist/mcp/mcpClient.js';
 import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '@idaria/orchestrator/dist/routing/channelResolver.js';
 import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '@idaria/orchestrator/dist/buildOrchestrator.js';
@@ -43,8 +43,8 @@ export class ToolDispatchService extends KernelToolDispatchService {
   }
 }
 
-export class VerifierService extends KernelVerifierService {
-  constructor(...args: ConstructorParameters<typeof KernelVerifierService>) {
+export class FactCheckService extends KernelFactCheckService {
+  constructor(...args: ConstructorParameters<typeof KernelFactCheckService>) {
     super(...args);
     markKernelBuilt(this);
   }

@@ -4,14 +4,14 @@
  *
  *   GET   /privacy-posture        → is a `privacy.redact@1` provider running
  *                                   (#1507), is the org-wide
- *                                   `IDARIA_PRIVACY_FORCE_GUARDED` clamp on
+ *                                   `IDARIA_PRIVACY_FORCE_SHIELDED` clamp on
  *                                   (#1508), which installed plugins provide
  *                                   the shield.
  *   PATCH /installed/:id/config   → `_privacy_bypass_scopes` is editable and
  *                                   stored as the list the dispatch hook
  *                                   reads (#1510); an unknown `_privacy_mode`
  *                                   is refused instead of silently read as
- *                                   `guarded`.
+ *                                   `shielded`.
  */
 
 import { strict as assert } from 'node:assert';
@@ -21,7 +21,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import {
-  PRIVACY_FORCE_GUARDED_ENV_VAR,
+  PRIVACY_FORCE_SHIELDED_ENV_VAR,
   PRIVACY_REDACT_SERVICE_NAME,
   resolveEffectivePrivacyMode,
   type PrivacyNameDetectorStatus,
@@ -32,7 +32,7 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
-const GUARD_ID = '@idaria/plugin-privacy-guard';
+const GUARD_ID = '@idaria/plugin-privacy-shield';
 const AGENT_ID = '@idaria/agent-confluence';
 
 interface Harness {
@@ -146,13 +146,13 @@ async function makeHarness(opts: {
 }
 
 let harness: Harness | undefined;
-const savedEnv = process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+const savedEnv = process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
 
 afterEach(async () => {
   await harness?.close();
   harness = undefined;
-  if (savedEnv === undefined) delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
-  else process.env[PRIVACY_FORCE_GUARDED_ENV_VAR] = savedEnv;
+  if (savedEnv === undefined) delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
+  else process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] = savedEnv;
 });
 
 async function posture(): Promise<Record<string, unknown>> {
@@ -176,11 +176,11 @@ async function patchConfig(body: unknown): Promise<Response> {
 
 describe('GET /privacy-posture (#1507, #1508)', () => {
   it('reports an active shield and its provider', async () => {
-    delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+    delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
     harness = await makeHarness({ guardInstalled: true, servicePublished: true });
     assert.deepEqual(await posture(), {
       shield_active: true,
-      force_guarded: false,
+      force_shielded: false,
       provider_ids: [GUARD_ID],
       name_detector: null,
       fields_needing_clarification: 0,
@@ -259,7 +259,7 @@ describe('GET /privacy-posture (#1507, #1508)', () => {
   });
 
   it('reports the name detector state of the running shield (#1562)', async () => {
-    delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+    delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
     harness = await makeHarness({
       guardInstalled: true,
       servicePublished: true,
@@ -283,8 +283,8 @@ describe('GET /privacy-posture (#1507, #1508)', () => {
     assert.equal((await posture()).name_detector, null);
   });
 
-  it('reports the shield as off once the guard is uninstalled', async () => {
-    delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+  it('reports the shield as off once the shield is uninstalled', async () => {
+    delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
     harness = await makeHarness({ guardInstalled: false, servicePublished: false });
     const body = await posture();
     assert.equal(body.shield_active, false);
@@ -294,15 +294,15 @@ describe('GET /privacy-posture (#1507, #1508)', () => {
   it('reports the org clamp exactly when the dispatch hook applies it', async () => {
     harness = await makeHarness({ guardInstalled: true, servicePublished: true });
     for (const value of ['true', 'TRUE', '1', 'false']) {
-      process.env[PRIVACY_FORCE_GUARDED_ENV_VAR] = value;
+      process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] = value;
       const clamped =
         resolveEffectivePrivacyMode({
           storedMode: 'bypass',
           storedScopes: undefined,
           toolName: 'confluence_search',
           env: process.env,
-        }) === 'guarded';
-      assert.equal((await posture()).force_guarded, clamped, `env=${value}`);
+        }) === 'shielded';
+      assert.equal((await posture()).force_shielded, clamped, `env=${value}`);
     }
   });
 });
@@ -316,7 +316,7 @@ describe('PATCH /installed/:id/config — privacy keys (#1510)', () => {
     assert.equal(res.status, 200);
     const stored = harness.registry.get(AGENT_ID)?.config['_privacy_bypass_scopes'];
     assert.deepEqual(stored, ['confluence_get_page', 'confluence_search']);
-    delete process.env[PRIVACY_FORCE_GUARDED_ENV_VAR];
+    delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
     assert.equal(
       resolveEffectivePrivacyMode({
         storedMode: 'per_tool',

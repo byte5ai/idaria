@@ -98,7 +98,7 @@ export const LEGACY_SQL_GRANTS_2026_08_20: Readonly<
   // (@idaria/memory-postgres above is NOT on C2b's list — that is issue #794.)
   '@idaria/orchestrator': Object.freeze(['graphPool']),
   '@idaria/orchestrator-extras': Object.freeze(['graphPool']),
-  '@idaria/verifier': Object.freeze(['graphPool']),
+  '@idaria/fact-check': Object.freeze(['graphPool']),
 });
 
 /**
@@ -153,8 +153,8 @@ export const PLUGIN_LEDGER_NAMESPACE = 'plg_';
  * The folded plugin-id segment that sits INSIDE the kernel-owned
  * `plg_<sanitized-plugin-id>_<suffix>` namespace.
  *
- * `@idaria/verifier` → `idaria_verifier`. The full id is folded, not just the
- * last segment: `@idaria/verifier` and `@acme/verifier` must not derive the
+ * `@idaria/fact-check` → `idaria_fact_check`. The full id is folded, not just the
+ * last segment: `@idaria/fact-check` and `@acme/fact-check` must not derive the
  * same middle segment, or the syntactic half of the ownership check would be
  * blind to exactly the collision it exists to catch.
  */

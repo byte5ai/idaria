@@ -1133,7 +1133,7 @@ export class PublicMcpServer {
       this.record(principal, binding.agentId, name, false, 'privacy masking skipped', startedAt, isWrite);
       throw new McpError(
         ErrorCode.InternalError,
-        'privacy masking did not run: this agent cannot receive the privacy guard, so the call was refused before any tool ran',
+        'privacy masking did not run: this agent cannot receive the privacy shield, so the call was refused before any tool ran',
       );
     }
 

@@ -38,7 +38,7 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
     assert.ok(keys.includes(PRIVACY_BYPASS_SCOPES_CONFIG_KEY));
   });
 
-  it('_privacy_mode is enum/guarded-by-default, not required', () => {
+  it('_privacy_mode is enum/shielded-by-default, not required', () => {
     const schema = extractSetupSchema(entry({ kind: 'tool', setup: { fields: [] } }));
     assert.ok(schema);
     const f = schema.fields.find((x) => x.key === PRIVACY_MODE_CONFIG_KEY);
@@ -47,7 +47,7 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
     assert.equal(f.default, PRIVACY_MODE_DEFAULT);
     assert.equal(f.required, false);
     const values = (f.enum ?? []).map((o) => o.value);
-    assert.deepEqual(values, ['guarded', 'bypass', 'per_tool']);
+    assert.deepEqual(values, ['shielded', 'bypass', 'per_tool']);
   });
 
   it('skips injection for channel-kind plugins (no tools)', () => {
@@ -89,7 +89,7 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
 
   it('ignores malformed privacy.recommendation gracefully', () => {
     for (const garbage of [
-      { recommendation: { mode: 'guarded' } }, // missing reason ok
+      { recommendation: { mode: 'shielded' } }, // missing reason ok
       { recommendation: { mode: 'INVALID' } }, // bad mode
       { recommendation: 'not-an-object' },
       { recommendation: { mode: 42 } },
@@ -100,7 +100,7 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
       const f = schema?.fields.find((x) => x.key === PRIVACY_MODE_CONFIG_KEY);
       assert.ok(f);
       // For invalid recommendations the help text falls back to the base
-      // text (no 📌 prefix). For the lone valid `{mode: 'guarded'}` case
+      // text (no 📌 prefix). For the lone valid `{mode: 'shielded'}` case
       // a 📌 IS present (mode is a valid value) — assert via mode check.
       const rec = (garbage as { recommendation?: { mode?: unknown } })
         .recommendation;
@@ -108,7 +108,7 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
         typeof rec === 'object' &&
         rec !== null &&
         typeof rec.mode === 'string' &&
-        ['guarded', 'bypass', 'per_tool'].includes(rec.mode);
+        ['shielded', 'bypass', 'per_tool'].includes(rec.mode);
       if (!validMode) {
         assert.ok(
           !(f.help?.de ?? '').includes('📌'),

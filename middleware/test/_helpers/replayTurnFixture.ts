@@ -1,13 +1,13 @@
 /**
- * A REAL `Orchestrator` wrapped by a REAL `VerifierService`, for the tests that
- * prove a verifier re-entry (borderline resample, correction retry, stream
+ * A REAL `Orchestrator` wrapped by a REAL `FactCheckService`, for the tests that
+ * prove a fact check re-entry (borderline resample, correction retry, stream
  * retry) never runs a tool handler twice for one user request.
  *
- * Only the model (a scripted provider), the verifier pipeline and the verdict
+ * Only the model (a scripted provider), the fact check pipeline and the verdict
  * store are stubbed. Every runtime symbol comes from `packages/.../src`, never
  * from a built entry point: the replay ledger travels through `turnContext`'s
  * AsyncLocalStorage, and a `dist/` Orchestrator next to a `src/`
- * VerifierService would be two module graphs with two ALS instances — a test
+ * FactCheckService would be two module graphs with two ALS instances — a test
  * that looks green and proves nothing (see `mcpWriteIdempotency.test.ts`).
  *
  * All values are synthetic.
@@ -17,17 +17,17 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider'
 import type {
   BypassedToolEntry,
   PrivacyBypassedToolRequest,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyReceipt,
   PrivacyToolErrorRequest,
   ToolErrorEntry,
 } from '@idaria/plugin-api';
 import type {
-  VerifierInput,
-  VerifierPipeline,
-  VerifierStore,
-  VerifierVerdict,
-} from '@idaria/verifier';
+  FactCheckInput,
+  FactCheckPipeline,
+  FactCheckStore,
+  FactCheckVerdict,
+} from '@idaria/fact-check';
 
 import type {
   ChatStreamEvent,
@@ -38,7 +38,7 @@ import {
   type OrchestratorOptions,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { WriteCapability } from '../../packages/plugin-api/src/writeCapabilities.js';
-import { Orchestrator, VerifierService } from './kernelBuiltHoldersSrc.js';
+import { Orchestrator, FactCheckService } from './kernelBuiltHoldersSrc.js';
 
 export const usage = {
   inputTokens: 10,
@@ -180,51 +180,51 @@ export function toolResultContents(request: LlmRequest | undefined): string[] {
   return out;
 }
 
-/** A verifier pipeline that answers with the scripted verdicts in order
+/** A fact check pipeline that answers with the scripted verdicts in order
  *  (the last one repeats). */
-export function scriptedPipeline(verdicts: readonly VerifierVerdict[]): {
-  pipeline: VerifierPipeline;
-  inputs: VerifierInput[];
+export function scriptedPipeline(verdicts: readonly FactCheckVerdict[]): {
+  pipeline: FactCheckPipeline;
+  inputs: FactCheckInput[];
 } {
-  const inputs: VerifierInput[] = [];
+  const inputs: FactCheckInput[] = [];
   const pipeline = {
-    verify(input: VerifierInput): Promise<VerifierVerdict> {
+    verify(input: FactCheckInput): Promise<FactCheckVerdict> {
       const verdict = verdicts[Math.min(inputs.length, verdicts.length - 1)];
       inputs.push(input);
       if (!verdict) return Promise.reject(new Error('scriptedPipeline: no verdict'));
       return Promise.resolve(verdict);
     },
-  } as unknown as VerifierPipeline;
+  } as unknown as FactCheckPipeline;
   return { pipeline, inputs };
 }
 
 export interface PersistedVerdict {
-  readonly status: VerifierVerdict['status'];
+  readonly status: FactCheckVerdict['status'];
   readonly retryCount: number;
 }
 
 export interface VerifiedTurnOptions {
   readonly responses: readonly LlmResponse[];
-  readonly verdicts: readonly VerifierVerdict[];
+  readonly verdicts: readonly FactCheckVerdict[];
   readonly registry?: NativeToolRegistry;
   readonly mode?: 'shadow' | 'enforce';
   readonly maxRetries?: number;
   readonly resampleOnBorderline?: boolean;
-  /** Extra orchestrator options (privacy guard, hooks, session logger, …). */
+  /** Extra orchestrator options (privacy shield, hooks, session logger, …). */
   readonly orchestrator?: Partial<OrchestratorOptions>;
 }
 
 export interface VerifiedTurn {
   readonly orchestrator: Orchestrator;
-  readonly service: VerifierService;
+  readonly service: FactCheckService;
   readonly model: ScriptedModel;
-  readonly verifyInputs: VerifierInput[];
+  readonly verifyInputs: FactCheckInput[];
   readonly persisted: PersistedVerdict[];
-  /** Every line the verifier service logged. */
+  /** Every line the fact check service logged. */
   readonly logs: string[];
 }
 
-/** Builds the real orchestrator + verifier wrapper over a scripted model. */
+/** Builds the real orchestrator + fact check wrapper over a scripted model. */
 export function verifiedTurn(options: VerifiedTurnOptions): VerifiedTurn {
   const model = scriptedModel(options.responses);
   const orchestrator = new Orchestrator({
@@ -239,14 +239,14 @@ export function verifiedTurn(options: VerifiedTurnOptions): VerifiedTurn {
   const { pipeline, inputs } = scriptedPipeline(options.verdicts);
   const persisted: PersistedVerdict[] = [];
   const store = {
-    persist(row: { verdict: VerifierVerdict; retryCount: number }) {
+    persist(row: { verdict: FactCheckVerdict; retryCount: number }) {
       persisted.push({ status: row.verdict.status, retryCount: row.retryCount });
       return Promise.resolve();
     },
-  } as unknown as VerifierStore;
+  } as unknown as FactCheckStore;
   const logs: string[] = [];
   const turnHookRegistry = options.orchestrator?.turnHookRegistry;
-  const service = new VerifierService({
+  const service = new FactCheckService({
     orchestrator,
     pipeline,
     store,
@@ -269,13 +269,13 @@ export function verifiedTurn(options: VerifiedTurnOptions): VerifiedTurn {
 export const EMAIL = 'erika.mustermann@example.com';
 
 export interface MaskingPrivacy {
-  readonly service: PrivacyGuardService;
+  readonly service: PrivacyShieldService;
   /** Turn ids `finalizeTurn` was called for, in order. */
   readonly finalized: string[];
 }
 
 /**
- * The REAL `privacyGuard` seam the orchestrator builds its per-turn handle
+ * The REAL `privacyShield` seam the orchestrator builds its per-turn handle
  * from. Interns for real (the digest masks {@link EMAIL}), redacts returned
  * `Error:` text, and emits a per-turn receipt from what it saw in that turn:
  * the datasets it interned, the bypasses and the tool errors recorded.
@@ -342,7 +342,7 @@ export function maskingPrivacy(): MaskingPrivacy {
         ...(t.errors.length > 0 ? { toolErrors: t.errors } : {}),
       };
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
   return { service, finalized };
 }
 

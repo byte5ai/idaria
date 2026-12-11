@@ -3,7 +3,7 @@
  * first run returned, and `RequestReceipts`, the request's one privacy
  * receipt across every pass.
  *
- * The first run RECORDS; a verifier re-entry REPLAYS. Entries are keyed by
+ * The first run RECORDS; a fact check re-entry REPLAYS. Entries are keyed by
  * seam (orchestrator, a helper, the standalone dispatcher), tool name and
  * canonical input, and read through per-key cursors that `beginReentry`
  * resets, so a resample followed by a correction retry replays the first run
@@ -315,7 +315,7 @@ describe('RequestReceipts — one receipt for one request', () => {
     });
   });
 
-  it('sums the verifier’s requests over the passes: each pass’s are requests of their own', () => {
+  it('sums the fact check’s requests over the passes: each pass’s are requests of their own', () => {
     const span = { type: 'email', detector: 'c0' };
     const merged = mergePrivacyReceipts([
       receipt({ verifierEgress: { requests: 2, maskedSpans: [span] } }),
@@ -352,7 +352,7 @@ describe('RequestReceipts — one receipt for one request', () => {
   });
 
   it('a re-entry finalized first holds the row only until an earlier pass’s receipt arrives', async () => {
-    // An abandoned retry (pass 1) is closed before the verifier finalizes the
+    // An abandoned retry (pass 1) is closed before the fact check finalizes the
     // first run's handed-over pass (pass 0); a resample (pass 2) comes last.
     const rows: Array<[string, PrivacyReceipt]> = [];
     const receipts = new RequestReceipts();

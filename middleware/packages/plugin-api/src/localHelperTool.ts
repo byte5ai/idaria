@@ -1,7 +1,7 @@
 /**
  * Helper tool surface, shared between the kernel-side `LocalHelper`
  * runner (which consumes a list of tools) and any plugin that wants to
- * register a tool with that runner. The `harness-verifier` plugin's
+ * register a tool with that runner. The `harness-fact-check` plugin's
  * `createGraphLookupTool` factory is the first plugin-side producer.
  *
  * The `input_schema` shape mirrors what Anthropic's `messages.create({
@@ -26,7 +26,7 @@ export interface LocalHelperToolSpec {
  * Structured tool-result with optional postcondition-violation marker
  * (#130). `handle` returns either a bare string (legacy contract — all
  * existing plugins do this) or this shape when the bridge has run the
- * optional `output` Zod schema and detected a mismatch. The verifier
+ * optional `output` Zod schema and detected a mismatch. The fact check
  * picks up `postcondition` and raises a `tool_postcondition` claim that
  * drives the existing correctionPrompt retry loop.
  */

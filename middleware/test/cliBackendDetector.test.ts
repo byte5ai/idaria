@@ -129,7 +129,7 @@ describe('claudeCliAdapter (Shape-2)', () => {
   });
 
   /**
-   * #1085 — the completion path (verifier claim extraction, evidence judge,
+   * #1085 — the completion path (fact check claim extraction, evidence judge,
    * summaries, fact extraction) carried its own `const CLI_BIN = 'claude'` and
    * never asked the detector where the binary is, so it probed and spawned the
    * image binary while the admin UI reported the one in the runtime install

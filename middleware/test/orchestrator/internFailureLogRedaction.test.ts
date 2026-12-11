@@ -3,7 +3,7 @@ import { format } from 'node:util';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
@@ -158,7 +158,7 @@ describe('interning-failure warnings carry the error class and code, never its m
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: registryWith('odoo_read_partner'),
-      privacyGuard: () => ({ ...failingMembers }) as unknown as PrivacyGuardService,
+      privacyShield: () => ({ ...failingMembers }) as unknown as PrivacyShieldService,
     });
     await orchestrator.runTurn({ userMessage: 'go' });
     assertClassOnly();

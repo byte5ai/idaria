@@ -50,9 +50,9 @@ optional_requires:
   - "installedPluginConfigReader@1"
   # WP-10 — the memory jobs mask the stored text they send. `turnContext`
   # (kernel) carries the turn's privacy handle; `privacyRedact` is the key the
-  # privacy guard registers its service under (its capability is named
+  # privacy shield registers its service under (its capability is named
   # `privacy.redact@1`, see `pluginServiceGrants.ts`). Neither holds activation
-  # back: without a privacy guard the jobs send what they sent before.
+  # back: without a privacy shield the jobs send what they sent before.
   - "turnContext@1"
   - "privacyRedact@1"
   # The recall relevance judge and the significance scorer ask a typed

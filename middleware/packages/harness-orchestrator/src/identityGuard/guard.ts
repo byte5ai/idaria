@@ -1,6 +1,6 @@
 /**
  * Identity guard (#2046, spec 2042 INV-3, §5.5, ADR-0013): mandatory and
- * fail-closed, independent of the fact verifier and its settings.
+ * fail-closed, independent of the fact check and its settings.
  *
  * Every `prose` emission passes it before publication:
  *  1. the deterministic layer (directory of names and aliases, human claims);

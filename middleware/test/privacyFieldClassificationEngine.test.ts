@@ -1,7 +1,7 @@
 /**
  * #1556 follow-up (contract v2) — field classification: the pure classifier,
  * the scoped config helpers, and the recompute pass end to end against an
- * in-memory store, a stub privacy guard and a stub Odoo client.
+ * in-memory store, a stub privacy shield and a stub Odoo client.
  */
 
 import { strict as assert } from 'node:assert';
@@ -13,7 +13,7 @@ import {
   type FieldSampleVerdict,
   type ModelClassificationRequest,
   type ModelClassificationResult,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 
 import {
@@ -364,7 +364,7 @@ function harness(opts: {
   const odooCalls: string[] = [];
   const configWrites: unknown[] = [];
   let pending: FieldObservation[] = [];
-  const guard: Partial<PrivacyGuardService> = {
+  const guard: Partial<PrivacyShieldService> = {
     takeFieldObservations: () => {
       const out = pending;
       pending = [];

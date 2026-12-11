@@ -21,11 +21,11 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
-import { baselineHasIdentityPii } from '@idaria/plugin-privacy-guard';
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { materialize } from '@idaria/plugin-privacy-guard/dist/v4/materializer.js';
+import { baselineHasIdentityPii } from '@idaria/plugin-privacy-shield';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { materialize } from '@idaria/plugin-privacy-shield/dist/v4/materializer.js';
 
 import {
   ENCRYPTED_CELL_PREFIX,

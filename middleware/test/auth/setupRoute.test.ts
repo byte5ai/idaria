@@ -255,7 +255,7 @@ async function startHarness(opts: {
       anthropicKeyConsumers: [
         '@idaria/orchestrator',
         '@idaria/orchestrator-extras',
-        '@idaria/verifier',
+        '@idaria/fact-check',
       ],
     }),
   );
@@ -352,7 +352,7 @@ describe('POST /api/v1/auth/setup (OB-61)', () => {
     assert.deepEqual([...h.reactivateCalls].sort(), [
       '@idaria/orchestrator',
       '@idaria/orchestrator-extras',
-      '@idaria/verifier',
+      '@idaria/fact-check',
     ]);
   });
 

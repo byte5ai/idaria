@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import {
   MCP_MODEL_IMAGE_MAX_BYTES,
@@ -83,7 +83,7 @@ function provider(requests: LlmRequest[], toolResultImages: boolean): LlmProvide
   } as unknown as LlmProvider;
 }
 
-function maskingPrivacy(): PrivacyGuardService {
+function maskingPrivacy(): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       return { digestText: `digest of ${request.toolName}`, datasetId: 'ds-1' };
@@ -104,7 +104,7 @@ function maskingPrivacy(): PrivacyGuardService {
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 /** The tool_result part the model got back, from the second request. */
@@ -133,7 +133,7 @@ async function toolResultSent(opts: {
     maxToolIterations: 3,
     domainTools: [tool],
     nativeToolRegistry: new NativeToolRegistry(),
-    ...(opts.guard ? { privacyGuard: () => privacy } : {}),
+    ...(opts.guard ? { privacyShield: () => privacy } : {}),
   } as OrchestratorOptions);
   await orchestrator.runTurn({ userMessage: 'go', userId: 'user-1' });
   const second = requests[1];
@@ -165,7 +165,7 @@ describe('MCP images in tool results (#1920, ADR-0272)', () => {
     assert.equal(text.includes(PNG), false, 'no base64 in the text');
   });
 
-  it('attaches the image when no privacy guard is installed', async () => {
+  it('attaches the image when no privacy shield is installed', async () => {
     const part = await toolResultSent({ guard: false });
     assert.equal(imageParts(part.content).length, 1);
   });

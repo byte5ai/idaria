@@ -33,7 +33,7 @@ export interface SubToolOutcome {
   postcondition?: { issues: readonly string[] };
   /** The call ended in an exception; an identical repeat is refused. */
   outcomeUnknown?: true;
-  /** A verifier re-entry handed back the first run's outcome; the handler
+  /** A fact check re-entry handed back the first run's outcome; the handler
    *  did not run (`toolReplayLedger.ts`). */
   replayed?: true;
 }

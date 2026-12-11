@@ -1,7 +1,7 @@
 /**
  * `RequestTurnRecord` — the one record of a request that ran in several
  * passes (commit-on-delivery). Unit level; the end-to-end behaviour under
- * `VerifierService` is in `verifierDeliveredTurnRecord.test.ts`. All values
+ * `FactCheckService` is in `factCheckDeliveredTurnRecord.test.ts`. All values
  * are synthetic.
  */
 

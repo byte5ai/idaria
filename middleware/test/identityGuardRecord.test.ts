@@ -81,8 +81,8 @@ function harness(answer: string, verdict: 'pass' | 'block' = 'pass', recordFirst
       return { text: answer, ...(turnId ? { turnId } : {}) } as SemanticAnswer;
     },
     chatStream: async function* (): AsyncGenerator<ChatStreamEvent> {
-      // The verifier in `enforce` commits the record before it releases the
-      // held answer as one delta (`verifierDelivery.ts`).
+      // The fact check in `enforce` commits the record before it releases the
+      // held answer as one delta (`factCheckDelivery.ts`).
       const early = recordFirst ? await record() : undefined;
       if (recordFirst) yield { type: 'text_delta', text: answer };
       else for (const word of answer.split(/(?<= )/)) yield { type: 'text_delta', text: word };
@@ -155,7 +155,7 @@ describe('identity guard — the turn record (streaming)', () => {
   });
 });
 
-describe('identity guard — the record written before the text (verifier enforce)', () => {
+describe('identity guard — the record written before the text (fact check enforce)', () => {
   it('the row is still amended by the verdict that comes after it', async () => {
     const h = harness(JUDGED, 'block', true);
     await drain(h.agent.chatStream({ userMessage: 'wer bist du' } as never));

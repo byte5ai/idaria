@@ -111,7 +111,7 @@ describe('a subscription-CLI turn that never runs still ends its agent turn', ()
       logger: { info: () => undefined, warn: () => undefined },
       agentGrants: grants,
       // A guard is installed and builds no handle: the turn is refused.
-      privacyGuarded: () => true,
+      privacyShielded: () => true,
       turnPrivacy: () => {
         captured.push(AsyncLocalStorage.bind(() => currentAgentTurn()?.grants));
         throw new Error('no handle');

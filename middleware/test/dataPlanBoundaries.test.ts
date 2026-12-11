@@ -15,7 +15,7 @@ import {
   describeToolCall,
   ranksIndividuals,
   type DataPlanDescription,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
   type PrivacyPromptMaskResult,
 } from '@idaria/plugin-api';
 import { turnContext, TurnDataCollector } from '@idaria/orchestrator';
@@ -117,7 +117,7 @@ describe('#2085 criterion 35 — the fast lane', () => {
         return Promise.resolve(JSON.stringify({ records: [{ id: 1, name: 'RE-1', partner_id: [7, 'Müller GmbH'], amount_residual: 99 }] }));
       },
       // A stored-text scope that finds its canary: the cache may store.
-      privacyGuard: () => passThroughGuard,
+      privacyShield: () => passThroughGuard,
       privacyForced: () => false,
       log: () => undefined,
       answerCache: cache,
@@ -190,7 +190,7 @@ const passThroughGuard = {
       }),
     restoreStoredText: (text: string) => text,
   }),
-} as unknown as PrivacyGuardService;
+} as unknown as PrivacyShieldService;
 
 describe('criterion 33 — a cached fast-lane plan after the agent\'s settings changed', () => {
   const reply = JSON.stringify({
@@ -214,7 +214,7 @@ describe('criterion 33 — a cached fast-lane plan after the agent\'s settings c
         return Promise.resolve(JSON.stringify({ records: [{ id: 7, name: 'Müller GmbH', total_invoiced: 99 }] }));
       },
       // A stored-text scope that finds its canary: the cache may store.
-      privacyGuard: () => passThroughGuard,
+      privacyShield: () => passThroughGuard,
       privacyForced: () => false,
       log: () => undefined,
       answerCache: cache,

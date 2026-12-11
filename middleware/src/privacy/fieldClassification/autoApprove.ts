@@ -1,7 +1,7 @@
 /**
  * Field classification — auto-approval (pure).
  *
- * With the privacy guard's `auto_approve_non_personal` switch on (default),
+ * With the privacy shield's `auto_approve_non_personal` switch on (default),
  * the recompute writes the scoped `non_personal_fields` entry itself for a
  * field that is eligible here, instead of only suggesting it. Eligible is
  * EITHER
@@ -38,7 +38,7 @@
  */
 
 import type { FieldValueShape } from '@idaria/plugin-api';
-import { NO_SCOPE } from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
+import { NO_SCOPE } from '@idaria/plugin-privacy-shield/dist/nonPersonalFields.js';
 
 import {
   HAIKU_SUGGEST_MIN_CONFIDENCE,
@@ -76,7 +76,7 @@ export const PERSON_SCOPE_TARGET_ALLOWLIST: ReadonlySet<string> = new Set([
   'res.country.state',
   'res.currency',
 ]);
-/** The privacy guard's setup keys. */
+/** The privacy shield's setup keys. */
 export const AUTO_APPROVE_ENABLED_KEY = 'auto_approve_non_personal';
 export const AUTO_APPROVE_CONFIDENCE_KEY = 'auto_approve_confidence';
 /** Most fields one recompute pass auto-approves. */
@@ -173,7 +173,7 @@ export function parseAutoApproveConfidence(raw: unknown): number {
   return Math.min(AUTO_APPROVE_MAX_CONFIDENCE, Math.max(AUTO_APPROVE_MIN_CONFIDENCE, n));
 }
 
-/** The settings from the privacy guard's config record. */
+/** The settings from the privacy shield's config record. */
 export function autoApproveSettingsOf(config: Readonly<Record<string, unknown>> | undefined): AutoApproveSettings {
   return {
     enabled: parseAutoApproveEnabled(config?.[AUTO_APPROVE_ENABLED_KEY]),
@@ -204,7 +204,7 @@ export function isFullCleanVet(sample: SampleVerdictSummary | null | undefined):
 /**
  * Re-vetting an EXISTING auto-approval: does this pass's vet leave the
  * stored one standing? Only when it is inconclusive — clean over fewer than
- * `AUTO_APPROVE_MIN_SAMPLE` values (the guard buffered few) or C1
+ * `AUTO_APPROVE_MIN_SAMPLE` values (the shield buffered few) or C1
  * `unavailable` (an outage) — AND the stored vet is a full clean one. An
  * identity hit, a C1 hit or a near-miss is never inconclusive: it revokes at
  * any sample size. Without a full stored vet the fresh one decides (and

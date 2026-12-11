@@ -22,7 +22,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { TOOL_ERROR_PREFIX, withheldToolErrorNotice } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { createPrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import {
   guardControlFlowResult,
@@ -164,7 +164,7 @@ describe('looksExceptionShaped — hints stay readable', () => {
 describe('guardControlFlowResult — the real provider would leave the name', () => {
   it('withholds a detail line, a keyword record and a Go record whole', async () => {
     const privacy = createPrivacyTurnHandle({
-      service: createPrivacyGuardService(),
+      service: createPrivacyShieldService(),
       sessionId: 's-shape',
       turnId: 't-shape',
     });

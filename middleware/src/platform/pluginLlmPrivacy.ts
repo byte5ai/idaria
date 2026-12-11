@@ -4,7 +4,7 @@
  * (tool inputs are restored before a handler runs, #1544) and could hand them
  * to a model unmasked (docs/security-architecture.md §6f).
  *
- * Inside a guarded turn (`turnContext.privacyHandle` present) the wire-bound
+ * Inside a shielded turn (`turnContext.privacyHandle` present) the wire-bound
  * texts of the request — system prompt and every message — go through the
  * same two steps the turn's own prompt takes:
  *   1. the values this turn already masked are replaced by their surrogates
