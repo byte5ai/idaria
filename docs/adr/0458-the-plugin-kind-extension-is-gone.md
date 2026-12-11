@@ -61,7 +61,10 @@ Chosen option: **A**.
    - **load:** the catalog keeps which retired kind a rejected package declared
      (`PluginCatalog.retiredKindOf`). At boot `blockRetiredAgentPlugins` records an installed
      one as `errored` with the activation code `kind_retired`; a reactivation ends in the same
-     code. The message names the kinds to update to.
+     code. The message names the kinds to update to. An entry that is `inactive` keeps its
+     status: the store reports `kind_retired` for it from its kind (`retiredKindReadiness`),
+     and the block is not written, because lifting it would start a plugin that was stood
+     down. The same holds for an inactive plugin of kind `agent`.
    - **upload:** `422 package.retired_kind` with `params.kind`, instead of
      `package.manifest_invalid`.
    - **install:** `422 install.retired_kind` with `details.kind`, instead of
@@ -73,8 +76,12 @@ Chosen option: **A**.
    would start the code of the retired one, with the built-in manifest and its rights. So the
    id has no catalog entry at all while a package of a retired kind exists under it, in
    whatever order the sources list them: nothing of the id is activated, and it holds no
-   right of a built-in package. The built-in package runs again once the retired one is
-   removed (uninstall it in the store).
+   right of a built-in package. The built-in package runs again once the retired package is
+   gone from the uploaded store. That takes two steps: uninstall the plugin
+   (`InstallService.uninstall` removes the registry entry, its config, secrets and grants, and
+   leaves the package), then remove the package (`DELETE /packages/:id`, refused with
+   `package.still_installed` before the uninstall). The built-in plugin is then installed
+   from the store or by the next start, with its defaults.
 4. **The store lists it.** The catalog keeps what the rejected manifest declares
    (`RetiredKindPackage.declared`), parsed with the first successor kind in place of the
    retired one. It is in no catalog entry; the store reads it to show the package, and the
@@ -90,7 +97,8 @@ Chosen option: **A**.
    - the block `kind_retired` is lifted as soon as the catalog holds the new version with a
      kind the kernel runs, and the plugin is started in the same request
      (`PackageUploadService.liftRetiredKindBlock`). A breaker latched by failed starts and
-     every other block stay as they are;
+     every other block stay as they are, and a plugin that was `inactive` is updated and
+     stays inactive;
    - config and secrets stay;
    - kernel-capability grants, the direct-message grant, MCP tool grants and access-scope
      bindings survive for what **both** versions declare, as in every update. What only the
@@ -121,7 +129,8 @@ Chosen option: **A**.
   what it has today; the "Legacy" chip for these records needs `retired_kind` and follows in
   `byte5ai/idaria-admin`.
 - 🔴 **Bad:** a built-in plugin whose id a retired uploaded package sits on does not run
-  until that package is removed. Running the built-in one from its own path was the
+  until that package is removed, and it comes back without the config, secrets and grants
+  stored under the id, because the uninstall that has to come first removes them. Running the built-in one from its own path was the
   alternative; it needs every runtime to resolve a package by the catalog entry instead of by
   id, which is a larger change than this decision.
 - ⚪ **Neutral:** the stand-in `kind` on the store record is a successor kind, which an LLM

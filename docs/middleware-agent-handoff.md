@@ -14619,7 +14619,10 @@ und ohne Doppel-Lesen.
 - **Laden:** `PluginCatalog.load` merkt sich für ein abgelehntes Paket, welches entfernte Kind
   es deklariert (`loadRetiredKindManifest`, `PluginCatalog.retiredKindOf`).
   `blockRetiredAgentPlugins` setzt ein installiertes beim Boot auf `errored` mit
-  `kind_retired`; die Meldung nennt die Nachfolger-Kinds. Reaktivierung und Update enden im
+  `kind_retired`; die Meldung nennt die Nachfolger-Kinds. Ein Eintrag mit Status `inactive`
+  (auch Kind `agent`) bleibt `inactive` und bekommt die Sperre nicht, sonst würde die
+  Reparatur ein abgeschaltetes Plugin starten; der Store meldet für ihn trotzdem
+  `errored`/`kind_retired` (`retiredKindReadiness` in `plugins/readiness.ts`). Reaktivierung und Update enden im
   selben Code (`noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind)` in
   `index.ts`).
 - **Die Id ist gesperrt:** solange unter einer Id ein Paket eines entfernten Kinds liegt, hat
@@ -14628,7 +14631,12 @@ und ohne Doppel-Lesen.
   hochgeladene zuerst (`ToolPluginRuntime.resolvePackagePath`, `bootstrap.ts`,
   `DynamicChannelPluginResolver.packagePathOf`); ein Eintrag des Built-in-Pakets würde den
   Code des abgelehnten Pakets mit Built-in-Rechten starten. Das Built-in-Paket läuft wieder,
-  sobald das alte Paket deinstalliert ist.
+  sobald das alte Paket aus dem Upload-Store entfernt ist. Das sind zwei Schritte:
+  deinstallieren (`InstallService.uninstall` entfernt Registry-Eintrag, Config, Secrets und
+  Grants, lässt das Paket aber liegen; mit Abhängigen `409 install.has_dependents`), dann das
+  Paket entfernen (`DELETE /packages/:id`, vor der Deinstallation `409
+  package.still_installed`). Danach das Built-in-Plugin im Store installieren oder neu
+  starten; es beginnt mit seinen Defaults.
 - **Store zeigt es:** der Katalog behält, was das abgelehnte Manifest deklariert
   (`RetiredKindPackage.declared`, gelesen mit dem ersten Nachfolger-Kind, in keinem
   Katalog-Eintrag). `routes/store.ts` (`retiredKindEntryOf`, `retiredKindEntries`) baut daraus
@@ -14643,7 +14651,8 @@ und ohne Doppel-Lesen.
   die Regel „ein Grant bleibt nur für das, was beide Versionen deklarieren“ gelten wie sonst
   (Kernel-Capabilities, Direktnachrichten, MCP-Tools, Access-Scope-Bindings).
   `liftRetiredKindBlock` hebt die Sperre `kind_retired` auf, sobald der Katalog die neue
-  Version mit einem lauffähigen Kind führt; danach startet `onPackageReady` das Plugin. Ist
+  Version mit einem lauffähigen Kind führt; danach startet `onPackageReady` das Plugin. Ein
+  Plugin, das `inactive` war, wird aktualisiert und nicht gestartet. Ist
   das alte Manifest auch sonst unlesbar, zählt das Update als Neuinstallation und alle Grants
   der Id werden entfernt. Config und Secrets bleiben immer.
 - **Upload:** `422 package.retired_kind` mit `params.kind` (`retiredKindViolation` in

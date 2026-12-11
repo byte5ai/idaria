@@ -386,8 +386,22 @@ and for plugin authors who still declare it.
 - **An uploaded package of kind `extension` under the id of a built-in plugin** blocks that
   id: neither it nor the built-in plugin starts, and the plugin shows `kind_retired`. This can
   only happen if the id was uploaded before it became built-in or with
-  `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. Uninstall the uploaded package; the built-in plugin
-  runs again after the next start.
+  `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. To get the built-in plugin back:
+  1. Note the plugin's settings. The uninstall removes its configuration, secrets and grants,
+     and the built-in plugin starts with its defaults.
+  2. Uninstall the plugin. If other installed plugins depend on it, the uninstall is refused
+     with 409 `install.has_dependents`; uninstall those first.
+  3. Remove the package in the store ("remove package", `DELETE /packages/:id`). The
+     uninstall alone leaves the package in place and the id stays blocked, also after a
+     restart. Removing it while the plugin is installed is refused with 409
+     `package.still_installed`.
+  4. Install the built-in plugin from the store, or restart the middleware, then enter the
+     settings and give the grants again.
+  Uploading a current version instead is not possible under such an id
+  (`package.id_conflict_bundled`) unless `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1` is set.
+- **A plugin of kind `extension` that was inactive** (a second embedding or transcription
+  provider that was switched off) stays inactive. The store shows it with `kind_retired`
+  like the others; installing the current version updates it and does not start it.
 - **Upload and install** of a package of kind `extension` still answer
   `422 package.retired_kind` and `422 install.retired_kind` (with the kind in `params.kind` /
   `details.kind`); the message now names the kinds to declare instead.
