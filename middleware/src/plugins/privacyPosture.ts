@@ -11,6 +11,7 @@ import {
 
 import type { InstalledRegistry } from './installedRegistry.js';
 import type { PluginCatalog } from './manifestLoader.js';
+import { PRIVACY_MODE_SUCCESSOR_VALUE, RETIRED_PRIVACY_MODE_VALUE } from './safetyPluginRename.js';
 
 /**
  * The instance's Privacy Shield posture, for admins (#1507, #1508).
@@ -255,6 +256,14 @@ export function checkPrivacyConfigValue(
   value: unknown,
 ): PrivacyConfigCheck {
   if (key === PRIVACY_MODE_CONFIG_KEY) {
+    // The former name of the default mode is refused by name, so a client that
+    // still sends it learns what to send instead.
+    if (value === RETIRED_PRIVACY_MODE_VALUE) {
+      return {
+        ok: false,
+        message: `${PRIVACY_MODE_CONFIG_KEY} '${RETIRED_PRIVACY_MODE_VALUE}' was renamed to '${PRIVACY_MODE_SUCCESSOR_VALUE}'`,
+      };
+    }
     return (PRIVACY_MODE_VALUES as readonly unknown[]).includes(value)
       ? { ok: true, value }
       : {

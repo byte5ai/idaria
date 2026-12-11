@@ -20,6 +20,7 @@ import { EvidenceJudge } from './evidenceJudge.js';
 import { GraphEvidenceFetcher } from './graphEvidenceFetcher.js';
 import { FactCheckPipeline } from './factCheckPipeline.js';
 import { FactCheckStore } from './factCheckStore.js';
+import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
 
 /**
  * @idaria/fact-check — plugin entry point.
@@ -125,6 +126,9 @@ async function resolveFactCheckProvider(
 export async function activate(
   ctx: PluginContext,
 ): Promise<FactCheckPluginHandle> {
+  // A key that still carries the plugin's former name is refused by name, not
+  // ignored: ignoring `enabled`/`mode` would switch an enforcing check off.
+  assertNoRetiredConfigKey((key) => ctx.config.get<unknown>(key));
   const enabledFlag = (ctx.config.get<string>('fact_check_enabled') ?? '')
     .trim()
     .toLowerCase();

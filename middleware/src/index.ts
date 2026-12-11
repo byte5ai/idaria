@@ -530,6 +530,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
+import { migrateSafetyPluginFiles, migrateSafetyPluginVault } from './plugins/safetyPluginRename.js';
 import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
@@ -1653,6 +1654,16 @@ async function main(): Promise<void> {
 
   const secretVault = new FileSecretVault(VAULT_PATH, masterKey.key);
   await secretVault.load();
+  // The Privacy Shield and fact check plugins got new ids: their vault scopes
+  // move before anything reads the vault, their registry entries and
+  // uninstall marks before the registry loads (`safetyPluginRename.ts`).
+  // Without this both would be seeded as fresh installs: protection off.
+  await migrateSafetyPluginVault(secretVault, (m) => { console.log(m); });
+  await migrateSafetyPluginFiles({
+    installedRegistryPath: INSTALLED_REGISTRY_PATH,
+    builtInOptOutsPath: builtInOptOutsPathFor(INSTALLED_REGISTRY_PATH),
+    log: (m) => { console.log(m); },
+  });
 
   // Session signing key lives in the vault (`core:auth` scope). First boot
   // generates; every subsequent boot reuses the same key so outstanding
