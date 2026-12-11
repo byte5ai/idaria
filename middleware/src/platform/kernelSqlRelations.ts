@@ -23,6 +23,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   '_routine_migrations',
   'admin_audit',
   'agent_archetypes',
+  'agent_blueprints',
   'agent_availability_principals',
   'agent_channel_identities',
   'agent_channel_policies',
@@ -31,6 +32,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'agent_credential_grants',
   'agent_default_entries',
   'agent_default_entries_refuse_facilitator',
+  'agent_default_entries_refuse_moderator',
   'agent_identities',
   'agent_working_modes',
   // Name of the time before ADR 0460: the file that created it is still in the
@@ -60,6 +62,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'agents',
   'agents_guard_tombstone',
   'agents_refuse_archetype_change',
+  'agents_refuse_blueprint_change',
   'agents_refuse_kind_change',
   'agents_sync_kind_archetype',
   'attachment_scope_bindings',
