@@ -57,7 +57,7 @@ import {
   type BoundProbe,
   type ConnectionProbeOutcome,
 } from './connectionProbe.js';
-import { describeActivationFailure } from './activationFailure.js';
+import { describeActivationFailure, isAdministratorBlockedActivation } from './activationFailure.js';
 import {
   ActivationNotAllowedError,
   ActivationLeases,
@@ -429,6 +429,13 @@ export class ToolPluginRuntime {
           }
           // ADR-0423 — waits for the operator, not for three boots.
           if (err instanceof UpdateConfirmationRequiredError) {
+            await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
+            continue;
+          }
+          // ADR 0462 — a retired config key waits for the administrator; it
+          // is named at once, not after three boots. Checked again at the
+          // next boot (see retryErroredPlugins).
+          if (isAdministratorBlockedActivation(err)) {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
           }

@@ -50,6 +50,7 @@ const ACTIVATION_ERROR_CODES: ReadonlySet<string> = new Set<ActivationErrorCode>
   'database_not_available',
   'kind_retired',
   'manifest_name_retired',
+  'config_key_retired',
   'update_confirmation_required',
   'person_data_invalid',
   'unknown',
@@ -83,6 +84,9 @@ const BY_NAME: Readonly<Record<string, ActivationErrorCode>> = {
   RetiredPluginKindError: 'kind_retired',
   // ADR 0460/0461/0462 — the installed package's manifest uses a retired name.
   RetiredManifestNameError: 'manifest_name_retired',
+  // ADR 0462 — the plugin's stored configuration carries a key that was
+  // renamed; the plugin refuses to start until the key is gone.
+  RetiredConfigKeyError: 'config_key_retired',
   UpdateConfirmationRequiredError: 'update_confirmation_required',
   // ADR 0426 — the manifest's person-data declaration is malformed.
   PluginPersonDataError: 'person_data_invalid',
@@ -131,6 +135,19 @@ export function describeActivationFailure(
 ): ActivationFailure {
   const message = (err instanceof Error ? err.message : String(err)) || emptyFallback;
   return { message, code: classifyActivationError(err) };
+}
+
+/**
+ * A failure that waits for the administrator, not for a retry: recorded as
+ * blocked at once instead of counting three failed boots, during which the
+ * entry would read `active` although the plugin does not run. The next boot
+ * checks again (`bootstrap.ts`, `retryErroredPlugins`).
+ *
+ * ADR 0462 — a retired config key. By `name`, for the reason given at the top
+ * of this file.
+ */
+export function isAdministratorBlockedActivation(err: unknown): boolean {
+  return classifyActivationError(err) === 'config_key_retired';
 }
 
 /** Normalise what a caller handed `markActivationFailed`/`…Blocked`. */

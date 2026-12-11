@@ -14810,6 +14810,11 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
   `LONG_RUNNING_HELPER_TOOLS`; Config-Key `helper_model`. Ein alter Name wird nicht still
   ignoriert: `src/retiredHelperEnv.ts` lässt `loadConfig` scheitern,
   `packages/harness-orchestrator/src/retiredConfigKeys.ts` die Aktivierung des Orchestrators.
+  Der Konfig-Schlüssel stoppt also nicht den Boot (ADR 0046): `activate()` prüft ihn als
+  erste Anweisung, die Tool-Runtime trägt das Plugin sofort als blockiert mit dem
+  Aktivierungscode `config_key_retired` ein (`isAdministratorBlockedActivation`,
+  `activationFailure.ts`), `retryErroredPlugins` prüft bei jedem Start neu. Bis der Schlüssel
+  weg ist, läuft der Kernel ohne Agent-Runtime (`chat DISABLED`).
 - **Entfernt:** der `ctx`-Accessor, mit dem ein Plugin einen Agenten fragte, seine vier
   Fehlerklassen, die Manifest-Permission dazu und das reservierte Dienstnamen-Präfix. Ein
   Manifest mit der Permission wird beim Laden mit Namen abgelehnt, ein Upload mit

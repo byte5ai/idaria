@@ -439,9 +439,17 @@ image.
 
   The refusal reads `Invalid configuration: - SUB_AGENT_MODEL: renamed to HELPER_MODEL (ADR 0462)…`.
 - **Orchestrator config key.** A stored `sub_agent_model` in the configuration of
-  `@idaria/orchestrator` stops its activation with `RetiredConfigKeyError`; set `helper_model`
-  and remove the old key. No manifest ever declared the key, so only a hand-edited
-  configuration is affected.
+  `@idaria/orchestrator` does **not** stop the kernel (it is not an environment variable; a
+  plugin that fails to start never stops the boot). What happens instead: the kernel starts,
+  the agent runtime refuses its activation before it publishes anything, and the plugin is
+  recorded at once as not started with the code `config_key_retired` and the message
+  `config key 'sub_agent_model' was renamed to 'helper_model' (ADR 0462). Set 'helper_model'
+  and remove 'sub_agent_model' from the configuration of @idaria/orchestrator`. Until then
+  no agent answers: the log says `chat DISABLED — chatAgent@1 not published`, the Operator
+  UI and every other route work. Set `helper_model`, remove the old key from the stored
+  configuration and restart; the kernel checks again at every start and the plugin runs as
+  soon as the key is gone. No manifest ever declared the key and no screen writes it, so
+  only a hand-edited configuration is affected.
 - **Plugins: `@idaria/plugin-api` is 2.0.0.** This kernel installs or updates a plugin only if
   its `compat.core` admits 2.x (`">=2.0 <3.0"`); the usual `">=1.0 <2.0"` is refused with
   `409 package.incompatible_core`. Installed plugins keep running. Update every plugin from the

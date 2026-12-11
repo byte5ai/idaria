@@ -1241,6 +1241,11 @@ export type ActivationErrorCode =
   // omission or template key), so the package is not loaded. The detail says
   // what to change; a version with the corrected manifest replaces it.
   | 'manifest_name_retired'
+  // ADR 0462 — the stored configuration of the plugin still carries a key
+  // that was renamed (the former helper-model key of the agent runtime). The plugin
+  // does not start; the detail names the key to set instead. Checked again
+  // at every start.
+  | 'config_key_retired'
   // ADR-0423 — the version would stop declaring a tool `conductor_only` (its
   // tool would reach agents) and no operator confirmed that yet.
   | 'update_confirmation_required'

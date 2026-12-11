@@ -119,6 +119,17 @@ where a package comes in).
   (`src/retiredHelperEnv.ts`). The kernel does not boot.
 - *Config key.* A stored `sub_agent_model` in the orchestrator's configuration throws
   `RetiredConfigKeyError` at its activation (`retiredConfigKeys.ts`), naming `helper_model`.
+  This is a refused activation, not a refused boot: the key lives in a plugin's stored
+  configuration, and a plugin that does not start never stops the kernel (ADR 0046). The
+  outcome is explicit instead. The check is the first statement of `activate()`, so nothing
+  is published; the tool runtime records the plugin as blocked at once with the activation
+  code `config_key_retired` and that message, not after three failed boots during which the
+  entry would read `active`; and `retryErroredPlugins` clears the record at every boot, so
+  the plugin is checked again and runs once the key is gone. Without the agent runtime the
+  kernel is up and no agent answers. Accepted because no manifest declared the key and no
+  screen writes it; an exit of the process over a plugin's configuration would take the
+  Operator UI away from the administrator who has to repair it
+  (`test/retiredConfigKeyActivate.test.ts`, `test/retiredConfigKeyActivation.test.ts`).
 - *Manifest.* A manifest that declares `permissions.subAgents` is rejected: the loader logs
   `manifest rejected: plugin '<id>': 'permissions.subAgents' was removed with plugin-api 2.0.0 …`
   and creates no catalog entry; an upload answers `422 package.retired_permission` with

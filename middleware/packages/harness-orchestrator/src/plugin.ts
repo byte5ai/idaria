@@ -598,6 +598,13 @@ export async function activate(
 ): Promise<OrchestratorPluginHandle> {
   ctx.log('activating orchestrator plugin');
 
+  // ADR 0462 — a stored config that still carries a retired key refuses
+  // activation by name; it is not read as its successor. First, before
+  // anything is built or published: a refused activation leaves nothing
+  // behind. The kernel records it as blocked with `config_key_retired`
+  // (`activationFailure.ts`) and goes on booting without the agent runtime.
+  assertNoRetiredConfigKey((key) => ctx.config.get<unknown>(key));
+
   // Build the configured LLM provider (default Anthropic) from the vault —
   // shared across every Agent built from this plugin. The factory reads the
   // provider-namespaced key (with the legacy fallback for Anthropic); undefined
@@ -1407,9 +1414,6 @@ export async function activate(
     sharedMcpInput: true,
     attachmentReader,
   };
-  // ADR 0462 — a stored config that still carries a retired key refuses
-  // activation by name; it is not read as its successor.
-  assertNoRetiredConfigKey((key) => ctx.config.get<unknown>(key));
   // Per-turn Sonnet/Opus routing (opt-in). When `orchestrator_model_routing`
   // is true, a Haiku classifier picks the model per turn: simple → Sonnet,
   // complex → Opus. Models default to the existing orchestrator/helper/

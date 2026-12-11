@@ -281,6 +281,13 @@ function maybeTransientErrorReason(entry: InstalledAgent): string | null {
   if (entry.last_activation_error_code === 'database_not_available') {
     return `last activation failed on the plugin's own database; checking it again: "${err}"`;
   }
+  // ADR 0462 — the plugin refused to start over a retired config key. The
+  // cause lies in its stored configuration, which nothing else here watches,
+  // so it is checked again on every boot and blocks again at once while the
+  // key is still there.
+  if (entry.last_activation_error_code === 'config_key_retired') {
+    return `last activation was refused over a retired config key; checking it again: "${err}"`;
+  }
   if (TRANSIENT_ACTIVATION_ERROR_RE.test(err)) {
     return `last_activation_error looks transient (infra dependency unreachable): "${err}"`;
   }

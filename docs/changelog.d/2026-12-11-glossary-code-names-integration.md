@@ -11,6 +11,10 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
   `install.retired_manifest_name` at install, with field, old name and new name. An installed
   plugin with such a manifest is recorded at boot as `errored` with the new activation code
   `manifest_name_retired`; uploading a corrected version lifts that and starts it.
+- **A stored `sub_agent_model`** leaves the kernel running and the agent runtime
+  (`@idaria/orchestrator`) blocked at once with the new activation code `config_key_retired`
+  and a message naming `helper_model`; the next start tries again, so removing the key is
+  enough.
 - **Docs:** `compat.core` examples say `">=2.0 <3.0"` and state the rule.
 - `KERNEL_SQL_RELATIONS` keeps `agent_persona_skills` and `agent_subagents` (migrations 0006
   and 0003 still create them).
