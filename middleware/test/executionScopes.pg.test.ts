@@ -33,6 +33,7 @@ import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
+import { withChatNames } from './_helpers/chatRenamedSql.js';
 import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -105,8 +106,9 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
     await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
-    // The CI schema job applies everything twice.
-    await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0073_execution_scopes.sql'), 'utf8'));
+    // The CI schema job applies everything twice. 0073 is left out of that
+    // pass since core 0161 renamed the reservation table it creates
+    // (`scripts/migration-reapply-skips.mjs`, test/migrationReapplySkips.test.ts).
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0074_execution_authorization_emission.sql'), 'utf8'));
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0076_execution_grants.sql'), 'utf8'));
     const config = new ConfigStore(pool);
@@ -1234,7 +1236,8 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const stale = await discussion('pending_expired');
       const orphan = await discussion('none');
       const facilitation = await activeProcess();
-      const sql = await readFile(resolve(MIGRATIONS_DIR, MIGRATION), 'utf8');
+      // 0078 ran before the rename on an instance; its statement is read with today's names.
+      const sql = withChatNames(await readFile(resolve(MIGRATIONS_DIR, MIGRATION), 'utf8'));
       await pool.query(sql);
       await pool.query(sql); // idempotent
       assert.deepEqual(

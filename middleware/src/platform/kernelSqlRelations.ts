@@ -110,6 +110,20 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'conductor_workflow_incidents',
   'conductor_workflow_versions',
   'conductor_workflows',
+  // Wave R3 — the former names of the chat relations (core 0161, knowledge-graph
+  // 0043). The applied migrations still create them before the rename, so they
+  // stay closed to plugin SQL.
+  'conversation_link_requests',
+  'conversation_message_events',
+  'conversation_message_subscriptions',
+  'conversation_process_messages',
+  'conversation_reservations',
+  'conversation_agent_presence',
+  'conversation_team_invites',
+  'conversation_room_access',
+  'notify_conversation_message_subscriptions_changed',
+  'observed_conversation_invites',
+  'teams_conversation_refs',
   'chat_link_requests',
   'chat_message_events',
   'chat_message_subscriptions',

@@ -7,14 +7,14 @@ import { Pool } from 'pg';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 /**
- * KG migration 0031 — teams_chat_refs canonical home + per-bot key.
+ * KG migration 0031 — teams_conversation_refs canonical home + per-bot key.
  *
  * The table's original DDL (graph migration "0009", #841) landed in
  * `src/services/graph/migrations/` — a directory nothing applies since graph
  * migrations were consolidated into the @idaria/knowledge-graph-neon series.
  * 0031 is the rescue (CREATE in the series that runs) plus the multi-bot
  * re-key: `bot_app_id TEXT NOT NULL DEFAULT ''` with a composite primary key
- * `(chat_id, bot_app_id)`, where `''` is the legacy/default bot.
+ * `(conversation_id, bot_app_id)`, where `''` is the legacy/default bot.
  *
  * What this suite proves, against a real Postgres:
  *   1. Fresh apply creates the composite-key shape.
@@ -22,7 +22,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  *      the rows, backfills `bot_app_id = ''`, and re-keys the PK.
  *   3. The migration is idempotent — a second apply is a no-op, not a 42710.
  *   4. The composite key does what the multi-bot ref store needs: the same
- *      chat can hold one row per bot.
+ *      conversation can hold one row per bot.
  *
  * Isolation follows mcpDelegationBackfillMigration.pg.test.ts: a dedicated
  * schema per run, `search_path` pinned as a connection option, and the
@@ -30,7 +30,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  */
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'teamsChatRefsMigration',
+  label: 'teamsConversationRefsMigration',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'DATABASE_URL'],
   timeoutMs: 1_500,
 });
@@ -67,14 +67,14 @@ async function pkColumns(pool: Pool): Promise<string[]> {
        FROM pg_constraint c
        JOIN unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON TRUE
        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-      WHERE c.conrelid = 'teams_chat_refs'::regclass
+      WHERE c.conrelid = 'teams_conversation_refs'::regclass
         AND c.contype = 'p'
       ORDER BY k.ord`,
   );
   return res.rows.map((r) => r.attname);
 }
 
-describe('migration 0031 — teams_chat_refs (pg)', { skip: !pgAvailable }, () => {
+describe('migration 0031 — teams_conversation_refs (pg)', { skip: !pgAvailable }, () => {
   let admin: Pool;
   let pool: Pool;
 
@@ -94,22 +94,22 @@ describe('migration 0031 — teams_chat_refs (pg)', { skip: !pgAvailable }, () =
     const sql = await migrationSql();
     await pool.query(sql);
     await pool.query(sql); // second apply must be a no-op, not 42710
-    assert.deepEqual(await pkColumns(pool), ['chat_id', 'bot_app_id']);
+    assert.deepEqual(await pkColumns(pool), ['conversation_id', 'bot_app_id']);
   });
 
   it('upgrades the legacy shape: rows kept, bot_app_id backfilled to the default-bot sentinel, PK re-keyed', async () => {
-    await pool.query('DROP TABLE teams_chat_refs');
+    await pool.query('DROP TABLE teams_conversation_refs');
     // The exact shape the orphaned 0009 file (or a hand-created rescue) left behind.
     await pool.query(`
-      CREATE TABLE teams_chat_refs (
-        chat_id TEXT PRIMARY KEY,
+      CREATE TABLE teams_conversation_refs (
+        conversation_id TEXT PRIMARY KEY,
         ref             JSONB NOT NULL,
         teams_type      TEXT,
         updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
       );
     `);
     await pool.query(
-      `INSERT INTO teams_chat_refs (chat_id, ref, teams_type)
+      `INSERT INTO teams_conversation_refs (conversation_id, ref, teams_type)
        VALUES ('19:legacy@thread.v2', '{"serviceUrl":"https://smba.trafficmanager.net/de/"}', 'channel')`,
     );
 
@@ -117,19 +117,19 @@ describe('migration 0031 — teams_chat_refs (pg)', { skip: !pgAvailable }, () =
     await pool.query(sql);
     await pool.query(sql); // idempotent over the upgraded shape too
 
-    assert.deepEqual(await pkColumns(pool), ['chat_id', 'bot_app_id']);
+    assert.deepEqual(await pkColumns(pool), ['conversation_id', 'bot_app_id']);
     const row = await pool.query(
-      `SELECT bot_app_id FROM teams_chat_refs WHERE chat_id = '19:legacy@thread.v2'`,
+      `SELECT bot_app_id FROM teams_conversation_refs WHERE conversation_id = '19:legacy@thread.v2'`,
     );
     assert.equal(row.rowCount, 1, 'legacy row must survive the upgrade');
     assert.equal(row.rows[0]?.bot_app_id, '', "legacy row must carry the default-bot sentinel ''");
   });
 
-  it('composite key holds one row per bot for the same chat', async () => {
+  it('composite key holds one row per bot for the same conversation', async () => {
     const upsert = `
-      INSERT INTO teams_chat_refs (chat_id, bot_app_id, ref)
+      INSERT INTO teams_conversation_refs (conversation_id, bot_app_id, ref)
       VALUES ($1, $2, $3)
-      ON CONFLICT (chat_id, bot_app_id)
+      ON CONFLICT (conversation_id, bot_app_id)
       DO UPDATE SET ref = EXCLUDED.ref, updated_at = now()`;
     const ref = (tag: string) => ({ serviceUrl: `https://smba.trafficmanager.net/de/${tag}` });
 
@@ -139,8 +139,8 @@ describe('migration 0031 — teams_chat_refs (pg)', { skip: !pgAvailable }, () =
     await pool.query(upsert, ['19:legacy@thread.v2', 'aaaaaaaa-1111-2222-3333-444444444444', ref('bot-a2')]);
 
     const rows = await pool.query<{ bot_app_id: string; ref: { serviceUrl: string } }>(
-      `SELECT bot_app_id, ref FROM teams_chat_refs
-        WHERE chat_id = '19:legacy@thread.v2' AND bot_app_id <> ''
+      `SELECT bot_app_id, ref FROM teams_conversation_refs
+        WHERE conversation_id = '19:legacy@thread.v2' AND bot_app_id <> ''
         ORDER BY bot_app_id`,
     );
     assert.equal(rows.rowCount, 2);

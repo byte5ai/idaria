@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { QuestionCard } from '@idaria/plugin-api';
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { PgOpenCardQuestionStore } from '../src/channels/openCardQuestions.js';
@@ -47,6 +48,8 @@ describe('open card questions (pg, migration 0101)', { skip: !pgAvailable }, () 
     const sql = await readFile(MIGRATION, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    // The store reads today's column name (core 0161).
+    await applyChatRename(pool);
     store = new PgOpenCardQuestionStore(pool);
   });
 

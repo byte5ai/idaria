@@ -19,6 +19,7 @@ import { createOperatorDirectSendService } from '../src/channels/operatorDirectS
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import type { DirectMessagePolicy } from '../src/channels/operatorDirectSend/policy.js';
 import { PostgresSendLogStore, type NewSendRow } from '../src/channels/operatorDirectSend/sendLog.js';
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -69,6 +70,8 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
     const sql = await readFile(MIGRATION, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    // The send log reads today's column name (core 0161).
+    await applyChatRename(pool);
     grants = new PostgresDirectMessageGrantStore(pool);
     log = new PostgresSendLogStore(pool);
   });

@@ -17,6 +17,7 @@ import { Pool } from 'pg';
 
 import { AgentConfigRevisionConflictError as StoreRevisionConflictError } from '@idaria/orchestrator';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
@@ -62,6 +63,8 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The stores read today's table and column names (core 0161).
+    await applyChatRename(pool);
     teams = new AgentTeamStore(pool);
     config = new ConfigStore(pool);
   });

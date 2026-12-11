@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
@@ -60,6 +61,8 @@ describe('agent credential grants (pg, migration 0125)', { skip: !pgAvailable },
     // Idempotent: the CI schema job applies everything twice.
     await pool.query(migration);
     await pool.query(migration);
+    // The delivery store reads today's column name (core 0161).
+    await applyChatRename(pool);
     grants = new PostgresAgentCredentialGrantStore(pool);
     deliveries = new PostgresCredentialAskDeliveryStore(pool);
   });

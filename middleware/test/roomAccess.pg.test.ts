@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
@@ -58,6 +59,8 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The stores read today's table and column names (core 0161).
+    await applyChatRename(pool);
     // Count the statements the store sends (one batch per cover).
     const counting = new Proxy(pool, {
       get(target, prop, receiver) {

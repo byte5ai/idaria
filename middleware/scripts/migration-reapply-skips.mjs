@@ -22,6 +22,13 @@
  * names `<old>` as a whole word is superseded: it is skipped on re-apply.
  * A new rename only needs its declaration; no list to maintain.
  *
+ * A renamed table is declared the same way:
+ *
+ *   -- renames-table: <old> <new>
+ *
+ * An earlier file that names the old table would re-create it beside the
+ * renamed one (`CREATE TABLE IF NOT EXISTS`), so it is superseded too.
+ *
  *   node scripts/migration-reapply-skips.mjs <migrations-dir>...
  *
  * prints the superseded files, one path per line, as given plus file name.
@@ -31,6 +38,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DECLARATION = /^--\s*renames-column:\s*([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s+([a-z_][a-z0-9_]*)\s*$/gim;
+const TABLE_DECLARATION = /^--\s*renames-table:\s*([a-z_][a-z0-9_]*)\s+([a-z_][a-z0-9_]*)\s*$/gim;
 
 /** Superseded file names (not paths) of one migrations directory, sorted. */
 export function supersededMigrations(dir) {
@@ -38,7 +46,11 @@ export function supersededMigrations(dir) {
   const texts = new Map(files.map((f) => [f, readFileSync(path.join(dir, f), 'utf8')]));
   const superseded = new Set();
   for (const [declaring, text] of texts) {
-    for (const [, , oldName] of text.matchAll(DECLARATION)) {
+    const oldNames = [
+      ...[...text.matchAll(DECLARATION)].map((m) => m[2]),
+      ...[...text.matchAll(TABLE_DECLARATION)].map((m) => m[1]),
+    ];
+    for (const oldName of oldNames) {
       const word = new RegExp(`\\b${oldName}\\b`, 'i');
       for (const f of files) {
         if (f < declaring && word.test(texts.get(f))) superseded.add(f);

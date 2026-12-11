@@ -30,6 +30,7 @@ import {
   processOf,
   readAll,
 } from './_helpers/chatMessagesFixture.js';
+import { applyChatRename, withChatNames } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -68,6 +69,8 @@ describe('chatMessages (pg, migrations 0068 and 0075)', { skip: !pgAvailable }, 
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The stores read today's table, column and constraint names (core 0161).
+    await applyChatRename(pool);
   });
 
   after(async () => {
@@ -491,7 +494,8 @@ describe('chatMessages (pg, migrations 0068 and 0075)', { skip: !pgAvailable }, 
     await insert('k6-process', 'fac-1', 'all', false);
     await insert('k6-process-addressed', 'fac-2', 'addressed', false);
 
-    const sql = await readFile(resolve(MIGRATIONS_DIR, '0080_end_first_major_subscriptions.sql'), 'utf8');
+    // 0080 ran before the rename on an instance; its statement is read with today's names.
+    const sql = withChatNames(await readFile(resolve(MIGRATIONS_DIR, '0080_end_first_major_subscriptions.sql'), 'utf8'));
     await pool.query(sql);
     const state = async (): Promise<Record<string, string>> =>
       Object.fromEntries(

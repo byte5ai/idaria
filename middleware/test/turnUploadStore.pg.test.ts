@@ -24,6 +24,7 @@ import type { AttachmentUploadFacts } from '@idaria/orchestrator';
 
 import { PostgresAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
 import { PostgresTurnUploadStore, type ReachQuery } from '../src/turnUploads/store.js';
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -63,6 +64,8 @@ before(async () => {
     // Applied twice, like the schema CI gate does.
     if (file.startsWith('0148')) await pool.query(sql);
   }
+  // The store reads today's column names (core 0161).
+  await applyChatRename(pool);
 });
 
 after(async () => {

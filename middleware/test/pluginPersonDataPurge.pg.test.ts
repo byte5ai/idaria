@@ -22,6 +22,7 @@ import {
   createPluginPersonDataLayer,
   type PluginDataPlan,
 } from '../src/services/pluginPersonDataPurge.js';
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 /**
@@ -152,6 +153,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
     for (const file of ['0013_teams_attachments.sql', '0031_teams_conversation_refs.sql']) {
       await pool.query(await readFile(resolve(GRAPH_MIGRATIONS, file), 'utf8'));
     }
+    // The Teams tables carry today's names (knowledge-graph 0043).
+    await applyChatRename(pool, 'graph');
     store = createPersonDataDeclarationStore(pool);
   });
 

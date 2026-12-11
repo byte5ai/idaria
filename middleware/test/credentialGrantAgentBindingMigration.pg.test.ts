@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -58,6 +59,8 @@ describe('credential grant agent binding (pg, migration 0136)', { skip: !pgAvail
     await pool.query(STUBS);
     // 0125 brings `credential_ask_deliveries`, where a pending ask's agent is.
     await pool.query(await readFile(resolve(MIGRATIONS, '0125_agent_credential_grants.sql'), 'utf8'));
+    // The rows below are written with today's column name (core 0161).
+    await applyChatRename(pool);
     migration = await readFile(resolve(MIGRATIONS, '0136_credential_grant_agent_binding.sql'), 'utf8');
   });
 

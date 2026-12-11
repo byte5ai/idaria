@@ -23,6 +23,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { Pool } from 'pg';
 
+import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { PostgresAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
@@ -56,6 +57,8 @@ describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
     await pool.query(SCHEMA);
     // ADR-0415 — the store writes the upload facts of migration 0148.
     await pool.query(readFileSync(new URL('../migrations/0148_turn_uploads.sql', import.meta.url), 'utf8'));
+    // The store reads today's column name (core 0161).
+    await applyChatRename(pool);
     store = new PostgresAttachmentBindingStore(pool);
   });
 
