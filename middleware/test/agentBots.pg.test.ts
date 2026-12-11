@@ -1,6 +1,6 @@
 /**
- * Migration 0105 `agent_channel_identities`, its store and the routing read
- * (`ConfigStore.listChannelIdentities`) against a real Postgres.
+ * Migration 0105 `agent_bots`, its store and the routing read
+ * (`ConfigStore.listBots`) against a real Postgres.
  *
  * Pinned: Teams rows cannot land here (they live in 0049); a key is stored
  * lowercase and belongs to one agent; one bot per agent and channel; the
@@ -22,12 +22,12 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import {
-  AgentChannelIdentityConflict,
-  createAgentChannelIdentityStore,
-} from '../src/platform/agentChannelIdentityStore.js';
+  AgentBotConflict,
+  createAgentBotStore,
+} from '../src/platform/agentBotStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'agentChannelIdentities',
+  label: 'agentBots',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'DATABASE_URL'],
   timeoutMs: 1_500,
 });
@@ -38,7 +38,7 @@ const SCHEMA = `agentchanident_${String(process.pid)}`;
 const MIRA = '00000000-0000-4000-8000-000000000001';
 const OTTO = '00000000-0000-4000-8000-000000000002';
 
-describe('agent_channel_identities (pg)', { skip: !pgAvailable }, () => {
+describe('agent_bots (pg)', { skip: !pgAvailable }, () => {
   let pool: Pool;
 
   before(async () => {
@@ -58,6 +58,12 @@ describe('agent_channel_identities (pg)', { skip: !pgAvailable }, () => {
     const sql = await readFile(resolve(MIGRATIONS_DIR, '0105_agent_channel_identities.sql'), 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    // 0158 gives the table the name the code reads. It also renames a column
+    // of `mcp_servers`, so that table exists here in its smallest form.
+    await pool.query('CREATE TABLE mcp_servers (id UUID PRIMARY KEY, delegation TEXT)');
+    const rename = await readFile(resolve(MIGRATIONS_DIR, '0158_bot_sign_in_mode_acknowledgement.sql'), 'utf8');
+    await pool.query(rename);
+    await pool.query(rename);
   });
 
   after(async () => {
@@ -66,35 +72,35 @@ describe('agent_channel_identities (pg)', { skip: !pgAvailable }, () => {
   });
 
   beforeEach(async () => {
-    await pool.query('DELETE FROM agent_channel_identities');
+    await pool.query('DELETE FROM agent_bots');
     await pool.query('DELETE FROM agent_teams_identities');
     await pool.query('DELETE FROM agents');
     await pool.query('INSERT INTO agents (id) VALUES ($1), ($2)', [MIRA, OTTO]);
   });
 
   const insertRaw = (agentId: string, type: string, key: string) =>
-    pool.query('INSERT INTO agent_channel_identities (agent_id, channel_type, channel_key) VALUES ($1, $2, $3)', [
+    pool.query('INSERT INTO agent_bots (agent_id, channel_type, channel_key) VALUES ($1, $2, $3)', [
       agentId,
       type,
       key,
     ]);
 
   it('refuses Teams, an uppercase key and an empty key', async () => {
-    await assert.rejects(insertRaw(MIRA, 'teams', '28:abc'), /agent_channel_identities_type_check/);
-    await assert.rejects(insertRaw(MIRA, 'telegram', 'TG:1'), /agent_channel_identities_key_check/);
-    await assert.rejects(insertRaw(MIRA, 'telegram', ''), /agent_channel_identities_key_check/);
+    await assert.rejects(insertRaw(MIRA, 'teams', '28:abc'), /agent_bots_type_check/);
+    await assert.rejects(insertRaw(MIRA, 'telegram', 'TG:1'), /agent_bots_key_check/);
+    await assert.rejects(insertRaw(MIRA, 'telegram', ''), /agent_bots_key_check/);
   });
 
   it('maps both unique rules to a typed conflict', async () => {
-    const store = createAgentChannelIdentityStore(pool);
+    const store = createAgentBotStore(pool);
     await store.insert({ agentId: MIRA, channelType: 'telegram', channelKey: 'tg:1', externalRef: '@mira_bot' });
     await assert.rejects(
       store.insert({ agentId: OTTO, channelType: 'telegram', channelKey: 'tg:1' }),
-      (err: unknown) => err instanceof AgentChannelIdentityConflict && err.reason === 'bot_taken',
+      (err: unknown) => err instanceof AgentBotConflict && err.reason === 'bot_taken',
     );
     await assert.rejects(
       store.insert({ agentId: MIRA, channelType: 'telegram', channelKey: 'tg:2' }),
-      (err: unknown) => err instanceof AgentChannelIdentityConflict && err.reason === 'agent_has_identity',
+      (err: unknown) => err instanceof AgentBotConflict && err.reason === 'agent_has_bot',
     );
     // The same bot key on another channel type is another bot.
     await store.insert({ agentId: OTTO, channelType: 'discord', channelKey: 'tg:1' });
@@ -112,7 +118,7 @@ describe('agent_channel_identities (pg)', { skip: !pgAvailable }, () => {
     );
     await insertRaw(MIRA, 'telegram', 'tg:7000000001');
     await insertRaw(OTTO, 'slack', 'slack-bot:u0123');
-    const rows = await new ConfigStore(pool).listChannelIdentities();
+    const rows = await new ConfigStore(pool).listBots();
     assert.deepEqual(
       rows.map((r) => [r.channelType, r.channelKey, r.agentId]),
       [
@@ -146,7 +152,7 @@ describe('agent_channel_identities (pg)', { skip: !pgAvailable }, () => {
   it("purging an agent removes its bots", async () => {
     await insertRaw(MIRA, 'telegram', 'tg:1');
     await pool.query('DELETE FROM agents WHERE id = $1', [MIRA]);
-    const { rows } = await pool.query('SELECT 1 FROM agent_channel_identities');
+    const { rows } = await pool.query('SELECT 1 FROM agent_bots');
     assert.equal(rows.length, 0);
   });
 });

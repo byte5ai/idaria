@@ -25,7 +25,7 @@ blueprint:
     en: "Moderators"
     de: "Moderatoren"
   description:
-    en: "An impartial moderator of group processes: leads a group through an agreed process (decisions, votes, prioritisations, collecting ideas) to a result the group owns. Serves no particular person, holds no business capabilities and no general memory, and always speaks as its own channel identity."
+    en: "An impartial moderator of group processes: leads a group through an agreed process (decisions, votes, prioritisations, collecting ideas) to a result the group owns. Serves no particular person, holds no business capabilities and no general memory, and always speaks as its own bot."
     de: "Ein unparteiischer Moderator von Gruppenprozessen: führt eine Gruppe durch einen vereinbarten Prozess (Entscheidungen, Abstimmungen, Priorisierungen, Ideensammlungen) zu einem Ergebnis, das der Gruppe gehört. Dient keiner einzelnen Person, hat keine fachlichen Fähigkeiten und kein allgemeines Gedächtnis und spricht immer als eigene Kanalidentität."
   noun: "a moderator"
   omits:
@@ -44,7 +44,7 @@ blueprint:
     tool_grant: "a moderator only gets the tools of its blueprint plugin; other tool grants would make it partial"
     memory: "a moderator has no general memory; its only memory is the record of each moderation"
     default_agent: "a moderator cannot be the default agent; it never answers for or as someone"
-    channel_binding: "a moderator speaks only as its own channel identity; a channel binding would let it answer through another agent's"
+    channel_binding: "a moderator speaks only as its own bot; a channel binding would let it answer through another agent's"
     fast_path: "a moderator does not use the fast lane"
     agent_to_agent: "a moderator neither talks to other agents nor is addressed by them"
     consultation: "a moderator neither consults other agents nor is consulted by them"
@@ -114,10 +114,10 @@ blueprint:
   adds:
     - "conversation_messages"
     - "agent_turn"
-    - "own_identity_send"
+    - "own_bot_send"
     - "session_capabilities"
   requires:
-    - "own_channel_identity"
+    - "own_bot"
   # Closes the identity of every moderator, after the operator's own
   # sections; no identity setting removes it. One text: it is addressed to the
   # model, which answers in the language of the group either way.

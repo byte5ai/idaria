@@ -70,7 +70,7 @@ export class SnapshotRoutingView implements RoutingView {
       this.byId.set(tombstone.id, record);
       if (!this.deletedBySlug.has(tombstone.slug)) this.deletedBySlug.set(tombstone.slug, record);
     }
-    for (const identity of snapshot?.channelIdentities ?? []) {
+    for (const identity of snapshot?.bots ?? []) {
       this.identities.set(key(identity.channelType, identity.channelKey), identity.agentId);
     }
     for (const binding of snapshot?.channelBindings ?? []) {

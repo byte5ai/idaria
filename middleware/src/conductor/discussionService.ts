@@ -10,7 +10,7 @@
 import type { ConductorEphemeralAttachmentsStore } from './ephemeralAttachmentsStore.js';
 import type { ConductorEphemeralRunService, EphemeralRunHandle } from './ephemeralRunService.js';
 import { DiscussionNotGrantedError, DiscussionPeerDisabledError } from './discussionHere.js';
-import type { AgentChannelIdentityResolver } from './sayService.js';
+import type { AgentBotResolver } from './sayService.js';
 import type { LabelSet } from '@idaria/orchestrator';
 
 export const DISCUSSION_PATTERN_ID = 'discussion';
@@ -93,7 +93,7 @@ export interface DiscussionServiceDeps {
   attachments: Pick<ConductorEphemeralAttachmentsStore, 'getByConversation' | 'upsertPending' | 'attachToWorkflow'>;
   /** Resolves the bot an agent speaks as — the same resolver the say service
    *  uses, so the start gate and the delivery rule cannot drift apart. */
-  identityFor?: AgentChannelIdentityResolver;
+  identityFor?: AgentBotResolver;
   /**
    * #2090 (spec 2043 §5.3) — the reservation a conversation's one running
    * process holds, shared with native moderations. A discussion takes it

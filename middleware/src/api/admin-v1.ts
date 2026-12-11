@@ -1101,7 +1101,7 @@ export interface PluginVerdict {
   scanner_version: string;
   rationale: string | null;
   computed_at: ISO8601;
-  ack: { by: string; at: ISO8601 } | null;
+  acknowledgement: { by: string; at: ISO8601 } | null;
 }
 
 export interface StoreGetResponse {

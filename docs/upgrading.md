@@ -567,6 +567,68 @@ keeps its name (see "Kept names" below).
   `code_verifier`, the Teams SSO token check, the provider credential check, the skill and
   plugin scanners (`verifier_version`) and the offline checker of the receipt chain.
 
+## Next release — bot, clarifying question, sign-in mode, acknowledgement
+
+**Breaking, no alias.** Four more words of the glossary reach the code. Update the Operator UI
+together with the kernel; an older UI calls routes that no longer exist.
+
+**Database.** Core migration `0158_bot_sign_in_mode_acknowledgement.sql` runs at boot. It renames
+`agent_channel_identities` to `agent_bots`, `skill_verdict_acks` and `mcp_tool_verdict_acks` to
+`…_acknowledgements`, the columns `acked_by|at` (and `plugin_verdicts.ack_by|at|severity`) to
+`acknowledged_…`, and `mcp_servers.delegation` to `sign_in_mode`, with their constraints, indexes
+and triggers. No row and no value changes: `per_user` and `service` stay. `admin_audit` rows keep
+the action names they were written with (`agent.channel_identity.set`, `mcp_server.delegation_change`,
+`mcp_server.verdict_ack`); new rows use the new ones, so a report over both periods filters on
+both.
+
+**No rollback by image.** A kernel older than this release finds no bot table (own bots other than
+Teams stop routing, without an error), reads every MCP server as `per_user` (servers with the
+shared sign-in stop working for routines and workflows) and fails on the verdict tables. Take a
+database backup before the update; to go back, restore it.
+
+**HTTP API** (old → new):
+
+| Old | New |
+|---|---|
+| `GET\|PUT\|DELETE /api/v1/operator/agents/:slug/channel-identities[/:channelType]`, answer field `identity` | `…/bots[/:channelType]`, answer field `bot` |
+| agent list field `own_identity_channels` | `own_bot_channels` |
+| `agent_has_identity`, `identity_not_found`, `channel_identity_release_failed`, `agent_identities_unavailable` | `agent_has_bot`, `bot_not_found`, `bot_release_failed`, `agent_bots_unavailable` |
+| `PUT /mcp-servers/:id/delegation`, body and answer `delegation`; `PUT /mcp-grants` body `delegation`, answer `delegation`, `delegationScope` | `PUT /mcp-servers/:id/sign-in-mode`, `signInMode`; `signInMode`, `signInModeScope` |
+| `invalid_delegation`, `delegation_confirmation_required`, `delegation_identity_unresolved` | `invalid_sign_in_mode`, `sign_in_mode_confirmation_required`, `sign_in_mode_identity_unresolved` |
+| MCP catalog field `recommendedDelegation` | `recommendedSignInMode` |
+| `POST …/verdict/ack` (skills, MCP tools, store plugins), answer `{ ack }` | `POST …/verdict/acknowledgement`, answer `{ acknowledgement }` |
+| verdict fields `ackedBy`, `ackedAt`, `ackBy`, `ackAt`, `ackSeverity`, `ack`; grant fields `acked`, `ackStale` | `acknowledgedBy`, `acknowledgedAt`, `acknowledgedSeverity`, `acknowledgement`; `acknowledged`, `acknowledgementStale` |
+| `mcp_server_has_unacked_risks`, `mcp_tool_unacked_risk`, `store.ack_failed` | `mcp_server_has_unacknowledged_risks`, `mcp_tool_unacknowledged_risk`, `store.acknowledgement_failed` |
+| Builder `POST /drafts/:id/user-choice/:choiceId`, events `user_choice_required\|resolved`, codes `builder.user_choice_*` | `…/clarifying-question/:choiceId`, `clarifying_question_required\|resolved`, `builder.clarifying_question_*` |
+| chat answer and stream `done` field `pendingUserChoice` | `pendingClarifyingQuestion` |
+
+A body that still sends `delegation` to one of the two MCP routes is answered `400` with
+`{ error: 'retired_field', field: 'delegation', renamed_to: 'signInMode' }`. The other old routes
+answer `404`.
+
+**Plugin authors.**
+
+- Blueprint manifest: `requires: [own_channel_identity]` is `requires: [own_bot]`, and
+  `adds: [own_identity_send]` is `adds: [own_bot_send]`. A package with an old word is refused at
+  upload and install, and an installed one is not activated at boot; the message names the word to
+  write. Release the plugin before the kernel update.
+- `@idaria/plugin-api` (still 2.0.0, not yet published): `asOwnIdentity` is `asOwnBot` on
+  `conversationSend` and `targetedSend` requests, `AgentTurnProfile.ownIdentityChannelTypes` is
+  `ownBotChannelTypes`.
+- `@idaria/channel-sdk`: `PendingUserChoice` is `PendingClarifyingQuestion`, and the field
+  `pendingUserChoice` of a turn result and of the stream's `done` event is
+  `pendingClarifyingQuestion`. A channel plugin that reads the old field shows no card.
+- A tool that asks through its result returns `_pendingClarifyingQuestion` in place of
+  `_pendingUserChoice`. The old key raises no card; the kernel logs it with the key to write.
+- Unchanged: the tool name `ask_user_choice`, the choice card (`OutgoingChoiceCard`), the
+  provider contract `AgentIdentityProvider` / `registerAgentIdentityProvider`, the outcome
+  `no_identity`, and everything about a person's channel identity.
+
+**MCP catalog.** A catalog document says `recommended_sign_in_mode`. A document that still says
+`recommended_delegation` is not read at all; the log line `[mcpCatalog] "<source>" not read`
+names the key, and the curated entries of that source are missing from the picker until the
+source is released with the new key. Servers that are already connected are not affected.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the

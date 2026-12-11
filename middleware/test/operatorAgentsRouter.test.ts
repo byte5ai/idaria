@@ -235,7 +235,7 @@ class FakeConfigStore {
   listAgents(): Promise<AgentMem[]> {
     return Promise.resolve(Array.from(this.agents.values()));
   }
-  listChannelIdentities(): Promise<Array<{ channelType: string; channelKey: string; agentId: string }>> {
+  listBots(): Promise<Array<{ channelType: string; channelKey: string; agentId: string }>> {
     return Promise.resolve(this.identities.slice());
   }
   listAllAgentPlugins(): Promise<PluginMem[]> {
@@ -730,7 +730,7 @@ class FakeRegistry {
   list() {
     return [];
   }
-  identityForChannel(channelType: string, channelKey: string) {
+  botForChannel(channelType: string, channelKey: string) {
     const agent = this.owners.get(`${channelType}|${channelKey}`);
     return agent ? { agent } : undefined;
   }

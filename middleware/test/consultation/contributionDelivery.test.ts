@@ -82,7 +82,7 @@ describe('where a colleague is connected (ADR-0379)', () => {
   it('not without its own bot: the shared default bot is nobody\'s identity', async () => {
     assert.deepEqual(await connect(delivery(), group(), { slug: 'default-agent' }), {
       connected: false,
-      cause: 'no_own_identity',
+      cause: 'no_own_bot',
     });
   });
 
@@ -161,7 +161,7 @@ describe('where a colleague is connected (ADR-0379)', () => {
 
   it('every refusal says what the person can do', () => {
     assert.match(notConnectedMessage('direct_conversation', 'Paul'), /one-to-one chat.*write to Paul directly/s);
-    assert.match(notConnectedMessage('no_own_identity', 'Paul'), /no bot of its own/);
+    assert.match(notConnectedMessage('no_own_bot', 'Paul'), /no bot of its own/);
     assert.match(notConnectedMessage('not_in_conversation', 'Paul'), /add Paul to this conversation/);
     assert.match(notConnectedMessage('channel_without_identities', 'Paul'), /web chat/);
   });

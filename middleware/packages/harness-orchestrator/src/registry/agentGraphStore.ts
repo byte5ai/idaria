@@ -144,8 +144,8 @@ export interface PluginVerdictRow {
   readonly scannerVersion: string;
   readonly rationale: string | null;
   readonly computedAt: Date;
-  readonly ackBy: string | null;
-  readonly ackAt: Date | null;
+  readonly acknowledgedBy: string | null;
+  readonly acknowledgedAt: Date | null;
 }
 
 export interface SkillResourceRow {
@@ -228,7 +228,7 @@ export interface McpServerRow {
    *  `service`: one shared identity, the explicit opt-in. Migration 0031 sets
    *  `service` on pre-existing servers that already hold a token so installed
    *  deployments keep working; only new rows default to `per_user`. */
-  readonly delegation: McpDelegation;
+  readonly signInMode: McpSignInMode;
   /** ADR-0418 — the curated catalog entry this server was created from
    *  (`POST /mcp-servers/from-catalog`, endpoint checked against the entry).
    *  `null` for manual and marketplace servers. Optional so hand-built
@@ -237,31 +237,31 @@ export interface McpServerRow {
   /** ADR-0418 — the server is reserved for plugins holding a grant WITH a
    *  tool list. No agent, helper or skill may hold or call its tools, and it
    *  offers no `mcp:<serverId>:<tool>` Conductor action, also under `service`
-   *  delegation. Optional for fixtures; the row mapper always sets it. */
+   *  sign-in mode. Optional for fixtures; the row mapper always sets it. */
   readonly pluginOnly?: boolean;
 }
 
 /** How an MCP server resolves the identity a call acts as (W0-1, D2).
  *
- *  Scope decision (#860 W0c, resolving #862's "delegation choice per
- *  assignment"): delegation is a PER-SERVER property and stays one. There is
- *  deliberately NO per-(agent, server) delegation storage — not on
+ *  Scope decision (#860 W0c, resolving #862's "sign-in mode choice per
+ *  assignment"): sign-in mode is a PER-SERVER property and stays one. There is
+ *  deliberately NO per-(agent, server) sign-in mode storage — not on
  *  `agent_tool_grants`, not on `plugin_mcp_grants`, no bridge table. A
  *  per-agent assignment view therefore shows the server's mode READ-ONLY and
  *  links to the per-server setting; changing it there applies to every agent
  *  holding a grant on that server and must say so.
  *
  *  The real escape hatch is NOT a new column: `agent_tool_grants.config`
- *  (JSONB, migration 0003) could hold a `delegation` key today with zero DDL,
+ *  (JSONB, migration 0003) could hold a `signInMode` key today with zero DDL,
  *  which is why an SQL-only migration scan cannot see a widening. Storing any
- *  `config.delegation*` key on a grant row is therefore FORBIDDEN by
- *  convention — per-assignment delegation needs resolution semantics in
+ *  `config.signInMode*` key on a grant row is therefore FORBIDDEN by
+ *  convention — per-assignment sign-in mode needs resolution semantics in
  *  `resolveMcpUserKey` and its own design pass, not a JSONB side door. Guarded
  *  twice by the W0c schema-fit gate in
- *  `middleware/test/mcpDelegationBackfillMigration.pg.test.ts`: a migration
+ *  `middleware/test/mcpSignInModeBackfillMigration.pg.test.ts`: a migration
  *  scan over the grant tables AND a source scan that fails on any code
- *  reading or writing a delegation key out of grant config. */
-export type McpDelegation = 'per_user' | 'service';
+ *  reading or writing a sign-in mode key out of grant config. */
+export type McpSignInMode = 'per_user' | 'service';
 
 /** Why a stored MCP OAuth token is known not to work any more (#1923):
  *  `refresh_failed` — the token endpoint answered the refresh and refused it;
@@ -495,10 +495,10 @@ interface PluginVerdictDbRow {
   scanner_version: string;
   rationale: string | null;
   computed_at: Date;
-  ack_by: string | null;
-  ack_at: Date | null;
-  /** Severity at ack time — drives ack invalidation on a WORSE re-scan. */
-  ack_severity: string | null;
+  acknowledged_by: string | null;
+  acknowledged_at: Date | null;
+  /** Severity at acknowledgement time — drives acknowledgement invalidation on a WORSE re-scan. */
+  acknowledged_severity: string | null;
 }
 
 interface SkillResourceDbRow {
@@ -543,8 +543,8 @@ interface McpServerDbRow {
   kg_ingest?: boolean;
   config_schema?: McpConfigField[];
   config?: Record<string, unknown>;
-  // W0-1 delegation mode; absent on pre-0031 rows in tests.
-  delegation?: McpDelegation;
+  // W0-1 sign-in mode; absent on pre-0031 rows in tests.
+  sign_in_mode?: McpSignInMode;
   // ADR-0418 (migration 0141); absent on older rows in tests.
   catalog_id?: string | null;
   plugin_only?: boolean;
@@ -575,7 +575,7 @@ function mapMcpRegistry(r: McpRegistryDbRow): McpRegistryRow {
 /** Verdict row for one discovered MCP tool (epic #459 W1, issue #454).
  *  Keyed (server, tool, verifier_version); `contentHash` pins the scanned
  *  name+description+inputSchema so re-discovery with changed content
- *  overwrites, while acks are compared against it (stale ack never masks). */
+ *  overwrites, while acknowledgements are compared against it (stale acknowledgement never masks). */
 export interface McpToolVerdictRow {
   readonly serverId: string;
   readonly toolName: string;
@@ -586,13 +586,13 @@ export interface McpToolVerdictRow {
   readonly computedAt: Date;
 }
 
-export interface McpToolVerdictAckRow {
+export interface McpToolVerdictAcknowledgementRow {
   readonly serverId: string;
   readonly toolName: string;
   readonly verifierVersion: string;
   readonly contentHash: string;
-  readonly ackedBy: string;
-  readonly ackedAt: Date;
+  readonly acknowledgedBy: string;
+  readonly acknowledgedAt: Date;
 }
 
 interface McpToolVerdictDbRow {
@@ -605,13 +605,13 @@ interface McpToolVerdictDbRow {
   computed_at: Date;
 }
 
-interface McpToolVerdictAckDbRow {
+interface McpToolVerdictAcknowledgementDbRow {
   server_id: string;
   tool_name: string;
   verifier_version: string;
   content_hash: string;
-  acked_by: string;
-  acked_at: Date;
+  acknowledged_by: string;
+  acknowledged_at: Date;
 }
 
 /** One persisted MCP call audit row (epic #459 W2, issue #462). */
@@ -816,8 +816,8 @@ function mapPluginVerdict(r: PluginVerdictDbRow): PluginVerdictRow {
     scannerVersion: r.scanner_version,
     rationale: r.rationale,
     computedAt: r.computed_at,
-    ackBy: r.ack_by,
-    ackAt: r.ack_at,
+    acknowledgedBy: r.acknowledged_by,
+    acknowledgedAt: r.acknowledged_at,
   };
 }
 
@@ -836,14 +836,14 @@ function mapMcpToolVerdict(r: McpToolVerdictDbRow): McpToolVerdictRow {
   };
 }
 
-function mapMcpToolVerdictAck(r: McpToolVerdictAckDbRow): McpToolVerdictAckRow {
+function mapMcpToolVerdictAcknowledgement(r: McpToolVerdictAcknowledgementDbRow): McpToolVerdictAcknowledgementRow {
   return {
     serverId: r.server_id,
     toolName: r.tool_name,
     verifierVersion: r.verifier_version,
     contentHash: r.content_hash,
-    ackedBy: r.acked_by,
-    ackedAt: r.acked_at,
+    acknowledgedBy: r.acknowledged_by,
+    acknowledgedAt: r.acknowledged_at,
   };
 }
 
@@ -892,7 +892,7 @@ function mapMcpServer(r: McpServerDbRow): McpServerRow {
     config: r.config ?? {},
     // Pre-0031 rows (and hand-built test fixtures) read as the safe mode; the
     // migration is what grandfathers real installed servers into 'service'.
-    delegation: r.delegation === 'service' ? 'service' : 'per_user',
+    signInMode: r.sign_in_mode === 'service' ? 'service' : 'per_user',
     catalogId: r.catalog_id ?? null,
     // Anything but an explicit `true` reads as open (the column is NOT NULL).
     pluginOnly: r.plugin_only === true,
@@ -1195,35 +1195,35 @@ export class AgentGraphStore {
     return new Map(rows.map((row) => [row.content_hash, mapSkillVerdict(row)]));
   }
 
-  async getSkillVerdictAck(
+  async getSkillVerdictAcknowledgement(
     contentHash: string,
     verifierVersion: string,
-  ): Promise<{ ackedBy: string; ackedAt: Date } | undefined> {
-    const { rows } = await this.pool.query<{ acked_by: string; acked_at: Date }>(
-      `SELECT acked_by, acked_at FROM skill_verdict_acks
+  ): Promise<{ acknowledgedBy: string; acknowledgedAt: Date } | undefined> {
+    const { rows } = await this.pool.query<{ acknowledged_by: string; acknowledged_at: Date }>(
+      `SELECT acknowledged_by, acknowledged_at FROM skill_verdict_acknowledgements
        WHERE content_hash = $1 AND verifier_version = $2`,
       [contentHash, verifierVersion],
     );
     const row = rows[0];
-    return row ? { ackedBy: row.acked_by, ackedAt: row.acked_at } : undefined;
+    return row ? { acknowledgedBy: row.acknowledged_by, acknowledgedAt: row.acknowledged_at } : undefined;
   }
 
-  async upsertSkillVerdictAck(
+  async upsertSkillVerdictAcknowledgement(
     contentHash: string,
     verifierVersion: string,
-    ackedBy: string,
-  ): Promise<{ ackedBy: string; ackedAt: Date }> {
-    const { rows } = await this.pool.query<{ acked_by: string; acked_at: Date }>(
-      `INSERT INTO skill_verdict_acks (content_hash, verifier_version, acked_by)
+    acknowledgedBy: string,
+  ): Promise<{ acknowledgedBy: string; acknowledgedAt: Date }> {
+    const { rows } = await this.pool.query<{ acknowledged_by: string; acknowledged_at: Date }>(
+      `INSERT INTO skill_verdict_acknowledgements (content_hash, verifier_version, acknowledged_by)
        VALUES ($1,$2,$3)
        ON CONFLICT (content_hash, verifier_version) DO UPDATE SET
-         acked_by = EXCLUDED.acked_by,
-         acked_at = now()
-       RETURNING acked_by, acked_at`,
-      [contentHash, verifierVersion, ackedBy],
+         acknowledged_by = EXCLUDED.acknowledged_by,
+         acknowledged_at = now()
+       RETURNING acknowledged_by, acknowledged_at`,
+      [contentHash, verifierVersion, acknowledgedBy],
     );
     const row = rows[0]!;
-    return { ackedBy: row.acked_by, ackedAt: row.acked_at };
+    return { acknowledgedBy: row.acknowledged_by, acknowledgedAt: row.acknowledged_at };
   }
 
   // ── plugin code-scan verdicts (issue #453) ─────────────────────────────────
@@ -1258,15 +1258,15 @@ export class AgentGraphStore {
   }
 
   /**
-   * Upsert keeps an operator ack only while the new severity is equal or
+   * Upsert keeps an operator acknowledgement only while the new severity is equal or
    * BETTER than the severity the operator actually acknowledged
-   * (`ack_severity`, recorded at ack time): a re-scan that upgrades the row
-   * to something WORSE (e.g. acked `scan_failed` → `high_risk`) clears
-   * `ack_by`/`ack_at`/`ack_severity`, because the operator never saw those
-   * findings. Comparing against `ack_severity` (not the live severity)
+   * (`acknowledged_severity`, recorded at acknowledgement time): a re-scan that upgrades the row
+   * to something WORSE (e.g. acknowledged `scan_failed` → `high_risk`) clears
+   * `acknowledged_by`/`acknowledged_at`/`acknowledged_severity`, because the operator never saw those
+   * findings. Comparing against `acknowledged_severity` (not the live severity)
    * keeps the scheduler's interim `pending` write from destroying the
    * comparison baseline. A verifier upgrade produces a fresh row (new PK)
-   * with no ack — see migration 0021_plugin_verdict.sql. Severity ranks
+   * with no acknowledgement — see migration 0021_plugin_verdict.sql. Severity ranks
    * mirror SEVERITY_RANK in middleware/src/services/skillVerdict.ts.
    */
   async upsertPluginVerdict(row: PluginVerdictRow): Promise<void> {
@@ -1280,9 +1280,9 @@ export class AgentGraphStore {
          WHEN 'high_risk' THEN 5
          ELSE 6 END`;
     const ackSurvives =
-      `plugin_verdicts.ack_by IS NOT NULL AND ` +
+      `plugin_verdicts.acknowledged_by IS NOT NULL AND ` +
       `${rank('EXCLUDED.severity')} <= ` +
-      `${rank('COALESCE(plugin_verdicts.ack_severity, plugin_verdicts.severity)')}`;
+      `${rank('COALESCE(plugin_verdicts.acknowledged_severity, plugin_verdicts.severity)')}`;
     await this.pool.query(
       `INSERT INTO plugin_verdicts
          (content_hash, verifier_version, plugin_id, severity, findings, scanner_version, rationale, computed_at)
@@ -1294,9 +1294,9 @@ export class AgentGraphStore {
          scanner_version = EXCLUDED.scanner_version,
          rationale       = EXCLUDED.rationale,
          computed_at     = EXCLUDED.computed_at,
-         ack_by          = CASE WHEN ${ackSurvives} THEN plugin_verdicts.ack_by ELSE NULL END,
-         ack_at          = CASE WHEN ${ackSurvives} THEN plugin_verdicts.ack_at ELSE NULL END,
-         ack_severity    = CASE WHEN ${ackSurvives} THEN plugin_verdicts.ack_severity ELSE NULL END`,
+         acknowledged_by          = CASE WHEN ${ackSurvives} THEN plugin_verdicts.acknowledged_by ELSE NULL END,
+         acknowledged_at          = CASE WHEN ${ackSurvives} THEN plugin_verdicts.acknowledged_at ELSE NULL END,
+         acknowledged_severity    = CASE WHEN ${ackSurvives} THEN plugin_verdicts.acknowledged_severity ELSE NULL END`,
       [
         row.contentHash,
         row.verifierVersion,
@@ -1323,24 +1323,24 @@ export class AgentGraphStore {
     return new Map(rows.map((row) => [row.content_hash, mapPluginVerdict(row)]));
   }
 
-  /** Ack the existing verdict row. Records the acked severity alongside so
-   *  a later re-scan that WORSENS the verdict can invalidate the ack (see
+  /** Acknowledge the existing verdict row. Records the acknowledged severity alongside so
+   *  a later re-scan that WORSENS the verdict can invalidate the acknowledgement (see
    *  upsertPluginVerdict). Returns undefined when nothing has been scanned
    *  yet — there is no verdict to acknowledge. */
-  async upsertPluginVerdictAck(
+  async upsertPluginVerdictAcknowledgement(
     contentHash: string,
     verifierVersion: string,
-    ackedBy: string,
-  ): Promise<{ ackBy: string; ackAt: Date } | undefined> {
-    const { rows } = await this.pool.query<{ ack_by: string; ack_at: Date }>(
+    acknowledgedBy: string,
+  ): Promise<{ acknowledgedBy: string; acknowledgedAt: Date } | undefined> {
+    const { rows } = await this.pool.query<{ acknowledged_by: string; acknowledged_at: Date }>(
       `UPDATE plugin_verdicts
-       SET ack_by = $3, ack_at = now(), ack_severity = severity
+       SET acknowledged_by = $3, acknowledged_at = now(), acknowledged_severity = severity
        WHERE content_hash = $1 AND verifier_version = $2
-       RETURNING ack_by, ack_at`,
-      [contentHash, verifierVersion, ackedBy],
+       RETURNING acknowledged_by, acknowledged_at`,
+      [contentHash, verifierVersion, acknowledgedBy],
     );
     const row = rows[0];
-    return row ? { ackBy: row.ack_by, ackAt: row.ack_at } : undefined;
+    return row ? { acknowledgedBy: row.acknowledged_by, acknowledgedAt: row.acknowledged_at } : undefined;
   }
 
   // ── MCP tool verdicts (epic #459 W1, issue #454) ───────────────────────────
@@ -1394,7 +1394,7 @@ export class AgentGraphStore {
     );
   }
 
-  /** Prune verdict + ack rows for tools a server no longer exposes (codex
+  /** Prune verdict + acknowledgement rows for tools a server no longer exposes (codex
    *  fold): after a re-discover, a name that disappeared must lose its
    *  verdict so the fail-closed dispatch guard treats a later re-appearance
    *  (possibly repurposed) as unscanned. Keeps only the current tool set. */
@@ -1402,7 +1402,7 @@ export class AgentGraphStore {
    * Drop the verdicts of tools the server no longer lists, so the fail-closed
    * guard denies a repurposed old name until it is scanned again.
    *
-   * #1917 — acknowledgements are KEPT. An ack is bound to the content hash of
+   * #1917 — acknowledgements are KEPT. An acknowledgement is bound to the content hash of
    * the verdict it accepted, so a tool that comes back unchanged is accepted
    * again without the operator re-reviewing it, and one that comes back
    * changed does not match. Deleting them together turned one empty
@@ -1418,51 +1418,51 @@ export class AgentGraphStore {
     );
   }
 
-  async listMcpToolVerdictAcks(
+  async listMcpToolVerdictAcknowledgements(
     verifierVersion: string,
-  ): Promise<readonly McpToolVerdictAckRow[]> {
-    const { rows } = await this.pool.query<McpToolVerdictAckDbRow>(
-      'SELECT * FROM mcp_tool_verdict_acks WHERE verifier_version = $1',
+  ): Promise<readonly McpToolVerdictAcknowledgementRow[]> {
+    const { rows } = await this.pool.query<McpToolVerdictAcknowledgementDbRow>(
+      'SELECT * FROM mcp_tool_verdict_acknowledgements WHERE verifier_version = $1',
       [verifierVersion],
     );
-    return rows.map(mapMcpToolVerdictAck);
+    return rows.map(mapMcpToolVerdictAcknowledgement);
   }
 
-  async getMcpToolVerdictAck(
+  async getMcpToolVerdictAcknowledgement(
     serverId: string,
     toolName: string,
     verifierVersion: string,
-  ): Promise<McpToolVerdictAckRow | undefined> {
-    const { rows } = await this.pool.query<McpToolVerdictAckDbRow>(
-      `SELECT * FROM mcp_tool_verdict_acks
+  ): Promise<McpToolVerdictAcknowledgementRow | undefined> {
+    const { rows } = await this.pool.query<McpToolVerdictAcknowledgementDbRow>(
+      `SELECT * FROM mcp_tool_verdict_acknowledgements
        WHERE server_id = $1 AND tool_name = $2 AND verifier_version = $3`,
       [serverId, toolName, verifierVersion],
     );
     const row = rows[0];
-    return row ? mapMcpToolVerdictAck(row) : undefined;
+    return row ? mapMcpToolVerdictAcknowledgement(row) : undefined;
   }
 
-  /** Record an operator ack for a high-risk tool. Stores the content hash the
-   *  ack was given for; the grant gate compares it against the current
-   *  verdict's hash, so a content change on re-discover invalidates the ack. */
-  async upsertMcpToolVerdictAck(
+  /** Record an operator acknowledgement for a high-risk tool. Stores the content hash the
+   *  acknowledgement was given for; the grant gate compares it against the current
+   *  verdict's hash, so a content change on re-discover invalidates the acknowledgement. */
+  async upsertMcpToolVerdictAcknowledgement(
     serverId: string,
     toolName: string,
     verifierVersion: string,
     contentHash: string,
-    ackedBy: string,
-  ): Promise<McpToolVerdictAckRow> {
-    const { rows } = await this.pool.query<McpToolVerdictAckDbRow>(
-      `INSERT INTO mcp_tool_verdict_acks (server_id, tool_name, verifier_version, content_hash, acked_by)
+    acknowledgedBy: string,
+  ): Promise<McpToolVerdictAcknowledgementRow> {
+    const { rows } = await this.pool.query<McpToolVerdictAcknowledgementDbRow>(
+      `INSERT INTO mcp_tool_verdict_acknowledgements (server_id, tool_name, verifier_version, content_hash, acknowledged_by)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (server_id, tool_name, verifier_version) DO UPDATE SET
          content_hash = EXCLUDED.content_hash,
-         acked_by     = EXCLUDED.acked_by,
-         acked_at     = now()
+         acknowledged_by     = EXCLUDED.acknowledged_by,
+         acknowledged_at     = now()
        RETURNING *`,
-      [serverId, toolName, verifierVersion, contentHash, ackedBy],
+      [serverId, toolName, verifierVersion, contentHash, acknowledgedBy],
     );
-    return mapMcpToolVerdictAck(rows[0]!);
+    return mapMcpToolVerdictAcknowledgement(rows[0]!);
   }
 
   // ── Skill → MCP tool bindings (epic #459 W4, issue #456) ────────────────────
@@ -1507,7 +1507,7 @@ export class AgentGraphStore {
   }
 
   /** Touch every binding on a server (codex fold): bound_at is part of the
-   *  graph signature, so discover/ack/status changes rebuild binding-only
+   *  graph signature, so discover/acknowledgement/status changes rebuild binding-only
    *  agents the same way bumpMcpGrantEpoch covers grant-holding agents. */
   async bumpSkillBindingEpoch(serverId: string): Promise<number> {
     const { rowCount } = await this.pool.query(
@@ -1697,15 +1697,15 @@ export class AgentGraphStore {
     );
   }
 
-  /** Set the delegation mode for a server (W0-1, D2). Returns the updated row,
+  /** Set the sign-in mode for a server (W0-1, D2). Returns the updated row,
    *  or undefined when the server does not exist. */
-  async setMcpServerDelegation(
+  async setMcpServerSignInMode(
     serverId: string,
-    delegation: McpDelegation,
+    signInMode: McpSignInMode,
   ): Promise<McpServerRow | undefined> {
     const { rows } = await this.pool.query<McpServerDbRow>(
-      'UPDATE mcp_servers SET delegation = $2, updated_at = now() WHERE id = $1 RETURNING *',
-      [serverId, delegation],
+      'UPDATE mcp_servers SET sign_in_mode = $2, updated_at = now() WHERE id = $1 RETURNING *',
+      [serverId, signInMode],
     );
     const r = rows[0];
     return r ? mapMcpServer(r) : undefined;
@@ -2007,8 +2007,8 @@ export class AgentGraphStore {
   }
 
   /** Bump the config epoch of every grant on a server (epic #459, codex
-   *  fold): verdict/ack rows are not part of the registry's graph signature,
-   *  so a bare reload after discover/ack rebuilds nothing. Touching the
+   *  fold): verdict/acknowledgement rows are not part of the registry's graph signature,
+   *  so a bare reload after discover/acknowledgement rebuilds nothing. Touching the
    *  grants' config JSONB changes the signature for exactly the agents whose
    *  MCP tool surface may have changed, and the next reload rebuilds them. */
   async bumpMcpGrantEpoch(serverId: string): Promise<number> {

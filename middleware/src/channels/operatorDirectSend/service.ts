@@ -1,6 +1,6 @@
 // ADR-0420 — `operatorDirectSend@1`: an operator process lets an agent write
 // a first private message to a person of the directory, as that agent's own
-// channel identity, inside the policy the operator granted the plugin.
+// bot, inside the policy the operator granted the plugin.
 //
 // One instance per calling plugin (the facade is per caller, ADR-0408): the
 // plugin id comes from the kernel, never from the request. Every check is a
@@ -28,7 +28,7 @@ import {
 } from '@idaria/plugin-api';
 
 import { boundUnreachableOutcome, thrownChannelErrorText } from '../channelErrorText.js';
-import { markOwnIdentityMessage, type OwnIdentityDisclosure } from '../ownIdentitySend.js';
+import { markOwnBotMessage, type OwnBotDisclosure } from '../ownBotSend.js';
 import type { TargetedSendRegistry } from '../targetedSendRegistry.js';
 import { isInsideWindow, nextWindowStart, startOfLocalDay, startOfNextLocalDay } from './deliveryWindow.js';
 import type { DirectMessageGrantStore } from './grantStore.js';
@@ -97,9 +97,9 @@ export interface OperatorDirectSendDeps {
   /** `undefined` = no directory on this instance. */
   readonly findPerson: ((personId: string) => Promise<DirectSendPerson | null>) | undefined;
   readonly providers: TargetedSendRegistry;
-  /** The agent's OWN identity on a channel; never the default bot. */
+  /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
-  readonly disclosure?: OwnIdentityDisclosure;
+  readonly disclosure?: OwnBotDisclosure;
   readonly lookupConversationRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
   /** Whether the call runs inside a model turn (ADR-0393/0409: the kernel's
    *  turn register, never the plugin's scope). */
@@ -489,7 +489,7 @@ export function createOperatorDirectSendService(
         ? await deps.lookupConversationRefs([principalId], request.channelType).catch(() => new Map<string, unknown>())
         : new Map<string, unknown>();
       const conversationRef = refs.get(principalId);
-      const marked = markOwnIdentityMessage(
+      const marked = markOwnBotMessage(
         deps.disclosure,
         { agentSlug: request.agentSlug, channelType: request.channelType, target: `user:${principalId}` },
         { text: escapeMarkup(request.text) },

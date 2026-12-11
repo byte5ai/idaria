@@ -22,7 +22,7 @@ import type { ConversationRoster, TurnOrigin } from '@idaria/channel-sdk';
 import { isWebAccountTurn } from '@idaria/orchestrator';
 
 import type { ConversationSendRegistry } from '../channels/conversationSendRegistry.js';
-import { markOwnIdentityMessage, type OwnIdentityDisclosure } from '../channels/ownIdentitySend.js';
+import { markOwnBotMessage, type OwnBotDisclosure } from '../channels/ownBotSend.js';
 import type { BotPresenceStore } from '../conductor/botPresenceStore.js';
 import { TYPING_REFRESH_MS } from '../conductor/sayService.js';
 
@@ -37,7 +37,7 @@ export type NotConnectedCause =
   /** The channel cannot post as a named identity. */
   | 'channel_without_identities'
   /** B has no bot of its own on this channel. */
-  | 'no_own_identity'
+  | 'no_own_bot'
   /** B has a bot, but it is not a member of this conversation. */
   | 'not_in_conversation';
 
@@ -81,7 +81,7 @@ export interface ContributionDelivery {
 
 export interface ContributionDeliveryDeps {
   readonly providers: Pick<ConversationSendRegistry, 'get'>;
-  /** The agent's OWN identity on a channel; never the default bot. */
+  /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** Which bots hold a reference in a Teams conversation. Absent = none is known. */
   readonly botPresence?: Pick<BotPresenceStore, 'botAppIdsIn'>;
@@ -92,7 +92,7 @@ export interface ContributionDeliveryDeps {
     opts: { readonly asChannelKey: string },
   ) => Promise<ConversationRoster | undefined>;
   /** The AI marking of what an agent posts as itself. */
-  readonly disclosure?: OwnIdentityDisclosure;
+  readonly disclosure?: OwnBotDisclosure;
   readonly log?: (message: string) => void;
 }
 
@@ -151,7 +151,7 @@ export function createContributionDelivery(deps: ContributionDeliveryDeps): Cont
         return notConnected('channel_without_identities');
       }
       const own = deps.identityFor(agentSlug, channelType);
-      if (!own) return notConnected('no_own_identity');
+      if (!own) return notConnected('no_own_bot');
       const present = await isInConversation(channelType, conversationId, own.channelKey).catch((err: unknown) => {
         log(`[consultation] presence of ${agentSlug} in a ${channelType} conversation unknown: ${String(err)}`);
         return false;
@@ -183,7 +183,7 @@ export function createContributionDelivery(deps: ContributionDeliveryDeps): Cont
       // Only a provider that DECLARED named identities is asked: another one
       // would post B's words through its default bot and report success.
       if (provider?.supports?.asChannelKey !== true) return 'failed';
-      const marked = markOwnIdentityMessage(
+      const marked = markOwnBotMessage(
         deps.disclosure,
         { agentSlug: speaker.slug, channelType: identity.channelType, target: identity.conversationId },
         { text, speaker },
@@ -233,7 +233,7 @@ export function notConnectedMessage(cause: NotConnectedCause, displayName: strin
     channel_without_identities:
       `on this channel agents share one identity, so ${displayName} cannot answer here in its own name. ` +
       'The person can ask in the web chat.',
-    no_own_identity:
+    no_own_bot:
       `${displayName} has no bot of its own on this channel, so it cannot answer here in its own name. ` +
       'An administrator can connect one; in the web chat the question works today.',
     not_in_conversation:

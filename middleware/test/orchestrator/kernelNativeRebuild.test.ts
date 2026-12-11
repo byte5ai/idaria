@@ -1,6 +1,6 @@
 /**
  * #1585 — choice cards never appeared. Every Orchestrator build makes its own
- * `AskUserChoiceTool`, but the native-tool registry is one kernel service
+ * `ClarifyingQuestionTool`, but the native-tool registry is one kernel service
  * shared by all builds, and `registerKernelNativeTools` keeps the FIRST build's
  * handler. `dispatchToolInner` (and the subscription-CLI `ToolDispatchService`)
  * dispatched through that handler, so the card was parked on the first build's
@@ -20,7 +20,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import {
-  AskUserChoiceTool,
+  ClarifyingQuestionTool,
   NativeToolRegistry,
   type ChatStreamEvent,
 } from '../../packages/harness-orchestrator/src/index.js';
@@ -99,8 +99,8 @@ function scriptedProvider(streams: LlmStreamEvent[][]): LlmProvider {
 function build(
   registry: NativeToolRegistry,
   streams: LlmStreamEvent[][],
-): { orchestrator: Orchestrator; choiceTool: AskUserChoiceTool } {
-  const choiceTool = new AskUserChoiceTool();
+): { orchestrator: Orchestrator; choiceTool: ClarifyingQuestionTool } {
+  const choiceTool = new ClarifyingQuestionTool();
   const orchestrator = new Orchestrator({
     provider: scriptedProvider(streams),
     model: 'test',
@@ -108,12 +108,12 @@ function build(
     maxToolIterations: 5,
     domainTools: [],
     nativeToolRegistry: registry,
-    askUserChoiceTool: choiceTool,
+    clarifyingQuestionTool: choiceTool,
   });
   return { orchestrator, choiceTool };
 }
 
-async function doneOf(orchestrator: Orchestrator): Promise<{ pendingUserChoice?: unknown }> {
+async function doneOf(orchestrator: Orchestrator): Promise<{ pendingClarifyingQuestion?: unknown }> {
   const events: ChatStreamEvent[] = [];
   for await (const ev of orchestrator.chatStream({ userMessage: 'Frag mich nach dem Jahr.' })) {
     events.push(ev);
@@ -131,7 +131,7 @@ describe('kernel natives after an orchestrator rebuild (#1585)', () => {
 
     const done = await doneOf(second.orchestrator);
 
-    assert.ok(done.pendingUserChoice, 'the done event must carry the choice card');
+    assert.ok(done.pendingClarifyingQuestion, 'the done event must carry the choice card');
     assert.equal(first.choiceTool.hasPending(), false, 'nothing may park on the first build');
   });
 
@@ -140,9 +140,9 @@ describe('kernel natives after an orchestrator rebuild (#1585)', () => {
     build(registry, []);
     const second = build(registry, [toolCallStream('t1'), toolCallStream('t2')]);
 
-    assert.ok((await doneOf(second.orchestrator)).pendingUserChoice);
+    assert.ok((await doneOf(second.orchestrator)).pendingClarifyingQuestion);
     assert.ok(
-      (await doneOf(second.orchestrator)).pendingUserChoice,
+      (await doneOf(second.orchestrator)).pendingClarifyingQuestion,
       'the second turn must get its own card',
     );
   });
@@ -161,7 +161,7 @@ describe('kernel natives after an orchestrator rebuild (#1585)', () => {
 
     assert.equal(res.isError, undefined);
     assert.match(res.content, /choice_card_scheduled/);
-    assert.ok(second.orchestrator.drainCliTurnCards().pendingUserChoice);
+    assert.ok(second.orchestrator.drainCliTurnCards().pendingClarifyingQuestion);
     assert.equal(first.choiceTool.hasPending(), false);
   });
 
@@ -199,6 +199,6 @@ describe('the shared registry handler after a rebuild (#1585)', () => {
     await handler(CHOICE_INPUT);
 
     assert.equal(first.choiceTool.hasPending(), false);
-    assert.ok(second.orchestrator.drainCliTurnCards().pendingUserChoice);
+    assert.ok(second.orchestrator.drainCliTurnCards().pendingClarifyingQuestion);
   });
 });

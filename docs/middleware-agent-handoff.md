@@ -546,13 +546,13 @@ src/
   mit genau diesem Agenten; der Agent postet über ihn, mit Name und Avatar der
   Plattform und ohne Namenszeile. Ohne eigenen Bot bleibt der gemeinsame Bot mit
   `/agent` und Namenszeile.
-- **Datenmodell:** `agent_channel_identities` (Migration 0105): (agent, channel_type,
+- **Datenmodell:** `agent_bots` (Migration 0105): (agent, channel_type,
   channel_key), `channel_type <> 'teams'` (Teams bleibt in `agent_teams_identities`
   mit eigener Provisionierungskette), Key lowercase, ein Bot pro Agent und Kanal,
   ein Bot gehört genau einem Agenten, Trigger `notify_agents_changed`. **Kein
   Credential im Kernel:** der Token liegt im Vault des Kanal-Plugins.
-- **Routing liest die Union** (`ConfigStore.listChannelIdentities`: Teams `28:<appId>`
-  + 0105). Damit gelten `identityForChannel`, `identityOwnerFor`, `channelIdentityFor`,
+- **Routing liest die Union** (`ConfigStore.listBots`: Teams `28:<appId>`
+  + 0105). Damit gelten `botForChannel`, `identityOwnerFor`, `botFor`,
   ManagementRouter-Stufe 1 (`identity`, exklusiv), Tombstones und `asChannelKey`-Sends
   unverändert für alle Kanäle. `/agent` an einen eigenen Bot beantwortet der
   Management-Layer mit der Notice `agent_own_bot` und speichert keine Auswahl.
@@ -573,20 +573,20 @@ src/
   (`{ channelType, defaultChannelKey() }`, channel-sdk 0.3.14 / plugin-api 1.93.0).
   Registry `ChannelProviderRegistry<DefaultChannelKeyProvider>('defaultChannelKey')`;
   Kanal-Claim (`scopedCoreApi.ts`) und Deactivate wie bei den anderen Providern.
-- **Operator-API** (`src/routes/operatorAgentChannelIdentities.ts`,
-  Service `src/platform/agentChannelIdentityService.ts`):
-  `GET /api/v1/operator/agents/:slug/channel-identities` (Kanäle, Felder, Bot mit
+- **Operator-API** (`src/routes/operatorAgentBots.ts`,
+  Service `src/platform/agentBotService.ts`):
+  `GET /api/v1/operator/agents/:slug/bots` (Kanäle, Felder, Bot mit
   Status), `PUT …/:channelType` `{credentials}` (201 / 400 invalid_input / 404
-  channel_not_available / 409 agent_has_identity|bot_taken|already_in_use / 422
+  channel_not_available / 409 agent_has_bot|bot_taken|already_in_use / 422
   invalid_credentials / 502 unreachable; 409 `preview_draft_agent` für den Entwurfsagenten
   einer Plugin-Builder-Vorschau), `DELETE …/:channelType` (stoppt den Bot
   zuerst, dann geht die Zeile; `released: false`, wenn das Plugin nicht aktiv war).
-  Audit `agent.channel_identity.set|delete`, auch abgelehnte Versuche (nur Code).
+  Audit `agent.bot.set|delete`, auch abgelehnte Versuche (nur Code).
   Der Purge eines gelöschten Agenten (`POST /deleted/:id/purge`) stoppt zuerst
-  seine Bots (`releaseAll`) und wartet (502 `channel_identity_release_failed`),
+  seine Bots (`releaseAll`) und wartet (502 `bot_release_failed`),
   wenn ein aktives Plugin einen Bot nicht stoppen kann.
 - **web-ui:** Tab „Kanäle“ der Agent-Seite, Abschnitt „Eigene Bots“
-  (`AgentChannelIdentities.tsx`, Felder vom Plugin, Secrets nur schreibbar).
+  (`AgentBots.tsx`, Felder vom Plugin, Secrets nur schreibbar).
 - **Kanaltypen vom Server:** `GET /api/v1/operator/agents/plugin-catalog` liefert für
   Kanal-Plugins `channel_types` (die Typen, die das aktive Plugin beim Registrieren
   geclaimt hat, sonst `deriveChannelType` der ID; der API-Kanal bindet bewusst unter
@@ -609,7 +609,7 @@ src/
   Telegram: Gruppenaktivierung pro Bot, DM-Pairing geteilt (das Pairing sagt, welcher
   Telegram-Nutzer welche Person ist; das ist keine Eigenschaft eines Bots).
 - **Welche Wege über den eigenen Bot gehen:** Conversation-Send, Targeted Send, der
-  Say-Service, Roster und Karten-Updates (alle über `channelIdentityFor` /
+  Say-Service, Roster und Karten-Updates (alle über `botFor` /
   `asChannelKey`) und **Trigger- und Routine-Zustellungen**:
   - Die Kanal-Plugins öffnen bei jedem Turn den Routinen-Kontext
     (`routinesIntegration.beginRoutineTurn`, ohne `tenant` → Deployment-Tenant) mit
@@ -620,7 +620,7 @@ src/
     des Refs; die Nachricht trägt jetzt `speaker` (gemeinsamer Bot: Namenszeile wie
     bei einer Antwort; Agent-Bot: keine).
   - `ownBotRefusal` (`src/triggers/ownBot.ts`): ein Ref mit `asChannelKey` wird nur
-    zugestellt, solange `channelIdentityFor(agent, kanal)` genau dieser Bot ist. Geprüft
+    zugestellt, solange `botFor(agent, kanal)` genau dieser Bot ist. Geprüft
     im Trigger-Gate vor dem Modell-Turn (`sendWindow` → `bot_no_longer_agents`) und
     beim Senden, im `RoutineRunner` vor dem Turn (`deliveryRefusal`, pausiert die
     Routine, auch bei „jetzt ausführen“).
@@ -1804,8 +1804,8 @@ Kontext sonst nur um seinen eigenen Stream öffnet.
 
 Canvas-aware Tier-3-Tools (und der Canvas-Client für `_pendingMutation`)
 emittieren strukturierte Payloads als **In-Band-JSON-Sentinels** im Tool-Result-
-String — dasselbe Muster wie `_pendingUserChoice` / `_pendingRoutineList`
-(`parseToolEmittedChoice` in `orchestrator.ts`). Neu in
+String — dasselbe Muster wie `_pendingClarifyingQuestion` / `_pendingRoutineList`
+(`parseToolEmittedClarifyingQuestion` in `orchestrator.ts`). Neu in
 `harness-orchestrator/src/canvasSentinels.ts`: die reinen Parser
 `parseToolEmitted{StructuredPayload,CanvasTree,Mutation}` plus der
 **`canvas-output`-Gate** (`isCanvasOutputAuthorized`, **deny-by-default**) —
@@ -2562,9 +2562,9 @@ der Klick des Operators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
 (`src/conductor/mcpActionId.ts`) stehen im Action-Katalog (`listActions`, jetzt
 async) und werden in `src/conductor/mcpActionInvoker.ts` an
 `McpManager.callTool` dispatcht — **nur** `status = enabled` **und**
-`delegation = service` (ein Conductor-Run hat keinen acting user; Allowlist, kein
+`sign_in_mode = service` (ein Conductor-Run hat keinen acting user; Allowlist, kein
 Denylist), plus dasselbe `mcpDispatchDenial`-Gate wie der Orchestrator-Dispatch
-(Scan-Verdicts/Acks/disabled). Der Katalog wendet dasselbe Gate an, damit
+(Scan-Verdicts/Acknowledgements/disabled). Der Katalog wendet dasselbe Gate an, damit
 Signal und Laufzeit nie auseinanderlaufen. `"Error: …"`-Ergebnisse werfen.
 Trust-Klasse: Operator (wie die Control-Center-Test-Call-Route); ein
 per-Server-`allowConductor`-Flag ist Follow-up für den Tag, an dem
@@ -2580,7 +2580,7 @@ LLM-Turn, nie im Prompt; ≤5 Namen × ≤5 Kandidaten; der Server schreibt
 `principal.ref` nie um). Die web-ui rendert daraus Karten
 (`web-ui/app/conductor/_components/ConductorChatCards.tsx`): „Connector fehlt" →
 `McpAddServerModal` (Registry/Manuell → Enable → Discover → OAuth inline →
-Delegation auf `service` → Tool wählen → lokaler `update_step`), Personen-Chips →
+Sign-in mode auf `service` → Tool wählen → lokaler `update_step`), Personen-Chips →
 Klick schreibt `ref` **und** `channel`. Karten gelten nur für den letzten Turn
 und sind während eines laufenden Turns inert.
 
@@ -3645,9 +3645,9 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
 - **Routen-Verträge:** `POST /mcp-servers/:id/discover` → 409 `mcp_tool_list_empty`, wenn
   ein Server nach einer vollen Liste plötzlich keine Tools meldet (alte Liste bleibt);
   `POST …/authorize` → 422 `mcp_oauth_discovery_failed` (`code`, `message`);
-  `PUT …/delegation` und `PUT /mcp-grants` mit `delegation: 'service'` → 409
-  `delegation_confirmation_required` ohne `confirm: true`, malformed id → 404; Admin-Audit
-  `mcp_server.delegation_change`. `auth-status` hat neu `discoveryError` und
+  `PUT …/sign-in-mode` und `PUT /mcp-grants` mit `signInMode: 'service'` → 409
+  `sign_in_mode_confirmation_required` ohne `confirm: true`, malformed id → 404; Admin-Audit
+  `mcp_server.sign_in_mode_change`. `auth-status` hat neu `discoveryError` und
   `sharedAuthorization`.
 - **Grants:** Core-Migration (Unique-Index `agent_tool_grants_helper_uidx`) macht
   Helfer-Grants idempotent; Helper bekommen die entdeckten Deskriptoren; nicht mehr
@@ -3672,7 +3672,7 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
   servierbar; jedes Ergebnis läuft durch `PublicMcpPrivacyGate.checkResult` (Shield-Detektoren),
   nur sauber wird serviert. `ToolDispatchOptions.validateResult` darf async sein. Jeder
   Public-Request finalisiert seinen Privacy-Turn nach Ende der Arbeit.
-- **Delegation/Audit (#1906, #2308):** Agentenseite verlinkt `/admin/mcp?server=<id>`;
+- **Sign-in mode/Audit (#1906, #2308):** Agentenseite verlinkt `/admin/mcp?server=<id>`;
   `mcp_oauth_tokens.stored_by_*` (Migration 0120), `auth-status` → `sharedAuthorizationStoredBy`.
 - **Key-Löschung (#2310, ADR-0273):** Kernel-Service `publicMcpKeyBindings`
   (`forgetDeletedKey`), von `@idaria/channel-api` 0.1.1 nach `DELETE /admin/keys/:id` gerufen.
@@ -6731,7 +6731,7 @@ Chat-Route und AutoFix) lässt pro Draft genau einen laufenden Turn zu.
   des Locks) beendet die Event-Loop von `runTurn` sofort. Tool-Aufrufe, die
   schon laufen, wartet der Turn ab (`STOP_TOOL_DRAIN_MS` = 20 s,
   `plugins/builder/turnStop.ts`), neue lehnt die Tool-Bridge ab; offene
-  Choice-Karten des Drafts bricht `UserChoiceCoordinator.cancelForDraft` ab.
+  Choice-Karten des Drafts bricht `ClarifyingQuestionCoordinator.cancelForDraft` ab.
   Bereits gemeldete Patches und Tool-Ergebnisse gehen noch raus, dann
   `error builder.turn_stopped`. Ein gestoppter Turn schreibt keinen
   Assistant-Eintrag. Der Helfer hält über `AskOptions.signal`
@@ -8352,12 +8352,12 @@ Text zurück (`looksExceptionShaped` aus ADR 0078, dazu URL, Bearer-Credential, 
 durch, sonst `channel_error`; `unreachable` wird nur aus Code und Satz neu gebaut,
 `boundReadinessReport` normalisiert Readiness-Berichte. Wirft ein Provider, zitiert der Kernel nie (`thrownChannelErrorText`):
 eigener Satz an den Aufrufer, Original ins Server-Log. Grenzen: `conversationSendService`
-(Send, Card-Update, Reaction), `targetedDeliveryService`, `ownIdentityDirectSend`,
+(Send, Card-Update, Reaction), `targetedDeliveryService`, `ownBotDirectSend`,
 `conductor/sayService`, `rosterRegistry.getRoster` (einmal für alle Leser),
 `peopleDirectoryRegistry`, `sessionCapabilities/hub` (`checkIdentity`, `repairConsent`; einmal für
 `sessionCapabilities@1`, den Scoped-Readiness-Check und den Conversation-Message-Hub),
 `scopedSendService.checkReadiness`, `agentTeams/teamCoInvite`, `agentTeams/roomAccess`,
-`platform/agentChannelIdentityService`. Eigene Timeouts des Kernels bleiben lesbar. Offen: die
+`platform/agentBotService`. Eigene Timeouts des Kernels bleiben lesbar. Offen: die
 Role-Source-Aggregation im channel-sdk (`safeRolesFor`) zitiert einen Throw noch; die Kanal-Plugins
 ziehen per Patch-Release nach.
 
@@ -8684,7 +8684,7 @@ Auslieferungs-Gate (`factCheckDelivery.ts`, Regeln und Grenzen in
   claims=<id>:<basis>` (`withheldLogLine`, nur Claim-IDs und Codes, nie
   Claim-Text); der Retry loggt `retry run=… contradictions=N
   claims=<id>:<basis>,…` (`retryLogLine`).
-- **Ohne Urteil freigegeben:** `pendingUserChoice`, `pendingMcpInput`,
+- **Ohne Urteil freigegeben:** `pendingClarifyingQuestion`, `pendingMcpInput`,
   `pendingSlotCard`, `pendingOAuthConsent`, `degraded` mit der
   Turn-Incomplete-Notiz, die Datenschutz-Absage (`PROMPT_MASK_BLOCKED_ANSWER`)
   und die Screening-Quarantäne (`SECURITY_QUARANTINE_NOTICE`) — beide ohne
@@ -9343,7 +9343,7 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   2026-09-29 schlägt der `schema`-Job fehl, sobald dort etwas anderes liegt als diese vier
   Kopien (Schritt „Inert legacy graph migrations stay inert“). Löschen = Verzeichnis +
   Eintrag in `scripts/copy-build-assets.mjs` + dieser CI-Schritt + der Pfad in
-  `test/mcpDelegationBackfillMigration.pg.test.ts` (liest das Verzeichnis und nennt es noch
+  `test/mcpSignInModeBackfillMigration.pg.test.ts` (liest das Verzeichnis und nennt es noch
   „live migration series“); das Dockerfile kopiert es nicht.
 - **Desktop-Refresh (Electron 44.5.1, electron-builder 26.17.0) — erledigt (#1259).** `desktop` ist
   das dritte Bein der Audit-Matrix, `npm audit` dort bei 0. Weil jeder Push auf `main` über
@@ -10852,7 +10852,7 @@ Objektformen und dass solcher Text Text bleibt.
   zurückgehaltenen Antwort das Badge ihres Verdicts (`failed`, `partial`) neben
   der Notiz. Produktentscheidung, ob es dort entfallen soll.
 - **Karten-Ausnahme lässt Faktenantworten ungeprüft durch.**
-  `releasesWithoutVerification` gibt jeden Turn mit `pendingUserChoice`,
+  `releasesWithoutVerification` gibt jeden Turn mit `pendingClarifyingQuestion`,
   `pendingMcpInput`, `pendingSlotCard` oder `pendingOAuthConsent` ohne Urteil
   frei — auch die vollständige Antwort, an der ein Slot-Picker, ein
   Consent-Prompt (turnweit) oder eine Card-Router-Auswahlkarte hängt, samt
@@ -13484,8 +13484,8 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
 - `agentTurn@2` `getProfile` gibt die Werte, die noch zu den Feldern passen,
   als `AgentProfile.blueprintSettings` ans Plugin (plugin-api 1.80.0);
   nicht gesetzt = Instanz-Einstellung des Plugins.
-- `GET /api/v1/operator/agents` trägt `own_identity_channels`
-  (`ConfigStore.listChannelIdentities`). Die web-ui nennt einen Moderator
+- `GET /api/v1/operator/agents` trägt `own_bot_channels`
+  (`ConfigStore.listBots`). Die web-ui nennt einen Moderator
   bereit, sobald er auf irgendeinem Kanal eine eigene Identität hat und die
   Engine angebunden ist; Teams wird nur für Teams geprüft. Die Bereitschaft
   in einer Konversation prüft die Engine beim Start.
@@ -13520,7 +13520,7 @@ der Adapter gilt immer.
   synchroner Map-Lookup, wirft nie; Channel-Keys werden auf beiden Seiten
   kleingeschrieben.
 - **Subscribe** lehnt ab mit `not_moderator`, `no_identity` (eigene
-  Kanal-Identität, nie der Default-Bot), `not_present` (Teams: Bot hat eine
+  Bot, nie der Default-Bot), `not_present` (Teams: Bot hat eine
   Conversation-Reference im Chat, `botPresenceStore`; sonst der Invite-Index
   `observedConversationInvites`), `not_ready` (Readiness-Provider des Kanals,
   falls vorhanden; die fehlenden Codes stehen in der Message), `unavailable`.
@@ -13582,15 +13582,15 @@ der Adapter gilt immer.
 
 ### Senden als eigene Identität
 
-Code: `middleware/src/channels/ownIdentitySend.ts` (gemeinsame Regeln),
+Code: `middleware/src/channels/ownBotSend.ts` (gemeinsame Regeln),
 `conversationSendService.ts` (die Zustellung hinter `conversationSend@2`;
 ein Aufruf ohne den Grund, den eine Autorisierung hinterlässt, postet nichts),
 `scopedSendService.ts` (die Autorisierung aus dem Execution Scope),
-`ownIdentityDirectSend.ts` (`targetedSend` mit `asAgentSlug`),
+`ownBotDirectSend.ts` (`targetedSend` mit `asAgentSlug`),
 `sendServicesWiring.ts` (beide Services als Per-Caller-Fassade, damit der
 Kernel weiß, welches Plugin ruft).
 
-- Die Identität kommt aus `registry.channelIdentityFor(slug, channelType)`,
+- Die Identität kommt aus `registry.botFor(slug, channelType)`,
   also nur die eigene. Ohne eigene Identität: `no_identity`. Es gibt keinen
   Rückfall auf den Default-Bot, auch nicht mit Ephemeral-Attachment.
 - **Berechtigung:** Ein Gruppenpost wird aus einem Execution Scope des
@@ -14042,7 +14042,7 @@ Leserkreis, Offenlegungsstufe).
   referenziert den Beitrag nur per ID.
 - **Nur mit eigener Identität (ADR-0379):** `src/consultation/contributionDelivery.ts`
   entscheidet vor B's Lauf, ob B im Gespräch verbunden ist: Web-Chat eines angemeldeten
-  Kontos (Identität) oder Gruppengespräch mit B's **eigenem** Bot (`channelIdentityFor`, nie der
+  Kontos (Identität) oder Gruppengespräch mit B's **eigenem** Bot (`botFor`, nie der
   Default-Bot; Teams: `teams_conversation_refs`, sonst Roster als B's Bot). Sonst Ablehnung
   `not_connected` mit Grund und Ausweg für den Menschen. Im Messenger postet der Kernel B's
   Antwort sofort über B's Bot; `SemanticAnswer.contributions` trägt nur noch Web-Beiträge
@@ -14938,3 +14938,48 @@ Test mehr, ohne Alias und ohne Doppel-Lesen.
   `blueprint:`, Id `moderator`, `moderationEngine@1`, `moderatorConversations@1`,
   `moderation.followup`, Abnahmematrix mit den umbenannten Testdateien), die Kanal-Plugins
   (Dekoration `moderation_poll`). Upgrade-Hinweis: `docs/upgrading.md`.
+
+## Bot, Rückfrage, Sign-in mode, Acknowledgement im Code (2026-12-11)
+
+Vier weitere Glossar-Wörter sind im Code angekommen, ohne Alias. Operator-Schritte und die
+Tabelle alt → neu stehen in `docs/upgrading.md`.
+
+- **Bot** (Kanal-Konto eines Agenten): Tabelle `agent_bots`, `src/platform/agentBot{Store,Service}.ts`,
+  Route `src/routes/operatorAgentBots.ts` (`/api/v1/operator/agents/:slug/bots`, Antwortfeld `bot`),
+  Registry `botFor` / `botForChannel` / `channelTypesWithBot` / `listTeamsBots`,
+  `ConfigStore.listBots`, Manifest `requires: [own_bot]` und `adds: [own_bot_send]`, plugin-api
+  `asOwnBot` und `ownBotChannelTypes`, `src/channels/ownBot{Send,DirectSend,PostLog}.ts`.
+  Das Kanal-Konto einer **Person** heißt weiter Channel Identity (`ChannelIdentity`,
+  `channelIdentityLinks`, Audit `channel_identity.link`).
+- **Rückfrage** (`clarifying question`): `PendingClarifyingQuestion`, Feld
+  `pendingClarifyingQuestion`, Tool-Result-Schlüssel `_pendingClarifyingQuestion`,
+  `tools/clarifyingQuestionTool.ts`, Builder `ClarifyingQuestionCoordinator` und Route
+  `/drafts/:id/clarifying-question/:choiceId`. Der Tool-Name für das Modell bleibt `ask_user_choice`
+  (`CLARIFYING_QUESTION_TOOL_NAME`), die Karte bleibt `OutgoingChoiceCard`.
+- **Sign-in mode** (früher Delegation eines MCP-Servers): Spalte `mcp_servers.sign_in_mode`,
+  `src/services/mcpSignInMode.ts`, `PUT /mcp-servers/:id/sign-in-mode`, Feld `signInMode`,
+  Katalog-Schlüssel `recommended_sign_in_mode`. Werte `per_user` und `service` unverändert.
+- **Acknowledgement** (Ja des Administrators zu einem Urteil): Tabellen
+  `skill_verdict_acknowledgements`, `mcp_tool_verdict_acknowledgements`, Spalten
+  `acknowledged_by|at|severity`, Routen `…/verdict/acknowledgement`. Receipts und die
+  Incident-Bestätigung im Conductor sind nicht betroffen.
+- **Schema:** Core-Migration `0158_bot_sign_in_mode_acknowledgement.sql` benennt Tabellen,
+  Constraints, Indizes, Trigger und Spalten um, ändert keine Zeile und keinen Wert. Sie
+  deklariert die Spalten mit `-- renames-column:`, damit 0007, 0008, 0021 und 0031 beim erneuten
+  Anwenden übersprungen werden, und entfernt die leere Tabelle, die ein erneut angewendetes 0105
+  anlegt. `kernelSqlRelations.ts` schützt alte und neue Namen. Audit-Zeilen behalten die alten
+  Aktionsnamen. Kein Rollback per Image.
+- **Abgelehnt mit Namen:** Manifest-Wörter `own_channel_identity` / `own_identity_send`
+  (`archetypeManifest.ts`), Body-Feld `delegation` (`retiredSignInModeFieldRefusal`, 400
+  `retired_field`), Katalog-Schlüssel `recommended_delegation` (`CatalogFormatError`
+  `retired_catalog_key`, Quelle wird übersprungen). `_pendingUserChoice` in einem Tool-Result
+  löst keine Karte aus und wird geloggt (`retiredClarifyingQuestionKey.ts`).
+- **Guards:** `test/{bot,clarifyingQuestion,signInMode,acknowledgement}VocabularyGuard.test.ts`
+  über `test/_helpers/vocabularyGuard.ts`; jede Datei pinnt auch die eingefrorenen Namen.
+- **Offen:** der SDK-Vertrag `AgentIdentityProvider`, die Teams-Tabellen `agent_teams_identities`,
+  die Route `/teams-identity` und der Outcome `no_identity` sagen noch Identity. `docs/areas/`
+  nennt an einigen Stellen noch alte Routen und Dateinamen (channels, mcp, mcp-oauth,
+  facilitators, turn-pipeline, builder-plugin-builder, plugin-platform-services). Andere Repos:
+  `byte5ai/idaria-admin` (Routen und Felder, im selben Release per Pin-Bump),
+  `idaria-agent-facilitator` (Manifest-Wörter, `asOwnBot`, `own_bot_channels`), Kanal-Plugins
+  (`pendingClarifyingQuestion`), Hub-Katalog (`recommended_sign_in_mode`).

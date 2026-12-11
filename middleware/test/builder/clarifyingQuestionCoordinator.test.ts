@@ -2,13 +2,13 @@ import { describe, it, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { SpecEventBus, type SpecBusEvent } from '../../src/plugins/builder/specEventBus.js';
-import { UserChoiceCoordinator } from '../../src/plugins/builder/userChoiceCoordinator.js';
+import { ClarifyingQuestionCoordinator } from '../../src/plugins/builder/clarifyingQuestionCoordinator.js';
 
 function setup() {
   const bus = new SpecEventBus();
   const events: SpecBusEvent[] = [];
   bus.subscribe('draft-1', (e) => events.push(e));
-  const coord = new UserChoiceCoordinator({
+  const coord = new ClarifyingQuestionCoordinator({
     bus,
     timeoutMs: 100,
     generateId: () => 'fixed-choice',
@@ -16,10 +16,10 @@ function setup() {
   return { bus, events, coord };
 }
 
-describe('UserChoiceCoordinator', () => {
-  let coordinators: UserChoiceCoordinator[] = [];
+describe('ClarifyingQuestionCoordinator', () => {
+  let coordinators: ClarifyingQuestionCoordinator[] = [];
 
-  function track(c: UserChoiceCoordinator): UserChoiceCoordinator {
+  function track(c: ClarifyingQuestionCoordinator): ClarifyingQuestionCoordinator {
     coordinators.push(c);
     return c;
   }
@@ -35,7 +35,7 @@ describe('UserChoiceCoordinator', () => {
     return ctx;
   }
 
-  it('emits user_choice_required on create', async () => {
+  it('emits clarifying_question_required on create', async () => {
     const { events, coord } = setupTracked();
     const { result } = coord.create({
       draftId: 'draft-1',
@@ -46,7 +46,7 @@ describe('UserChoiceCoordinator', () => {
       ],
     });
     assert.equal(events.length, 1);
-    assert.equal(events[0]?.type, 'user_choice_required');
+    assert.equal(events[0]?.type, 'clarifying_question_required');
     // Resolve so the test does not leak a pending promise.
     coord.resolve({ draftId: 'draft-1', choiceId: 'fixed-choice', value: 'workaround' });
     await result;
@@ -82,7 +82,7 @@ describe('UserChoiceCoordinator', () => {
     assert.equal(coord.resolve({ ...answer, draftId: 'draft-2' }), false);
     assert.equal(coord.resolve({ ...answer, draftId: 'draft-1' }), true);
     assert.deepEqual(await result, { ok: true, ...answer });
-    assert.deepEqual(events.at(-1), { type: 'user_choice_resolved', choiceId, value: null });
+    assert.deepEqual(events.at(-1), { type: 'clarifying_question_resolved', choiceId, value: null });
   });
 
   it('rejects unknown choiceIds', () => {
@@ -193,7 +193,7 @@ describe('UserChoiceCoordinator', () => {
     bus.subscribe('draft-1', (e) => events.push(e));
     let n = 0;
     const coord = track(
-      new UserChoiceCoordinator({ bus, timeoutMs: 10_000, generateId: () => `c${String(++n)}` }),
+      new ClarifyingQuestionCoordinator({ bus, timeoutMs: 10_000, generateId: () => `c${String(++n)}` }),
     );
     const options = [
       { value: 'a', label: 'A' },
@@ -207,7 +207,7 @@ describe('UserChoiceCoordinator', () => {
     assert.equal(outcome.ok, false);
     assert.equal(coord.pendingCount(), 1);
     assert.ok(
-      events.some((e) => e.type === 'user_choice_resolved' && e.value === null),
+      events.some((e) => e.type === 'clarifying_question_resolved' && e.value === null),
       'the card is dismissed in every tab',
     );
   });

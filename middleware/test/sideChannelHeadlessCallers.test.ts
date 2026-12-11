@@ -31,9 +31,9 @@ function registry(): OrchestratorRegistry {
     get: (slug: string) => (slug === 'erika' ? entry : undefined),
     list: () => [entry],
     resolveByChannel: () => entry,
-    identityForChannel: () => undefined,
+    botForChannel: () => undefined,
     identityOwnerFor: () => undefined,
-    channelIdentityFor: () => undefined,
+    botFor: () => undefined,
   } as unknown as OrchestratorRegistry;
 }
 

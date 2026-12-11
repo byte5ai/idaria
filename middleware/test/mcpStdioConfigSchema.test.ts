@@ -161,7 +161,7 @@ describe('PUT /mcp-servers/:id/config — stdio schema (#2414)', { concurrency: 
     kgIngest: false,
     configSchema: storedSchema,
     config: {},
-    delegation: 'service',
+    signInMode: 'service',
   });
 
   before(async () => {
@@ -174,7 +174,7 @@ describe('PUT /mcp-servers/:id/config — stdio schema (#2414)', { concurrency: 
       },
       bumpMcpGrantEpoch: () => Promise.resolve(),
       listMcpToolVerdicts: () => Promise.resolve([]),
-      listMcpToolVerdictAcks: () => Promise.resolve([]),
+      listMcpToolVerdictAcknowledgements: () => Promise.resolve([]),
     };
     const app: Express = express();
     app.use(express.json());

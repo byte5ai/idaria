@@ -336,7 +336,7 @@ blueprint?: string;
 displayName: string;
 shortDescription?: string;
 language?: string;
-ownIdentityChannelTypes: readonly string[];
+ownBotChannelTypes: readonly string[];
 blueprintSettings?: Readonly<Record<string, string | readonly number[]>>;
 }
 export interface AgentTurnService {
@@ -758,7 +758,7 @@ mentions?: readonly ConversationSendMention[];
 poll?: SendPoll;
 card?: QuestionCard;
 };
-asOwnIdentity?: boolean;
+asOwnBot?: boolean;
 }
 export interface SendPoll {
 pollId: string;
@@ -786,7 +786,7 @@ code: string;
 message: string;
 };
 export interface ConversationSendCapabilities {
-asOwnIdentity: boolean;
+asOwnBot: boolean;
 mentions: boolean;
 poll: boolean;
 card?: CardSupport;

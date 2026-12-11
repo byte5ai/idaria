@@ -13,39 +13,39 @@ import { strict as assert } from 'node:assert';
 import type { AgentIdentityProvider, AgentIdentityProvisionInput } from '@idaria/channel-sdk';
 
 import {
-  createAgentChannelIdentityService,
+  createAgentBotService,
   scrubCredentials,
   validateCredentials,
-} from '../src/platform/agentChannelIdentityService.js';
+} from '../src/platform/agentBotService.js';
 import {
-  AgentChannelIdentityConflict,
-  type AgentChannelIdentityInput,
-  type AgentChannelIdentityRecord,
-  type AgentChannelIdentityStore,
-} from '../src/platform/agentChannelIdentityStore.js';
+  AgentBotConflict,
+  type AgentBotInput,
+  type AgentBotRecord,
+  type AgentBotStore,
+} from '../src/platform/agentBotStore.js';
 
 const TOKEN = '7000000001:AAH-very-secret-token';
 const MIRA = { id: 'a-mira', slug: 'mira', name: 'Mira' };
 const OTTO = { id: 'a-otto', slug: 'otto', name: 'Otto' };
 
-function memoryStore(): AgentChannelIdentityStore & { rows: AgentChannelIdentityRecord[]; inserted: AgentChannelIdentityInput[]; failNext?: Error } {
+function memoryStore(): AgentBotStore & { rows: AgentBotRecord[]; inserted: AgentBotInput[]; failNext?: Error } {
   const store = {
-    rows: [] as AgentChannelIdentityRecord[],
-    inserted: [] as AgentChannelIdentityInput[],
+    rows: [] as AgentBotRecord[],
+    inserted: [] as AgentBotInput[],
     failNext: undefined as Error | undefined,
     listForAgent: (agentId: string) => Promise.resolve(store.rows.filter((r) => r.agentId === agentId)),
     get: (agentId: string, channelType: string) =>
       Promise.resolve(store.rows.find((r) => r.agentId === agentId && r.channelType === channelType)),
     ownerOf: (channelType: string, channelKey: string) =>
       Promise.resolve(store.rows.find((r) => r.channelType === channelType && r.channelKey === channelKey)?.agentId),
-    insert: (input: AgentChannelIdentityInput) => {
+    insert: (input: AgentBotInput) => {
       store.inserted.push(input);
       if (store.failNext) {
         const err = store.failNext;
         store.failNext = undefined;
         return Promise.reject(err);
       }
-      const record: AgentChannelIdentityRecord = {
+      const record: AgentBotRecord = {
         agentId: input.agentId,
         channelType: input.channelType,
         channelKey: input.channelKey,
@@ -98,7 +98,7 @@ function harness(provider = telegram()) {
   const store = memoryStore();
   const logs: string[] = [];
   let reloads = 0;
-  const service = createAgentChannelIdentityService({
+  const service = createAgentBotService({
     providers: { get: (t) => (t === provider.channelType ? provider : undefined), types: () => [provider.channelType] },
     store,
     reload: () => {
@@ -110,7 +110,7 @@ function harness(provider = telegram()) {
   return { service, store, provider, logs, reloads: () => reloads };
 }
 
-describe('agent channel identities — provisioning', () => {
+describe('agent bots — provisioning', () => {
   it('hands the credentials to the plugin, stores only the lowercased key, reloads routing', async () => {
     const h = harness();
     const result = await h.service.provision(MIRA, 'telegram', { bot_token: ` ${TOKEN} ` });
@@ -163,7 +163,7 @@ describe('agent channel identities — provisioning', () => {
     const h = harness();
     await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN });
     const result = await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN });
-    assert.deepEqual(result.ok ? null : [result.status, result.error], [409, 'agent_has_identity']);
+    assert.deepEqual(result.ok ? null : [result.status, result.error], [409, 'agent_has_bot']);
   });
 
   it('maps a plugin refusal and scrubs a credential it echoed', async () => {
@@ -195,7 +195,7 @@ describe('agent channel identities — provisioning', () => {
 
   it('a race the database caught: the bot is kept when an agent owns it now, stopped when nobody does', async () => {
     const owned = harness();
-    owned.store.failNext = new AgentChannelIdentityConflict('bot_taken', 'taken');
+    owned.store.failNext = new AgentBotConflict('bot_taken', 'taken');
     const realOwner = owned.store.ownerOf;
     let calls = 0;
     owned.store.ownerOf = (type, key) => (calls++ === 0 ? realOwner(type, key) : Promise.resolve(OTTO.id));
@@ -204,9 +204,9 @@ describe('agent channel identities — provisioning', () => {
     assert.deepEqual(owned.provider.released, [], 'another agent owns it now: kept');
 
     const orphan = harness();
-    orphan.store.failNext = new AgentChannelIdentityConflict('agent_has_identity', 'has one');
+    orphan.store.failNext = new AgentBotConflict('agent_has_bot', 'has one');
     const b = await orphan.service.provision(MIRA, 'telegram', { bot_token: TOKEN });
-    assert.deepEqual(b.ok ? null : [b.status, b.error], [409, 'agent_has_identity']);
+    assert.deepEqual(b.ok ? null : [b.status, b.error], [409, 'agent_has_bot']);
     assert.deepEqual(orphan.provider.released, ['tg:7000000001'], 'nobody owns it: stopped');
   });
 
@@ -229,7 +229,7 @@ describe('agent channel identities — provisioning', () => {
   });
 });
 
-describe('agent channel identities — removal and overview', () => {
+describe('agent bots — removal and overview', () => {
   it('stops the bot first, then removes the row and reloads', async () => {
     const h = harness();
     await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN });
@@ -269,7 +269,7 @@ describe('agent channel identities — removal and overview', () => {
 
   it('removes the row of an uninstalled plugin (nothing to stop)', async () => {
     const store = memoryStore();
-    const service = createAgentChannelIdentityService({
+    const service = createAgentBotService({
       providers: { get: () => undefined, types: () => [] },
       store,
       reload: () => Promise.resolve(),
@@ -286,7 +286,7 @@ describe('agent channel identities — removal and overview', () => {
     await h.store.insert({ agentId: MIRA.id, channelType: 'slack', channelKey: 'slack-bot:u1' });
     const { channels } = await h.service.overview(MIRA);
     assert.deepEqual(
-      channels.map((c) => [c.channelType, c.fields.length, c.identity?.status.state]),
+      channels.map((c) => [c.channelType, c.fields.length, c.bot?.status.state]),
       [
         ['slack', 0, 'unknown'],
         ['telegram', 1, 'running'],

@@ -206,8 +206,8 @@ export type AuditAction =
   // Spec 2042 §5.3 — an agent's own bot on a channel was registered or
   // removed: who gave an agent a face (and its token) belongs in the trail.
   // `before`/`after` carry the channel type and the routing key, never a credential.
-  | 'agent.channel_identity.set'
-  | 'agent.channel_identity.delete'
+  | 'agent.bot.set'
+  | 'agent.bot.delete'
   | 'plugin.uninstall'
   // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
   // (tables, blueprint schema and roles, rows of its kernel tables, memory
@@ -276,7 +276,7 @@ export type AuditAction =
   | 'mcp_server.discover'
   | 'mcp_server.rescan_all'
   | 'mcp_server.config_change'
-  | 'mcp_server.verdict_ack'
+  | 'mcp_server.verdict_acknowledgement'
   | 'mcp_server.agent_grant_change'
   | 'mcp_server.plugin_grant_change'
   // ADR-0418 — a server was reserved for plugins with a tool list, or opened
@@ -289,9 +289,9 @@ export type AuditAction =
   | 'mcp_server.skill_binding_change'
   | 'mcp_server.oauth_connect'
   | 'mcp_server.oauth_client_change'
-  // #1933 — a server's delegation mode changed (`per_user` ⇄ `service`).
+  // #1933 — a server's sign-in mode changed (`per_user` ⇄ `service`).
   // `service` makes every caller act under one shared authorization.
-  | 'mcp_server.delegation_change'
+  | 'mcp_server.sign_in_mode_change'
   | 'mcp_server.registry_create'
   | 'mcp_server.registry_delete'
   | 'mcp_server.public_binding_change'

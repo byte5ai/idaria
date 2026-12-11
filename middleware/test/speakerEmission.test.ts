@@ -437,7 +437,7 @@ describe('every emitter names its speaker (criterion 5)', () => {
 /**
  * Criterion 5, proactive half — a kernel call that posts into a channel
  * outside a turn's answer. The stamp names the speaker: an agent's own
- * channel identity (`asChannelKey`, refused when the agent has none), a
+ * bot (`asChannelKey`, refused when the agent has none), a
  * stamped `SemanticAnswer.speaker`, or `system` for the harness's own
  * messages. `proof` must stay in the source (in `proofIn` when the stamp is
  * set before the message reaches the sending file).
@@ -459,7 +459,7 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
     stamp: 'scoped conversation send: delegates to conversationSendService with the agentSlug',
     proof: /agentSlug: request\.agentSlug/,
   },
-  'src/channels/ownIdentityDirectSend.ts': {
+  'src/channels/ownBotDirectSend.ts': {
     stamp: 'targetedSend asAgentSlug: DM as the agent’s own identity',
     proof: /asChannelKey: identity\.channelKey/,
   },

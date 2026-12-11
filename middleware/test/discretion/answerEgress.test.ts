@@ -258,7 +258,7 @@ describe('the answer egress (criterion 18)', () => {
       attachments: [{ kind: 'diagram' }],
       fileAttachments: [{ name: 'export.xlsx' }],
       followUpOptions: [{ label: SECRET }],
-      pendingUserChoice: { question: SECRET },
+      pendingClarifyingQuestion: { question: SECRET },
       surface: { kind: 'canvas' },
       recalled: { plans: [] },
       contributions: [

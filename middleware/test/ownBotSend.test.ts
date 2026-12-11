@@ -1,5 +1,5 @@
 /**
- * #2043 — sending as an agent's OWN channel identity.
+ * #2043 — sending as an agent's OWN bot.
  *
  * A moderator never speaks through another bot. These tests pin what a
  * post into a conversation does once an execution scope authorized it (the
@@ -21,7 +21,7 @@ import type {
 import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
 import { createConversationSendService } from '../src/channels/conversationSendService.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { channelUserIdOf, readPoll } from '../src/channels/ownIdentitySend.js';
+import { channelUserIdOf, readPoll } from '../src/channels/ownBotSend.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import {
@@ -46,7 +46,7 @@ interface Sent {
   conversationRef?: unknown;
 }
 
-describe('own-identity sends', () => {
+describe('own-bot sends', () => {
   let f: HubFixture;
   let sent: Sent[];
   let nextOutcome: TargetedDeliveryOutcome;
@@ -76,7 +76,7 @@ describe('own-identity sends', () => {
       ],
     };
     identities = { mara: MARA_KEY, nora: '28:bbbb-nora' };
-    const ownIdentity = {
+    const ownBot = {
       identityFor: (slug: string) => (identities[slug] ? { channelKey: identities[slug]! } : undefined),
       subscriptions: f.hub,
       getRoster: (...args: unknown[]) => {
@@ -110,12 +110,12 @@ describe('own-identity sends', () => {
     });
     conversationSend = createConversationSendService({
       providers: conversationProviders,
-      ownIdentity,
+      ownBot,
     });
     targetedSend = createTargetedDeliveryService({
       providers: targetedProviders,
       lookupConversationRefs: () => Promise.resolve(new Map([[ANNA, { ref: 'default-bot-1:1' }]])),
-      ownIdentity,
+      ownBot,
     });
     await readAll(f, 'mara');
   });
@@ -251,7 +251,7 @@ describe('own-identity sends', () => {
       });
       const service = createConversationSendService({
         providers: throwing,
-        ownIdentity: { identityFor: () => ({ channelKey: MARA_KEY }), subscriptions: f.hub },
+        ownBot: { identityFor: () => ({ channelKey: MARA_KEY }), subscriptions: f.hub },
       });
       const outcome = await service.sendToConversation(
         { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, message: { text: 'x' } },
@@ -318,7 +318,7 @@ describe('own-identity sends', () => {
       });
       const service = createConversationSendService({
         providers: legacy,
-        ownIdentity: { identityFor: () => ({ channelKey: MARA_KEY }), subscriptions: f.hub },
+        ownBot: { identityFor: () => ({ channelKey: MARA_KEY }), subscriptions: f.hub },
       });
       const outcome = await service.sendToConversation(
         { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, message: { text: 'x' } },
@@ -342,7 +342,7 @@ describe('own-identity sends', () => {
       });
       const service = createConversationSendService({
         providers: partial,
-        ownIdentity: {
+        ownBot: {
           identityFor: () => ({ channelKey: MARA_KEY }),
           subscriptions: f.hub,
           getRoster: () => Promise.resolve(roster),
@@ -476,7 +476,7 @@ describe('own-identity sends', () => {
       });
       const service = createTargetedDeliveryService({
         providers: legacy,
-        ownIdentity: {
+        ownBot: {
           identityFor: () => ({ channelKey: MARA_KEY }),
           subscriptions: f.hub,
           getRoster: () => Promise.resolve(roster),
@@ -493,7 +493,7 @@ describe('own-identity sends', () => {
       assert.equal(plain.deliveries[0]!.outcome.outcome, 'delivered');
     });
 
-    it('refuses a group principal for an own-identity send', async () => {
+    it('refuses a group principal for an own-bot send', async () => {
       const report = await dm({ principal: 'group:managers' });
       assert.equal(report.diagnostics[0]!.code, 'invalid_principal');
       assert.deepEqual(report.deliveries, []);

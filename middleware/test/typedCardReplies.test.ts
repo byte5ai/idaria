@@ -20,7 +20,7 @@ import {
   pollAsCard,
   typedReplyAsCardAnswer,
 } from '../src/channels/openCardQuestions.js';
-import { readPoll } from '../src/channels/ownIdentitySend.js';
+import { readPoll } from '../src/channels/ownBotSend.js';
 import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
@@ -339,7 +339,7 @@ describe('the send service posts what the channel cannot show as text and keeps 
     };
     const send = createConversationSendService({
       providers: registry as never,
-      ownIdentity: { identityFor: () => ({ channelKey: '@bot' }), disclosure: undefined } as never,
+      ownBot: { identityFor: () => ({ channelKey: '@bot' }), disclosure: undefined } as never,
       ...(openQuestions ? { openQuestions } : {}),
     });
     return { send, sent };

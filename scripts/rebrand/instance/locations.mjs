@@ -49,7 +49,7 @@ export const ROW_LOCATIONS = Object.freeze([
   { table: 'channel_bindings', columns: [id('channel_type')] },
   { table: 'agent_default_entries', columns: [id('channel_type')] },
   { table: 'agent_selections', columns: [id('channel_type')] },
-  { table: 'agent_channel_identities', columns: [id('channel_type')] },
+  { table: 'agent_bots', columns: [id('channel_type')] },
   { table: 'agent_channel_policies', columns: [id('channel_type')] },
   { table: 'observed_conversation_invites', columns: [id('channel_type')] },
   { table: 'open_card_questions', columns: [id('channel_type')] },

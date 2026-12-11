@@ -474,7 +474,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
         get tombstoneRetentionDays() {
           return retentionDays;
         },
-        releaseChannelIdentities: (agentId: string) => {
+        releaseBots: (agentId: string) => {
           order.push(`releaseBots(${agentId})`);
           return Promise.resolve(botRelease);
         },
@@ -577,7 +577,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
     order = [];
     botRelease = { ok: false, failed: ['telegram:tg:7000000001'], notReleased: [] };
     const held = await call('POST', '/deleted/id-mara/purge', {});
-    assert.deepEqual([held.status, held.json['error']], [502, 'channel_identity_release_failed']);
+    assert.deepEqual([held.status, held.json['error']], [502, 'bot_release_failed']);
     assert.deepEqual(order, ['releaseBots(id-mara)'], 'nothing was purged');
     botRelease = { ok: true, failed: [], notReleased: ['slack:slack-bot:u1'] };
     const purged = await call('POST', '/deleted/id-mara/purge', {});

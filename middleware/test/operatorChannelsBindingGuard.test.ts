@@ -48,7 +48,7 @@ interface Harness {
 }
 
 interface HarnessInput {
-  /** Provisioned bots, as `listChannelIdentities` projects them. */
+  /** Provisioned bots, as `listBots` projects them. */
   readonly identities?: ReadonlyArray<{
     channelType: string;
     channelKey: string;
@@ -93,7 +93,7 @@ async function makeHarness(input: HarnessInput = {}): Promise<Harness> {
       ? base
       : {
           ...base,
-          listChannelIdentities: async () => input.identities ?? [],
+          listBots: async () => input.identities ?? [],
         }
   ) as unknown as ConfigStore;
 

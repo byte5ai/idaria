@@ -58,7 +58,7 @@ const MODERATOR_BLOCK = {
   omits: [...BLUEPRINT_OMISSIONS],
   omission_reasons: { memory: 'a moderator keeps no general memory (plugin wording)' },
   adds: [...BLUEPRINT_ADDITIONS],
-  requires: ['own_channel_identity'],
+  requires: ['own_bot'],
   role_contract: CONTRACT,
 };
 
@@ -144,7 +144,7 @@ describe('the blueprint descriptor of a manifest', () => {
       id: 'moderator',
       omits: [...BLUEPRINT_OMISSIONS],
       adds: [...BLUEPRINT_ADDITIONS],
-      requires: ['own_channel_identity'],
+      requires: ['own_bot'],
       noun: 'a moderator',
       label: { en: 'Moderator', de: 'Moderator' },
       labelPlural: { en: 'Moderators', de: 'Moderatoren' },
@@ -256,7 +256,7 @@ describe('registration: what is installed is what is enforced', () => {
     assert.match(getBlueprint('moderator')?.omissionReasons?.memory ?? '', /plugin wording/);
     assert.equal(blueprintOmits({ blueprint: 'moderator' }, 'memory'), true);
     assert.equal(blueprintAdds({ blueprint: 'moderator' }, 'agent_turn'), true);
-    assert.equal(blueprintRequires({ blueprint: 'moderator' }, 'own_channel_identity'), true);
+    assert.equal(blueprintRequires({ blueprint: 'moderator' }, 'own_bot'), true);
 
     // Unchanged installed set: nothing is done twice.
     assert.deepEqual(await h.sync.sync(), { registered: [], removed: [], conflicts: [] });

@@ -1,7 +1,7 @@
 /**
  * ADR 0420 — `operatorDirectSend@1`: an operator process (a Conductor action
  * or a job of a plugin) lets an agent write a first private message to a
- * person of the directory, as that agent's own channel identity.
+ * person of the directory, as that agent's own bot.
  *
  * `targetedSend` with `asAgentSlug` stays what it is: a moderator writes to
  * people of a conversation it moderates. This service is the other ground: the

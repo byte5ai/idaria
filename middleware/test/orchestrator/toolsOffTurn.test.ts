@@ -17,7 +17,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import {
-  AskUserChoiceTool,
+  ClarifyingQuestionTool,
   NativeToolRegistry,
   type TurnAnnotation,
   type TurnHookPoint,
@@ -89,7 +89,7 @@ function orchestratorWith(
     maxToolIterations: 5,
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
-    askUserChoiceTool: new AskUserChoiceTool(),
+    clarifyingQuestionTool: new ClarifyingQuestionTool(),
   });
 }
 

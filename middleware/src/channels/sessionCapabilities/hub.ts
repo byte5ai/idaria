@@ -51,7 +51,7 @@ const DEDUPE_CAPACITY = 2_000;
 export interface SessionCapabilityHubDeps {
   readonly readiness: ChannelProviderRegistry<ChannelReadinessProvider>;
   readonly meetingSources: ChannelProviderRegistry<MeetingSourceProvider>;
-  /** The agent's OWN identity on a channel; never the default bot. */
+  /** The agent's OWN bot on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** Active message subscriptions for a conversation (any agent). Absent (no
    *  database) = pushes are delivered to nobody. */

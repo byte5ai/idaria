@@ -175,7 +175,7 @@ describe('FactCheckService.chat — enforce withholds what it found wrong or cou
 
   it('delivers control-flow results without verification', async () => {
     const results: [string, ChatTurnResult][] = [
-      ['choice card', result({ pendingUserChoice: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } })],
+      ['choice card', result({ pendingClarifyingQuestion: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } })],
       [
         'MCP input form',
         result({

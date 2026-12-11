@@ -99,7 +99,7 @@ import type { ChatAgentBundle } from './plugin.js';
 import { SessionLogger, isChatSessionScope } from './sessionLogger.js';
 import { isPrivacyForceShielded } from './privacyPolicy.js';
 import type { RunTraceOutcomeStats } from './runTraceObservability.js';
-import { AskUserChoiceTool } from './tools/askUserChoiceTool.js';
+import { ClarifyingQuestionTool } from './tools/clarifyingQuestionTool.js';
 import { BookMeetingTool } from './tools/bookMeetingTool.js';
 import type { ChatPeerAgentsProvider } from './chatParticipants.js';
 import { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
@@ -974,7 +974,7 @@ export function buildOrchestratorForAgent(
   const chatParticipantsTool = new ChatParticipantsTool(
     deps.chatPeerAgents ? { peerAgents: deps.chatPeerAgents } : {},
   );
-  const askUserChoiceTool = new AskUserChoiceTool();
+  const clarifyingQuestionTool = new ClarifyingQuestionTool();
   const suggestFollowUpsTool = new SuggestFollowUpsTool();
   // #2060 — calendar tools act for a user (delegated tokens); never for a moderator.
   const findFreeSlotsTool = deps.microsoft365 && !omits('tool_grant')
@@ -1116,7 +1116,7 @@ export function buildOrchestratorForAgent(
     // #2060 — a moderator's tools are the engine's and nothing else, on
     // both tool loops: no choice cards, follow-up chips, roster or attachment
     // tool of the kernel (the engine has its own, bound to the moderation).
-    ...(omits('tool_grant') ? {} : { chatParticipantsTool, askUserChoiceTool }),
+    ...(omits('tool_grant') ? {} : { chatParticipantsTool, clarifyingQuestionTool }),
     ...(deps.sharedMcpInput === true ? { sharedMcpInput: true } : {}),
     ...(omits('tool_grant') ? {} : { suggestFollowUpsTool }),
     ...(findFreeSlotsTool ? { findFreeSlotsTool } : {}),

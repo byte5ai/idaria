@@ -11,7 +11,7 @@ import {
 
 /**
  * PR-7a — pure canvas-sentinel parsers + the deny-by-default `canvas-output`
- * gate. Mirrors the tolerance contract of `parseToolEmittedChoice`: malformed
+ * gate. Mirrors the tolerance contract of `parseToolEmittedClarifyingQuestion`: malformed
  * JSON or a shape mismatch yields `undefined`.
  */
 

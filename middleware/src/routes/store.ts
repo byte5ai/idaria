@@ -56,7 +56,7 @@ interface StoreDeps {
   pluginStatusRegistry?: PluginStatusRegistry;
   /** Issue #453 — advisory code-scan verdicts for ingested packages. When
    *  present, the detail response carries a read-only `verdict` and the
-   *  operator ack endpoint is mounted. Lookup only — GET never scans. */
+   *  operator acknowledgement endpoint is mounted. Lookup only — GET never scans. */
   verdicts?: PluginVerdictLookup;
   /** OM-16 — read-only access to the secret vault's KEY NAMES (never values)
    *  so `readiness` can tell "installed" from "actually configured". Optional:
@@ -436,11 +436,11 @@ export function createStoreRouter(deps: StoreDeps): Router {
   });
 
   // Issue #453 — operator acknowledgement of a code-scan verdict. Advisory
-  // model as in #452: any authenticated operator may ack (idaria has no role
+  // model as in #452: any authenticated operator may acknowledge (idaria has no role
   // differentiation yet — see the acknowledged gap in agentBuilder.ts), but
-  // ack_by/ack_at are persisted for audit.
-  router.post('/:id/verdict/ack', async (req: Request, res: Response) => {
-    const ackedBy = signedInEmail(req);
+  // acknowledged_by/acknowledged_at are persisted for audit.
+  router.post('/:id/verdict/acknowledgement', async (req: Request, res: Response) => {
+    const acknowledgedBy = signedInEmail(req);
     try {
       const rawId = req.params['id'];
       const id = typeof rawId === 'string' ? rawId : undefined;
@@ -455,17 +455,17 @@ export function createStoreRouter(deps: StoreDeps): Router {
         });
         return;
       }
-      const ack = await deps.verdicts.ack(id, ackedBy);
-      if (!ack) {
+      const acknowledgement = await deps.verdicts.acknowledge(id, acknowledgedBy);
+      if (!acknowledgement) {
         res.status(404).json({
           code: 'store.verdict_not_found',
           message: `no code-scan verdict recorded for plugin '${id}'`,
         });
         return;
       }
-      res.json({ ack });
+      res.json({ acknowledgement });
     } catch (err) {
-      answerInternalError(res, { code: 'store.ack_failed', text: WRITE_FAILED_TEXT }, err, 'store');
+      answerInternalError(res, { code: 'store.acknowledgement_failed', text: WRITE_FAILED_TEXT }, err, 'store');
     }
   });
 

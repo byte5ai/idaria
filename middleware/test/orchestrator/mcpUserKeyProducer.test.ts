@@ -1,7 +1,7 @@
 /**
  * W4-1 — the missing `mcpUserKey` PRODUCER.
  *
- * Migration 0031 made MCP delegation explicit per server; `per_user` is the
+ * Migration 0031 made MCP sign-in mode explicit per server; `per_user` is the
  * default for every newly created one. The consumer side shipped in W0-1:
  * `resolveMcpUserKey` reads `turnContext.current()?.mcpUserKey` and fails
  * closed when nothing resolves. The PRODUCER never did — no chat path and no
@@ -9,7 +9,7 @@
  * chat and from Teams/Telegram, with the audit row recording `unresolved`.
  *
  * These tests drive the two producers through the REAL consumer functions
- * (`resolveMcpUserKey` / `auditIdentity` / `delegationBlockedMessage`), wired
+ * (`resolveMcpUserKey` / `auditIdentity` / `signInBlockedMessage`), wired
  * exactly as `src/index.ts` wires them into `McpManager.auth`, so a green test
  * means the production decision — send a token, or refuse — comes out right.
  *
@@ -26,7 +26,7 @@
  * generator's teardown inside the scope on a client abort) but the evidence for
  * THAT property is `turnContextPropagation.test.ts`'s consumer-leak assertion,
  * not these tests. What these tests do prove is the PRODUCER: delete the
- * `mcpUserKey` line and they go red with the delegation-blocked message.
+ * `mcpUserKey` line and they go red with the sign-in-blocked message.
  */
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -55,24 +55,24 @@ import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import {
   UNRESOLVED_IDENTITY,
   auditIdentity,
-  delegationBlockedMessage,
+  signInBlockedMessage,
   resolveMcpUserKey,
-} from '../../src/services/mcpDelegation.js';
+} from '../../src/services/mcpSignInMode.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
 // ── the production decision, reproduced ─────────────────────────────────────
 
-const PER_USER = { delegation: 'per_user' } as const;
-const SERVICE = { delegation: 'service' } as const;
+const PER_USER = { signInMode: 'per_user' } as const;
+const SERVICE = { signInMode: 'service' } as const;
 const SERVER_NAME = 'Kunden-CRM';
 
 /**
  * What `McpManager.auth` does with the ambient turn context, condensed. Mirrors
  * `src/index.ts`: `getToken` refuses when `resolveMcpUserKey` returns null,
  * `resolveIdentity` writes `auditIdentity` to `mcp_call_log`, and
- * `onAuthFailure` explains with `delegationBlockedMessage`.
+ * `onAuthFailure` explains with `signInBlockedMessage`.
  */
 interface McpDecision {
   /** The key a token would be looked up under, or null = send nothing. */
@@ -83,17 +83,17 @@ interface McpDecision {
   readonly blockedWith: string | null;
 }
 
-function decide(server: { delegation: 'per_user' | 'service' }): McpDecision {
+function decide(server: { signInMode: 'per_user' | 'service' }): McpDecision {
   const candidate = turnContext.current()?.mcpUserKey;
   const userKey = resolveMcpUserKey(server, candidate);
   return {
     userKey,
     audited: auditIdentity(server, candidate),
-    blockedWith: userKey === null ? delegationBlockedMessage(SERVER_NAME) : null,
+    blockedWith: userKey === null ? signInBlockedMessage(SERVER_NAME) : null,
   };
 }
 
-/** Both delegation modes, decided in the same turn scope. */
+/** Both sign-in modes, decided in the same turn scope. */
 interface Probe {
   readonly perUser: McpDecision;
   readonly service: McpDecision;
@@ -194,7 +194,7 @@ describe('W4-1 producer — HTTP chat routes', () => {
       assert.equal(
         perUser.userKey,
         'alice@example.com',
-        'per_user delegation resolved no identity on an authenticated HTTP turn',
+        'per_user sign-in mode resolved no identity on an authenticated HTTP turn',
       );
       assert.equal(perUser.blockedWith, null, 'the turn was blocked despite a resolvable caller');
       assert.notEqual(perUser.audited, UNRESOLVED_IDENTITY);
@@ -214,7 +214,7 @@ describe('W4-1 producer — HTTP chat routes', () => {
       assert.equal(
         perUser.userKey,
         'alice@example.com',
-        'per_user delegation resolved no identity on an authenticated streaming turn',
+        'per_user sign-in mode resolved no identity on an authenticated streaming turn',
       );
       assert.equal(perUser.blockedWith, null, 'the turn was blocked despite a resolvable caller');
     } finally {
@@ -254,7 +254,7 @@ describe('W4-1 producer — HTTP chat routes', () => {
       for (const p of h.probes) {
         assert.equal(p.perUser.userKey, null, 'an unauthenticated turn resolved an identity');
         assert.equal(p.perUser.audited, UNRESOLVED_IDENTITY);
-        assert.equal(p.perUser.blockedWith, delegationBlockedMessage(SERVER_NAME));
+        assert.equal(p.perUser.blockedWith, signInBlockedMessage(SERVER_NAME));
       }
     } finally {
       await h.close();
@@ -281,7 +281,7 @@ describe('W4-1 producer — HTTP chat routes', () => {
     }
   });
 
-  it('service delegation is unaffected, authenticated or not', async () => {
+  it('the shared sign-in is unaffected, authenticated or not', async () => {
     const h = await mountChat();
     try {
       await postTurn(h, '/chat', 'alice@example.com');
@@ -290,7 +290,7 @@ describe('W4-1 producer — HTTP chat routes', () => {
       await postTurn(h, '/chat/stream');
       assert.equal(h.probes.length, 4);
       for (const p of h.probes) {
-        assert.equal(p.service.userKey, 'operator', 'service delegation stopped resolving');
+        assert.equal(p.service.userKey, 'operator', 'the shared sign-in stopped resolving');
         assert.equal(p.service.audited, 'operator');
         assert.equal(p.service.blockedWith, null, 'a service server was blocked');
       }
@@ -539,7 +539,7 @@ describe('W4-1 producer — channel turns (orchestrator, option (b))', () => {
       'an unresolvable channel user was given an identity anyway',
     );
     assert.equal(h.probes[0]!.perUser.audited, UNRESOLVED_IDENTITY);
-    assert.equal(h.probes[0]!.perUser.blockedWith, delegationBlockedMessage(SERVER_NAME));
+    assert.equal(h.probes[0]!.perUser.blockedWith, signInBlockedMessage(SERVER_NAME));
   });
 
   it('W0-1 preserved: a turn with NO channelIdentity never borrows input.userId', async () => {
@@ -607,13 +607,13 @@ describe('W4-1 producer — channel turns (orchestrator, option (b))', () => {
     );
   });
 
-  it('service delegation is unaffected on channel turns', async () => {
+  it('the shared sign-in is unaffected on channel turns', async () => {
     const h = channelHarness();
     await drainStream(h, teamsTurn);
     const hNoGraph = channelHarness({ withGraph: false });
     await drainStream(hNoGraph, teamsTurn);
     for (const p of [...h.probes, ...hNoGraph.probes]) {
-      assert.equal(p.service.userKey, 'operator', 'service delegation stopped resolving');
+      assert.equal(p.service.userKey, 'operator', 'the shared sign-in stopped resolving');
       assert.equal(p.service.blockedWith, null, 'a service server was blocked');
     }
   });

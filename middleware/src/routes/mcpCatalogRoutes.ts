@@ -62,7 +62,7 @@ export function catalogEntryView(e: CuratedMcpEntry): Record<string, unknown> {
     // Only a vouched entry can carry the vendor mark.
     vendorVerified: e.source.trusted && e.vendorVerified,
     auth: e.auth,
-    recommendedDelegation: e.recommendedDelegation,
+    recommendedSignInMode: e.recommendedSignInMode,
     recommendedAccess: e.recommendedAccess,
     tools: e.tools,
     testTools: e.testTools,

@@ -59,7 +59,7 @@ export interface AgentProfile {
   /** BCP 47 language the instance answers in, when the operator set one. */
   language?: string;
   /** Channel types the agent has an identity of its own on. */
-  ownIdentityChannelTypes: readonly string[];
+  ownBotChannelTypes: readonly string[];
   /**
    * #2066 — the settings the operator gave this agent, for the fields its
    * blueprint declares (`blueprint.agent_settings` in the blueprint plugin's

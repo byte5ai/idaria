@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { AskUserChoiceTool } from '@idaria/orchestrator';
+import { ClarifyingQuestionTool } from '@idaria/orchestrator';
 
-describe('AskUserChoiceTool', () => {
+describe('ClarifyingQuestionTool', () => {
   it('accepts 2 options and stores a pending choice with default value = label', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const out = await tool.handle({
       question: 'Welches Modul?',
       options: [{ label: 'Sales' }, { label: 'POS' }],
@@ -23,7 +23,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('takePending clears state so the next call returns undefined', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     await tool.handle({
       question: 'Testfrage',
       options: [{ label: 'A' }, { label: 'B' }],
@@ -34,7 +34,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('keeps explicit `value` distinct from label', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     await tool.handle({
       question: 'Welche Region?',
       options: [
@@ -50,7 +50,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('passes rationale through when provided', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     await tool.handle({
       question: 'Welches Modul?',
       rationale: 'Beide Module tracken Umsatz.',
@@ -61,7 +61,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('rejects fewer than 2 options', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const out = await tool.handle({
       question: 'Nur eins?',
       options: [{ label: 'Solo' }],
@@ -71,7 +71,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('rejects more than 4 options', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const out = await tool.handle({
       question: 'Zu viele?',
       options: [
@@ -86,7 +86,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('rejects duplicate labels (case-insensitive)', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const out = await tool.handle({
       question: 'Doppel?',
       options: [{ label: 'Sales' }, { label: 'sales' }],
@@ -96,7 +96,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('rejects label over 40 chars', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const longLabel = 'x'.repeat(41);
     const out = await tool.handle({
       question: 'Lang?',
@@ -106,7 +106,7 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('rejects question under 3 chars', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const out = await tool.handle({
       question: 'x',
       options: [{ label: 'A' }, { label: 'B' }],
@@ -115,13 +115,13 @@ describe('AskUserChoiceTool', () => {
   });
 
   it('rejects non-object input', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     const out = await tool.handle(undefined);
     assert.ok(out.startsWith('Error:'));
   });
 
   it('truncates value to 200 chars when explicit value is too long', async () => {
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     // 200-char value is accepted; anything over that fails schema validation.
     // Verify schema rejects > 200 chars.
     const out = await tool.handle({
@@ -140,7 +140,7 @@ describe('AskUserChoiceTool', () => {
     // calls would race for the `this.pending` slot). The Tool spec already
     // states "max 1× per turn", so we now enforce first-call-wins and let
     // the second call get a no-op signal.
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     await tool.handle({
       question: 'Erste?',
       options: [{ label: 'A' }, { label: 'B' }],
@@ -160,7 +160,7 @@ describe('AskUserChoiceTool', () => {
   it('second call does not overwrite first even with invalid input', async () => {
     // Guard short-circuits before schema validation: a malformed second
     // call must not be able to clobber a valid first one either.
-    const tool = new AskUserChoiceTool();
+    const tool = new ClarifyingQuestionTool();
     await tool.handle({
       question: 'Erste?',
       options: [{ label: 'A' }, { label: 'B' }],

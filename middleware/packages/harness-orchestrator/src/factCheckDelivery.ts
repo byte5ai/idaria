@@ -99,7 +99,7 @@ export function passesBeforeVerdict(event: ChatStreamEvent): boolean {
 export interface ControlFlowTurn {
   readonly answer: string;
   readonly answerSource?: AnswerSource;
-  readonly pendingUserChoice?: unknown;
+  readonly pendingClarifyingQuestion?: unknown;
   readonly pendingMcpInput?: unknown;
   readonly pendingSlotCard?: unknown;
   readonly pendingOAuthConsent?: boolean;
@@ -144,7 +144,7 @@ export function isDeliberateSilence(answer: string): boolean {
  */
 export function releasesWithoutVerification(turn: ControlFlowTurn): boolean {
   return (
-    Boolean(turn.pendingUserChoice) ||
+    Boolean(turn.pendingClarifyingQuestion) ||
     turn.systemNotice !== undefined ||
     Boolean(turn.pendingMcpInput) ||
     Boolean(turn.pendingSlotCard) ||
@@ -450,7 +450,7 @@ export async function* shadowVerifiedStream(
   for await (const event of base) {
     if (event.type === 'done') {
       terminal = event;
-      if (event.pendingUserChoice || event.degraded) skipVerification = true;
+      if (event.pendingClarifyingQuestion || event.degraded) skipVerification = true;
       held = hooks.holdDone(event);
       if (held) continue;
     }

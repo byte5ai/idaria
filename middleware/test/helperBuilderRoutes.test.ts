@@ -109,7 +109,7 @@ const graph = {
   listSchedulesForAgent: () => Promise.resolve([]),
   listWorkingModes: () => Promise.resolve([]),
   getMcpToolVerdict: () => Promise.resolve({ severity: 'no_signals', contentHash: 'h' }),
-  getMcpToolVerdictAck: () => Promise.resolve(undefined),
+  getMcpToolVerdictAcknowledgement: () => Promise.resolve(undefined),
   createHelper: (input: { name: string }) => {
     state.writes.push(`createHelper:${input.name}`);
     return Promise.resolve(helper('new', input.name));

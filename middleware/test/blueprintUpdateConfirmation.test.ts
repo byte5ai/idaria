@@ -22,7 +22,7 @@ import { PackageUploadService } from '../src/plugins/packageUploadService.js';
 import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploadedPackageStore.js';
 import { buildZip } from './_helpers/pluginPackageZip.js';
 
-const DESCRIPTOR = { id: 'moderator', omits: ['memory', 'tool_grant'], adds: ['agent_turn'], requires: ['own_channel_identity'], noun: 'a moderator' };
+const DESCRIPTOR = { id: 'moderator', omits: ['memory', 'tool_grant'], adds: ['agent_turn'], requires: ['own_bot'], noun: 'a moderator' };
 const tool = { kind: 'tool', requires: ['graphPool'] } as never;
 const blueprintOnPool = { kind: 'blueprint', blueprint: DESCRIPTOR, requires: ['graphPool@^1'] } as never;
 const blueprintOwnDb = { kind: 'blueprint', blueprint: DESCRIPTOR, requires: [] } as never;

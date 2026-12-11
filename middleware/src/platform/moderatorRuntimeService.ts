@@ -17,7 +17,7 @@
 import type { ModeratorRuntimeLookup, OrchestratorRegistry } from '@idaria/orchestrator';
 
 import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
-import type { OwnIdentityPostLog } from '../channels/ownIdentityPostLog.js';
+import type { OwnBotPostLog } from '../channels/ownBotPostLog.js';
 import type { AddressedMessageRouter } from '../channels/addressedMessageRouter.js';
 import type { LinkRequestRouter } from '../channels/linkRequestRouter.js';
 import type { PrivateMessageRouter } from '../channels/privateMessageRouter.js';
@@ -85,8 +85,8 @@ export function createModeratorRuntimeLookup(deps: {
   engineSources: () => ModerationEngineSources;
   /** The state object the engine plugin publishes, or `undefined`. */
   reportedEngineState: () => unknown;
-  /** Counts own-identity posts per agent and conversation. */
-  ownPosts?: OwnIdentityPostLog;
+  /** Counts own-bot posts per agent and conversation. */
+  ownPosts?: OwnBotPostLog;
   /** #2089 — private messages of participants; absent without a database. */
   getPrivateMessages?: () => Pick<PrivateMessageRouter, 'route'> | undefined;
   /** #2089 — who answers a message that addresses the agent in follow-up. */

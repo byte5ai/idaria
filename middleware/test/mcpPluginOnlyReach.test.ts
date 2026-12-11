@@ -52,7 +52,7 @@ function server(over: Partial<McpServerRow> = {}): McpServerRow {
     kgIngest: false,
     configSchema: [],
     config: {},
-    delegation: 'service',
+    signInMode: 'service',
     catalogId: 'pleo',
     pluginOnly: true,
     ...over,
@@ -66,7 +66,7 @@ function grant(over: Partial<PluginMcpGrantRow> = {}): PluginMcpGrantRow {
 function graphWith(servers: McpServerRow[], grants: PluginMcpGrantRow[]): AgentGraphStore {
   return {
     listMcpToolVerdicts: async () => [],
-    listMcpToolVerdictAcks: async () => [],
+    listMcpToolVerdictAcknowledgements: async () => [],
     listMcpServers: async () => servers,
     listPluginMcpGrants: async () => grants,
   } as unknown as AgentGraphStore;
@@ -112,7 +112,7 @@ describe('reach check of a plugin_only server', () => {
     await refreshMcpGrantPolicyFrom({
       ...graphWith([server()], [grant()]),
       listMcpToolVerdicts: async () => [clean],
-      listMcpToolVerdictAcks: async () => [],
+      listMcpToolVerdictAcknowledgements: async () => [],
       listMcpServers: async () => [server()],
       listPluginMcpGrants: async () => [grant()],
     } as unknown as AgentGraphStore);

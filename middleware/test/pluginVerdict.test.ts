@@ -25,7 +25,7 @@ const SEVERITY_ORDER: Record<string, number> = {
 
 class FakePluginVerdictStore implements PluginVerdictStore {
   readonly rows = new Map<string, PluginVerdictRow>();
-  /** Severity at ack time, keyed like `rows` — mirrors `ack_severity`. */
+  /** Severity at acknowledgement time, keyed like `rows` — mirrors `acknowledged_severity`. */
   readonly ackSeverities = new Map<string, string>();
   upsertCalls = 0;
 
@@ -51,21 +51,21 @@ class FakePluginVerdictStore implements PluginVerdictStore {
   async upsertPluginVerdict(row: PluginVerdictRow): Promise<void> {
     this.upsertCalls += 1;
     const key = `${row.contentHash}:${row.verifierVersion}`;
-    // Mirror the SQL upsert: scan columns are rewritten; the ack survives
+    // Mirror the SQL upsert: scan columns are rewritten; the acknowledgement survives
     // only while the new severity is equal or BETTER than the severity the
-    // operator acknowledged (a worse re-scan result clears the ack).
+    // operator acknowledged (a worse re-scan result clears the acknowledgement).
     const existing = this.rows.get(key);
     const ackedSeverity =
       this.ackSeverities.get(key) ?? (existing ? existing.severity : undefined);
     const ackSurvives =
-      existing?.ackBy != null &&
+      existing?.acknowledgedBy != null &&
       ackedSeverity !== undefined &&
       SEVERITY_ORDER[row.severity]! <= SEVERITY_ORDER[ackedSeverity]!;
     if (!ackSurvives) this.ackSeverities.delete(key);
     this.rows.set(key, {
       ...row,
-      ackBy: ackSurvives ? existing.ackBy : null,
-      ackAt: ackSurvives ? existing.ackAt : null,
+      acknowledgedBy: ackSurvives ? existing.acknowledgedBy : null,
+      acknowledgedAt: ackSurvives ? existing.acknowledgedAt : null,
     });
   }
 
@@ -81,18 +81,18 @@ class FakePluginVerdictStore implements PluginVerdictStore {
     return out;
   }
 
-  async upsertPluginVerdictAck(
+  async upsertPluginVerdictAcknowledgement(
     contentHash: string,
     verifierVersion: string,
-    ackedBy: string,
-  ): Promise<{ ackBy: string; ackAt: Date } | undefined> {
+    acknowledgedBy: string,
+  ): Promise<{ acknowledgedBy: string; acknowledgedAt: Date } | undefined> {
     const key = `${contentHash}:${verifierVersion}`;
     const existing = this.rows.get(key);
     if (!existing) return undefined;
-    const ack = { ackBy: ackedBy, ackAt: new Date() };
+    const acknowledgement = { acknowledgedBy: acknowledgedBy, acknowledgedAt: new Date() };
     this.ackSeverities.set(key, existing.severity);
-    this.rows.set(key, { ...existing, ackBy: ack.ackBy, ackAt: ack.ackAt });
-    return ack;
+    this.rows.set(key, { ...existing, acknowledgedBy: acknowledgement.acknowledgedBy, acknowledgedAt: acknowledgement.acknowledgedAt });
+    return acknowledgement;
   }
 }
 
@@ -184,7 +184,7 @@ describe('createPluginScanScheduler', () => {
     await assert.doesNotReject(() => scheduler.scheduleScan(scanInput()));
   });
 
-  it('clears an ack when a re-scan WORSENS the verdict (scan_failed → high_risk)', async () => {
+  it('clears an acknowledgement when a re-scan WORSENS the verdict (scan_failed → high_risk)', async () => {
     const store = new FakePluginVerdictStore();
     const failing = new FakeScanner({
       status: 'failed',
@@ -195,10 +195,10 @@ describe('createPluginScanScheduler', () => {
     });
     await createPluginScanScheduler({ store, scanner: failing, log: () => undefined })
       .scheduleScan(scanInput());
-    await store.upsertPluginVerdictAck('sha-1', PLUGIN_SCANNER_VERSION, 'op@example.com');
+    await store.upsertPluginVerdictAcknowledgement('sha-1', PLUGIN_SCANNER_VERSION, 'op@example.com');
 
-    // scan_failed is retried; the operator acked a FAILED scan, never these
-    // findings — a high_risk upgrade must invalidate the ack.
+    // scan_failed is retried; the operator acknowledged a FAILED scan, never these
+    // findings — a high_risk upgrade must invalidate the acknowledgement.
     await createPluginScanScheduler({
       store,
       scanner: new FakeScanner(HIGH_RISK_RESULT),
@@ -207,11 +207,11 @@ describe('createPluginScanScheduler', () => {
 
     const row = await store.getPluginVerdict('sha-1', PLUGIN_SCANNER_VERSION);
     assert.equal(row?.severity, 'high_risk');
-    assert.equal(row?.ackBy, null);
-    assert.equal(row?.ackAt, null);
+    assert.equal(row?.acknowledgedBy, null);
+    assert.equal(row?.acknowledgedAt, null);
   });
 
-  it('keeps an ack when a re-scan is equal or BETTER (scan_failed → no_signals)', async () => {
+  it('keeps an acknowledgement when a re-scan is equal or BETTER (scan_failed → no_signals)', async () => {
     const store = new FakePluginVerdictStore();
     const failing = new FakeScanner({
       status: 'failed',
@@ -222,10 +222,10 @@ describe('createPluginScanScheduler', () => {
     });
     await createPluginScanScheduler({ store, scanner: failing, log: () => undefined })
       .scheduleScan(scanInput());
-    await store.upsertPluginVerdictAck('sha-1', PLUGIN_SCANNER_VERSION, 'op@example.com');
+    await store.upsertPluginVerdictAcknowledgement('sha-1', PLUGIN_SCANNER_VERSION, 'op@example.com');
 
     // The interim `pending` write of the retry must not destroy the
-    // comparison baseline either — the clean result keeps the ack.
+    // comparison baseline either — the clean result keeps the acknowledgement.
     await createPluginScanScheduler({
       store,
       scanner: new FakeScanner({
@@ -240,7 +240,7 @@ describe('createPluginScanScheduler', () => {
 
     const row = await store.getPluginVerdict('sha-1', PLUGIN_SCANNER_VERSION);
     assert.equal(row?.severity, 'no_signals');
-    assert.equal(row?.ackBy, 'op@example.com');
+    assert.equal(row?.acknowledgedBy, 'op@example.com');
   });
 });
 
@@ -256,8 +256,8 @@ describe('createPluginVerdictLookup', () => {
       scannerVersion: PLUGIN_SCANNER_VERSION,
       rationale: null,
       computedAt: new Date('2026-07-09T00:00:00Z'),
-      ackBy: null,
-      ackAt: null,
+      acknowledgedBy: null,
+      acknowledgedAt: null,
     });
     return store;
   }
@@ -269,7 +269,7 @@ describe('createPluginVerdictLookup', () => {
     });
     const view = await lookup.getForPlugin('@test/plugin');
     assert.equal(view?.severity, 'flagged');
-    assert.equal(view?.ack, null);
+    assert.equal(view?.acknowledgement, null);
   });
 
   it('falls back to the latest verdict when the package record is gone', async () => {
@@ -289,23 +289,23 @@ describe('createPluginVerdictLookup', () => {
     assert.equal(await lookup.getForPlugin('@test/other'), undefined);
   });
 
-  it('acks via the sha and reports the recorded ack', async () => {
+  it('acknowledgements via the sha and reports the recorded acknowledgement', async () => {
     const store = seededStore();
     const lookup = createPluginVerdictLookup({
       store,
       packages: { get: () => ({ sha256: 'sha-1' }) },
     });
-    const ack = await lookup.ack('@test/plugin', 'op@example.com');
-    assert.equal(ack?.by, 'op@example.com');
+    const acknowledgement = await lookup.acknowledge('@test/plugin', 'op@example.com');
+    assert.equal(acknowledgement?.by, 'op@example.com');
     const view = await lookup.getForPlugin('@test/plugin');
-    assert.equal(view?.ack?.by, 'op@example.com');
+    assert.equal(view?.acknowledgement?.by, 'op@example.com');
   });
 
-  it('ack returns undefined when nothing was scanned', async () => {
+  it('acknowledgement returns undefined when nothing was scanned', async () => {
     const lookup = createPluginVerdictLookup({
       store: new FakePluginVerdictStore(),
       packages: { get: () => ({ sha256: 'sha-unscanned' }) },
     });
-    assert.equal(await lookup.ack('@test/plugin', 'op@example.com'), undefined);
+    assert.equal(await lookup.acknowledge('@test/plugin', 'op@example.com'), undefined);
   });
 });

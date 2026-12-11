@@ -375,7 +375,7 @@ export class FactCheckService implements ChatAgent {
       );
     }
     if (
-      first.result.pendingUserChoice ||
+      first.result.pendingClarifyingQuestion ||
       first.result.systemNotice !== undefined ||
       (this.mode === 'enforce' && releasesWithoutVerification(first.result))
     ) {
@@ -613,7 +613,7 @@ export class FactCheckService implements ChatAgent {
       this.log(reentryFailureLine('resample', runId, err));
       return undefined;
     }
-    if (second.result.pendingUserChoice) {
+    if (second.result.pendingClarifyingQuestion) {
       // Second sample punted to a clarification card — keep the first
       // verdict, the user-facing answer didn't change.
       return undefined;

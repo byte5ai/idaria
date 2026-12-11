@@ -4,7 +4,7 @@
  * or which `system` notice the sender gets instead.
  *
  * Order, the first that applies decides:
- *   1. the agent's own channel identity (its bot) — explicit addressing;
+ *   1. the agent's own bot — explicit addressing;
  *   2. an explicit address in the turn (web chat or API slug);
  *   3. the sender's stored selection for this conversation;
  *   4. the conversation's binding;

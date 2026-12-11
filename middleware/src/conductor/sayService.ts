@@ -32,12 +32,12 @@ import type { EphemeralAttachment } from './ephemeralAttachmentsStore.js';
 export const SAY_TEXT_MAX_CHARS = 4000;
 
 /**
- * Resolves the channel identity an agent speaks as — its OWN bot, or the
+ * Resolves the bot an agent speaks as — its OWN, or the
  * configured default bot when that routes to this agent in this conversation
  * (`channelBotOwnership.speakingIdentityFor`). Absent (no registry) means no
  * agent can be shown to own an identity, and every say is refused.
  */
-export type AgentChannelIdentityResolver = (
+export type AgentBotResolver = (
   agentSlug: string,
   channelType: string,
   conversationId?: string,
@@ -98,7 +98,7 @@ export interface ConductorSayDeps {
   providers: Pick<ConversationSendRegistry, 'get'>;
   /** Resolves the bot the speaking agent IS. Absent = nobody can be shown to
    *  own an identity, so nothing is posted. */
-  identityFor?: AgentChannelIdentityResolver;
+  identityFor?: AgentBotResolver;
   /**
    * #1018 — re-evaluated on EVERY utterance, not only at the start of a run.
    * A discussion that began before an operator switched an agent off would

@@ -65,7 +65,7 @@ export interface CuratedMcpEntry {
   /** The Hub's maintainers confirmed the vendor operates this endpoint. */
   readonly vendorVerified: boolean;
   readonly auth: CatalogAuth;
-  readonly recommendedDelegation: 'service' | 'per_user';
+  readonly recommendedSignInMode: 'service' | 'per_user';
   readonly recommendedAccess: 'plugin_only' | 'open';
   /** Tools by effect. A tool listed in neither counts as writing. */
   readonly tools: { readonly read: readonly string[]; readonly write: readonly string[] };
@@ -196,8 +196,8 @@ export function parseCatalogEntry(
   if (typeof catalog['vendor_verified'] !== 'boolean') return null;
   const auth = parseAuth(catalog['auth']);
   if (!auth) return null;
-  const delegation = catalog['recommended_delegation'];
-  if (delegation !== 'service' && delegation !== 'per_user') return null;
+  const signInMode = catalog['recommended_sign_in_mode'];
+  if (signInMode !== 'service' && signInMode !== 'per_user') return null;
   const access = catalog['recommended_access'];
   if (access !== 'plugin_only' && access !== 'open') return null;
   const tools = record(catalog['tools']);
@@ -221,7 +221,7 @@ export function parseCatalogEntry(
     vendor: text(catalog['vendor']),
     vendorVerified: catalog['vendor_verified'] === true,
     auth,
-    recommendedDelegation: delegation,
+    recommendedSignInMode: signInMode,
     recommendedAccess: access,
     tools: { read, write },
     testTools,
@@ -232,10 +232,28 @@ export function parseCatalogEntry(
 
 /** Thrown for a document this kernel does not read; the source counts as unavailable. */
 export class CatalogFormatError extends Error {
-  constructor(readonly code: 'bad_catalog_shape' | 'unsupported_catalog_version', message: string) {
+  constructor(
+    readonly code: 'bad_catalog_shape' | 'unsupported_catalog_version' | 'retired_catalog_key',
+    message: string,
+  ) {
     super(message);
     this.name = 'CatalogFormatError';
   }
+}
+
+/**
+ * The key an entry's `catalog` object carried before the hard cut to
+ * `recommended_sign_in_mode`. The kernel reads no alias: a document that
+ * still uses it is refused by name, so a catalog that was not released with
+ * this kernel shows as unavailable with the reason, never as an empty list.
+ */
+const RETIRED_SIGN_IN_MODE_KEY = ['recommended', 'delegation'].join('_');
+
+function usesRetiredSignInModeKey(raw: unknown): boolean {
+  const outer = record(raw);
+  if (!outer) return false;
+  const catalog = record(record(outer['server'])?.['catalog']) ?? record(outer['catalog']);
+  return catalog !== null && Object.hasOwn(catalog, RETIRED_SIGN_IN_MODE_KEY);
 }
 
 /**
@@ -253,6 +271,12 @@ export function parseCatalogDocument(
   }
   const servers = root['servers'];
   if (!Array.isArray(servers)) throw new CatalogFormatError('bad_catalog_shape', 'catalog document has no servers array');
+  if (servers.slice(0, MAX_ENTRIES).some(usesRetiredSignInModeKey)) {
+    throw new CatalogFormatError(
+      'retired_catalog_key',
+      `a catalog entry still says ${RETIRED_SIGN_IN_MODE_KEY}, which is called recommended_sign_in_mode: the catalog must be released for this kernel`,
+    );
+  }
   const out: CuratedMcpEntry[] = [];
   for (const raw of servers.slice(0, MAX_ENTRIES)) {
     const entry = parseCatalogEntry(raw, source);
@@ -465,6 +489,7 @@ export class McpCuratedCatalog {
       this.log(`[mcpCatalog] "${source.name}": ${String(entries.length)} catalog entries`);
       return { kind: 'entries', entries };
     } catch (err) {
+      if (err instanceof CatalogFormatError) this.log(`[mcpCatalog] "${source.name}" not read: ${err.message}`);
       const reason =
         err instanceof CatalogFormatError
           ? err.code

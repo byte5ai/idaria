@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
+import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
 import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
@@ -121,9 +122,9 @@ import {
   chatParticipantsToolSpec,
 } from './tools/chatParticipantsTool.js';
 import type {
-  AskUserChoiceTool,
-  PendingUserChoice,
-} from './tools/askUserChoiceTool.js';
+  ClarifyingQuestionTool,
+  PendingClarifyingQuestion,
+} from './tools/clarifyingQuestionTool.js';
 import type {
   McpInputReplayer,
   McpInputReply,
@@ -146,9 +147,9 @@ import {
   type McpConnectRequest,
 } from './mcp/mcpAuthPromptMint.js';
 import {
-  ASK_USER_CHOICE_TOOL_NAME,
-  askUserChoiceToolSpec,
-} from './tools/askUserChoiceTool.js';
+  CLARIFYING_QUESTION_TOOL_NAME,
+  clarifyingQuestionToolSpec,
+} from './tools/clarifyingQuestionTool.js';
 import type {
   FollowUpOption,
   SuggestFollowUpsTool,
@@ -583,7 +584,7 @@ export const KERNEL_NATIVE_TOOL_NAMES: readonly string[] = [
   'memory',
   'query_knowledge_graph',
   CHAT_PARTICIPANTS_TOOL_NAME,
-  ASK_USER_CHOICE_TOOL_NAME,
+  CLARIFYING_QUESTION_TOOL_NAME,
   SUGGEST_FOLLOW_UPS_TOOL_NAME,
   FIND_FREE_SLOTS_TOOL_NAME,
   BOOK_MEETING_TOOL_NAME,
@@ -603,7 +604,7 @@ interface KernelNativeHandleable {
  */
 export interface KernelNativeInstances {
   knowledgeGraphTool: KernelNativeHandleable | undefined;
-  askUserChoiceTool: KernelNativeHandleable | undefined;
+  clarifyingQuestionTool: KernelNativeHandleable | undefined;
   suggestFollowUpsTool: KernelNativeHandleable | undefined;
   findFreeSlotsTool: KernelNativeHandleable | undefined;
   bookMeetingTool: KernelNativeHandleable | undefined;
@@ -631,9 +632,9 @@ const KERNEL_NATIVE_FULL_FORM: ReadonlyArray<{
     pick: (i) => i.knowledgeGraphTool,
   },
   {
-    name: ASK_USER_CHOICE_TOOL_NAME,
-    spec: askUserChoiceToolSpec,
-    pick: (i) => i.askUserChoiceTool,
+    name: CLARIFYING_QUESTION_TOOL_NAME,
+    spec: clarifyingQuestionToolSpec,
+    pick: (i) => i.clarifyingQuestionTool,
   },
   {
     name: SUGGEST_FOLLOW_UPS_TOOL_NAME,
@@ -668,7 +669,7 @@ const KERNEL_NATIVE_SPECS: ReadonlySet<unknown> = new Set(
  * The registry is one kernel service shared by every Orchestrator build, and
  * `registerKernelNativeTools` keeps the FIRST build's handler for the life of
  * the process. That handler's instance is not the one a later build drains
- * (`drainPendingChoice`, `drainFollowUps`, …), so a kernel-owned registration
+ * (`drainPendingClarifyingQuestion`, `drainFollowUps`, …), so a kernel-owned registration
  * must never be dispatched through: each build dispatches to its own instance.
  */
 export function isKernelNativeRegistration(
@@ -1050,7 +1051,7 @@ export interface OrchestratorOptions {
    * A tool invocation terminates the current turn early; the button click
    * arrives as a normal user message in the next turn.
    */
-  askUserChoiceTool?: AskUserChoiceTool;
+  clarifyingQuestionTool?: ClarifyingQuestionTool;
   /**
    * W2-1 (#544) — the store an MCP tool's `resultType: "input_required"` result
    * is parked in. Wired to the SAME instance the `McpManager` writes to, so the
@@ -2174,19 +2175,19 @@ function restoreExcerptForPersistence(
  *  question, rationale, and option labels/values before the channel renders
  *  it (cosmetic surrogate exposure otherwise). Identity when no handle is
  *  present or nothing was masked this turn. */
-async function restorePendingChoiceForUser(
+async function restorePendingClarifyingQuestionForUser(
   privacy: PrivacyTurnHandle | undefined,
-  choice: PendingUserChoice | undefined,
-): Promise<PendingUserChoice | undefined> {
+  choice: PendingClarifyingQuestion | undefined,
+): Promise<PendingClarifyingQuestion | undefined> {
   if (privacy === undefined || choice === undefined) return choice;
-  const options: PendingUserChoice['options'] = [];
+  const options: PendingClarifyingQuestion['options'] = [];
   for (const opt of choice.options) {
     options.push({
       label: await restorePromptForPersistence(privacy, opt.label),
       value: await restorePromptForPersistence(privacy, opt.value),
     });
   }
-  const restored: PendingUserChoice = {
+  const restored: PendingClarifyingQuestion = {
     ...choice,
     question: await restorePromptForPersistence(privacy, choice.question),
     options,
@@ -2200,7 +2201,7 @@ async function restorePendingChoiceForUser(
   return restored;
 }
 
-/** #361 — same rationale as `restorePendingChoiceForUser`, for the
+/** #361 — same rationale as `restorePendingClarifyingQuestionForUser`, for the
  *  follow-up suggestion buttons (labels are shown to the user; the prompt
  *  becomes the next turn's user message). */
 async function restoreFollowUpsForUser(
@@ -2885,7 +2886,7 @@ function buildSystemPrompt(
   hasGraph: boolean,
   hasDiagramTool: boolean,
   hasChatParticipants: boolean,
-  hasAskUserChoice: boolean,
+  hasClarifyingQuestion: boolean,
   hasSuggestFollowUps: boolean,
   hasCalendar: boolean,
   hasPrivacyV4: boolean,
@@ -2909,7 +2910,7 @@ function buildSystemPrompt(
     ? domainTools.map((t) => `- \`${t.name}\`: ${t.spec.description}`).join('\n')
     : '- (keine Fach-Werkzeuge konfiguriert)';
 
-  const askUserChoiceBlock = hasAskUserChoice
+  const clarifyingQuestionBlock = hasClarifyingQuestion
     ? '\n- `ask_user_choice`: Stellt dem User eine Rückfrage mit 2–4 vordefinierten Button-Optionen als Smart Card. Nur aufrufen, wenn die User-Eingabe **genuin mehrdeutig** ist UND es eine **endliche, kleine Menge plausibler Interpretationen** gibt (z.B. zwei Module tracken Umsatz, zwei Kunden haben ähnlichen Namen). **NICHT** nutzen für: offene "was meinst du?"-Fragen, Trivial-Bestätigungen, oder wenn der Kontext die Intention bereits eindeutig macht. Max 1× pro Turn — der Turn endet direkt nach dem Call; die Auswahl kommt im nächsten Turn als normale User-Nachricht.\n'
     : '';
   const calendarBlock = hasCalendar
@@ -2946,7 +2947,7 @@ function buildSystemPrompt(
   return `${identityPreamble(assistantIdentity, answerVerbosity, answerLanguage)}
 Werkzeuge:
 - \`memory\` (virtuelles /memories-Verzeichnis): Persistiere Domänen-Learnings, Nutzer-Präferenzen, Geschäfts-Konventionen und häufige Anfragen. Der Memory wird über Sessions hinweg geteilt und ist global für diesen Agent. Lies zu Beginn jeder neuen Aufgabe einmal den Verzeichnisinhalt, bevor du antwortest, damit du auf relevante Learnings zurückgreifen kannst. Lege neue Learnings in themenbezogenen Dateien ab (z.B. /memories/customers/kundenname.md, /memories/observations/2026-q2.md).
-${graphBlock}${chatParticipantsBlock}${askUserChoiceBlock}${suggestFollowUpsBlock}${calendarBlock}${extraToolDocs.length > 0 ? '\n' + extraToolDocs.map((doc) => `- ${doc.trim()}`).join('\n') + '\n' : ''}
+${graphBlock}${chatParticipantsBlock}${clarifyingQuestionBlock}${suggestFollowUpsBlock}${calendarBlock}${extraToolDocs.length > 0 ? '\n' + extraToolDocs.map((doc) => `- ${doc.trim()}`).join('\n') + '\n' : ''}
 Fach-Werkzeuge deiner Fähigkeiten (Routing-Regel: wähle anhand der Fragedomäne; bei Mischfragen beide/mehrere aufrufen und Ergebnisse zusammenführen):
 ${domainList}
 
@@ -3072,13 +3073,13 @@ function isMemoryViewCall(input: unknown): boolean {
 
 /**
  * OB-29-4 — parse a plugin-tool result string for an in-band
- * `_pendingUserChoice` payload. Returns the parsed shape or `undefined`
+ * `_pendingClarifyingQuestion` payload. Returns the parsed shape or `undefined`
  * for malformed / missing payloads. Tolerant of both bare-object and
  * stringified JSON in the `content` slot.
  */
-export function parseToolEmittedChoice(
+export function parseToolEmittedClarifyingQuestion(
   content: string,
-): PendingUserChoice | undefined {
+): PendingClarifyingQuestion | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
@@ -3086,8 +3087,8 @@ export function parseToolEmittedChoice(
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
-  const raw = (parsed as { _pendingUserChoice?: unknown })[
-    '_pendingUserChoice'
+  const raw = (parsed as { _pendingClarifyingQuestion?: unknown })[
+    '_pendingClarifyingQuestion'
   ];
   if (typeof raw !== 'object' || raw === null) return undefined;
   const r = raw as {
@@ -3099,7 +3100,7 @@ export function parseToolEmittedChoice(
     return undefined;
   }
   if (!Array.isArray(r.options) || r.options.length === 0) return undefined;
-  const options: PendingUserChoice['options'] = [];
+  const options: PendingClarifyingQuestion['options'] = [];
   for (const opt of r.options) {
     if (typeof opt !== 'object' || opt === null) continue;
     const o = opt as { label?: unknown; value?: unknown };
@@ -3116,7 +3117,7 @@ export function parseToolEmittedChoice(
 
 /**
  * Parse a plugin-tool result string for an in-band `_pendingRoutineList`
- * sidecar payload. Mirror of `parseToolEmittedChoice` for the routine
+ * sidecar payload. Mirror of `parseToolEmittedClarifyingQuestion` for the routine
  * list smart-card emitted by `manage_routine.list`. Sidecar — does NOT
  * terminate the turn; the caller stores the parsed payload for inclusion
  * in the next `done` block.
@@ -3477,7 +3478,7 @@ export class Orchestrator {
   private readonly turnRecords: TurnRecordWriter;
   /** #133 E0 — optional side-channel turn-hook runner (see OrchestratorOptions). */
   private readonly turnHookRegistry: TurnHookRunner | undefined;
-  private readonly askUserChoiceTool: AskUserChoiceTool | undefined;
+  private readonly clarifyingQuestionTool: ClarifyingQuestionTool | undefined;
   /** W2-1 (#544) — see OrchestratorOptions.pendingMcpInput / mcpInputReplay. */
   private readonly pendingMcpInput: PendingMcpInputStore | undefined;
   private readonly mcpInputReplay: McpInputReplayer | undefined;
@@ -3655,7 +3656,7 @@ export class Orchestrator {
     this.factExtractor = options.factExtractor;
     this.memoryExtractionAllowed = settledGate(options.memoryExtractionAllowed);
     this.chatParticipantsTool = options.chatParticipantsTool;
-    this.askUserChoiceTool = options.askUserChoiceTool;
+    this.clarifyingQuestionTool = options.clarifyingQuestionTool;
     this.pendingMcpInput = options.pendingMcpInput;
     this.mcpInputReplay = options.mcpInputReplay;
     this.sharedMcpInput = options.sharedMcpInput === true;
@@ -3760,7 +3761,7 @@ export class Orchestrator {
       knowledgeGraphTool: this.knowledgeGraphTool
         ? { handle: (input: unknown) => this.knowledgeGraphTool!.handle(input, NOTHING_VISIBLE) }
         : undefined,
-      askUserChoiceTool: this.askUserChoiceTool,
+      clarifyingQuestionTool: this.clarifyingQuestionTool,
       suggestFollowUpsTool: this.suggestFollowUpsTool,
       findFreeSlotsTool: this.findFreeSlotsTool,
       bookMeetingTool: this.bookMeetingTool,
@@ -4189,19 +4190,19 @@ export class Orchestrator {
    * channel adapter can render a Smart-Card instead of issuing another
    * Anthropic request. Mirrors `drainAttachments`.
    */
-  private drainPendingChoice(): PendingUserChoice | undefined {
-    return this.askUserChoiceTool?.takePending();
+  private drainPendingClarifyingQuestion(): PendingClarifyingQuestion | undefined {
+    return this.clarifyingQuestionTool?.takePending();
   }
 
   /**
    * W2-1 (#544) — collect an MCP tool call that parked on
    * `resultType: "input_required"` during this tool batch.
    *
-   * Sibling of `drainPendingChoice` and drained through the SAME short-circuit
+   * Sibling of `drainPendingClarifyingQuestion` and drained through the SAME short-circuit
    * code path: a non-undefined return terminates the turn so the channel can
    * render an input card, and the answer arrives as a fresh turn.
    *
-   * Unlike `askUserChoiceTool`, the pending state cannot live on an instance
+   * Unlike `clarifyingQuestionTool`, the pending state cannot live on an instance
    * field. The store is shared with the kernel's single `McpManager` across
    * every concurrent turn, so the drain is keyed on the turn id — see
    * `takePending(turnId)`.
@@ -4218,7 +4219,7 @@ export class Orchestrator {
       if (block.type !== 'tool_result') continue;
       const shape = block as { content?: unknown; is_error?: boolean };
       // A failed tool call never parked anything; skip it for the same reason
-      // `extractToolEmittedChoice` does.
+      // `extractToolEmittedClarifyingQuestion` does.
       if (shape.is_error === true) continue;
       if (typeof shape.content === 'string') strings.push(shape.content);
     }
@@ -4431,26 +4432,26 @@ export class Orchestrator {
 
   /**
    * OB-29-4 — scan plugin-tool result strings for an in-band
-   * `_pendingUserChoice` payload. Plugins (which have no kernel-internal
-   * `askUserChoiceTool` to invoke) can short-circuit a turn by returning a
+   * `_pendingClarifyingQuestion` payload. Plugins (which have no kernel-internal
+   * `clarifyingQuestionTool` to invoke) can short-circuit a turn by returning a
    * JSON tool-result like:
    *
-   *     {"ok":true,"_pendingUserChoice":{
+   *     {"ok":true,"_pendingClarifyingQuestion":{
    *        "question":"Welcher John?",
    *        "options":[{"label":"...","value":"..."}]}}
    *
    * The first plugin-tool in the batch that emits a valid payload wins;
    * subsequent ones in the same batch are ignored (deterministic with
    * submission order). Built-in tools never reach this path because their
-   * pending state already flows through `askUserChoiceTool.takePending()`.
+   * pending state already flows through `clarifyingQuestionTool.takePending()`.
    *
    * Defensive: malformed JSON or shape-mismatch silently yields `undefined`
    * — a plugin that emits non-JSON tool-results stays a regular plain-text
    * tool call.
    */
-  private extractToolEmittedChoice(
+  private extractToolEmittedClarifyingQuestion(
     toolResults: ContentBlock[],
-  ): PendingUserChoice | undefined {
+  ): PendingClarifyingQuestion | undefined {
     for (const block of toolResults) {
       if (block.type !== 'tool_result') continue;
       // is_error blocks are returned verbatim to the model; never short-
@@ -4463,8 +4464,11 @@ export class Orchestrator {
       if (blockShape.is_error) continue;
       const content = blockShape.content;
       if (typeof content !== 'string') continue;
-      const parsed = parseToolEmittedChoice(content);
+      const parsed = parseToolEmittedClarifyingQuestion(content);
       if (parsed) return parsed;
+      if (usesRetiredClarifyingQuestionKey(content)) {
+        console.error(`[orchestrator] ${retiredClarifyingQuestionKeyMessage()}`);
+      }
     }
     return undefined;
   }
@@ -4472,7 +4476,7 @@ export class Orchestrator {
   /**
    * Collect follow-up suggestions scheduled during the current turn and
    * clear the tool's buffer. Called once per turn alongside
-   * `drainAttachments`. Unlike `drainPendingChoice`, this does NOT
+   * `drainAttachments`. Unlike `drainPendingClarifyingQuestion`, this does NOT
    * short-circuit the turn — follow-ups are a sidecar on a normal answer.
    */
   private drainFollowUps(): FollowUpOption[] | undefined {
@@ -4489,7 +4493,7 @@ export class Orchestrator {
    * `ask_user_choice` / `suggest_follow_ups` — the Chat Completions API returns
    * `content` OR `tool_calls`, never both. This runs ONE extra forced-tool call
    * over {question, answer} so the intent is routed through the existing tool
-   * handlers; the normal `drainPendingChoice` / `drainFollowUps` sites then pick
+   * handlers; the normal `drainPendingClarifyingQuestion` / `drainFollowUps` sites then pick
    * up whatever was scheduled.
    *
    * No-op (and zero extra cost) when: neither card tool is installed, the
@@ -4503,11 +4507,11 @@ export class Orchestrator {
     model: string,
   ): Promise<void> {
     if (this.provider.capabilities.interleavedToolUse !== false) return;
-    const wantsChoice = this.askUserChoiceTool !== undefined;
+    const wantsChoice = this.clarifyingQuestionTool !== undefined;
     const wantsFollowUps = this.suggestFollowUpsTool !== undefined;
     if (!wantsChoice && !wantsFollowUps) return;
     // The model routed correctly on its own this turn — don't double-fire.
-    if (this.askUserChoiceTool?.hasPending() === true) return;
+    if (this.clarifyingQuestionTool?.hasPending() === true) return;
     if (this.suggestFollowUpsTool?.hasPending() === true) return;
     const trimmed = answer.trim();
     // Trivial replies (confirmations, one-line facts) never warrant a card;
@@ -4515,7 +4519,7 @@ export class Orchestrator {
     if (trimmed.length < 40) return;
 
     const tools: AnthropicBlock[] = [];
-    if (wantsChoice) tools.push(askUserChoiceToolSpec);
+    if (wantsChoice) tools.push(clarifyingQuestionToolSpec);
     if (wantsFollowUps) tools.push(suggestFollowUpsToolSpec);
     tools.push(noCardToolSpec);
 
@@ -4553,8 +4557,8 @@ export class Orchestrator {
     const name = call['name'] as string;
     const inputArg = call['input'];
     try {
-      if (name === ASK_USER_CHOICE_TOOL_NAME) {
-        await this.askUserChoiceTool?.handle(inputArg);
+      if (name === CLARIFYING_QUESTION_TOOL_NAME) {
+        await this.clarifyingQuestionTool?.handle(inputArg);
       } else if (name === SUGGEST_FOLLOW_UPS_TOOL_NAME) {
         await this.suggestFollowUpsTool?.handle(inputArg);
       }
@@ -4638,7 +4642,7 @@ export class Orchestrator {
    * ONCE after its subprocess terminates. Draining also clears the instances,
    * so the next CLI turn starts clean — same contract as the in-process drains.
    *
-   * Privacy restore (`restorePendingChoiceForUser` / `restoreFollowUpsForUser`)
+   * Privacy restore (`restorePendingClarifyingQuestionForUser` / `restoreFollowUpsForUser`)
    * is intentionally NOT applied: the CLI path does not run the orchestrator's
    * per-turn privacy shield in-band, so there is no turn handle to un-mask
    * surrogates against. The values are whatever the tool handlers stored, which
@@ -4646,13 +4650,13 @@ export class Orchestrator {
    * a follow-up that belongs with the CLI path's privacy-shield integration.
    */
   public drainCliTurnCards(): CliTurnCards {
-    const pendingUserChoice = this.drainPendingChoice();
+    const pendingClarifyingQuestion = this.drainPendingClarifyingQuestion();
     const followUpOptions = this.drainFollowUps();
     const pendingSlotCard = this.drainPendingSlotCard();
     const pendingOAuthConsent = this.drainConsentRequired();
     const mcpConnectRequired = drainMcpConnects();
     return {
-      ...(pendingUserChoice ? { pendingUserChoice } : {}),
+      ...(pendingClarifyingQuestion ? { pendingClarifyingQuestion } : {}),
       ...(followUpOptions ? { followUpOptions } : {}),
       ...(pendingSlotCard ? { pendingSlotCard } : {}),
       ...(pendingOAuthConsent ? { pendingOAuthConsent: true } : {}),
@@ -5605,7 +5609,7 @@ export class Orchestrator {
 
   /**
    * #2043 — the same resolution for a message that is not a turn answer: what
-   * this Agent posts as itself on `channelKind` (an own-identity send by the
+   * this Agent posts as itself on `channelKind` (an own-bot send by the
    * moderation engine). One derivation, so a posted message and a turn
    * answer of the same Agent on the same channel can never be marked by
    * different rules.
@@ -5673,7 +5677,7 @@ export class Orchestrator {
    * `InMemoryDisclosureSeenStore` in the shared `OrchestratorDeps`, deliberately
    * so a rebuild does not re-mark an ongoing conversation) while a conversation
    * scope is NOT exclusive to one Agent. Several provisioned bots share one
-   * Teams group chat — the deployment `identityForChannel` exists to serve — so
+   * Teams group chat — the deployment `botForChannel` exists to serve — so
    * on the raw scope the first bot to answer consumed the marking slot for
    * every other bot in the room, and their answers went out unmarked.
    *
@@ -7128,7 +7132,7 @@ export class Orchestrator {
     if (name === KNOWLEDGE_GRAPH_TOOL_NAME && this.knowledgeGraphTool) return 'read-only';
     if (name === QUERY_DATASET_TOOL_NAME && this.queryDatasetTool) return 'read-only';
     if (name === CHAT_PARTICIPANTS_TOOL_NAME && this.chatParticipantsTool) return 'read-only';
-    if (name === ASK_USER_CHOICE_TOOL_NAME && this.askUserChoiceTool) return 'turn-local';
+    if (name === CLARIFYING_QUESTION_TOOL_NAME && this.clarifyingQuestionTool) return 'turn-local';
     if (name === SUGGEST_FOLLOW_UPS_TOOL_NAME && this.suggestFollowUpsTool) return 'turn-local';
     if (name === READ_ATTACHMENT_TOOL_NAME && this.readAttachmentTool) return 'read-only';
     if (name === FIND_FREE_SLOTS_TOOL_NAME && this.findFreeSlotsTool) return 'read-only';
@@ -8358,9 +8362,9 @@ export class Orchestrator {
           }
           // #361 — card contents came out of an LLM pass over masked wire
           // text and are user-facing; restore surrogates → real values.
-          const pendingUserChoice = await restorePendingChoiceForUser(
+          const pendingClarifyingQuestion = await restorePendingClarifyingQuestionForUser(
             privacyForPrompt,
-            this.drainPendingChoice(),
+            this.drainPendingClarifyingQuestion(),
           );
           const followUpOptions = await restoreFollowUpsForUser(
             privacyForPrompt,
@@ -8394,7 +8398,7 @@ export class Orchestrator {
             ...(runTrace ? { runTrace } : {}),
             ...(attachments ? { attachments } : {}),
             ...(fileAttachments ? { fileAttachments } : {}),
-            ...(pendingUserChoice ? { pendingUserChoice } : {}),
+            ...(pendingClarifyingQuestion ? { pendingClarifyingQuestion } : {}),
             ...(followUpOptions ? { followUpOptions } : {}),
             ...(pendingSlotCard ? { pendingSlotCard } : {}),
             ...(pendingRoutineList ? { pendingRoutineList } : {}),
@@ -8562,7 +8566,7 @@ export class Orchestrator {
         // channel adapter can render a Smart-Card; the button click fires a
         // fresh turn. Any pending diagram from the same batch is dropped.
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
-        // an in-band `_pendingUserChoice` payload (cf. extractToolEmittedChoice).
+        // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
         // plugin-tool result this batch. Stored on the orchestrator until
         // the done block drains it. Doesn't affect short-circuit decisions.
@@ -8571,14 +8575,14 @@ export class Orchestrator {
         // persisted in the session log; restore surrogates → real values.
         // The question as the model wrote it goes into the row's masked view.
         const wireChoice =
-          this.drainPendingChoice() ?? this.extractToolEmittedChoice(toolResults);
-        const pendingUserChoice = await restorePendingChoiceForUser(
+          this.drainPendingClarifyingQuestion() ?? this.extractToolEmittedClarifyingQuestion(toolResults);
+        const pendingClarifyingQuestion = await restorePendingClarifyingQuestionForUser(
           privacyForPrompt,
           wireChoice,
         );
         // W2-1 (#544) — the MCP input card rides the SAME short-circuit.
         //
-        // DETERMINISTIC WINNER: `pendingUserChoice` wins whenever both are
+        // DETERMINISTIC WINNER: `pendingClarifyingQuestion` wins whenever both are
         // pending in one batch. Two reasons, in order:
         //   1. Precedence must not depend on tool-dispatch order, and it must
         //      not change existing behaviour — `ask_user_choice` shipped first
@@ -8595,7 +8599,7 @@ export class Orchestrator {
           input,
           turnId,
         );
-        if (pendingUserChoice) {
+        if (pendingClarifyingQuestion) {
           this.drainAttachments();
           // Follow-up suggestions are incompatible with a blocking choice
           // card — the user hasn't clarified the request yet, so offering
@@ -8627,7 +8631,7 @@ export class Orchestrator {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingUserChoice.question),
+                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -8648,7 +8652,7 @@ export class Orchestrator {
             answer: restoredAnswer,
             toolCalls,
             iterations,
-            pendingUserChoice,
+            pendingClarifyingQuestion,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(recalled ? { recalled } : {}),
@@ -9992,9 +9996,9 @@ export class Orchestrator {
           }
           // #361 — card contents came out of an LLM pass over masked wire
           // text and are user-facing; restore surrogates → real values.
-          const pendingUserChoice = await restorePendingChoiceForUser(
+          const pendingClarifyingQuestion = await restorePendingClarifyingQuestionForUser(
             privacyForPrompt,
-            this.drainPendingChoice(),
+            this.drainPendingClarifyingQuestion(),
           );
           const followUpOptions = await restoreFollowUpsForUser(
             privacyForPrompt,
@@ -10064,7 +10068,7 @@ export class Orchestrator {
             ...(attachments ? { attachments } : {}),
             ...(fileAttachments ? { fileAttachments } : {}),
             ...(runTrace ? { runTrace } : {}),
-            ...(pendingUserChoice ? { pendingUserChoice } : {}),
+            ...(pendingClarifyingQuestion ? { pendingClarifyingQuestion } : {}),
             ...(followUpOptions ? { followUpOptions } : {}),
             ...(pendingSlotCard ? { pendingSlotCard } : {}),
             ...(pendingRoutineList ? { pendingRoutineList } : {}),
@@ -10260,7 +10264,7 @@ export class Orchestrator {
         // turn ends here so the channel adapter can render a Smart-Card;
         // diagram attachments from the same batch are dropped.
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
-        // an in-band `_pendingUserChoice` payload (cf. extractToolEmittedChoice).
+        // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
         // plugin-tool result this batch. Stored on the orchestrator until
         // the done block drains it. Doesn't affect short-circuit decisions.
@@ -10269,8 +10273,8 @@ export class Orchestrator {
         // persisted in the session log; restore surrogates → real values.
         // The question as the model wrote it goes into the row's masked view.
         const wireChoice =
-          this.drainPendingChoice() ?? this.extractToolEmittedChoice(toolResults);
-        const pendingUserChoice = await restorePendingChoiceForUser(
+          this.drainPendingClarifyingQuestion() ?? this.extractToolEmittedClarifyingQuestion(toolResults);
+        const pendingClarifyingQuestion = await restorePendingClarifyingQuestionForUser(
           privacyForPrompt,
           wireChoice,
         );
@@ -10281,7 +10285,7 @@ export class Orchestrator {
           input,
           turnId,
         );
-        if (pendingUserChoice) {
+        if (pendingClarifyingQuestion) {
           this.drainAttachments();
           // Follow-up suggestions are incompatible with a blocking choice
           // card — the user hasn't clarified the request yet, so offering
@@ -10307,7 +10311,7 @@ export class Orchestrator {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingUserChoice.question),
+                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -10331,7 +10335,7 @@ export class Orchestrator {
             toolCalls,
             iterations,
             model: turnExec.model,
-            pendingUserChoice,
+            pendingClarifyingQuestion,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(choiceAgentsConsulted && choiceAgentsConsulted.length > 0
@@ -11667,8 +11671,8 @@ export class Orchestrator {
     if (name === CHAT_PARTICIPANTS_TOOL_NAME && this.chatParticipantsTool) {
       return this.chatParticipantsTool.handle();
     }
-    if (name === ASK_USER_CHOICE_TOOL_NAME && this.askUserChoiceTool) {
-      return this.askUserChoiceTool.handle(input);
+    if (name === CLARIFYING_QUESTION_TOOL_NAME && this.clarifyingQuestionTool) {
+      return this.clarifyingQuestionTool.handle(input);
     }
     if (name === SUGGEST_FOLLOW_UPS_TOOL_NAME && this.suggestFollowUpsTool) {
       return this.suggestFollowUpsTool.handle(input);
@@ -11807,7 +11811,7 @@ export class Orchestrator {
       // #1108 — same per-turn gate as buildToolsList(): only describe the
       // roster tool on a turn that actually carries a provider.
       this.turnHasChatRoster(),
-      this.askUserChoiceTool !== undefined,
+      this.clarifyingQuestionTool !== undefined,
       this.suggestFollowUpsTool !== undefined,
       this.findFreeSlotsTool !== undefined && this.bookMeetingTool !== undefined,
       this.privacyShield?.() !== undefined,
@@ -13203,7 +13207,7 @@ export class Orchestrator {
     // #1108 — gate on the per-turn roster provider, not the constructed
     // instance, so non-Teams channels never advertise a tool that can't work.
     if (this.turnHasChatRoster()) tools.push(chatParticipantsToolSpec);
-    if (this.askUserChoiceTool) tools.push(askUserChoiceToolSpec);
+    if (this.clarifyingQuestionTool) tools.push(clarifyingQuestionToolSpec);
     if (this.suggestFollowUpsTool) tools.push(suggestFollowUpsToolSpec);
     // #1976 — only on a turn that can carry an upload.
     // ADR-0433 — not offered on a turn that keeps uploads from its model.

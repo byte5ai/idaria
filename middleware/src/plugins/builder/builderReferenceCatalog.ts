@@ -53,7 +53,7 @@ const BUILDER_REFERENCE_ESSENTIALS: Readonly<
       'generic ctx.knowledgeGraph.ingestEntities (OB-29-2), ' +
       'ctx.llm.complete (OB-29-3), ctx.mcp.callTool (#458 — nur wenn der ' +
       'Nutzer MCP-Server-Zugriff will: setze permissions.mcp, der Operator ' +
-      'grantet danach konkrete Server), tool-emittiertes _pendingUserChoice ' +
+      'grantet danach konkrete Server), tool-emittiertes _pendingClarifyingQuestion ' +
       '(OB-29-4). Lies INTEGRATION.md ZUERST — sie ist der kanonische ' +
       'Pattern-Index, jeder Pattern-Block trägt Datei:Zeile-Referenzen. ' +
       'PRIMÄRE Pattern-Quelle für komplexe Specs (≥2 Tools, KG-Ingest, ' +

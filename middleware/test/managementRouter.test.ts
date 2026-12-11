@@ -111,7 +111,7 @@ describe('management router — fail loud (criterion 7, #1880)', () => {
   it('an agent that is enabled but whose provisioned bot is the key answers exclusively', () => {
     const mira = agent('mira');
     const outcome = route(
-      snapshot({ agents: [mira], channelIdentities: [{ channelType: 'teams', channelKey: '28:app', agentId: mira.id }] }),
+      snapshot({ agents: [mira], bots: [{ channelType: 'teams', channelKey: '28:app', agentId: mira.id }] }),
       { channelType: 'teams', channelKey: '28:app' },
     );
     assert.equal(agentOf(outcome), 'mira');
@@ -123,7 +123,7 @@ describe('management router — fail loud (criterion 7, #1880)', () => {
     const outcome = route(
       snapshot({
         agents: [mira, agent('default')],
-        channelIdentities: [{ channelType: 'teams', channelKey: '28:app', agentId: mira.id }],
+        bots: [{ channelType: 'teams', channelKey: '28:app', agentId: mira.id }],
         defaultEntries: [entry(null, null, 'id-default')],
       }),
       { channelType: 'teams', channelKey: '28:app' },

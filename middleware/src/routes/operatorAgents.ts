@@ -1949,7 +1949,7 @@ export interface OperatorAgentsRouterOptions {
    * not stop a bot, and the purge waits; `notReleased` = bots whose plugin is
    * not active (their credentials may still be in that plugin's vault).
    */
-  releaseChannelIdentities?:
+  releaseBots?:
     | ((agentId: string) => Promise<{ ok: boolean; failed: readonly string[]; notReleased: readonly string[] }>)
     | undefined;
   /** Late-bound lookups so the router survives orchestrator-plugin
@@ -2137,7 +2137,7 @@ async function loadDirectoryEntries(
 
 /**
  * #1018 — the chats an operator may pick for agent-to-agent talk. Derived,
- * never typed: the agent's own provisioned bots (channel identities) and the
+ * never typed: the agent's own provisioned bots and the
  * conversations each holds a reference in. A chat missing here is a chat the
  * bot was never added to, and enabling it would change nothing — so the
  * picker does not offer it. Personal (1:1) chats are skipped: a discussion
@@ -2149,7 +2149,7 @@ async function listPeerChatCandidates(
   directory: BotPresenceStore | undefined,
   names: ChatNameSources = {},
 ): Promise<{ channelTypes: string[]; available: PeerChatCandidate[] }> {
-  const identities = (await live.store.listChannelIdentities()).filter((i) => i.agentId === agentId);
+  const identities = (await live.store.listBots()).filter((i) => i.agentId === agentId);
   const channelTypes = Array.from(new Set(identities.map((i) => i.channelType))).sort();
   if (!directory) return { channelTypes, available: [] };
   const directoryEntries = await loadDirectoryEntries(names.directory);
@@ -2164,7 +2164,7 @@ async function listPeerChatCandidates(
       const partners: { slug: string; name: string }[] = [];
       for (const other of conv.botAppIds) {
         if (other === appId) continue;
-        const owner = live.registry.identityForChannel(identity.channelType, `28:${other}`);
+        const owner = live.registry.botForChannel(identity.channelType, `28:${other}`);
         if (!owner || owner.agent.id === agentId || partners.some((p) => p.slug === owner.agent.slug)) continue;
         partners.push({ slug: owner.agent.slug, name: owner.agent.name ?? owner.agent.slug });
       }
@@ -2880,12 +2880,12 @@ export function createOperatorAgentsRouter(
     const live = svc();
     if (!live) return unavailable(res);
     try {
-      const [allAgents, plugins, bindings, availabilityPrincipals, channelIdentities, teamEdges, identities] = await Promise.all([
+      const [allAgents, plugins, bindings, availabilityPrincipals, bots, teamEdges, identities] = await Promise.all([
         live.store.listAgents(),
         live.store.listAllAgentPlugins(),
         live.store.listChannelBindings(),
         live.store.routing.listAvailabilityPrincipals(),
-        ownChannelIdentities(live.store),
+        ownBots(live.store),
         // Grouping only: a failing read must not take the directory down.
         (options.agentTeams?.listEdges() ?? Promise.resolve([])).catch((err: unknown) => {
           console.error('[agent-teams] could not list the teams:', err instanceof Error ? err.message : err);
@@ -2945,8 +2945,8 @@ export function createOperatorAgentsRouter(
           availability: availabilityDto(a, principalsByAgent.get(a.id) ?? []),
           // #2066 — channel types the agent has its own identity (bot) on, as
           // the kernel routes them. A moderator's readiness is per channel.
-          own_identity_channels: [
-            ...new Set(channelIdentities.filter((i) => i.agentId === a.id).map((i) => i.channelType)),
+          own_bot_channels: [
+            ...new Set(bots.filter((i) => i.agentId === a.id).map((i) => i.channelType)),
           ].sort(),
         })),
         // #2055 — the agent of the instance entry of the default-agent table
@@ -3005,10 +3005,10 @@ export function createOperatorAgentsRouter(
       }
       // The agent's own bots are stopped first; a bot an active plugin cannot
       // stop would keep running with nobody behind it.
-      const bots = (await options.releaseChannelIdentities?.(tombstone.id)) ?? { ok: true, failed: [], notReleased: [] };
+      const bots = (await options.releaseBots?.(tombstone.id)) ?? { ok: true, failed: [], notReleased: [] };
       if (!bots.ok) {
         res.status(502).json({
-          error: 'channel_identity_release_failed',
+          error: 'bot_release_failed',
           message: `the agent's own bots could not be stopped (${bots.failed.join(', ')}); nothing was purged — try again`,
           failed: bots.failed,
         });
@@ -6018,21 +6018,21 @@ function groupBy<T, K>(items: readonly T[], keyFn: (item: T) => K): Map<K, T[]> 
 }
 
 /**
- * #2066 — every own channel identity the kernel routes (Teams bots today,
+ * #2066 — every own bot the kernel routes (Teams bots today,
  * the other channels' bots where the store lists them). Feature-detected: a
  * store without the method, or a failed read, lists none rather than failing
  * the directory.
  */
-async function ownChannelIdentities(
+async function ownBots(
   store: unknown,
 ): Promise<readonly { readonly agentId: string; readonly channelType: string }[]> {
-  const list = (store as Partial<Pick<ConfigStore, 'listChannelIdentities'>>).listChannelIdentities;
+  const list = (store as Partial<Pick<ConfigStore, 'listBots'>>).listBots;
   if (typeof list !== 'function') return [];
   try {
     return await list.call(store);
   } catch (err) {
     console.warn(
-      `[operator-agents] channel identities could not be read: ${err instanceof Error ? err.message : String(err)}`,
+      `[operator-agents] bots could not be read: ${err instanceof Error ? err.message : String(err)}`,
     );
     return [];
   }

@@ -757,8 +757,8 @@ This keeps the supply chain explicit:
   force-includes the manifest's entry file in the scan payload when the
   walk skipped it, recording `scan_failed` when coverage cannot be
   guaranteed. Operator acknowledgements persist
-  `ack_by`/`ack_at`/`ack_severity` for audit and are cleared automatically
-  when a later re-scan worsens the verdict beyond the acked severity;
+  `acknowledged_by`/`acknowledged_at`/`acknowledged_severity` for audit and are cleared automatically
+  when a later re-scan worsens the verdict beyond the acknowledged severity;
   turning the verdict into a hard install block is deferred until idaria
   has a role model (same policy gap as skill-verdict suppression, see
   `agentBuilder.ts`).
@@ -809,7 +809,7 @@ This keeps the supply chain explicit:
   executes none of them again (a helper whose data the shield interned runs
   again, with its own calls replayed, §7c). A server that wrongly declares a
   write tool idempotent can still get it twice.
-- MCP delegation (ADR-0206). A `per_user` OAuth-protected server receives no
+- MCP sign-in mode (ADR-0206). A `per_user` OAuth-protected server receives no
   request at all from a caller without a user identity (`blockedReason`); a
   server without OAuth has no per-user credential and is called as before.
   Routines record the creating turn's MCP identity (session OAuth key or
@@ -818,9 +818,9 @@ This keeps the supply chain explicit:
   callers (workflows, routines, triggers) never start an OAuth flow and never
   park an input request; they get a typed `auth_required` / `input_required`
   failure.
-- MCP `service` delegation (one authorization for every caller of a server) is
+- The shared sign-in of an MCP server (`service`: one authorization for every caller) is
   switched on only with an explicit confirmation and is written to the admin
-  audit (`mcp_server.delegation_change`, ADR-0208). Reading a server's OAuth
+  audit (`mcp_server.sign_in_mode_change`, ADR-0208). Reading a server's OAuth
   status never registers a client at the provider; an automatically acquired
   client and its vault secret are removed with the last server of its issuer.
   Binary MCP content never reaches a model as base64 text, and a result the
@@ -1983,7 +1983,7 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   the runtime McpManager's call guard (`runtimeMcpCallDenial`) refuses every call whose turn
   context is not a plugin holding the tool on its list, a call without a context included; the
   Conductor action catalog leaves the server out and the action invoker refuses
-  `mcp:<serverId>:<tool>`, also under `service` delegation. The guard reads a policy snapshot
+  `mcp:<serverId>:<tool>`, also with the shared sign-in (`service`). The guard reads a policy snapshot
   that every grant and mark change refreshes before it answers; a plugin store without tool
   lists reads as "no list", which closes the server.
 - **Switching on** (`PUT /api/v1/operator/mcp-servers/:id/plugin-only`) is refused with 409
@@ -5085,7 +5085,7 @@ trace does not support.
   model wrote before it. Three cards also ride on the `done` of a complete
   answer: `pendingSlotCard` whenever `find_free_slots` queued slots,
   `pendingOAuthConsent` whenever any calendar tool of the turn hit
-  `consent_required`, and `pendingUserChoice` when the card-router pass
+  `consent_required`, and `pendingClarifyingQuestion` when the card-router pass
   (`maybeRouteCardsFromText`, for providers without interleaved tool use)
   attaches a choice card to an answer of 40 characters or more. Narrowing
   the card exemption is an open point (handoff §13). On the stream these
@@ -5688,11 +5688,11 @@ explicit here so a deployment can reason about them:
 - **Proactive group posting is conversation-scoped and identity-bound
   (#2043, replaces #330 C3b).** The `conversationSend` service
   (deny-by-default, per calling plugin) posts INTO a group only as the
-  agent's OWN channel identity and only into a conversation that agent holds
+  agent's OWN bot and only into a conversation that agent holds
   a message subscription for, created by the calling plugin. No own identity
   is `no_identity`; there is no fallback to the default bot. Everything else
   — foreign conversations, guessed thread ids, a call without
-  `asOwnIdentity` — is a named `not_permitted` outcome, and without a
+  `asOwnBot` — is a named `not_permitted` outcome, and without a
   database there are no subscriptions, so the service **fails closed**. The
   earlier scope (an ephemeral attachment, posted through the default bot)
   was removed with the plugin-era moderation.
@@ -5792,7 +5792,7 @@ scope and provider only.
 ### Agents' own channel bots: tokens stay in the channel plugin (spec 2042 §5.3)
 
 An agent's own Telegram, Discord or Slack bot is registered through
-`PUT /api/v1/operator/agents/:slug/channel-identities/:channelType`. The
+`PUT /api/v1/operator/agents/:slug/bots/:channelType`. The
 credentials pass through the kernel once, from the request to the channel
 plugin: `AgentIdentityProvider.identify` checks them with the platform and names
 the bot WITHOUT a side effect; the kernel then refuses the channel's default bot
@@ -5802,11 +5802,11 @@ stores the credentials in the plugin's OWN vault namespace
 A's token on agent B's page cannot touch A's bot or its stored credentials.
 
 The kernel stores only (agent, channel type, routing key) in
-`agent_channel_identities` (migration 0105, no credential column). It does not
+`agent_bots` (migration 0105, no credential column). It does not
 log credentials: a plugin's refusal or `identify`/`provision` error text is
 scrubbed of every credential value before it is logged or answered, and a
 `release` error is logged by its class only. The audit entries
-(`agent.channel_identity.set|delete`, refused attempts included) carry the
+(`agent.bot.set|delete`, refused attempts included) carry the
 channel type, the routing key or the refusal code, never a credential.
 
 Removing a bot asks the plugin to stop it and delete the credentials; if the
@@ -8644,7 +8644,7 @@ knowledge promoted from the conversation stays.
 - **User axis = one person (ADR-0186, #1840, #1842, #1843).** The selector may
   be the idaria user id, the account id the admin user page shows (`users.id`,
   resolved through the `web:<id>` channel identity) or `<channel>~<id>` of a
-  known channel identity (a Telegram user without an account); the response
+  known bot (a Telegram user without an account); the response
   names the resolved id (`resolvedUser`, warning `user_selector_resolved`), and
   a uuid nobody has gets `user_unknown` instead of a silent "nothing to
   delete". Turns and remembered facts are matched by every id of the person:

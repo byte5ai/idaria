@@ -45,24 +45,24 @@ export type BlueprintOmission = (typeof BLUEPRINT_OMISSIONS)[number];
  *  - `conversation_messages`: every human message of a conversation the
  *    agent moderates, with platform-stated authorship;
  *  - `agent_turn`: model turns of the agent, run by the kernel for the plugin;
- *  - `own_identity_send`: posts and direct messages as the agent's own
- *    channel identity;
+ *  - `own_bot_send`: posts and direct messages as the agent's own
+ *    bot;
  *  - `session_capabilities`: what a live session's channel can do.
  */
 export const BLUEPRINT_ADDITIONS = [
   'conversation_messages',
   'agent_turn',
-  'own_identity_send',
+  'own_bot_send',
   'session_capabilities',
 ] as const;
 export type BlueprintAddition = (typeof BLUEPRINT_ADDITIONS)[number];
 
 /**
  * What an agent of the blueprint must have before it can work.
- *  - `own_channel_identity`: its own identity on the channel it works in; it
+ *  - `own_bot`: its own bot on the channel it works in; it
  *    never speaks through another agent's.
  */
-export const BLUEPRINT_REQUIREMENTS = ['own_channel_identity'] as const;
+export const BLUEPRINT_REQUIREMENTS = ['own_bot'] as const;
 export type BlueprintRequirement = (typeof BLUEPRINT_REQUIREMENTS)[number];
 
 /** A text in the operator's languages; a plain string is shown as written. */
@@ -164,7 +164,7 @@ const MODERATOR_DESCRIPTOR: BlueprintDescriptor = Object.freeze({
     default_agent:
       'a moderator cannot be the default agent; it never answers for or as someone',
     channel_binding:
-      'a moderator speaks only as its own channel identity; a channel binding would let it answer through another bot',
+      'a moderator speaks only as its own bot; a channel binding would let it answer through another bot',
     fast_path: 'a moderator does not use the fast lane',
     agent_to_agent: 'a moderator neither talks to other agents nor is addressed by them',
     consultation: 'a moderator neither consults other agents nor is consulted by them',

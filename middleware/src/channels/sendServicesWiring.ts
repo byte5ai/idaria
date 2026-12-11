@@ -11,7 +11,7 @@ import {
 
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/serviceRegistry.js';
 import type { ConversationSendService } from './conversationSendService.js';
-import { sendDirectAsOwnIdentity, type OwnIdentityDirectSendDeps } from './ownIdentityDirectSend.js';
+import { sendDirectAsOwnBot, type OwnBotDirectSendDeps } from './ownBotDirectSend.js';
 import { createScopedSendService, type ScopedSendServiceDeps } from './scopedSendService.js';
 import type { TargetedDeliveryService } from './targetedDeliveryService.js';
 
@@ -25,7 +25,7 @@ export function publishSendServices(deps: {
    *  Absent (no database): it is not published. */
   scoped?: {
     executionFor: (pluginId: string) => ExecutionAuthorizationService | undefined;
-    direct: OwnIdentityDirectSendDeps;
+    direct: OwnBotDirectSendDeps;
     messages?: () => ScopedSendServiceDeps['messages'];
     readiness?: ScopedSendServiceDeps['readiness'];
     log?: (message: string) => void;
@@ -56,7 +56,7 @@ export function publishSendServices(deps: {
         execution: () => scoped.executionFor(caller.pluginId),
         conversation: deps.conversation,
         direct: async (input, subscriptions) => {
-          const report = await sendDirectAsOwnIdentity(scoped.direct, input, caller.pluginId, { subscriptions });
+          const report = await sendDirectAsOwnBot(scoped.direct, input, caller.pluginId, { subscriptions });
           const delivery = report.deliveries[0]?.outcome;
           if (delivery) return delivery;
           const diagnostic = report.diagnostics[0];

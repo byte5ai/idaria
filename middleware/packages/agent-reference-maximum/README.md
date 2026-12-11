@@ -28,7 +28,7 @@ Check (`npm run check:integration-md`) gegen den realen Code validiert.
 
 - `add_note` (write) — Notiz speichern, KG-Ingest + Smart-Card
 - `smart_extract_entities` (read) — LLM-NER via `ctx.llm.complete`
-- `query_notes_by_person` (read) — emittiert `_pendingUserChoice` bei
+- `query_notes_by_person` (read) — emittiert `_pendingClarifyingQuestion` bei
   Mehrdeutigkeit
 
 ## Status

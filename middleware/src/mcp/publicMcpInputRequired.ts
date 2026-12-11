@@ -19,8 +19,8 @@
  * by every dispatch surface — chat, routines, helpers, this endpoint. Adding
  * a third variant would force every one of those call sites to grow a branch for
  * a case only this endpoint can render. So the signal rides the result string as
- * a JSON sentinel, exactly the convention `_pendingUserChoice` already uses for
- * plugin-emitted choice cards (see `parseToolEmittedChoice`). A surface that
+ * a JSON sentinel, exactly the convention `_pendingClarifyingQuestion` already uses for
+ * plugin-emitted choice cards (see `parseToolEmittedClarifyingQuestion`). A surface that
  * does not understand it shows the tool's own `message` and is no worse off than
  * before.
  *
@@ -59,7 +59,7 @@ import {
 /**
  * The in-band key a dispatched tool sets to ask for more input.
  *
- * Sibling of `_pendingUserChoice`. Distinct on purpose: a choice is 2–4 buttons
+ * Sibling of `_pendingClarifyingQuestion`. Distinct on purpose: a choice is 2–4 buttons
  * the orchestrator renders in a chat channel, an input request is free-text
  * fields an external MCP client renders. Reusing one key for both would make the
  * endpoint guess which shape it was handed.

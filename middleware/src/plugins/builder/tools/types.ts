@@ -6,7 +6,7 @@ import type { DraftStore } from '../draftStore.js';
 import type { SmokeStatusSnapshot } from '../runtimeSmokeOrchestrator.js';
 import type { SlotTypecheckService } from '../slotTypecheckPipeline.js';
 import type { SpecEventBus } from '../specEventBus.js';
-import type { UserChoiceCoordinator } from '../userChoiceCoordinator.js';
+import type { ClarifyingQuestionCoordinator } from '../clarifyingQuestionCoordinator.js';
 import type { BuilderTriageLog } from '../builderTriageLog.js';
 import type { GithubIssueCache } from '../githubIssueCache.js';
 
@@ -142,7 +142,7 @@ export interface BuilderToolContext {
    * tests do not have to wire it up; the tool errors out cleanly
    * when it is missing.
    */
-  readonly userChoice?: UserChoiceCoordinator;
+  readonly clarifyingQuestion?: ClarifyingQuestionCoordinator;
   /**
    * Native issue-reporting: persisted triage log. Used by the
    * `report_platform_issue` tool for rate-limit accounting and by

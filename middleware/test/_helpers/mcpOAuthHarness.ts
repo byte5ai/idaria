@@ -95,7 +95,7 @@ export function mcpOAuthHarness(opts: {
     name: 'srv',
     endpoint: 'https://srv.example/mcp',
     transport: 'http',
-    delegation: 'per_user',
+    signInMode: 'per_user',
     headers: {},
     config: {},
   };

@@ -262,7 +262,7 @@ describe('agentTurn service', () => {
       getRegistry: () =>
         ({
           get: (slug: string) => (slug === 'mara' ? entry : undefined),
-          channelTypesWithIdentity: () => options.channels ?? ['teams'],
+          channelTypesWithBot: () => options.channels ?? ['teams'],
         }) as never,
       ...(options.blueprintSettings ? { blueprintSettings: options.blueprintSettings } : {}),
       ...(options.now ? { now: options.now } : {}),
@@ -478,7 +478,7 @@ describe('agentTurn service', () => {
       displayName: 'Mara',
       shortDescription: 'Moderates decisions.',
       language: 'en-GB',
-      ownIdentityChannelTypes: ['teams'],
+      ownBotChannelTypes: ['teams'],
     });
     const platform = await setup({ agent: { identityName: null } });
     const profile = await platform.service.getProfile('mara');
@@ -493,7 +493,7 @@ describe('agentTurn service', () => {
   // kernel routes an own bot of the moderator on, Teams or not.
   it('getProfile names an own identity on Telegram on an instance without Teams', async () => {
     const { service } = await setup({ channels: ['telegram'] });
-    assert.deepEqual((await service.getProfile('mara'))?.ownIdentityChannelTypes, ['telegram']);
+    assert.deepEqual((await service.getProfile('mara'))?.ownBotChannelTypes, ['telegram']);
   });
 
   // #2066 — the moderator's own defaults reach the plugin with its profile;

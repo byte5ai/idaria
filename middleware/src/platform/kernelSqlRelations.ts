@@ -25,6 +25,9 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'agent_archetypes',
   'agent_blueprints',
   'agent_availability_principals',
+  'agent_bots',
+  // Name of the time before core 0158 (the file that created it is still in
+  // the series), so a plugin may not take it.
   'agent_channel_identities',
   'agent_channel_policies',
   'agent_consultation_calls',
@@ -164,6 +167,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'mcp_oauth_tokens',
   'mcp_registries',
   'mcp_servers',
+  'mcp_tool_verdict_acknowledgements',
+  // Name of the time before core 0158; protected like `agent_channel_identities`.
   'mcp_tool_verdict_acks',
   'mcp_tool_verdicts',
   'memory_acl_audit',
@@ -214,6 +219,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'settings_refuse_facilitator_fallback',
   'skill_resources',
   'skill_tool_bindings',
+  'skill_verdict_acknowledgements',
+  // Name of the time before core 0158; protected like `agent_channel_identities`.
   'skill_verdict_acks',
   'skill_verdicts',
   'skills',

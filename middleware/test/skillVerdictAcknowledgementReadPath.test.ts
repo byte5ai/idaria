@@ -9,11 +9,11 @@ import type { Express } from 'express';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
 
-// `POST /skills/:id/verdict/ack` persists the ack, but `GET /skills/:id` never
+// `POST /skills/:id/verdict/acknowledgement` persists the acknowledgement, but `GET /skills/:id` never
 // read it back, so "acknowledged by X" vanished on reload.
 
 const SKILL_ID = '00000000-0000-4000-8000-000000000002';
-const CONTENT_HASH = 'hash-acked';
+const CONTENT_HASH = 'hash-acknowledged';
 const ACKED_AT = new Date('2026-11-01T08:00:00.000Z');
 
 interface AckQuery {
@@ -23,14 +23,14 @@ interface AckQuery {
 
 function makeGraph(opts: {
   contentHash: string | null;
-  ack: { ackedBy: string; ackedAt: Date } | undefined;
+  acknowledgement: { acknowledgedBy: string; acknowledgedAt: Date } | undefined;
   ackQueries: AckQuery[];
 }): unknown {
   return {
     getSkill: () =>
       Promise.resolve({
         id: SKILL_ID,
-        slug: 'acked-skill',
+        slug: 'acknowledged-skill',
         name: 'Acked Skill',
         description: 'a skill',
         body: 'Summarise the provided notes.',
@@ -48,16 +48,16 @@ function makeGraph(opts: {
         riskCodes: [],
         computedAt: ACKED_AT,
       }),
-    getSkillVerdictAck: (contentHash: string, verifierVersion: string) => {
+    getSkillVerdictAcknowledgement: (contentHash: string, verifierVersion: string) => {
       opts.ackQueries.push({ contentHash, verifierVersion });
-      return Promise.resolve(opts.ack);
+      return Promise.resolve(opts.acknowledgement);
     },
     listHelpersBySkillId: () => Promise.resolve([]),
     listAgentsByWorkingModeSkillId: () => Promise.resolve([]),
   };
 }
 
-describe('GET /skills/:id — persisted verdict ack', () => {
+describe('GET /skills/:id — persisted verdict acknowledgement', () => {
   let server: Server | undefined;
 
   afterEach(async () => {
@@ -97,30 +97,30 @@ describe('GET /skills/:id — persisted verdict ack', () => {
     const verdict = await getSkillVerdict(
       makeGraph({
         contentHash: CONTENT_HASH,
-        ack: { ackedBy: 'operator@example.test', ackedAt: ACKED_AT },
+        acknowledgement: { acknowledgedBy: 'operator@example.test', acknowledgedAt: ACKED_AT },
         ackQueries,
       }),
     );
-    assert.equal(verdict['ackedBy'], 'operator@example.test');
-    assert.equal(verdict['ackedAt'], ACKED_AT.toISOString());
+    assert.equal(verdict['acknowledgedBy'], 'operator@example.test');
+    assert.equal(verdict['acknowledgedAt'], ACKED_AT.toISOString());
     assert.equal(verdict['severity'], 'high_risk');
     assert.deepEqual(ackQueries, [
       { contentHash: CONTENT_HASH, verifierVersion: CURRENT_VERIFIER_VERSION },
     ]);
   });
 
-  it('omits the ack fields when the verdict is not acknowledged', async () => {
+  it('omits the acknowledgement fields when the verdict is not acknowledged', async () => {
     const verdict = await getSkillVerdict(
-      makeGraph({ contentHash: CONTENT_HASH, ack: undefined, ackQueries: [] }),
+      makeGraph({ contentHash: CONTENT_HASH, acknowledgement: undefined, ackQueries: [] }),
     );
-    assert.ok(!('ackedBy' in verdict));
-    assert.ok(!('ackedAt' in verdict));
+    assert.ok(!('acknowledgedBy' in verdict));
+    assert.ok(!('acknowledgedAt' in verdict));
   });
 
-  it('does not look up an ack for a skill that was never hashed', async () => {
+  it('does not look up an acknowledgement for a skill that was never hashed', async () => {
     const ackQueries: AckQuery[] = [];
     const verdict = await getSkillVerdict(
-      makeGraph({ contentHash: null, ack: undefined, ackQueries }),
+      makeGraph({ contentHash: null, acknowledgement: undefined, ackQueries }),
     );
     assert.deepEqual(ackQueries, []);
     assert.equal(verdict['notYetScanned'], true);

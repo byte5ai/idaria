@@ -23,7 +23,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import {
-  AskUserChoiceTool,
+  ClarifyingQuestionTool,
   ChatParticipantsTool,
   NativeToolRegistry,
   turnContext,
@@ -134,7 +134,7 @@ describe('buildToolsList never offers the same tool name twice', () => {
       maxToolIterations: 5,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-      askUserChoiceTool: new AskUserChoiceTool(),
+      clarifyingQuestionTool: new ClarifyingQuestionTool(),
     });
     for await (const _ev of orchestrator.chatStream({ userMessage: 'go' })) {
       // drain

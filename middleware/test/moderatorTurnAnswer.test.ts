@@ -21,7 +21,7 @@ import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
 import { createConversationSendService } from '../src/channels/conversationSendService.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { createOwnIdentityPostLog } from '../src/channels/ownIdentityPostLog.js';
+import { createOwnBotPostLog } from '../src/channels/ownBotPostLog.js';
 import { CONVERSATION, ENGINE, hubFixture, MARA_KEY, processOf, readAll } from './_helpers/conversationMessagesFixture.js';
 
 const INPUT: ChatTurnInput = {
@@ -35,7 +35,7 @@ const INPUT: ChatTurnInput = {
 
 /** A model turn that "calls a tool" (`duringTurn`) and then answers. */
 function moderator(duringTurn: () => void) {
-  const posts = createOwnIdentityPostLog();
+  const posts = createOwnBotPostLog();
   const logs: string[] = [];
   const inner: ChatAgent = {
     chat: () => {
@@ -106,10 +106,10 @@ describe('moderator turn answer vs. the engine posting in the same turn', () => 
     assert.equal(answer.text, 'The vote is open, here are the rules again.');
   });
 
-  it('the send service counts delivered own-identity posts only', async () => {
+  it('the send service counts delivered own-bot posts only', async () => {
     const fixture = hubFixture(new InMemoryConversationMessageStore());
     await readAll(fixture, 'mara');
-    const posts = createOwnIdentityPostLog();
+    const posts = createOwnBotPostLog();
     let outcome: { outcome: 'delivered'; messageId: string } | { outcome: 'unreachable'; reason: 'channel_error' } = {
       outcome: 'delivered',
       messageId: 'm1',
@@ -122,12 +122,12 @@ describe('moderator turn answer vs. the engine posting in the same turn', () => 
     });
     const service = createConversationSendService({
       providers,
-      ownIdentity: {
+      ownBot: {
         identityFor: (slug: string) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
         subscriptions: fixture.hub,
         getRoster: () => Promise.resolve(undefined),
       } as never,
-      onOwnIdentityDelivered: posts.record,
+      onOwnBotDelivered: posts.record,
     });
     const send = () =>
       service.sendToConversation(

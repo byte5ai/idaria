@@ -8,7 +8,7 @@
 //
 // This is what remains of the plugin-era agent setup services
 // ('agentProvisioning', 'conversationBindings'): native moderators (#2043)
-// are created by the operator and bound by their own channel identity, so no
+// are created by the operator and bound by their own bot, so no
 // plugin provisions agents or binds conversations any more.
 
 import type {

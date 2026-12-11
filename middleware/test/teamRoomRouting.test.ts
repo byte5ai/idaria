@@ -49,7 +49,7 @@ function snapshot(overrides: { management?: Partial<AgentRow>; hr?: Partial<Agen
     agentPlugins: [],
     channelBindings: [],
     availabilityPrincipals: [{ agentId: 'id-management', principal: MARTA }],
-    channelIdentities: agents.map((a) => ({ agentId: a.id, channelType: 'teams', channelKey: `28:${a.slug}` })),
+    bots: agents.map((a) => ({ agentId: a.id, channelType: 'teams', channelKey: `28:${a.slug}` })),
   } as unknown as ConfigSnapshot;
 }
 

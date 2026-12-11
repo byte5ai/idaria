@@ -178,7 +178,7 @@ import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
  * embeddingClient + contextRetriever + factExtractor + fact check +
  * microsoft365.graph optional), constructs the Anthropic client, the
  * ChatSessionStore + SessionLogger pair, the five kernel-side native
- * tools (chatParticipants / askUserChoice / suggestFollowUps +
+ * tools (chatParticipants / clarifyingQuestion / suggestFollowUps +
  * findFreeSlots/bookMeeting iff microsoft365.graph available), the
  * Orchestrator-Class itself, and an optional FactCheckService wrapper
  * (when `factCheck@1` is published), and publishes the bundle as

@@ -43,13 +43,13 @@ export interface ConversationSendRequest {
      *  `updateCard`. */
     card?: QuestionCard;
   };
-  /** Post as the agent's OWN channel identity (#2043). The kernel resolves the
+  /** Post as the agent's OWN bot (#2043). The kernel resolves the
    *  agent's bot and refuses with code 'no_identity' when it has none; it
    *  never falls back to another bot. REQUIRED in effect: since the
    *  plugin-era moderation was removed, a request without it is refused
    *  with 'not_permitted' (the field stays optional in the type so older
    *  callers keep compiling). */
-  asOwnIdentity?: boolean;
+  asOwnBot?: boolean;
 }
 
 /** A poll to post. `delivered.messageId` is the poll's message; a changed
@@ -98,8 +98,8 @@ export type ConversationSendOutcome =
 
 /** What a channel can do with a conversation send, as its plugin declared it. */
 export interface ConversationSendCapabilities {
-  /** Posts as an agent's own identity; without it no own-identity send works. */
-  asOwnIdentity: boolean;
+  /** Posts as an agent's own identity; without it no own-bot send works. */
+  asOwnBot: boolean;
   mentions: boolean;
   poll: boolean;
   /** Absent = no question cards on this channel. */

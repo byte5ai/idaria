@@ -667,7 +667,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         if (run.outcome.view === 'redacted' && run.wireAnswer === undefined) return existence(run.toTurnId);
         // The contribution carries B's words, not B's AI-disclosure sentence:
         // a web contribution is marked by A's disclosure (spec §5.14), B's own
-        // post by the rule of own-identity posts.
+        // post by the rule of own-bot posts.
         const text =
           run.outcome.view === 'redacted'
             ? (run.wireAnswer ?? '')

@@ -4,9 +4,9 @@
 // test-call route: a Conductor workflow is operator-authored and its routes
 // share the MCP admin router's auth gate, so a workflow calling an enabled
 // server's tool is the operator calling it. There is no acting end-user in a
-// run, hence only `service`-delegation servers are callable — `per_user` (and
+// run, hence only servers with the shared sign-in (`service`) are callable — `per_user` (and
 // anything unknown) fails closed. A `pluginOnly` server (ADR-0418) is never
-// callable here, whatever its delegation. Results are plain text in the run context,
+// callable here, whatever its sign-in mode. Results are plain text in the run context,
 // as with every other action step.
 
 import type {
@@ -78,7 +78,7 @@ export interface McpActionInvokerDeps {
  * status: the call's own outcome (ADR 0206: `auth_required`, `failed`,
  * `tool_error`, `blocked`, `input_required`, `outcome_unknown`), or `refused`
  * when the call never left this host (server missing, disabled, not
- * service-delegated, denied by the scan policy, MCP not wired). The executor
+ * set to the shared sign-in, denied by the scan policy, MCP not wired). The executor
  * reads `mcpStatus` by `name`, never by `instanceof` and never from the text.
  */
 export type McpActionFailureStatus = Exclude<McpCallResult['status'], 'ok'> | 'refused';
@@ -104,7 +104,7 @@ export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: s
     if (!server) throw new McpActionError(`action '${actionId}': mcp server not found`, 'refused');
     if (server.status !== 'enabled') throw new McpActionError(`action '${actionId}': mcp server disabled`, 'refused');
     // ADR-0418 — a server reserved for plugins is no Conductor action, also
-    // under `service` delegation. Checked on the live row before anything else
+    // with the shared sign-in (`service`). Checked on the live row before anything else
     // about the call; the runtime call guard refuses it a second time.
     if (server.pluginOnly === true) {
       throw new McpActionError(
@@ -112,10 +112,10 @@ export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: s
         'refused',
       );
     }
-    // Allowlist, not denylist: a missing/unknown delegation value must not be callable.
-    if (server.delegation !== 'service') {
+    // Allowlist, not denylist: a missing/unknown sign-in mode value must not be callable.
+    if (server.signInMode !== 'service') {
       throw new McpActionError(
-        `action '${actionId}': mcp server requires service delegation (a Conductor run has no acting user)`,
+        `action '${actionId}': mcp server requires the shared sign-in (a Conductor run has no acting user)`,
         'refused',
       );
     }
@@ -145,7 +145,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 /**
  * Action ids for every CALLABLE MCP server's discovered tools — enabled AND
- * service-delegated, the same gate the invoker applies, so the builder's
+ * set to the shared sign-in, the same gate the invoker applies, so the builder's
  * missing-capability signal and the runtime can never disagree (a `per_user`
  * tool is reported missing rather than failing at run time). Defensive over
  * `discoveredTools: unknown[]` — only entries with a non-empty string `name`
@@ -157,7 +157,7 @@ export function listMcpActions(
 ): McpActionEntry[] {
   const out: McpActionEntry[] = [];
   for (const server of servers) {
-    if (server.status !== 'enabled' || server.delegation !== 'service') continue;
+    if (server.status !== 'enabled' || server.signInMode !== 'service') continue;
     // ADR-0418 — reserved for plugins: never offered as an action.
     if (server.pluginOnly === true) continue;
     for (const tool of server.discoveredTools) {

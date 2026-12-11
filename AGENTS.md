@@ -146,7 +146,7 @@ Identitätsersatz ab (`workingModeIdentity.ts`, `services/workingModeContract.ts
 Neutralitätsvertrag und `requires_tools`. Einstellungen pro Agent deklariert der Blueprint
 (`blueprint.agent_settings`); der Kernel validiert, speichert (`agents.blueprint_settings`)
 und gibt sie als `AgentProfile.blueprintSettings` ans Plugin; nicht gesetzt = Instanz-
-Einstellung des Plugins. Readiness ist pro Kanal-Identität (`own_identity_channels`), Teams
+Einstellung des Plugins. Readiness ist pro Bot (`own_bot_channels`), Teams
 wird nur für Teams geprüft. Persönlichkeitsgrenzen bleiben im Kernel (`services/moderatorContract.ts`).
 
 **Kanal-getriggerte Workflows (ADR 0028):** Eine Nachricht an einen Bot startet nur Workflows,

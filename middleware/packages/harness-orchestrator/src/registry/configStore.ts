@@ -281,9 +281,9 @@ export interface ChannelBindingRow {
  * Exclusivity is the other half. Several provisioned bots share one group
  * chat, so a binding on that CONVERSATION cannot say which bot a turn is for;
  * only the bot key can. An identity therefore outranks every binding — see
- * `OrchestratorRegistry.identityForChannel`.
+ * `OrchestratorRegistry.botForChannel`.
  */
-export interface ChannelIdentityRow {
+export interface BotRow {
   readonly channelType: string;
   readonly channelKey: string;
   readonly agentId: string;
@@ -1274,10 +1274,10 @@ export class ConfigStore {
     );
   }
 
-  // ── channel identities (provisioned bots) ─────────────────────────────
+  // ── bots (provisioned)  ─────────────────────────────
   /**
    * Every agent's own bot as a routing key: the provisioned Microsoft Teams
-   * bots below, plus the bots of other channels (`agent_channel_identities`).
+   * bots below, plus the bots of other channels (`agent_bots`).
    *
    * Teams:
    *
@@ -1301,15 +1301,15 @@ export class ConfigStore {
    * undefined_table degrades to an empty list instead of taking the whole
    * snapshot load, and with it the registry boot, down with it.
    */
-  async listChannelIdentities(): Promise<readonly ChannelIdentityRow[]> {
+  async listBots(): Promise<readonly BotRow[]> {
     const [teams, others] = await Promise.all([
-      this.listTeamsIdentities(),
-      this.listOtherChannelIdentities(),
+      this.listTeamsBots(),
+      this.listOtherBots(),
     ]);
     return [...teams, ...others];
   }
 
-  private async listTeamsIdentities(): Promise<readonly ChannelIdentityRow[]> {
+  private async listTeamsBots(): Promise<readonly BotRow[]> {
     try {
       const { rows } = await this.pool.query<{
         agent_id: string;
@@ -1337,7 +1337,7 @@ export class ConfigStore {
    * chose the key when it was registered, so it is read as stored. Same
    * missing-table tolerance as the Teams source.
    */
-  private async listOtherChannelIdentities(): Promise<readonly ChannelIdentityRow[]> {
+  private async listOtherBots(): Promise<readonly BotRow[]> {
     try {
       const { rows } = await this.pool.query<{
         agent_id: string;
@@ -1345,7 +1345,7 @@ export class ConfigStore {
         channel_key: string;
       }>(
         `SELECT agent_id::text AS agent_id, channel_type, channel_key
-           FROM agent_channel_identities
+           FROM agent_bots
           ORDER BY channel_type, channel_key`,
       );
       return rows.map((r) => ({
@@ -1391,7 +1391,7 @@ export class ConfigStore {
       this.listAgents(),
       this.listAllAgentPlugins(),
       this.listChannelBindings(),
-      this.listChannelIdentities(),
+      this.listBots(),
       this.routing.listDefaultEntries(),
       graph.listAllHelpers(),
       graph.listAllToolGrants(),
@@ -1415,7 +1415,7 @@ export class ConfigStore {
       agents,
       agentPlugins: plugins,
       channelBindings: bindings,
-      channelIdentities: identities,
+      bots: identities,
       defaultEntries,
       helpers,
       toolGrants,
@@ -1464,7 +1464,7 @@ export interface ConfigSnapshot {
   readonly agents: readonly AgentRow[];
   /**
    * #2088 — deleted agents (migration 0072). Their `channelBindings` and
-   * `channelIdentities` rows are still in this snapshot, on purpose: a
+   * `bots` rows are still in this snapshot, on purpose: a
    * conversation bound to a deleted agent is refused by routing instead of
    * falling to the default agent. Optional for snapshot literals in tests.
    */
@@ -1472,13 +1472,13 @@ export interface ConfigSnapshot {
   readonly agentPlugins: readonly AgentPluginRow[];
   readonly channelBindings: readonly ChannelBindingRow[];
   /**
-   * Provisioned channel identities (see {@link ChannelIdentityRow}). Optional
+   * Provisioned bots (see {@link BotRow}). Optional
    * so snapshot literals written before this existed — tests, fixtures, an
    * embedding host — stay valid and keep their pre-existing routing; a
    * deployment with no provisioned bots is indistinguishable from one that
    * never had the field.
    */
-  readonly channelIdentities?: readonly ChannelIdentityRow[];
+  readonly bots?: readonly BotRow[];
   /** #2055 — default-agent entries (migration 0081). Optional for fixtures. */
   readonly defaultEntries?: readonly DefaultAgentEntryRow[];
   /** #2055 — users' agent selections per conversation (migration 0082). */

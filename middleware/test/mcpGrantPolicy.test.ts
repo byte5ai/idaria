@@ -12,7 +12,7 @@ import { CURRENT_VERIFIER_VERSION, type Severity } from '../src/services/skillVe
 import type {
   AgentGraphStore,
   McpToolDescriptor,
-  McpToolVerdictAckRow,
+  McpToolVerdictAcknowledgementRow,
   McpToolVerdictRow,
 } from '@idaria/orchestrator';
 import { refreshMcpGrantPolicyFrom, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
@@ -31,25 +31,25 @@ function verdict(toolName: string, severity: Severity, contentHash = 'h1'): McpT
   };
 }
 
-function ack(toolName: string, contentHash = 'h1'): McpToolVerdictAckRow {
+function acknowledgement(toolName: string, contentHash = 'h1'): McpToolVerdictAcknowledgementRow {
   return {
     serverId: SERVER,
     toolName,
     verifierVersion: CURRENT_VERIFIER_VERSION,
     contentHash,
-    ackedBy: 'op@example.com',
-    ackedAt: new Date(),
+    acknowledgedBy: 'op@example.com',
+    acknowledgedAt: new Date(),
   };
 }
 
 function fakeGraph(
   verdicts: McpToolVerdictRow[],
-  acks: McpToolVerdictAckRow[],
+  acknowledgements: McpToolVerdictAcknowledgementRow[],
   servers: Array<{ id: string; status: 'enabled' | 'disabled' }> = [],
 ): AgentGraphStore {
   return {
     listMcpToolVerdicts: async () => verdicts,
-    listMcpToolVerdictAcks: async () => acks,
+    listMcpToolVerdictAcknowledgements: async () => acknowledgements,
     listMcpServers: async () => servers,
   } as unknown as AgentGraphStore;
 }
@@ -57,7 +57,7 @@ function fakeGraph(
 afterEach(() => resetMcpGrantPolicyForTests());
 
 describe('mcpGrantPolicy', () => {
-  it('blocks high_risk without ack, allows benign', async () => {
+  it('blocks high_risk without acknowledgement, allows benign', async () => {
     await refreshMcpGrantPolicyFrom(
       fakeGraph([verdict('evil', 'high_risk'), verdict('sum', 'no_signals')], []),
     );
@@ -65,14 +65,14 @@ describe('mcpGrantPolicy', () => {
     assert.equal(isMcpGrantBlocked(SERVER, 'sum'), false);
   });
 
-  it('unblocks a hash-matching ack, keeps blocking a stale one', async () => {
+  it('unblocks a hash-matching acknowledgement, keeps blocking a stale one', async () => {
     await refreshMcpGrantPolicyFrom(
       fakeGraph(
-        [verdict('acked', 'high_risk', 'h1'), verdict('stale', 'high_risk', 'h2')],
-        [ack('acked', 'h1'), ack('stale', 'h-old')],
+        [verdict('acknowledged', 'high_risk', 'h1'), verdict('stale', 'high_risk', 'h2')],
+        [acknowledgement('acknowledged', 'h1'), acknowledgement('stale', 'h-old')],
       ),
     );
-    assert.equal(isMcpGrantBlocked(SERVER, 'acked'), false);
+    assert.equal(isMcpGrantBlocked(SERVER, 'acknowledged'), false);
     assert.equal(isMcpGrantBlocked(SERVER, 'stale'), true);
   });
 
@@ -93,11 +93,11 @@ describe('mcpGrantPolicy', () => {
     await refreshMcpGrantPolicyFrom(fakeGraph([row], []));
     assert.ok(mcpDispatchDenial(SERVER, tool.name)?.includes('unacknowledged "high_risk"'));
 
-    await refreshMcpGrantPolicyFrom(fakeGraph([row], [ack(tool.name, scanned.contentHash)]));
+    await refreshMcpGrantPolicyFrom(fakeGraph([row], [acknowledgement(tool.name, scanned.contentHash)]));
     assert.equal(mcpDispatchDenial(SERVER, tool.name), null);
   });
 
-  it('treats scan_failed and too_large_to_scan as ack-requiring, not silently clean', async () => {
+  it('treats scan_failed and too_large_to_scan as acknowledgement-requiring, not silently clean', async () => {
     assert.ok(MCP_SEVERITIES_NEEDING_ACK.has('scan_failed'));
     assert.ok(MCP_SEVERITIES_NEEDING_ACK.has('too_large_to_scan'));
     await refreshMcpGrantPolicyFrom(fakeGraph([verdict('crashy', 'scan_failed')], []));
@@ -143,7 +143,7 @@ describe('mcpGrantPolicy', () => {
         await oldGate;
         return [verdict('evil', 'no_signals')];
       },
-      listMcpToolVerdictAcks: async () => [],
+      listMcpToolVerdictAcknowledgements: async () => [],
       listMcpServers: async () => [],
     } as unknown as AgentGraphStore;
     // New refresh: sees the tool as high_risk, resolves immediately.

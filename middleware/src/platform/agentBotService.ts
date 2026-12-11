@@ -20,10 +20,10 @@ import {
 
 import { boundChannelErrorText } from '../channels/channelErrorText.js';
 import {
-  AgentChannelIdentityConflict,
-  type AgentChannelIdentityRecord,
-  type AgentChannelIdentityStore,
-} from './agentChannelIdentityStore.js';
+  AgentBotConflict,
+  type AgentBotRecord,
+  type AgentBotStore,
+} from './agentBotStore.js';
 
 /** The longest credential value accepted (a Slack token is ~60 characters). */
 export const MAX_CREDENTIAL_LENGTH = 4096;
@@ -59,15 +59,15 @@ export interface IdentityAgent {
   readonly name: string;
 }
 
-export interface AgentChannelIdentityServiceDeps {
+export interface AgentBotServiceDeps {
   readonly providers: AgentIdentityProviders;
-  readonly store: AgentChannelIdentityStore;
+  readonly store: AgentBotStore;
   /** Makes the new or removed bot key visible to routing. */
   readonly reload: () => Promise<void>;
   readonly log?: (msg: string) => void;
 }
 
-export interface ChannelIdentityView {
+export interface BotView {
   readonly channelType: string;
   readonly channelKey: string;
   readonly externalRef: string | null;
@@ -77,24 +77,24 @@ export interface ChannelIdentityView {
   readonly status: AgentIdentityStatus;
 }
 
-export interface ChannelIdentityChannel {
+export interface BotChannel {
   readonly channelType: string;
   readonly fields: readonly AgentIdentityField[];
-  readonly identity: ChannelIdentityView | null;
+  readonly bot: BotView | null;
 }
 
-export interface ChannelIdentityOverview {
+export interface BotOverview {
   /** One entry per channel whose plugin runs agent bots, plus channels the
    *  agent has a bot on whose plugin is not active (`fields` empty). */
-  readonly channels: readonly ChannelIdentityChannel[];
+  readonly channels: readonly BotChannel[];
 }
 
 export type ProvisionResult =
-  | { readonly ok: true; readonly identity: ChannelIdentityView }
+  | { readonly ok: true; readonly bot: BotView }
   | { readonly ok: false; readonly status: number; readonly error: string; readonly message: string };
 
 export type RemoveResult =
-  | { readonly ok: true; readonly removed: AgentChannelIdentityRecord; readonly released: boolean }
+  | { readonly ok: true; readonly removed: AgentBotRecord; readonly released: boolean }
   | { readonly ok: false; readonly status: number; readonly error: string; readonly message: string };
 
 const REFUSAL_STATUS: Readonly<Record<string, number>> = {
@@ -183,7 +183,7 @@ async function statusOf(
   }
 }
 
-function view(record: AgentChannelIdentityRecord, status: AgentIdentityStatus): ChannelIdentityView {
+function view(record: AgentBotRecord, status: AgentIdentityStatus): BotView {
   return {
     channelType: record.channelType,
     channelKey: record.channelKey,
@@ -194,21 +194,21 @@ function view(record: AgentChannelIdentityRecord, status: AgentIdentityStatus): 
   };
 }
 
-export function createAgentChannelIdentityService(deps: AgentChannelIdentityServiceDeps) {
+export function createAgentBotService(deps: AgentBotServiceDeps) {
   const log = deps.log ?? (() => undefined);
 
-  async function overview(agent: IdentityAgent): Promise<ChannelIdentityOverview> {
+  async function overview(agent: IdentityAgent): Promise<BotOverview> {
     const records = await deps.store.listForAgent(agent.id);
     const byType = new Map(records.map((r) => [r.channelType, r]));
     const types = [...new Set([...deps.providers.types(), ...byType.keys()])].sort();
     const channels = await Promise.all(
-      types.map(async (channelType): Promise<ChannelIdentityChannel> => {
+      types.map(async (channelType): Promise<BotChannel> => {
         const provider = deps.providers.get(channelType);
         const record = byType.get(channelType);
         return {
           channelType,
           fields: provider?.fields ?? [],
-          identity: record ? view(record, await statusOf(provider, record.channelKey, log)) : null,
+          bot: record ? view(record, await statusOf(provider, record.channelKey, log)) : null,
         };
       }),
     );
@@ -252,7 +252,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
     const checked = validateCredentials(provider.fields, rawCredentials);
     if (!checked.ok) return refusal(400, 'invalid_input', checked.message);
     if (await deps.store.get(agent.id, channelType)) {
-      return refusal(409, 'agent_has_identity', `the agent has a ${channelType} bot already — remove it first`);
+      return refusal(409, 'agent_has_bot', `the agent has a ${channelType} bot already — remove it first`);
     }
     const { credentials } = checked;
     const input = { agentSlug: agent.slug, agentDisplayName: agent.name, credentials };
@@ -293,7 +293,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
       return pluginFailed('provision', err);
     }
     if ((started as { ok?: unknown } | null)?.ok !== true) return refusalOf(started, credentials, channelType);
-    let record: AgentChannelIdentityRecord;
+    let record: AgentBotRecord;
     try {
       record = await deps.store.insert({
         agentId: agent.id,
@@ -308,17 +308,17 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
       if ((await deps.store.ownerOf(channelType, channelKey).catch(() => 'unknown')) === undefined) {
         await releaseOrphan(provider, channelKey, 'not stored');
       }
-      if (err instanceof AgentChannelIdentityConflict) return refusal(409, err.reason, err.message);
+      if (err instanceof AgentBotConflict) return refusal(409, err.reason, err.message);
       throw err;
     }
     await deps.reload();
     log(`[agent-identities] '${agent.slug}' speaks on ${channelType} through its own bot ${channelKey}`);
-    return { ok: true, identity: view(record, await statusOf(provider, channelKey, log)) };
+    return { ok: true, bot: view(record, await statusOf(provider, channelKey, log)) };
   }
 
   async function remove(agent: IdentityAgent, channelType: string): Promise<RemoveResult> {
     const record = await deps.store.get(agent.id, channelType);
-    if (!record) return refusal(404, 'identity_not_found', `the agent has no ${channelType} bot`);
+    if (!record) return refusal(404, 'bot_not_found', `the agent has no ${channelType} bot`);
     const released = await releaseRecord(record);
     if (released === 'failed') {
       return refusal(502, 'unreachable', 'the channel plugin could not stop the bot — nothing was removed');
@@ -335,7 +335,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
    * credentials may still be in its vault (the operator should revoke them).
    * A plugin's error text is not logged: it may carry a credential.
    */
-  async function releaseRecord(record: AgentChannelIdentityRecord): Promise<'released' | 'skipped' | 'failed'> {
+  async function releaseRecord(record: AgentBotRecord): Promise<'released' | 'skipped' | 'failed'> {
     const provider = deps.providers.get(record.channelType);
     if (!provider) return 'skipped';
     try {
@@ -369,4 +369,4 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
   return { overview, provision, remove, releaseAll };
 }
 
-export type AgentChannelIdentityService = ReturnType<typeof createAgentChannelIdentityService>;
+export type AgentBotService = ReturnType<typeof createAgentBotService>;

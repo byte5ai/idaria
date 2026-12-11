@@ -185,7 +185,7 @@ test('#2059: availability is checked for the sender and the channel', async () =
 test('#2059: a provisioned bot never answers for another agent, whatever id is named', async () => {
   const registry = await buildRegistry({
     ...snap,
-    channelIdentities: [{ channelType: 'teams', channelKey: '28:mira-bot', agentId: ID.mira }],
+    bots: [{ channelType: 'teams', channelKey: '28:mira-bot', agentId: ID.mira }],
   });
   const result = new ChannelResolver({ registry }).resolveAgent(
     ID.other,

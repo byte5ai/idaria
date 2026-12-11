@@ -24,7 +24,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  *   4. The composite key does what the multi-bot ref store needs: the same
  *      conversation can hold one row per bot.
  *
- * Isolation follows mcpDelegationBackfillMigration.pg.test.ts: a dedicated
+ * Isolation follows mcpSignInModeBackfillMigration.pg.test.ts: a dedicated
  * schema per run, `search_path` pinned as a connection option, and the
  * migration text applied verbatim (no schema-qualified references).
  */

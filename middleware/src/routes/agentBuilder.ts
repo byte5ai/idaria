@@ -84,10 +84,11 @@ import {
 import { sessionIdentity } from '../auth/sessionIdentity.js';
 import {
   auditIdentity,
-  delegationBlockedMessage,
-  parseDelegation,
+  signInBlockedMessage,
+  parseSignInMode,
+  retiredSignInModeFieldRefusal,
   resolveMcpUserKey,
-} from '../services/mcpDelegation.js';
+} from '../services/mcpSignInMode.js';
 import { DISCOVERY_UNAVAILABLE, McpAuthDiscoveryError } from '../services/mcpAuthDiscovery.js';
 import { McpOAuthError } from '../services/mcpOAuthClient.js';
 import type { McpRevocationOutcome } from '../services/mcpOAuthService.js';
@@ -420,9 +421,9 @@ function deterministicVerdictStoreFor(l: Live): SkillVerdictStore {
   return {
     getVerdict: (contentHash, verifierVersion) => l.graph.getSkillVerdict(contentHash, verifierVersion),
     upsertVerdict: (row) => l.graph.upsertSkillVerdict(row),
-    getAck: (contentHash, verifierVersion) => l.graph.getSkillVerdictAck(contentHash, verifierVersion),
-    upsertAck: (contentHash, verifierVersion, ackedBy) =>
-      l.graph.upsertSkillVerdictAck(contentHash, verifierVersion, ackedBy).then(() => undefined),
+    getAcknowledgement: (contentHash, verifierVersion) => l.graph.getSkillVerdictAcknowledgement(contentHash, verifierVersion),
+    upsertAcknowledgement: (contentHash, verifierVersion, acknowledgedBy) =>
+      l.graph.upsertSkillVerdictAcknowledgement(contentHash, verifierVersion, acknowledgedBy).then(() => undefined),
   };
 }
 
@@ -537,7 +538,7 @@ export function createAgentBuilderRouter(
           options.mcpOAuthUserKey,
         );
         if (userKey !== null) return null;
-        return (await options.mcpOAuth.isProtected(server)) ? delegationBlockedMessage(server.name) : null;
+        return (await options.mcpOAuth.isProtected(server)) ? signInBlockedMessage(server.name) : null;
       },
       // Discover/test-call surface needs-auth via the route's describeAuth path,
       // so the manager itself doesn't need to synthesize a prompt here.
@@ -602,18 +603,18 @@ export function createAgentBuilderRouter(
   };
   /** Issue #1925 — a removed OAuth authorization leaves a trace: a log line
    *  always, an `admin_audit` row when the hook is wired. One per token. */
-  /** #1933 — log + admin audit of a delegation change. Best-effort: the
+  /** #1933 — log + admin audit of a sign-in mode change. Best-effort: the
    *  audit row goes through the shared operator audit (`auditMcpServer`). */
-  const recordDelegationChange = async (
+  const recordSignInModeChange = async (
     req: Request,
     server: McpServerRow,
     to: 'per_user' | 'service',
   ): Promise<void> => {
     console.log(
-      `[mcp] delegation change: id=${server.id} name=${JSON.stringify(server.name)} from=${server.delegation} to=${to} actor=${sessionIdentity(req) ?? 'unknown'}`,
+      `[mcp] sign-in mode change: id=${server.id} name=${JSON.stringify(server.name)} from=${server.signInMode} to=${to} actor=${sessionIdentity(req) ?? 'unknown'}`,
     );
-    await auditMcpServer(req, server.id, 'mcp_server.delegation_change',
-      { delegation: server.delegation }, { name: server.name, delegation: to });
+    await auditMcpServer(req, server.id, 'mcp_server.sign_in_mode_change',
+      { signInMode: server.signInMode }, { name: server.name, signInMode: to });
   };
   /** #1947 — once no remaining server resolves to `issuer`, its stored client
    *  and vault secret go too. Best-effort: a failure leaves a client row. */
@@ -1406,15 +1407,15 @@ export function createAgentBuilderRouter(
       // Read-only lookup only: detail fetch may surface a persisted verdict but
       // must never compute one on demand (the LLM scan is explicit-trigger
       // only, via POST /verdict/llm-scan below — never fired from a GET).
-      const [row, ack, llmVerifier, usedBy, usedByAgents] = await Promise.all([
+      const [row, acknowledgement, llmVerifier, usedBy, usedByAgents] = await Promise.all([
         skill.contentHash === null
           ? Promise.resolve(undefined)
           : l.graph.getSkillVerdict(skill.contentHash, CURRENT_VERIFIER_VERSION),
-        // Same key as `POST /verdict/ack`, so a suppression shows after a
+        // Same key as `POST /verdict/acknowledgement`, so a suppression shows after a
         // reload and lapses with the verifier version or a content change.
         skill.contentHash === null
           ? Promise.resolve(undefined)
-          : l.graph.getSkillVerdictAck(skill.contentHash, CURRENT_VERIFIER_VERSION),
+          : l.graph.getSkillVerdictAcknowledgement(skill.contentHash, CURRENT_VERIFIER_VERSION),
         options.getLlmVerifier?.() ?? Promise.resolve(undefined),
         l.graph.listHelpersBySkillId(skill.id),
         l.graph.listAgentsByWorkingModeSkillId(skill.id),
@@ -1454,7 +1455,7 @@ export function createAgentBuilderRouter(
                 computedAt: llmRow.computedAt,
               }
             : null,
-          ...(ack ? { ackedBy: ack.ackedBy, ackedAt: ack.ackedAt } : {}),
+          ...(acknowledgement ? { acknowledgedBy: acknowledgement.acknowledgedBy, acknowledgedAt: acknowledgement.acknowledgedAt } : {}),
         },
         usedByCount: usedBy.length,
         usedByAgentsCount: usedByAgents.length,
@@ -1465,14 +1466,14 @@ export function createAgentBuilderRouter(
   });
 
   // Audit + RBAC note: this is the first persisted audit trail for a skill-side
-  // mutation (`acked_by`/`acked_at` records who acted and when). Access stays
+  // mutation (`acknowledged_by`/`acknowledged_at` records who acted and when). Access stays
   // at the router-level `requireAuth` gate, matching every other skill route:
   // idaria does not have role differentiation today (`sessionJwt.ts`
   // hardcodes `role:'admin'`), so a finer-grained "who may suppress a
   // high_risk verdict" policy is a pre-existing platform gap and must not be
-  // invented unilaterally here. Acks key to `(content_hash, verifier_version)`,
+  // invented unilaterally here. Acknowledgements key to `(content_hash, verifier_version)`,
   // so a suppression never carries forward across a verifier upgrade.
-  router.post('/skills/:id/verdict/ack', async (req: Request, res: Response) => {
+  router.post('/skills/:id/verdict/acknowledgement', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -1486,7 +1487,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'skill_not_found', id });
         return;
       }
-      // Acks are keyed by canonical `(content_hash, verifier_version)`, so a
+      // Acknowledgements are keyed by canonical `(content_hash, verifier_version)`, so a
       // skill that has never been hashed cannot carry a durable suppression.
       if (skill.contentHash === null) {
         res.status(409).json({ error: 'skill_not_hashed', id });
@@ -1497,13 +1498,13 @@ export function createAgentBuilderRouter(
         res.status(401).json({ error: 'unauthenticated' });
         return;
       }
-      const ack = await l.graph.upsertSkillVerdictAck(
+      const acknowledgement = await l.graph.upsertSkillVerdictAcknowledgement(
         skill.contentHash,
         CURRENT_VERIFIER_VERSION,
         actor,
       );
       // Post-review fix: the response must be a full verdict (severity +
-      // riskCodes), not just the ack fields — the client does a wholesale
+      // riskCodes), not just the acknowledgement fields — the client does a wholesale
       // `setVerdict(response)` and was previously left with an
       // effectively-empty verdict object, which flipped the badge back to
       // "not yet scanned" instead of showing the acknowledged finding.
@@ -1518,8 +1519,8 @@ export function createAgentBuilderRouter(
         severity: verdictRow.severity,
         riskCodes: flattenRiskCodes(verdictRow.riskCodes),
         computedAt: verdictRow.computedAt,
-        ackedBy: ack.ackedBy,
-        ackedAt: ack.ackedAt,
+        acknowledgedBy: acknowledgement.acknowledgedBy,
+        acknowledgedAt: acknowledgement.acknowledgedAt,
       });
     } catch (err) {
       fail(res, err);
@@ -1991,23 +1992,23 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
       }
-      // Enable gate (issue #455): a server with unacknowledged ack-requiring
-      // verdicts cannot be enabled — the operator reviews and acks first.
+      // Enable gate (issue #455): a server with unacknowledged acknowledgement-requiring
+      // verdicts cannot be enabled — the operator reviews and acknowledges first.
       if (status === 'enabled') {
         const verdicts = await l.graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION);
-        const acks = await l.graph.listMcpToolVerdictAcks(CURRENT_VERIFIER_VERSION);
-        const ackByTool = new Map(
-          acks.filter((a) => a.serverId === id).map((a) => [a.toolName, a]),
+        const acknowledgements = await l.graph.listMcpToolVerdictAcknowledgements(CURRENT_VERIFIER_VERSION);
+        const acknowledgementByTool = new Map(
+          acknowledgements.filter((a) => a.serverId === id).map((a) => [a.toolName, a]),
         );
-        const unacked = verdicts
+        const unacknowledged = verdicts
           .filter((v) => v.serverId === id && MCP_SEVERITIES_NEEDING_ACK.has(v.severity))
           .filter((v) => {
-            const ack = ackByTool.get(v.toolName);
-            return !ack || ack.contentHash !== v.contentHash;
+            const acknowledgement = acknowledgementByTool.get(v.toolName);
+            return !acknowledgement || acknowledgement.contentHash !== v.contentHash;
           })
           .map((v) => ({ toolName: v.toolName, severity: v.severity }));
-        if (unacked.length > 0) {
-          res.status(409).json({ error: 'mcp_server_has_unacked_risks', tools: unacked });
+        if (unacknowledged.length > 0) {
+          res.status(409).json({ error: 'mcp_server_has_unacknowledged_risks', tools: unacknowledged });
           return;
         }
       }
@@ -2449,13 +2450,13 @@ export function createAgentBuilderRouter(
     }
   });
 
-  // Operator ack for a high-risk MCP tool verdict (issue #454). Mirrors the
-  // skill-side `/skills/:id/verdict/ack` audit-trail semantics: keyed by
+  // Operator acknowledgement for a high-risk MCP tool verdict (issue #454). Mirrors the
+  // skill-side `/skills/:id/verdict/acknowledgement` audit-trail semantics: keyed by
   // (server, tool, verifier_version) and pinned to the verdict's content hash,
   // so neither a verifier upgrade nor a content change on re-discover lets a
-  // stale ack carry forward.
+  // stale acknowledgement carry forward.
   router.post(
-    '/mcp-servers/:id/tools/:toolName/verdict/ack',
+    '/mcp-servers/:id/tools/:toolName/verdict/acknowledgement',
     async (req: Request, res: Response) => {
       const l = live(res);
       if (!l) return;
@@ -2473,19 +2474,19 @@ export function createAgentBuilderRouter(
           return;
         }
         const previous = options.recordAudit
-          ? await readOperatorAuditState(() => l.graph.getMcpToolVerdictAck(id, toolName, CURRENT_VERIFIER_VERSION))
+          ? await readOperatorAuditState(() => l.graph.getMcpToolVerdictAcknowledgement(id, toolName, CURRENT_VERIFIER_VERSION))
           : undefined;
-        const ack = await l.graph.upsertMcpToolVerdictAck(
+        const acknowledgement = await l.graph.upsertMcpToolVerdictAcknowledgement(
           id,
           toolName,
           CURRENT_VERIFIER_VERSION,
           verdict.contentHash,
           actor,
         );
-        await auditMcpServer(req, id, 'mcp_server.verdict_ack',
+        await auditMcpServer(req, id, 'mcp_server.verdict_acknowledgement',
           previous === 'unknown' ? previous : { toolName, acknowledged: previous?.contentHash === verdict.contentHash },
-          { toolName: ack.toolName, acknowledged: true, severity: verdict.severity });
-        // An ack unblocks the (server, tool) pair. Refresh the policy (the
+          { toolName: acknowledgement.toolName, acknowledged: true, severity: verdict.severity });
+        // An acknowledgement unblocks the (server, tool) pair. Refresh the policy (the
         // dispatch guard allows immediately), then bump the grant epoch +
         // reload so hydration re-materializes the previously-filtered tool
         // spec without a restart.
@@ -2498,9 +2499,9 @@ export function createAgentBuilderRouter(
           toolName,
           severity: verdict.severity,
           riskCodes: flattenRiskCodes(verdict.riskCodes),
-          acked: true,
-          ackedBy: ack.ackedBy,
-          ackedAt: ack.ackedAt.toISOString(),
+          acknowledged: true,
+          acknowledgedBy: acknowledgement.acknowledgedBy,
+          acknowledgedAt: acknowledgement.acknowledgedAt.toISOString(),
         });
       } catch (err) {
         fail(res, err);
@@ -2568,7 +2569,7 @@ export function createAgentBuilderRouter(
 
   /** Server-level grant (issue #458): explicit and auditable, never ambient.
    *  Per-tool safety comes from the dispatch guard, which applies to plugin
-   *  calls unchanged (unscanned or unacked-risk tools are denied). */
+   *  calls unchanged (unscanned or unacknowledged-risk tools are denied). */
   router.put('/plugin-mcp-grants', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -2658,7 +2659,7 @@ export function createAgentBuilderRouter(
   //
   // W0-1 (D2): the identity the SESSION offers, with no fallback baked in. The
   // old `|| 'operator'` tail is gone — whether an unresolved identity may
-  // borrow a shared one is now the server's `delegation` decision, applied by
+  // borrow a shared one is now the server's sign-in mode, applied by
   // `resolveMcpUserKey`, never an implicit default here.
   //
   // W4-1: `sessionIdentity` now lives in `../auth/sessionIdentity.js` (behaviour
@@ -2689,7 +2690,7 @@ export function createAgentBuilderRouter(
           acquisitionMode: 'manual',
           cimdSupported: false,
           cimdBlockedReason: null,
-          delegation: server.delegation,
+          signInMode: server.signInMode,
           identityResolved: sessionIdentity(req) !== null,
         });
         return;
@@ -2711,7 +2712,7 @@ export function createAgentBuilderRouter(
           acquisitionMode: 'manual',
           cimdSupported: false,
           cimdBlockedReason: null,
-          delegation: server.delegation,
+          signInMode: server.signInMode,
           identityResolved: sessionIdentity(req) !== null,
         });
         return;
@@ -2735,7 +2736,7 @@ export function createAgentBuilderRouter(
         issuerHost: desc.issuerHost,
         // W0-1 (D2): whose authority calls to this server act under, and
         // whether this session actually has an identity to act as.
-        delegation: server.delegation,
+        signInMode: server.signInMode,
         identityResolved: userKey !== null,
         // A brokered server needs no manual client even without one stored —
         // either a Client ID Metadata Document (W2-4) or DCR acquires one at
@@ -2754,9 +2755,9 @@ export function createAgentBuilderRouter(
         ...(desc.discoveryError ? { discoveryError: desc.discoveryError } : {}),
         // #1933 — under `service` every caller shares one authorization; the
         // UI must not call it "yours".
-        sharedAuthorization: server.delegation === 'service',
+        sharedAuthorization: server.signInMode === 'service',
         // #2308 — under `service`, whose authorization every caller shares.
-        ...(server.delegation === 'service' && token.storedBy
+        ...(server.signInMode === 'service' && token.storedBy
           ? {
               sharedAuthorizationStoredBy: {
                 email: token.storedBy.email,
@@ -2791,7 +2792,7 @@ export function createAgentBuilderRouter(
       // nobody to store the token for, so refuse before starting the flow.
       const userKey = oauthUserKeyFor(req, server);
       if (userKey === null) {
-        res.status(403).json({ error: 'delegation_identity_unresolved' });
+        res.status(403).json({ error: 'sign_in_mode_identity_unresolved' });
         return;
       }
       // `beginAuthorization` (and `issuerFor` below) fetch OAuth metadata from
@@ -2890,7 +2891,7 @@ export function createAgentBuilderRouter(
       // operator's token.
       const userKey = oauthUserKeyFor(req, server);
       if (userKey === null) {
-        res.status(403).json({ error: 'delegation_identity_unresolved' });
+        res.status(403).json({ error: 'sign_in_mode_identity_unresolved' });
         return;
       }
       let revocation: McpRevocationOutcome = 'not_connected';
@@ -2918,11 +2919,11 @@ export function createAgentBuilderRouter(
     }
   });
 
-  /** Set a server's delegation mode (W0-1, D2). `per_user` requires each
+  /** Set a server's sign-in mode (W0-1, D2). `per_user` requires each
    *  caller to have its own identity; `service` is the explicit opt-in to one
    *  shared identity. Migration 0031 grandfathers already-connected servers
    *  into `service`, so this is how an operator moves one to `per_user`. */
-  router.put('/mcp-servers/:id/delegation', async (req: Request, res: Response) => {
+  router.put('/mcp-servers/:id/sign-in-mode', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -2932,9 +2933,14 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
       }
-      const delegation = parseDelegation(req.body?.delegation);
-      if (delegation === null) {
-        res.status(400).json({ error: 'invalid_delegation' });
+      const retiredField = retiredSignInModeFieldRefusal(req.body);
+      if (retiredField) {
+        res.status(400).json(retiredField);
+        return;
+      }
+      const signInMode = parseSignInMode(req.body?.signInMode);
+      if (signInMode === null) {
+        res.status(400).json({ error: 'invalid_sign_in_mode' });
         return;
       }
       const before = (await l.graph.listMcpServers()).find((s) => s.id === id);
@@ -2945,23 +2951,23 @@ export function createAgentBuilderRouter(
       // #1933 — `service` makes every chat, routine and workflow that calls
       // this server act under one shared authorization. The caller confirms
       // it knowingly (the UI asks first).
-      if (delegation === 'service' && before.delegation !== 'service' && req.body?.confirm !== true) {
+      if (signInMode === 'service' && before.signInMode !== 'service' && req.body?.confirm !== true) {
         res.status(409).json({
-          error: 'delegation_confirmation_required',
+          error: 'sign_in_mode_confirmation_required',
           affects: ['chats', 'routines', 'workflows'],
         });
         return;
       }
-      const from = before.delegation;
-      const updated = await l.graph.setMcpServerDelegation(id, delegation);
+      const from = before.signInMode;
+      const updated = await l.graph.setMcpServerSignInMode(id, signInMode);
       if (!updated) {
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
       }
-      if (from !== updated.delegation) {
-        await recordDelegationChange(req, { ...before, delegation: from }, updated.delegation);
+      if (from !== updated.signInMode) {
+        await recordSignInModeChange(req, { ...before, signInMode: from }, updated.signInMode);
       }
-      res.json({ id: updated.id, delegation: updated.delegation });
+      res.json({ id: updated.id, signInMode: updated.signInMode });
     } catch (err) {
       fail(res, err);
     }
@@ -3098,11 +3104,11 @@ export function createAgentBuilderRouter(
    *  edit. Then reloads so the orchestrator picks the change up on its next
    *  turn.
    *
-   *  `delegation` (optional, 'service' | 'per_user') sets the SERVER's
-   *  delegation mode at assignment time. Delegation lives per server
-   *  (`mcp_servers.delegation`, resolved at dispatch by `resolveMcpUserKey`) —
+   *  `signInMode` (optional, 'service' | 'per_user') sets the SERVER's
+   *  sign-in mode at assignment time. The mode lives per server
+   *  (`mcp_servers.sign_in_mode`, resolved at dispatch by `resolveMcpUserKey`) —
    *  a true per-assignment mode would need a schema migration, so the response
-   *  reports the actual scope via `delegationScope: 'server'`. */
+   *  reports the actual scope via `signInModeScope: 'server'`. */
   router.put('/mcp-grants', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -3123,10 +3129,15 @@ export function createAgentBuilderRouter(
         res.status(400).json({ error: 'invalid_grant' });
         return;
       }
-      const rawDelegation: unknown = req.body?.delegation;
-      const delegation = rawDelegation === undefined ? undefined : parseDelegation(rawDelegation);
-      if (delegation === null) {
-        res.status(400).json({ error: 'invalid_delegation' });
+      const retiredField = retiredSignInModeFieldRefusal(req.body);
+      if (retiredField) {
+        res.status(400).json(retiredField);
+        return;
+      }
+      const rawSignInMode: unknown = req.body?.signInMode;
+      const signInMode = rawSignInMode === undefined ? undefined : parseSignInMode(rawSignInMode);
+      if (signInMode === null) {
+        res.status(400).json({ error: 'invalid_sign_in_mode' });
         return;
       }
       const agent = (await l.config.listAgents()).find((a) => a.slug === agentSlug);
@@ -3140,15 +3151,15 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
       }
-      // #1933 — same rule as PUT /mcp-servers/:id/delegation: switching to a
+      // #1933 — same rule as PUT /mcp-servers/:id/sign-in-mode: switching to a
       // shared service identity is confirmed, before anything is written.
       if (
-        delegation === 'service' &&
-        server.delegation !== 'service' &&
+        signInMode === 'service' &&
+        server.signInMode !== 'service' &&
         req.body?.confirm !== true
       ) {
         res.status(409).json({
-          error: 'delegation_confirmation_required',
+          error: 'sign_in_mode_confirmation_required',
           affects: ['chats', 'routines', 'workflows'],
         });
         return;
@@ -3182,7 +3193,7 @@ export function createAgentBuilderRouter(
       const toRevoke = hasList ? diff.toRevoke : [];
       // Gate only what would be WRITTEN (`diff.toGrant`). Already-granted
       // rows passed the gate at creation, and a re-discover can leave one of
-      // them "granted but not currently callable" (stale ack) — the dispatch
+      // them "granted but not currently callable" (stale acknowledgement) — the dispatch
       // guard in mcpGrantPolicy blocks such a tool at call time regardless,
       // and refusing an unrelated clean edit because of it would jam the
       // editor exactly when the operator needs it. One gate rejection still
@@ -3220,12 +3231,12 @@ export function createAgentBuilderRouter(
           { agentId: agent.id, tools: [...remaining, ...diff.toGrant].sort() });
         await recordBroadReachAudit(broadReachAudit);
       }
-      if (delegation !== undefined && delegation !== server.delegation) {
-        await l.graph.setMcpServerDelegation(mcpServerId, delegation);
-        await recordDelegationChange(req, server, delegation);
+      if (signInMode !== undefined && signInMode !== server.signInMode) {
+        await l.graph.setMcpServerSignInMode(mcpServerId, signInMode);
+        await recordSignInModeChange(req, server, signInMode);
       }
       if (diff.toGrant.length > 0 || toRevoke.length > 0) {
-        // Same recipe as server status/ack changes: policy refresh + epoch
+        // Same recipe as server status/acknowledgement changes: policy refresh + epoch
         // bump so the reload below actually rebuilds the agents whose MCP
         // tool surface changed.
         await refreshMcpGrantPolicy();
@@ -3242,8 +3253,8 @@ export function createAgentBuilderRouter(
               granted: diff.toGrant,
               revoked: toRevoke,
             }),
-        delegation: delegation ?? server.delegation,
-        delegationScope: 'server',
+        signInMode: signInMode ?? server.signInMode,
+        signInModeScope: 'server',
       });
     } catch (err) {
       fail(res, err);
@@ -3758,20 +3769,20 @@ export function createAgentBuilderRouter(
 
   /** Read-only grant matrix (issue #461): every persisted MCP grant with its
    *  holder (agent or helper), server, normalized tool name, and current
-   *  verdict/ack/blocked state — "granted but not callable" is visible instead
+   *  verdict/acknowledgement/blocked state — "granted but not callable" is visible instead
    *  of silent. */
   router.get('/mcp-grants', async (_req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
-      const [grants, agents, helpers, servers, verdicts, acks, bindings, pluginGrants, skills] =
+      const [grants, agents, helpers, servers, verdicts, acknowledgements, bindings, pluginGrants, skills] =
         await Promise.all([
           l.graph.listAllToolGrants(),
           l.config.listAgents(),
           l.graph.listAllHelpers(),
           l.graph.listMcpServers(),
           l.graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION),
-          l.graph.listMcpToolVerdictAcks(CURRENT_VERIFIER_VERSION),
+          l.graph.listMcpToolVerdictAcknowledgements(CURRENT_VERIFIER_VERSION),
           l.graph.listAllSkillToolBindings(),
           l.graph.listPluginMcpGrants(),
           l.graph.listSkills(),
@@ -3780,7 +3791,7 @@ export function createAgentBuilderRouter(
       const subById = new Map(helpers.map((s) => [s.id, s]));
       const serverById = new Map(servers.map((s) => [s.id, s]));
       const vmap = new Map(verdicts.map((v) => [`${v.serverId} ${v.toolName}`, v]));
-      const amap = new Map(acks.map((a) => [`${a.serverId} ${a.toolName}`, a]));
+      const amap = new Map(acknowledgements.map((a) => [`${a.serverId} ${a.toolName}`, a]));
       const rows = grants
         .filter((g) => g.toolKind === 'mcp' && g.mcpServerId !== null)
         .map((g) => {
@@ -3788,7 +3799,7 @@ export function createAgentBuilderRouter(
           const toolName = server ? mcpToolNameFromRef(g.toolRef, server.name) : g.toolRef;
           const v = vmap.get(`${g.mcpServerId ?? ''} ${toolName}`);
           const a = amap.get(`${g.mcpServerId ?? ''} ${toolName}`);
-          const ackValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
+          const acknowledgementValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
           const sub = g.helperId ? subById.get(g.helperId) : undefined;
           const holderAgent = g.agentId
             ? agentById.get(g.agentId)
@@ -3804,10 +3815,10 @@ export function createAgentBuilderRouter(
             helperName: sub?.name ?? null,
             serverId: g.mcpServerId,
             serverName: server?.name ?? null,
-            // Delegation is a per-SERVER mode (issue #862): every assignment of
+            // The sign-in mode is a per-SERVER mode (issue #862): every assignment of
             // this server acts under the same identity resolution
             // (`resolveMcpUserKey`), so the row surfaces the server's mode.
-            delegation: server?.delegation ?? null,
+            signInMode: server?.signInMode ?? null,
             // Last verdict-epoch bump of this grant (set by bumpMcpGrantEpoch);
             // null until the first bump touches the row.
             grantEpoch:
@@ -3815,8 +3826,8 @@ export function createAgentBuilderRouter(
             toolName,
             severity: v?.severity ?? null,
             notYetScanned: v === undefined,
-            acked: ackValid,
-            blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACK.has(v.severity) && !ackValid,
+            acknowledged: acknowledgementValid,
+            blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACK.has(v.severity) && !acknowledgementValid,
           };
         });
       // Matrix extension (W6, issue #463): skill bindings (#456) and plugin
@@ -3827,7 +3838,7 @@ export function createAgentBuilderRouter(
         const server = serverById.get(b.mcpServerId);
         const v = vmap.get(`${b.mcpServerId} ${b.toolName}`);
         const a = amap.get(`${b.mcpServerId} ${b.toolName}`);
-        const ackValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
+        const acknowledgementValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
         return {
           grantId: `binding:${b.skillId}:${b.contract}`,
           holderKind: 'skill' as const,
@@ -3837,13 +3848,13 @@ export function createAgentBuilderRouter(
           helperName: b.contract,
           serverId: b.mcpServerId,
           serverName: server?.name ?? null,
-          delegation: server?.delegation ?? null,
+          signInMode: server?.signInMode ?? null,
           grantEpoch: null,
           toolName: b.toolName,
           severity: v?.severity ?? null,
           notYetScanned: v === undefined,
-          acked: ackValid,
-          blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACK.has(v.severity) && !ackValid,
+          acknowledged: acknowledgementValid,
+          blocked: v !== undefined && MCP_SEVERITIES_NEEDING_ACK.has(v.severity) && !acknowledgementValid,
         };
       });
       const pluginRows = pluginGrants.map((g) => ({
@@ -3855,12 +3866,12 @@ export function createAgentBuilderRouter(
         helperName: null,
         serverId: g.mcpServerId,
         serverName: serverById.get(g.mcpServerId)?.name ?? null,
-        delegation: serverById.get(g.mcpServerId)?.delegation ?? null,
+        signInMode: serverById.get(g.mcpServerId)?.signInMode ?? null,
         grantEpoch: null,
         toolName: '*',
         severity: null,
         notYetScanned: false,
-        acked: false,
+        acknowledged: false,
         blocked: false,
       }));
       res.json({ grants: [...rows, ...bindingRows, ...pluginRows] });
@@ -3956,7 +3967,7 @@ export function createAgentBuilderRouter(
  * Fail-closed MCP tool gate (issues #454/#456): the tool must have a CURRENT
  * scan verdict (an unknown ref or a pre-scan-gate discovery must be
  * re-discovered first — "never scanned" is not a bypass), and every
- * not-scanned-clean severity needs a content-hash-matching operator ack.
+ * not-scanned-clean severity needs a content-hash-matching operator acknowledgement.
  * Returns the normalized bare tool name. Shared by the grant edge dispatcher
  * and the skill capability bind route.
  */
@@ -4008,14 +4019,14 @@ async function assertMcpToolAllowed(
     );
   }
   if (MCP_SEVERITIES_NEEDING_ACK.has(verdict.severity)) {
-    const ack = await l.graph.getMcpToolVerdictAck(
+    const acknowledgement = await l.graph.getMcpToolVerdictAcknowledgement(
       mcpServerId,
       toolName,
       CURRENT_VERIFIER_VERSION,
     );
-    if (!ack || ack.contentHash !== verdict.contentHash) {
+    if (!acknowledgement || acknowledgement.contentHash !== verdict.contentHash) {
       throw new ConfigValidationError(
-        `mcp_tool_unacked_risk: tool "${toolName}" carries a "${verdict.severity}" scan verdict; acknowledge it in the server's tool list first`,
+        `mcp_tool_unacknowledged_risk: tool "${toolName}" carries a "${verdict.severity}" scan verdict; acknowledge it in the server's tool list first`,
       );
     }
   }
@@ -4464,7 +4475,7 @@ function mcpServerAuditView(row: McpServerRow) {
     registryId: row.registryId,
     privacyBypass: row.privacyBypass,
     kgIngest: row.kgIngest,
-    delegation: row.delegation,
+    signInMode: row.signInMode,
   };
 }
 
@@ -4525,12 +4536,12 @@ interface McpToolVerdictField {
   readonly severity: Severity | null;
   readonly riskCodes: readonly string[];
   readonly notYetScanned: boolean;
-  readonly acked: boolean;
-  readonly ackStale: boolean;
+  readonly acknowledged: boolean;
+  readonly acknowledgementStale: boolean;
 }
 
 /** Decorates each server's `discoveredTools` entries with a `verdict` field
- *  (severity, flattened risk codes, ack state). Two bulk queries total, so
+ *  (severity, flattened risk codes, acknowledgement state). Two bulk queries total, so
  *  list/graph renders stay O(1) in query count regardless of server count. */
 async function withToolVerdicts(
   l: Live,
@@ -4540,12 +4551,12 @@ async function withToolVerdicts(
     (s) => Array.isArray(s.discoveredTools) && s.discoveredTools.length > 0,
   );
   if (!hasTools) return servers;
-  const [verdicts, acks] = await Promise.all([
+  const [verdicts, acknowledgements] = await Promise.all([
     l.graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION),
-    l.graph.listMcpToolVerdictAcks(CURRENT_VERIFIER_VERSION),
+    l.graph.listMcpToolVerdictAcknowledgements(CURRENT_VERIFIER_VERSION),
   ]);
   const vmap = new Map(verdicts.map((v) => [`${v.serverId}\0${v.toolName}`, v]));
-  const amap = new Map(acks.map((a) => [`${a.serverId}\0${a.toolName}`, a]));
+  const amap = new Map(acknowledgements.map((a) => [`${a.serverId}\0${a.toolName}`, a]));
   return servers.map((s) => ({
     ...s,
     discoveredTools: (s.discoveredTools as ReadonlyArray<Record<string, unknown>>).map(
@@ -4553,16 +4564,16 @@ async function withToolVerdicts(
         const name = typeof tool['name'] === 'string' ? (tool['name'] as string) : '';
         const v = vmap.get(`${s.id}\0${name}`);
         const a = amap.get(`${s.id}\0${name}`);
-        const ackValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
+        const acknowledgementValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
         const verdict: McpToolVerdictField = v
           ? {
               severity: v.severity,
               riskCodes: flattenRiskCodes(v.riskCodes),
               notYetScanned: false,
-              acked: ackValid,
-              ackStale: a !== undefined && !ackValid,
+              acknowledged: acknowledgementValid,
+              acknowledgementStale: a !== undefined && !acknowledgementValid,
             }
-          : { severity: null, riskCodes: [], notYetScanned: true, acked: false, ackStale: false };
+          : { severity: null, riskCodes: [], notYetScanned: true, acknowledged: false, acknowledgementStale: false };
         return { ...tool, verdict };
       },
     ),
@@ -4591,9 +4602,9 @@ export function mcpNode(s: McpServerRow) {
     /** #1916 — outcome of the last security re-scan (button or periodic). */
     lastScanAt: s.lastScanAt ? s.lastScanAt.toISOString() : null,
     lastScanError: s.lastScanError ?? null,
-    /** Per-server identity delegation (W0-1, D2) — the mode every assignment
+    /** Per-server identity sign-in mode (W0-1, D2) — the mode every assignment
      *  of this server acts under, resolved at dispatch by `resolveMcpUserKey`. */
-    delegation: s.delegation,
+    signInMode: s.signInMode,
     source: s.source,
     registryId: s.registryId,
     license: s.license,

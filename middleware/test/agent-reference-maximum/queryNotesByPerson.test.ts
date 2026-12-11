@@ -79,40 +79,40 @@ describe('agent-reference / Toolkit query_notes_by_person (OB-29-4)', () => {
     assert.equal(parsed.matches[0]!.noteId, 'n3');
   });
 
-  it('zero matches → empty array (no _pendingUserChoice)', async () => {
+  it('zero matches → empty array (no _pendingClarifyingQuestion)', async () => {
     const result = await callTool(toolkit, 'query_notes_by_person', {
       personName: 'Bob',
     });
     const parsed = JSON.parse(result) as {
       ok: boolean;
       matches: unknown[];
-      _pendingUserChoice?: unknown;
+      _pendingClarifyingQuestion?: unknown;
     };
     assert.equal(parsed.ok, true);
     assert.equal(parsed.matches.length, 0);
-    assert.equal(parsed._pendingUserChoice, undefined);
+    assert.equal(parsed._pendingClarifyingQuestion, undefined);
   });
 
-  it('multi match → emits _pendingUserChoice with question + options', async () => {
+  it('multi match → emits _pendingClarifyingQuestion with question + options', async () => {
     const result = await callTool(toolkit, 'query_notes_by_person', {
       personName: 'John',
     });
     const parsed = JSON.parse(result) as {
       ok: boolean;
-      _pendingUserChoice?: {
+      _pendingClarifyingQuestion?: {
         question: string;
         rationale?: string;
         options: { label: string; value: string }[];
       };
     };
     assert.equal(parsed.ok, true);
-    assert.ok(parsed._pendingUserChoice);
+    assert.ok(parsed._pendingClarifyingQuestion);
     assert.match(
-      parsed._pendingUserChoice!.question,
+      parsed._pendingClarifyingQuestion!.question,
       /2 Notizen erw.hnen "John"/,
     );
-    assert.equal(parsed._pendingUserChoice!.options.length, 2);
-    for (const o of parsed._pendingUserChoice!.options) {
+    assert.equal(parsed._pendingClarifyingQuestion!.options.length, 2);
+    for (const o of parsed._pendingClarifyingQuestion!.options) {
       assert.match(o.value, /^note:n\d+$/);
       assert.ok(o.label.length > 0);
     }
@@ -132,10 +132,10 @@ describe('agent-reference / Toolkit query_notes_by_person (OB-29-4)', () => {
       personName: 'John',
     });
     const parsed = JSON.parse(result) as {
-      _pendingUserChoice?: { options: unknown[] };
+      _pendingClarifyingQuestion?: { options: unknown[] };
     };
-    assert.ok(parsed._pendingUserChoice);
-    assert.equal(parsed._pendingUserChoice!.options.length, 6);
+    assert.ok(parsed._pendingClarifyingQuestion);
+    assert.equal(parsed._pendingClarifyingQuestion!.options.length, 6);
   });
 
   it('rejects empty personName', async () => {

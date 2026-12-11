@@ -91,7 +91,7 @@ export interface HelperToolDeps {
   readonly nativeTool?: (toolRef: string) => LocalHelperTool | undefined;
   /** Scan-verdict policy gate (epic #459 W1, issue #454): when it returns
    *  true for (serverId, toolName), the grant is NOT materialized into a
-   *  callable tool — a high_risk/scan_failed verdict without a valid ack
+   *  callable tool — a high_risk/scan_failed verdict without a valid acknowledgement
    *  must not stay callable just because the grant predates the verdict. */
   readonly blockedMcpGrant?: (serverId: string, toolName: string) => boolean;
   /**
