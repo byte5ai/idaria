@@ -1,4 +1,4 @@
-/** Types of index.mjs, for the TypeScript tests in middleware/test/rebrand/. */
+/** Types of index.mjs, for the TypeScript tests in kernel/test/rebrand/. */
 export declare const OLD_SCOPE: '@omadia/';
 export declare const NEW_SCOPE: '@idaria/';
 
@@ -17,7 +17,7 @@ export declare function sanitizedSessionPrefix(pluginId: string): string;
 export interface Kernel {
   sanitizedPluginPrefix(id: string): string;
   readonly PLUGIN_LEDGER_NAMESPACE: string;
-  archetypeDatabaseNames(id: string): DbNames;
+  blueprintDatabaseNames(id: string): DbNames;
   migrationChecksum(text: string): string;
   listMigrationFiles(dir: string, pluginId: string, ledger: string): Promise<string[]>;
 }
@@ -29,8 +29,8 @@ export interface DbNames {
 }
 export declare function loadKernel(): Promise<Kernel>;
 export declare function fitIdentifierOld(stem: string, suffix: string): string;
-export declare function oldArchetypeDatabaseNames(kernel: Kernel, pluginId: string): DbNames;
-export declare function newArchetypeDatabaseNames(kernel: Kernel, pluginId: string): DbNames;
+export declare function oldBlueprintDatabaseNames(kernel: Kernel, pluginId: string): DbNames;
+export declare function newBlueprintDatabaseNames(kernel: Kernel, pluginId: string): DbNames;
 export declare function tablePrefixPair(kernel: Kernel, oldId: string, newId: string): { from: string; to: string };
 
 export type VaultAgents = Record<string, Record<string, string>>;
@@ -60,7 +60,7 @@ export declare function planJsonFiles(dataDir: string, idMap: IdMap): Promise<Js
 export declare function planScratch(dataDir: string, idMap: IdMap, knownIds: Iterable<string>): Promise<{ from: string; to: string; rel: string }[]>;
 export declare function planUploadedPackages(dir: string, idMap: IdMap): Promise<{ remove: { id: string; newId: string; version: string; keepsId: boolean }[] }>;
 export declare function importsOldScope(pkgDir: string): Promise<boolean>;
-export declare function resolveInstancePaths(opts: { dataDirFlag?: string; uploadedDirFlag?: string; env: Record<string, string | undefined>; middlewareDir: string }): { dataDir: string; uploadedDir: string; source: { dataDir: string; uploadedDir: string } };
+export declare function resolveInstancePaths(opts: { dataDirFlag?: string; uploadedDirFlag?: string; env: Record<string, string | undefined>; kernelDir: string }): { dataDir: string; uploadedDir: string; source: { dataDir: string; uploadedDir: string } };
 export declare function scratchDirName(pluginId: string): string;
 
 export interface RowContext {

@@ -1,16 +1,17 @@
 # MCP — rules (server configuration, static headers, stdio servers)
 
-<!-- Part 3 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`; `orch` is
-`packages/harness-orchestrator/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
+<!-- Part 3 of the mcp spec; see mcp.md for the parts. Paths are relative to `kernel/`; `orch` is
+`packages/harness-agent-runtime/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
 
-**Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpRegistryClient}.ts`,
+**Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpSourceClient}.ts`,
 `src/routes/agentBuilder.ts`, `orch/mcp/stdioIsolation.ts`, `src/config.ts`
-**Decisions:** [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust
+**Decisions:** [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust,
+[ADR-0473](../adr/0473-an-administrators-yes-to-a-risk-is-an-acknowledgement-in-code.md) acknowledgement in code
 
 ## Static headers and secret config
 
 <a id="mcp-14"></a>**MCP-14** — Static headers and API keys are Vault-backed templates, never row values.
-`PUT /api/v1/operator/mcp-servers/:id/headers` (and `headers` on `POST /api/v1/operator/mcp-servers`) takes
+`PUT /api/v1/admin/mcp-servers/:id/headers` (and `headers` on `POST /api/v1/admin/mcp-servers`) takes
 `[{ name, value?, secret }]`. A plain header is stored as typed; a secret header is stored on the row only as the
 template `{header_<name>}`, and its value goes to the Vault (namespace `@idaria/mcp-config`, key
 `<serverId>:header_<name>`, the name lower-cased with every non-alphanumeric as `_`). A secret header sent without a
@@ -44,9 +45,9 @@ transport or upstream error; only the re-scan redacts the server's stored secret
 
 ## Targets and the stdio switch
 
-<a id="mcp-17"></a>**MCP-17** — Which hosts an operator-configured MCP server may reach is
+<a id="mcp-17"></a>**MCP-17** — Which hosts an administrator-configured MCP server may reach is
 [AUT-11](auth.md#aut-11); catalog endpoints keep the stricter rule of [AUT-10](auth.md#aut-10). The stdio switch
-`MCP_STDIO_ENABLED` has the built-in default `true` (from-source runs, the desktop app and non-Compose deployments; the
+`MCP_STDIO_ENABLED` has the built-in default `true` (from-source runs, the desktop app and non-Compose instances; the
 Compose default is in the deployment spec). With `false`, creating a stdio server by hand or by catalog import answers
 `400 { error: 'mcp_stdio_disabled', code: 'stdio_disabled' }`, and an existing stdio row is refused at connect time
 with no process started. Catalog imports only ever write `npx -y -- <package>`, the name checked against a strict npm
@@ -57,16 +58,16 @@ transports' same-origin default is not an idaria control).
 
 ## stdio servers
 
-<a id="mcp-18"></a>**MCP-18** — Trust: with `MCP_STDIO_RUN_AS` unset (from-source run, desktop app, or an operator who
-unsets it) a stdio server runs as the middleware's OS user and is inside the middleware's trust domain: it can read the
-middleware's data directory and so every stored secret; saving or importing one is a decision to trust that code with
+<a id="mcp-18"></a>**MCP-18** — Trust: with `MCP_STDIO_RUN_AS` unset (from-source run, desktop app, or an administrator who
+unsets it) a stdio server runs as the kernel's OS user and is inside the kernel's trust domain: it can read the
+kernel's data directory and so every stored secret; saving or importing one is a decision to trust that code with
 all of it. With `MCP_STDIO_RUN_AS` set, MCP-19 applies. On every install a stdio child gets only the MCP SDK's curated
 base (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`), the locale variables `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ`
-(copied from the middleware when set) and the row's config env (operator values and Vault secrets), never the
-middleware's process environment; the env is passed through `execve`, never on a command line. Accepted by the owner
+(copied from the kernel when set) and the row's config env (administrator values and Vault secrets), never the
+kernel's process environment; the env is passed through `execve`, never on a command line. Accepted by the owner
 (named in `docs/security-architecture.md`): with stdio on and `MCP_STDIO_RUN_AS` unset, a stdio server and a catalog
 package can read every stored secret; on the desktop app and from-source runs isolation is the env scrub only unless
-the operator creates a user and a sudo rule and sets `MCP_STDIO_RUN_AS`.
+the administrator creates a user and a sudo rule and sets `MCP_STDIO_RUN_AS`.
 *Source: ADR 0211; ADR 0270.*
 
 <a id="mcp-19"></a>**MCP-19** — `MCP_STDIO_RUN_AS=<user>` (a plain POSIX name, `^[a-z_][a-z0-9_-]{0,31}$`; empty means
@@ -74,20 +75,20 @@ unset) starts every stdio child through `sudo -n -E -H -u <user> -- <command> <a
 stdio spawn the connect guard runs `sudo -n -E -H -u <user> -- true` (`createStdioIsolationProbe`); success is cached
 for the process lifetime, a failure for 30 s; on failure the connect is refused with guard code
 `stdio_isolation_unavailable` (Discover answers `502 mcp_discover_failed`, like `stdio_disabled`) and no child is
-started, never a silent fallback to the middleware's user. `GET /api/v1/operator/mcp-servers` reports `stdioIsolated`
+started, never a silent fallback to the kernel's user. `GET /api/v1/admin/mcp-servers` reports `stdioIsolated`
 (run-as configured) and, while stdio is enabled and the probe fails, `stdioIsolationError` with its reason. Isolation
 removes access to secrets, not the shared network or CPU. Accepted by the owner: all stdio children share the one
 run-as user, so a hostile stdio server can read the others' `/proc/<pid>/environ` (their config values including Vault
 secrets), files and npm caches and signal them (one user per server is the follow-up); the child shares the
-container's network and can reach Postgres, sidecars and the middleware's port without their credentials; a server
-that used files under `/data` or the middleware's home no longer finds them; a runtime that forbids setuid makes
-stdio refuse with `stdio_isolation_unavailable` until it allows it or the operator unsets `MCP_STDIO_RUN_AS`.
+container's network and can reach Postgres, sidecars and the kernel's port without their credentials; a server
+that used files under `/data` or the kernel's home no longer finds them; a runtime that forbids setuid makes
+stdio refuse with `stdio_isolation_unavailable` until it allows it or the administrator unsets `MCP_STDIO_RUN_AS`.
 *Source: ADR 0270.*
 
 <a id="mcp-20"></a>**MCP-20** — With `MCP_STDIO_RUN_AS` set, a `/bin/sh` shim (`MCP_STDIO_CHILD_SHIM`) runs as the target
 user between sudo and the server. It sets `umask 077`, gives each server its own npm cache
 `$HOME/.npm-cache/<first 16 hex of sha256(server id)>` (a row's own `npm_config_cache` wins), and supervises: it starts
-`setsid "$@"` (plain `"$@"` where `setsid` is missing) in the background with the middleware's stdin passed on, waits
+`setsid "$@"` (plain `"$@"` where `setsid` is missing) in the background with the kernel's stdin passed on, waits
 for the server and returns its exit status (no `exec`). On SIGTERM, SIGINT or SIGHUP, and when `/proc/<parent>`
 disappears (Linux, polled once a second), it sends TERM to the server's process group and, after
 `MCP_STDIO_STOP_GRACE_S` (3 s), KILL, so a server that ignores stdin EOF and SIGTERM is gone well inside the 30 s
@@ -106,7 +107,7 @@ per stdio child.
 `DYLD_`, `BASH_FUNC_`) are defined in `@idaria/orchestrator`, matched exactly on POSIX and ignoring case on Windows.
 `PUT …/mcp-servers/:id/config` refuses a bad stdio schema before anything is written: `400 invalid_mcp_config_schema`
 with `code` (`config_schema_invalid`, `config_schema_too_many`, `config_key_invalid`, `config_key_reserved`,
-`config_key_duplicate`) and `key`. Marketplace import runs the same check and refuses with
+`config_key_duplicate`) and `key`. An import from the store runs the same check and refuses with
 `422 invalid_mcp_config_schema` (`code`, `key`) before storing; the registry self-heal stores no refused schema and
 Discover answers the same 422. A stdio field that is removed or no longer secret has its Vault secret deleted before
 the schema is written; secret values are stored only for fields declared secret. Before every spawn `stdioChildEnv`
@@ -115,5 +116,21 @@ Discover and tool calls report it, and the server list names refused keys as `re
 (`[{ key, reason: 'reserved' | 'invalid' }]`). Known deviation: see [#2906](https://github.com/byte5ai/idaria/issues/2906). Accepted by the maintainers: a server
 that needs a reserved variable must set it in its own launcher, and a row that already had such a key stops connecting
 after the update until the field is removed (`docs/upgrading.md`); the denylist is best effort (`npm_config_*`,
-`UV_*`, `PIP_*` stay allowed) and does not replace the trust in the operator of MCP-18.
+`UV_*`, `PIP_*` stay allowed) and does not replace the trust in the administrator of MCP-18.
 *Source: ADR 0402.*
+
+<a id="mcp-49"></a>**MCP-49** — An administrator's explicit yes to a risk verdict is an acknowledgement in code:
+tables `skill_verdict_acknowledgements` and `mcp_tool_verdict_acknowledgements` (`acknowledged_by`,
+`acknowledged_at`), `plugin_verdicts.acknowledged_by|at|severity`, routes `…/verdict/acknowledgement` for skills,
+MCP tools and store plugins ([PLG-120](plugin-platform-services.md#plg-120)) answering `{ acknowledgement }`, grant
+fields `acknowledged` / `acknowledgementStale`, codes `mcp_server_has_unacknowledged_risks`,
+`mcp_tool_unacknowledged_risk`, `store.acknowledgement_failed`, audit `mcp_server.verdict_acknowledgement`. Core
+migration `0158_bot_sign_in_mode_acknowledgement.sql` renames the tables, constraints, indexes and columns; an
+acknowledgement keeps its row, content hash and time. Kept: every `receipt` name (privacy evidence, not an
+acknowledgement); incident acknowledge (`conductor.incident_acknowledged`), the reaction `acknowledge`, protocol
+acks. Audit rows written before keep `mcp_server.verdict_ack`. Accepted: no rollback (an older kernel fails on the
+verdict tables). Tests: `acknowledgementVocabularyGuard.test.ts` ("frozen: a receipt is privacy evidence and keeps
+its name", "frozen: an incident is acknowledged, and an agent reacts with acknowledge"),
+`botSignInModeAcknowledgementMigration.pg.test.ts` ("every acknowledgement survives and the store reads and writes
+the renamed columns"), `skillVerdictAcknowledgementReadPath.test.ts`.
+*Source: ADR 0473.*

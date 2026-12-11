@@ -4,10 +4,10 @@
 auth-api.md, auth-gates.md, auth-ownership.md, auth-access.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
 several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
-**Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`, `middleware/src/routes/auth*.ts`,
-`…/harness-channel-sdk/src/securityPosture.ts`, `…/harness-orchestrator/src/securityScreener.ts`, the two `ssrfGuard.ts`
+**Code:** `kernel/src/auth`, `kernel/packages/harness-api-key-auth`, `kernel/src/routes/auth*.ts`,
+`…/harness-channel-sdk/src/securityPosture.ts`, `…/harness-agent-runtime/src/securityScreener.ts`, the two `ssrfGuard.ts`
 **Decisions:** [ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys,
-[ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) operator sessions,
+[ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) administrator sessions,
 [ADR-0107](../adr/0107-org-security-postures-tighten-only-inbound-screening.md) org security postures,
 [ADR-0108](../adr/0108-outbound-url-rules-follow-the-trust-class-of-the-source.md) outbound requests
 
@@ -62,8 +62,8 @@ entry with its real outcome (`ok`, `rate_limited`, `forbidden`, `invalid_request
 200 entries; unauthenticated rejections are not audited. Administration writes `api_key.create`, `revoke`,
 `delete` to `admin_audit` with the actor from the kernel's session evaluation, never the token or its hash. A
 key-authenticated route needs the narrowest entry in the static public paths and is mounted outside the session
-gate or marked self-authenticated; key administration stays behind the operator session (401 without one,
-`503 operator_auth.unavailable` without `operatorAuth`). Key routes answer `{ error, message }` (401
+gate or marked self-authenticated; key administration stays behind the administrator session (401 without one,
+`503 admin_session.unavailable` without `adminSession`). Key routes answer `{ error, message }` (401
 `unauthorized`, 403 `forbidden`, 429 `rate_limited`, no `Retry-After`). Accepted by the maintainers: the limit
 is per process and per limiter (N replicas allow N times, a restart clears it; the chat API and the public MCP
 endpoint each keep their own limiter, so a key used on both gets a multiple of its budget); a key carries no end
@@ -71,15 +71,15 @@ user's identity; verification cost grows with the number of keys.
 *Source: ADR 0101; ADR 0141.*
 Tested by: `test/channelApi/rateLimiter.test.ts` › allows up to the configured per-minute capacity, then trips · tracks each key independently
 Tested by: `test/auth/requireApiKey.test.ts` › 429s past the per-key budget and audits it, without invoking the handler · 403s a key that lacks the required scope, and audits it as forbidden · does not audit an unauthenticated call
-Tested by: `test/channelApi/chatRouter.test.ts` › 429s once a key exceeds its configured rate limit · audits status "rate_limited" for an authenticated call over quota · audits status "invalid_request" for a schema-invalid body · audits status "error" when the orchestrator throws mid-turn · audits status "error" for an in-band {type:"error"} event with no throw
+Tested by: `test/channelApi/chatRouter.test.ts` › 429s once a key exceeds its configured rate limit · audits status "rate_limited" for an authenticated call over quota · audits status "invalid_request" for a schema-invalid body · audits status "error" when the agent runtime throws mid-turn · audits status "error" for an in-band {type:"error"} event with no throw
 Tested by: `test/channelApi/auditLog.test.ts` › caps the log at MAX_ENTRIES, dropping the oldest first
 Tested by: `test/channelApi/apiKeyLifecycle.test.ts` › POST stores owner + expiry and writes an api_key.create row without the token · revoke writes one api_key.revoke row; a repeat revoke writes none · two concurrent revokes of one key write a single api_key.revoke row
 Tested by: `test/channelApi/publicPathsExemption.test.ts` › exempts the public chat route · does NOT exempt the key-admin routes · does not exempt an unrelated path that merely starts with the prefix
 Tested by: `test/publicPaths.test.ts` › exempts the public MCP endpoint from the session gate · does NOT widen the bypass to sibling /api/v1/mcp* routes
-Tested by: `test/channelApi/adminKeysRouter.test.ts` › no Cookie header → 401 auth.missing · the #439 scopes surface is BEHIND the gate too · POST / → 503 operator_auth.unavailable
+Tested by: `test/channelApi/adminKeysRouter.test.ts` › no Cookie header → 401 auth.missing · the #439 scopes surface is BEHIND the gate too · POST / → 503 admin_session.unavailable
 Tested by: none for the 1–6,000 clamp in the store and for the separate chat and MCP limiters
 
-## Operator sessions
+## Administrator sessions
 
 <a id="aut-5"></a>**AUT-5** — `idaria_session` is an HS512 JWT with issuer `idaria`, written by one helper:
 `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` from `requestIsSecure`. One session window is 4 h. The signing key
@@ -87,13 +87,13 @@ is 64 random bytes in vault scope `core:auth` (`session_signing_key`); rotating 
 posture: `SameSite=Lax` and no token layer, for kernel and plugin routes alike; no CORS middleware; sign-out also
 refuses cross-site requests by fetch metadata (403).
 *Source: ADR 0106.*
-Tested by: `test/http/cookieSecure.test.ts` › keeps the other attributes the cookies always carried · a forged x-forwarded-proto on a direct HTTP connection sets no Secure · honours x-forwarded-proto from a proxy the operator named
+Tested by: `test/http/cookieSecure.test.ts` › keeps the other attributes the cookies always carried · a forged x-forwarded-proto on a direct HTTP connection sets no Secure · honours x-forwarded-proto from a proxy the administrator named
 Tested by: `test/auth/logoutRevokesSession.test.ts` › refuses a cross-site request (403) and sets no cookie, even when one arrives
 Tested by: none for HS512 and issuer `idaria`, the 4 h window, the signing key, and the CSRF and no-CORS posture
 
 <a id="aut-6"></a>**AUT-6** — `evaluateSessionToken` decides validity: signature, then the allow-list gate (every
 sign-in provider except `local`), then the revocation guard. `requireAuth`, `createSessionGate` (plugin
-routes), `ctx.operatorAuth`, the channel WebSocket upgrade, open-socket re-checks and `POST /renew` call it; `GET
+routes), `ctx.adminSession`, the channel WebSocket upgrade, open-socket re-checks and `POST /renew` call it; `GET
 /me` verifies the token itself and runs only the revocation check. Known deviation: see [#2837](https://github.com/byte5ai/idaria/issues/2837).
 Revocation is a per-user version: `users.session_version`, minted as `sv` with `uid` and `sid`; a session stands
 only while the row exists, is `active`, is the same row and has that version; no cache. Sign-out, an admin
@@ -140,17 +140,17 @@ screening. `auto` (shipping default): screen non-human inbound content. `strict`
 call; that gate is not built, so `strict` screens at least like `auto`. The effective posture is
 `tightenPosture(floor, override)`: an override at or above the floor counts, a looser one is discarded with a
 warning; setup fields `security_posture`, `security_posture_override`, `security_screen_mode`,
-`security_screen_url` (one deployment-wide override). The turn's input is bundled into `{source, content}` pairs
+`security_screen_url` (one instance-wide override). The turn's input is bundled into `{source, content}` pairs
 (`direct_human`, `prior_turn`, `attachment`) rendered with a legend; only content the human did not author this
 turn (today attachments, by descriptor) is screened, and a turn with nothing screenable calls no judge; MCP
-input-card replies are exempt; a verifier re-entry is screened once; the screener gets masked text and a blocked
+input-card replies are exempt; a fact-check re-entry is screened once; the screener gets masked text and a blocked
 mask fails the turn first. Every `security_*` manifest key must be read (wiring test).
 *Source: ADR 0107.*
 Tested by: `test/securityPosture.test.ts` › orders postures ascending in strictness · shipping default is auto, source default · screens under auto, not under dangerous, regardless of approvals · LOCKS the safe fallback: strict screens while approvals are unavailable · honours a scope that tightens at or above the floor · clamps a scope that tries to loosen below the floor · puts direct human input first and labels every non-human source · only attachments are screenable · renders a legend + labelled content block · is byte-stable for the same input · describes each tag for the judge
 Tested by: `test/securityPosture579.test.ts` › dangerous disables screening entirely · LOCKS the strict safe-fallback · defaults posture to auto and mode to enforce · tightens a scope above the floor and clamps one below it · a scope that tightens the floor raises screening back on · exposes all four security knobs with the right types · never consults the screener when there is only direct human input · allows without calling the screener when there is no non-human content · every declared security field is actually READ by the resolver
 Tested by: none for the warning on a looser override
 
-<a id="aut-9"></a>**AUT-9** — The judge is an LLM screener by default, or an external HTTP screening proxy (chunked
+<a id="aut-9"></a>**AUT-9** — The judge is a model screener by default, or an external HTTP screening proxy (chunked
 with overlap; any chunk's quarantine wins) when `security_screen_url` is set. `enforce` (default) quarantines the
 turn with a fixed notice before any model or tool runs; `shadow` records only. A screener that throws, rejects,
 answers non-2xx, returns an unparseable verdict, or is not wired yields `unscreenable`: the turn runs,
@@ -187,21 +187,21 @@ Tested by: `test/conductorWebhookPostAction.test.ts` › rejects a private-addre
 Tested by: `test/conductorWebhookRoutes.test.ts` › 400s a create whose URL the SSRF guard rejects, WITHOUT ever calling the store
 Tested by: `test/conductorWebhookRedirect.test.ts` › refuses a hop to a private target before anything is sent to it
 Tested by: `test/ssrfGuard.test.ts` › accepts a public https URL · refuses non-https · refuses literal internal / loopback / metadata hosts · classifies IPv4-mapped IPv6 literals in both spellings · refuses a malformed URL
-Tested by: `test/mcpRegistryClient.test.ts` › refuses internal/link-local catalog remotes · resolve refuses a marketplace endpoint on a literal internal host · smithery: refuses a detail endpoint on an internal host
+Tested by: `test/mcpSourceClient.test.ts` › refuses internal/link-local catalog remotes · resolve refuses a marketplace endpoint on a literal internal host · smithery: refuses a detail endpoint on an internal host
 Tested by: none for "the guarded fetch is the default of the MCP OAuth and discovery clients"
 
-<a id="aut-11"></a>**AUT-11** — Operator-configured targets: only the metadata pivot is refused. An MCP registry URL
+<a id="aut-11"></a>**AUT-11** — Administrator-configured targets: only the metadata pivot is refused. An MCP source URL
 and a manual `http`/`sse` MCP endpoint are refused for `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`,
 `fd20:ce::254`, `169.254.x` embedded in IPv6 forms and the metadata hostnames `metadata.google.internal`,
 `metadata.goog` and `metadata`, on the literal host and on every address it resolves to; private ranges, Compose
 names and loopback stay allowed; a DNS failure is no refusal. The rule is checked on save (`400 … code: blocked_host`) and on
 every connect; a pooled connection is reused without a new check. Brokered credentials go only to the declared host,
-and redirects are never followed. Accepted: the operator rule has a rebinding gap (the MCP transports and registry
+and redirects are never followed. Accepted: the administrator rule has a rebinding gap (the MCP transports and source
 fetch resolve again); it is a control only with `MCP_STDIO_ENABLED=false`; two `ssrfGuard.ts` modules carry
 separate range predicates.
 *Source: ADR 0108; ADR 0102; ADR 0139.*
 Tested by: `test/mcpOutboundHostGuard.test.ts` › refuses a metadata URL as blocked_host · allows private/loopback URLs · refuses a hostname that resolves to a link-local address · refuses a hostname that resolves to an IPv4-mapped link-local address · decodes the IPv4 inside every IPv6 embedding · still allows private and loopback IPv6 · refuses an http endpoint at 169.254.169.254 before any network attempt · refuses an sse endpoint whose host resolves to link-local · records the refusal as a failure and keeps sweeping the other servers
-Tested by: `test/mcpServerEndpointGuardRoute.test.ts` › POST /mcp-registries keeps accepting a private/intranet registry · POST /mcp-servers keeps accepting a private endpoint · POST /mcp-registries refuses a metadata URL with 400 blocked_host and stores nothing · POST /mcp-servers refuses an http endpoint at 169.254.169.254 and stores nothing · POST /mcp-servers refuses an sse endpoint at an IPv6 link-local literal
+Tested by: `test/mcpServerEndpointGuardRoute.test.ts` › POST /mcp-sources keeps accepting a private/intranet source · POST /mcp-servers keeps accepting a private endpoint · POST /mcp-sources refuses a metadata URL with 400 blocked_host and stores nothing · POST /mcp-servers refuses an http endpoint at 169.254.169.254 and stores nothing · POST /mcp-servers refuses an sse endpoint at an IPv6 link-local literal
 Tested by: `test/credentialBroker.test.ts` › denies (SSRF prevention): the request names a host DIFFERENT from the credential's declared host
 Tested by: `test/credentialBrokerEgress.test.ts` › does not follow a 302 to another host, and scrubs the Location
 Tested by: none for "a pooled connection is reused without a new check"

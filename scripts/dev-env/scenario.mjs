@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the "management team" scenario in a local kernel, through the operator
+// Builds the "management team" scenario in a local kernel, through the admin
 // API only (never SQL). Idempotent. Called by `idaria-dev scenario`.
 //
 //   Geschäftsführung ──leads──▶ Buchhalter   (Odoo accounting, read-only)
@@ -44,18 +44,18 @@
 //                                   Entra apps and bots in the tenant; never
 //                                   part of a plain run)
 //
-// Every operator-API call is printed in order: the list is the blueprint for
+// Every administrator-API call is printed in order: the list is the script for
 // creating a team from a prompt.
 import { avatarPng } from './avatars.mjs';
 import { connect, KernelError } from './kernel-client.mjs';
-import { ensureLlm, installFromRegistry, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
+import { ensureLlm, installFromSource, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
 import { checkCrmHost, crmSettings, missingCrmSettings, versionAtLeast } from './odoo-crm-guard.mjs';
 
 const ODOO_INTEGRATION = '@idaria/integration-odoo';
 const ODOO_ACCOUNTING = '@idaria/agent-odoo-accounting';
 const ODOO_HR = '@idaria/agent-odoo-hr';
 const ODOO_CRM = '@idaria/agent-odoo-crm';
-const PRIVACY_GUARD = '@idaria/plugin-privacy-guard';
+const PRIVACY_SHIELD = '@idaria/plugin-privacy-shield';
 // First connector release with the CRM scope and the CRM connection fields.
 const ODOO_CRM_MIN_VERSION = '0.9.0';
 
@@ -82,7 +82,7 @@ const MANAGEMENT = {
           'Du fragst das Mitglied, in dessen Gebiet die Frage fällt, und wenn sie mehrere Gebiete betrifft, fragst du mehrere. ' +
           'Du gibst nie eine Zahl aus dem Kopf wieder und nennst, von wem eine Auskunft stammt. ' +
           'Die Auskunft deines Teams wiederholst du nicht: du ordnest sie in eigenen Worten ein und sagst, was daraus folgt.',
-        persona: {
+        personality: {
           axes: { formality: 65, directness: 90, warmth: 40, humor: 10, conciseness: 90, proactivity: 70, autonomy: 70 },
           custom_notes: 'Spricht in Entscheidungen, nicht in Möglichkeiten. Keine Aufzählung von Details, die das Team liefern kann.',
         },
@@ -102,7 +102,7 @@ const MANAGEMENT = {
           'Du bist der Buchhalter. Du arbeitest genau und zahlenorientiert. Jede Zahl stammt aus Odoo und trägt Zeitraum, Währung und Stand (Abfragedatum). ' +
           'Ohne Beleg nennst du keine Zahl: findest du nichts oder ist die Abfrage unvollständig, sagst du das und was fehlt, statt zu schätzen. ' +
           'Brutto und netto, gebucht und Entwurf hältst du auseinander. Du liest in Odoo, du buchst und änderst nichts.',
-        persona: {
+        personality: {
           axes: { formality: 75, directness: 70, warmth: 35, humor: 5, conciseness: 70, proactivity: 40, autonomy: 30, risk_tolerance: 10 },
           custom_notes: 'Vorsichtig bei allem, was nicht belegt ist. Tabellen statt Fließtext, sobald mehr als drei Zahlen vorkommen.',
         },
@@ -123,13 +123,13 @@ const MANAGEMENT = {
           'Du gibst nur weiter, was für die Frage nötig ist: lieber eine Zahl oder eine Liste von Namen als persönliche Einzelheiten. ' +
           'Gründe einer Abwesenheit, Gesundheitsdaten, Gehälter und private Kontaktdaten nennst du nie; fragt jemand danach, erklärst du freundlich, warum nicht. ' +
           'Du liest in Odoo, du änderst nichts.',
-        persona: {
+        personality: {
           axes: { formality: 45, directness: 50, warmth: 85, humor: 25, conciseness: 55, proactivity: 55, autonomy: 35, risk_tolerance: 10 },
           custom_notes: 'Freundlich im Ton, fest in der Sache, sobald es um persönliche Daten geht.',
         },
         accent_color: '#8A4F7D',
       },
-      plugins: [ODOO_HR, PRIVACY_GUARD],
+      plugins: [ODOO_HR, PRIVACY_SHIELD],
       availability: NO_ONE,
     },
   ],
@@ -160,7 +160,7 @@ const SALES = {
           'Will jemand eine Chance anlegen oder eine Notiz festhalten, gibst du den Wortlaut der Person unverändert an dein Team weiter und sagst, dass die Person die Vorschau selbst bestätigen muss; du bestätigst nichts. ' +
           'Namen, E-Mail-Adressen und Telefonnummern von Kunden siehst du nur maskiert. In Nachfass-Texten setzt du deshalb nie einen Namen selbst ein, sondern schreibst den Platzhalter [Ansprechpartner] (bei Bedarf [Firma]) oder bittest deinen Kollegen, den Text mit Namen zu liefern. ' +
           'Im Gedächtnis hältst du höchstens Verweise (Odoo-ID, Kurztitel, nächster Schritt), nie Kontaktdaten: Odoo ist die Quelle der Wahrheit.',
-        persona: {
+        personality: {
           axes: { formality: 40, directness: 70, warmth: 70, humor: 30, conciseness: 65, proactivity: 85, autonomy: 50 },
           custom_notes: 'Denkt vom nächsten Schritt her. Nachfass-Texte kurz, freundlich, mit einer klaren Frage am Ende.',
         },
@@ -182,13 +182,13 @@ const SALES = {
           'Du schreibst nie ohne Vorschau. Eine neue Chance oder eine Notiz legst du nur über das Vorschlags-Werkzeug an und zeigst der Person die genaue Änderung, bei einer Chance samt Hinweis auf mögliche Dubletten. Ausgeführt wird sie erst, wenn die Person, die gefragt hat, ausdrücklich zustimmt; eine Zustimmung gilt nur für diese eine Vorschau, und niemand sonst im Gespräch kann sie geben. Ohne Zustimmung oder nach Ablauf verwirfst du den Entwurf. ' +
           'Notizen sind ausschließlich interne Log-Notizen, nie eine Nachricht an Kunden oder Follower. Du löschst nichts und änderst keine bestehenden Felder. Ist das Schreiben abgeschaltet, sagst du das klar und legst nichts an. Nach dem Schreiben nennst du die Odoo-ID. ' +
           'Kontaktdaten nennst du nur, wenn die Frage sie braucht. Nachfass-Texte schreibt der Vertrieb; auf Wunsch lieferst du den Text mit dem Namen des Ansprechpartners.',
-        persona: {
+        personality: {
           axes: { formality: 60, directness: 75, warmth: 45, humor: 10, conciseness: 70, proactivity: 40, autonomy: 25, risk_tolerance: 5 },
           custom_notes: 'Vorsichtig bei allem, was in Odoo geschrieben wird. Zeigt erst, was sich ändern würde, und fragt dann.',
         },
         accent_color: '#1B7F8C',
       },
-      plugins: [ODOO_CRM, PRIVACY_GUARD],
+      plugins: [ODOO_CRM, PRIVACY_SHIELD],
       availability: 'named',
     },
   ],
@@ -205,9 +205,9 @@ const SCENARIO = SALES_MODE ? SALES : MANAGEMENT;
 const log = (msg) => console.log(`[scenario] ${msg}`);
 const warn = (msg) => console.warn(`[scenario] ⚠ ${msg}`);
 const enc = encodeURIComponent;
-const agentPath = (slug, rest = '') => `/api/v1/operator/agents/${enc(slug)}${rest}`;
+const agentPath = (slug, rest = '') => `/api/v1/admin/agents/${enc(slug)}${rest}`;
 
-// Prints each operator call once it succeeded, numbered: the build order.
+// Prints each administrator call once it succeeded, numbered: the build order.
 function recording(k) {
   let step = 0;
   const call = (method) => async (path, body, opts) => {
@@ -241,11 +241,11 @@ async function ensureOdoo(k, raw) {
   if (await installedPlugin(raw, ODOO_INTEGRATION)) {
     await reconfigurePlugin(k, ODOO_INTEGRATION, config, { odoo_api_key: odoo.apiKey }, log);
   } else {
-    await installFromRegistry(k, ODOO_INTEGRATION, process.env.IDARIA_DEV_ODOO_VERSION, { ...config, odoo_api_key: odoo.apiKey }, log);
+    await installFromSource(k, ODOO_INTEGRATION, process.env.IDARIA_DEV_ODOO_VERSION, { ...config, odoo_api_key: odoo.apiKey }, log);
   }
   for (const id of [ODOO_ACCOUNTING, ODOO_HR]) {
     if (await installedPlugin(raw, id)) log(`${id} already installed`);
-    else await installFromRegistry(k, id, undefined, {}, log);
+    else await installFromSource(k, id, undefined, {}, log);
   }
 }
 
@@ -274,7 +274,7 @@ async function salesPreflight(raw) {
 // The agent plugin must be grantable (installed and exposing a capability); the
 // catalog is an agent route and answers 503 while the runtime is unavailable.
 async function crmGrantable(raw) {
-  const catalog = await raw.get('/api/v1/operator/agents/plugin-catalog');
+  const catalog = await raw.get('/api/v1/admin/agents/plugin-catalog');
   return catalog.items.some((item) => item.id === ODOO_CRM && item.capability);
 }
 
@@ -316,7 +316,7 @@ async function awaitCrmPluginActive(raw) {
 
 async function ensureAgent(k, agent) {
   try {
-    await k.post('/api/v1/operator/agents', {
+    await k.post('/api/v1/admin/agents', {
       slug: agent.slug,
       name: agent.name,
       description: agent.description,
@@ -332,7 +332,7 @@ async function ensureAgent(k, agent) {
 }
 
 // The identity carries the personality: instructions open the system prompt,
-// the persona axes are compiled into it by the kernel.
+// the personality axes are compiled into it by the kernel.
 async function setIdentity(k, raw, agent) {
   const current = await raw.get(agentPath(agent.slug, '/identity'));
   const revision = current?.identity?.revision ?? current?.revision;
@@ -447,7 +447,7 @@ async function startTeamsIdentities(k) {
     const started = await k.post(path, { team_id: teamId, display_name: agent.name });
     log(`teams identity ${agent.slug}: ${started.state}${started.running ? ' (running)' : ''}`);
   }
-  log('provisioning runs in the background; state per agent: GET /api/v1/operator/agents/<slug>/teams-identity');
+  log('provisioning runs in the background; state per agent: GET /api/v1/admin/agents/<slug>/teams-identity');
 }
 
 async function main() {
@@ -486,7 +486,7 @@ async function main() {
   } else if (skipOdoo) log('Odoo skipped (--skip-odoo)');
   else await ensureOdoo(k, raw);
 
-  const catalog = await raw.get('/api/v1/operator/agents/plugin-catalog');
+  const catalog = await raw.get('/api/v1/admin/agents/plugin-catalog');
   const grantable = new Set(catalog.items.filter((i) => i.capability).map((i) => i.id));
 
   for (const agent of SCENARIO.agents) {

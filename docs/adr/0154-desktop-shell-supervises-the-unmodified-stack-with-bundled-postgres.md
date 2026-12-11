@@ -34,7 +34,7 @@ reaches the desktop without porting, with full SQL compatibility and real poolin
 
 The shell supervises, it never reimplements: it starts the embedded database, then the kernel, then
 the web UI, all ordinary builds shipped unpacked in the installer; the web UI is built from the
-operator-UI commit the core pins ([ADR-0364](0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)).
+idaria Admin commit the kernel pins ([ADR-0364](0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)).
 The children run on Electron's own embedded Node, so no separate Node is installed; servers, CI and
 development run the kernel on Node 22. The kernel connects to the bundled PostgreSQL through its
 normal database URL and runs all existing migrations. The shell tells the kernel how it runs

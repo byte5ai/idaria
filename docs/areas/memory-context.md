@@ -2,7 +2,7 @@
 
 <!-- Part 2 of the memory spec; see memory.md for the parts. -->
 
-**Code:** `…/harness-orchestrator/src/{memoryBinder,membersMemory}.ts`, `…/harness-orchestrator/src/registry/{scopedMemoryStore,migrator}.ts`,
+**Code:** `…/harness-agent-runtime/src/{memoryBinder,membersMemory}.ts`, `…/harness-agent-runtime/src/registry/{scopedMemoryStore,migrator}.ts`,
 `packages/harness-knowledge-graph-neon/src/{decayJob,gc,accessTracker,schema,processMemoryStore}.ts`, `src/platform/coreMigrations.ts`,
 `src/services/{memoryPurge,memoryPurgeAudit,memoryPromote}.ts`, `src/routes/memoryPurge.ts`
 **Decisions:** [ADR-0116](../adr/0116-context-memory-modes-and-tiers.md) context memory, [ADR-0119](../adr/0119-independent-migration-series-per-subsystem.md) forward-only migrations
@@ -13,10 +13,10 @@
 stack for every turn), `enforce` (a context turn writes its own tier and reads the agent tier read-only),
 `enforce-strict` (no agent tier), `members` (like `enforce-strict`; knowledge belongs to the people present when it was
 created). New agents default to `members`; core migration 0122 switched every `standard` agent on `off` to `members`
-(recording `context_memory_switched_at`, deleting nothing); other archetypes keep their mode. `MemoryBinder.forOrigin`
+(recording `context_memory_switched_at`, deleting nothing); other blueprints keep their mode. `MemoryBinder.forOrigin`
 derives the axes from the `TurnOrigin`, compiles the scope and builds the stack synchronously through the turn state,
 never async-local storage; stacks sit in an LRU of 256 (eviction drops a wrapper, never data). Fail closed: no origin, a
-machine scope or an unresolvable one yields exactly `['core', 'orchestrator:<slug>:*']`; a malformed `axes` degrades to
+machine scope or an unresolvable one yields exactly `['core', 'private:<slug>:*']`; a malformed `axes` degrades to
 that and logs, never throws, never widens. `off` is a routing decision in the binder. Tiers live under
 `/memories/contexts/<slug>/<axis>/<ctxKey>/`, never under the agent's tree; keys contain no `:`. From a channel plugin's
 axes only `team|channel|user:<key>:*` are accepted; anything else is dropped and logged. `members`: `forAudience` gives
@@ -24,17 +24,17 @@ the room's owner set one writable tier and every larger owner set including ever
 (`/memories/~g-<key>/`); owner lists live in `members-index/`, outside every grant; an unknown room gets no tier at all (`forMembers` with no members);
 a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`;
 `enforce-strict` and `members` context turns hold `ro:core-notes` and cannot read them, while an `enforce` context turn
-holds `ro:core` and reads them. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Crossing a tier is an operator act: `promoteMemory`
+holds `ro:core` and reads them. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Crossing a tier is an administrator act: `promoteMemory`
 copies or moves notes between tiers of one agent, never across agents, recorded as an audit JSONL line under
 `/memories/core/audit/`, provenance frontmatter and a `[security-audit]` log line.
 *Source: ADR 0116; ADR 0261; ADR 0182.*
 
-<a id="mem-11"></a>**MEM-11** — `GET /api/v1/operator/agents/:slug/context-memory` returns `switchedFromOffAt` while set;
-any explicit mode write clears it. `PUT …/context-memory` with `mode: 'off'` for an agent whose archetype keeps memory is
+<a id="mem-11"></a>**MEM-11** — `GET /api/v1/admin/agents/:slug/context-memory` returns `switchedFromOffAt` while set;
+any explicit mode write clears it. `PUT …/context-memory` with `mode: 'off'` for an agent whose blueprint keeps memory is
 `409 context_memory_shared_required` unless the body carries `shared: true` (checked first); never `off` for an agent
-with enabled capability grants (`409 context_memory_required`); an archetype that omits memory (the facilitator) stays
+with enabled capability grants (`409 context_memory_required`); a blueprint that omits memory (the moderator) stays
 on `off`. A change is audited `agent.context_memory_change` with a `[security-audit]` line. Accepted by the owner: notes
-written under `off` are no longer read after a switch until an operator returns the agent to `off` or promotes them;
+written under `off` are no longer read after a switch until an administrator returns the agent to `off` or promotes them;
 `members` gives a group tier only when the channel reports a complete roster; API clients setting `off` must send
 `shared: true`; only turns that carry a `TurnOrigin` are context-bound (web chat, web routines and the public API carry
 one; other origin-less turns stay context-free); four modes multiply the test matrix.
@@ -65,11 +65,11 @@ endpoints and type; `ON DELETE CASCADE`). A node type is text validated in `sche
 and, where needed, a partial index, never a column or table. Ids are deterministic (`session:<scope>`,
 `turn:<scope>:<iso timestamp>`, `<system>:<model>:<external id>`), so ingest is an upsert and a backfill repeatable;
 processes have opaque ids instead ([MEM-29](memory-files.md#mem-29)). `tenant_id` defaults to `'default'` from
-`graph_tenant_id`; `scope` is the conversation; all tenants share the tables. `visibility` (`private|team|public|shared:<x>`,
+`graph_tenant_id`; `scope` is the chat; all tenants share the tables. `visibility` (`private|team|public|shared:<x>`,
 default `team`); curated memory's owners are `properties->'acl_owners'` (GIN index), owner changes logged in
 `memory_acl_audit` (no foreign key). Bulk and structured data go to sidecar tables: `datasets` and `dataset_rows` (rows
-are never nodes; exactly one `PluginEntity` node per dataset), `processes` with append-only `process_history`, verifier,
-token-usage, Teams attachment and conversation-reference tables in the graph series. Only datasets exist in the
+are never nodes; exactly one `PluginEntity` node per dataset), `processes` with append-only `process_history`, fact-check,
+token-usage, Teams attachment and chat-reference tables in the graph series. Only datasets exist in the
 in-memory graph. Known deviation: see [#2869](https://github.com/byte5ai/idaria/issues/2869). A sidecar does its own access checks; the node filter covers only the
 linking node. Accepted: the database enforces little about a node's shape; table-wide operations hit all tenants;
 non-graph tables exist only where the Postgres graph provider activated.
@@ -78,7 +78,7 @@ non-graph tables exist only where the Postgres graph provider activated.
 ## Schema migrations
 
 <a id="mem-14"></a>**MEM-14** — Schema changes are forward-only SQL files in eight kernel series with their own ledgers:
-core `middleware/migrations` (`_multi_orchestrator_migrations`), `src/auth/migrations`, `src/conductor/migrations`,
+core `kernel/migrations` (`_core_migrations`), `src/auth/migrations`, `src/conductor/migrations`,
 `src/plugins/routines/migrations`, `src/profileStorage/migrations`, `src/profileSnapshots/migrations`, the graph series
 `harness-knowledge-graph-neon/src/migrations` (`_graph_migrations`) and `harness-memory-postgres/src/migrations`; a new
 table goes into its owner's series. Files are `NNNN_short_description.sql`, plain SQL, never edited after release; the

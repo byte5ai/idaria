@@ -1,0 +1,347 @@
+/**
+ * ADR-0255 — the relations the kernel creates in the shared database.
+ *
+ * Every table, view and function a kernel migration series (core
+ * `migrations/`, the graph, memory, auth, conductor, routines, profile and
+ * agent-runtime-registry series) or a kernel store creates. A plugin holding
+ * the borrowed `graphPool` may not name them (`sqlTableGuard.ts`), unless the
+ * table is listed for it in {@link PLUGIN_OWNED_KERNEL_RELATIONS}.
+ *
+ * Kept by hand, checked by `test/kernelSqlRelations.test.ts`: the test scans
+ * every kernel migration and store for `CREATE TABLE|VIEW|FUNCTION` and fails
+ * on a name missing here. A new kernel table needs one line in this list.
+ */
+export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
+  // Migration ledgers of the kernel series. Plugin ledgers live under `plg_`.
+  '_auth_migrations',
+  '_conductor_migrations',
+  '_graph_migrations',
+  '_memory_migrations',
+  '_core_migrations',
+  '_profile_snapshot_migrations',
+  '_profile_storage_migrations',
+  '_routine_migrations',
+  'admin_audit',
+  'admin_direct_sends',
+  'agent_archetypes',
+  'agent_blueprints',
+  'agent_availability_principals',
+  'agent_bots',
+  // Name of the time before core 0158 (the file that created it is still in
+  // the series), so a plugin may not take it.
+  'agent_channel_identities',
+  'agent_channel_policies',
+  'agent_consultation_calls',
+  'agent_consultation_grants',
+  'agent_credential_grants',
+  'agent_default_entries',
+  'agent_default_entries_refuse_facilitator',
+  'agent_default_entries_refuse_moderator',
+  'agent_identities',
+  'agent_working_modes',
+  // Name of the time before ADR 0460: the file that created it is still in the
+  // series (core 0151 renames the table), so a plugin may not take it.
+  'agent_persona_skills',
+  'agent_plugins',
+  'agent_priorities',
+  'agent_recipient_grants',
+  'agent_schedules',
+  'agent_selections',
+  'agent_helpers',
+  // Name of the time before ADR 0462 (core 0153 renames the table); protected
+  // for the same reason as `agent_persona_skills` above.
+  'agent_subagents',
+  'agent_team_members',
+  'agent_teams_identities',
+  'agent_teams_installs',
+  'agent_teams_provisioning_events',
+  'agent_tool_grants',
+  'agent_trigger_audit',
+  'agent_trigger_context_activity',
+  'agent_trigger_occurrences',
+  'agent_trigger_reservations',
+  'agent_trigger_spend',
+  'agent_triggers',
+  'agent_workaround_state',
+  'agents',
+  'agents_guard_tombstone',
+  'agents_refuse_archetype_change',
+  'agents_refuse_blueprint_change',
+  'agents_refuse_kind_change',
+  'agents_sync_kind_archetype',
+  'attachment_scope_bindings',
+  'audience_direct_denials',
+  'audience_direct_grants',
+  'audience_group_denials',
+  'audience_group_grants',
+  // Names of the time before ADR 0463: the files that created them are still
+  // in the series (core 0154 renames the tables), so a plugin may not take them.
+  'audience_role_denials',
+  'audience_role_grants',
+  'audit_checkpoints',
+  'audit_checkpoints_forbid_change',
+  'audit_stream_heads',
+  'audit_stream_heads_forward_only',
+  'builder_audit',
+  'builder_triage_log',
+  'channel_bindings',
+  // Helper of Conductor migration 0023, dropped at the end of that file.
+  'conductor_0023_group_graph',
+  'conductor_0023_source_slug',
+  'conductor_await_responses',
+  'conductor_awaits',
+  'conductor_channel_bindings',
+  'conductor_ephemeral_attachments',
+  'conductor_ephemeral_run_state',
+  'conductor_group_members',
+  'conductor_groups',
+  'conductor_label_reader_purges',
+  'conductor_notify_await_resolved',
+  'conductor_notify_group_changed',
+  // Names of the time before ADR 0463 (Conductor 0023 renames them), kept for
+  // the same reason as `audience_role_*` above.
+  'conductor_notify_role_changed',
+  'conductor_role_assignments',
+  'conductor_roles',
+  'conductor_run_steps',
+  'conductor_runs',
+  'conductor_schedules',
+  'conductor_template_instantiations',
+  'conductor_template_versions',
+  'conductor_templates',
+  'conductor_webhook_deliveries',
+  'conductor_webhook_endpoints',
+  'conductor_webhook_inbound_deliveries',
+  'conductor_webhook_subscriptions',
+  'conductor_workflow_drafts',
+  'conductor_workflow_incidents',
+  'conductor_workflow_versions',
+  'conductor_workflows',
+  // Wave R3 — the former names of the chat relations (core 0161, knowledge-graph
+  // 0043). The applied migrations still create them before the rename, so they
+  // stay closed to plugin SQL.
+  'conversation_link_requests',
+  'conversation_message_events',
+  'conversation_message_subscriptions',
+  'conversation_process_messages',
+  'conversation_reservations',
+  'conversation_agent_presence',
+  'conversation_team_invites',
+  'conversation_room_access',
+  'notify_conversation_message_subscriptions_changed',
+  'observed_conversation_invites',
+  'teams_conversation_refs',
+  'chat_link_requests',
+  'chat_message_events',
+  'chat_message_subscriptions',
+  'chat_process_messages',
+  'chat_reservations',
+  'chat_agent_presence',
+  'chat_team_invites',
+  'chat_room_access',
+  'credential_ask_deliveries',
+  'credential_asks',
+  'credential_grants',
+  'credentials',
+  'dataset_rows',
+  'datasets',
+  // dev-platform's tables, created by core migrations before the plugin
+  // left the tree. Owned by `@idaria/dev-platform`, see below.
+  'dev_github_app_installations',
+  'dev_github_apps',
+  'dev_job_artifacts',
+  'dev_job_events',
+  'dev_job_gates',
+  'dev_jobs',
+  'dev_repo_plugin_grants',
+  'dev_repos',
+  'dev_webhook_deliveries',
+  'directory_people',
+  'directory_resolve_quota',
+  'directory_sync_state',
+  'discretion_flow_audit',
+  'discretion_labels',
+  'drafts',
+  'execution_authorizations',
+  'execution_grant_uses',
+  'execution_grants',
+  'execution_kill_switches',
+  'execution_scopes',
+  // ADR-0187 (#1986) — generated Office/Diagram files per person and chat.
+  'generated_objects',
+  'github_issue_cache',
+  'graph_edges',
+  'graph_embedding_model',
+  'graph_nodes',
+  'graph_set_updated_at',
+  'instance_identity',
+  'integration_readerships',
+  'mcp_call_log',
+  'mcp_oauth_clients',
+  'mcp_oauth_flows',
+  'mcp_oauth_tokens',
+  'mcp_registries',
+  'mcp_servers',
+  'mcp_sources',
+  'mcp_tool_verdict_acknowledgements',
+  // Name of the time before core 0158; protected like `agent_channel_identities`.
+  'mcp_tool_verdict_acks',
+  'mcp_tool_verdicts',
+  'memory_acl_audit',
+  'memory_files',
+  'memory_purge_audit',
+  'model_work_runs',
+  'multi_orchestrator_settings',
+  'notify_agents_changed',
+  'notify_consultation_grants_changed',
+  'notify_chat_message_subscriptions_changed',
+  'nudge_emissions',
+  'nudge_state',
+  'observed_chat_invites',
+  'open_card_questions',
+  // Name of the time before the administrator rename (core 0160 renames the
+  // table); the file that created it is still applied, so it stays protected.
+  'operator_direct_sends',
+  'platform_settings',
+  'plugin_access_scope_grants',
+  'plugin_direct_message_grants',
+  // ADR 0446 — object key prefixes recorded at an uninstall (migration 0150).
+  'plugin_kept_object_key_prefixes',
+  'plugin_mcp_grants',
+  // ADR 0426 — plugins' person-data declarations (migration 0149).
+  'plugin_person_data_declarations',
+  'plugin_kernel_capability_grants',
+  'plugin_public_path_grants',
+  'plugin_sql_grants',
+  'plugin_verdicts',
+  'privacy_field_bulk_batches',
+  'privacy_field_candidates',
+  'privacy_field_classification_visits',
+  'privacy_miss_reports',
+  'privacy_model_verdicts',
+  'proactive_deliveries',
+  'proactive_recipient_profiles',
+  'process_history',
+  'processes',
+  'profile_agent_md',
+  'profile_health_score',
+  'profile_knowledge_file',
+  'profile_snapshot',
+  'profile_snapshot_asset',
+  'public_mcp_key_bindings',
+  'publish_apps',
+  'publish_versions',
+  'routine_runs',
+  'routines',
+  'sandbox_registry',
+  'settings_refuse_facilitator_fallback',
+  'skill_resources',
+  'skill_tool_bindings',
+  'skill_verdict_acknowledgements',
+  // Name of the time before core 0158; protected like `agent_channel_identities`.
+  'skill_verdict_acks',
+  'skill_verdicts',
+  'skills',
+  'system_notice_outbox',
+  'task_events',
+  'tasks',
+  // channel-teams' tables, created by core migrations 0009/0010 and the
+  // attachment store. Owned by `@idaria/channel-teams`, see below.
+  'teams_attachments',
+  'teams_chat_refs',
+  'token_usage',
+  'turn_receipts',
+  // ADR-0415 — reads and releases through `turnUploads@1`.
+  'turn_upload_audit',
+  'turn_receipts_forbid_update',
+  'update_audit',
+  'users',
+  'users_set_updated_at',
+  'fact_check_contradictions',
+  'fact_check_verdicts',
+  // Names of the time before the fact check got its name (knowledge-graph
+  // 0043 renames both tables); protected like `agent_subagents` above, since
+  // knowledge-graph 0012 still creates them on a fresh database.
+  'verifier_contradictions',
+  'verifier_verdicts',
+]);
+
+/**
+ * Kernel-created tables that belong to one Hub plugin: the plugin's tables
+ * from before it left the tree, still created by core migrations. Only that
+ * plugin's id may name them. Keyed by id, which is not a credential (#789):
+ * an upload claiming the id on a host without the plugin gets the same rows,
+ * the residual ADR-0255 accepts until packages are signed.
+ */
+export const PLUGIN_OWNED_KERNEL_RELATIONS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
+  '@idaria/channel-teams': new Set(['teams_attachments', 'teams_chat_refs']),
+  '@idaria/dev-platform': new Set([
+    'dev_github_app_installations',
+    'dev_github_apps',
+    'dev_job_artifacts',
+    'dev_job_events',
+    'dev_job_gates',
+    'dev_jobs',
+    'dev_repo_plugin_grants',
+    'dev_repos',
+    'dev_webhook_deliveries',
+  ]),
+});
+
+/**
+ * Functions that run SQL handed to them as text, or read a relation named by
+ * a string. The guard sees only the statement's tokens, so a call to one of
+ * these could reach a kernel table the tokens never name. Refused outright.
+ */
+export const SQL_TEXT_FUNCTIONS: ReadonlySet<string> = new Set([
+  'query_to_xml',
+  'query_to_xmlschema',
+  'query_to_xml_and_xmlschema',
+  'cursor_to_xml',
+  'cursor_to_xmlschema',
+  'table_to_xml',
+  'table_to_xmlschema',
+  'table_to_xml_and_xmlschema',
+  'schema_to_xml',
+  'schema_to_xmlschema',
+  'schema_to_xml_and_xmlschema',
+  'database_to_xml',
+  'database_to_xmlschema',
+  'database_to_xml_and_xmlschema',
+  'ts_stat',
+  'ts_rewrite',
+  'crosstab',
+  'crosstab2',
+  'crosstab3',
+  'crosstab4',
+  'connectby',
+  'dblink',
+  'dblink_exec',
+  'dblink_open',
+  'dblink_send_query',
+  'lo_import',
+  'lo_export',
+  'pg_read_file',
+  'pg_read_binary_file',
+  'pg_ls_dir',
+]);
+
+/**
+ * Names refused wherever they appear (ADR-0255):
+ *  - settings that change how a later string literal is read, so the
+ *    tokeniser and Postgres would disagree on the same text;
+ *  - statistics views that hold sampled row values of every table;
+ *  - the function that posts to the kernel's notification channels.
+ */
+export const REFUSED_SQL_NAMES: ReadonlySet<string> = new Set([
+  'standard_conforming_strings',
+  'backslash_quote',
+  'set_config',
+  'pg_stats',
+  'pg_stats_ext',
+  'pg_stats_ext_exprs',
+  'pg_statistic',
+  'pg_statistic_ext_data',
+  'pg_notify',
+]);
+

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-04
 - **Deciders:** Marcel Wege (owner), kernel maintainers
-- **Replaces:** availability as the only way into a shared room: an operator had to name every
+- **Replaces:** availability as the only way into a shared room: an administrator had to name every
   person in the agent's availability ([ADR-0012](0012-agents-are-virtual-employees.md) item 4)
 
 ## Context
@@ -24,7 +24,7 @@ it end?
   because whoever controls the membership (in a group chat every member, guests included) would
   control who reaches the agent and its team.
 - **C — The invitation names the people in the agent's availability:** lost because
-  the people get the agent everywhere and keep it, and a chat changes the operator's configuration.
+  the people get the agent everywhere and keep it, and a chat changes the administrator's configuration.
 - **D — Leave it:** the admin step the owner decided against, giving more than the room needs.
 
 Within A the owner also decided: later joiners are covered only when an entitled person adds
@@ -38,12 +38,12 @@ that room, and nothing more.
 Whoever adds an agent's own bot to a room gives it to the people on that room's complete roster at
 that moment, only if they may use the agent by its own availability; an administrator role is
 neither needed nor enough, and room access cannot be handed on. When the kernel installs the agent,
-the triggering operator is the giver, whatever person the channel names. Covered people may use the
+the triggering administrator is the giver, whatever person the channel names. Covered people may use the
 agent, and through it its team, in that room only. Access lasts while the giver may use the agent,
-and ends when the bot or the person leaves, or the operator takes it back. Binding a conversation
-to an agent is the same act, with the operator as giver. Discretion
+and ends when the bot or the person leaves, or the administrator takes it back. Binding a chat
+to an agent is the same act, with the administrator as giver. Discretion
 ([ADR-0019](0019-discretion-as-information-flow-control.md)), grants and availability are
-unchanged. Operators see every room an agent was given to and by whom; every change is audited.
+unchanged. Administrators see every room an agent was given to and by whom; every change is audited.
 
 ## Consequences
 
@@ -51,15 +51,15 @@ unchanged. Operators see every room an agent was given to and by whom; every cha
   named people and a giver.
 - 🔴 **Bad (accepted residual, owner decision):** Every person who may use an agent may give it to
   a room of any size, a whole team with all its channels included, with everything the agent's team
-  reaches, HR data too, without the broad-reach confirmation an operator gets for the same reach.
+  reaches, HR data too, without the broad-reach confirmation an administrator gets for the same reach.
   New is that the others ask their own questions; there is no per-agent switch against it yet.
 - 🔴 **Bad (accepted residual):** Guests and people of another organisation on the roster are
   covered like anyone the inviter saw.
 - 🔴 **Bad (accepted residual):** A person added later by somebody without the agent stops the lead
   from asking its team in that room until an entitled person repairs it; visible only in the
-  operator's list, not in the room.
+  administrator's list, not in the room.
 - 🔴 **Bad (accepted residual):** Where a channel cannot read a complete roster, the invitation
-  gives nobody anything, and the operator names the people as before.
+  gives nobody anything, and the administrator names the people as before.
 - 🔴 **Bad (accepted residual):** A change is seen up to 30 seconds later on another instance.
 
 ## Rules

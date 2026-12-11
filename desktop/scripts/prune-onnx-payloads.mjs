@@ -5,7 +5,7 @@
  * (`@idaria/embedding-adapter-local`) pulls in `@huggingface/transformers`,
  * which depends on BOTH onnxruntime builds and ships prebuilt native libraries
  * for six platform/arch triples. Unpruned that is ~365 MB and several thousand
- * files added to every installer, for a provider many operators never activate
+ * files added to every installer, for a provider many administrators never activate
  * — and the file count is the harder limit of the two: macOS signing hashes
  * every file in the bundle and dies with EMFILE well before it runs out of disk
  * (see `stage-runtime.mjs`).
@@ -34,7 +34,7 @@ export function hostTriple() {
 }
 
 /**
- * @param {string} root staged middleware root (the parent of `node_modules`)
+ * @param {string} root staged kernel root (the parent of `node_modules`)
  * @param {string} [keepTriple] defaults to {@link hostTriple}
  * @returns {{bytes: number, files: number}}
  */

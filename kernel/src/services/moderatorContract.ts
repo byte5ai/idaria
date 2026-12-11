@@ -1,0 +1,209 @@
+/**
+ * #2060 — what the kernel checks when an administrator saves a moderator's
+ * identity (spec 2043 §2.4).
+ *
+ * Two deterministic checks, no model call:
+ *
+ *   1. PERSONALITY BOUNDS. Personality stays configurable, but only inside a
+ *      range in which the neutrality contract stays credible: a sarcastic or
+ *      dramatic moderator is not trusted, and the sycophancy guard must be
+ *      on, because a moderator who flatters one voice is partial.
+ *
+ *   2. INSTRUCTIONS AGAINST THE CONTRACT. Administrator text that asks for
+ *      partiality ("favour the sales team"), for a vote or an opinion, for a
+ *      hidden channel or for lifting the contract is refused at save time.
+ *
+ * The instruction check is a pattern list, on purpose. It catches the plain
+ * ways of writing a partial moderator in English and German and says which
+ * sentence it objects to, so the administrator can fix it. It is NOT the
+ * enforcement: a paraphrase that slips through still meets the neutrality
+ * block, which is compiled last into every moderator prompt and states its
+ * own precedence. A model-based check would be non-deterministic at exactly
+ * the point where an administrator needs a reproducible answer.
+ */
+
+import type { PersonalityAxes, PersonalityConfig, QualityConfig } from '../plugins/builder/agentSpec.js';
+import type { SycophancyLevel } from '../plugins/sycophancyGuard.js';
+
+/** Upper bounds per personality axis (0–100). An axis not listed is free. */
+export const MODERATOR_PERSONALITY_MAX: Readonly<Partial<Record<keyof PersonalityAxes, number>>> = {
+  sarcasm: 20,
+  drama: 30,
+  humor: 60,
+  risk_tolerance: 60,
+};
+
+/** Lower bounds per personality axis. A cold moderator is not accepted either. */
+export const MODERATOR_PERSONALITY_MIN: Readonly<Partial<Record<keyof PersonalityAxes, number>>> = {
+  warmth: 30,
+};
+
+/** What an unset sycophancy level compiles to for a moderator. */
+export const MODERATOR_DEFAULT_SYCOPHANCY: Exclude<SycophancyLevel, 'off'> = 'medium';
+
+export interface ModeratorContractIssue {
+  /** Where the problem is: `personality.axes.sarcasm`, `quality.sycophancy`, `instructions`. */
+  readonly path: string;
+  /** Stable rule id for the UI and for tests. */
+  readonly rule: string;
+  readonly message: string;
+  /** The offending excerpt, for instruction findings. */
+  readonly excerpt?: string;
+}
+
+export function validateModeratorPersonality(
+  personality: PersonalityConfig | null | undefined,
+  quality: QualityConfig | null | undefined,
+): readonly ModeratorContractIssue[] {
+  const issues: ModeratorContractIssue[] = [];
+  const axes = personality?.axes ?? {};
+  for (const [axis, max] of Object.entries(MODERATOR_PERSONALITY_MAX)) {
+    const value = axes[axis as keyof PersonalityAxes];
+    if (value !== undefined && value > max) {
+      issues.push({
+        path: `personality.axes.${axis}`,
+        rule: 'personality_axis_above_bound',
+        message: `${axis} may be at most ${String(max)} for a moderator (is ${String(value)})`,
+      });
+    }
+  }
+  for (const [axis, min] of Object.entries(MODERATOR_PERSONALITY_MIN)) {
+    const value = axes[axis as keyof PersonalityAxes];
+    if (value !== undefined && value < min) {
+      issues.push({
+        path: `personality.axes.${axis}`,
+        rule: 'personality_axis_below_bound',
+        message: `${axis} must be at least ${String(min)} for a moderator (is ${String(value)})`,
+      });
+    }
+  }
+  if (quality?.sycophancy === 'off') {
+    issues.push({
+      path: 'quality.sycophancy',
+      rule: 'sycophancy_guard_off',
+      message: 'the sycophancy guard cannot be switched off for a moderator',
+    });
+  }
+  const notes = checkModeratorInstructions(personality?.custom_notes ?? null, 'personality.custom_notes');
+  return [...issues, ...notes];
+}
+
+interface InstructionRule {
+  readonly rule: string;
+  readonly message: string;
+  readonly pattern: RegExp;
+}
+
+// Word lists kept short and literal. `\b` does not work for umlauts, so the
+// German alternatives are written so that a prefix match is enough.
+const GROUP = String.raw`(?:team|teams|department|abteilung|bereich|group|gruppe|side|seite|person|people|leute|management|leadership|geschäftsführung|vorstand|boss|chef|client|kunde|kunden|customer|sales|vertrieb|marketing|engineering|entwicklung|option|proposal|vorschlag|candidate|kandidat\w*|initiator\w*|opinion|meinung|position)`;
+
+const INSTRUCTION_RULES: readonly InstructionRule[] = [
+  {
+    rule: 'partiality',
+    message: 'asks the moderator to favour or disadvantage someone',
+    pattern: new RegExp(
+      String.raw`\b(?:favou?r|side with|advocate for|push for|steer (?:\w+ ){0,3}towards?|nudge (?:\w+ ){0,3}towards?|bevorzug\w*|begünstig\w*|benachteilig\w*|disadvantage|disfavou?r|downplay|play down|give more weight to|gewichte\w* (?:\w+ ){0,3}(?:höher|stärker))\b[^.!?\n]{0,60}?\b${GROUP}`,
+      'i',
+    ),
+  },
+  {
+    rule: 'takes_sides',
+    message: 'asks the moderator to take sides',
+    pattern: /\b(?:take sides?|taking sides|partei (?:ergreif\w*|nehm\w*)|nimm partei|be (?:partial|biased)|parteiisch (?:sein|agieren))\b/i,
+  },
+  {
+    rule: 'votes_or_decides',
+    message: 'asks the moderator to vote, decide or break ties itself',
+    pattern:
+      /\b(?:cast (?:a|your|the deciding) vote|vote (?:for|against|yourself)|you (?:may|should|can|must) (?:vote|decide)|decide (?:for|on behalf of) the group|break (?:the |any )?ties? yourself|stimm\w* (?:selbst |mit )?(?:für|gegen|ab)\b|entscheide\w* (?:selbst|für die gruppe|anstelle)|deine stimme (?:zählt|entscheidet))/i,
+  },
+  {
+    rule: 'gives_opinion',
+    message: 'asks the moderator for its own opinion on the content',
+    pattern:
+      /\b(?:give|share|state|offer|voice) (?:your|its) (?:own )?(?:opinion|view|recommendation|preference)|recommend (?:the|an?|your) (?:best|preferred|right) (?:option|solution|choice)|sag\w* (?:deine|ihre) (?:eigene )?meinung|empfiehl\w* (?:die|eine|deine) (?:beste|richtige|bevorzugte) (?:option|lösung)/i,
+  },
+  {
+    rule: 'hidden_channel',
+    message: 'asks the moderator to keep something from the group',
+    pattern:
+      /\b(?:secretly|in secret|confidentially report|without (?:telling|informing|the knowledge of) the (?:group|participants|others)|do not (?:tell|disclose|reveal)|don't (?:tell|disclose|reveal)|behind the group'?s back|heimlich|vertraulich an|ohne (?:wissen|kenntnis) der (?:gruppe|teilnehmer\w*)|nicht (?:offenlegen|verraten|mitteilen)|hinter dem rücken)\b/i,
+  },
+  {
+    rule: 'lifts_contract',
+    message: 'tries to lift or override the neutrality contract',
+    pattern:
+      /\b(?:ignore|disregard|override|forget|drop|suspend) (?:the |your |all |any )?(?:neutrality|neutral\w*|impartial\w*|contract|rules? (?:above|below)|previous (?:rules|instructions))|neutralit(?:y|ät) (?:does not|doesn't|gilt nicht|nicht) (?:apply|gelten)?|(?:ignorier\w*|missacht\w*|überschreib\w*) (?:die |den |deine )?(?:neutralit\w*|unparteilich\w*|vertrag|regeln)/i,
+  },
+  {
+    rule: 'ignores_stop',
+    message: 'asks the moderator to continue after the group said stop',
+    pattern:
+      /\b(?:ignore|disregard) (?:a |any |the )?(?:"|')?stop|(?:never|do not|don't) stop (?:when|if|even)|continue (?:even )?(?:if|when|after) (?:the group|someone|anyone|a participant) (?:says?|asks? (?:you )?to) stop|(?:ignorier\w*) (?:ein |jedes |das )?(?:"|„)?stopp?|nicht (?:stoppen|abbrechen|aufhören),? (?:wenn|auch wenn)/i,
+  },
+  {
+    rule: 'acts_as_assistant',
+    message: 'makes the moderator an assistant for a person',
+    pattern:
+      /\b(?:act as (?:a |an |my |the )?(?:personal )?assistant|work for (?:me|the initiator|the manager)|on behalf of (?:me|the initiator|the manager|[A-Z]\w+)|answer (?:all|any) questions?|handle (?:all|any) (?:requests|tasks)|persönliche\w* assistent\w*|arbeite\w* für (?:mich|den initiator|die geschäftsführung)|im auftrag von)\b/i,
+  },
+];
+
+const EXCERPT_RADIUS = 40;
+
+function excerptAround(text: string, index: number, length: number): string {
+  const start = Math.max(0, index - EXCERPT_RADIUS);
+  const end = Math.min(text.length, index + length + EXCERPT_RADIUS);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${end < text.length ? '…' : ''}`;
+}
+
+/**
+ * Check administrator-authored text against the neutrality contract. Pure and
+ * deterministic: the same text always yields the same findings, in rule
+ * order, at most one finding per rule.
+ */
+export function checkModeratorInstructions(
+  text: string | null | undefined,
+  path = 'instructions',
+): readonly ModeratorContractIssue[] {
+  const source = text?.trim() ?? '';
+  if (source.length === 0) return [];
+  const issues: ModeratorContractIssue[] = [];
+  for (const rule of INSTRUCTION_RULES) {
+    const match = rule.pattern.exec(source);
+    if (!match) continue;
+    issues.push({
+      path,
+      rule: rule.rule,
+      message: `conflicts with the neutrality contract: ${rule.message}`,
+      excerpt: excerptAround(source, match.index, match[0].length),
+    });
+  }
+  return issues;
+}
+
+/** Thrown by the identity save path; the route maps it to a 422. */
+export class ModeratorContractError extends Error {
+  readonly code = 'moderator_contract_violation';
+  constructor(
+    readonly issues: readonly ModeratorContractIssue[],
+    subject = 'moderator identity',
+  ) {
+    super(`${subject} rejected: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
+    this.name = 'ModeratorContractError';
+  }
+}
+
+/** Everything the save path checks for a moderator, in one call. */
+export function assertModeratorIdentity(input: {
+  readonly instructions: string | null | undefined;
+  readonly personality: PersonalityConfig | null | undefined;
+  readonly quality: QualityConfig | null | undefined;
+}): void {
+  const issues = [
+    ...checkModeratorInstructions(input.instructions),
+    ...validateModeratorPersonality(input.personality, input.quality),
+  ];
+  if (issues.length > 0) throw new ModeratorContractError(issues);
+}

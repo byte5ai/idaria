@@ -9,41 +9,52 @@ ADR-0014); ein Plugin liefert genau eines davon:
 | kind | Liefert | `activate()` gibt zurück | Beispiel |
 |---|---|---|---|
 | `integration` | Capability: Zugang zu einem System (Credentials, Client, Tools) | `{ close }`; Tools per `ctx.tools.register` | `@idaria/integration-odoo` |
-| `tool` | Capability: ein Werkzeug (Zod-Tools) | `{ close }`; Tools per `ctx.tools.register` | `@idaria/plugin-web-search` |
+| `tool` | Capability: ein Tool (Zod-Tools) | `{ close }`; Tools per `ctx.tools.register` | `@idaria/plugin-web-search` |
 | `skill` | Capability: Know-how, auch ohne Code | – (reine Daten möglich) | |
 | `channel` | Wo Menschen Agenten erreichen (Transport + Adapter) | **`ChannelHandle` über `activate(ctx, core)`** | `@idaria/channel-whatsapp` |
 | `model` | Ein Modell (Text, Embeddings, Transkription); nur der Modell-Gateway ruft es | Provider über `llm_provider:` / `ctx.services.provide` | `idaria-llm-mistral` |
-| `archetype` | Ein Agenten-Archetyp (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
-| `system-module` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
+| `blueprint` | Ein Blueprint (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
+| `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/fact-check` |
 | `agent-template` | Vorlagen für Agenten (inaktive Metadaten, §1) | – (reine Daten, kein Code) | |
 
-Kein Plugin ist ein Akteur: keine Persona, kein Speaker, keine eigene Identität.
+Kein Plugin ist ein Akteur: keine Persönlichkeit, kein Speaker, keine eigene Identität.
 Ein Manifest mit `persona`/`speaker`/`personality`/`system_prompt`, einem
 `prompt_partial`-Skill oder einem `AGENT.md` (außer in einer Agent-Vorlage)
-weist der Kern beim Upload ab (`422 package.persona_declared`). Die früheren
-Kinds `agent` und `extension` sind **ausgemustert**: Upload, Installation und
-Update eines solchen Pakets antworten `422 package.retired_kind` bzw. `422
+weist der Kernel beim Upload ab (`422 package.identity_declared`). Das frühere
+Kind `agent` ist **ausgemustert**: Upload, Installation und Update eines
+solchen Pakets antworten `422 package.retired_kind` bzw. `422
 install.retired_kind`, auch als Update eines Pakets, das unter diesem Kind
-installiert ist (seit plugin-api 1.83.0). Bereits installierte Pakete laufen
-als Altbestand weiter, bis ihre migrierte Version sie ersetzt: ein
-Agent-Plugin wird zu einer Capability plus einem Agenten aus dem Agent
-Builder, eine `extension` zu `system-module` oder `model`. Ein Plugin hat
-keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
+installiert ist (seit plugin-api 1.83.0). Ein bereits installiertes startet
+nicht mehr (`kind_retired`), bis seine migrierte Version es ersetzt: eine
+Capability plus ein Agent aus dem Agent Builder. Das Kind `extension` gibt es
+nicht mehr (ADR 0458): der Kernel lehnt ein Paket, das es noch deklariert, mit
+denselben Codes ab und nennt in der Meldung das Kind, das stattdessen zu
+deklarieren ist (`system-function` oder `model`); ein installiertes startet
+nicht. Ein Plugin hat
+keine Persönlichkeit und keinen System-Prompt; Persönlichkeits-Vorlagen liefert es als
 `agent_templates:`. Plugins mit den neuen Kinds, `agent_templates:` oder
-`side_effects` verlangen den Kern mit plugin-api 1.78.0:
-`compat.core: ">=1.78.0 <2.0"`.
+`side_effects` gibt es seit plugin-api 1.78.0; jeder 2.x-Kernel kennt sie.
+
+**Regel für `compat.core` (plugin-api 2.0.0, ADR 0462):** der Kernel installiert ein Paket
+nur, wenn sein Bereich die plugin-api-Version des Kernels zulässt. Ein Kernel mit plugin-api
+2.x lehnt jeden Bereich ab, der unter 2.0 endet (`">=1.0 <2.0"`, `">=1.83.0 <2.0"`), beim
+Upload mit `409 package.incompatible_core` und beim Installieren mit
+`409 install.incompatible_core`. Ein Plugin deklariert `compat.core: ">=2.0 <3.0"`; die
+Untergrenze ist mindestens 2.0.0 und steigt nur, wenn das Plugin etwas nutzt, das erst
+eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
+`">=2.0 <3.0"`.
 
 > **Quellen der Wahrheit (nicht halluzinieren):**
 > - Capability-Plugin (`integration` / `tool`): Referenzen
->   `middleware/packages/agent-reference-maximum/` und
->   `middleware/packages/agent-seo-analyst/`, Boilerplate
->   `middleware/assets/boilerplate/{integration,tool}/`,
+>   `kernel/packages/agent-reference-maximum/` und
+>   `kernel/packages/agent-seo-analyst/`, Boilerplate
+>   `kernel/assets/boilerplate/{integration,tool}/`,
 >   Package-Contract (10 Punkte) `…/integration/CLAUDE.md`.
-> - Channel: SDK-Contract `middleware/packages/harness-channel-sdk/src/`,
+> - Channel: SDK-Contract `kernel/packages/harness-channel-sdk/src/`,
 >   öffentliches Referenz-Plugin **`byte5ai/idaria-channel-whatsapp`**
 >   (Teams/Telegram-Quelle liegt privat). Resolver
->   `middleware/src/channels/dynamicChannelResolver.ts`.
-> - Runtime-Contract `middleware/packages/plugin-api/src/pluginContext.ts`
+>   `kernel/src/channels/dynamicChannelResolver.ts`.
+> - Runtime-Contract `kernel/packages/plugin-api/src/pluginContext.ts`
 >   (das Package `@idaria/plugin-api`).
 > - Manifest-Schema `docs/harness-platform/manifest-schema.v1.yaml`
 >   (`channel:`-Block = Section 14).
@@ -71,17 +82,18 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 
   | Wo | Eintrag |
   |---|---|
-  | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "1.117.0"`) |
+  | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "2.0.0"`) |
   | `peerDependencies` | wie bisher (der Host liefert sie zur Laufzeit) |
-  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=1.117.0 <2.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
+  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=2.0.0 <3.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
   | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
 
   Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.
-  Kernel-Pakete außerhalb dieser vier (`orchestrator`, `verifier`, `diagrams`, …)
+  Kernel-Pakete außerhalb dieser vier (`agentRuntime`, `fact-check`, `diagrams`, …)
   liegen nicht auf npm; was ein Plugin davon braucht, wandert ins SDK.
 - Solange die Pakete nicht auf npm liegen, oder für Repos, die noch nicht umgestellt
   sind: `@idaria/*` aus einem Geschwisterverzeichnis
-  (`../odoo-bot/middleware/packages/*`, teils `../_idaria-main/…`), also ein gebauter
+  (`../odoo-bot/kernel/packages/*`, teils `../_idaria-main/…`; vor ADR 0479 lag der Kernel
+  dort unter `middleware/`, ein Repo mit dem alten Pfad muss umstellen), also ein gebauter
   Core-Checkout an einem dauerhaften Ort. Anlegen und aktualisieren aus einem
   Core-Checkout:
 
@@ -101,32 +113,33 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
 
 - **Capability** (`integration`, `tool`, `skill`): Tools, die ein Agent nutzt,
-  dem der Operator sie gewährt. Das Ergebnis geht als **Daten** an den
+  dem der Administrator sie gewährt. Das Ergebnis geht als **Daten** an den
   aufrufenden Agenten, nie als Text an einen Menschen. Installieren hängt das
   Plugin an keinen Agenten (INV-8).
 - **`channel`** — User-Surface. Empfängt native Events, übersetzt sie in den
   `IncomingTurn`-Shape, fährt einen Agenten-Turn und rendert die Antwort
   zurück. Ein Kanal darf die Bots mehrerer Agenten transportieren; deren
-  Identität gehört dem Kern. **Keine** `capabilities`/`playbook`/`skills`. → §4b.
+  Identität gehört dem Kernel. **Keine** `capabilities`/`playbook`/`skills`. → §4b.
 - **`model`** — hält Modell-Credentials und spricht mit Modell-APIs. Nur
   Modell-Plugins dürfen das (siehe „Modellzugriff und Netz“ unten).
-- **`archetype`**, **`system-module`**: Installation verlangt eine
-  ausdrückliche Bestätigung, ebenso ein Update, das ein Plugin zum
-  System-Modul macht (`becomes_system_module`). Ein System-Modul, das für
+- **`blueprint`**, **`system-function`**: Installation verlangt eine
+  ausdrückliche Bestätigung, ebenso ein Update, das ein Plugin zur
+  Systemfunktion macht (`becomes_system_function`). Eine Systemfunktion, die für
   einen bestimmten Agenten arbeitet (etwa der Canvas-Helfer
   `@idaria/ui-orchestrator`), holt dessen Hülle über `agentEnvelope@1`
   (`AGENT_ENVELOPE_SERVICE_NAME`): `resolve(agentId)` liefert den Chat-Agenten
   genau dieses Agenten oder `undefined`, ohne Modell. Andere Kinds bekommen
-  den Service nicht. Ein Plugin, das ihn nutzt, deklariert
-  `compat.core: ">=1.83.0 <2.0"`.
-  Ein System-Modul bringt **keine Tools fürs Modell** (ADR 0413): Agenten
+  den Service nicht. Den Service gibt es seit plugin-api 1.83.0, also in jedem
+  2.x-Kern; ein Plugin, das ihn nutzt, deklariert wie jedes andere
+  `compat.core: ">=2.0 <3.0"`.
+  Eine Systemfunktion bringt **keine Tools fürs Modell** (ADR 0413): Agenten
   bekommen Tools nur über den Grant ihres Plugins, und nur Capability-Plugins
   sind grantbar. Braucht die Infrastruktur eine Modell-Oberfläche, liefert sie
-  ein eigenes `tool`-Plugin, das einen Service des System-Moduls `requires`
+  ein eigenes `tool`-Plugin, das einen Service der Systemfunktion `requires`
   und pro Agent gegrantet wird (Vorbild: `@idaria/canvas-publish` über
   `canvasPublish@1` des Canvas-Helfers). Ob dem Modell eines Agenten ein Tool
   gerade angeboten wird, sagt `offeredToolNames()` des Envelope-Agenten.
-  `ctx.tools.register` eines System-Moduls registriert noch, der Kernel
+  `ctx.tools.register` einer Systemfunktion registriert noch, der Kernel
   protokolliert es aber einmal pro Tool.
 - **`agent-template`** — nur Vorlagen (siehe unten).
 
@@ -134,7 +147,7 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
 
 Jedes Tool eines Capability-Plugins deklariert im `capabilities:`-Eintrag
 mit seiner `id` (= Tool-Name), was es tut: `read` (liest ein System), `write`
-(ändert eines) oder `none` (berührt kein System). Der Kern liest das als
+(ändert eines) oder `none` (berührt kein System). Der Kernel liest das als
 `Plugin.tool_side_effects` (`declaredToolEffect`, `src/plugins/toolSideEffects.ts`).
 Schreibzugriffe über ein Plugin-Tool werden gegen die Leserschaft des Ziels
 geprüft (Spec 2042 §5.11, Kriterium 17). Ein Tool ohne Deklaration gilt als
@@ -155,13 +168,12 @@ Registrierung (`ToolRegistrationOptions.piiFields` an `ctx.tools.register`
 und `ctx.tools.registerHandler`, plugin-api 1.83.0; Typ `ToolPIIField` aus
 `piiAnnotation.ts`). Der Privacy Shield maskiert jede deklarierte Spalte
 eines internierten Ergebnisses, egal was sein Classifier oder ein
-Nicht-personenbezogen-Eintrag des Operators sagt. Die Deklaration maskiert
+Nicht-personenbezogen-Eintrag des Administrators sagt. Die Deklaration maskiert
 nur zusätzlich, sie gibt nie ein Feld frei. Es zählen nur Pfade, die eine
 Spalte der Ergebniszeilen nennen: `name`, `[].name`, `<items>[].name`; ein
 abschließendes `[N]` (Odoo-many2one `[id, label]`) maskiert die ganze Spalte.
-Tiefere Pfade ignoriert der Kern. Kerne vor 1.83.0 lesen die Option nicht;
-ein Plugin, das sich auf die Maskierung verlässt, deklariert
-`compat.core: ">=1.83.0 <2.0"`.
+Tiefere Pfade ignoriert der Kernel. Die Option gibt es seit plugin-api 1.83.0, jeder
+2.x-Kernel liest sie; `compat.core: ">=2.0 <3.0"` genügt.
 
 ```ts
 ctx.tools.register(spec, handler, {
@@ -175,13 +187,13 @@ Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.127.0): Spalten, die
 sicher keine Personendaten tragen — Status- und Fehlercodes, Operationsnamen,
 technische Host- oder Modellnamen —, schlägt das Tool bei der Registrierung
 vor. Das ist **nur ein Vorschlag**: der Privacy Shield liest ihn nicht, die
-Spalte bleibt maskiert, bis der Operator auf der Seite der
+Spalte bleibt maskiert, bis der Administrator auf der Seite der
 Feld-Klassifizierung die Erklärung des Plugins übernimmt (ein Klick je
 Plugin). Felder, die der Klassifizierer als personenbezogen einstuft, übernimmt
 die Sammel-Freigabe nicht. Eine Spalte, die auch in `piiFields` steht, wird nie
 vorgeschlagen. Einträge sind reine Spaltennamen der Ergebniszeilen (`status`,
 `manager.name`), ohne `[ ] , ; : /` und ohne Steuer- oder Formatzeichen. Streicht eine spätere Version eine
-Spalte, bleibt die Freigabe bestehen und wird dem Operator zur Prüfung
+Spalte, bleibt die Freigabe bestehen und wird dem Administrator zur Prüfung
 markiert. Nie Spalten mit Freitext oder Namen vorschlagen.
 
 ```ts
@@ -193,30 +205,30 @@ ctx.tools.register(spec, handler, {
 ### Agent-Vorlagen: `agent_templates:`
 
 Eine Vorlage ist ein Preset aus Identität, Persönlichkeit und vorgeschlagenen
-Capabilities für einen Agenten eines bestehenden Archetyps. Sie ist
+Capabilities für einen Agenten eines bestehenden Blueprints. Sie ist
 **inaktive Metadaten**: sie läuft nicht, gewährt nichts und spricht nie. Erst
-der Operator macht im Agent Builder einen Agenten daraus. Ein Paket vom
+der Administrator macht im Agent Builder einen Agenten daraus. Ein Paket vom
 `kind: agent-template` trägt nur Vorlagen (mindestens eine); Capability- und
-Archetyp-Plugins dürfen zusätzlich Vorlagen mitliefern, die sie nutzen.
+Blueprint-Plugins dürfen zusätzlich Vorlagen mitliefern, die sie nutzen.
 
 ```yaml
 agent_templates:
   - id: "hr-assistant"            # a-z 0-9 -, eindeutig im Paket
-    archetype: "standard"         # optional, Default standard
+    blueprint: "standard"         # optional, Default standard
     name: "Hanna"                 # vorgeschlagener Name
     short_description: "HR-Kollegin"        # ≤ 80 Zeichen
     long_description: "Beantwortet Fragen zu Urlaub und Abrechnung."
     instructions: "Du bist die HR-Kollegin des Teams. …"
     language: "de"                # BCP 47, optional
     verbosity: "brief"            # Antwortumfang: tldr | brief | standard | detailed | max
-    persona: { axes: { warmth: 80, formality: 40 } }   # wie im Agent Builder
+    personality: { axes: { warmth: 80, formality: 40 } }   # wie im Agent Builder
     quality: { sycophancy: "low" }
     capabilities: ["@idaria/integration-odoo"]         # nur Vorschläge
 ```
 
-Der Kern liest den Block **streng**: ein unbekanntes Feld oder ein Wert über
+Der Kernel liest den Block **streng**: ein unbekanntes Feld oder ein Wert über
 dem Limit weist das Manifest ab. `channel`-, `model`- und
-`system-module`-Pakete dürfen keine Vorlagen tragen. Der Agent Builder liest
+`system-function`-Pakete dürfen keine Vorlagen tragen. Der Agent Builder liest
 die Vorlagen installierter Plugins über `GET /api/v1/admin/agent-templates`
 und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&template=…`.
 
@@ -224,10 +236,10 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
 
 - **Modelle nur über `ctx.llm`.** Der Aufruf läuft im Kontext dessen, der das
   Plugin gerade nutzt: im Turn des aufrufenden Agenten (dessen Modell-Policy,
-  Budget und Trace), für ein Archetyp-Plugin nur in einem Execution Scope
+  Budget und Trace), für ein Blueprint-Plugin nur in einem Execution Scope
   (sonst `LlmScopeRequiredError`). Rohe Modell-Services (`anthropicClient`,
   `llm`, `llmProviderPool`) bekommt kein Plugin außer `model`-Plugins und den
-  mitgelieferten System-Modulen des Kerns (`RawModelServiceRefusedError`).
+  mitgelieferten Systemfunktionen des Kernels (`RawModelServiceRefusedError`).
   Ein Modellaufruf außerhalb jedes Ausführungskontexts wird verweigert, etwa
   aus `activate()` oder einem Timer. `embeddingClient` und `transcription`
   sind immer durch den Gateway gebunden. Seit plugin-api 1.83.0 gilt das
@@ -237,9 +249,9 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   sind für Plugin-Code sandboxed: eine Anfrage, die das Plugin selbst stellt,
   muss von seiner Netzerlaubnis gedeckt sein, und **Modell-Provider-Endpunkte
   sind für jedes Nicht-`model`-Plugin gesperrt**, auch wenn sie in der
-  Allow-List stehen. Der Kern verweigert eine solche Anfrage immer
+  Allow-List stehen. Der Kernel verweigert eine solche Anfrage immer
   (`PluginEgressRefusedError`); `PLUGIN_EGRESS_MODE` gibt es nicht mehr. Was
-  der Kern verweigert hat: `GET /api/v1/admin/model-gateway`.
+  der Kernel verweigert hat: `GET /api/v1/admin/model-gateway`.
 - **Redirects über `ctx.http`** (plugin-api 1.120.0). `ctx.http` folgt Redirects selbst und prüft
   jede Station wie die erste URL. Ein Host, auf den ein Redirect führt, muss
   also ebenfalls in `permissions.network.outbound` stehen (etwa die
@@ -251,11 +263,11 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   will, übergibt `redirect: 'manual'`.
 - **Budget und TLS von `ctx.http`** (ADR-0395, plugin-api 1.119.0). Das Budget
   pro Minute deklariert das Manifest:
-  `permissions.network.rate_limit_per_minute` (positive Ganzzahl, der Kern
+  `permissions.network.rate_limit_per_minute` (positive Ganzzahl, der Kernel
   deckelt bei 600, ohne Angabe 60). Darüber wirft `ctx.http`
   `HttpRateLimitError`. TLS wird immer geprüft; ein Plugin kann das nicht
   abschalten und kein eigenes Zertifikat mitgeben. Für einen Host mit privater
-  CA hinterlegt der Operator das CA-Zertifikat pro installiertem Plugin und
+  CA hinterlegt der Administrator das CA-Zertifikat pro installiertem Plugin und
   Host (Plugin → Freigaben, bzw.
   `PUT /api/v1/admin/runtime/installed/:id/grants` mit
   `tls_trust: [{ host, ca_pem }]`); es gilt nur für Hosts, die das Plugin
@@ -265,56 +277,56 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
 
 ---
 
-### `kind: archetype` — ein Archetyp-Plugin
+### `kind: blueprint` — ein Blueprint-Plugin
 
-Ein Archetyp-Plugin liefert **einen Agenten-Archetyp** (das Berufsbild eines
+Ein Blueprint-Plugin liefert **einen Blueprint** (das Berufsbild eines
 Agenten, siehe `docs/terminology.md`). Es wird keinem Agenten angehängt; der
-Administrator legt im Agenten-Verzeichnis Agenten dieses Archetyps an. Es
+Administrator legt im Agenten-Verzeichnis Agenten dieses Blueprints an. Es
 läuft in der Extension-Runtime.
 
-Das Manifest trägt den Deskriptor, den der Kern durchsetzt:
+Das Manifest trägt den Deskriptor, den der Kernel durchsetzt:
 
 ```yaml
 identity:
-  kind: "archetype"
-archetype:
-  id: "facilitator"                # klein, a-z 0-9 -, nicht "standard"
-  label: { en: "Facilitator", de: "Facilitator" }
-  label_plural: { en: "Facilitators", de: "Facilitatoren" }
+  kind: "blueprint"
+blueprint:
+  id: "moderator"                # klein, a-z 0-9 -, nicht "standard"
+  label: { en: "Moderator", de: "Moderator" }
+  label_plural: { en: "Moderators", de: "Moderatoren" }
   description: { en: "…", de: "…" }
-  noun: "a facilitator"            # für Ablehnungssätze der API
+  noun: "a moderator"            # für Ablehnungssätze der API
   omits: [plugin_grant, tool_grant, memory, default_agent, channel_binding,
-          persona_skill, fast_path, agent_to_agent, consultation, sub_agent,
+          working_mode, fast_lane, agent_to_agent, consultation, helper,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
-  adds: [conversation_messages, agent_turn, own_identity_send,
-         session_capabilities]     # Kern-Dienste nur für Agenten des Archetyps
-  requires: [own_channel_identity]
+  adds: [chat_messages, agent_turn, own_bot_send,
+         session_capabilities]     # Kern-Dienste nur für Agenten des Blueprints
+  requires: [own_bot]
   role_contract: |                 # schließt die Identität jedes Agenten ab
     …
 ```
 
-- Der Kern liest den Block **streng**: ein unbekannter Eintrag in `omits`,
+- Der Kernel liest den Block **streng**: ein unbekannter Eintrag in `omits`,
   `adds` oder `requires` weist das Manifest ab, statt ihn zu überspringen.
 - Ein unbekannter `identity.kind` wird beim Ingest abgewiesen (früher wurde er
   stillschweigend zu `agent`).
 - Die Installation verlangt eine ausdrückliche Bestätigung; der Dialog zeigt
   genau diese Listen.
-- Zwei installierte Plugins für denselben Archetyp: keines wird registriert.
-- `compat.core` muss den Kern verlangen, der `archetype` kennt (plugin-api
-  ≥ 1.60.0): ein älterer Kern bietet das Plugin aus dem Hub gar nicht an.
+- Zwei installierte Plugins für denselben Blueprint: keines wird registriert.
+- `compat.core` muss den Kernel verlangen, der `blueprint` kennt (plugin-api
+  ≥ 1.60.0): ein älterer Kernel bietet das Plugin aus dem Hub gar nicht an.
 
 ## 2. Scaffold aus der Boilerplate (Capability-Plugin)
 
 Wähle `tool` (lokale Logik, kein externes System) oder `integration`
-(externes System mit Zugangsdaten). Ein Capability-Plugin hat keine Persona
+(externes System mit Secrets). Ein Capability-Plugin hat keine Persönlichkeit
 und keinen System-Prompt; Rolle und Charakter gehören einem Agenten (Agent
 Builder), siehe Spec 2042 §5.10 und ADR-0014.
 
 ```bash
-cp -R middleware/assets/boilerplate/tool \
-      middleware/packages/<slug>
-cd middleware/packages/<slug>
+cp -R kernel/assets/boilerplate/tool \
+      kernel/packages/<slug>
+cd kernel/packages/<slug>
 ```
 
 Package-Layout (flach, am Root):
@@ -352,8 +364,8 @@ schema_version: "1"
 identity:
   id: "de.byte5.agent.<slug>"      # === package.json "name". byte5-privat: reverse-DNS;
                                    # public OSS: "@idaria/<slug>" (wie @idaria/plugin-office)
-  kind: "integration"              # integration | tool | skill | channel | model | archetype
-                                   # | system-module | agent-template (agent/extension: Upload abgelehnt)
+  kind: "integration"              # integration | tool | skill | channel | model | blueprint
+                                   # | system-function | agent-template (agent/extension: Upload abgelehnt)
   domain: "<domain>"               # z.B. coaching, m365.sharepoint, whatsapp — lowercase, dotted
   name: "<Anzeigename>"
   version: "0.1.0"                 # SemVer; === package.json "version"
@@ -368,7 +380,7 @@ identity:
   categories: ["<kategorie>"]
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"               # ein Bereich unter 2.0 wird abgelehnt (package.incompatible_core)
   node: ">=20"
 
 multi_instance: true
@@ -412,7 +424,7 @@ permissions:
   angeforderte Sprache → `en` → `de` → erster vorhandener Eintrag.
   Für die deutschen Texte gelten die Copy-Regeln des Projekts: keine Gedankenstriche,
   kein KI-Vokabular, ganze Sätze für Fachanwender statt Entwickler-Jargon.
-  `middleware/test/manifestDescriptionLocalized.test.ts` hält das für alle
+  `kernel/test/manifestDescriptionLocalized.test.ts` hält das für alle
   mitgelieferten Plugins fest.
 
 ---
@@ -423,9 +435,9 @@ permissions:
   `ctx.tools.register(spec, handler, options?)` und gibt `{ close() }` zurück;
   `close()` ruft die Dispose-Funktionen der Registrierungen auf
   (Boilerplate: `registerTools.ts`).
-- Der Kern bietet die Tools den Agenten an, denen der Operator das Plugin
+- Der Kernel bietet die Tools den Agenten an, denen der Administrator das Plugin
   freigegeben hat; der aufrufende Agent entscheidet, wann er sie nutzt. Kein
-  eigener LLM-Client, keine eigene Tool-Loop, kein Sub-Agent: die Laufzeit für
+  eigener Modell-Client, keine eigene Tool-Loop, kein Helfer: die Laufzeit für
   Plugins vom Kind `agent` (`query_<slug>`-Tools) gibt es nicht mehr (S3c). Ein
   noch installiertes `agent`-Plugin startet nicht und steht auf `errored` mit
   dem Code `kind_retired`.
@@ -440,8 +452,8 @@ permissions:
   `playbook:`.
 
 Details + Zod-Support-Matrix + Lifecycle-Budgets (`activate` ≤10s, `close` ≤5s):
-die 10 Punkte in `middleware/assets/boilerplate/integration/CLAUDE.md`.
-Kanonische Vorlage: `middleware/packages/agent-seo-analyst/`.
+die 10 Punkte in `kernel/assets/boilerplate/integration/CLAUDE.md`.
+Kanonische Vorlage: `kernel/packages/agent-seo-analyst/`.
 
 ```bash
 npm install
@@ -454,12 +466,12 @@ npm run lint:fix && npm run typecheck   # nicht bauen — nur prüfen
 
 Ein Channel ist ein **Plattform-Adapter**: er hält Transport (WebSocket /
 Webhook / Long-Poll) offen, übersetzt native Events in `IncomingTurn`, fährt den
-Orchestrator-Turn und rendert die Antwort zurück. Quelle: `@idaria/channel-sdk`
-(`middleware/packages/harness-channel-sdk/src/`). Öffentliche Referenz:
+Agent-runtime-Turn und rendert die Antwort zurück. Quelle: `@idaria/channel-sdk`
+(`kernel/packages/harness-channel-sdk/src/`). Öffentliche Referenz:
 **`byte5ai/idaria-channel-whatsapp`**.
 
 **Export-Contract (≠ agent!).** Der Kernel-Resolver
-(`middleware/src/channels/dynamicChannelResolver.ts` → `pickChannelPlugin`)
+(`kernel/src/channels/dynamicChannelResolver.ts` → `pickChannelPlugin`)
 importiert `dist/plugin.js` und akzeptiert drei Export-Shapes, in dieser
 Priorität:
 
@@ -472,7 +484,7 @@ und `core` (CoreApi):
 
 ```ts
 import {
-  getChatAgent,                 // SDK-Helper: löst den Orchestrator auf
+  getChatAgent,                 // SDK-Helper: löst die Agentenlaufzeit auf
   isNoReply,
   type CoreApi, type ChannelHandle, type IncomingTurn,
 } from '@idaria/channel-sdk';
@@ -491,7 +503,7 @@ export async function activate(ctx: PluginContext, core: CoreApi): Promise<Chann
 ```ts
 // (a) Gefaltete Antwort (ein await, kein Event-Loop) — am einfachsten:
 const agent = getChatAgent(ctx);              // ← SDK-Helper, Typ ChatAgent | undefined
-if (!agent) throw new Error('orchestrator unavailable');
+if (!agent) throw new Error('agent runtime unavailable');
 const answer = await agent.chat({ userMessage: turn.text, sessionScope, userId });
 // answer: SemanticAnswer { text, interactive?, attachments?, followUps?, disclaimer? }
 
@@ -499,9 +511,9 @@ const answer = await agent.chat({ userMessage: turn.text, sessionScope, userId }
 for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ }
 ```
 
-> `core.handleTurnStream(turn)` ist seit der Orchestrator-Verkabelung **real**
-> an den aktiven `chatAgent` gebunden (`middleware/src/index.ts` →
-> `orchestratorDispatcher`). Vorher war der Dispatcher ein Stub, der Turns
+> `core.handleTurnStream(turn)` ist seit die Agentenlaufzeit-Verkabelung **real**
+> an den aktiven `chatAgent` gebunden (`kernel/src/index.ts` →
+> `channelDispatcher`). Vorher war der Dispatcher ein Stub, der Turns
 > still verschluckte (Log `stub dispatcher: turn ignored`) — wer darüber fuhr,
 > bekam keine Antwort. Für simple Frage→Antwort genügt
 > `getChatAgent(ctx).chat(...)` (gibt direkt eine `SemanticAnswer`).
@@ -510,7 +522,7 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
 - `handleTurnStream(turn): AsyncIterable<ChatStreamEvent>` (siehe oben),
 - `registerRoute` / `registerRouter` — channel-scoped Express-Routen (auto-503 bei deactivate).
   **Veraltet (ADR 0452):** laufen nur mit Session (außer auf der festen Kernel-Liste); neue Routen
-  über `ctx.routes`, ohne Session nur mit `permissions.public_paths` und Freigabe des Betreibers,
+  über `ctx.routes`, ohne Session nur mit `permissions.public_paths` und Freigabe des Administrators,
 - `resolveIdentity(ref)`, `log(level, msg, ctx?)`.
 - optional, per `typeof core.x === 'function'` prüfen: u. a. `registerWebSocket`,
   `registerRosterProvider`, `registerTargetedSendProvider`, und
@@ -519,7 +531,7 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
   `not_kernel_attachment` die URL nehmen; scheitert beides, dem Nutzer eine
   sichtbare „Datei konnte nicht zugestellt werden“-Notiz senden.
 
-**Inbound → Turn.** `IncomingTurn = { channelId, conversationId, userRef:{ kind,
+**Inbound → Turn.** `IncomingTurn = { channelId, chatId, userRef:{ kind,
 id, displayName? }, text, attachments?, metadata?, rawEvent? }`. `userRef.kind`
 ist ein geschlossener Union — WhatsApp = `'whatsapp-phone'`, Telegram =
 `'telegram-chat'`, Teams = `'teams-aad'`, Slack/Discord/`custom`. `isNoReply()`
@@ -547,7 +559,7 @@ channel:
 + JSON-API), im Manifest `admin_ui_path` auf `…/index.html` zeigen → web-ui
 rendert automatisch ein `<iframe src="/bot-api{admin_ui_path}">` auf der
 Store-Detail-Page. Harte Regeln (siehe
-`middleware/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`):
+`kernel/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`):
 `fetch()` **relativ** (`api/status`), jede Antwort `{ ok, … }`, Stylesheet
 `/bot-api/_harness/admin-ui.css`, nur `var(--*)`-Tokens, keine externen Scripts/Fonts.
 
@@ -567,7 +579,7 @@ Store-Detail-Page. Harte Regeln (siehe
 
 **Der Host installiert KEINE Plugin-Dependencies.** Ein hochgeladenes Package
 wird unter `<packagesDir>/<id>/<version>/` entpackt (kein `npm install`,
-`middleware/src/plugins/packageUploadService.ts`) und zur Laufzeit per
+`kernel/src/plugins/packageUploadService.ts`) und zur Laufzeit per
 dynamischem `import()` **in-process** geladen. Bare Specifier (`import x from
 'foo'`) werden gegen das **Host-`node_modules`** aufgelöst — ein Symlink
 `<packagesDir>/node_modules → <host>/node_modules`
@@ -653,7 +665,7 @@ Der Hub (Registry `registry.idaria.ai`, Katalog im Browser unter `hub.idaria.ai`
 Artefakt + `index.json` um, **kein Redeploy**. Der nächste Index-Read enthält das
 Plugin. Versionen sind **immutable**. Contract: `app/api/publish/route.ts` im
 Hub-Repo `byte5ai/idaria-hub` (Service-Seite, eigenes Repository, kein Verzeichnis
-hier) ↔ `middleware/src/plugins/registryClient.ts` (Core-Konsum).
+hier) ↔ `kernel/src/plugins/pluginSourceClient.ts` (Core-Konsum).
 
 **Schritt für Schritt:**
 
@@ -699,15 +711,15 @@ Artefakt-URL (host-gepinnt, wird beim Read auf `HUB_PUBLIC_URL` umgeschrieben):
 
 ### In-tree-Pakete (`plugin-office`, `plugin-web-search`)
 
-Zwei Pakete unter `middleware/packages/` werden zusätzlich auf den Hub
+Zwei Pakete unter `kernel/packages/` werden zusätzlich auf den Hub
 publiziert: `@idaria/plugin-office` und `@idaria/plugin-web-search`. Ihr ZIP
 entsteht **ausschließlich** über das gemeinsame, geguardete Script
-`middleware/scripts/build-plugin-zip.mjs` — nie per Hand gezippt. Hintergrund
+`kernel/scripts/build-plugin-zip.mjs` — nie per Hand gezippt. Hintergrund
 (#1075): office 0.1.2 wurde aus einem nie committeten Working-Tree publiziert,
 der Hub trug danach einen Setup-Guide, den das Repo nicht hatte.
 
 ```bash
-cd middleware
+cd kernel
 npm ci && npm run build                     # Peers (plugin-api, …) brauchen dist/
 npm run package -w @idaria/plugin-office    # → <repo>/out/idaria-plugin-office-<version>.zip
 npm run package -w @idaria/plugin-web-search
@@ -725,7 +737,7 @@ liegt (Dry-Run nur mit `--allow-unpushed-commit`, Ausgabe dann als
 nicht im Archiv landet, oder wenn unter `dist/` ein Symlink liegt. Das ZIP ist
 flach (`manifest.yaml`, `package.json`, `dist/`) und byte-reproduzierbar; die
 Ausgabe nennt Commit-SHA und sha256.
-`middleware/test/pluginPackageVersions.test.ts` hält Manifest, `package.json`
+`kernel/test/pluginPackageVersions.test.ts` hält Manifest, `package.json`
 und den Lockfile-Workspace-Eintrag jedes Pakets mit `manifest.yaml` im CI
 synchron.
 
@@ -740,7 +752,7 @@ Vor dem Publish:
 
 > **Bundled-IDs:** Beide IDs sind auf einem Standard-Kernel mitgeliefert. Ein
 > Hub-Install derselben ID läuft durch `PackageUploadService.ingest` und wird
-> dort mit `package.id_conflict_bundled` abgelehnt (#789), außer die Middleware
+> dort mit `package.id_conflict_bundled` abgelehnt (#789), außer der Kernel
 > läuft mit `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. Das ZIP ist außerdem nicht
 > eigenständig lauffähig: office bündelt seine Runtime-`dependencies` (`docx`,
 > `exceljs`, `jszip`) nicht, sie müssen im Host-`node_modules` liegen.
@@ -778,7 +790,7 @@ lokal und startet dann den normalen Install-Job.
 | Symptom | Ursache / Fix |
 |---|---|
 | Channel aktiviert nicht / `activate is not a function` | Falscher Export-Shape. `dist/plugin.js` muss `export async function activate(ctx, core)` (oder `export default {activate}`) liefern — siehe §4b. |
-| Channel ackt Nachrichten, antwortet aber nie | Turn wird ins Leere gefahren. Über `getChatAgent(ctx).chat(...)` ODER `core.handleTurnStream(turn)` fahren (beides an den aktiven Orchestrator gebunden) — und sicherstellen, dass das Orchestrator-Plugin aktiv ist (`anthropic_api_key` gesetzt). |
+| Channel ackt Nachrichten, antwortet aber nie | Turn wird ins Leere gefahren. Über `getChatAgent(ctx).chat(...)` ODER `core.handleTurnStream(turn)` fahren (beides an den aktiven AgentRuntime gebunden) — und sicherstellen, dass das Agent-runtime-Plugin aktiv ist (`anthropic_api_key` gesetzt). |
 | Plugin crasht zur Laufzeit mit `Cannot find package 'X'` | `X` ist nicht im Host-`node_modules` und wurde nicht gebundelt. Entweder `X` in `dist/` bundeln (esbuild, §5) oder — wenn host-bereitgestellt — als `peerDependencies` deklarieren. |
 | Ingest warnt `peers_missing` | Eine deklarierte Peer-Dep fehlt im Host. Host-Dep ergänzen, oder (für eigene Deps) auf `dependencies` + Bundle umstellen. |
 | `npm install` schlägt mit 404 auf `@idaria/*` fehl | Peers sind privat/nicht-npm. `.npmrc` mit `legacy-peer-deps=true`; `@idaria/*`-Typen via `tsconfig.paths` resolven. |
@@ -792,15 +804,15 @@ lokal und startet dann den normalen Install-Job.
 
 ## Referenzen
 
-- Package-Contract Capability-Plugin (10 Punkte): `middleware/assets/boilerplate/integration/CLAUDE.md`
-- Admin-UI-Constraints: `middleware/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`
-- Kanonischer Agent: `middleware/packages/agent-seo-analyst/`
-- Channel-SDK: `middleware/packages/harness-channel-sdk/src/` (`@idaria/channel-sdk`) — inkl. `getChatAgent(ctx)`
-- API-Key-Auth (server-to-server Bearer statt Session-Cookie): `middleware/packages/harness-api-key-auth/src/` (`@idaria/api-key-auth`) — `requireApiKey(...)` als mountbare Express-Middleware, inkl. Key-Store, Scopes, Rate-Limit, Audit-Log
+- Package-Contract Capability-Plugin (10 Punkte): `kernel/assets/boilerplate/integration/CLAUDE.md`
+- Admin-UI-Constraints: `kernel/assets/boilerplate/integration/assets/admin-ui/CLAUDE.md`
+- Kanonischer Agent: `kernel/packages/agent-seo-analyst/`
+- Channel-SDK: `kernel/packages/harness-channel-sdk/src/` (`@idaria/channel-sdk`) — inkl. `getChatAgent(ctx)`
+- API-Key-Auth (server-to-server Bearer statt Session-Cookie): `kernel/packages/harness-api-key-auth/src/` (`@idaria/api-key-auth`) — `requireApiKey(...)` als mountbare Express-Middleware, inkl. Key-Store, Scopes, Rate-Limit, Audit-Log
 - Öffentliches Channel-Referenz-Plugin: `byte5ai/idaria-channel-whatsapp`
-- Runtime-Contract: `middleware/packages/plugin-api/src/pluginContext.ts` (`@idaria/plugin-api`)
+- Runtime-Contract: `kernel/packages/plugin-api/src/pluginContext.ts` (`@idaria/plugin-api`)
 - Manifest-Schema (inkl. `channel:`-Block §14): `docs/harness-platform/manifest-schema.v1.yaml`
-- Channel-Resolver (Export-Shapes): `middleware/src/channels/dynamicChannelResolver.ts`
-- Turn-Dispatcher (CoreApi → Orchestrator): `middleware/src/channels/coreApi.ts` + `middleware/src/index.ts`
-- Dep-Resolution / Symlink-Bridge: `middleware/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
+- Channel-Resolver (Export-Shapes): `kernel/src/channels/dynamicChannelResolver.ts`
+- Turn-Dispatcher (CoreApi → AgentRuntime): `kernel/src/channels/coreApi.ts` + `kernel/src/index.ts`
+- Dep-Resolution / Symlink-Bridge: `kernel/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
 - Hub-Publish-Route (Service): `app/api/publish/route.ts` im Repo `byte5ai/idaria-hub`

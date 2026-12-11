@@ -532,9 +532,9 @@ export class Supervisor extends EventEmitter {
       HOST: '127.0.0.1',
       // Tells the kernel it is the desktop app's own kernel. Together with the
       // loopback HOST above — and only together with it — the first-user setup
-      // wizard opens without the operator setup token every server install
+      // wizard opens without the administrator setup token every server install
       // needs: nothing off this machine can reach the kernel, and the person
-      // at the keyboard is the operator. Set after `...process.env` on
+      // at the keyboard is the administrator. Set after `...process.env` on
       // purpose: this is a fact about how the shell runs the kernel, not a
       // preference an inherited value may override.
       IDARIA_DESKTOP_EMBEDDED: 'true',
@@ -561,11 +561,11 @@ export class Supervisor extends EventEmitter {
       // master key; the kernel fail-hards in production without it. Missing
       // here = dead fresh install (found the hard way on v0.115.0).
       CREDENTIAL_KEYCHAIN_KEY: credentialKeychainKey(),
-      // Core migrations (#802): the orchestrator's default path walk assumes
+      // Core migrations (#802): the agent runtime's default path walk assumes
       // the monorepo/Docker layout and lands in `node_modules/migrations` in
       // the packaged app — second fresh-install killer found on v0.115.0.
       // The explicit override removes the guesswork entirely.
-      MULTI_ORCH_MIGRATIONS_DIR: path.join(kernelCwd(), 'migrations'),
+      CORE_MIGRATIONS_DIR: path.join(kernelCwd(), 'migrations'),
       ...packagedPackagesEnv(packagedRuntime()),
       ...packagedVersionEnv(packagedRuntime()),
       PLATFORM_DATA_DIR: platformDataDir(),
@@ -605,7 +605,7 @@ export class Supervisor extends EventEmitter {
       // `/api/v1/*` — so the callback would 404 and every MCP OAuth connect
       // would die on the last hop. Unlike the Entra callback, this one CAN be
       // served over the UI origin, so keep it there and prefix it so the
-      // rewrite forwards it (pattern from `middleware/.env.example`).
+      // rewrite forwards it (pattern from `kernel/.env.example`).
       MCP_OAUTH_REDIRECT_URI: `http://127.0.0.1:${uiPort}/bot-api/v1/operator/mcp-oauth/callback`,
       // Follow-up, same class of bug, deliberately NOT fixed here: the
       // Conductor webhook base and the Teams reader also derive from

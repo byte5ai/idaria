@@ -2,21 +2,22 @@
 
 <!-- Part 8 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/pluginDataInventory.ts`, `…/pluginDataAttribution.ts`,
+**Code:** `kernel/src/platform/pluginDataInventory.ts`, `…/pluginDataAttribution.ts`,
 `…/pluginDataMigrationScan.ts`, `…/pluginDataCatalogReads.ts`, `…/pluginDataPurge.ts`,
 `…/pluginDataStatements.ts`, `…/pluginDataObjects.ts`, `…/pluginDataMemory.ts`, `…/pluginKeptData.ts`,
-`…/pluginDataPreviewToken.ts`, `middleware/src/routes/pluginData.ts`,
-`middleware/src/routes/runtimeGrantsExistingData.ts`, `middleware/src/routes/install.ts`
+`…/pluginDataPreviewToken.ts`, `kernel/src/routes/pluginData.ts`,
+`kernel/src/routes/runtimeGrantsExistingData.ts`, `kernel/src/routes/install.ts`
 **Decisions:** [ADR-0425](../adr/0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md) plugin data outlives the
-uninstall
+uninstall,
+[ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0474](../adr/0474-what-the-store-is-fed-from-is-a-source-in-code.md) plugin source and MCP source in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code, [ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code, [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## What belongs to a plugin
 
 <a id="plg-98"></a>**PLG-98** — Uninstalling keeps a plugin's data; deleting it is a separate, previewed,
-audited operator action. Attribution is by evidence, never by name prefix alone: a relation belongs to
+audited administrator action. Attribution is by evidence, never by name prefix alone: a relation belongs to
 plugin X only if (a) it is X's manifest ledger; (b) a migration file of X's package that X's own ledger
 records as applied creates it (`CREATE TABLE | VIEW | MATERIALIZED VIEW | SEQUENCE`; ledger read inside
-the purge transaction; for a plugin with its own database only `public.<name>`); (c) it is X's archetype
+the purge transaction; for a plugin with its own database only `public.<name>`); (c) it is X's blueprint
 schema or role; (d) it is in `PLUGIN_OWNED_KERNEL_RELATIONS[X]` (rows only); or (e) X's stored person-data
 declaration names it ([PLG-108](plugin-platform-purge.md#plg-108)). Kernel relations are never
 attributed or includable. Migration scanning masks comments, string literals and dollar-quoted bodies,
@@ -36,24 +37,24 @@ namespace with no known id is purged by naming an id that folds to it; only incl
 Known deviation: see [#2815](https://github.com/byte5ai/idaria/issues/2815). Without the package: `package_missing`. Runtime-created tables are found only through a declaration.
 Known ids: catalog, installed registry, `plugin_sql_grants`, built-in opt-outs, owned-kernel-table keys,
 stored declarations; if any source is unreadable the inventory is `known_ids_incomplete` and a purge is
-refused (`503 plugin_data.known_ids_incomplete`). An archetype schema shared by another id that folds to
+refused (`503 plugin_data.known_ids_incomplete`). A blueprint schema shared by another id that folds to
 the same names is not dropped.
 *Source: ADR 0425 D1; ADR 0426 D2.*
 
 <a id="plg-100"></a>**PLG-100** — Deletion: attributed tables, views and sequences are dropped without
-`CASCADE` (ledger included); the archetype schema with `DROP SCHEMA … CASCADE`, then `DROP OWNED BY` and
+`CASCADE` (ledger included); the blueprint schema with `DROP SCHEMA … CASCADE`, then `DROP OWNED BY` and
 `DROP ROLE` for `idaria_plg_<folded>_rt` and `_mig` (without `CREATEROLE` nothing is deleted, `503
 plugin_data.database_rights_missing`); before that `pg_depend` is read, and an outside object depending
 on the schema, an object the roles own outside it, or a role holding objects or rights in another
 database refuses the purge (`dependent_objects`). Plugin-owned kernel tables are emptied with one
 `TRUNCATE a, b, …` without `CASCADE` (an outside table referencing one refuses); the tables stay.
-Archetype plugins are flagged: their agents stay disabled and their process data goes. Row counts are
+Blueprint plugins are flagged: their agents stay disabled and their process data goes. Row counts are
 exact under a 2,000 ms timeout, else estimated from `reltuples` and marked "≈"; listings, the install
 hint and the grant check use estimates and skip the memory scan.
 *Source: ADR 0425 D1.*
 
 <a id="plg-101"></a>**PLG-101** — Memory trees `/memories/agents/<id>` (and the legacy prefix),
-`/memories/orchestrators/<every slug>/plugins/<id>` and claimed top-level trees (with their claim records)
+`/memories/private/<every slug>/plugins/<id>` and claimed top-level trees (with their claim records)
 are deleted recursively after the SQL commit, kept if the plugin was installed meanwhile; an invalid claim
 name is skipped (`memory_tree_invalid`). Object files behind plugin-owned rows (`teams_attachments.storage_key`)
 are collected in the transaction and deleted after the commit (memory first, then objects), best effort,
@@ -67,9 +68,9 @@ knowledge-graph entities and facts, secrets (uninstall deletes them), persons (u
 ## Routes and procedure
 
 <a id="plg-102"></a>**PLG-102** — Three session routes on `/api/v1/admin/runtime`: `GET /plugin-data` lists
-uninstalled known ids with leftovers (own-prefix relations, ledger, archetype schema or roles, owned
+uninstalled known ids with leftovers (own-prefix relations, ledger, blueprint schema or roles, owned
 rows, memory trees, unattributed relations, stored declarations) and unaccounted `plg_` names, each with an
-estimate summary (`estimated_rows`, `rows_estimated: true`, `has_archetype`, `owned_rows`,
+estimate summary (`estimated_rows`, `rows_estimated: true`, `has_blueprint`, `owned_rows`,
 `memory_trees`). `GET /plugin-data/:id` returns the inventory (also for installed plugins, read-only) and,
 for a plugin not installed, a `previewToken`: an HMAC (key = HMAC-SHA256 of the session signing key,
 `idaria/plugin-data-preview/v1`) over id, selection (attributed inventory plus exactly the included
@@ -92,7 +93,7 @@ expired); `include_invalid`, `other_plugin_installed`, `installed`, `sql_granted
 *Source: ADR 0425 D2; ADR 0426 D2.*
 
 <a id="plg-104"></a>**PLG-104** — The purge and the migration runner take a second advisory lock per plugin
-namespace (namespace 4421, keyed by `hashtext` of the archetype schema name, the archetype setup lock)
+namespace (namespace 4421, keyed by `hashtext` of the blueprint schema name, the blueprint setup lock)
 before the ledger lock (4420); only the user purge's plugin layer holds several plugins' locks. The
 "not installed" recheck inside the transaction is best effort (`installed.json` is not transactional).
 All SQL runs in one transaction (lock wait 2,000 ms, statement 30,000 ms); migration files and memory are
@@ -108,7 +109,7 @@ stable code; a connection whose `ROLLBACK` or `COMMIT` failed is destroyed; a fa
 
 <a id="plg-105"></a>**PLG-105** — `PUT /installed/:id/grants` with `sql: true` and no SQL grant on record
 answers `409 runtime.sql_existing_data` with a summary while leftover database data exists (attributed,
-unattributed and outside-prefix relations, archetype schema or roles, owned rows, declared tables; not
+unattributed and outside-prefix relations, blueprint schema or roles, owned rows, declared tables; not
 contested ones or ones under an installed plugin's prefix), unless the body says `adopt_existing_data:
 true`, recorded as `after.sql.adopted_existing_data`; unreadable state is `503
 runtime.sql_existing_data_unreadable`. Bundled plugins on the dated SQL ramp adopt old rows unasked
@@ -132,14 +133,54 @@ switches ask nothing; without a memory store there is no memory to adopt. `lifec
 deprecated: accepted, never evaluated, one notice per plugin and process. Known deviation: see [#2810](https://github.com/byte5ai/idaria/issues/2810).
 *Source: ADR 0441 D1–D6; ADR 0425 D5.*
 
-<a id="plg-107"></a>**PLG-107** — Accepted by the owner: data stays until an operator deletes it, so an
-operator who only uninstalls keeps personal data; a contested relation's rows can attach to a new
+<a id="plg-107"></a>**PLG-107** — Accepted by the owner: data stays until an administrator deletes it, so an
+administrator who only uninstalls keeps personal data; a contested relation's rows can attach to a new
 installation unasked; the purge does not reach graph entities and facts; memory and files go outside the
 SQL transaction; attribution needs the package and the ledger in the database; contested relations need
-manual database work; including an unattributed relation rests on the operator's judgement; without
-Postgres plugin memory cannot be purged here; an archetype plugin's agents remain disabled without process
-data; without `CREATEROLE` an archetype plugin's data cannot be purged; authors cannot ask for their data to
+manual database work; including an unattributed relation rests on the administrator's judgement; without
+Postgres plugin memory cannot be purged here; a blueprint plugin's agents remain disabled without process
+data; without `CREATEROLE` a blueprint plugin's data cannot be purged; authors cannot ask for their data to
 go with the plugin; a plugin with owned kernel tables and a SQL grant is asked twice; the check and the
 activation leave a gap (narrowed by the configure re-check); a memory store not yet published reads as no
 memory; an unreadable store blocks the install.
 *Source: ADR 0425; ADR 0441.*
+
+## Stored names after the glossary renames
+
+<a id="plg-135"></a>**PLG-135** — Stored plugin configuration outside SQL is rewritten before any plugin boots, in
+this order (`src/index.ts`): `migrateSafetyPluginFiles` (the ids of `@idaria/plugin-privacy-shield` and
+`@idaria/fact-check` in `installed.json`, the built-in opt-out marks and the vault scopes, the fact check's setup
+keys, every stored `_privacy_mode`); `rewriteAdminNamesInInstalledRegistry` (`origin: 'admin'`,
+`ai_disclosure_admin_note`); then, after the installed registry loaded, `rewriteFastLaneStoredConfig` (`fast_lane_*`)
+and `rewriteChatStoredConfig` (`ai_disclosure_frequency: per_chat`). The config keys the kernel seeded for
+`@idaria/orchestrator` are moved before its activation (`src/plugins/agentRuntimeConfigKeys.ts`). Every step is
+idempotent, a value already stored under the new name wins, and nothing is read under two names afterwards. Each
+exists because dropping the old value would change behaviour without a word: an empty deny-list, a fact check
+no longer enforcing, a lost disclosure note, a fast lane back on, another disclosure frequency. Accepted: a
+rolled-back kernel does not read the rewritten file ([DOC-31](product-docs.md#doc-31)).
+Tested by: `test/preBootstrapRewriteOrder.test.ts` › one old-shaped file comes out with every new name, and no value is lost · a second run of the whole sequence changes nothing · the kernel runs the steps in this order, all before the plugins boot
+Tested by: `test/safetyPluginRename.test.ts` › an enforcing fact check still enforces: the seeder does not replace it and the plugin publishes enforce
+Tested by: `test/adminRegistryNamesRewrite.test.ts` › is idempotent: a second run finds nothing and does not write the file
+Tested by: `test/agentRuntimeConfigKeyMove.test.ts` › an old-shaped configuration keeps every value under the new key, and the old keys are gone
+*Source: ADR 0468; ADR 0469; ADR 0475; ADR 0476; ADR 0477; ADR 0478.*
+
+<a id="plg-136"></a>**PLG-136** — What the store is fed from is a plugin source in code: `PluginSourceClient`,
+`PluginSourceConfigStore`, routes `/api/v1/admin/plugin-sources` and `/install/source/:id`, fields `sources`,
+`plugin.source`, `sourceName`, codes `plugin_source.*`, `source_install.*`, `source_config.*`, settings key
+`plugin_source.list`, environment `PLUGIN_SOURCES` and `PLUGIN_SOURCE_FETCH_TIMEOUT_MS`. Bare `source` is not
+used: it has too many meanings. "Registry" stays for the installed-plugin, service, tool, route, channel, sandbox,
+agent and model registries. Core migration `0159_plugin_and_mcp_sources.sql` moves `platform_settings`
+`registry.list` to `plugin_source.list`; `movePluginSourceListSetting` moves it again before the first-boot seed
+(core migrations run with the agent runtime's activation and the seed can come first), so an updated instance keeps
+its private sources; `rewriteUploadedBySourcePrefix` turns `uploaded_by` `registry:<name>` into `source:<name>` in
+the upload index. A set `REGISTRY_URLS` or `REGISTRY_FETCH_TIMEOUT_MS` stops `loadConfig` with the new name
+(`src/retiredPluginSourceEnv.ts`). Frozen: the hub wire format (`/registry/index.json`, its top-level key
+`registry`, `/registry/mcp-catalog.json`), the hosts `registry.idaria.ai` and `hub.idaria.ai` with the proper name
+"idaria Hub", and the vault owner `__registries__` (moving it means moving stored tokens in every instance vault).
+Audit rows written before keep `registry.*` actions, so an audit query asks for both. The MCP side is
+[MCP-50](mcp-catalog.md#mcp-50). Accepted: no rollback across the migration. Tests:
+`pluginSourceStoredNames.test.ts` ("an old-shaped list is found by the store, and the seed does not replace it with
+the public default", "the kernel config does not load while one is set, and loads without it", "the hub wire format:
+the index path, its top-level key and the catalog path"), `pluginSourceVocabularyGuard.test.ts` ("the vault owners
+and the hub wire format are spelled where the kernel reads them"), `sourceRenameMigration.pg.test.ts`.
+*Source: ADR 0474.*

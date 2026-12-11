@@ -1,4 +1,4 @@
-# 0106 — Operator sessions: a stateless signed cookie, one evaluation function, revocation by a per-user version
+# 0106 — Administrator sessions: a stateless signed cookie, one evaluation function, revocation by a per-user version
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); renewal with an
@@ -7,13 +7,13 @@
 
 ## Context
 
-An operator signs in to the admin UI through a login provider, and from then on every `/api`
+An administrator signs in to idaria Admin through a login provider, and from then on every `/api`
 request, every channel WebSocket and every plugin admin router has to decide whether that sign-in
 still stands. idaria started with a stateless signed cookie, which no server can end early, and
 which a renewal chain could keep alive forever. The drivers: no session table, since a kernel
 without Postgres must still verify a cookie; "signed out" holds on every replica from the next
 request on; a stolen cookie cannot live forever through renewals; every consumer reaches the same
-verdict; a database blip does not sign every operator out. How does a stateless session stay
+verdict; a database blip does not sign every administrator out. How does a stateless session stay
 bounded, revocable and identical for every consumer?
 
 ## Considered Options
@@ -38,7 +38,7 @@ The session is a signed cookie (`HttpOnly`, `SameSite=Lax`) valid for a 4-hour w
 evaluation decides whether a session stands, and every consumer uses it: the API gate, plugin
 routes and `ctx.operatorAuth`, the channel WebSocket and its open-socket re-checks, and renewal.
 Each user has a session version, carried in the token; the session stands only while the user row
-exists, is active, is the same row, and still has that version, with no cache. Sign-out, an admin
+exists, is active, is the same row, and still has that version, with no cache. Sign-out, an administrator
 password reset and disabling the account bump the version together with the change, and deleting
 the user ends its sessions. Renewal happens only on an explicit request, re-checks the principal
 and fails closed, and can never extend past an absolute cap from the original sign-in (12 hours by

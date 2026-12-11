@@ -36,13 +36,13 @@ Chosen option: **A**, because it makes the speaker true on the platform itself a
 custodian per secret.
 
 A channel plugin that can run several bots offers an agent-identity provider to the kernel. The
-operator enters a bot's credentials for an agent; the plugin says which bot they are, the kernel
+administrator enters a bot's credentials for an agent; the plugin says which bot they are, the kernel
 checks the bot is free, the plugin starts it, and the kernel stores only which agent owns which bot
 key on which channel. The credentials pass through the kernel once and stay in the plugin's vault;
 the kernel never stores, echoes or audits them. One bot belongs to one agent, and an agent has at
 most one bot per channel. Teams is a longer provisioning chain (app registration, bot, app package,
 catalog, install) tracked separately, but routed the same way. A message to an agent's own bot goes
-to that agent, ahead of any conversation binding or default, and the answer leaves through the same
+to that agent, ahead of any chat binding or default, and the answer leaves through the same
 bot. There is no fallback identity: a send as an agent without a bot fails instead of going out
 through another bot, and the bot of a deleted agent is refused, not answered by someone else.
 
@@ -52,7 +52,7 @@ through another bot, and the bot of a deleted agent is refused, not answered by 
   not only in the payload.
 - 🟢 **Good:** Rate limits are per bot, so N agents have N budgets on Teams.
 - 🔴 **Bad (accepted residual):** Every agent with an identity is one more app registration or bot
-  account an operator creates and maintains; Teams provisioning needs Graph application permissions
+  account an administrator creates and maintains; Teams provisioning needs Graph application permissions
   and admin consent.
 - 🔴 **Bad (accepted residual):** Two identity records (Teams and the other channels) with one
   routing view over both.

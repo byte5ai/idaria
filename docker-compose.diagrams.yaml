@@ -9,21 +9,21 @@
 #   docker compose -f docker-compose.yaml \
 #     -f docker-compose.storage.yaml -f docker-compose.diagrams.yaml up -d
 #
-# You must also set a signing secret in middleware/.env before the plugin
+# You must also set a signing secret in kernel/.env before the plugin
 # activates (the kernel skips auto-install while it is empty):
 #   DIAGRAM_URL_SECRET=$(openssl rand -hex 32)
 # DIAGRAM_PUBLIC_BASE_URL defaults to http://localhost:8080
-# (middleware/compose.defaults.env); set it in middleware/.env behind a proxy.
+# (kernel/compose.defaults.env); set it in kernel/.env behind a proxy.
 # Neither is set under `environment:` below: that key beats every env_file,
-# so it would replace the values from middleware/.env (#1965).
+# so it would replace the values from kernel/.env (#1965).
 #
-# Download links answer 404 until an operator grants the public path:
+# Download links answer 404 until an administrator grants the public path:
 # Store → Diagrams → "Grants" → /diagrams/dl (Office: /documents/dl).
 
 services:
   middleware:
     environment:
-      # In-network DNS name — the middleware reaches the Kroki gateway over
+      # In-network DNS name — the kernel reaches the Kroki gateway over
       # the shared `idaria` network, not the host's localhost.
       KROKI_BASE_URL: http://kroki:8000
     depends_on:

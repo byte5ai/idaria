@@ -2,7 +2,7 @@
 // Connects the local kernel to a Teams dev bot. Called by `idaria-dev teams`.
 //
 //   idaria-dev teams        install + configure the M365 connector and
-//                           channel-teams from the plugin registry (idempotent)
+//                           channel-teams from the plugin source (idempotent)
 //   idaria-dev teams app    render the Teams app package (teams-app.mjs)
 //
 // One bot, single tenant: the bot credentials live in the M365 connector
@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect, requireEnv } from './kernel-client.mjs';
-import { ensureDeclaredGrants, installFromRegistry, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
+import { ensureDeclaredGrants, installFromSource, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
 
 const M365_ID = '@idaria/integration-microsoft365';
 const CHANNEL_TEAMS_ID = '@idaria/channel-teams';
@@ -36,12 +36,12 @@ async function connectTeams() {
   if (await installedPlugin(k, M365_ID)) {
     await reconfigurePlugin(k, M365_ID, m365Config, { microsoft_app_password: bot.password }, log);
   } else {
-    await installFromRegistry(k, M365_ID, process.env.IDARIA_DEV_M365_VERSION, { ...m365Config, microsoft_app_password: bot.password }, log);
+    await installFromSource(k, M365_ID, process.env.IDARIA_DEV_M365_VERSION, { ...m365Config, microsoft_app_password: bot.password }, log);
   }
   if (await installedPlugin(k, CHANNEL_TEAMS_ID)) {
     log(`${CHANNEL_TEAMS_ID} already installed`);
   } else {
-    await installFromRegistry(k, CHANNEL_TEAMS_ID, process.env.IDARIA_DEV_CHANNEL_TEAMS_VERSION, {}, log);
+    await installFromSource(k, CHANNEL_TEAMS_ID, process.env.IDARIA_DEV_CHANNEL_TEAMS_VERSION, {}, log);
   }
   await ensureDeclaredGrants(k, CHANNEL_TEAMS_ID, log);
   console.log(`

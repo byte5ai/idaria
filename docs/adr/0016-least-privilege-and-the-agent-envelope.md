@@ -27,7 +27,7 @@ What may an agent use, how is that set, and what may run inside one agent's turn
   after a confirmation, and only kernel tools get gated:** the original rule; lost (ADR 0366)
   because a confirmation does not shrink the blast radius: an unaddressed message still reaches
   every system the default holds.
-- **E — Restrict the default agent by convention** (an admin UI warning): lost because nothing
+- **E — Restrict the default agent by convention** (an idaria Admin warning): lost because nothing
   stops an API call, an import or a forgotten click; the kernel is the only reliable place for a
   security rule.
 
@@ -39,7 +39,7 @@ nothing inside an agent may speak as someone else or use more than the agent may
 An agent's envelope is its identity, instructions, personality, boundaries, model policy, skills,
 capability grants and memory scope, capped by the audience's rights; every path that answers for
 it renders under its identity, boundaries and AI disclosure. Nothing is granted by installing; the
-operator picks agents, including the first one's capabilities at onboarding. Kernel
+administrator picks agents, including the first one's capabilities at onboarding. Kernel
 tools that write, execute, publish or start later work are kernel capabilities, granted, audited
 and refused exactly like plugin grants; a kernel tool on no list is refused (fail closed). Every
 agent's reach (read and write separated) is shown in the UI, and granting all-system access or
@@ -47,20 +47,20 @@ making such an agent a per-user or per-channel default needs a confirmation and 
 instance default agent, and every surface without an agent of its own, holds only the fixed base
 modules: no system outside the instance, no write outside the agent's envelope, no code, no
 publishing, nothing that runs later; the kernel refuses grants to it. Adding a base module changes
-this decision. Internal helpers, working modes and the
+this decision. Helpers, working modes and the
 fast lane run strictly inside the agent's envelope, have no name towards people and show in the
 trace as the agent's own work. The audience floor is on by default. Anything that needs another
 envelope is a consultation ([ADR 0018](0018-consultation-instead-of-delegation.md)).
 
 ## Consequences
 
-- 🟢 **Good:** One compromised conversation reaches one agent's grants; an unaddressed message
+- 🟢 **Good:** One compromised chat reaches one agent's grants; an unaddressed message
   reaches no third-party system and runs no code.
 - 🟢 **Good:** Cost and context isolation of helpers and the fast lane survive.
-- 🔴 **Bad (accepted residual):** More setup for operators: every capability is a deliberate
+- 🔴 **Bad (accepted residual):** More setup for administrators: every capability is a deliberate
   grant, and the agent editor and onboarding carry one more grant kind.
 - 🔴 **Bad (accepted residual):** Instances that ran their work on the default agent lost those
-  tools on upgrade until the operator creates a named agent and binds channels or routines to it.
+  tools on upgrade until the administrator creates a named agent and binds channels or routines to it.
 - 🔴 **Bad (accepted residual):** Canvas deterministic actions on plugin tools do not work on the
   default agent; the canvas needs a binding to a named agent.
 

@@ -1,34 +1,34 @@
-# Privacy — rules (cleared fields, receipts, the receipt chain)
+# Privacy — rules (cleared fields, privacy evidence, the evidence chain)
 
 <!-- Part 3 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-plugin-privacy-guard/src/{nonPersonalFields,fieldObservations}.ts`, `middleware/src/privacy/fieldClassification/`,
-`…/plugin-api/src/privacyReceipt.ts`, `…/harness-orchestrator/src/requestReceipts.ts`, `middleware/src/receipts/`,
-`middleware/scripts/verify-audit-export.mjs`
+**Code:** `…/harness-plugin-privacy-shield/src/{nonPersonalFields,fieldObservations}.ts`, `kernel/src/privacy/fieldClassification/`,
+`…/plugin-api/src/privacyReceipt.ts`, `…/harness-agent-runtime/src/requestReceipts.ts`, `kernel/src/receipts/`,
+`kernel/scripts/verify-audit-export.mjs`
 
 ## Cleared fields
 
-<a id="prv-9"></a>**PRV-9** — The privacy guard's `non_personal_fields` (empty by default) clears fields only by a scoped
-operator entry, per source and model (`odoo_execute:hr.employee/department_id`, `dataset:<uuid>/Abteilung`,
+<a id="prv-9"></a>**PRV-9** — The Privacy Shield's `non_personal_fields` (empty by default) clears fields only by a scoped
+administrator entry, per source and model (`odoo_execute:hr.employee/department_id`, `dataset:<uuid>/Abteilung`,
 `some_tool:-/category`); legacy entries (`tool:field`, `*:field`, `field`) clear every model of the source; `*` never
-covers `sub-agent`; link keys anywhere in a path are refused. A listed field clears as type `label` only when every value
+covers `helper`; link keys anywhere in a path are refused. A listed field clears as type `label` only when every value
 is text or an Odoo pair. The scope is fixed at intern time: `query_dataset` rows → the dataset uuid; an Odoo tool → its
 input `model`, else the envelope's; any other tool → the envelope `model` only; differing input and envelope models →
 scope `!`, which nothing matches; else `-`. A derived dataset clears a field only if the rule covers every source of its
 rows. Masking wins: a C0 identity hit overrides an entry and a declared `piiFields` column stays masked. Accepted: C0
 detects no names, so a listed field holding names sends them to the model (the setting's help says so).
 *Source: ADR 0091.*
-Tested by: `test/privacyNonPersonalFields1556.test.ts` › reads tool:field, *:field and bare fields; refuses link keys and junk · legacy tool:field and *:field still clear every model · parses scoped entries, CSV headers with inner spaces included · a * rule does not cover a sub-agent narration; link keys anywhere in a path are refused · without the setting nothing changes · a listed field of the listed tool clears as a label; names stay masked · a value that is neither text nor a pair keeps the field masked · scopeOf: Odoo input model, envelope model, dataset id, else - · a generic tool cannot borrow a confirmed scope through its input model · contradicting input and envelope models clear no scoped entry; legacy still applies · a join or union of two scopes clears only when both are covered · a union with a tool the rule does not list masks the field again · a detector hit is no label: not reported as cleared, not cleared by a later filter · another tool, or a value the identity detector flags, keeps the field masked
-Tested by: `test/privacyDeclaredPiiFields.test.ts` › a declared column stays masked even where the operator cleared it
+Tested by: `test/privacyNonPersonalFields1556.test.ts` › reads tool:field, *:field and bare fields; refuses link keys and junk · legacy tool:field and *:field still clear every model · parses scoped entries, CSV headers with inner spaces included · a * rule does not cover a helper narration; link keys anywhere in a path are refused · without the setting nothing changes · a listed field of the listed tool clears as a label; names stay masked · a value that is neither text nor a pair keeps the field masked · scopeOf: Odoo input model, envelope model, dataset id, else - · a generic tool cannot borrow a confirmed scope through its input model · contradicting input and envelope models clear no scoped entry; legacy still applies · a join or union of two scopes clears only when both are covered · a union with a tool the rule does not list masks the field again · a detector hit is no label: not reported as cleared, not cleared by a later filter · another tool, or a value the identity detector flags, keeps the field masked
+Tested by: `test/privacyDeclaredPiiFields.test.ts` › a declared column stays masked even where the administrator cleared it
 
-<a id="prv-10"></a>**PRV-10** — idaria suggests, an admin or a narrow auto-approval decides. The guard records masked
+<a id="prv-10"></a>**PRV-10** — idaria suggests, an admin or a narrow auto-approval decides. The shield records masked
 fields per tool, scope and field with a bounded in-memory value sample (50 values, 24 h, 200 fields, at most 500
 observations; never persisted or logged). The kernel classifies on plugin activation, at boot, every 6 h and on demand,
 never per turn: a person-model target is `personal` and never sent to a model; an unknown target goes to the small model
 with schema only; verdicts are cached 30 days in `privacy_model_verdicts`; a field is `suggested` only on a clean name
 vet and never for scope `-`. Confirm (`POST /api/v1/admin/privacy/field-classification/:id/decision`) appends exactly
 the scoped entry under a per-plugin lock with an audit row (`409` on a stale fingerprint, `404` unknown); a personal field
-needs an explicit override; the receipt lists cleared fields with scope. Bulk accept re-validates each candidate, at most
+needs an explicit override; the privacy evidence lists cleared fields with scope. Bulk accept re-validates each candidate, at most
 500 per call; only the latest batch can be undone (`409 not_latest_batch` / `already_undone`). Auto-approval
 `auto_approve_non_personal` is on by default (only unset or an explicit yes counts): eligible when every relation target
 is in the built-in non-personal catalog, or the verdict is `non-personal` above max(`auto_approve_confidence`, 0.8)
@@ -48,34 +48,34 @@ Tested by: `test/privacyFieldBulk.test.ts` › L5: bulk preview and the page ign
 Tested by: `test/privacyNonPersonalFields1556.test.ts` › the receipt names the scope of a cleared field
 Tested by: `test/privacyFieldAutoApprove.test.ts` › (a) every target known non-personal: eligible without a name vet, also when never seen · (b) a non-personal schema verdict above the threshold with a clean vet is eligible · M3: basis (b) needs a confidence above max(threshold, 0.8) · M3: the threshold parses leniently and is clamped to 0.8–0.99 · M5: basis (b) needs a clean vet over at least 10 values · L1: the switch is ON only unset or for an explicit yes; anything else is OFF · the safeguards override both bases · any earlier decision or an existing entry blocks it · M4: from a person scope only allow-listed targets are auto-approved · a detector near-miss revokes too · caps the approvals per pass and reports the rest as remaining · switch on (default): writes the scoped entries once, decision + one audit row per field as system:auto-classifier · drift revokes exactly its entry with an audit row, and the field is never auto-approved again · H1: an auto-approved field is re-vetted every pass; a name hit revokes it in that same pass · switch off keeps earlier auto-approvals (no mass revoke) · switch off: nothing is written and the field stays a suggestion
 
-## Receipts
+## Privacy evidence
 
-<a id="prv-11"></a>**PRV-11** — The privacy receipt holds types and counts only: tools interned and bypassed; tool errors
+<a id="prv-11"></a>**PRV-11** — The privacy evidence holds types and counts only: tools interned and bypassed; tool errors
 (tool, carrier, outcome, byte count, masked span types); `maskedPromptSpans` and `maskedContextSpans` by type and
 detector, one per distinct value; `verifierEgress` (request count, span types); `operatorClearedFields` with scope;
 `nameDetector: 'failed' | 'unconfigured'`; `identityValuesOnWire` (a notice, never a masking driver). Agent names exempt
-under ADR 0036 are not booked. Only a turn in which the shield acted emits one; a missing receipt never means the turn
-did not happen. One row per request: the receipts of all passes (first run, verifier re-entries, a pass that threw or
-was cut off) merge into one `turn_receipts` row, owned by the earliest pass with a receipt; on streams it goes out with
-`done` after the verifier, with `receiptId`; a subscription-CLI turn's receipt is drained once and rides its `done`. The
+under ADR 0036 are not booked. Only a turn in which the shield acted emits evidence; missing evidence never means the turn
+did not happen. One row per request: the evidence of all passes (first run, fact-check re-entries, a pass that threw or
+was cut off) merges into one `turn_receipts` row, owned by the earliest pass with evidence; on streams it goes out with
+`done` after the fact check, with `receiptId`; a subscription-CLI turn's evidence is drained once and rides its `done`. The
 store is `PgTurnReceiptStore` behind the service `turnReceiptStore`, Postgres only (the in-memory backend persists
-nothing); it is read through the session-gated `/api/v1/operator/receipts`. Best-effort: a failed write is counted
+nothing); it is read through the session-gated `/api/v1/admin/receipts`. Best-effort: a failed write is counted
 (`persistFailures`) and logged, the turn never fails, nothing is retried. Stored-text masking outside a turn books no
-receipt. Accepted: a receipt never written leaves no trace in the chain and no endpoint reports `persistFailures` yet.
+evidence. Accepted: evidence never written leaves no trace in the chain and no endpoint reports `persistFailures` yet.
 *Source: ADR 0093; ADR 0195.*
 Tested by: `test/privacyV4Bypass.test.ts` › keeps every entry PII-free: metadata keys only, never a value · returns undefined when a turn neither intern nor bypassed
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › counts a value of the message once, however many calls carried it · books a recalled / replayed answer as context with mask_user_prompt off · reports unconfigured on a turn that masked free text without C1 · reports a failed C1, also when nothing else was masked · a merged request receipt keeps the worst detector state and the new lists
 Tested by: `test/privacyV4Service.test.ts` › counts identity values the requester named in their own message · finalizeTurn returns undefined for a turn that interned nothing
 Tested by: `test/privacyRosterAgentNames.test.ts` › a job over an agent's turn books no span for the agent's name, a human stays masked
 Tested by: `test/privacyAgentOwnNames.test.ts` › leaves the agent's own name in recalled context unmasked and unbooked
-Tested by: `test/orchestrator/turnReceiptPersistence.test.ts` › a turn whose only shield activity was a withheld tool error persists its receipt · no store wired ⇒ byte-identical pre-#757 behaviour · the streaming done event carries receiptId == the persisted receipt key · a throwing store is loud but never fails the turn
-Tested by: `test/verifierRequestReceiptRow.test.ts` › a first run with a receipt keeps the row, also when the retry closed itself first · MUTATION CHECK: a stream retry abandoned after a live read — done names the row · MUTATION CHECK: a correction retry abandoned after a live read (chat)
+Tested by: `test/agentRuntime/turnReceiptPersistence.test.ts` › a turn whose only shield activity was a withheld tool error persists its receipt · no store wired ⇒ byte-identical pre-#757 behaviour · the streaming done event carries receiptId == the persisted receipt key · a throwing store is loud but never fails the turn
+Tested by: `test/factCheckRequestReceiptRow.test.ts` › a first run with a receipt keeps the row, also when the retry closed itself first · MUTATION CHECK: a stream retry abandoned after a live read — done names the row · MUTATION CHECK: a correction retry abandoned after a live read (chat)
 Tested by: `test/turnReceipts.test.ts` › inserts one idempotent row per turn and counts the persist · serves a single receipt by turn id and 404s an unknown one · counts a storage failure and rethrows
 Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt before the spawn and restores the stream and the answer
-Tested by: `test/orchestrator/cliTurnPrivacy2239.test.ts` › releases the server-rendered answer and finalizes once
+Tested by: `test/agentRuntime/cliTurnPrivacy2239.test.ts` › releases the server-rendered answer and finalizes once
 Tested by: none for "stored-text masking books no receipt"
 
-## The receipt chain
+## The evidence chain
 
 <a id="prv-12"></a>**PRV-12** — The chain detects tampering, it does not prevent it: the database admin is the adversary
 and nothing in Postgres is the root of trust. Each `turn_receipts` row stores `entry_hash` = sha256(streamId \n seq \n
@@ -92,7 +92,7 @@ nothing vouches; never `verified` without a key), `broken`. Retention: the reape
 90, DB clock) deletes chained rows only below the greatest signature-valid checkpoint; keyless or before the first
 checkpoint, by age; a reaped row above a checkpoint younger than the window is `premature_deletion`. A wiped or
 tail-truncated table is never green (`empty_chain_with_history`, `head_beyond_rows`, and `no_signed_checkpoint` after
-two intervals with a key). The same rules hold offline: the session-gated `GET /api/v1/operator/provenance/verify`, the
+two intervals with a key). The same rules hold offline: the session-gated `GET /api/v1/admin/provenance/verify`, the
 JSONL export (`idaria-audit-export-v1`) and `scripts/verify-audit-export.mjs` (only `node:crypto` and `node:fs`; exit 0
 verified, 1 broken or empty, 3 unsigned; `verified` needs `--pubkey`). Verify and export each read one REPEATABLE READ
 snapshot and walk every row. Triggers forbidding UPDATE on `turn_receipts`, UPDATE/DELETE/TRUNCATE on

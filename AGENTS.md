@@ -14,14 +14,14 @@ Ohne Doku-Update ist eine Änderung **nicht fertig**, selbst wenn der Build grü
 
 | Art der Änderung | Ziel-Dokument | Granularität |
 |---|---|---|
-| Neue Feature / Architektur-Entscheidung | `docs/middleware-agent-handoff.md` aktualisieren | Abschnitts-Level |
+| Neue Feature / Architektur-Entscheidung | `docs/kernel-agent-handoff.md` aktualisieren | Abschnitts-Level |
 | Architektur-Entscheidung (echte Alternativen, bleibender Trade-off) | neues oder geändertes ADR in `docs/adr/` + Zeile im Index von `docs/adr/README.md` + Link aus der Area-Spec — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
 | Regel, Vertrag, Default, Limit, Fehlerverhalten, akzeptiertes Restrisiko eines Bereichs | Regel in der Area-Spec `docs/areas/<bereich>.md` (nächste freie Id), im selben PR wie der Code | eine Regel pro Aussage |
 | Bugfix / Ops-Vorfall / Build-Problem | Fragment `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` anlegen (ADR 0380) — **nie** direkt in `docs/CHANGELOG.md` schreiben | `###`-Überschrift + ein Absatz |
 | Security-Entscheidung / Credential-Verschiebung | `docs/security-architecture.md` aktualisieren | Abschnitt |
-| Neue ENV-Variable / Secret | `middleware/.env.example` + `docs/middleware-agent-handoff.md` §10 | Zeile + Erklärung |
-| Neue Route / Tool / Sub-Agent | `docs/middleware-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
-| Neue SQL-Migration | Datei in `middleware/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
+| Neue ENV-Variable / Secret | `kernel/.env.example` + `docs/kernel-agent-handoff.md` §10 | Zeile + Erklärung |
+| Neue Route / Tool / Helfer | `docs/kernel-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
+| Neue SQL-Migration | Datei in `kernel/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
 | Neue Skill-Version | die `SKILL.md` des Skills + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
 | Offener Punkt / Backlog / TODO | GitHub-Issue in `byte5ai/idaria` (nicht mehr die Roadmap im Handoff-Doc) | ein Issue pro Punkt |
 
@@ -29,10 +29,10 @@ Wenn die Zuordnung unklar ist: lieber in einem Changelog-Fragment notieren als g
 
 **Changelog = Fragmente (ADR 0380).** Jeder PR legt seinen Eintrag als eigene Datei `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` an (Datum des Schreibens + Branch-Slug; Inhalt wie früher ein `[Unreleased]`-Abschnitt: `###`-Überschrift + Absatz; Anleitung in `docs/changelog.d/README.md`). `docs/CHANGELOG.md` schreibt nur ein Fold-PR (`node .github/scripts/generate-changelog.mjs fold`, Label `changelog-fold`). Der CI-Job `changelog fragment` lässt einen direkten Eintrag in `docs/CHANGELOG.md` scheitern und warnt bei Code ohne Fragment (Label `no-changelog`, wenn nichts zu notieren ist). Zwei PRs mit je einem Fragment kollidieren nie; zwei PRs unter `[Unreleased]` kollidierten immer.
 
-## Setup für Agenten (Core + Operator-UI)
+## Setup für Agenten (Core + Admin-UI)
 
 Das Produkt besteht aus zwei Repos (ADR 0364): `byte5ai/idaria` (dieses, Backend) und
-`byte5ai/idaria-admin` (Operator-UI). Der Core pinnt in `admin-ui.json` den UI-Commit, den er
+`byte5ai/idaria-admin` (Admin-UI). Der Core pinnt in `admin-ui.json` den UI-Commit, den er
 ausliefert. Ein Agent kann die Entwicklungsumgebung vollständig selbst aufsetzen; die Schritte
 sind so geschrieben, dass sie ohne Rückfrage durchlaufen.
 
@@ -51,7 +51,7 @@ curl -fsS http://localhost:3333/health  # UI, meldet service "idaria-admin"
 docker compose logs middleware | grep "setup token"
 ~~~
 
-- `middleware/.env` ist optional (`cp middleware/.env.example middleware/.env`); der Kernel startet
+- `kernel/.env` ist optional (`cp kernel/.env.example kernel/.env`); der Kernel startet
   ohne LLM-Key. Secrets nie ausgeben, nie committen.
 - Den ersten Admin legt der Mensch im Browser an (`http://localhost:3333`, Setup-Token aus dem
   Log). Der Agent meldet Token-Zeile und URLs und stoppt dort.
@@ -59,11 +59,11 @@ docker compose logs middleware | grep "setup token"
   Prozesse beenden.
 - Aufräumen: `docker compose down` (Daten bleiben) bzw. `down -v` nur auf ausdrücklichen Wunsch.
 
-**Nur am Kernel arbeiten:** `cd middleware && npm install && npm run dev` (Port aus `PORT`,
+**Nur am Kernel arbeiten:** `cd kernel && npm install && npm run dev` (Port aus `PORT`,
 Default 3979; Postgres z. B. über `docker compose up -d postgres`). Gates vor einem PR:
-`npm run lint`, `npm run typecheck`, `npm test` in `middleware/`.
+`npm run lint`, `npm run typecheck`, `npm test` in `kernel/`.
 Lokal laufen höchstens zwei schwere Läufe (`npm test`, `test:pg`, `build`) gleichzeitig über alle
-Worktrees (`middleware/scripts/heavy-run.mjs`, weitere warten), daher beim Arbeiten gezielt
+Worktrees (`kernel/scripts/heavy-run.mjs`, weitere warten), daher beim Arbeiten gezielt
 `npm run test:file -- <testdateien>` und die volle Suite der CI des PRs überlassen (CI-first).
 
 **An der UI arbeiten:** nie in `./web-ui` dieses Repos committen (das ist ein Checkout am Pin).
@@ -83,7 +83,7 @@ UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein F
 
 1. `AGENTS.md` (dieses Dokument)
 2. `docs/README.md` — Index aller Docs
-3. `docs/middleware-agent-handoff.md` — Architektur + Tech-Stack + Commands. Die Datei ist rund 1 MB groß: ihre `## `-Überschriften als Inhaltsverzeichnis nutzen und die Abschnitte zum betroffenen Bereich lesen.
+3. `docs/kernel-agent-handoff.md` — Architektur + Tech-Stack + Commands. Die Datei ist rund 1 MB groß: ihre `## `-Überschriften als Inhaltsverzeichnis nutzen und die Abschnitte zum betroffenen Bereich lesen.
 4. Die neuesten Fragmente in `docs/changelog.d/` (`ls -r docs/changelog.d | head -20`), dann `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten). Einträge vom 2026-07-06 bis 2026-12-03 stehen eingefroren in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`.
 5. `docs/areas/README.md` — die Bereiche mit ihren Area-Specs und ADRs; Spec und ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
 6. Spezifisches Doc für den aktuellen Task (Security, Graph, Frontend, …)
@@ -128,26 +128,26 @@ Feature, Bugfix, Refactoring, Review, Plan, auch eine reine Analyse — wird dag
 
 Neues ADR: `docs/adr/0000-template.md` kopieren, nächste freie Nummer, Englisch, Zeile im Index
 von `docs/adr/README.md`, Link aus der **Decisions**-Zeile der Area-Spec.
-`middleware/test/adrIndexGuard.test.ts` prüft Index, Wortbudgets (ADR 700, Spec 4.000), Regel-Ids,
+`kernel/test/adrIndexGuard.test.ts` prüft Index, Wortbudgets (ADR 700, Spec 4.000), Regel-Ids,
 die Links zwischen Specs und ADRs und `REDIRECTS.md`. Der `adr-check`-Sweep im pr-flow bleibt das
 Netz für alles, was trotzdem durchrutscht; er ersetzt den Abgleich pro Aufgabe nicht.
 
 **Agentenmodell (verbindlich):** Wer Agenten, Plugins, Kanäle, Modelle, Routing, Memory,
 Trigger oder Antwortdarstellung anfasst, liest vorher `docs/terminology.md` und die ADRs
 0012–0022 in `docs/adr/` (virtuelle Mitarbeiter, kein Orchestrator-Agent, Plugins nur als
-Lieferform, Archetypen, Model-Gateway, Konsultation, Diskretion, Trigger, Deterministic
-first, native Facilitators). Wer Facilitator-Sitzungen anfasst, liest zusätzlich ADR-0026
+Lieferform, Blueprints, Model-Gateway, Konsultation, Diskretion, Trigger, Deterministic
+first, native Moderatoren). Wer Moderator-Sitzungen anfasst, liest zusätzlich ADR-0026
 (Lesetabelle und Link-Anfrage liegen im Kernel, Sprechererkennung setzt nie Autorschaft). Änderungen zahlen auf diese Konzepte ein; wer eine andere
 Richtung braucht, schreibt ein neues ADR, das das betroffene ablöst, statt dagegen zu bauen.
 
-**Facilitator-Entscheidungen (ADR 0023, #2060/#2066):** Facilitators dürfen Arbeitsmodi als
-Moderationsmethoden haben; Route und Build lehnen für jeden Nicht-`standard`-Archetyp
+**Moderator-Entscheidungen (ADR 0023, #2060/#2066):** Moderatoren dürfen Arbeitsmodi als
+Moderationsmethoden haben; Route und Build lehnen für jeden Nicht-`standard`-Blueprint
 Identitätsersatz ab (`workingModeIdentity.ts`, `services/workingModeContract.ts`), dazu
-Neutralitätsvertrag und `requires_tools`. Einstellungen pro Agent deklariert der Archetyp
-(`archetype.agent_settings`); der Kernel validiert, speichert (`agents.archetype_settings`)
-und gibt sie als `AgentProfile.archetypeSettings` ans Plugin; nicht gesetzt = Instanz-
-Einstellung des Plugins. Readiness ist pro Kanal-Identität (`own_identity_channels`), Teams
-wird nur für Teams geprüft. Persona-Grenzen bleiben im Kernel (`services/facilitatorContract.ts`).
+Neutralitätsvertrag und `requires_tools`. Einstellungen pro Agent deklariert der Blueprint
+(`blueprint.agent_settings`); der Kernel validiert, speichert (`agents.blueprint_settings`)
+und gibt sie als `AgentProfile.blueprintSettings` ans Plugin; nicht gesetzt = Instanz-
+Einstellung des Plugins. Readiness ist pro Bot (`own_bot_channels`), Teams
+wird nur für Teams geprüft. Persönlichkeitsgrenzen bleiben im Kernel (`services/moderatorContract.ts`).
 
 **Kanal-getriggerte Workflows (ADR 0028):** Eine Nachricht an einen Bot startet nur Workflows,
 deren Agent-Schritte alle als der Agent dieses Bots laufen (`ConductorEventRouter` mit
@@ -155,7 +155,7 @@ deren Agent-Schritte alle als der Agent dieses Bots laufen (`ConductorEventRoute
 statt einen Lauf zu starten, den `assertChannelOriginAllows` am Agent-Schritt ohnehin ablehnt.
 Die Schritt-Regel bleibt als zweite Linie.
 
-**Facilitator-Abnahme und Audio (ADR 0029, ADR 0031, #2068):** Die Abnahmematrix für Spec B §9
+**Moderator-Abnahme und Audio (ADR 0029, ADR 0031, #2068):** Die Abnahmematrix für Spec B §9
 (Kriterien 1–64) liegt in `idaria-agent-facilitator` (`docs/acceptance-matrix.md`, geprüft von
 `scripts/check-acceptance-matrix.mjs` in dessen CI). Wer ein Kriterium ändert oder einen
 Kernel-Test aus der Matrix umbenennt, passt die Matrix an. #584 (Audio-Meeting-Source: Sidecar
@@ -165,13 +165,13 @@ außerhalb von Epic #2043.
 **Aufrufer eines Tools (ADR 0032):** `NativeToolCallContext.callerPrincipalId` ist die
 Gesprächs-Form `user:<Kanal-User-Id>`, dieselbe wie `author.principalId` gespeicherter
 Nachrichten und die Teilnehmer der Mitgliederliste. Beide Wege nutzen den einen Helfer
-`conversationPrincipal` (`@idaria/orchestrator`); `buildToolCallContext` wendet ihn auf Sprecher bzw.
+`chatPrincipal` (`@idaria/orchestrator`); `buildToolCallContext` wendet ihn auf Sprecher bzw.
 Kanal-Identität an. `TurnOrigin.principal` ist bei Discord, Slack und Telegram die
 Routing-Form aus Spec 2042 §5.3 (`user:discord-user:<id>`, `user:<e-mail>`) und zählt nur ohne
 Kanal-User (Web-Chat). Wer die Routing-Form im Tool braucht, bildet sie mit
 `channelUserPrincipal` aus `callerUserRef`.
 Eine Audio-Quelle deklariert nur `transcribed_speech` (Vertrag `transcription@1`,
-Capability-Snapshot pro Sitzung, #2077); Facilitator und Engine ändern sich dafür nicht.
+Capability-Snapshot pro Sitzung, #2077); Moderator und Engine ändern sich dafür nicht.
 
 **Execution-Scopes (ADR 0030, #2090):** Der Kernel begrenzt `closing`-Scopes selbst: 30 Tage ab
 dem Ereignis (`eventAt` beim Öffnen, nicht ab dem Öffnen), nur `CLOSING_SCOPE_PURPOSES` (nie
@@ -188,17 +188,17 @@ Bevor eine Aufgabe begonnen wird: welche Größenordnung hat sie, und passt eine
 | Umfang | Beispiel | Werkzeug |
 |---|---|---|
 | Einzeldatei / triviale Änderung | Typo-Fix, eine Funktion anpassen | Inline in der aktuellen Session — kein Workflow nötig |
-| Ein Issue, wenige Dateien, ein Package | Bugfix in einem `middleware/packages/@idaria/*`-Package | `issue-triage.workflow.mjs` (Plan/Checklist) → `issue-implement.workflow.mjs` (Umsetzung, worktree-isoliert, zwei unabhängige Reviewer) |
+| Ein Issue, wenige Dateien, ein Package | Bugfix in einem `kernel/packages/@idaria/*`-Package | `issue-triage.workflow.mjs` (Plan/Checklist) → `issue-implement.workflow.mjs` (Umsetzung, worktree-isoliert, zwei unabhängige Reviewer) |
 | Mehrere zusammenhängende Issues / Epic | Cross-Package-Feature | `issue-cluster.workflow.mjs` (Gruppierung nach Datei-Overlap) → `wave-decompose.workflow.mjs` → `wave-implement.workflow.mjs` (cross-family adversarial review, Cato für Security) → `wave-verify.workflow.mjs` |
 | Feature von woanders adaptieren | Existierendes Muster aus anderem Projekt übernehmen | `issue-adapt-plan.workflow.mjs` → `issue-adapt-build.workflow.mjs` |
 
 Alle Skripte in `scripts/*.workflow.mjs` laufen über das `Workflow`-Tool (`Workflow({ scriptPath: "scripts/<name>.workflow.mjs", args: {...} })`), nicht als eigenständige Node-Prozesse. Keines von ihnen pusht oder merged selbstständig nach GitHub — "PR erstellen" bzw. "mergen" bleibt immer ein expliziter, von einer Top-Level-Session oder einem Menschen ausgelöster Schritt.
 
 **Review-Kriterien referenzieren statt duplizieren:**
-- Plugin-Contract (PluginContext, 10-Punkte-Package-Checklist): `middleware/assets/boilerplate/{integration,tool}/CLAUDE.md` — das ist die kanonische Quelle; `docs/harness-platform/` ist nur lokales, gitignored Scratch und darf nicht als Referenz zitiert werden.
-- i18n-Regeln für Frontend-Komponenten: gelten im Operator-UI-Repo `byte5ai/idaria-admin` (dessen `AGENTS.md`/`CLAUDE.md`). Das Operator-UI liegt seit ADR 0364 nicht mehr in diesem Repo; `admin-ui.json` pinnt den ausgelieferten Commit, `node scripts/admin-ui-checkout.mjs` holt ihn nach `./web-ui` (gitignored). Eine UI-Änderung erreicht Nutzer nur über einen Pin-Bump hier.
+- Plugin-Contract (PluginContext, 10-Punkte-Package-Checklist): `kernel/assets/boilerplate/{integration,tool}/CLAUDE.md` — das ist die kanonische Quelle; `docs/harness-platform/` ist nur lokales, gitignored Scratch und darf nicht als Referenz zitiert werden.
+- i18n-Regeln für Frontend-Komponenten: gelten im Admin-UI-Repo `byte5ai/idaria-admin` (dessen `AGENTS.md`/`CLAUDE.md`). Das Admin-UI liegt seit ADR 0364 nicht mehr in diesem Repo; `admin-ui.json` pinnt den ausgelieferten Commit, `node scripts/admin-ui-checkout.mjs` holt ihn nach `./web-ui` (gitignored). Eine UI-Änderung erreicht Nutzer nur über einen Pin-Bump hier.
 
-**Bekannte offene Baustelle beim Testen:** In der Middleware-Suite gibt es Cross-File-Test-Pollution (ein Test ist isoliert grün und scheitert im vollen `npm run test`-Lauf wegen State-Leak aus einer anderen Testdatei). Bevor Build-/Test-Caching (z. B. Turborepo) für die `middleware/packages/*`-Packages eingeführt wird, sollte diese Bug-Klasse behoben werden — sonst wird nur unzuverlässiges Grün schneller ausgeliefert.
+**Bekannte offene Baustelle beim Testen:** In der Kernel-Suite gibt es Cross-File-Test-Pollution (ein Test ist isoliert grün und scheitert im vollen `npm run test`-Lauf wegen State-Leak aus einer anderen Testdatei). Bevor Build-/Test-Caching (z. B. Turborepo) für die `kernel/packages/*`-Packages eingeführt wird, sollte diese Bug-Klasse behoben werden — sonst wird nur unzuverlässiges Grün schneller ausgeliefert.
 
 ## Working in a multi-session repo
 
@@ -250,7 +250,7 @@ byte5s eigene Instanz läuft seit dem 2026-11-30 auf Azure (UI `https://idaria.b
 
 - **Doc-less Schema-Änderung**: v20-Build hat `CLAUDE_AGENT_ID` aus dem Zod-Schema entfernt, das Deployment enthielt aber noch das alte Config-Verhalten — Crashloop. Fix: Schema-Änderungen ab jetzt immer zusammen mit Changelog-Fragment + `.env.example`-Update.
 - **Token in Agent-Config-YAML**: Bearer-Tokens dürfen nie im System-Prompt einer Agent-Config landen. Policy: Credentials gehören **ausschließlich** in den Deployment-Vault — siehe `docs/security-architecture.md` §1.
-- **Build-Artefakt vergessen**: `tsc` kopiert keine `.sql`-Files. Fix via `middleware/scripts/copy-build-assets.mjs`. Generell: Non-TS-Assets brauchen immer einen expliziten Build-Schritt.
+- **Build-Artefakt vergessen**: `tsc` kopiert keine `.sql`-Files. Fix via `kernel/scripts/copy-build-assets.mjs`. Generell: Non-TS-Assets brauchen immer einen expliziten Build-Schritt.
 
 ## Git Workflow & Engineering Standards
 
@@ -288,7 +288,7 @@ Den Schutz von `main` leistet allein das Ruleset auf dem Server (ADR 0454).
 - **Releases macht ein Code Owner von Hand** (ADR 0453): `gh workflow run auto-release.yml --ref main`.
   Ein Merge auf `main` released nichts. Der Workflow bricht ab, wenn der Auslöser nicht in
   `.github/CODEOWNERS` steht oder der Ref nicht `main` ist.
-- CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Operator-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
+- CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop); die Check-Namen sind eingefroren, der Ordner dahinter heißt `kernel/` (ADR 0479). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Admin-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
 - Squash-Merge ist Default; der PR-Titel wird zur Commit-Subject-Zeile (Repo-Einstellung `PR_TITLE`, ADR 0158/0437).
 - **Landen (ADR 0437): grün + reviewed → REST-Squash-Merge, kein Nachziehen auf `main`.** Seit 2026-12-08 verlangt `main` nicht mehr „up to date“ (`strict` aus im Ruleset „Protect Main“, seit 2026-12-11 dem einzigen Schutz von `main`; eine klassische Branch Protection gibt es nicht mehr); die fünf Required Checks und die PR-Pflicht mit dem Approval eines Code Owners bleiben und gelten auch für Admins. Erlaubt ist nur Squash-Merge. Gemergt wird per `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, nicht über `gh pr merge`. Eine koordinierende Session landet seriell: nur mit grünen Required Checks auf dem aktuellen Head (`sha`-Guard), nie bei `mergeable_state` `dirty` oder `blocked`, nie mit `update-branch`, etwa 30 s Abstand zwischen zwei Merges. **Die Merge Queue (ADR 0381, abgelöst durch ADR 0437) ist aus** (Owner-Entscheidung 2026-12-08): Einreihen geht nur über GraphQL und scheiterte bei parallelen Sessions am sekundären GraphQL-Limit. Restrisiko: zwei einzeln grüne PRs können zusammen `main` brechen — nach jedem Schub den `push`-Lauf auf `main` prüfen; ist `main` rot, stoppt das Landen sofort und ein Fix-PR geht vor. Bypass nur durch den Owner im Notfall und nur als Merge eines PRs (kein direkter Push), mit Changelog-Fragment.
 

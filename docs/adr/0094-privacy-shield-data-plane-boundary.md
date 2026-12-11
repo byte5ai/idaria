@@ -14,7 +14,7 @@ Its recorded failure modes were partial-name leaks (a token followed by the surn
 counter drift (one employee under two tokens in one result) and false-positive cascades (an
 ordinary word tagged as an address). The drivers: masking must not depend on a detector finding
 every name; filter, sort, join and count must stay exact; the user must read the real values; one
-implementation, generic over the shape of the data, with no per-tenant tuning.
+implementation, generic over the shape of the data, with no per-instance tuning.
 
 How does personal data from a data source stay out of a model request without depending on a
 probabilistic detector?
@@ -34,7 +34,7 @@ probabilistic detector?
 Chosen option: **A**, because it is deterministic: no detector decides what crosses the wire, and
 joins and sums do not depend on masking.
 
-The privacy-guard plugin provides `privacy.redact@1`, and the kernel hands it every tool result of
+The Privacy Shield plugin provides `privacy.redact@1`, and the kernel hands it every tool result of
 a turn, except the fixed list of the agent's own infrastructure tools. The raw rows stay in a
 store that lives for one turn. The model gets a digest: only fields of a few value types (number,
 boolean, date, enum, id, label) may be clear, free text and unknown types are masked, and identity
@@ -54,7 +54,7 @@ results; masking what the user types is a separate, opt-in mechanism (ADR 0095).
 - 🔴 **Bad (accepted residual):** More machinery: a dataset store, a verb API, a materializer and
   extra tool rounds.
 - 🔴 **Bad (accepted residual):** The model cannot read free text in a result; document-shaped
-  sources need the operator bypass ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md)).
+  sources need the administrator bypass ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md)).
 - 🔴 **Bad (accepted residual):** The agent's own infrastructure tools (memory, stored processes,
   follow-up suggestions, choice prompts, attachment reading, file producers) are exempt by a fixed
   list; each is a place where a result reaches the model as returned.

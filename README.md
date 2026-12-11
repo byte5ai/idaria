@@ -34,7 +34,7 @@ infrastructure, and answers you have to stand behind.
 - 🧮 **[Excel from real rows](docs/trust-and-privacy.md#trust--privacy-architecture)**: Get workbooks filled server-side with the real rows, straight from the data source into the file. Sums and pivots stay live Excel formulas.
 - 🧾 **[Traces and receipts](docs/trust-and-privacy.md#controls-and-defaults)**: Follow a run step by step in the call-stack viewer. Hash-chained receipts record where the Privacy Shield stepped in.
 - 👥 **[Multiplayer by design](docs/teams-multi-agent-identities.md)**: Work with the same agents as a team in web chat, Teams, Slack, Telegram, Discord or WhatsApp, in one shared context.
-- 🤖 **[Agent teams](docs/architecture.md)**: Ask once, and an orchestrator hands the turn to the specialist agent that fits it.
+- 🤖 **[Agent teams](docs/architecture.md)**: Ask once, and the management layer hands the turn to the specialist agent that fits it.
 - 🧭 **[Conductor workflows](docs/architecture.md#component-map)**: Chain agent, action and human steps into deterministic workflows, with durable approvals, crash-safe resume and a visual designer.
 - 🧩 **[No-code builder](docs/creating-plugins.md)**: Describe an agent in plain words, and the Builder generates, typechecks and smoke-tests it. Install it as a hash-pinned ZIP.
 - 🔌 **[30 plugins in the hub](https://hub.idaria.ai)**: Connect Microsoft 365, Google Workspace, Odoo, Confluence, GitHub, Dynamics CRM and bexio, and run on Anthropic, OpenAI, Mistral, MiniMax or a local Ollama.
@@ -53,7 +53,7 @@ Three containers, one command. You need Docker 24+ with Compose v2.
 
 ```bash
 git clone https://github.com/byte5ai/idaria.git && cd idaria
-docker compose up -d                                  # postgres, middleware, admin UI
+docker compose up -d                                  # postgres, kernel, admin UI
 docker compose logs middleware | grep "setup token"   # one-time token for the first admin
 ```
 
@@ -75,26 +75,26 @@ connect your LLM under **System → LLM access** (`/system/llm`).
 
 <div align="center">
 
-<img src="docs/media/idaria-architecture.svg" alt="idaria architecture: channels feed the orchestrator on your infrastructure, which dispatches plugins backed by the knowledge graph, the vault and hash-chained receipts; model requests pass the Privacy Shield to the LLM provider of your choice" width="820">
+<img src="docs/media/idaria-architecture.svg" alt="idaria architecture: channels feed the agent runtime on your infrastructure, which dispatches plugins backed by the knowledge graph, the vault and hash-chained receipts; model requests pass the Privacy Shield to the LLM provider of your choice" width="820">
 
 </div>
 
-Channels hand each turn to the orchestrator, which routes it to specialist
-agents and dispatches their tools. Everything below it is a plugin behind
-[`@idaria/plugin-api`](middleware/packages/plugin-api), and model requests
+Channels hand each turn to the management layer, which routes it to an agent;
+the agent runtime runs the turn and dispatches its tools. Everything below them is a plugin behind
+[`@idaria/plugin-api`](kernel/packages/plugin-api), and model requests
 pass the Privacy Shield on their way to your LLM provider. The
 [architecture overview](docs/architecture.md) walks through the component map
 and request flow.
 
 ## Two repositories
 
-idaria is split into a backend and an operator UI (ADR
+idaria is split into a backend and an admin UI (ADR
 [0364](docs/adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)):
 
 | Repository | Contains | Stack |
 |---|---|---|
 | [`byte5ai/idaria`](https://github.com/byte5ai/idaria) (this one) | kernel, built-in plugins, desktop shell, deployment files, release pipeline | Node 22, Express, Postgres with pgvector |
-| [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) | operator UI (admin pages, chat, Builder) | Next.js 16, React 19, next-intl |
+| [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) | admin UI (admin pages, chat, Builder) | Next.js 16, React 19, next-intl |
 
 The UI talks to the kernel only through the admin API, behind its own
 same-origin proxy (`/bot-api/*`). Each core commit pins the UI commit it ships
@@ -110,9 +110,9 @@ You need Node 22.22.x, Docker with Compose v2 and git.
 ```bash
 # 1. Core
 git clone https://github.com/byte5ai/idaria.git && cd idaria
-cp middleware/.env.example middleware/.env        # optional: set ANTHROPIC_API_KEY
+cp kernel/.env.example kernel/.env        # optional: set ANTHROPIC_API_KEY
 
-# 2. Operator UI at the pinned commit, checked out into ./web-ui (gitignored)
+# 2. Admin UI at the pinned commit, checked out into ./web-ui (gitignored)
 node scripts/admin-ui-checkout.mjs
 
 # 3. Build and start both from source
@@ -144,7 +144,7 @@ your agent and give it this prompt:
 
 ```text
 Read AGENTS.md, section "Setup für Agenten". Set up idaria for development:
-check out the pinned operator UI, build and start the stack from source, wait
+check out the pinned admin UI, build and start the stack from source, wait
 until both /health endpoints answer, and give me the setup token and the URLs.
 Do not change any tracked file.
 ```
@@ -163,12 +163,12 @@ covers manifest, packaging and publishing to the [hub](https://hub.idaria.ai).
 
 - [Getting started](docs/getting-started.md): install, first run, optional features, troubleshooting
 - [Deployment](docs/deployment.md): Render, Fly.io, your own host, production secrets
-- [Trust & privacy](docs/trust-and-privacy.md): what the Privacy Shield, the verifier and receipts cover
+- [Trust & privacy](docs/trust-and-privacy.md): what the Privacy Shield, the fact check and receipts cover
 - [Architecture](docs/architecture.md): component map and request flow
 - [Creating plugins](docs/creating-plugins.md): scaffold, manifest, ZIP, publish
 - [Upgrading](docs/upgrading.md): migration steps per version
 - [Security architecture](docs/security-architecture.md): the enforcing code paths
-- [Design](docs/design.md): Lume, the operator UI's visual language
+- [Design](docs/design.md): Lume, the admin UI's visual language
 
 ## Status and roadmap
 
@@ -188,7 +188,7 @@ Next on the roadmap:
 
 - **Questions and ideas:** [GitHub Discussions](https://github.com/byte5ai/idaria/discussions)
 - **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the dev setup,
-  commit convention and pull-request workflow. Changes to the operator UI go to
+  commit convention and pull-request workflow. Changes to the admin UI go to
   [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin), see
   [Two repositories](#two-repositories). The
   [Code of Conduct](CODE_OF_CONDUCT.md) applies everywhere.

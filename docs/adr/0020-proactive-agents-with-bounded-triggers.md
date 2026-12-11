@@ -2,14 +2,14 @@
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77
-- **Replaces:** the facilitation pattern's hourly model tick, and unbounded routines and plugin jobs
+- **Replaces:** the `facilitation` pattern's hourly model tick, and unbounded routines and plugin jobs
 
 ## Context
 
 A colleague who notices something but speaks only when asked is of little use. Proactivity
 existed only in unbounded pieces: routines were user-owned cron jobs without end date or cost cap;
 plugin jobs ran until deactivation and kept ticking after failures; Conductor triggers were
-operator-authored. An agent could not wake itself or subscribe to an event, and no model spend cap
+administrator-authored. An agent could not wake itself or subscribe to an event, and no model spend cap
 existed. Agents should decide from context when to watch or wake, yet most firings should never
 reach a model, and every trigger needs a deadline, limits and a budget enforced deterministically,
 surviving restarts and firing each occurrence at most once.
@@ -23,7 +23,7 @@ How do agents act unasked without any trigger ever running on blindly?
 - **B — A fixed heartbeat per agent** (a periodic model turn: "anything to do?"): trivial to build,
   but lost because of constant spend around the clock, no context, and runaway cost when something
   goes wrong.
-- **C — Operator-authored triggers only** (Conductor, routines): fully controlled, but lost
+- **C — Administrator-authored triggers only** (Conductor, routines): fully controlled, but lost
   because agents cannot react to what they notice; that is not a colleague.
 
 ## Decision
@@ -39,11 +39,11 @@ enforces every bound: a mandatory deadline within instance caps, run limits, a c
 the trigger, minimum intervals, a maximum of active triggers, cost caps per firing, trigger, agent
 and instance checked before each firing, a kill switch, a circuit breaker, and at-most-once
 durable firing. A firing obeys the same rules as any turn (envelope, discretion labels of the
-creating context, recipient grants, quiet hours, rate limits). Operators see every active trigger
+creating context, recipient grants, quiet hours, rate limits). Administrators see every active trigger
 with purpose, deadline and cost; people can ask an agent what it watches; every creation, firing
 and end is audited. Routines are user-requested triggers with human ownership; plugin jobs stay
 for maintenance, never call a generative model and back off after failures; Conductor triggers
-stay for operator processes; learning and consolidation are bounded batch triggers. No fixed
+stay for administrator processes; learning and consolidation are bounded batch triggers. No fixed
 heartbeats anywhere.
 
 ## Consequences
@@ -52,7 +52,7 @@ heartbeats anywhere.
   watching an approval) at predictable cost.
 - 🟢 **Good:** One bounded mechanism replaces several unbounded ones.
 - 🔴 **Bad (accepted residual):** The kernel carries a new durable scheduler with leases, budgets
-  and an operator view.
+  and an administrator view.
 
 ## Rules
 

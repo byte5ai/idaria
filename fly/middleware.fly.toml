@@ -1,4 +1,4 @@
-# Fly config — idaria middleware (kernel API + plugin runtime).
+# Fly config — idaria kernel (API + plugin runtime).
 # Deployed by fly/deploy.sh (app name is passed via --app).
 #
 # Secrets set by deploy.sh: DATABASE_URL (points at the pg app over the

@@ -5,7 +5,7 @@
       "advisory": "GHSA-mrhx-c7xc-m3w5",
       "package": "zod",
       "workspaces": [
-        "middleware"
+        "kernel"
       ],
       "via": [
         "botbuilder"

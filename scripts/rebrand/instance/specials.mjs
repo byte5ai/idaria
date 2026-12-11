@@ -27,11 +27,18 @@ async function hasColumn(client, table, column) {
   return (r.rowCount ?? 0) > 0;
 }
 
-/** `registry.list`: name `omadia-public` -> `idaria-public`, hub URL to the new domain. */
+/**
+ * The stored list of plugin sources: name `omadia-public` -> `idaria-public`, hub URL to the new domain.
+ * The settings key is `plugin_source.list`; an instance that last ran a kernel from before that
+ * rename still holds the list under `registry.list` (the kernel moves it at its next boot).
+ */
 export async function planRegistryList(client) {
   if (!(await hasTable(client, 'platform_settings'))) return undefined;
-  const r = await client.query(`SELECT value::text AS value FROM platform_settings WHERE key = 'registry.list'`);
+  const r = await client.query(
+    `SELECT key, value::text AS value FROM platform_settings WHERE key IN ('plugin_source.list', 'registry.list') ORDER BY key LIMIT 1`,
+  );
   if (r.rowCount === 0) return undefined;
+  const key = r.rows[0].key;
   const list = JSON.parse(r.rows[0].value);
   if (!Array.isArray(list)) return undefined;
   let changed = false;
@@ -42,7 +49,7 @@ export async function planRegistryList(client) {
     let out = entry;
     if (entry.name === OLD_REGISTRY_NAME) {
       if (names.has(NEW_REGISTRY_NAME)) {
-        throw new Error(`registry.list holds both '${OLD_REGISTRY_NAME}' and '${NEW_REGISTRY_NAME}'; remove one in the admin UI first`);
+        throw new Error(`${key} holds both '${OLD_REGISTRY_NAME}' and '${NEW_REGISTRY_NAME}'; remove one in the admin UI first`);
       }
       out = { ...out, name: NEW_REGISTRY_NAME };
       if (entry.has_token) renamedTokens.push(OLD_REGISTRY_NAME);
@@ -51,12 +58,12 @@ export async function planRegistryList(client) {
     if (out !== entry) changed = true;
     return out;
   });
-  return changed ? { value: JSON.stringify(next), renamedTokens } : undefined;
+  return changed ? { key, value: JSON.stringify(next), renamedTokens } : undefined;
 }
 
 export async function applyRegistryList(client, plan, reporter) {
-  reporter.change('db.platform_settings', `registry.list: '${OLD_REGISTRY_NAME}' -> '${NEW_REGISTRY_NAME}', hub URL -> ${NEW_HUB}`);
-  await client.query(`UPDATE platform_settings SET value = $1::jsonb, updated_at = now() WHERE key = 'registry.list'`, [plan.value]);
+  reporter.change('db.platform_settings', `${plan.key}: '${OLD_REGISTRY_NAME}' -> '${NEW_REGISTRY_NAME}', hub URL -> ${NEW_HUB}`);
+  await client.query(`UPDATE platform_settings SET value = $1::jsonb, updated_at = now() WHERE key = $2`, [plan.value, plan.key]);
 }
 
 /** `/memories/_plugin-trees/<tree>.json` content carries `pluginId`. */

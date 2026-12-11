@@ -8,10 +8,10 @@
 ## Context
 
 Every chat turn streams events that the web UI, the public NDJSON API, the channel plugins and
-several kernel wrappers (verifier, identity guard, fast lane) consume or re-emit. Several things
+several kernel wrappers (fact check, identity guard, fast lane) consume or re-emit. Several things
 can make the final answer differ from the streamed text: a server-side privacy render, the
-verifier withholding the answer, the identity guard stopping mid-answer, a folded AI disclosure.
-Old clients and connectors must keep working when the kernel adds information, a wrapper that
+fact check withholding the answer, the identity guard stopping mid-answer, a folded AI disclosure.
+Old clients and channel plugins must keep working when the kernel adds information, a wrapper that
 holds events must not leak content through an event it does not understand, and a committed side
 effect must never be reported as a failed turn.
 
@@ -23,7 +23,7 @@ What may a consumer of the stream rely on?
   degraded `done` instead of `error` after committed tool calls.
 - **B — Deltas are the answer, corrections arrive as further events:** simplest client; lost
   because a withheld or rendered answer cannot be expressed without un-sending text.
-- **C — A new event type per concern** (disclosure, verdict, receipt, provenance): narrow events;
+- **C — A new event type per concern** (disclosure, verdict, privacy evidence, provenance): narrow events;
   lost because every new type is content a holding wrapper must classify, and old NDJSON clients
   see unknown lines.
 
@@ -33,7 +33,7 @@ Chosen option: **A**, because it is backward compatible and gives every consumer
 read the truth, while wrappers can replace, hold or withhold an answer without a protocol change.
 
 `text_delta` is only a preview; the `done` event carries the answer that counts, and says why it
-can differ from the preview (a privacy render, a verifier block) or that it is not a result at
+can differ from the preview (a privacy render, a fact-check block) or that it is not a result at
 all. A preview can be taken back by `text_retract`, which carries no text, so a holding wrapper
 leaks nothing. A turn ends in `done` or `error`; a turn that fails after at least one tool call
 committed ends in a degraded `done` naming the committed tools, because reporting a committed
@@ -41,7 +41,7 @@ call as failed makes the next turn re-invoke it. New information is an optional 
 rather than a new event type where the terminal is the natural carrier, interactive cards
 included. Liveness events carry no model or tool output, and a wrapper that holds content passes
 only a closed allowlist of them, so a later event type is held by default
-([ADR-0070](0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)). Sub-agent
+([ADR-0070](0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)). Helper
 traffic is surfaced keyed by its parent call, so a long helper call is not a black box.
 
 ## Consequences

@@ -1,0 +1,204 @@
+/**
+ * Spec 2042 §5.3 + §5.14, criterion 30, on an agent's OWN Telegram bot (S7).
+ *
+ * The chain end to end with a `tg:` key and the real registry lookup:
+ *   1. the agent's bot is an identity row (`agent_bots`, here as
+ *      a snapshot row) → `AgentRuntimeRegistry.botFor` = `tg:<id>`;
+ *   2. the agent posts a poll; Telegram declares no poll, so the kernel posts
+ *      it as numbered text through exactly that bot (`asChannelKey`) and keeps
+ *      the question open;
+ *   3. a person answers "2" in reply; the channel reports the message as
+ *      received by `tg:<id>` → the hub takes it as the `card_answer`
+ *      (`answeredCard: true`, the channel starts no turn);
+ *   4. the same reply received by ANOTHER bot (the shared bot) is not this
+ *      agent's answer: the question belongs to the identity that posted it.
+ */
+
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
+
+import type { ChatSendProvider, TargetedMessage } from '@idaria/channel-sdk';
+import type { LlmProvider } from '@idaria/llm-provider';
+import { InMemoryNudgeRegistry, type EntityRefBus, type KnowledgeGraph, type MemoryStore } from '@idaria/plugin-api';
+
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
+import { ChatMessageHub } from '../src/channels/chatMessages/hub.js';
+import { createProcessChatMessagesService } from '../src/channels/chatMessages/service.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
+import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
+import { InMemoryOpenCardQuestionStore } from '../src/channels/openCardQuestions.js';
+import { ENGINE, FULL_ACCESS, messageEvent } from './_helpers/chatMessagesFixture.js';
+
+const MIRA_ID = '00000000-0000-4000-8000-00000000a7a1';
+const MIRA_BOT = 'tg:7000000001';
+const SHARED_BOT = 'tg:6999999999';
+const GROUP = '-1002000000001';
+const READY = { ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] };
+
+function fakeNativeToolRegistry(): NativeToolRegistry {
+  const names = new Set<string>();
+  return {
+    has: (name: string) => names.has(name),
+    register: (name: string) => {
+      names.add(name);
+      return () => names.delete(name);
+    },
+  } as unknown as NativeToolRegistry;
+}
+
+function deps(): AgentRuntimeDeps {
+  return {
+    provider: {} as LlmProvider,
+    knowledgeGraph: {} as KnowledgeGraph,
+    memoryStore: {} as MemoryStore,
+    entityRefBus: {} as EntityRefBus,
+    nativeToolRegistry: fakeNativeToolRegistry(),
+    nudgeRegistry: new InMemoryNudgeRegistry(),
+    responseGuard: () => undefined,
+    privacyShield: () => undefined,
+  };
+}
+
+const mira: AgentRow = {
+  id: MIRA_ID,
+  slug: 'mira',
+  name: 'Mira',
+  description: null,
+  privacyProfile: 'default',
+  status: 'enabled',
+  availableToEveryone: true,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+};
+
+async function registryWithMiraBot(): Promise<AgentRuntimeRegistry> {
+  const snapshot: ConfigSnapshot = {
+    agents: [mira],
+    agentPlugins: [],
+    channelBindings: [],
+    bots: [{ channelType: 'telegram', channelKey: MIRA_BOT, agentId: MIRA_ID }],
+  };
+  const registry = new AgentRuntimeRegistry(
+    { loadSnapshot: () => Promise.resolve(snapshot) } as unknown as ConfigStore,
+    deps(),
+    { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },
+  );
+  await registry.start();
+  return registry;
+}
+
+async function setup() {
+  const registry = await registryWithMiraBot();
+  const identityFor = (slug: string, channelType: string) => registry.botFor(slug, channelType);
+  const openQuestions = new InMemoryOpenCardQuestionStore();
+  const posted: Array<{ chatId: string; message: TargetedMessage; asChannelKey?: string }> = [];
+  const telegram: ChatSendProvider = {
+    channelType: 'telegram',
+    supports: { asChannelKey: true },
+    sendToChat: (chatId, message, opts) => {
+      posted.push({ chatId, message, ...(opts?.asChannelKey ? { asChannelKey: opts.asChannelKey } : {}) });
+      return Promise.resolve({ outcome: 'delivered', messageId: '4711', chatId });
+    },
+  };
+  const providers = new ChatSendRegistry();
+  providers.register('@idaria/channel-telegram', telegram);
+  const send = createChatSendService({
+    providers,
+    ownBot: { identityFor } as never,
+    openQuestions,
+  });
+  const hub = new ChatMessageHub({
+    store: new InMemoryChatMessageStore(),
+    typedReplies: { store: openQuestions },
+    resolveAgent: (slug) => (slug === 'mira' ? { id: MIRA_ID, slug, blueprint: 'moderator' } : undefined),
+    identityFor,
+    isBotPresent: () => Promise.resolve(true),
+    checkReadiness: () => Promise.resolve(READY),
+    processAccess: () => Promise.resolve(FULL_ACCESS),
+    groundFor: () => Promise.resolve(undefined),
+  });
+  const service = createProcessChatMessagesService({ hub, callerPluginId: ENGINE });
+  const scope = { agentSlug: 'mira', channelType: 'telegram', chatId: GROUP, processId: 'f1' };
+  return { registry, send, hub, service, scope, posted, openQuestions };
+}
+
+const reply = (receivedBy: string, messageId: string) =>
+  messageEvent({
+    channelId: '@idaria/channel-telegram',
+    channelType: 'telegram',
+    chatId: GROUP,
+    receivedByChannelKey: receivedBy,
+    messageId,
+    text: '2',
+    replyToMessageId: '4711',
+    addressedToBot: true,
+    author: { kind: 'telegram-chat', id: '42', displayName: 'Anna' },
+  });
+
+describe("a poll on an agent's own Telegram bot, answered in plain text (criterion 30, S7)", () => {
+  it('the registry names the bot as the agent’s identity', async () => {
+    const h = await setup();
+    assert.deepEqual(h.registry.botFor('mira', 'telegram'), { channelType: 'telegram', channelKey: MIRA_BOT });
+  });
+
+  it('the poll goes out as numbered text through exactly the agent’s bot and stays open', async () => {
+    const h = await setup();
+    const outcome = await h.send.sendToChat(
+      {
+        agentSlug: 'mira',
+        channelType: 'telegram',
+        chatId: GROUP,
+        message: { text: 'Mittag?', poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } },
+      } as never,
+      { subscriptions: [] } as never,
+    );
+    assert.equal(outcome.outcome, 'delivered');
+    assert.equal(h.posted.length, 1);
+    assert.equal(h.posted[0]?.asChannelKey, MIRA_BOT);
+    assert.equal(h.posted[0]?.message.poll, undefined, 'Telegram declares no poll: text only');
+    assert.match(h.posted[0]?.message.text ?? '', /1\) Pizza[\s\S]*2\) Sushi/);
+    const open = await h.openQuestions.listOpen('telegram', GROUP, new Date());
+    assert.equal(open[0]?.messageId, '4711');
+    assert.equal(open[0]?.agentSlug, 'mira');
+  });
+
+  it('a typed "2" received by the agent’s bot is the card_answer, and the channel starts no turn', async () => {
+    const h = await setup();
+    await h.send.sendToChat(
+      {
+        agentSlug: 'mira',
+        channelType: 'telegram',
+        chatId: GROUP,
+        message: { text: 'Mittag?', poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } },
+      } as never,
+      { subscriptions: [] } as never,
+    );
+    assert.equal((await h.service.subscribe(h.scope, { mode: 'all' })).outcome, 'subscribed');
+    assert.deepEqual(await h.hub.report(reply(MIRA_BOT, 'u1')), { answeredCard: true });
+    const { events } = await h.service.listSince(h.scope);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.kind, 'card_answer');
+    assert.deepEqual(events[0]?.cardAnswer?.value, { optionId: 'sushi' });
+    assert.equal(events[0]?.receivedByChannelKey, MIRA_BOT);
+  });
+
+  it('the same reply through the shared bot is not the agent’s answer', async () => {
+    const h = await setup();
+    await h.send.sendToChat(
+      {
+        agentSlug: 'mira',
+        channelType: 'telegram',
+        chatId: GROUP,
+        message: { text: 'Mittag?', poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } },
+      } as never,
+      { subscriptions: [] } as never,
+    );
+    await h.service.subscribe(h.scope, { mode: 'all' });
+    assert.deepEqual(await h.hub.report(reply(SHARED_BOT, 'u2')), { answeredCard: false });
+    assert.deepEqual((await h.service.listSince(h.scope)).events, []);
+  });
+});

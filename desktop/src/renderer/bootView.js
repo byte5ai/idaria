@@ -10,7 +10,7 @@
  *    the wizard already used them — so a first-time user got German boot
  *    messages and a daily user got English ones.
  *  - **OM-60:** it appended EVERY log line unfiltered, so users read things like
- *    `[middleware] microsoft365 integration DISABLED (…) — set MICROSOFT_APP_*
+ *    `[kernel] microsoft365 integration DISABLED (…) — set MICROSOFT_APP_*
  *    in .env`. That the screen shows something at all is an improvement worth
  *    keeping (it is where the evidence for the update-loop finding came from),
  *    so the answer is not silence: it is a plain-language state up front and the

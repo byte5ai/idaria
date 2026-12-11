@@ -10,7 +10,7 @@ repositories; the kernel half is checked here. -->
 
 <a id="chn-20"></a>**CHN-20** — Channels render the stamped speaker natively (own bot, chat UI name and avatar); the SDK's
 `speakerLine()` adds a plain `<displayName>:` line only where the speaker would otherwise be unclear: never for `system`,
-never in a channel with one identity per agent, otherwise only when more than one agent has spoken in the conversation or
+never in a channel with one identity per agent, otherwise only when more than one agent has spoken in the chat or
 the speaker changed. The message body holds what a good colleague would say; everything else lives in structured fields
 (`SemanticAnswer.details`). Answers are short by default; known deviation: see [#2901](https://github.com/byte5ai/idaria/issues/2901). Every decoration (status line, chip, footer, reaction,
 button, card, details) is declared once in the registry with a written justification (`legal` with a citable basis, or
@@ -26,7 +26,7 @@ reference, the time and, for a degraded turn, the committed tool ids. Feature de
 `idaria.chat_turn_error` brand, never `instanceof`); a plugin that must load on an older kernel imports the types with
 `import type` and checks the brand itself, and reads a newer value export through a namespace import tested with
 `typeof`; an unbranded throw gets the adapter's fixed "state unconfirmed,
-check before repeating" notice. Accepted: the core cannot force a third-party connector to render `text` unchanged.
+check before repeating" notice. Accepted: the kernel cannot force a third-party channel plugin to render `text` unchanged.
 *Source: ADR 0013; ADR 0021; ADR 0072; ADR 0404.*
 
 ## Adapter duties
@@ -72,17 +72,17 @@ Accepted: no upload rate limit beyond the session gate and the caps.
 
 <a id="chn-23"></a>**CHN-23** — Channels fill the additive membership fields: `BotAddedEvent.botChannelKey` (the added bot's
 routing key; absent = nobody is co-invited), `scopeId` on membership events and `ChannelRouteContext.scopeId` (the
-container when wider than the conversation; Teams the team's group id), `MembersRemovedEvent.removedBotChannelKeys`, and
+container when wider than the chat; Teams the team's group id), `MembersRemovedEvent.removedBotChannelKeys`, and
 best effort `MembersAddedEvent.addedBy` (Teams passes `conversationUpdate.from`). `core.registerCoInviteProvider?.(channelId,
 provider)` is optional and feature-detected, one provider per channel type, owned like every provider and dropped on
-deactivation; `invite({ conversationId, conversationType?, leadChannelKey, memberChannelKey, scopeId?, addedBy? })` answers
+deactivation; `invite({ chatId, chatType?, leadChannelKey, memberChannelKey, scopeId?, addedBy? })` answers
 `invited`, `already_present`, `needs_human` (optional `detail`, `inviteUrl` kept only when `https:`) or `failed` (a fixed,
 secret-free `detail`), never throws for a platform refusal and never uses another bot; the optional `remove` answers
 `removed`, `already_absent` or `failed` (`detail`, `retryable`); the kernel bounds a call to 30 s and records a throw or
 timeout as `failed`. The kernel registers the `teams` provider itself: the target is `scopeId` or, for a chat, the
-conversation (a channel conversation without `scopeId` fails); it installs only an app in `catalog_uploaded` or
+chat (a channel chat without `scopeId` fails); it installs only an app in `catalog_uploaded` or
 `installed` and answers `needs_human` earlier (never starting the provisioning chain); it refuses what `POST
-/operator/agents/:slug/teams` refuses and uses no permission beyond that route's; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
+/admin/agents/:slug/teams` refuses and uses no permission beyond that route's; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
 younger than ten minutes is `failed`, `retryable`, as is a refusal while Graph still lists the app; a run beyond the bound
 turns `invited` when the member's `bot_added` arrives. In Teams a bot in a channel is present in every thread of it.
 Per platform: Slack `conversations.join` (public) else `conversations.invite` else `needs_human`; Discord
@@ -97,12 +97,12 @@ until a person removes it.
 <a id="chn-24"></a>**CHN-24** — On a revoked activation lease every `register*` member of the plugin's scoped `CoreApi`
 throws `ActivationRevokedError` and registers nothing, membership events are dropped, a turn is refused and no channel type
 is claimed; `claimChannelType` claims only for a plugin whose activation runs or is active. The SDK's
-`PeopleDirectoryProvider` (`search(query, { limit })`) and the operator picker `GET /people` (by name, answering
+`PeopleDirectoryProvider` (`search(query, { limit })`) and the administrator picker `GET /people` (by name, answering
 `principalRef`, display name, channel type, optional e-mail; the native id stays server-side) stay beside
 `directoryPeople@1`. `targetedSend` with `asAgentSlug` keeps the moderation rule for every caller (only a person of a
-conversation the agent moderates, its own identity, `supports.asChannelKey`); a `direct_messages` grant gains nothing
-there; without an agent it reaches `user:<id>` principals with a conversation reference or the holders of a `role:<key>`. A
-person's answer to an operator direct send is an ordinary turn of that agent's bot; the send opens no workflow path of its
-own. An LLM-free canvas answer streams the helper's surface events, `text_delta` and `done` (`iterations: 0`, no
+chat the agent moderates, its own bot, `supports.asChannelKey`); a `direct_messages` grant gains nothing
+there; without an agent it reaches `user:<id>` principals with a chat reference or the members of a `group:<key>`. A
+person's answer to an administrator direct send is an ordinary turn of that agent's bot; the send opens no workflow path of its
+own. A model-free canvas answer streams the helper's surface events, `text_delta` and `done` (`iterations: 0`, no
 `turnId`). The audio meeting source is a separate, unbuilt follow-up (ADR 0287).
 *Source: ADR 0448; ADR 0416; ADR 0420; ADR 0414; ADR 0031.*

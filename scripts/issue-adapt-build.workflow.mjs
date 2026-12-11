@@ -5,7 +5,7 @@
  * Takes the plan stage 1 produced -- after the caller posted it on the issue as
  * the plan of record -- and builds it with a dedicated subagent per unit:
  *
- *   IMPLEMENT  backend units only (ADR 0364: the operator UI lives in
+ *   IMPLEMENT  backend units only (ADR 0364: the admin UI lives in
  *              byte5ai/idaria-admin; frontend units are skipped). Historically
  *              backend units strictly first, then frontend units. Frontend
  *              agents MUST load the frontend-design skill and obey the Lume
@@ -29,7 +29,7 @@
  *     plan: {                   // verbatim from issue-adapt-plan's result
  *       overviewMd, backendUnits: [...], frontendUnits: [...], outOfScopeMd
  *     },
- *     backendVerify:  "cd middleware && npm run typecheck && npm test",
+ *     backendVerify:  "cd kernel && npm run typecheck && npm test",
  *     frontendVerify: "...",    // unused since ADR 0364: frontend units are not built here
  *     codexReview: "auto",      // auto | required | off
  *     maxUnits: 6,              // hard-clamped to 8
@@ -55,7 +55,7 @@ const REPO = input.repo
 const REPO_PATH = input.repoPath
 const BASE = input.baseSha
 const BASE_BRANCH = input.baseBranch || 'main'
-const BACKEND_VERIFY = input.backendVerify || 'cd middleware && npm run typecheck && npm test'
+const BACKEND_VERIFY = input.backendVerify || 'cd kernel && npm run typecheck && npm test'
 const FRONTEND_VERIFY = input.frontendVerify || 'cd web-ui && npm run typecheck && npm run test && npm run i18n:check'
 const CODEX_REVIEW = ['auto', 'required', 'off'].includes(input.codexReview) ? input.codexReview : 'auto'
 const MAX_UNITS = Math.min(input.maxUnits || 6, 8)
@@ -131,7 +131,7 @@ const LUME_RULES = [
 const WORKTREE_NOTES = [
   '## Worktree survival notes',
   '- Your isolated worktree has no node_modules. Symlink from the primary checkout first:',
-  '    ln -s ' + REPO_PATH + '/middleware/node_modules middleware/node_modules',
+  '    ln -s ' + REPO_PATH + '/kernel/node_modules kernel/node_modules',
   '  If workspace resolution then breaks (@idaria/* not found), remove the symlink and run a real',
   '  `npm install` in that folder instead.',
   '- If node is the wrong version: export PATH="$HOME/.nvm/versions/node/v22.22.3/bin:$PATH"',
@@ -350,7 +350,7 @@ function codexPrompt(impl) {
 
 // ----------------------------------------------------------------------- RUN
 
-// The operator UI lives in byte5ai/idaria-admin (ADR 0364); ./web-ui here is only a
+// The admin UI lives in byte5ai/idaria-admin (ADR 0364); ./web-ui here is only a
 // gitignored checkout of the pinned commit, so a frontend unit has nowhere to land.
 if (PLAN.frontendUnits.length > 0) {
   log('SKIP: ' + PLAN.frontendUnits.length + ' frontend unit(s) belong in byte5ai/idaria-admin (ADR 0364), not in this repository; they are not built here')

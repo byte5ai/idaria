@@ -8,7 +8,7 @@
 ## Context
 
 Per-person tokens (a `per_user` MCP OAuth connection, later other credentials) need a stable
-person. That person was a web login, reached from a channel only through an operator link
+person. That person was a web login, reached from a channel only through an administrator link
 ([ADR-0225](0225-channel-account-links-to-an-idaria-user-only-through-the-kernel.md)). But every
 account is an administrator
 ([ADR-0113](0113-sign-in-providers-behind-one-contract-and-a-single-admin-role.md)), so most Teams
@@ -32,7 +32,7 @@ current, and what happens when they leave?
 
 Chosen option: **A**, because credentials stay where they are, the kernel keeps identity and
 lifecycle, nobody becomes an administrator by being known, and a leaver loses what was personal
-without an operator having to notice.
+without an administrator having to notice.
 
 A directory person is not an account: no password, session or role, and the account list stays
 the list of web logins. The Teams plugin contributes the tenant's directory as a source (members
@@ -41,12 +41,12 @@ only, no guests); the kernel stores the people and syncs on registration, every 
 first to register a tenant owns it, because a source can deprovision a whole tenant. A person is
 deprovisioned when Entra removes or disables them or a completed full read misses them, never
 after a failed run or when a read misses over half of ten or more active people; their personal tokens are
-revoked, their channel links undone, while memories, chats and datasets stay until an operator
+revoked, their channel links undone, while memory entries, chats and datasets stay until an administrator
 purges the user. Reactivation needs evidence, restores no tokens. Per-person tokens key on the
 AAD object id, the same key an Entra web login uses, so a person who later gets a login keeps
 their connections. A Teams sender who is an active person gets that key; other channels reach a
-person only through an operator link. Memory ownership is unchanged: a person is an attribute of
-the user cluster holding their Teams identity, never a second owner. Every operator act on the
+person only through an administrator link. Memory ownership is unchanged: a person is an attribute of
+the user cluster holding their Teams identity, never a second owner. Every administrator act on the
 admin "Directory" page is audited.
 
 ## Consequences
@@ -59,7 +59,7 @@ admin "Directory" page is audited.
 - 🔴 **Bad (accepted residual):** Without an active Teams plugin holding `User.Read.All` there is no
   directory, and `per_user` servers stay web-only for channel users.
 - 🔴 **Bad (accepted residual):** Deprovisioning lags Entra by up to one sync interval (6 hours)
-  unless an operator syncs; a Teams turn of a person disabled in between still keys on them.
+  unless an administrator syncs; a Teams turn of a person disabled in between still keys on them.
 - 🔴 **Bad (accepted residual):** A Teams sender is a person by the plugin's attestation; the
   kernel narrows that to the plugin that owns `teams`, nothing more.
 

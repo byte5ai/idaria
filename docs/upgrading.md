@@ -79,7 +79,7 @@ it owns the host. Treat the updater the same way. It is root-equivalent by
 design, and the middleware holds its token, so anything that takes over the
 middleware can start an update to any release tag, older ones included.
 Details: [`security-architecture.md`](security-architecture.md) §10f and
-[`middleware/sidecars/updater/README.md`](../middleware/sidecars/updater/README.md).
+[`kernel/sidecars/updater/README.md`](../kernel/sidecars/updater/README.md).
 
 ```bash
 # The updater rewrites IDARIA_VERSION in the project-root .env, so the file has
@@ -264,7 +264,7 @@ the updater has reached the proxy at the same name and address.
 - **Postgres is never touched.** `pgvector/pgvector:pg17` owns your data
   volume and is on a hard-coded protected list.
 - **Rollback restores images, not the database.** Kernel migrations under
-  `middleware/migrations/` are forward-only and are applied automatically at
+  `kernel/migrations/` are forward-only and are applied automatically at
   boot, so a rolled-back image can meet an already-migrated schema. Snapshot
   the `postgres-data` volume before a major bump — step 2 of the general
   upgrade steps above is not optional just because the button exists.
@@ -359,6 +359,1186 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+> **The sections from here to "persona skills are working modes" ship in one release.** Each
+> describes one rename and spells the other names as they were when it was written. Where two
+> sections disagree, the later name is the current one: the route prefix is `/api/v1/admin/`
+> (only `/api/v1/operator/mcp-oauth/callback` stays), the manifest block is `blueprint`
+> (`blueprint.omits`), the service is `adminJobs@1`, the types are `PrivacyShieldService` and
+> `AgentRuntimeWorkingMode`, and the refusal code is `blueprint_omission`.
+
+## Next release — the kernel's source lives in `kernel/` (ADR 0479)
+
+**Breaking for source builds and for contributors. An instance that runs the released images
+changes nothing:** the image does not contain the folder name, there is no migration, and every
+name a running stack holds stays (list below).
+
+The top-level folder `middleware/` of the repository is `kernel/`. Old paths are not aliased; no
+symlink is left behind.
+
+### If you build or run from source
+
+- **Move your local environment file by hand:** `git mv` does not move an untracked file.
+
+  ```bash
+  mv middleware/.env kernel/.env      # after pulling; the old folder then only holds leftovers
+  ```
+
+  Compose reads `kernel/compose.defaults.env` and, if it exists, `kernel/.env`. A file left at
+  `middleware/.env` is **not read and nothing warns about it**: the kernel then starts without
+  your model key, `VAULT_KEY` and every other setting from that file. Check this first when the
+  stack comes up "empty" after the update.
+- **Other untracked leftovers** stay in the old folder too: `middleware/node_modules`,
+  `middleware/dist`, `middleware/data`, `middleware/.uploaded-packages`, local SQLite files.
+  Move the data you need (`data/`, `.uploaded-packages/`) to `kernel/`, reinstall and rebuild
+  there (`cd kernel && npm install && npm run build`), then delete `middleware/`.
+- **Commands:** every `cd middleware` is `cd kernel`; `npm --prefix middleware` is
+  `npm --prefix kernel`.
+- **Your own scripts, CI and Compose overrides** that name `middleware/…` (build contexts such as
+  `middleware/sidecars/pii-detector`, `env_file` entries, `COPY` lines of a derived Dockerfile):
+  replace the path prefix with `kernel/`.
+- **The instance migration tool** (`scripts/rebrand/migrate-instance.mjs`) takes `--kernel-dir`
+  and `REBRAND_KERNEL_DIR`; `--middleware-dir` and `REBRAND_MIDDLEWARE_DIR` are gone.
+- **Log filters:** kernel log lines start with `[kernel]`, no longer with `[middleware]`.
+  Saved searches and alerts on the old prefix stop matching. The Compose service is still
+  `middleware`, so `docker compose logs middleware` is unchanged.
+- **The Builder's platform line** in the model prompt and the workspace's npm name are
+  `idaria-kernel` (was `idaria-middleware`); the *image* keeps its name.
+
+### If you contribute
+
+- Worktrees and open branches: merge `main` first. Git follows the renames for files you edited;
+  a file you **added** under `middleware/` is not moved for you and recreates the folder. Move it
+  to `kernel/`; `kernel/test/kernelFolderVocabularyGuard.test.ts` fails otherwise.
+- Per worktree, `node_modules` and `dist` are rebuilt under `kernel/` (first build at full cost).
+- Internal names: `MIDDLEWARE_ROOT` → `KERNEL_ROOT`, `middlewareRoot` → `kernelRoot`,
+  `MIDDLEWARE_DIR` → `KERNEL_DIR`; `.github/actions/middleware-setup` →
+  `.github/actions/kernel-setup`; `docs/middleware-agent-handoff.md` →
+  `docs/kernel-agent-handoff.md`.
+- "middleware" stays where it means a function in a request handler chain (Express).
+
+### Names that stay (do not rename them in your deployment)
+
+| Name | Why it stays |
+|---|---|
+| Compose service `middleware`, its DNS name `http://middleware:8080` | the updater finds and recreates the container by it; a renamed service leaves an orphan holding port 8080 |
+| Volume `middleware-data` | a renamed volume is a new, empty one: no vault key, no uploaded packages |
+| Image `ghcr.io/byte5ai/idaria-middleware` | the updater pulls the running container's image under its name |
+| `MIDDLEWARE_URL` (idaria Admin) | an in-place update keeps the container's environment |
+| `UPDATER_SERVICES=middleware,web-ui`, `UPDATER_FLY_APP_MIDDLEWARE`, `UPDATER_FLY_TOKEN_MIDDLEWARE` | derived from the service name |
+| Render service `idaria-middleware`, Fly apps `idaria-middleware-<suffix>`, `fly/middleware.fly.toml` | named after the image; a Fly app cannot be renamed |
+| Desktop bundle folder `Resources/idaria/middleware` | installed apps hold it |
+| Required checks `middleware (lint + typecheck + test)`, `audit (high+critical block) (middleware)` | branch protection and open pull requests name them |
+
+### Other repositories that name the path
+
+They follow in their own pull requests; until then their builds that read from a clone of this
+repository fail on a checkout of this release.
+
+- **idaria Admin:** `scripts/build-tokens.mjs` and about 70 comments cite `middleware/…` files;
+  no behaviour depends on the path. Its `MIDDLEWARE_URL` and the `fly/middleware.fly.toml`
+  command it prints stay correct.
+- **Plugin and app repositories with CI that checks out a part of this repository:**
+  `idaria-agent-facilitator` (`.github/workflows/ci.yml` sparse-checks out
+  `middleware/src/plugins/zipExtractor.ts`; `docs/acceptance-matrix.md` cites kernel tests as
+  `idaria:middleware/test/…`), `idaria-integration-pleo` (sparse checkout of
+  `middleware/packages/conductor-core`), `idaria-ui` (`ci.yml`, `release.yml` and
+  `scripts/sync-canvas-schema.mjs` read `middleware/packages/canvas-core`).
+- **Every repository that calls `scripts/plugin-sdk-setup.mjs`** against a clone: the script now
+  builds `<clone>/kernel`, so the clone has to be of this release or later.
+- **Deep links** such as `github.com/byte5ai/idaria/tree/main/middleware/…` in READMEs and
+  manifests break without an error.
+
+## Next release — `archetype` is `blueprint`, `facilitator` is `moderator` (ADR 0456, ADR 0457)
+
+**Breaking** for every instance that has the moderation engine installed
+(`@idaria/agent-facilitator`), for authors of plugins of the kind `archetype`, for agent
+templates that name an archetype, for the operator UI and for scripts that call the operator
+API. The code now uses the product words: an agent is built from a **blueprint**, the agent
+that leads a group through a process is a **moderator**, the process is a **moderation**. Old
+names are not aliased: what still carries one is refused by name.
+
+- **Database.** Migrations `0155_agent_blueprints` and `0156_moderator_moderation` run at
+  boot. They rename the table `agent_archetypes` to `agent_blueprints`, the columns
+  `agents.archetype` and `agents.archetype_settings` to `agents.blueprint` and
+  `agents.blueprint_settings`, and the blueprint id `facilitator` to `moderator` on every
+  agent, deleted ones included. Stored values follow (`holder_kind`
+  `archetype_process` → `blueprint_process`, notice code `archetype_plugin_removed` →
+  `blueprint_plugin_removed`, trigger context `facilitation` → `moderation`), and the
+  neutrality contract in the stored prompt of each moderator is rewritten in the new words.
+  Rows of the admin audit log keep the action they were written with
+  (`agent.archetype_settings_change`, `conductor.facilitation_terminate`). SQL of your own
+  that reads the old table or columns has to follow.
+- **No rollback.** The release before does not read the renamed table and columns. Going back
+  means restoring the Postgres backup taken before the update.
+- **There is a gap, and it is accepted.** The old kernel only knows the manifest kind
+  `archetype`, the new one only `blueprint`; no version of the moderation engine runs on
+  both. After the kernel update an installed engine that still declares `kind: archetype`
+  does not start. The store lists it as installed and not started, with the code
+  `kind_retired` and a message that names `blueprint`. Until its current version is installed,
+  moderators answer that they are out of service, and running moderations wait.
+- **Order.** Kernel and operator UI together (the pinned UI of the release), then right
+  after it the current version of the moderation engine from the store, or by upload. The
+  plugin keeps its id `@idaria/agent-facilitator`, and with it its database schema, its roles,
+  its configuration, secrets and grants. An older UI sends and reads the old field names and
+  cannot create or show moderators.
+- **Upload and install** of a package of kind `archetype` answer `422 package.retired_kind`
+  and `422 install.retired_kind`. A package of kind `blueprint` that still writes the block
+  `archetype:` or the id `facilitator` is refused with `package.retired_manifest_name`.
+- **Plugin authors (kind `archetype`):** declare `kind: blueprint` and rename the block
+  `archetype:` to `blueprint:`. A plugin that delivered the id `facilitator` delivers
+  `moderator`. From `@idaria/plugin-api`:
+
+  | Before | Now |
+  |---|---|
+  | `AgentProfile.archetype`, `.archetypeSettings` | `AgentProfile.blueprint`, `.blueprintSettings` |
+  | `AgentProfile.kind === 'facilitator'`, directory entry `archetype` | `kind === 'moderator'`, `blueprint` |
+  | `archetypeProcessesServiceName`, service `archetypeProcesses:<id>`, `ArchetypeProcess*` | `blueprintProcessesServiceName`, `blueprintProcesses:<id>`, `BlueprintProcess*` |
+  | end-of-service reason and notice code `archetype_plugin_removed` | `blueprint_plugin_removed` |
+  | `FACILITATION_ENGINE_CAPABILITY` (`facilitationEngine@1`) | `MODERATION_ENGINE_CAPABILITY` (`moderationEngine@1`) |
+  | `FACILITATION_FOLLOWUP_SERVICE_NAME` (`facilitation.followup`), `FacilitationFollowupService`, `FollowupGrant.facilitationId` | `MODERATION_FOLLOWUP_SERVICE_NAME` (`moderation.followup`), `ModerationFollowupService`, `FollowupGrant.moderationId` |
+  | service `facilitatorConversations@1`, refusal `not_facilitator` | `moderatorChats@1`, `not_moderator` |
+  | trigger context kind `facilitation` | `moderation` |
+  | decoration id `facilitation_poll` (channel plugins render it) | `moderation_poll` |
+
+  The version of `@idaria/plugin-api` stays 2.0.0; these names are part of that major.
+- **Agent templates:** write `blueprint:` where a template wrote `archetype:`, and
+  `blueprint: moderator` where it wrote `facilitator`. An export of the old form is refused
+  on upload with the field named; edit the two words and upload it again.
+- **Operator API.** Paths, fields and codes that changed:
+
+  | Where | Before | Now |
+  |---|---|---|
+  | list of what an agent can be built from | `GET /api/v1/operator/archetypes` | `GET /api/v1/admin/blueprints` |
+  | per-agent settings | `…/agents/:slug/archetype-settings` | `…/agents/:slug/blueprint-settings` |
+  | state of the engine | `GET …/agents/facilitation-engine` | `GET …/agents/moderation-engine` |
+  | agent bodies and answers | `archetype`, `archetype_settings` | `blueprint`, `blueprint_settings` |
+  | value of that field | `facilitator` | `moderator` |
+  | `409` on a part the blueprint leaves out | `facilitator_omission`, `archetype_omits` | `blueprint_omission`, `blueprint_omits` |
+  | `422` of the neutrality contract | `facilitator_contract_violation` | `moderator_contract_violation` |
+  | install and upload confirmation | `confirm_archetype`, `install.archetype_confirmation_required`, `package.archetype_confirmation_required`, reason `becomes_archetype` | `confirm_blueprint`, `install.blueprint_confirmation_required`, `package.blueprint_confirmation_required`, `becomes_blueprint` |
+  | other codes | `archetype_plugin_not_running`, `archetype_settings_unavailable`, `invalid_archetype_settings`, `foreign_archetype`, `archetype_not_default`, `archetype_name_shared` | the same with `blueprint` |
+  | plugin kind in store and catalog answers | `archetype` | `blueprint` |
+  | audit action of a settings change | `agent.archetype_settings_change` | `agent.blueprint_settings_change` |
+
+  `POST /api/v1/admin/agents` with the field `archetype`, or with
+  `blueprint: "facilitator"`, answers `400` and names the new word.
+- **Reserved slug.** No agent can be created with the slug `moderation-engine` (before:
+  `facilitation-engine`); the path above would shadow it. The migrations
+  do not check for an existing agent of that slug; its detail path would answer with the
+  engine state instead of the agent.
+- **Working modes.** The check that a working mode of a moderator does not replace its
+  identity still accepts "facilitator" in text you wrote; nothing to edit there.
+- **Logs.** Kernel lines that said `archetype plugin`, `facilitation engine` and
+  `facilitator` say `blueprint plugin`, `moderation engine` and `moderator`. Adjust log
+  filters that match them.
+- **No environment variable and no config key** carries one of the old names; nothing to
+  change there.
+
+## Next release — "privacy guard" is the Privacy Shield, the "verifier" is the fact check
+
+**Breaking.** The code follows the glossary for the two safety functions, as a hard cut: the
+former names are gone from plugin ids, packages, environment variables, setup keys, HTTP
+fields, the chat stream, error codes, tables and stored values. Nothing is aliased. Where an
+ignored old name would switch protection off, the kernel refuses to start or the plugin
+refuses to activate, and the message names what to set instead.
+
+**The public API `/api/public/v1` changes with it.** Clients that read the chat stream or the
+non-streaming chat result must follow in the same release:
+
+| Before | Now |
+|---|---|
+| stream event `verifier` | stream event `fact-check` |
+| field `verifier` on `done` and on the chat result | field `factCheck` |
+| `answerSource: "verifier-blocked"` | `answerSource: "fact-check-blocked"` |
+
+A client that still compares against `verifier-blocked` treats a withheld answer as an
+ordinary one and shows the notice text as the answer. The receipt field `verifierEgress`
+keeps its name (see "Kept names" below).
+
+### What an administrator must change
+
+1. **Environment.** Rename before the update, in every place the deployment sets them
+   (`.env`, compose overlays, secrets store). The kernel refuses to boot while an old name is
+   set, also when it is set to the empty string:
+
+   | Before | Now |
+   |---|---|
+   | `IDARIA_PRIVACY_FORCE_GUARDED` | `IDARIA_PRIVACY_FORCE_SHIELDED` |
+   | `VERIFIER_ENABLED` | `FACT_CHECK_ENABLED` |
+   | `VERIFIER_MODE` | `FACT_CHECK_MODE` |
+   | `VERIFIER_MODEL` | `FACT_CHECK_MODEL` |
+   | `VERIFIER_MAX_CLAIMS` | `FACT_CHECK_MAX_CLAIMS` |
+   | `VERIFIER_AMOUNT_TOLERANCE` | `FACT_CHECK_AMOUNT_TOLERANCE` |
+   | `VERIFIER_MAX_RETRIES` | `FACT_CHECK_MAX_RETRIES` |
+   | `VERIFIER_RESAMPLE_ON_BORDERLINE` | `FACT_CHECK_RESAMPLE_ON_BORDERLINE` |
+
+2. **Back up first.** Postgres, `installed.json`, `builtin-uninstalls.json` and the vault
+   file. The update rewrites all four, and an image rollback across it is not possible: an
+   older kernel looks for its two safety plugins under the former ids and finds neither their
+   settings nor their grants. To go back, restore the backup.
+3. **Update the Operator UI in the same release** (`byte5ai/idaria-admin`, pin bump). The old
+   UI reads `force_guarded`, sends the mode `guarded` and links to the former plugin id.
+4. **Update channel plugins and other plugins in the same release** if they come from their
+   own repositories (see "Plugin authors").
+5. **Check after the update:** `GET /api/v1/admin/runtime/privacy-posture` reports
+   `shield_active: true` and your `force_shielded`; the Privacy Shield plugin shows your
+   deny-list and cleared fields; the fact check plugin shows `fact_check_mode` as before.
+
+### What the update moves by itself
+
+- **Plugin ids.** `@idaria/plugin-privacy-guard` is `@idaria/plugin-privacy-shield`,
+  `@idaria/verifier` is `@idaria/fact-check`. Before any plugin starts, the kernel moves the
+  entry in `installed.json` (with its configuration: deny-list `custom_terms`,
+  `custom_patterns`, `non_personal_fields`, `mask_user_prompt`, the detector URL), an
+  uninstall mark in `builtin-uninstalls.json`, and the vault scope. Core migration
+  `0157_privacy_shield_fact_check.sql` moves the id in the agent bindings and in every grant
+  table. A second start changes nothing.
+- **Setup keys of the fact check.** `verifier_enabled`, `verifier_mode`, `verifier_model`,
+  `verifier_max_claims`, `verifier_amount_tolerance`, `verifier_max_retries`,
+  `verifier_resample_on_borderline` and `verifier_decision_model` become `fact_check_…`, in
+  `installed.json` and in `agent_plugins.config`. An instance in `enforce` stays in `enforce`.
+  A configuration that still carries an old key afterwards (an imported profile, a hand-edited
+  file) leaves the plugin errored with `config_key_retired`; it is not read and not ignored.
+- **Privacy mode value.** The per-plugin `_privacy_mode` value `guarded` is `shielded`
+  (`bypass` and `per_tool` stay). Stored values are moved; a write of `guarded` is refused
+  with the new value in the message.
+- **Tables.** Knowledge-graph migration `0043_fact_check_tables.sql` renames
+  `verifier_verdicts` and `verifier_contradictions` to `fact_check_verdicts` and
+  `fact_check_contradictions` (rows kept) and moves `token_usage.source` from `verifier` to
+  `fact-check`. Queries and dashboards of your own that read these tables need the new names.
+- **Stored chat sessions.** Memory migration `0002_chat_session_fact_check_keys.sql` moves
+  the message keys `verifier` and `verifierBlocked` to `factCheck` and `factCheckBlocked`, so
+  earlier sessions keep their badge and a withheld answer stays marked. It runs on the
+  Postgres memory store; sessions of a file-based development store are not rewritten.
+
+### Other renamed names
+
+- **HTTP:** `GET …/runtime/privacy-posture` answers `force_shielded` (was `force_guarded`);
+  `409 install.privacy_guard_required` is `install.privacy_shield_required`;
+  `privacy_guard_not_installed` is `privacy_shield_not_installed`; chat session documents
+  (`PUT/GET /api/chat/sessions/:id`) carry `factCheck` and `factCheckBlocked`.
+- **Capability and service:** `verifier@1` is `factCheck@1`, the service name `verifier` is
+  `factCheck`, the turn hook `onVerifierBlocked` is `onFactCheckBlocked`, the model role
+  `verifier` is `factCheck`, the decision task `verifier.evidence-judge` is
+  `fact-check.evidence-judge`, the channel decoration `verifier_badge` is `fact_check_badge`.
+- **Logs:** `[verifier/…]` is `[fact-check/…]`, `[harness-verifier]` is
+  `[harness-fact-check]`, `[privacy-guard v4]` is `[privacy-shield v4]`. Adjust log filters
+  and alerts.
+
+### Plugin authors
+
+- `@idaria/plugin-api` (2.0.0, unreleased): `PrivacyGuardService` → `PrivacyShieldService`;
+  `PRIVACY_FORCE_GUARDED_ENV_VAR` → `PRIVACY_FORCE_SHIELDED_ENV_VAR`; `PRIVACY_MODE_VALUES`
+  and `resolveEffectivePrivacyMode` say `'shielded'`; `VerifierEgressSummary` →
+  `FactCheckEgressSummary`; `PrivacyEgressStage` is `'turn' | 'fact-check'`;
+  `PrivacyVerifierProjectionRequest` → `PrivacyFactCheckProjectionRequest`;
+  `projectVerifierText` → `projectFactCheckText`. A privacy provider that still implements
+  the old method name has every evidence request of the fact check blocked (fail-closed).
+- `@idaria/channel-sdk`: `VerifierResultSummary`, `VerifierSummaryReason`,
+  `VerifierWithheldCause`, `VerifierBadge`, `VerifierBlockedCause` → `FactCheck…`;
+  `ChatTurnResult.verifier`, `done.verifier` and `SemanticAnswer.verifier` → `factCheck`;
+  stream event type `'fact-check'`; `AnswerSource` value `'fact-check-blocked'`;
+  `verifierSummaryHasEvidence`, `composeVerifierBlockedText`, `verifierBlockedCause` →
+  `factCheckSummaryHasEvidence`, `composeFactCheckBlockedText`, `factCheckBlockedCause`.
+- `@idaria/llm-provider-api`: `ModelRole` member `'factCheck'`.
+- A manifest that requires `verifier@^1` must require `factCheck@^1`. A decision-model
+  provider must answer the task id `fact-check.evidence-judge`.
+
+### Kept names
+
+- **`verifierEgress` in privacy receipts.** Receipts are hash-chained and signed; stored rows
+  are never rewritten. The key keeps its name in old and new receipts, so one reader shows
+  both. Its type is `FactCheckEgressSummary`.
+- **Audit rows** (`admin_audit`) keep the former plugin ids as written. **Signed profile
+  snapshots and exported bundles** that list a former plugin id install nothing for that
+  entry: export them again after the update.
+- Other things called "verifier" are not the fact check and keep their names: the PKCE
+  `code_verifier`, the Teams SSO token check, the provider credential check, the skill and
+  plugin scanners (`verifier_version`) and the offline checker of the receipt chain.
+
+## Next release — bot, clarifying question, sign-in mode, acknowledgement
+
+**Breaking, no alias.** Four more words of the glossary reach the code. Update the Operator UI
+together with the kernel; an older UI calls routes that no longer exist.
+
+**Database.** Core migration `0158_bot_sign_in_mode_acknowledgement.sql` runs at boot. It renames
+`agent_channel_identities` to `agent_bots`, `skill_verdict_acks` and `mcp_tool_verdict_acks` to
+`…_acknowledgements`, the columns `acked_by|at` (and `plugin_verdicts.ack_by|at|severity`) to
+`acknowledged_…`, and `mcp_servers.delegation` to `sign_in_mode`, with their constraints, indexes
+and triggers. No row and no value changes: `per_user` and `service` stay. `admin_audit` rows keep
+the action names they were written with (`agent.channel_identity.set`, `mcp_server.delegation_change`,
+`mcp_server.verdict_ack`); new rows use the new ones, so a report over both periods filters on
+both.
+
+**No rollback by image.** A kernel older than this release finds no bot table (own bots other than
+Teams stop routing, without an error), reads every MCP server as `per_user` (servers with the
+shared sign-in stop working for routines and workflows) and fails on the verdict tables. Take a
+database backup before the update; to go back, restore it.
+
+**HTTP API** (old → new):
+
+| Old | New |
+|---|---|
+| `GET\|PUT\|DELETE /api/v1/operator/agents/:slug/channel-identities[/:channelType]`, answer field `identity` | `…/bots[/:channelType]`, answer field `bot` |
+| agent list field `own_identity_channels` | `own_bot_channels` |
+| `agent_has_identity`, `identity_not_found`, `channel_identity_release_failed`, `agent_identities_unavailable` | `agent_has_bot`, `bot_not_found`, `bot_release_failed`, `agent_bots_unavailable` |
+| `PUT /mcp-servers/:id/delegation`, body and answer `delegation`; `PUT /mcp-grants` body `delegation`, answer `delegation`, `delegationScope` | `PUT /mcp-servers/:id/sign-in-mode`, `signInMode`; `signInMode`, `signInModeScope` |
+| `invalid_delegation`, `delegation_confirmation_required`, `delegation_identity_unresolved` | `invalid_sign_in_mode`, `sign_in_mode_confirmation_required`, `sign_in_mode_identity_unresolved` |
+| MCP catalog field `recommendedDelegation` | `recommendedSignInMode` |
+| `POST …/verdict/ack` (skills, MCP tools, store plugins), answer `{ ack }` | `POST …/verdict/acknowledgement`, answer `{ acknowledgement }` |
+| verdict fields `ackedBy`, `ackedAt`, `ackBy`, `ackAt`, `ackSeverity`, `ack`; grant fields `acked`, `ackStale` | `acknowledgedBy`, `acknowledgedAt`, `acknowledgedSeverity`, `acknowledgement`; `acknowledged`, `acknowledgementStale` |
+| `mcp_server_has_unacked_risks`, `mcp_tool_unacked_risk`, `store.ack_failed` | `mcp_server_has_unacknowledged_risks`, `mcp_tool_unacknowledged_risk`, `store.acknowledgement_failed` |
+| Builder `POST /drafts/:id/user-choice/:choiceId`, events `user_choice_required\|resolved`, codes `builder.user_choice_*` | `…/clarifying-question/:choiceId`, `clarifying_question_required\|resolved`, `builder.clarifying_question_*` |
+| chat answer and stream `done` field `pendingUserChoice` | `pendingClarifyingQuestion` |
+
+A body that still sends `delegation` to one of the two MCP routes is answered `400` with
+`{ error: 'retired_field', field: 'delegation', renamed_to: 'signInMode' }`. The other old routes
+answer `404`.
+
+**Plugin authors.**
+
+- Blueprint manifest: `requires: [own_channel_identity]` is `requires: [own_bot]`, and
+  `adds: [own_identity_send]` is `adds: [own_bot_send]`. A package with an old word is refused at
+  upload and install, and an installed one is not activated at boot; the message names the word to
+  write. Release the plugin before the kernel update.
+- `@idaria/plugin-api` (still 2.0.0, not yet published): `asOwnIdentity` is `asOwnBot` on
+  `ChatSendRequest` and `ChatSendCapabilities` (the chat send service), and
+  `AgentProfile.ownIdentityChannelTypes` is `ownBotChannelTypes`.
+- `@idaria/channel-sdk`: `PendingUserChoice` is `PendingClarifyingQuestion`, and the field
+  `pendingUserChoice` of a turn result and of the stream's `done` event is
+  `pendingClarifyingQuestion`. A channel plugin that reads the old field shows no card.
+- A tool that asks through its result returns `_pendingClarifyingQuestion` in place of
+  `_pendingUserChoice`. The old key raises no card; the kernel logs it with the key to write.
+- Unchanged: the tool name `ask_user_choice`, the choice card (`OutgoingChoiceCard`), the
+  provider contract `AgentIdentityProvider` / `registerAgentIdentityProvider`, the outcome
+  `no_identity`, and everything about a person's channel identity.
+
+**MCP catalog.** A catalog document says `recommended_sign_in_mode`. A document that still says
+`recommended_delegation` is not read at all; the log line `[mcpCatalog] "<source>" not read`
+names the key, and the curated entries of that source are missing from the picker until the
+source is released with the new key. Servers that are already connected are not affected.
+
+## Next release — plugin and MCP registries are sources; the fast path is the fast lane (glossary 2026-12-11)
+
+**Breaking** for every deployment that sets `REGISTRY_URLS` or `REGISTRY_FETCH_TIMEOUT_MS`,
+for the operator UI, for scripts that call the operator API, for blueprint plugins that omit
+the fast lane, for decision-model providers and for clients that read the chat stream. The
+code follows the glossary: what the store is fed from is a **plugin source**, where MCP
+servers are looked up is an **MCP source**, and the lane that answers a simple data question
+without the full model loop is the **fast lane**. Old names are not aliased.
+
+**Back up the database before you update, and do not rely on the automatic rollback.** Core
+migration `0159_plugin_and_mcp_sources.sql` renames the table `mcp_registries` to
+`mcp_sources` and the column `mcp_servers.registry_id` to `mcp_source_id`. The self-updater
+rolls back images, not migrations: the previous kernel cannot read the renamed schema. If
+the update does not come up, restore the database backup together with the old image.
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets *before* you update:
+
+  | Old | New |
+  |---|---|
+  | `REGISTRY_URLS` | `PLUGIN_SOURCES` |
+  | `REGISTRY_FETCH_TIMEOUT_MS` | `PLUGIN_SOURCE_FETCH_TIMEOUT_MS` |
+
+  The refusal reads `Invalid configuration: - REGISTRY_URLS: renamed to PLUGIN_SOURCES …`.
+  `kernel/.env.example` shipped both only as comments, so a copied `.env` is affected
+  only where someone uncommented them.
+- **What moves by itself.** Nothing here needs a manual step:
+  - the stored list of plugin sources (`platform_settings`, key `registry.list` →
+    `plugin_source.list`), by migration `0159` and again by the kernel before it seeds the
+    default source, so a list you emptied stays empty and a private source stays configured;
+  - the tokens of private plugin sources and of MCP sources stay where they are in the vault
+    (owners `__registries__` and `@idaria/mcp-registry` keep their names);
+  - `uploaded_by` of packages that were downloaded (`registry:<name>` → `source:<name>` in the
+    upload index);
+  - the setup of the fast lane: the keys `fast_path_*` in the stored configuration of
+    `@idaria/fast-path` become `fast_lane_*` before any plugin starts. An instance that had
+    emptied the tool list or set the channels to `none` keeps the fast lane off. The plugin
+    keeps its id `@idaria/fast-path`, and with it its configuration, grants and learned plans.
+- **Operator API (old paths answer 404, old fields are gone).**
+
+  | Old | New |
+  |---|---|
+  | `GET/POST/PATCH/DELETE /api/v1/admin/registries[/:name]` | `/api/v1/admin/plugin-sources[/:name]`, list field `sources` |
+  | `POST /api/v1/install/registry/:id` | `POST /api/v1/install/source/:id`, response field `source` |
+  | `GET /api/v1/store/plugins` → `registries`, `plugin.registry` | `sources`, `plugin.source` (`{ name, download_url, sha256 }`) |
+  | `…/mcp-registries[/:id]` | `…/mcp-sources[/:id]` |
+  | `POST …/mcp-servers/from-registry` | `POST …/mcp-servers/from-source` |
+  | MCP server field `registryId` | `mcpSourceId` |
+  | MCP search `scope: "registry"` | `scope: "source"` |
+  | capability provider `source: "catalog" \| "registry"` | `origin: "catalog" \| "plugin_source"` |
+  | MCP catalog row `source` + `registry` | `origin` + `sourceName` |
+  | chat session message `fastPathDecision` | `fastLaneDecision` |
+
+  Error codes follow: `registry.*` → `plugin_source.*` (for example
+  `plugin_source.sha256_mismatch`), `registry_install.*` → `source_install.*`
+  (`source_install.no_sources`, `source_install.source_unavailable` with `params.sources`),
+  `registry_config.*` → `source_config.*`, `mcp_registry_not_found` → `mcp_source_not_found`,
+  `mcp_registry_unreachable` → `mcp_source_unreachable`. New audit rows carry
+  `plugin_source.create/update/delete` with target `plugin_source:<name>` and
+  `mcp_server.source_create/source_delete` with target `mcp-source:<id>`; rows written before
+  the update keep their old action and target, so a query over the audit trail has to ask for
+  both.
+- **Operator UI.** The UI of the same release reads the new routes and fields. An older UI
+  calls the old routes and gets `404`; update both together (the release pins the matching
+  UI).
+- **Chat stream.** The final event carries `fastLaneDecision` instead of `fastPathDecision`
+  (`@idaria/channel-sdk`: `FastLaneDecision`, `FastLaneDecisionStep`, `FastLaneDecisionUi`).
+  Messages stored before the update are moved: memory migration
+  `0003_chat_session_fast_lane_decision.sql` renames the key in every stored web chat, so
+  the "how was this decided" detail of old messages stays.
+- **Blueprint plugins.** A blueprint (manifest block `blueprint`) that omits the fast lane writes
+  `fast_lane` in `blueprint.omits` and `blueprint.omission_reasons`. A manifest that still
+  names `fast_path` is not loaded, with a message that names both values
+  The previous kernel does not know `fast_lane`, so there is no order that avoids a gap:
+  update the kernel, then `@idaria/agent-facilitator` (or your own blueprint plugin) right
+  away. Until then the blueprint is not loaded and its agents do not run.
+- **Plugins that use the fast lane.** The service is `fastLane@1` (was `fastPath@1`); a
+  manifest that lists the old name in `requires`/`optional_requires` no longer resolves it.
+  The privacy jobs are `fast-lane-triage`, `learned-fast-lane-example` and
+  `fast-lane-answer-cache`.
+- **The package `@idaria/fast-path` is 0.8.0, and its exports are renamed.** A plugin that
+  imports from the package (it is provided by the kernel, not bundled) finds
+  `FAST_LANE_SERVICE`, `createFastLaneService`, `parseFastLaneTools` and
+  `parseFastLaneChannels` where it found `FAST_PATH_SERVICE`, `createFastPathService`,
+  `parseFastPathTools` and `parseFastPathChannels`; the old exports are gone, with no alias.
+  The canvas plugin `@idaria/ui-orchestrator` imports `FAST_PATH_SERVICE` up to and including
+  0.8.2. That version does not get as far as the import: it declares `kind: system-module`,
+  so the kernel lists it as installed and not started with the code `kind_retired`, and an
+  upload or install of it is refused because its `compat.core` (`>=1.139.0 <2.0`) does not
+  include `@idaria/plugin-api` 2.0.0. **The canvas is out of service from the kernel update
+  until the current `@idaria/ui-orchestrator` is installed**, so install it right after the
+  kernel. A plugin of your own that imports the old names and already declares a current
+  kind and `compat.core` would fail at its import with `does not provide an export named
+  'FAST_PATH_SERVICE'`; rebuild it against 0.8.0 before the update.
+- **Decision-model providers** (`decisionModel@1`, for example `@idaria/decision-jev`) see the
+  task ids `fast-lane.gate`, `fast-lane.source`, `fast-lane.direct-plan` and
+  `fast-lane.turn-gate`. A provider that keys calibration or logging on the old ids
+  (`fast-path.*`) has to follow.
+- **A hand-edited fast-lane configuration.** If a retired key is written back after the
+  update, the kernel moves it again at the next start. Should one reach the plugin anyway, the plugin refuses its activation with the code
+  `config_key_retired` and the message `config key 'fast_path_tools' was renamed to
+  'fast_lane_tools' …`; chat keeps working without the fast lane until the key is renamed.
+- **What keeps its name on purpose:** the plugin id and package `@idaria/fast-path`, the
+  memory files `fastpath/plans.json` and `fastpath/answer-cache.json`, the vault owners named
+  above, the paths a plugin source serves (`/registry/index.json`,
+  `/registry/mcp-catalog.json`, with the key `registry` inside the index) and the hosts
+  `registry.idaria.ai` / `hub.idaria.ai`. A self-hosted plugin source needs no change.
+
+## Next release — the code says "agent runtime" and "management layer"; the old word is gone
+
+**Breaking, with no way back by rolling back the image.** The code that runs an agent's turns is
+the *agent runtime*; the deterministic layer below it (routing, configuration, memory scoping,
+migrations) is the *management layer*. The former word for both is gone as a hard cut: no alias,
+nothing is read under two names. The kernel moves its own stored data at boot (core migration
+`0162`, routines `0016` and `0017`, a rename of the core migration ledger before it is read, and
+a background step for the knowledge graph, see below). These are renames of stored data, not additive migrations: the previous kernel does
+not find its ledger, its memory tree or its usage source again. If the update does not come up,
+restore the database backup together with the old image. Back up before you update.
+
+**Large knowledge graphs: usage history and old run traces follow after the start, not during
+it.** Three stored values of the knowledge graph grow with the instance: `token_usage.source` of
+the agent's own loop, the `agentContext` of every top-level tool-call node, and node properties
+that hold a file of the private memory tree. The knowledge-graph plugin starts inside a
+10-second limit, and rewriting these in one migration took longer than that on a graph of
+300,000 tool-call nodes; the plugin would then have failed to start on every boot. So this is
+not a migration file. After the plugin is up, the kernel moves the values in the background, in
+batches of 2,000 rows, each its own short transaction (300,000 nodes and 300,000 usage rows took
+14 seconds on a laptop, the slowest batch 0.2 seconds). A start never waits for it and never
+fails with it: an error is logged (`[graph] moving the stored names of the agent runtime did not
+finish …`) and the next start continues where rows are left. When a run reaches the end it
+records `backfill:agent_runtime_names` in `_graph_migrations`, and later starts do one lookup.
+Until then the usage page can list the former source next to `agent-runtime`, and an old run can
+show its own tool calls as those of a helper; new rows carry the new value from the first
+moment. Only a property whose whole value is such a path is moved; text that quotes a path (a
+stored answer) stays as written.
+
+What stays, on purpose: the plugin ids and npm names `@idaria/orchestrator`,
+`@idaria/orchestrator-extras` and `@idaria/ui-orchestrator`. They key installed plugins, grants
+and the vault scope that holds your provider keys, so nothing you installed or stored under them
+moves.
+
+What you must change before you update, and what the kernel moves for you:
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets:
+
+  | Old | New |
+  |---|---|
+  | `ORCHESTRATOR_MODEL` | `AGENT_RUNTIME_MODEL` |
+  | `ORCHESTRATOR_MAX_TOKENS` | `AGENT_RUNTIME_MAX_TOKENS` |
+  | `ORCHESTRATOR_MODEL_ROUTING` | `AGENT_RUNTIME_MODEL_ROUTING` |
+  | `MULTI_ORCH_MIGRATIONS_DIR` | `CORE_MIGRATIONS_DIR` |
+
+  The refusal reads `Invalid configuration: - ORCHESTRATOR_MODEL: renamed to AGENT_RUNTIME_MODEL …`.
+  Check this even if you never set them on purpose: `kernel/.env.example` shipped the first
+  three with values, so an `.env` copied from it has them.
+- **Config keys of the agent runtime plugin.** The three setup fields of `@idaria/orchestrator`
+  lost their prefix:
+
+  | Old | New |
+  |---|---|
+  | `orchestrator_model` | `model` |
+  | `orchestrator_max_tokens` | `max_tokens` |
+  | `orchestrator_model_routing` | `model_routing` |
+
+  The kernel wrote these keys itself (the first boot seeds them from the environment), so it
+  moves them: before the plugin is activated, a stored old key becomes the new key with the same
+  value, and the old key is removed from `installed.json`. A pinned model, the token budget and
+  per-turn routing that was switched off survive the update. If a value is already stored under
+  the new key, it wins. Nothing reads an old key afterwards: a configuration that is written
+  again under an old key (a script, an old admin UI) does **not** stop the kernel, but the agent
+  runtime refuses its activation before it publishes anything and is recorded as not started
+  with the code `config_key_retired` and a message that names the key to set. Until then no
+  agent answers (`chat DISABLED — chatAgent@1 not published`); the admin UI and every other
+  route work.
+- **Memory seed directory.** The per-agent private memory tree is `/memories/private/<slug>/`
+  (was a folder named after the old word). Stored files and their discretion labels are moved by
+  migration `0162`. A seed directory (`seed_dir` of `@idaria/memory` or `@idaria/memory-postgres`)
+  that still has the old top-level folder is refused when the memory plugin starts, with a
+  message naming the folder: rename it to `private/`.
+- **A file already at the new path.** If your instance has a memory file under
+  `/memories/private/…` with the same path as one under the old tree (possible only if a plugin
+  declared a memory tree named `private`), migration `0162` stops and names the file. Move or
+  delete one of the two and boot again.
+
+What changes for callers and plugins:
+
+- **HTTP.** `GET …/mcp-orchestrators` is `GET …/mcp-agents` and answers `{ agents: [...] }`;
+  `404 orchestrator_not_found` is `agent_not_found`; `503 multi_orchestrator_unavailable` is
+  `management_layer_unavailable`; the chat error code `orchestrator_failure` is
+  `agent_runtime_failure`; run traces answer `agentToolCalls` instead of `orchestratorToolCalls`.
+- **Plugin API (`@idaria/plugin-api` 2.0.0, unreleased).** `RoutineOrchestratorProfile` →
+  `RoutineAgentProfile`; `RoutineTarget.orchestratorProfile` → `agentProfile` (stored routine
+  targets are rewritten by routines migration `0016`); `RunTrace.orchestratorToolCalls` and
+  `RunTraceView.orchestratorToolCalls` → `agentToolCalls`; the documented value of
+  `RunToolCall.agentContext` for a top-level tool call is `'agent-runtime'`. Run traces stored
+  with a routine run (`routine_runs.run_trace`, returned as stored by the run-detail route) are
+  rewritten by routines migration `0017`: the key and the runtime's own `agentContext`.
+- **Channel SDK.** `orchestratorToolCalls` on the turn result → `agentToolCalls`.
+- **LLM provider API.** The `ModelRole` value `'orchestrator'` is `'agent'`.
+- **Services and memory scopes.** The bundled-only service `orchestratorRegistry@1` is
+  `agentRuntimeRegistry@1`. The memory scope `orchestrator:<slug>:*` is `private:<slug>:*`
+  (`ro:private:<slug>:*` read-only). A plugin manifest that names the old service, scope or a
+  literal path under the old tree has to follow.
+- **Module paths.** The package directories are `kernel/packages/harness-agent-runtime` and
+  `harness-agent-runtime-extras`; the npm names did not change. Deep imports follow the renamed
+  files: `@idaria/orchestrator/dist/orchestrator.js` → `…/dist/agentRuntime.js`,
+  `…/dist/buildOrchestrator.js` → `…/dist/buildAgentRuntime.js`. Exported symbols:
+  `Orchestrator` → `AgentRuntime` (with `…Options`, `…Deps`, `…PluginHandle`, `…Execution`),
+  `buildOrchestratorForAgent` → `buildAgentRuntime`, `OrchestratorRegistry` →
+  `AgentRuntimeRegistry`, `runMultiOrchestratorMigrations` → `applyCoreMigrations`,
+  `OrchestratorMemoryNamespacer` → `AgentMemoryNamespacer`.
+- **Usage page and run traces.** Usage rows of the agent's own loop are recorded under the
+  source `agent-runtime`; old rows are moved, so the history stays in one line.
+- **Database.** The ledger of the core migration series is `_core_migrations`. Anything of yours
+  that reads the ledger by name (backup checks, monitoring) has to follow.
+
+What is not rewritten: hash-chained and signed rows (`turn_receipts`, audit checkpoints) keep
+what they recorded. Answers stored before the update keep their render-provenance note with the
+old prefix; the note is still recognised by its shape and still never shown to a person.
+
+The admin UI (`byte5ai/idaria-admin`) and plugins from the sister repositories follow in their
+own releases; update them together with the kernel.
+
+## Next release — "conversation" is "chat" everywhere (wave R3)
+
+**Breaking** for every deployment that sets one of five environment variables, for every
+caller of the public API, for every plugin that uses stored chat messages, sending, rosters or
+trigger targets, for the operator UI and for scripts that call the operator API. The code now
+uses the glossary word **chat** for the place people and agents talk in. Old names are not
+aliased: what still carries one is refused by name, or moved once by a migration.
+
+**Back up the database before you update, and do not rely on the automatic rollback.** This
+release renames ten tables and their columns (core migration `0161_conversation_to_chat.sql`,
+knowledge-graph `0044_conversation_to_chat.sql`, Conductor `0024_conversation_to_chat.sql`,
+routines `0015_conversation_to_chat.sql`). The self-updater rolls back images, not migrations:
+the previous kernel cannot read the renamed schema. If the update does not come up, restore
+the database backup together with the old image.
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets *before* you update:
+
+  | Old | New |
+  |---|---|
+  | `CONVERSATION_MESSAGES_GRACE_MS` | `CHAT_MESSAGES_GRACE_MS` |
+  | `CONVERSATION_MESSAGES_MAX_AGE_DAYS` | `CHAT_MESSAGES_MAX_AGE_DAYS` |
+  | `CONVERSATION_MESSAGES_PURGE_INTERVAL_MS` | `CHAT_MESSAGES_PURGE_INTERVAL_MS` |
+  | `CONVERSATION_MESSAGES_LISTEN` | `CHAT_MESSAGES_LISTEN` |
+  | `CONVERSATION_MESSAGES_RECONCILE_INTERVAL_MS` | `CHAT_MESSAGES_RECONCILE_INTERVAL_MS` |
+
+  The refusal reads `Invalid configuration: - CONVERSATION_MESSAGES_LISTEN: renamed to
+  CHAT_MESSAGES_LISTEN…`.
+
+- **Public API.** The optional body field of `POST /api/public/v1/chat` is `chatId`
+  (was `conversationId`). The body is strict, so a caller that still sends the old field gets
+  `400`. The value keeps its meaning; a thread continued under the same value and key stays
+  the same thread.
+
+- **Operator API and plugin routes.** Every JSON field and path parameter follows one rule:
+  `conversationId` → `chatId`, `conversation_id` → `chat_id`, `conversationRef` /
+  `conversation_ref` → `chatRef` / `chat_ref`, `conversationKey` → `chatKey`. Codes that
+  carried the word follow too, among them `chat_busy`,
+  `conductor.discussion_chat_busy`, `triggers.chat_unknown`, `unsupported_chat`, `no_chat`,
+  `direct_chat` and `not_in_chat`. The memory purge report counts `chatHistoryCount` and
+  `chatHistoryDeleted`. Use the operator UI that this release pins; an older UI build sends
+  the old fields.
+
+- **Stored configuration.** The disclosure frequency `per_conversation` is `per_chat`. The
+  kernel moves a stored value itself (instance configuration at boot, per-agent configuration
+  in migration 0161), so the marking you chose stays. A value you set through a script or an
+  agent blueprint must be `per_chat` from now on; the old one is not accepted.
+
+- **Database (applied automatically at boot).**
+
+  | Series | Old | New |
+  |---|---|---|
+  | core | `conversation_message_subscriptions`, `conversation_message_events`, `conversation_process_messages` | `chat_message_subscriptions`, `chat_message_events`, `chat_process_messages` |
+  | core | `conversation_reservations`, `conversation_link_requests`, `conversation_team_invites` | `chat_reservations`, `chat_link_requests`, `chat_team_invites` |
+  | core | `conversation_agent_presence`, `conversation_room_access`, `observed_conversation_invites` | `chat_agent_presence`, `chat_room_access`, `observed_chat_invites` |
+  | knowledge graph | `teams_conversation_refs` | `teams_chat_refs` |
+  | all | columns `conversation_id`, `conversation_key`, `conversation_ref`, `channel_conversation_id` | `chat_id`, `chat_key`, `chat_ref`, `channel_chat_id` |
+  | core | `memory_purge_audit.conversation_deleted` | `chat_history_deleted` |
+  | core | NOTIFY channel `conversation_message_subscriptions_changed` | `chat_message_subscriptions_changed` |
+
+  Constraints, indexes and the event sequence are renamed with their tables. Stored values
+  move in the same files: the trigger context kind and target kind `conversation` → `chat`,
+  the kernel's trigger events `conversation.message.created`, `conversation.members.added`
+  and `conversation.members.removed` → `chat.*`, the paths `ctx.conversationId` and
+  `event.conversationId` in stored trigger filters, trigger actions and workflow graphs, the
+  targets of execution scopes and authorizations, the context of running workflow runs, and
+  the kernel's own delivery references (`{ conversationId }`, `{ kind: "channel", … }`). A
+  Bot Framework reference keeps Microsoft's keys (`conversation.id`). Memory keys do not
+  change: the hashed tuple of a chat scope keeps its first part, so every existing memory tree
+  is found again. Audit rows keep their old action strings.
+
+  Also moved: the `pass` map and the `stepResult.conversationId` filter path of stored workflow
+  triggers (Conductor `0024`; a step's own guard keeps its `stepResult` paths), the payload of
+  trigger occurrences that wait to fire, the payload of persisted invites, and the key
+  `fastLaneDecision` in stored web chats (memory `0003`).
+
+  **Channel plugins: the delivery reference `{ kind: "channel", channelId, conversationId }`
+  is rewritten to `chatId` in every place the kernel stores it** (`routines.chat_ref`,
+  `agent_triggers.delivery_ref` and `target.ref`, `agent_recipient_grants.delivery_ref`,
+  `credential_ask_deliveries.chat_ref`, `conductor_channel_bindings.chat_ref`). A channel plugin
+  that writes this shape and reads it back (Slack, Discord, Telegram, WhatsApp, iMessage) must
+  read `chatId` from its updated version on; with an older plugin version a migrated reference
+  does not parse and proactive delivery to it fails until the plugin is updated. References of
+  another shape are the plugin's own and are not touched.
+
+  **Events a plugin emits: the payload key of the chat is `chatId`.** The kernel does not read
+  `conversationId`. An event that still carries only the old key is not heard by a hook bound
+  to a chat or a meeting (the log names the event and both keys); hooks that are not bound to
+  a chat hear it as before.
+
+  Processes that are running during the update keep running: their subscriptions,
+  reservations, scopes and workflow runs are moved, not ended. SQL of your own that reads
+  these tables (dashboards, exports) must use the new names.
+
+- **Plugins: update them together with the kernel.** A manifest that still names a renamed
+  service or blueprint addition is refused at upload, at install and at boot
+  (`package.retired_manifest_name`, `install.retired_manifest_name`,
+  `manifest_name_retired`), and the message names the new word:
+
+  | Old | New |
+  |---|---|
+  | `conversationMessages@2` | `chatMessages@2` |
+  | `conversationSend@2` | `chatSend@2` |
+  | `conversationRosters` | `chatRosters` |
+  | `conversationEvents` | `chatEvents` |
+  | `conversationContext@1` | `chatContext@1` |
+  | `facilitatorConversations@1` | `moderatorChats@1` |
+  | blueprint addition `conversation_messages` | `chat_messages` |
+
+  The service majors stay; only the names change. In `@idaria/plugin-api` 2.0.0 the types
+  follow (`ChatMessageRecord`, `ChatSendRequest`, `ChatSendService`, `ChatMessagesService`,
+  `ChatMessageScope`, `ChatReservation`, `LinkedChatState`, `ChatHistoryTurn`, the field
+  `chatId` everywhere, `sendToChat`, `reserveChat`, `releaseChat`, `chatRef`, the card value
+  `candidates: 'chat_members'`), and in `@idaria/channel-sdk` `ChatRoster`,
+  `ChatRosterMember`, `ChatRosterProvider`, `ChatSendProvider`, `ChatMessageEvent`,
+  `ChatMembershipEvent`, `ChatHistoryStore`, `ChatType`, `isGroupChat` and `chatPrincipal`.
+  The Teams channel plugin reads `teams_chat_refs`; an older Teams plugin does not start
+  against the renamed table. Install the plugin versions released with this kernel version in
+  the same maintenance window.
+
+- **No way back without the backup.** A downgrade needs the database snapshot taken before
+  the update.
+
+## Next release — the administrator is `admin` in code, routes and stored values
+
+**Breaking** for every client of the kernel API (the admin UI first), for plugin authors, and
+for an instance that sets `OPERATOR_TOOLS_DAILY_MODEL_CALLS`. The person who runs an instance
+is called the administrator; code, routes, fields, codes and stored values say `admin` where
+they said `operator`. The cut is hard: the kernel serves no old path and reads no old name.
+
+- **Update the admin UI together with the kernel** (the pinned UI of the release). An older UI
+  calls routes that no longer exist and gets `404` on most pages.
+- **Routes.** The session-protected admin API moved from `/api/v1/operator/` to
+  `/api/v1/admin/`. The list below is generated from the route definitions of the release
+  before and of this one; it is complete for the routes the kernel defines itself, and it
+  already contains what the other renames of this release did to a path (the entries above
+  and below describe those renames one by one and name the paths as they were then).
+
+<!-- renamed-routes:start (generated with kernel/scripts/http-routes.mjs from main and this release; test/upgradingRenamedRoutes.test.ts checks it) -->
+  **Prefix only.** Under these first path segments every route keeps its path and its method;
+  only `/api/v1/operator/` became `/api/v1/admin/` (174 routes):
+
+  `agent-teams`, `agents`, `capabilities`, `channels`, `conductors`, `default-agents`, `discretion`, `execution`, `mcp-call-log`, `mcp-grants`, `mcp-oauth-clients`, `mcp-plugin-candidates`, `mcp-servers`, `memory`, `plugin-mcp-grants`, `privacy`, `provenance`, `public-mcp-bindings`, `receipts`, `skills`, `teams`, `triggers`, `turns`, `workforce`.
+
+  **Prefix and name.** These routes changed more than the prefix, because another rename of
+  this release touches their path:
+
+  | Before | Now |
+  |---|---|
+  | `DELETE /api/v1/admin/audience-grants/roles` | `DELETE /api/v1/admin/audience-grants/groups` |
+  | `DELETE /api/v1/admin/audience-grants/roles/deny` | `DELETE /api/v1/admin/audience-grants/groups/deny` |
+  | `DELETE /api/v1/admin/registries/:name` | `DELETE /api/v1/admin/plugin-sources/:name` |
+  | `DELETE /api/v1/operator/agents/:slug/channel-identities/:channelType` | `DELETE /api/v1/admin/agents/:slug/bots/:channelType` |
+  | `DELETE /api/v1/operator/agents/:slug/persona-skills/:skillId` | `DELETE /api/v1/admin/agents/:slug/working-modes/:skillId` |
+  | `DELETE /api/v1/operator/agents/:slug/room-access/:channelType/:conversationId` | `DELETE /api/v1/admin/agents/:slug/room-access/:channelType/:chatId` |
+  | `DELETE /api/v1/operator/agents/:slug/subagents/:id` | `DELETE /api/v1/admin/agents/:slug/helpers/:id` |
+  | `DELETE /api/v1/operator/conductors/roles/:key` | `DELETE /api/v1/admin/conductors/groups/:key` |
+  | `DELETE /api/v1/operator/mcp-registries/:id` | `DELETE /api/v1/admin/mcp-sources/:id` |
+  | `GET /api/v1/admin/registries` | `GET /api/v1/admin/plugin-sources` |
+  | `GET /api/v1/operator/agents/:slug/archetype-settings` | `GET /api/v1/admin/agents/:slug/blueprint-settings` |
+  | `GET /api/v1/operator/agents/:slug/channel-identities` | `GET /api/v1/admin/agents/:slug/bots` |
+  | `GET /api/v1/operator/agents/facilitation-engine` | `GET /api/v1/admin/agents/moderation-engine` |
+  | `GET /api/v1/operator/archetypes` | `GET /api/v1/admin/blueprints` |
+  | `GET /api/v1/operator/conductors/roles` | `GET /api/v1/admin/conductors/groups` |
+  | `GET /api/v1/operator/mcp-orchestrators` | `GET /api/v1/admin/mcp-agents` |
+  | `GET /api/v1/operator/mcp-registries` | `GET /api/v1/admin/mcp-sources` |
+  | `GET /api/v1/operator/mcp-registries/:id/catalog` | `GET /api/v1/admin/mcp-sources/:id/catalog` |
+  | `PATCH /api/v1/admin/registries/:name` | `PATCH /api/v1/admin/plugin-sources/:name` |
+  | `PATCH /api/v1/operator/agents/:slug/subagents/:id` | `PATCH /api/v1/admin/agents/:slug/helpers/:id` |
+  | `PATCH /api/v1/operator/conductors/roles/:key` | `PATCH /api/v1/admin/conductors/groups/:key` |
+  | `POST /api/v1/admin/audience-grants/roles` | `POST /api/v1/admin/audience-grants/groups` |
+  | `POST /api/v1/admin/audience-grants/roles/deny` | `POST /api/v1/admin/audience-grants/groups/deny` |
+  | `POST /api/v1/admin/registries` | `POST /api/v1/admin/plugin-sources` |
+  | `POST /api/v1/admin/skills/:skillId/promote` | `POST /api/v1/admin/skill-promotions/:skillId/promote` |
+  | `POST /api/v1/install/registry/:id` | `POST /api/v1/install/source/:id` |
+  | `POST /api/v1/operator/agents/:slug/persona-skills` | `POST /api/v1/admin/agents/:slug/working-modes` |
+  | `POST /api/v1/operator/agents/:slug/room-access/:channelType/:conversationId/refresh` | `POST /api/v1/admin/agents/:slug/room-access/:channelType/:chatId/refresh` |
+  | `POST /api/v1/operator/agents/:slug/subagents` | `POST /api/v1/admin/agents/:slug/helpers` |
+  | `POST /api/v1/operator/conductors/roles` | `POST /api/v1/admin/conductors/groups` |
+  | `POST /api/v1/operator/conductors/roles/:key/holders` | `POST /api/v1/admin/conductors/groups/:key/members` |
+  | `POST /api/v1/operator/mcp-registries` | `POST /api/v1/admin/mcp-sources` |
+  | `POST /api/v1/operator/mcp-servers/:id/tools/:toolName/verdict/ack` | `POST /api/v1/admin/mcp-servers/:id/tools/:toolName/verdict/acknowledgement` |
+  | `POST /api/v1/operator/mcp-servers/from-registry` | `POST /api/v1/admin/mcp-servers/from-source` |
+  | `POST /api/v1/operator/skills/:id/verdict/ack` | `POST /api/v1/admin/skills/:id/verdict/acknowledgement` |
+  | `POST /api/v1/store/plugins/:id/verdict/ack` | `POST /api/v1/store/plugins/:id/verdict/acknowledgement` |
+  | `PUT /api/v1/operator/agents/:slug/archetype-settings` | `PUT /api/v1/admin/agents/:slug/blueprint-settings` |
+  | `PUT /api/v1/operator/agents/:slug/channel-identities/:channelType` | `PUT /api/v1/admin/agents/:slug/bots/:channelType` |
+  | `PUT /api/v1/operator/mcp-servers/:id/delegation` | `PUT /api/v1/admin/mcp-servers/:id/sign-in-mode` |
+<!-- renamed-routes:end -->
+
+  What did not move:
+  - **The MCP OAuth callback stays** `/api/v1/operator/mcp-oauth/callback`. It is the redirect
+    URI registered at the authorization servers of your MCP servers and possibly in
+    `MCP_OAUTH_REDIRECT_URI`. Nothing to change there.
+  - **The bearer-token endpoints under `/api/admin`** (`run-trace`, `security/screening` and
+    the others) are a different surface and did not change.
+  - **Skill promotion** was already under `/api/v1/admin/skills` and moved to
+    `/api/v1/admin/skill-promotions` (in the table), because `/api/v1/admin/skills` is now the
+    skill management that was `/api/v1/operator/skills`.
+
+- **Environment.** `OPERATOR_TOOLS_DAILY_MODEL_CALLS` is `ADMIN_TOOLS_DAILY_MODEL_CALLS`. The
+  kernel refuses to start while the old name is set and names both in the message. Rename the
+  variable before the update.
+- **Stored data is moved for you.** Core migration 0160 renames the send log table
+  `operator_direct_sends` to `admin_direct_sends` and rewrites the stored values listed below.
+  At start, before plugins load, the kernel rewrites `installed.json` (`origin: "operator"`,
+  and the setting `ai_disclosure_operator_note` of the agent runtime, whose text is kept under
+  `ai_disclosure_admin_note`). The UI preferences file `operator.json` of each user is moved to
+  `admin.json` on first use, and the avatar path in stored web chats is moved when the chats
+  are first listed.
+- **What is deliberately not rewritten:** rows of the audit trail (`admin_audit`) and of
+  workflow run steps keep the values they were written with (`operator_cancel`,
+  `operator_override`, audit action names with the prefix `operator_`); new rows carry the new values. Privacy receipts are signed and
+  keep their keys `operatorClearedFields` and `reason: "operator_setting"`, for old and new
+  receipts alike.
+- **A rollback of the kernel** to the release before is not supported after migration 0160 ran:
+  the older kernel finds neither the table nor the values it writes. Restore the database
+  backup taken before the update if you have to go back.
+- **API: fields, values and codes that changed.**
+
+  | Where | Before | Now |
+  |---|---|---|
+  | refusal when the session accessor is missing (HTTP 503) | `operator_auth.unavailable` | `admin_session.unavailable` |
+  | request header of an administrator job | `x-idaria-operator-job` | `x-idaria-admin-job` |
+  | `context_kind` of a model work run | `operator_job` | `admin_job` |
+  | room access: `how`, and the field naming who granted it | `operator` | `admin` |
+  | privacy field classification, `decision_basis` | `operator_override` | `admin_override` |
+  | trigger `pause_reason` | `operator` | `admin` |
+  | plugin `install_origin` / `origin` | `operator` | `admin` |
+  | workflow run step `actor` | `operator_cancel`, `operator_override` | `admin_cancel`, `admin_override` |
+  | HTTP error codes of the agent routes | `operator_agents.…` | `admin_agents.…` |
+  | audit actions with the prefix (new rows) | `operator_…` | `admin_…` |
+  | capability grant source, refusal | `operator_grant`, `denied_by_operator` | `admin_grant`, `denied_by_admin` |
+  | AI disclosure in answers and channel payloads | `operatorNote`, `source: "operator"` | `adminNote`, `source: "admin"` |
+  | setting of the agent runtime | `ai_disclosure_operator_note` | `ai_disclosure_admin_note` |
+
+  A client that matches a value not in this table and containing `operator` should expect
+  `admin` in its place; the OpenAPI document of the release is the reference.
+- **Plugin authors: manifest.** `listing.setup_profile.audience: operator` is `admin`, and the
+  kernel services `operatorJobs@1` and `operatorDirectSend@1` are `adminJobs@1` and
+  `adminDirectSend@1` in `requires` / `optional_requires`. A manifest that still uses an old
+  name is refused at load with a message naming the new one; the plugin is listed as installed
+  and not started until its updated version is installed.
+- **Plugin authors: `@idaria/plugin-api`.** `ctx.operatorAuth` is `ctx.adminSession`
+  (`AdminSessionAccessor`, `AdminPrincipal`, `AdminAuditEntry`); `OperatorJob*` is `AdminJob*`
+  (`AdminJobsService`, `ADMIN_JOBS_SERVICE_NAME`); `OperatorDirectSend*` and
+  `OPERATOR_DIRECT_SEND_*` are `AdminDirectSend*` and `ADMIN_DIRECT_SEND_*`;
+  `OperatorClearedFieldEntry` is `AdminClearedFieldEntry`. The receipt keys named above keep
+  their spelling. A plugin built against the old names does not compile against this release
+  and has to be rebuilt.
+- **Hub.** A registry entry whose setup profile still says `audience: operator` is listed
+  without its setup profile until the hub serves `admin`.
+- **Texts.** German texts that said "Betreiber" say "Administrator"; English texts say
+  "administrator". Adjust log filters and tests that match the old wording.
+
+## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
+
+**Breaking** for an instance that has a system function installed that is not built in (the
+Dev Platform `@idaria/dev-platform`, the UI orchestrator `@idaria/ui-orchestrator`, or one of
+your own), for plugin authors who declare `kind: "system-module"`, and for every client that
+matches one of the codes below. The built-in system functions (agent runtime, fact check, fast
+lane, plan runner, memory, knowledge graph) are renamed with the kernel and need nothing.
+
+- **There is a gap, and it is accepted.** The old kernel only knows `system-module`, the new
+  one only `system-function`; no plugin version runs on both. After the kernel update an
+  installed plugin that still declares `system-module` does not start. The store lists it as
+  installed and not started, with the code `kind_retired` and a message that names
+  `system-function`. Without the UI orchestrator the canvas in the web chat does not answer
+  until its current version is installed.
+- **Right after the update**, install the current version of each such plugin from the store,
+  or upload it. The plugin starts in the same step, without a restart. Configuration and
+  secrets are taken over; grants and access-scope bindings stay for everything both versions
+  declare, and the update asks for confirmation when the current version declares more, as
+  every update does. If the old manifest cannot be read at all, the grants of the plugin are
+  removed and have to be given again.
+- **The hub must serve the new kind.** The kernel drops a registry entry whose kind it does
+  not know. A hub that still lists a version as `system-module` shows no update for it; upload
+  the package instead.
+- **Operator UI.** Update the UI together with the kernel (the pinned UI of the release). An
+  older UI does not recognise the install confirmation below and files the kind under its
+  fallback group.
+- **A rollback of the kernel** to the release before brings the same gap in the other
+  direction: a plugin already updated to `system-function` is an unknown kind there and has to
+  be replaced by its older version. There is no database migration in this change.
+- **Upload and install** of a package of kind `system-module` answer
+  `422 package.retired_kind` and `422 install.retired_kind` with the kind in `params.kind` /
+  `details.kind`. An uploaded one under the id of a built-in plugin blocks that id until it is
+  uninstalled, as described for `extension` below.
+- **API: values and codes that changed.** No route path and no request field changed.
+
+  | Where | Before | Now |
+  |---|---|---|
+  | `kind` in store and catalog responses, `plugins[].kind` of `GET /admin/domains` | `system-module` | `system-function` |
+  | install refusal, HTTP 409 (`details.kind` likewise) | `install.system_module_confirmation_required` | `install.system_function_confirmation_required` |
+  | update confirmation, `details.reasons[]` | `becomes_system_module` | `becomes_system_function` |
+  | refusal of `agentEnvelope@1` | `agent_envelope.not_system_module` | `agent_envelope.not_system_function` |
+  | refusal of `operatorJobs@1` / `modelPassthrough@1` | `model_passthrough.not_system_module` | `model_passthrough.not_system_function` |
+  | store record of a package that still declares the old kind | — | `retired_kind: "system-module"`, `kind: "system-function"` as the listing value |
+
+- **Logs.** Kernel lines that said `system module '…'` and `system-module scopes` say
+  `system function '…'` and `system-function scopes`. Adjust log filters that match them.
+- **Plugin authors:** declare `kind: "system-function"`. Nothing else in the manifest and no
+  symbol of `@idaria/plugin-api` changes; the services `agentEnvelope@1`, `modelPassthrough@1`
+  and `ctx.tools.invoke(..., { agentId })` keep their names (`operatorJobs@1` is `adminJobs@1`,
+  see the admin section). A plugin
+  that matches the two refusal codes above follows them.
+- **No environment variable, config key or database column** carries the old name; nothing to
+  change there.
+
+## Next release — "sub-agent" is "helper" everywhere; plugin-api 2.0.0 (ADR 0462)
+
+**Breaking** for every deployment that sets one of five environment variables, for every
+plugin, for the operator UI and for scripts that call the operator API. The code now uses the
+product word **helper** for what one agent runs inside itself. Old names are not aliased: what
+still carries one is refused by name.
+
+**Back up the database before you update, and do not rely on the automatic rollback.** This
+release renames a table and a column (core migration `0153_agent_helpers.sql`,
+knowledge-graph migration `0042_helper_usage_source.sql`). The self-updater rolls back images,
+not migrations: the previous kernel cannot read the renamed schema and fails on every agent
+graph read. If the update does not come up, restore the database backup together with the old
+image.
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets *before* you update:
+
+  | Old | New |
+  |---|---|
+  | `SUB_AGENT_MODEL` | `HELPER_MODEL` |
+  | `SUB_AGENT_MAX_TOKENS` | `HELPER_MAX_TOKENS` |
+  | `SUB_AGENT_MAX_ITERATIONS` | `HELPER_MAX_ITERATIONS` |
+  | `SUB_AGENT_EFFORT` | `HELPER_EFFORT` |
+  | `LONG_RUNNING_SUBAGENT_TOOLS` | `LONG_RUNNING_HELPER_TOOLS` |
+
+  The refusal reads `Invalid configuration: - SUB_AGENT_MODEL: renamed to HELPER_MODEL (ADR 0462)…`.
+  Check this even if you never set them on purpose: `kernel/.env.example` shipped
+  `SUB_AGENT_MODEL`, `SUB_AGENT_MAX_TOKENS` and `SUB_AGENT_MAX_ITERATIONS` with values, so an
+  `.env` that was copied from it has all three.
+- **Orchestrator config key.** A stored `sub_agent_model` in the configuration of
+  `@idaria/orchestrator` does **not** stop the kernel (it is not an environment variable; a
+  plugin that fails to start never stops the boot). What happens instead: the kernel starts,
+  the agent runtime refuses its activation before it publishes anything, and the plugin is
+  recorded at once as not started with the code `config_key_retired` and the message
+  `config key 'sub_agent_model' was renamed to 'helper_model' (ADR 0462). Set 'helper_model'
+  and remove 'sub_agent_model' from the configuration of @idaria/orchestrator`. Until then
+  no agent answers: the log says `chat DISABLED — chatAgent@1 not published`, the Operator
+  UI and every other route work. Set `helper_model`, remove the old key from the stored
+  configuration and restart; the kernel checks again at every start and the plugin runs as
+  soon as the key is gone. No manifest ever declared the key and no screen writes it, so
+  only a hand-edited configuration is affected.
+- **Plugins: `@idaria/plugin-api` is 2.0.0.** This kernel installs or updates a plugin only if
+  its `compat.core` admits 2.x (`">=2.0 <3.0"`); the usual `">=1.0 <2.0"` is refused with
+  `409 package.incompatible_core`. Installed plugins keep running. Update every plugin from the
+  Hub after the kernel update, and rebuild your own:
+  - renamed types: `LocalSubAgentTool`, `LocalSubAgentToolSpec`, `LocalSubAgentToolResult` →
+    `LocalHelperTool`, `LocalHelperToolSpec`, `LocalHelperToolResult`; `SubAgentNode` →
+    `HelperNode`; `AgentGraph.subAgents` → `helpers`; `ToolGrantNode.subAgentId` → `helperId`;
+    `EdgeKind 'subagent'` → `'helper'`; `PrivacySubAgentResultV4Request` →
+    `PrivacyHelperResultV4Request`; `PrivacyGuardService.subAgentResultV4` → `helperResultV4`.
+  - removed: `ctx.subAgent`, `SubAgentAccessor` and its four error classes, and the manifest
+    permission `permissions.subAgents`. A manifest that still declares the permission is not
+    loaded. Remove the key.
+  - an archetype plugin lists the omission `helper` instead of `sub_agent` in `archetype.omits`
+    and `archetype.omission_reasons` (`@idaria/agent-facilitator` needs the matching release).
+    A manifest that still names `sub_agent` is not loaded either.
+  - **What you see for such a manifest** (the same for the renamed words of ADR 0460 and
+    ADR 0461 below). The message always names the key or value and what to write instead:
+
+    | Where | Answer |
+    |---|---|
+    | upload of the package | `422 package.retired_permission` (the removed permission) or `422 package.retired_manifest_name` (a renamed word), with `details.field` and `params.field`, `params.name`, `params.renamed_to` |
+    | install from the store | `422 install.retired_permission` / `422 install.retired_manifest_name`, the same fields under `details` |
+    | a plugin that is already installed, at every start | the kernel log says `[catalog] skipped <path>: plugin '<id>' is not loaded: …` and `[plugins] '<id>' is installed, but its manifest still uses a name this kernel no longer reads: …`; the plugin is not started and its registry entry is `errored` with the code `manifest_name_retired` and the same message |
+
+    **Check your installed plugins before you update.** An installed plugin with such a
+    manifest does not run after the update and is missing from the store list (the kernel
+    keeps no store record of a package whose manifest it does not read; the kernel log is
+    where you find it). Upload a version with the corrected manifest: it starts in the same
+    step, without a restart, and keeps the stored configuration. A plugin that was inactive
+    stays inactive.
+  - `@idaria/llm-provider-api` 0.2.0: the `ModelRole` value `'subagent'` is `'helper'`.
+    `@idaria/channel-sdk` 0.5.0 peers on `@idaria/plugin-api ^2.0.0`; the run-trace field
+    `RunAgentInvocation.internalHelper` is `helper`.
+- **Operator API** (the operator UI of the same release follows; update both together):
+  - routes `POST /api/v1/operator/agents/:slug/subagents` and `PATCH`/`DELETE …/subagents/:id`
+    are `…/helpers` and `…/helpers/:id`; the error code `subagent_not_found` is
+    `helper_not_found`;
+  - graph and grant payloads: `subAgents` → `helpers`, `subAgentId` → `helperId`,
+    `subAgentName` → `helperName`, `sub_agent_id` → `helper_id`, node and edge ids
+    `subagent:<uuid>` → `helper:<uuid>`, and the values of `kind`, `holderKind` and
+    `caller_kind` `'subagent'` → `'helper'`.
+- **Stored data** is moved by the migrations: `mcp_call_log.caller_kind`, `tasks.kind`
+  (`subagent.<name>` → `helper.<name>`), `token_usage.source` (`sub-agent …` → `helper …`, so
+  the usage page keeps one history per helper) and the privacy pseudo-tool `sub-agent` →
+  `helper`. **Not moved:** rows of the admin audit log keep the action `agent.subagent_change`
+  and the target `subagent:<id>`; new rows say `agent.helper_change` and `helper:<id>`. A
+  report that filters the audit log by action has to name both.
+- **Privacy guard setting `non_personal_fields`.** An entry that names the pseudo-tool
+  explicitly (`sub-agent:<field>`) has to be rewritten to `helper:<field>`; the kernel does not
+  edit plugin configuration.
+- **What the model sees** changes once: tool descriptions and refusal notices say "helper"
+  ("Helfer" in German prompts). The `ask_<name>` tools of your helpers keep their names; only
+  the fallback for a helper whose name has no letter or digit is now `ask_helper`.
+- **Log lines** start with `[helper <name>]` and `[cli-helper <label>]`; adjust log filters
+  and alerts that match the old prefixes.
+
+## Next release — the people-group `role` is `group`, its people are `members` (ADR 0463)
+
+**Breaking**, with **no rollback**. A named set of people (who may approve a step, who may
+reach an agent, who an access scope is bound to) was called a *role* in routes, fields, stored
+data and the plugin contracts, and its people *holders*. It is a *group* with *members* now,
+everywhere. The old names are not read any more; there is no alias.
+
+- **Back up the database first.** Two migrations run at boot: core `0154_group_principals.sql`
+  and Conductor `0023_groups.sql`. They rename tables and columns and rewrite stored values.
+  After them an older image cannot run on this database: it looks for `conductor_roles` and
+  `audience_role_grants` and does not read `group:` principals. Admin → Update can put the
+  previous image back, but not the previous schema. To go back, restore the backup.
+- **A workflow with the slug `groups` is renamed by the update.** `/conductors/groups` is a
+  reserved path now, and no version can change a slug by hand, so the Conductor migration
+  does it: a live workflow with that slug (in any case, `Groups` too) becomes
+  `groups-workflow`, or `groups-workflow-2`, `-3`, … if that is taken. Its versions, runs,
+  schedules and incidents stay with it, and workflow triggers of other workflows that name
+  it are rewritten to the new slug. A workflow that was removed keeps its slug and is not
+  touched. **To find out whether it happened,** look for this line in the kernel log of the
+  first start after the update:
+  `[conductor] migration 0023_groups.sql: conductor.reserved_slug_renamed: workflow <id> had the slug "groups" … Its slug is now "groups-workflow"`,
+  or look for `groups-workflow` in the workflow list. **What you have to change:** everything
+  outside the kernel that addresses the workflow by its slug, that is bookmarks, scripts and
+  callers of `…/conductors/groups/…` and of its webhook address. The slug `roles` is free
+  again.
+- **Update the Operator UI together with the kernel.** The release pins a matching UI. An older
+  UI gets 404 on the group routes and its saves of availability and access-scope bindings are
+  refused.
+- **Nothing to change in env variables or config.** No variable carried the term.
+
+What changed for scripts and integrations that call the API:
+
+| Before | Now |
+|---|---|
+| `GET/POST /api/v1/operator/conductors/roles` → `{ roles }` | `…/conductors/groups` → `{ groups }` |
+| `PATCH/DELETE …/conductors/roles/:key` → `{ role }` | `…/conductors/groups/:key` → `{ group }` |
+| `POST …/conductors/roles/:key/holders` with `{ holderId, action }` → `{ holders }` | `…/conductors/groups/:key/members` with `{ memberId, action }` → `{ members }` |
+| error codes `conductor.role_*`, `conductor.roles_failed` | `conductor.group_*`, `conductor.groups_failed` |
+| `GET /api/v1/admin/audience-grants` → `{ direct, roles, denials: { direct, roles } }`, rows with `roleKey` | `{ direct, groups, denials: { direct, groups } }`, rows with `groupKey` |
+| `POST/DELETE /api/v1/admin/audience-grants/roles`, `…/roles/deny` with `{ roleKey, capability }` | `…/audience-grants/groups`, `…/groups/deny` with `{ groupKey, capability }` |
+| principal `role:<key>` in agent availability and access-scope bindings | `group:<key>` |
+| workflow graph `human.principal.kind: "role"` | `"group"` |
+| template `slots.roles`, placeholder `slot:role:<key>`, instantiate bindings keyed `roles` | `slots.groups`, `slot:group:<key>`, `groups` |
+| `GET …/conductors/awaits/pending` → `principalKind: "role"` | `"group"` |
+| run error code `no_role_holder`, validation code `unknown_role_ref` | `no_group_member`, `unknown_group_ref` |
+| audit actions `conductor.role_created/_updated/_deleted`, `conductor.role_holders_change`, target `conductor-role:<key>` | `conductor.group_created/_updated/_deleted`, `conductor.group_members_change`, `conductor-group:<key>` |
+
+- **Stored data is migrated for you:** groups and their members, audience grants and denials
+  of a group, `role:<key>` principals of availability and access-scope bindings, the kind of a
+  credential owner or grantee, waiting human steps, the graphs of published workflows and
+  drafts, and stored template manifests. Group keys keep their spelling and case.
+- **The audit trail is not rewritten.** Rows written before the update keep
+  `conductor.role_*` and `conductor-role:<key>`; rows written after it use the new names. A
+  filter or export over `admin_audit` has to know both.
+- **A graph or template in the old spelling is refused by name.** Publishing or importing one
+  answers `retired_principal_kind` (a principal of kind `role` or a `slot:role:` placeholder)
+  or `template_retired_slot_kind` (`slots.roles`), with what to write instead. A principal
+  `role:<key>` in a request is refused as an invalid principal.
+- **Plugins.** A plugin that ships Conductor templates in the old spelling fails to register
+  them with the codes above. A plugin that calls the targeted send addresses a group as
+  `group:<key>` and reads `resolution: { kind: 'group', members, partial }` and the diagnostics
+  `group_resolution_unavailable`, `group_has_no_members`, `group_resolution_partial`. A channel
+  plugin built against `@idaria/channel-sdk` must be rebuilt: `Principal` carries `groupKey`,
+  `RoleSource*` is `GroupSource*`, `RoleHolder*` is `GroupMember*`, `GrantStore.roleGrants` is
+  `groupGrants`. The dev-platform tables follow too: `dev_repos.approver_group_key`,
+  `dev_job_gates.principal_kind = 'group'`.
+- **The word `holder` stays for an approval step.** A waiting step still has holders
+  (`resolvedHolders`, `not_a_holder`): the people who may answer it, whether they come from a
+  group or are named directly.
+
+## Next release — the plugin kind `extension` is gone (ADR 0458)
+
+**Breaking** for an instance that still has a plugin version of kind `extension` installed,
+and for plugin authors who still declare it.
+
+- **Check before you update.** Since v0.210.0 an installed package of kind `extension` kept
+  running as legacy, read as a system function (then called system module). That ends: the kernel no longer knows the kind.
+  Such a plugin does not start after the update. The store still lists it, as installed and
+  not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the model
+  plugins (`idaria-llm-anthropic`, `-openai`, `-mistral`, `-minimax`, `-ollama`,
+  `-seibertgpt`), the instance has no model until you install its current version.
+  On the plugin page these plugins carry the "Legacy" chip (as do plugins of kind `agent`,
+  which this change does not touch). Update each model plugin of kind `extension` to its
+  current version (kind `model`) **before** you update the kernel. The Dev Platform and the UI
+  orchestrator are system functions: their current version declares `system-function`, which
+  only the new kernel knows, so they are updated right **after** the kernel update (see "the
+  plugin kind `system-module` is now `system-function`" above). Configuration, secrets and
+  grants stay.
+- **After the update**, a plugin that was missed is repaired the same way: install the
+  current version from the store, or upload it. The plugin starts in the same step, without
+  a restart. Configuration and secrets are taken over. Grants (kernel capabilities, direct
+  messages, MCP tools) and access-scope bindings stay for everything both versions declare;
+  what only the current version declares is asked for again, and the update asks for
+  confirmation in that case, as every update does. One exception: if the old package's
+  manifest cannot be read at all, the kernel cannot compare the two versions and removes
+  every grant and binding of the plugin; give them again on the plugin's page.
+- **An uploaded package of kind `extension` under the id of a built-in plugin** blocks that
+  id: neither it nor the built-in plugin starts, and the plugin shows `kind_retired`. This can
+  only happen if the id was uploaded before it became built-in or with
+  `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. To get the built-in plugin back:
+  1. Note the plugin's settings. The uninstall removes its configuration, secrets and grants,
+     and the built-in plugin starts with its defaults.
+  2. Uninstall the plugin. If other installed plugins depend on it, the uninstall is refused
+     with 409 `install.has_dependents`; uninstall those first.
+  3. Remove the package in the store ("remove package", `DELETE /packages/:id`). The
+     uninstall alone leaves the package in place and the id stays blocked, also after a
+     restart. Removing it while the plugin is installed is refused with 409
+     `package.still_installed`.
+  4. Install the built-in plugin from the store, or restart the kernel, then enter the
+     settings and give the grants again.
+  Uploading a current version instead is not possible under such an id
+  (`package.id_conflict_bundled`) unless `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1` is set.
+- **A plugin of kind `extension` that was inactive** (a second embedding or transcription
+  provider that was switched off) stays inactive. The store shows it with `kind_retired`
+  like the others; installing the current version updates it and does not start it.
+- **A plugin of kind `extension` that was already blocked or failed for another reason**
+  (for example `provider_conflict`, or three failed starts) keeps that error. Installing the
+  current version updates it; it starts once that other cause is resolved, as before.
+- **Upload and install** of a package of kind `extension` still answer
+  `422 package.retired_kind` and `422 install.retired_kind` (with the kind in `params.kind` /
+  `details.kind`); the message now names the kinds to declare instead.
+- **Store.** A hub version of kind `extension` is no longer listed. It used to appear as
+  `incompatible`.
+- **API.** `kind` in the store and catalog responses and in `GET /admin/domains` is never
+  `"extension"` any more. A store record of such a package carries `retired_kind:
+  "extension"` instead; its `kind` is `system-function` and only places the record in the list.
+- **Network sandbox.** Only a plugin of kind `model` counts as a model plugin. A manifest
+  with an `llm_provider:` block and another kind no longer does: its calls to model
+  endpoints are refused and its hosts are not treated as model endpoints. Declare `model`.
+- **Plugin authors:** declare `model` (a model provider) or `system-function` (infrastructure
+  of idaria). Kind `agent` is unchanged: still retired, still read.
+
+## Next release — persona skills are working modes, persona is personality (ADR 0460, ADR 0461)
+
+**Breaking** for every client of the operator API that reads or writes working modes, an
+agent's identity, agent templates or a workforce plan, and for plugin authors whose manifest
+names the old words. The kernel accepts no old name as an alias.
+
+- **No rollback across this release.** Migrations `0151` and `0152` rename the table
+  `agent_persona_skills` to `agent_working_modes` and the column `agent_identities.persona` to
+  `personality`. If the update is rolled back to an older image afterwards (the self-updater
+  does that when the health gate fails), the older kernel cannot read the schema: it fails on
+  every config load and every identity read. Update forward again.
+- **Update the Operator UI with the kernel.** It has to be a version that uses the new names.
+  An older UI build against this kernel cannot attach working modes, and its identity
+  saves are refused (`400 identity_field_renamed`) as long as it sends `persona`.
+- **Check your plugins before you update.** A manifest that still uses an old word is
+  rejected when the kernel loads it, and the plugin does not start:
+  - an archetype plugin with `archetype.omits: [persona_skill]` or a key `persona_skill`
+    under `archetype.omission_reasons`: write `working_mode`;
+  - a plugin whose `agent_templates[]` entries carry `persona:`: write `personality:`.
+  Upload answers `422 package.retired_manifest_name`, install
+  `422 install.retired_manifest_name`, and a plugin that is already installed is recorded as
+  not started with the code `manifest_name_retired` and named in the kernel log at every
+  start; each names the word and what to write instead (the table in the helper entry above
+  lists the fields and says where to look). No plugin shipped with idaria uses either.
+- **Every agent's system prompt changes once.** The section tag is `<personality>` instead of
+  `<persona>`. The kernel recompiles the stored prompts when it starts; nothing has to be
+  saved again.
+- **Routes.** `POST /api/v1/operator/agents/:slug/persona-skills` and
+  `DELETE …/persona-skills/:skillId` are now `…/working-modes` and `…/working-modes/:skillId`.
+- **Fields and values that changed name:**
+
+  | Where | Old | New |
+  |---|---|---|
+  | `GET /api/v1/operator/agents/:slug/graph` | `agent.personaSkillIds` | `agent.workingModeIds` |
+  | same, edges | `kind: "persona_skill"`, id `persona_skill:<agent>:<skill>` | `kind: "working_mode"`, id `working_mode:<agent>:<skill>` |
+  | `409 facilitator_omission`, manifest `archetype.omits` | `persona_skill` | `working_mode` |
+  | `GET`/`PUT /api/v1/operator/agents/:slug/identity` | `persona`, `persona_baseline` | `personality`, `personality_baseline` |
+  | `422 facilitator_contract_violation` | paths `persona.axes.<axis>`, `persona.custom_notes`; rules `persona_axis_above_bound`, `persona_axis_below_bound` | `personality.axes.<axis>`, `personality.custom_notes`; `personality_axis_above_bound`, `personality_axis_below_bound` |
+  | agent templates (list, prefill, export, manifest) | `persona` | `personality` |
+  | workforce plan | `agents[].persona`, `agents[].replace_persona_notes`, change fields `persona`, `persona_notes` | `agents[].personality`, `agents[].replace_personality_notes`, `personality`, `personality_notes` |
+  | package upload, install | `422 package.persona_declared`, `422 install.persona_declared` | `422 package.identity_declared`, `422 install.identity_declared` |
+  | admin audit action (new rows) | `agent.persona_skill_change` | `agent.working_mode_change` |
+
+- **Audit history is not rewritten.** Rows of the admin audit log and the builder audit log
+  written before the update keep their old action names.
+- **A workforce plan drafted before the update** carries the old keys and is rejected. Ask
+  for the plan again.
+- **Plugin manifests still must not declare** `persona`, `speaker`, `personality` or
+  `system_prompt` at the top level or under `identity`. That rule is unchanged; only its error
+  code says `identity_declared` now.
+- **No environment variable and no config key changes.**
+- **Importers of `@idaria/orchestrator`:** `PersonaSkillRow` → `WorkingModeLinkRow`,
+  `OrchestratorPersonaSkill` → `OrchestratorWorkingMode`, `personaSkillsFor` →
+  `workingModesFor`, `inferPersonaFamily` → `inferPersonalityFamily`, `PersonaModelFamily` →
+  `PersonalityModelFamily`, `UNKNOWN_PERSONA_FAMILY` → `UNKNOWN_PERSONALITY_FAMILY`,
+  `CLAUDE_PERSONA_TIERS` → `CLAUDE_PERSONALITY_TIERS`, `VENDOR_PERSONA_FAMILIES` →
+  `VENDOR_PERSONALITY_FAMILIES`. `@idaria/plugin-api` and `@idaria/channel-sdk` export nothing
+  that changed.
+
 ## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
 
 - **Behaviour change for existing workflows.** An `action` step that **throws** (an MCP call
@@ -405,9 +1585,9 @@ bump: it holds the data volume, exactly as with the compose stack.
 
 ## Next release — canvas publishing is a grant (ADR 0413)
 
-A system module brings no model-facing tools
+A system function brings no model-facing tools
 ([ADR-0413](adr/REDIRECTS.md#0413)): only capability plugins
-can be granted to an agent, so a system module's tools reached no agent that could be granted them
+can be granted to an agent, so a system function's tools reached no agent that could be granted them
 (idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
 `canvas_publish_lumen`) move from the canvas helper into the capability plugin
 `@idaria/canvas-publish` (`idaria-ui-support`).
@@ -420,11 +1600,11 @@ can be granted to an agent, so a system module's tools reached no agent that cou
   is missing; deterministic actions of other plugins and refreshes keep working. Grant rows
   for `@idaria/ui-orchestrator` from before #2054 stop giving the tools once the helper is on
   0.7.0. Older helper versions keep working on the new kernel as before.
-- **Plugin authors.** A system module that calls `ctx.tools.register` still gets its tool
-  registered, and the kernel log names it once: `system module '…' registered the
+- **Plugin authors.** A system function that calls `ctx.tools.register` still gets its tool
+  registered, and the kernel log names it once: `system function '…' registered the
   model-facing tool '…'`. Move such a tool into a capability plugin that requires a service of
-  the system module. To learn whether an agent's model is offered a tool right now (registered,
-  active and granted), a system module reads `offeredToolNames()` of the envelope's agent.
+  the system function. To learn whether an agent's model is offered a tool right now (registered,
+  active and granted), a system function reads `offeredToolNames()` of the envelope's agent.
 - No migration, no new environment variable.
 
 ## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)
@@ -439,11 +1619,11 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   version on the new kernel, canvas turns are still answered by the agent, but the canvas
   fast path, canvas refresh, row details and native deterministic actions stop; an action may
   end without a visible answer. The kernel log then carries one line per activation:
-  `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
+  `system function '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
 - **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
   the call runs only for tools that agent itself may call, and only for a plugin that agent
-  holds (or a system module). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
-  `depends_on` (directly or through the dependency chain). A system module that runs a tool for an agent names it:
+  holds (or a system function). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
+  `depends_on` (directly or through the dependency chain). A system function that runs a tool for an agent names it:
   `ctx.tools.invoke(name, input, { agentId })` with the id from `AgentEnvelope.agentId`. The
   kernel's question cards, calendar, roster and graph tools never run through
   `ctx.tools.invoke`. A refused call rejects with an error named `ToolInvokePermissionError`.
@@ -486,7 +1666,7 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   `optional_requires`, activate as before and get nothing back: the name is reserved, no plugin
   may publish it. Update the plugin anyway.
 - **Plugin authors.** Run a tool for an agent with `ctx.tools.invoke(name, input, { agentId })`
-  (system modules, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` answers
+  (system functions, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` answers
   `undefined`, and `ctx.services.provide('agentToolInvoker', …)` throws.
 - No migration, no new environment variable.
 
@@ -630,13 +1810,16 @@ the expand step below. **Breaking for operators** who relied on `observe`.
    - a long-running task stored before this release has no execution
      context: its model calls are refused and the task fails with that
      reason.
-2. **Installed plugins of kind `agent` or `extension`** keep running as
+2. **Installed plugins of kind `agent` or `extension`** (state of v0.210.0;
+   the kind `extension` has since been removed, see "the plugin kind
+   `extension` is gone" above) keep running as
    legacy ("Legacy" chip on the card, a notice on the plugin page). They can
    no longer be updated: an upload, install or update of a package of either
    kind answers `422 package.retired_kind` / `422 install.retired_kind`, also
    when the package is already installed under that kind. Install the
    migrated version instead: a capability (`tool`, `integration`) plus an
-   agent built in the Agent Builder, or a `system-module` or `model`. The
+   agent built in the Agent Builder, or a `system-module` (named `system-function` since
+   ADR 0459, see above) or `model`. The
    store lists registry and local packages of a retired kind as
    `incompatible`. A profile bundle or snapshot that brings such a package
    at another version, or onto a fresh instance, fails to import it with

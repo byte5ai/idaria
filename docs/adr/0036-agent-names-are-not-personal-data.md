@@ -37,11 +37,11 @@ rule stays deterministic and fails safe: when in doubt, a person's name is maske
 The names of every existing agent, enabled or not, are published to the Privacy Shield as the
 kernel service `agentNames@1`; deleted agents drop out, so their names are masked again. A
 detected name stays clear only when it equals an agent's name exactly; partial names and
-possessives stay masked, and the operator's deny-list always wins. A name that any active user
+possessives stay masked, and the administrator's deny-list always wins. A name that any active user
 bears (`humanNames@1`) is never exempt: the human wins. When the roster is unknown (not yet
 loaded, failed to load, service missing), nothing is exempt, and a turn reads the roster once, so
 a change mid-turn cannot unmask what it already masked. Every turn and every background job applies
-the same rule. Exempt names are not booked in the privacy receipt.
+the same rule. Exempt names are not booked in the privacy evidence.
 
 ## Consequences
 

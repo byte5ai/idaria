@@ -2,12 +2,12 @@
 
 <!-- Part 7 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/plugins/mcpDependencies.ts`, `…/pluginMcpToolGrants.ts`,
-`middleware/src/platform/callerBoundServicesWiring.ts`, `…/tigrisStoreFacade.ts`, `…/kernelCatalogFacades.ts`,
-`…/pluginKindGate.ts`, `middleware/src/channels/channelDirectoryFacade.ts`,
-`middleware/src/conductor/awaitResolverV2.ts`, `middleware/src/accessScopes`,
-`middleware/src/routes/runtimeGrantsAccessScopes.ts`, `…/harness-orchestrator/src/toolAccessScope.ts`,
-`middleware/packages/plugin-api/src/accessScopes.ts`
+**Code:** `kernel/src/plugins/mcpDependencies.ts`, `…/pluginMcpToolGrants.ts`,
+`kernel/src/platform/callerBoundServicesWiring.ts`, `…/tigrisStoreFacade.ts`, `…/kernelCatalogFacades.ts`,
+`…/pluginKindGate.ts`, `kernel/src/channels/channelDirectoryFacade.ts`,
+`kernel/src/conductor/awaitResolverV2.ts`, `kernel/src/accessScopes`,
+`kernel/src/routes/runtimeGrantsAccessScopes.ts`, `…/harness-agent-runtime/src/toolAccessScope.ts`,
+`kernel/packages/plugin-api/src/accessScopes.ts`
 **Decisions:** [ADR-0418](../adr/0418-remote-mcp-servers-come-from-a-curated-hub-catalog-and-a-plugin-is-granted-named-tools.md) remote MCP servers from
 a curated catalog, [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md)
 access scopes
@@ -77,7 +77,7 @@ registered and reads `undefined`; the name stays the kernel's): the facade answe
 channel type the caller holds (others, kernel types `http`, `web`, `timer`, and ids over 128 characters or
 unreadable read as `already_resolved`) and only while the plugin holds a live activation. The plugin
 states the responder as a `ChannelUserRef` of its own channel; the kernel reads `kind` and `id` and
-resolves the person (operator link first, then the directory person); unresolvable, a disabled account or
+resolves the person (administrator link first, then the directory person); unresolvable, a disabled account or
 a deprovisioned person is `not_a_holder`; holder check, quorum and outcomes are unchanged.
 `channelDirectoryRegistry@1` (channel-sdk; channel plugins only): `register` takes a directory only for a
 channel type the caller holds (a type nobody holds is claimed; kernel types never; `api` only for the
@@ -87,7 +87,7 @@ only the caller's entry; entries drop on deactivation; the aggregate is kernel-o
 read-only. These came as minor SDK bumps; `ConductorAwaitResolver` stays exported, deprecated. Accepted: an
 in-chat answer needs a person the kernel can resolve; which person of its channel answered is the channel
 plugin's statement; until `@idaria/channel-teams` is updated with the kernel it has no in-chat approval (the card
-answers that the Conductor is unavailable) and approval is given in the admin UI.
+answers that the Conductor is unavailable) and approval is given in the administration.
 *Source: ADR 0446.*
 
 ## Access scopes
@@ -100,11 +100,11 @@ warning, never repaired, and a route or tool naming a scope the kernel did not r
 kernel names a scope `<plugin id>:<id>`; a plugin cannot declare, ask for or check another plugin's scope.
 *Source: ADR 0424 point 1.*
 
-<a id="plg-94"></a>**PLG-94** — The operator binds scopes to people and groups on `GET|PUT
+<a id="plg-94"></a>**PLG-94** — The administrator binds scopes to people and groups on `GET|PUT
 /api/v1/admin/runtime/installed/:id/grants`, revision-checked (a PUT without `expected_revision` applies
 unchecked); `access_scopes` in a PUT is the complete set; the binder comes from the session. An undeclared
 scope cannot be bound (`400 runtime.access_scope_not_declared`); a binding whose scope a later version
-drops is orphaned and grants nothing. A binding names a person or a group (`user:` or `role:`; at most 500
+drops is orphaned and grants nothing. A binding names a person or a group (`user:` or `group:`; at most 500
 per scope, each at most 320 characters), never an API key (`user:custom:key:` refused) or an agent (`400
 runtime.invalid_access_scope_principal`). Without a database the view says `access_scopes_unavailable` and
 PUT answers `503 runtime.access_scopes_unavailable`. Who holds a scope, administrators and audit rows are in
@@ -128,7 +128,7 @@ recognises the request by the kernel's record, never by reading the property bac
 the manifest. The registry stores only a wrapper and calls the handler from one function that checks the
 scope first, so no caller is without the check (pinned structurally by `toolCheckPoint.test.ts`). Whom a
 call is for comes from the kernel's record of the running turn or run: in a turn a person's message started
-(model loop, fast lane, learned plan, CLI loopback) the conversation's readers, all of whom must hold it;
+(model loop, fast lane, learned plan, CLI loopback) the chat's readers, all of whom must hold it;
 a plugin job, a plugin route, `ctx.tools.invoke` without a recorded start, or work a turn left running is
 for nobody and never runs. The kernel asks per call; an unresolvable reader, an unreadable roster, a
 partial membership lookup or readers that cannot be enumerated (also with the audience floor off) are

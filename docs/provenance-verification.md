@@ -17,9 +17,9 @@ verdict does and does not prove.
 
 | Layer | Trust required | Command / surface |
 |---|---|---|
-| UI | the running server | `/operator/receipts` → "Verify now" (chain-status card) |
-| API | the running server | `GET /api/v1/operator/provenance/verify` |
-| **Offline** | **none** — only the public key you received out-of-band, plus the anchor file from storage the DB admin cannot rewrite | `node middleware/scripts/verify-audit-export.mjs export.jsonl --pubkey idaria-audit.pub.pem --anchor audit-anchors.jsonl` |
+| UI | the running server | `/admin/receipts` → "Verify now" (chain-status card) |
+| API | the running server | `GET /api/v1/admin/provenance/verify` |
+| **Offline** | **none** — only the public key you received out-of-band, plus the anchor file from storage the DB admin cannot rewrite | `node kernel/scripts/verify-audit-export.mjs export.jsonl --pubkey idaria-audit.pub.pem --anchor audit-anchors.jsonl` |
 
 Server and offline verification apply the same rules (#1565–#1568) and
 report one of three verdicts:
@@ -51,10 +51,10 @@ nothing. The offline verifier is a single ~400-line Node script with zero
 dependencies beyond `node:crypto` — an external auditor can read all of it
 before running it.
 
-## Setup (operator)
+## Setup (administrator)
 
 ```bash
-node middleware/scripts/generate-audit-signing-key.mjs
+node kernel/scripts/generate-audit-signing-key.mjs
 # → AUDIT_SIGNING_KEY (private, env/secret manager — NEVER the database)
 # → public key PEM + fingerprint (hand to auditors out-of-band, pin the fingerprint)
 ```
@@ -95,8 +95,8 @@ The demo that answers "prove the proof works" for a prospect or DPO:
 ```bash
 # 1. Produce a few turns (any chat), then export + verify — green:
 curl -s -o export.jsonl --cookie "$SESSION" \
-  "$BASE/api/v1/operator/provenance/export"
-node middleware/scripts/verify-audit-export.mjs export.jsonl --pubkey idaria-audit.pub.pem
+  "$BASE/api/v1/admin/provenance/export"
+node kernel/scripts/verify-audit-export.mjs export.jsonl --pubkey idaria-audit.pub.pem
 # ✓ chain verified …
 
 # 2. Play the malicious admin — edit one receipt directly in the database:
@@ -110,8 +110,8 @@ psql "$DATABASE_URL" -c "DROP TRIGGER turn_receipts_no_update ON turn_receipts" 
 
 # 3. Export + verify again:
 curl -s -o export2.jsonl --cookie "$SESSION" \
-  "$BASE/api/v1/operator/provenance/export"
-node middleware/scripts/verify-audit-export.mjs export2.jsonl --pubkey idaria-audit.pub.pem
+  "$BASE/api/v1/admin/provenance/export"
+node kernel/scripts/verify-audit-export.mjs export2.jsonl --pubkey idaria-audit.pub.pem
 # ✗ VERIFICATION FAILED:
 #   - hash_mismatch at seq 2 — the payload does not match its recorded hash
 ```
@@ -171,13 +171,13 @@ An admin who deletes checkpoints can delete or rewrite every row above the
 newest one left (the chain hash is unkeyed, so rewritten rows can carry
 correct hashes) and move the head to match; inside the database that state
 is indistinguishable from a shorter or different chain. While the
-middleware process that signed the deleted checkpoints keeps running, its
+kernel process that signed the deleted checkpoints keeps running, its
 witness reports it and its worker refuses to sign the result; another
 replica, or the same one after a restart, has no such memory — only the
 anchor remembers. The grace before `no_signed_checkpoint` is keyed on row
 `created_at`, which is outside the hash: an admin can keep it open, but
-that only ever yields `unsigned`, never `verified`. Also not proved: turns the middleware never wrote (a compromised
-middleware can lie at write time — the anchoring cadence bounds that
+that only ever yields `unsigned`, never `verified`. Also not proved: turns the kernel never wrote (a compromised
+kernel can lie at write time — the anchoring cadence bounds that
 window), anything about pre-chain rows (NULL chain columns, reported
 separately), or per-row wall-clock time beyond checkpoint granularity.
 Detection, not prevention: a root admin can destroy data — destruction is

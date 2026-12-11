@@ -15,9 +15,9 @@ on:
     paths:
       - 'Dockerfile'
       - '.dockerignore'
-      - 'middleware/package*.json'
-      - 'middleware/src/**'
-      - 'middleware/packages/**'
+      - 'kernel/package*.json'
+      - 'kernel/src/**'
+      - 'kernel/packages/**'
       - '.github/workflows/build.yml'
   push:
     branches: [main]
@@ -42,7 +42,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Build middleware image
+      - name: Build kernel image
         uses: docker/build-push-action@v6
         with:
           context: .

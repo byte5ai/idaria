@@ -68,7 +68,7 @@ describe('Supervisor.kernelEnv mDNS wiring (OM-70)', () => {
 });
 
 /**
- * The first-user setup wizard needs an operator setup token on every kernel
+ * The first-user setup wizard needs an administrator setup token on every kernel
  * except the desktop app's own: the kernel skips the token only when it sees
  * the supervisor's explicit flag AND a loopback bind. Losing either half here
  * would put a token prompt in front of every fresh desktop install — or, for
@@ -214,7 +214,7 @@ describe('Supervisor.kernelEnv database credentials', () => {
  * The setup wizard's "Attachments" switch used to be stored in setup.json and
  * never read: `kernelEnv()` handed the kernel the same env whatever the user
  * picked. The switch now decides `ATTACHMENT_STORE_DIR`, which the kernel turns
- * into a local attachment store (`middleware/src/platform/attachmentStore.ts`).
+ * into a local attachment store (`kernel/src/platform/attachmentStore.ts`).
  * These pin that the choice changes what the kernel is actually started with.
  */
 function kernelEnvWith(capabilities: DesktopCapabilities): NodeJS.ProcessEnv {
@@ -257,15 +257,15 @@ describe('Supervisor.kernelEnv — the attachments switch reaches the kernel', (
 describe('the kernel reads what the switch sets', () => {
   // The two halves are pinned in their own packages; these keep the names they
   // share from drifting apart without either side noticing.
-  const middleware = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'middleware', 'src');
+  const kernel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'kernel', 'src');
 
   it('parses ATTACHMENT_STORE_DIR in its config schema', () => {
-    const config = fs.readFileSync(path.join(middleware, 'config.ts'), 'utf8');
+    const config = fs.readFileSync(path.join(kernel, 'config.ts'), 'utf8');
     assert.match(config, /^\s*ATTACHMENT_STORE_DIR: /m);
   });
 
   it('reports the store on /health under attachments', () => {
-    const index = fs.readFileSync(path.join(middleware, 'index.ts'), 'utf8');
+    const index = fs.readFileSync(path.join(kernel, 'index.ts'), 'utf8');
     assert.match(index, /attachments: attachmentStoreHealth\(/);
   });
 });

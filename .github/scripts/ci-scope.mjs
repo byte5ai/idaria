@@ -3,7 +3,7 @@
 // A pull request that changes nothing but the operator UI pin (and the
 // changelog fragment that announces it, ADR 0380) touches no code of this
 // repository: the
-// middleware, desktop and schema suites would test the same tree as main. For
+// kernel, desktop and schema suites would test the same tree as main. For
 // those pull requests the suites are skipped and `admin-ui pin (build, no
 // push)` is the check that carries the change; the audit legs wait for it.
 //
@@ -70,7 +70,7 @@ function main() {
   const title = full ? 'CI scope: full' : 'CI scope: operator UI pin only';
   const body = full
     ? reason
-    : `${reason}. The middleware, desktop, schema and audit suites are skipped; the audit legs pass once "admin-ui pin (build, no push)" has built the pin.`;
+    : `${reason}. The kernel, desktop, schema and audit suites are skipped; the audit legs pass once "admin-ui pin (build, no push)" has built the pin.`;
   console.log(`::notice title=${title}::${body}`);
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${full}\n`);

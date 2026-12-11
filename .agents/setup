@@ -76,8 +76,8 @@ fi
 sudo docker exec idaria-orb-postgres psql -U idaria -d idaria_test -v ON_ERROR_STOP=1 \
   -c 'CREATE EXTENSION IF NOT EXISTS vector;'
 
-# The operator UI (byte5ai/idaria-admin) is not part of this checkout (ADR 0364).
-for workspace in middleware desktop; do
+# The admin UI (byte5ai/idaria-admin) is not part of this checkout (ADR 0364).
+for workspace in kernel desktop; do
   version=$node_version
   [[ "$workspace" != desktop ]] || version=$desktop_node_version
   # Use the kernel toolchain's npm for both runtimes. Node 24's bundled npm
@@ -88,11 +88,11 @@ for workspace in middleware desktop; do
     node "$toolchains/node-v$node_version/lib/node_modules/npm/bin/npm-cli.js" \
     --prefix "$workspace" ci --include=dev --include=optional --no-audit --no-fund
 done
-step 'SQLite native addon' npm --prefix middleware run ensure-native-abi
-step 'Sharp native addon' node -e "require('./middleware/node_modules/sharp')({create:{width:1,height:1,channels:3,background:'white'}}).png().toBuffer().then(() => console.log('sharp OK'))"
-step 'Workspace and kernel build' npm --prefix middleware run build
+step 'SQLite native addon' npm --prefix kernel run ensure-native-abi
+step 'Sharp native addon' node -e "require('./kernel/node_modules/sharp')({create:{width:1,height:1,channels:3,background:'white'}}).png().toBuffer().then(() => console.log('sharp OK'))"
+step 'Workspace and kernel build' npm --prefix kernel run build
 
-[[ -f middleware/.env ]] || cp -- middleware/.env.example middleware/.env
+[[ -f kernel/.env ]] || cp -- kernel/.env.example kernel/.env
 git config core.hooksPath .hooks
 
 # Non-interactive login shells used by Amp and supervised services need the
@@ -101,7 +101,7 @@ mkdir -p "$HOME/.config/idaria"
 cat > "$HOME/.config/idaria/orb-env.sh" <<EOF
 if [[ -z "\${IDARIA_ORB_ENV_LOADED:-}" ]]; then
   idaria_root=\$(git rev-parse --show-toplevel 2>/dev/null || true)
-  if [[ -f "\$idaria_root/middleware/scripts/check-node-version.mjs" && -f "\$idaria_root/.nvmrc" ]]; then
+  if [[ -f "\$idaria_root/kernel/scripts/check-node-version.mjs" && -f "\$idaria_root/.nvmrc" ]]; then
     IDARIA_ORB_ENV_LOADED=1
     idaria_node=\$(tr -d '[:space:]' < "\$idaria_root/.nvmrc")
     case "\$PWD/" in "\$idaria_root/desktop/"*) idaria_node=$desktop_node_version ;; esac

@@ -2,9 +2,9 @@
 
 <!-- Part 6 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/toolInvokeGrant.ts`, `…/harness-orchestrator/src/toolAccessScope.ts`,
-`…/harness-orchestrator/src/discretion` (`flowRule.ts`, `toolFlow.ts`), `middleware/src/accessScopes`,
-`middleware/src/consultation/consultationBroker.ts`; CRM writes in the plugin repositories
+**Code:** `kernel/src/platform/toolInvokeGrant.ts`, `…/harness-agent-runtime/src/toolAccessScope.ts`,
+`…/harness-agent-runtime/src/discretion` (`flowRule.ts`, `toolFlow.ts`), `kernel/src/accessScopes`,
+`kernel/src/consultation/consultationBroker.ts`; CRM writes in the plugin repositories
 `byte5ai/idaria-integration-odoo` (`src/crm`) and `byte5ai/idaria-agent-odoo-crm`
 **Decisions:** [ADR-0393](../adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md) a plugin runs a tool
 only inside a grant, [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md)
@@ -14,16 +14,16 @@ access scopes, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md)
 ## Whose grant
 
 <a id="agt-132"></a>**AGT-132** — A tool call that runs for an agent is decided by that agent's grant and
-nothing else: the kernel asks the agent's `Orchestrator.isToolGranted`, the same question the tool
-loop asks. So the instance default holds only the base modules, a facilitator keeps its stricter rule,
-and a tool scoped to another orchestrator is refused. A calling plugin's manifest never widens this:
+nothing else: the kernel asks the agent's `AgentRuntime.isToolGranted`, the same question the tool
+loop asks. So the instance default holds only the base modules, a moderator keeps its stricter rule,
+and a tool scoped to another agent is refused. A calling plugin's manifest never widens this:
 inside an agent's envelope a plugin has the agent's reach, not its own, and cannot give the agent a
 kernel capability or another plugin's tool it was not granted.
 *Source: ADR 0393 item 3.*
 
 <a id="agt-133"></a>**AGT-133** — An agent known from kernel code (`actingAgent`) or from the agent turn
 lends its reach only to code in its envelope: a plugin it holds (`holdsPlugin`; a base-only agent
-holds none) or a system module. Any other plugin with code in that stretch (a turn hook of an
+holds none) or a system function. Any other plugin with code in that stretch (a turn hook of an
 ungranted plugin, a service the fast lane asks) acts on its own account. A consulted agent does not
 run in the asker's turn: the kernel leaves the asker's turn (`outsideAgentTurn`) before it asks, and
 the consulted agent's own turn opens inside.
@@ -33,7 +33,7 @@ the consulted agent's own turn opens inside.
 
 <a id="agt-134"></a>**AGT-134** — The agent's grant decides whether an agent has a scoped tool at all;
 the access scope is a second condition, never a replacement. A consulted agent's turn, and a helper
-or sub-agent working for a turn or run, calls a scoped tool for the readers of the conversation that
+working for a turn or run, calls a scoped tool for the readers of the chat that
 asked, or in an unattended run for that run's originator. The consulted agent's audience is taken
 from the kernel's record of the asking turn, never from the request; no record means nobody.
 *Source: ADR 0424 point 8.*
@@ -72,7 +72,7 @@ administrators only.
 <a id="agt-139"></a>**AGT-139** — In a turn or run whose label set holds a scope, every tool call that
 leaves the kernel (every plugin and MCP tool; purpose and input are not judged) is an egress. It
 passes only back into the scope's own system: a tool of the declaring plugin registered with that
-same scope. A system whose operator-declared readership holds the scope does not pass. Known
+same scope. A system whose administrator-declared readership holds the scope does not pass. Known
 deviation: see [#2783](https://github.com/byte5ai/idaria/issues/2783). Delivery to people always goes through the kernel's send services with
 recipients checked.
 *Source: ADR 0424 point 10.*
@@ -81,7 +81,7 @@ recipients checked.
 administrators (who hold every scope), a plugin's own storage, or what was written before the scope
 was declared; an unattended run delivers to its fixed destination without checking the readers there
 (the run is recorded); once a turn holds a scoped result it cannot call web search, another plugin or
-the same plugin under another scope; a conversation that took up a scoped result refuses later
+the same plugin under another scope; a chat that took up a scoped result refuses later
 answers built on it once someone without the scope is present; a routine or trigger without a
 recorded originator, and every unattended run on an instance without an audit store, cannot use a
 scoped tool; today every account is an administrator, so every routine holds every scope.
@@ -115,8 +115,8 @@ no name lookup.
 <a id="agt-143"></a>**AGT-143** — `odoo_crm_propose_opportunity` and `odoo_crm_propose_note` write
 nothing to Odoo: they validate, look for duplicates (W1: open opportunities of the same partner or a
 similar name, at most 5), store a draft and return its preview. The draft key is `agentSlug`,
-`channelType`, `conversationId` and `callerPrincipalId` of the call context, none from tool input; no
-agent or caller means no draft; a turn without conversation id is keyed by agent, channel type and
+`channelType`, `chatId` and `callerPrincipalId` of the call context, none from tool input; no
+agent or caller means no draft; a turn without chat id is keyed by agent, channel type and
 person. One open draft per key (a new proposal replaces it, and the preview says so); a draft lives
 15 minutes, is used once, and is kept only in the plugin's process or own store; a lost draft counts
 as expired. The plugin composes the preview from the stored draft (database, operation, every field
@@ -139,7 +139,7 @@ decides which draft it releases.
 
 <a id="agt-145"></a>**AGT-145** — In a team the draft binds to the person who asked the lead; the lead
 holds no CRM tool and cannot confirm; the person confirms through the lead or by addressing the
-member in the same conversation (the kernel's conversation id; each Teams channel thread is its own).
+member in the same chat (the kernel's chat id; each Teams channel thread is its own).
 A pair whose member can write gets a consultation grant with `max_calls_per_turn = 1`, which replaces
 the team default of 2 and counts every `consult` of the lead in that turn. A consulted turn on a
 channel without a channel user carries no caller principal unless the pair's grant gives `discreet`
@@ -159,7 +159,7 @@ it (the executed change is the stored draft, stated after the write); the model 
 take a qualified answer as consent; the key binds a confirm to a turn of the asking person, not to
 the author of the words taken as consent, until the kernel states a turn's inbound message; where a
 pair is not limited to one call per turn, a careless or prompt-injected lead can make its member
-propose and confirm within one turn; in a web chat without conversation id a yes in one chat releases
+propose and confirm within one turn; in a web chat without chat id a yes in one chat releases
 the draft shown in another chat with the same agent; the plugin enforces all of this, not the kernel: plugins
 run in the kernel's process, and the plugin offering the tools (`odoo.agentToolkit.crm@1`) hands the call
 context on and could hand on another (and so another draft key).

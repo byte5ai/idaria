@@ -8,11 +8,11 @@
 ## Context
 
 Some tasks need a shell: run a script, transform a file, install a tool and use it again in the
-next turn. The middleware process must never run a model-written command itself, and the "plugin
+next turn. The kernel process must never run a model-written command itself, and the "plugin
 sandbox" of [ADR-0017](0017-model-gateway-and-execution-contexts.md) is a network policy for plugin
 code in the kernel process, not a place to execute commands. A declared restriction must be an
 applied one, no missing flag, policy or limit may mean "allowed" or "unlimited", work must survive
-between tool calls of one conversation, and other backends must fit later without touching the tool.
+between tool calls of one chat, and other backends must fit later without touching the tool.
 
 Where do agent-issued commands run, and what bounds them?
 
@@ -20,10 +20,10 @@ Where do agent-issued commands run, and what bounds them?
 
 - **A — A narrow sandbox contract, a local-Docker backend with one container per scope, and an
   `execute` tool that is off by default and applies an org command floor itself.**
-- **B — Run commands in the middleware container behind a deny list:** no extra runtime; lost
+- **B — Run commands in the kernel container behind a deny list:** no extra runtime; lost
   because one missed pattern reaches the vault and the database.
 - **C — A model provider's hosted code-execution service:** no infrastructure; lost because it binds
-  the feature to one provider and data leaves the instance outside the privacy shield.
+  the feature to one provider and data leaves the instance outside the Privacy Shield.
 - **D — A fresh container per command:** nothing to clean up; lost because installed tools and files
   do not survive between calls and every command pays a container start.
 
@@ -32,28 +32,28 @@ Where do agent-issued commands run, and what bounds them?
 Chosen option: **A**, because the restriction is enforced and testable, model-written commands never
 touch the kernel process, and the backend can be replaced without changing the tool.
 
-An agent's computer is one Docker container per conversation scope, re-found after a restart without
+An agent's computer is one Docker container per chat scope, re-found after a restart without
 any kernel state; a turn without a scope gets a container of its own, never a shared one. The
 default profile is closed: no network, not persistent, short run time, capped output. Every
-container gets memory, CPU and process ceilings that an operator can tune but never switch off; a
+container gets memory, CPU and process ceilings that an administrator can tune but never switch off; a
 value Docker would not enforce falls back to the next source, and a container whose limits are not
 visibly in force runs nothing. File paths are clamped, not re-rooted. The `execute` tool exists only
-when the operator turns on `sandbox_execute_enabled` on the orchestrator; before it touches a
+when the administrator turns on `sandbox_execute_enabled` on the agent runtime; before it touches a
 sandbox it refuses the org floor (recursive delete, force-push, destructive SQL, fork bombs,
 pipe-to-shell), any policy it cannot resolve, any command it cannot fully normalise, and anything
 that would need approval. The sandbox registry is wired and idle containers are removed only when an
-operator acts (ADR 0361).
+administrator acts (ADR 0361).
 
 ## Consequences
 
 - 🟢 **Good:** A model-written command never runs in the kernel process, has no network by default
   and cannot exhaust the host.
-- 🟢 **Good:** Installed tools and files persist per conversation scope without any state in the
+- 🟢 **Good:** Installed tools and files persist per chat scope without any state in the
   kernel.
-- 🔴 **Bad (accepted residual):** The middleware needs a `docker` CLI and a daemon it can drive. A
-  deployment without one cannot enable the tool, and access to a Docker daemon is host-level power
-  the operator hands to the middleware.
-- 🔴 **Bad (accepted residual):** Containers of finished scopes stay until an operator removes them or
+- 🔴 **Bad (accepted residual):** The kernel needs a `docker` CLI and a daemon it can drive. An
+  instance without one cannot enable the tool, and access to a Docker daemon is host-level power
+  the administrator hands to the kernel.
+- 🔴 **Bad (accepted residual):** Containers of finished scopes stay until an administrator removes them or
   starts a sweep; nothing cleans up on a schedule.
 - 🔴 **Bad (accepted residual):** Commands that would need approval have no approval flow; they are
   refused.

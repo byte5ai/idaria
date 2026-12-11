@@ -1,6 +1,6 @@
 /**
  * Plugin migration ledgers (`<ledger>(filename PK, checksum, applied_at)`,
- * middleware/src/platform/pluginMigrations.ts). The runner refuses to boot a
+ * kernel/src/platform/pluginMigrations.ts). The runner refuses to boot a
  * plugin whose applied files changed (sha256 per file). The renamed plugin
  * ships the same files with the new table names, so every checksum changes:
  * they are recomputed from the new package with the kernel's own
@@ -10,7 +10,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { middlewareDependency, MIDDLEWARE_DIR } from './kernel.mjs';
+import { kernelDependency, KERNEL_DIR } from './kernel.mjs';
 import { PreconditionError } from './report.mjs';
 import { q, readAs } from './rows.mjs';
 
@@ -48,7 +48,7 @@ export async function readPluginPackage(kernel, source) {
   try {
     const manifestPath = await findManifest(root);
     if (!manifestPath) throw new PreconditionError(`--plugin-package ${source}: no manifest.yaml in it`);
-    const yaml = middlewareDependency('yaml');
+    const yaml = kernelDependency('yaml');
     const manifest = yaml.parse(await fs.readFile(manifestPath, 'utf8'));
     const id = manifest?.identity?.id;
     const sql = manifest?.permissions?.sql;
@@ -68,9 +68,9 @@ export async function readPluginPackage(kernel, source) {
   }
 }
 
-/** The bundled packages of this checkout (`middleware/packages/*`): they ship in the image. */
+/** The bundled packages of this checkout (`kernel/packages/*`): they ship in the image. */
 export async function readBundledPackages(kernel) {
-  const dir = path.join(MIDDLEWARE_DIR, 'packages');
+  const dir = path.join(KERNEL_DIR, 'packages');
   const out = [];
   for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
     if (!entry.isDirectory()) continue;

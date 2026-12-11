@@ -2,11 +2,11 @@
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77; revised by the owner (ADR 0379, ADR 0382)
-- **Replaces:** hidden delegation to sub-agents and the delegated answer (#332)
+- **Replaces:** hidden delegation to helpers and the delegated answer (#332)
 
 ## Context
 
-Agents delegated to hidden sub-agents that ran without identity and with the parent's scope. No
+Agents delegated to hidden helpers that ran without identity and with the parent's scope. No
 setting named a target, so nothing was a permission for A to ask B, and a consulted agent could
 hand A data A may not see. Asking a
 colleague must add skill and judgement, never access, and what B contributes must reach people as
@@ -37,11 +37,11 @@ Chosen option: **A**, because it is safe by construction, visible and auditable.
 
 Consultation is the only way an agent reaches another agent's envelope: A calls `consult`, one
 level deep, within budgets and a timeout. Outside a team it needs `may_consult` on A, `consultable`
-on B (both off by default) and an operator-managed, audited, directed grant A→B; Conductor
+on B (both off by default) and an administrator-managed, audited, directed grant A→B; Conductor
 discussions and relays need the same grants. B runs with its own identity, instructions and model;
 its data access is the intersection of the grant, B's grants, A's grants and the audience's rights,
 and it writes nothing to its memory. Without an active audience floor the consultation is refused.
-B must be connected to the conversation with an identity of its own (the web chat, or its own bot
+B must be connected to the chat with an identity of its own (the web chat, or its own bot
 in a messenger group), or is not consulted. B's answer goes out as B's own message,
 unaltered; A sees a masked view and may only refer to it. Availability
 decides first: with a person asking, `consult` offers and reaches only colleagues available to that

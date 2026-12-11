@@ -2,11 +2,12 @@
 
 <!-- Part 5 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/{adminAuditLog,operatorAuthAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
-`middleware/src/routes/{adminAudit,authSetup,authRenew,graphRouterMounts}.ts`, `middleware/src/http/{terminalHandler,uuidParam,requestFlags}.ts`,
-`middleware/test/devEndpoints/`
+**Code:** `kernel/src/auth/{adminAuditLog,adminSessionAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
+`kernel/src/routes/{adminAudit,authSetup,authRenew,graphRouterMounts}.ts`, `kernel/src/http/{terminalHandler,uuidParam,requestFlags}.ts`,
+`kernel/test/devEndpoints/`
 **Decisions:** [ADR-0100](../adr/REDIRECTS.md#0100) audit trail, [ADR-0104](../adr/REDIRECTS.md#0104) error shape,
-[ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup
+[ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup,
+[ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code
 
 ## The admin audit trail
 
@@ -15,7 +16,7 @@
 route. A row written for a signed-in user takes its actor from `auditActorFromRequest(req)`: `actor_id` is the session's
 `uid` (`users.id`), `actor_email` its e-mail; never the body, `sub` or `idaria_user_id`; a non-uuid `uid` is dropped; no
 session, no actor. A writer holding only a label uses `auditActorFromLabel` (uuid → id, else e-mail column); a kernel job
-uses `systemAuditActor('system:<name>')`; sign-in refusals and the env-seeded first admin carry no actor. `AuditAction`
+uses `systemAuditActor('system:<name>')`; sign-in refusals and the env-seeded first administrator carry no actor. `AuditAction`
 is a closed union of dotted verbs; a new event extends the type. Plugins write only through the kernel:
 `PLUGIN_AUDIT_POLICY` admits an action for named plugins and a target shape (`api_key.create|revoke|delete` →
 `@idaria/channel-api`, `api-key:<uuid>`), everything else resolves `false`; the kernel's per-plugin wrapper stamps the
@@ -24,11 +25,11 @@ the kernel's session evaluation. Known deviation: see [#2840](https://github.com
 *Source: ADR 0100.*
 Tested by: `test/auth/adminAuditRoute.test.ts` › takes the users.id from the uid claim and the email · never puts a non-uuid into the id — not the sub, not the KG id · is the system actor without a session · puts only a uuid into the id and keeps any other label as text
 Tested by: `test/auth/requestIdentity.test.ts` › still names the actor of finished work in the audit trail
-Tested by: `test/roleChangeAudit775.pg.test.ts` › an email-sub session lands a row (the exact case that used to throw)
+Tested by: `test/groupChangeAudit775.pg.test.ts` › an email-sub session lands a row (the exact case that used to throw)
 Tested by: `test/webhookChangeAudit1707.test.ts` › an email sub never lands in the uuid id slot · a session uuid is threaded to id, the sub still to email
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › an env-seeded admin is audited as a system action
 Tested by: `test/auth/loginRoute.test.ts` › audits the first refusal of an episode, without the account
-Tested by: `test/auth/operatorAuthAudit.test.ts` › writes the row with the session actor and the plugin id stamped by the scope wrapper · refuses kernel actions, other plugins, foreign targets, big payloads and unscoped writes · sessionPrincipal resolves users.id (uid) and email; null without a valid session · a failing audit write resolves false instead of throwing · a non-kernel accessor gets no audit writer when scoped
+Tested by: `test/auth/adminSessionAudit.test.ts` › writes the row with the session actor and the plugin id stamped by the scope wrapper · refuses kernel actions, other plugins, foreign targets, big payloads and unscoped writes · sessionPrincipal resolves users.id (uid) and email; null without a valid session · a failing audit write resolves false instead of throwing · a non-kernel accessor gets no audit writer when scoped
 Tested by: none for append-only and the closed vocabulary (compile time)
 
 <a id="aut-33"></a>**AUT-33** — `before`/`after` come from the stored, non-secret view, never the request body; no
@@ -67,7 +68,7 @@ client error is one `warn` line; when headers were already sent the socket is de
 gate, the uuid guard and the Conductor routes answer the same shape; new routes use it. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
-opts in (`allow_downgrade`, `confirm_archetype`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
+opts in (`allow_downgrade`, `confirm_blueprint`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
 Accepted: many older routes still send `{ error }`; the terminal callback relies on an undeclared Express argument; the
 global JSON parser reads up to 10 MB before any route.
 *Source: ADR 0104; ADR 0424.*
@@ -85,20 +86,20 @@ Tested by: none for the `nosniff` header
 no `/api/dev` entry, so every `/api/dev/*` request passes the `/api` session gate; no configuration value may turn an
 authenticated surface public. `DEV_ENDPOINTS_ENABLED` (default `false`) decides whether the read-only graph browser
 `/api/dev/graph` is mounted, and on every boot is mirrored into the memory plugins' `dev_memory_endpoints_enabled`, which
-decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Operator surfaces are not dev scaffolding: KG lifecycle
+decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Administrator surfaces are not dev scaffolding: KG lifecycle
 `/api/v1/admin/kg-lifecycle`, priorities `/api/v1/admin/kg-priorities` and plugin domains `/api/admin/domains` mount
 behind the session gate through `mountKnowledgeGraphAdmin`, whose dependencies cannot carry the dev flag; the security
 checklist says so. An address gate covers the whole `/api/dev` prefix ahead of the graph browser and later plugin routes:
 when `DEV_ENDPOINTS_LOOPBACK_ONLY` is on or `NODE_ENV` is `production`, a request not over a loopback socket
 (`127.0.0.0/8`, `::1`, `::ffff:127.x`, read from `req.socket.remoteAddress`, never forwarded headers) is `403
-dev.loopback_only`, after the 401 for a missing session. `middleware/test/devEndpoints/` holds one no-credentials case per
+dev.loopback_only`, after the 401 for a missing session. `kernel/test/devEndpoints/` holds one no-credentials case per
 route, a wiring test for the guard position, spoofing cases and a mutation check; the e2e suites may not skip silently
-when a loopback listener is refused. Accepted: with the flag on, any operator reads raw graph state; a same-host reverse
+when a loopback listener is refused. Accepted: with the flag on, any administrator reads raw graph state; a same-host reverse
 proxy makes everything loopback; plugin routes with `auth: 'public'` or `'custom'` run before the guard (none under
 `/api/dev`, by review).
 *Source: ADR 0062; ADR 0260.*
 Tested by: `test/publicPaths.test.ts` › does not exempt ${path} · exposes no configuration switch that could re-open it
-Tested by: `test/devEndpoints/devEndpointsAuth.e2e.test.ts` › ${route.method} ${route.path} → 401 without a session · goes open again when the legacy /api/dev allowlist entry is restored · does not mount the dev graph at all when DEV_ENDPOINTS_ENABLED is off · serves the dev graph to an authenticated operator · GET ${path} → 200 for an operator with the dev flag OFF · GET ${path} → 401 without a session · POST ${KG_LIFECYCLE_ADMIN_PATH}/${sweep} → 401 without a session · never reaches the lifecycle service on an unauthenticated POST · does not reopen the moved admin surfaces · refuses a non-loopback session on ${path} with 403 · still answers 401 before 403 for a non-loopback request without a session · refuses a non-loopback operator session on ${path} with 403 · forces loopback under production · keeps the opt-in setting outside production
+Tested by: `test/devEndpoints/devEndpointsAuth.e2e.test.ts` › ${route.method} ${route.path} → 401 without a session · goes open again when the legacy /api/dev allowlist entry is restored · does not mount the dev graph at all when DEV_ENDPOINTS_ENABLED is off · serves the dev graph to an authenticated admin · GET ${path} → 200 for an administrator with the dev flag OFF · GET ${path} → 401 without a session · POST ${KG_LIFECYCLE_ADMIN_PATH}/${sweep} → 401 without a session · never reaches the lifecycle service on an unauthenticated POST · does not reopen the moved admin surfaces · refuses a non-loopback session on ${path} with 403 · still answers 401 before 403 for a non-loopback request without a session · refuses a non-loopback administrator session on ${path} with 403 · forces loopback under production · keeps the opt-in setting outside production
 Tested by: `test/bootstrap.test.ts` › reconciles dev_memory_endpoints_enabled from false→true on subsequent boots when env flips on
 Tested by: `test/devEndpoints/loopbackGuard.wiring.test.ts` › passes DEV_ENDPOINTS_LOOPBACK_ONLY through resolveDevLoopbackOnly · mounts the guard before the graph browser and the plugin routes
 Tested by: `test/devEndpoints/loopbackOnly.test.ts` › refuses a non-loopback request with 403 · is not defeated by a spoofed X-Forwarded-For · accepts the whole 127.0.0.0/8 block · refuses a request with no discoverable socket address
@@ -111,7 +112,7 @@ Tested by: `test/sandboxListenGuard.test.ts` › refuses to skip on EPERM when C
 `403 auth.setup_token_invalid`, before the body is validated; no header spelling. The token is `ADMIN_SETUP_TOKEN` (16–512
 characters, empty = unset, never logged; out of range fails the boot), else a generated 24-byte base64url value stored
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
-in the transaction that creates the first admin; a boot that finds setup done clears a leftover. Only the pair
+in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. Only the pair
 `IDARIA_DESKTOP_EMBEDDED=true` and a literal loopback `HOST`, decided at boot, opens the wizard without a token; neither
 half alone, no header, no `PUBLIC_BASE_URL`. Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
 `disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
@@ -119,7 +120,7 @@ and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider`
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,
 insert (role `admin`), audit `auth.first_admin_create`, token delete, commit; the password is hashed before; a lock wait
 past 2 s is `409 auth.setup_in_progress`; a writer that won first, `410 auth.setup_locked`. The env seed
-(`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one admin and the loser logs a skip. The wizard's argon2 takes
+(`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one administrator and the loser logs a skip. The wizard's argon2 takes
 a slot of the sign-in limiter's capacity (`503 auth.busy` with `Retry-After`). Accepted: a generated token stays in the
 log; log or database readers can finish setup first; a desktop kernel accepts the wizard from any local process.
 *Source: ADR 0103.*
@@ -131,3 +132,40 @@ Tested by: `test/auth/setupRouteConcurrency.pg.test.ts` › ${N} parallel reques
 Tested by: `test/auth/bootstrap.test.ts` › seeds through the atomic first-admin path, once · another replica seeding first is a logged skip, not a crash
 Tested by: `test/auth/loginRoute.test.ts` › refuses with 503 auth.busy while every argon2 slot is taken
 Tested by: `test/auth/loginRateLimiterFairness.test.ts` › unknown browsers cannot hold the in-flight slot reserved for known ones
+
+## Code names
+
+<a id="aut-57"></a>**AUT-57** — The person who runs an instance is the `admin` in code. Every session route
+`/api/v1/operator/<rest>` is `/api/v1/admin/<rest>`; nothing answers under the old prefix except the path of
+[AUT-58](#aut-58). Skill promotion moved to `/api/v1/admin/skill-promotions`. A plugin gets the admin session as
+`ctx.adminSession` (refusal `admin_session.unavailable`); the kernel services are `adminJobs@1` and
+`adminDirectSend@1`; the setup audience of a plugin setting is `admin`; the stored values that say who acted are
+`admin_job`, `admin_override`, `admin_grant`, `admin_cancel` and `admin`. Core migration `0160_admin_names.sql`
+renames `operator_direct_sends` to `admin_direct_sends` with its indexes and rewrites
+`model_work_runs.context_kind`, the room-access `how`, `privacy_field_candidates.decision_basis` (each with its
+CHECK) and `agent_triggers.pause_reason`; it refuses to drop a re-created old table that holds rows. Before the
+plugins start, `rewriteAdminNamesInInstalledRegistry` moves `origin` and the key `ai_disclosure_admin_note` in
+`installed.json` ([PLG-135](plugin-platform-data.md#plg-135)). Refused by name: a set
+`OPERATOR_TOOLS_DAILY_MODEL_CALLS` stops `loadConfig` with `ADMIN_TOOLS_DAILY_MODEL_CALLS`
+(`src/retiredAdminEnv.ts`); a manifest that names `operatorJobs`, `operatorDirectSend` or the audience `operator`
+is refused as [PLG-132](plugin-platform.md#plg-132). "Operator" in other senses (query, shell, formula) and the
+customer's IT administrator in a plugin's texts are untouched. Accepted: no rollback across the migration; every
+script and idaria Admin build against the old prefix breaks.
+Tested by: `test/adminRetiredNames.test.ts` › the kernel config does not load while it is set, and loads without it · the audience value, with what to write instead · the two kernel services, in requires and optional_requires, keeping the version
+Tested by: `test/adminRegistryNamesRewrite.test.ts` › is idempotent: a second run finds nothing and does not write the file
+Tested by: `test/adminRenameMigration.pg.test.ts` › renames the send log and rewrites the stored values, and a second run changes nothing · refuses to drop a re-created old table that holds rows
+Tested by: `test/adminVocabularyGuard.test.ts` › no file outside the allow-list spells it, apart from the frozen names
+*Source: ADR 0476.*
+
+<a id="aut-58"></a>**AUT-58** — Five names of the administrator rename are frozen. (1)
+`/api/v1/operator/mcp-oauth/callback`: the redirect URI registered at third-party authorization servers; the path
+stays on the closed list of public paths, and `/api/v1/operator` stays a reserved root no plugin can claim. (2)
+The keys `operatorClearedFields` and `reason: 'operator_setting'` of the privacy evidence: the record is
+hash-chained and signed, the kernel keeps writing and reading them. (3) `SERVICE_USER_KEY = 'operator'`, the key
+of the instance's shared MCP token in `mcp_oauth_tokens` / `mcp_oauth_flows`: a per-user key is an opaque subject
+of an identity provider, so no other literal is provably free of a collision. (4) `operator_direct_sends` stays in
+`kernelSqlRelations.ts` next to the new name. (5) `/api/admin`, the bearer-token surface
+([AUT-49](auth-access.md#aut-49)), is not `/api/v1/admin`: the two differ by the version segment and by how they
+authenticate. Rows of `admin_audit` and `conductor_run_steps.actor` keep the words of their time.
+Tested by: `test/adminFrozenNames.test.ts` › is a public path under its former prefix, and the renamed prefix has no such path · no plugin can claim a public path under the root the callback lives on · the receipt lists fields an administrator cleared under its stored key · a bypass states its reason with the stored value · is the literal the token table has stored since migration 0015 · both the old and the new relation name are protected · lives under /api/admin, outside /api/v1/admin
+*Source: ADR 0476.*

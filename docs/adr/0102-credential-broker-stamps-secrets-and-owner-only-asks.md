@@ -10,15 +10,15 @@
 Agents should act with credentials of a person or the organisation. Handing them the secret puts
 it into a model context, a transcript and every tool.
 The secret must never reach the caller, a credential must be usable only where declared, and its
-owner alone, not an admin, decides about it. How can an agent use a credential it must never see,
+owner alone, not an administrator, decides about it. How can an agent use a credential it must never see,
 and who decides that it may?
 
 ## Considered Options
 
 - **A — A fail-closed egress broker that stamps the secret itself; owner-approved asks; own grants.**
 - **B — The secret through a tool result, with masking:** it enters the context and every log.
-- **C — Grants as capability strings, or asks as Conductor awaits with an operator override:** no
-  expiry, purpose or revocation trail; an override makes "personal" mean "unless an admin
+- **C — Grants as capability strings, or asks as Conductor awaits with an administrator override:** no
+  expiry, purpose or revocation trail; an override makes "personal" mean "unless an administrator
   disagrees".
 - **D — A broker tool every agent has, or no agent path:** the first breaks
   [ADR-0016](0016-least-privilege-and-the-agent-envelope.md); the second defeats the purpose.
@@ -39,7 +39,7 @@ shown.
 broker serves a credential with an egress declaration (for a personal one, set by its owner),
 checks grant, host, method and path, stamps the secret and returns only the scrubbed response.
 Agents reach it only as capability `credentialBroker@1`, granted per agent for named credentials. Every call runs as the idaria account the turn speaks for; without
-one, every credential is refused. A personal credential passes three gates: the operator attached
+one, every credential is refused. A personal credential passes three gates: the administrator attached
 it to the agent, its owner approved this person through this agent, the request fits the owner's
 declaration. Only the owner, told by a `system` notice, decides an ask.
 
@@ -52,7 +52,7 @@ declaration. Only the owner, told by a `system` notice, decides an ask.
 - 🔴 **Bad (accepted residual):** Vendor headers (such as `Notion-Version`) need a per-credential
   allow-list that does not exist.
 - 🔴 **Bad (accepted residual):** A service credential is granted per account, not once per agent
-  (a role grant does not help); unlinked channel accounts use none; one more grant UI.
+  (a group grant does not help); unlinked channel accounts use none; one more grant UI.
 - 🔴 **Bad (accepted residual):** One credential through two agents is asked twice; the
   one-open-ask lock is per process.
 - 🔴 **Bad (accepted residual):** A grant binds an agent's id, not what the agent is: changed

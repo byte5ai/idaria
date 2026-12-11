@@ -36,13 +36,13 @@ design and the file:line integration anchors.
 
 ## Develop
 
-Requires a built middleware + web-ui in the repo (Node 22.x via nvm). The
-web-ui is the operator UI from `byte5ai/idaria-admin`, checked out at the
+Requires a built kernel + web-ui in the repo (Node 22.x via nvm). The
+web-ui is the admin UI from `byte5ai/idaria-admin`, checked out at the
 commit `admin-ui.json` pins (ADR 0364):
 
 ```bash
 # from repo root
-cd middleware && npm run build
+cd kernel && npm run build
 cd .. && node scripts/admin-ui-checkout.mjs   # clones/fetches into ./web-ui (gitignored)
 cd web-ui     && npm ci && npm run build      # its next.config sets output:"standalone"
 
@@ -109,8 +109,8 @@ GitHub's latest flag, which is what installed apps and the download links follow
 `.github/workflows/desktop-apps.yml` builds + signs the installers for **macOS,
 Windows and Linux** and uploads them to the Release that triggered it (separate
 from the GHCR image pipeline so neither blocks the other). Per OS it builds the
-middleware + web-ui (the operator UI checked out at the `admin-ui.json` pin with
-the `IDARIA_ADMIN_DEPLOY_KEY` deploy key), checks that the middleware's native modules (better-sqlite3,
+kernel + web-ui (the admin UI checked out at the `admin-ui.json` pin with
+the `IDARIA_ADMIN_DEPLOY_KEY` deploy key), checks that the kernel's native modules (better-sqlite3,
 argon2, sharp — all N-API prebuilds) load under Electron's own Node the way the
 supervisor runs the kernel (`ELECTRON_RUN_AS_NODE`; no Electron-ABI rebuild is
 needed or done), stages the runtime, then runs electron-builder.
@@ -161,7 +161,7 @@ macOS):
 > going green and shipping it. That failure mode is not hypothetical — v0.56.0
 > and v0.57.0 shipped a macOS app that could not be opened at all (#558).
 
-**Not yet CI-validated:** the cross-platform middleware build + native rebuild on
+**Not yet CI-validated:** the cross-platform kernel build + native rebuild on
 the Windows/macOS runners has only been exercised locally on macOS — the first
 real Release run is the acceptance test.
 
@@ -487,7 +487,7 @@ The kernel connects the same way. The shell starts it with
 `IDARIA_DB_REQUIRE_SCRAM=1`, and every pool the kernel opens then refuses a
 cleartext or MD5 request, a missing SCRAM offer and a login or ready report
 without an exchange before its password or any query is sent
-(`middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`, the
+(`kernel/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`, the
 same guard, and a test keeps the two copies in step).
 When the server exits while the kernel runs, the shell stops the kernel and the
 web UI first. Nothing restarts the database before the kernel is gone. The app
@@ -551,7 +551,7 @@ no password, and its `postmaster.pid` check never takes it for the server. A
 kernel connection in the moment between the server's exit and the kernel's own
 fails at its SCRAM check, so that listener gets no password and no query
 either. What remains is availability, not a credential. A private socket on
-Windows too would remove the window (`docs/middleware-agent-handoff.md` §13).
+Windows too would remove the window (`docs/kernel-agent-handoff.md` §13).
 macOS and Linux are not affected: the private socket directory has room for
 no one else's listener.
 
@@ -566,7 +566,7 @@ every choice booted the same stack.
   `setup.json` on every boot (`src/capabilities.ts`) and, when it is on, sets
   `ATTACHMENT_STORE_DIR=<data folder>/attachments`. The kernel then publishes a
   filesystem attachment store as its `tigrisStore` service
-  (`middleware/src/platform/attachmentStore.ts`); objects are stored owner-only
+  (`kernel/src/platform/attachmentStore.ts`); objects are stored owner-only
   under the SHA-256 of their key, and nothing expires them. When the switch is
   off the variable is unset, even if the launch environment had one. S3 storage
   configured in the environment (`BUCKET_NAME` / `AWS_*`) takes precedence.

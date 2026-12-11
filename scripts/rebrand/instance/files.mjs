@@ -1,5 +1,5 @@
 /**
- * Files under the data dir (middleware/src/platform/paths.ts) that are keyed
+ * Files under the data dir (kernel/src/platform/paths.ts) that are keyed
  * by plugin id. Every rewrite: original copied into the backup dir, then the
  * new content written atomically (temp file + rename).
  */

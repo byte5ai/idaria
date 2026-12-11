@@ -148,9 +148,9 @@ export const GRANTABLE_PERMISSIONS: ReadonlySet<string> = new Set([
   //      web-ui/app/admin/api-keys/_components/ApiKeysPanel.tsx (a new key's token)
   //      web-ui/app/admin/api-keys/_components/shared.tsx (a key id)
   //      web-ui/app/memories/[id]/page.tsx (a memory excerpt)
-  //      web-ui/app/operator/agents/[slug]/_components/AgentTeamsIdentity.tsx (the Teams config block)
-  //      web-ui/app/operator/privacy-reports/_components/MissReportList.tsx (a missed term)
-  //      web-ui/app/operator/teams/_components/TeamsTenantSignIn.tsx (the device-login code)
+  //      web-ui/app/admin/agents/[slug]/_components/AgentTeamsIdentity.tsx (the Teams config block)
+  //      web-ui/app/admin/privacy-reports/_components/MissReportList.tsx (a missed term)
+  //      web-ui/app/admin/teams/_components/TeamsTenantSignIn.tsx (the device-login code)
   //      web-ui/app/store/builder/[id]/_components/PreviewPromptPanel.tsx (the system prompt)
   //  - the bundled wizard: desktop/src/renderer/wizard.js (the recovery key)
   'clipboard-sanitized-write',

@@ -1,0 +1,41 @@
+{
+  "name": "@idaria/plugin-api",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "!dist/**/*.tsbuildinfo",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "api:check": "node scripts/api-snapshot.mjs --check",
+    "api:update": "node scripts/api-snapshot.mjs --update",
+    "test": "node --import tsx --test 'test/**/*.test.ts'",
+    "clean": "rm -rf dist"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "description": "The plugin contract of idaria: the types and helpers the kernel builds PluginContext from and every plugin compiles against.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byte5ai/idaria.git",
+    "directory": "kernel/packages/plugin-api"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

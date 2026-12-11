@@ -1,4 +1,4 @@
-# 0143 — The public MCP endpoint is stateless, dark by default, and a key reaches only the tools an operator named
+# 0143 — The public MCP endpoint is stateless, dark by default, and a key reaches only the tools an administrator named
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; issue #542 (wave W2-3 of the MCP 2026-07-28 readiness work),
@@ -19,7 +19,7 @@ internet?
 ## Considered Options
 
 - **A — A separate public server:** stateless Streamable HTTP, mounted only when enabled, four
-  independent gates and a per-key binding an operator writes.
+  independent gates and a per-key binding an administrator writes.
 - **B — A flag that binds the local loopback server publicly:** least code; lost because its trust
   boundary is "any local process that can read the bearer file", and none of that transfers to an
   internet route. The dangerous default would be one boolean away.
@@ -32,7 +32,7 @@ internet?
 Chosen option: **A**, because it is default deny at every step, needs no sticky sessions, and
 shares one key store and one revoke with the public chat API.
 
-The public MCP endpoint does not exist until an operator enables it: disabled, no route is mounted
+The public MCP endpoint does not exist until an administrator enables it: disabled, no route is mounted
 at all, which is stronger than one that answers 403. When enabled it is one route,
 `POST /api/v1/mcp`, and every request is answered on its own, without `initialize` and without a
 session. A request passes four gates in order: a valid API key of the public API (the endpoint can
@@ -46,7 +46,7 @@ exactly-once. Every call and refusal is audited under the key, without arguments
 
 ## Consequences
 
-- 🟢 **Good:** Integration-backed and write tools stay unreachable until an operator names them for
+- 🟢 **Good:** Integration-backed and write tools stay unreachable until an administrator names them for
   one key.
 - 🟢 **Good:** Any instance serves any request; no sticky sessions.
 - 🔴 **Bad (accepted residual):** Idempotency is process-local: two requests with the same

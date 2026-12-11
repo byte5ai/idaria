@@ -79,7 +79,7 @@ In `platform/pluginContext.ts` (or a small dedicated resolver), compute at
 boot a `Map<dataClass, CanvasAction[]>` from every **active** plugin's
 manifest — same lifecycle as the canvas-output allow-set and the LLM
 permissions. Publish it as a kernel service
-`canvasActionRegistry@1` (read-only), so the ui-orchestrator can resolve it
+`canvasActionRegistry@1` (read-only), so the @idaria/ui-orchestrator can resolve it
 per dispatch without importing the installed registry.
 
 Deduplicate by `(dataClass, actionId)`; later: per-tenant / per-role
@@ -133,7 +133,7 @@ Fallback when no plugin declares actions for the class: the current generic
 
 ### 5. Server: honour the action on the follow-up turn
 
-The dispatched turn already flows through the canvas orchestrator
+The dispatched turn already flows through the canvas agent runtime
 (skeleton → `[canvas-context]` → `canvas_publish_rows`). The `action.type`
 (= `actionId`) and `renderHint` ride `IncomingTurn.metadata.action`; the
 composer uses `renderHint` to pick the skeleton shape (panes/tabs/chart),
@@ -163,7 +163,7 @@ closing the loop with the detail-view rendering this PR added client-side.
   for non-table hints (the manifest already allows `claude-sonnet-4-*`),
   is likely required before step 5 lands cleanly.
 - **Privacy.** Participant lists are PII. The current local bypass
-  (`_privacy_mode: bypass` on ui-orchestrator) is a test-only shortcut — the
+  (`_privacy_mode: bypass` on @idaria/ui-orchestrator) is a test-only shortcut — the
   real path must let canvas sentinels through the privacy boundary
   structurally (canvas-output capability), not by disabling masking.
 - **Layer-2 view persistence.** The client Back button is view-only today

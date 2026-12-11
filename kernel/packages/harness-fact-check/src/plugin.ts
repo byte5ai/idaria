@@ -1,0 +1,332 @@
+import type { Pool } from 'pg';
+import {
+  resolveLlmProvider,
+  resolveModelRefStrict,
+  UnresolvedModelRefError,
+  type LlmProvider,
+  type LlmProviderPool,
+} from '@idaria/llm-provider';
+import type { DecisionModelService, KnowledgeGraph } from '@idaria/plugin-api';
+import type { PluginContext } from '@idaria/plugin-api';
+import { DECISION_MODEL_SERVICE_NAME } from '@idaria/plugin-api';
+import {
+  initUsageRecorder,
+  withProviderUsageTracking,
+} from '@idaria/usage-telemetry';
+
+import { ClaimExtractor } from './claimExtractor.js';
+import { DeterministicChecker, type OdooReader } from './deterministicChecker.js';
+import { EvidenceJudge } from './evidenceJudge.js';
+import { GraphEvidenceFetcher } from './graphEvidenceFetcher.js';
+import { FactCheckPipeline } from './factCheckPipeline.js';
+import { FactCheckStore } from './factCheckStore.js';
+import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
+
+/**
+ * @idaria/fact-check — plugin entry point.
+ *
+ * **S+9.3 Sub-Commit 2b: capability lifetime flipped from kernel-bridge
+ * to plugin-owned.** activate() reads its setup-fields, late-resolves
+ * `knowledgeGraph` (hard) plus optional `graphPool` and `odoo.client`,
+ * constructs the five-stage pipeline (ClaimExtractor → DeterministicChecker
+ * → EvidenceJudge with GraphEvidenceFetcher → FactCheckPipeline) plus an
+ * optional FactCheckStore (only when graphPool is available — the
+ * in-memory KG variant has no Postgres pool), and publishes the bundle
+ * as `factCheck@1`:
+ *
+ *   {
+ *     pipeline:    FactCheckPipeline,
+ *     store?:      FactCheckStore,
+ *     mode:        'shadow' | 'enforce',
+ *     maxRetries:  number,
+ *     resampleOnBorderline?: boolean,
+ *   }
+ *
+ * The kernel late-resolves the bundle after `activateAllInstalled` and
+ * after the agent runtime construction, then wraps it with the kernel-
+ * side `FactCheckService` (which couples Pipeline + AgentRuntime + the
+ * `toSemanticAnswer` converter from `src/services/agentRuntime.ts`).
+ *
+ * **Why FactCheckService is NOT moved into the plugin:** the wrapper
+ * class consumes seven kernel-internal symbols (Agent runtime,
+ * ChatAgent, ChatStreamEvent, ChatTurnInput, ChatTurnResult,
+ * FactCheckResultSummary, toSemanticAnswer) plus RunTracePayload. A
+ * full Agent-runtime-Surface-Type-Lift to `@idaria/plugin-api`
+ * is S+10+ scope (the agent runtime class itself is ~1k LOC and not
+ * yet plugin-extractable). For S+9.3 we keep the wrapper kernel-side
+ * and let the plugin own everything below it.
+ *
+ * **Always-Register-Bootstrap-Pattern (S+9.1 Rule #8):** activate() is
+ * tolerant of missing config. Without `anthropic_api_key` or with
+ * `fact_check_enabled !== 'true'`, the plugin still activates but does
+ * NOT publish `factCheck@1` — the kernel sees no capability and falls
+ * back to running the bare AgentRuntime. This is a deliberate boot-
+ * order choice: bootstrap registers the plugin entry on every start so
+ * the catalog has it, but consumer-degradation lives at runtime.
+ */
+
+const FACT_CHECK_SERVICE = 'factCheck';
+
+const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
+const DEFAULT_MAX_CLAIMS = 20;
+const DEFAULT_AMOUNT_TOLERANCE = 0.01;
+const DEFAULT_MAX_RETRIES = 1;
+const DEFAULT_TENANT = 'default';
+
+/**
+ * Public shape of the `factCheck@1` capability. Kernel-side
+ * `buildFactCheckService` consumes this to construct the
+ * `FactCheckService` wrapper around the live agent runtime instance.
+ */
+export interface FactCheckBundle {
+  pipeline: FactCheckPipeline;
+  store?: FactCheckStore;
+  mode: 'shadow' | 'enforce';
+  maxRetries: number;
+  /**
+   * `enforce` draws a second sample of a borderline answer (the setup field
+   * `fact_check_resample_on_borderline`, seeded from
+   * `FACT_CHECK_RESAMPLE_ON_BORDERLINE`). On unless the administrator set `false`.
+   * Optional so a bundle built before the field existed keeps the default.
+   */
+  resampleOnBorderline?: boolean;
+}
+
+export interface FactCheckPluginHandle {
+  close(): Promise<void>;
+}
+
+/** The subscription CLI cannot run the fact check (#1583, ADR-0086). */
+const SUBSCRIPTION_CLI_PROVIDER_ID = 'claude-cli';
+
+/**
+ * #2240 / ADR-0215 — the fact check's provider comes from the kernel pool
+ * (`llmProviderPool@1`). Only a host that publishes no pool (legacy hosts,
+ * unit tests) falls back to this plugin's own vault scope. `claude-cli` is
+ * refused before either source: the pool could build it, the fact check cannot
+ * run on it.
+ */
+async function resolveFactCheckProvider(
+  ctx: PluginContext,
+  providerId: string,
+): Promise<LlmProvider | undefined> {
+  if (providerId === SUBSCRIPTION_CLI_PROVIDER_ID) return undefined;
+  const kernelPool = ctx.services.getOptional<LlmProviderPool>('llmProviderPool');
+  if (kernelPool) {
+    return kernelPool.get(providerId).catch((err: unknown) => {
+      ctx.log(
+        `[harness-fact-check] provider '${providerId}' from the kernel pool failed to build: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return undefined;
+    });
+  }
+  return resolveLlmProvider({ providerId, getSecret: (k) => ctx.secrets.get(k) });
+}
+
+export async function activate(
+  ctx: PluginContext,
+): Promise<FactCheckPluginHandle> {
+  // A key that still carries the plugin's former name is refused by name, not
+  // ignored: ignoring `enabled`/`mode` would switch an enforcing check off.
+  assertNoRetiredConfigKey((key) => ctx.config.get<unknown>(key));
+  const enabledFlag = (ctx.config.get<string>('fact_check_enabled') ?? '')
+    .trim()
+    .toLowerCase();
+  if (enabledFlag !== 'true') {
+    ctx.log(
+      '[harness-fact-check] fact_check_enabled is not "true" — plugin active but factCheck@1 capability NOT published',
+    );
+    return {
+      async close(): Promise<void> {
+        ctx.log('[harness-fact-check] deactivating (disabled)');
+      },
+    };
+  }
+
+  // The configured LLM provider (default Anthropic), from the kernel provider
+  // pool (#2240, ADR-0215): the key lives in the kernel's vault scope, so one
+  // rotation under LLM access reaches the fact check too. Undefined means no
+  // key is configured for the chosen provider.
+  const providerId =
+    (ctx.config.get<string>('llm_provider') ?? '').trim() || 'anthropic';
+  const baseProvider = await resolveFactCheckProvider(ctx, providerId);
+  if (!baseProvider) {
+    ctx.log(
+      providerId === 'claude-cli'
+        ? // #1583 — an assignment saved before the UI/API refused it.
+          "[harness-fact-check] the fact check cannot run on the subscription CLI ('claude-cli') — assign it a key-based provider under LLM access; factCheck@1 capability NOT published"
+        : `[harness-fact-check] no API key for provider '${providerId}' — plugin active but factCheck@1 capability NOT published`,
+    );
+    return {
+      async close(): Promise<void> {
+        ctx.log('[harness-fact-check] deactivating (no api key)');
+      },
+    };
+  }
+
+  const knowledgeGraph =
+    ctx.services.get<KnowledgeGraph>('knowledgeGraph');
+  if (!knowledgeGraph) {
+    ctx.log(
+      '[harness-fact-check] knowledgeGraph capability missing — plugin active but factCheck@1 capability NOT published',
+    );
+    return {
+      async close(): Promise<void> {
+        ctx.log('[harness-fact-check] deactivating (no knowledgeGraph)');
+      },
+    };
+  }
+
+  const graphPool = ctx.services.get<Pool>('graphPool');
+  // Cost telemetry: wire the usage recorder to the shared graph pool (the
+  // fact check's Haiku calls write here). Idempotent across plugins.
+  if (graphPool) initUsageRecorder(graphPool);
+  // Phase 5B: type-import for `OdooClient` lifted to a local `OdooReader`
+  // shim (narrow execute({...}) surface — same shape DeterministicChecker
+  // already used for stub-injection).
+  const odooClient = ctx.services.get<OdooReader>('odoo.client');
+
+  // #1079 — resolve the configured ref for the serving provider: a class ref
+  // (`class:fast`) becomes that provider's concrete model, a Claude id on a
+  // non-Anthropic provider its same-class model. An unresolvable class ref
+  // must never reach the vendor API (opaque 404 on every verification).
+  const modelRef =
+    (ctx.config.get<string>('fact_check_model') ?? '').trim() || DEFAULT_MODEL;
+  let model: string;
+  try {
+    model = resolveModelRefStrict(modelRef, providerId, {
+      configKey: 'fact_check_model (FACT_CHECK_MODEL)',
+    });
+  } catch (err) {
+    if (!(err instanceof UnresolvedModelRefError)) throw err;
+    ctx.log(
+      `[harness-fact-check] ${err.message} — plugin active but factCheck@1 capability NOT published`,
+    );
+    return {
+      async close(): Promise<void> {
+        ctx.log('[harness-fact-check] deactivating (unresolved model)');
+      },
+    };
+  }
+  const maxClaims =
+    parseNumberOrDefault(
+      ctx.config.get<unknown>('fact_check_max_claims'),
+      DEFAULT_MAX_CLAIMS,
+    );
+  const amountTolerance = parseNumberOrDefault(
+    ctx.config.get<unknown>('fact_check_amount_tolerance'),
+    DEFAULT_AMOUNT_TOLERANCE,
+  );
+  const maxRetries = clampMaxRetries(
+    parseNumberOrDefault(
+      ctx.config.get<unknown>('fact_check_max_retries'),
+      DEFAULT_MAX_RETRIES,
+    ),
+  );
+  const modeRaw = (ctx.config.get<string>('fact_check_mode') ?? '')
+    .trim()
+    .toLowerCase();
+  const mode: 'shadow' | 'enforce' =
+    modeRaw === 'enforce' ? 'enforce' : 'shadow';
+  // Kill switch for the borderline resample: off only for an explicit
+  // `false`, so an install that predates the field keeps today's behaviour.
+  const resampleOnBorderline =
+    (ctx.config.get<string>('fact_check_resample_on_borderline') ?? '')
+      .trim()
+      .toLowerCase() !== 'false';
+  const tenant =
+    (ctx.config.get<string>('graph_tenant_id') ?? '').trim() ||
+    DEFAULT_TENANT;
+
+  // Wrapped so ClaimExtractor + EvidenceJudge `complete()` calls are recorded
+  // for cost telemetry (the streaming path is captured separately).
+  const llm = withProviderUsageTracking(baseProvider, {
+    source: 'fact-check',
+    tenantId: tenant,
+  });
+
+  const extractor = new ClaimExtractor({
+    llm,
+    model,
+    maxClaims,
+  });
+  const deterministic = new DeterministicChecker({
+    amountTolerance,
+    ...(odooClient ? { odoo: odooClient } : {}),
+    graph: knowledgeGraph,
+  });
+  const fetcher = new GraphEvidenceFetcher({ graph: knowledgeGraph });
+  // `decisionModel@1` (optional): resolved per checkAll, never here — a
+  // decision-model plugin may activate after the fact check. Kill switch:
+  // off only for an explicit false.
+  const decisionModelEnabled = parseBoolDefaultTrue(
+    ctx.config.get<unknown>('fact_check_decision_model'),
+  );
+  const judge = new EvidenceJudge({
+    llm,
+    fetcher,
+    model,
+    ...(decisionModelEnabled
+      ? {
+          decide: () =>
+            ctx.services.getOptional?.<DecisionModelService>(DECISION_MODEL_SERVICE_NAME),
+        }
+      : {}),
+  });
+  // One cap for both stages. The pipeline checks at most `maxClaims` and keeps
+  // any further claim in the verdict as not checked. The extractor asks the
+  // model for `maxClaims + 1`, so a model that keeps to the limit still shows
+  // when it had more to list: a full list is reported as a coverage gap and
+  // kept in the verdict as not checked, like text beyond the extractor's
+  // window. Neither the cap nor the window can make a partly read answer
+  // `approved`.
+  const pipeline = new FactCheckPipeline({
+    extractor,
+    deterministic,
+    judge,
+    maxClaims,
+  });
+  const store = graphPool
+    ? new FactCheckStore({ pool: graphPool, tenant })
+    : undefined;
+
+  const bundle: FactCheckBundle = {
+    pipeline,
+    ...(store ? { store } : {}),
+    mode,
+    maxRetries,
+    resampleOnBorderline,
+  };
+
+  ctx.services.provide(FACT_CHECK_SERVICE, bundle);
+  ctx.log(
+    `[harness-fact-check] factCheck@1 published (mode=${mode}, model=${model}, store=${store ? 'on' : 'off'}, odoo=${odooClient ? 'on' : 'off'}, maxRetries=${String(maxRetries)}, resampleOnBorderline=${String(resampleOnBorderline)}, decisionModel=${decisionModelEnabled ? 'on' : 'off'})`,
+  );
+
+  return {
+    async close(): Promise<void> {
+      ctx.log('[harness-fact-check] deactivating');
+    },
+  };
+}
+
+function parseNumberOrDefault(raw: unknown, fallback: number): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function parseBoolDefaultTrue(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') return value.trim().toLowerCase() !== 'false';
+  return true;
+}
+
+function clampMaxRetries(n: number): number {
+  if (n < 0) return 0;
+  if (n > 2) return 2;
+  return Math.floor(n);
+}

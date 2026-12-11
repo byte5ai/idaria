@@ -1,16 +1,16 @@
-# 0083 — One neutral LLM contract; vendor SDKs live only in wire-format adapters
+# 0083 — One neutral model contract; vendor SDKs live only in wire-format adapters
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main; adapter registry
   from #298, model call gate from #2090)
-- **Replaces:** the Anthropic SDK as the middleware's de facto LLM interface
+- **Replaces:** the Anthropic SDK as the kernel's de facto model interface
 
 ## Context
 
-[ADR-0003](0003-capability-based-multi-provider-middleware.md) decided that the core depends on
-capability interfaces, not on vendors, but not what the LLM interface looks like, where vendor SDK
-code may live, or how a provider is added. The middleware began on the Anthropic SDK, and the
-orchestrator's large, loosely typed tool loop still builds and reads Anthropic-shaped messages; a
+[ADR-0003](0003-capability-based-multi-provider-middleware.md) decided that the kernel depends on
+capability interfaces, not on vendors, but not what the model interface looks like, where vendor SDK
+code may live, or how a provider is added. The kernel began on the Anthropic SDK, and the
+agent runtime's large, loosely typed tool loop still builds and reads Anthropic-shaped messages; a
 rewrite to new types is where a refactor without behaviour change goes wrong. Adding a provider
 that speaks a known protocol should need data, not code, and no provider may forget the kernel's
 model call gate ([ADR-0017](0017-model-gateway-and-execution-contexts.md)).
@@ -33,14 +33,14 @@ provider implementation do?
 ## Decision
 
 Chosen option: **A**, because it confines vendor code to a few packages, turns a compatible
-provider into data, and leaves the orchestrator loop untouched.
+provider into data, and leaves the agent runtime loop untouched.
 
 There are three layers: a neutral contract package, a runtime that imports no vendor SDK, and
 adapter packages that hold the SDKs and the wire mapping. Importing a vendor SDK anywhere else is
 a lint error. Adapters are keyed by wire format (OpenAI-compatible, Anthropic, Claude CLI, OpenAI
 Responses); a provider that speaks an existing format is only a descriptor, from a plugin
 manifest's `llm_provider` block or the built-ins, and its deviations from plain OpenAI are quirk
-flags. Only a new protocol needs a new adapter. The orchestrator keeps its Anthropic-shaped
+flags. Only a new protocol needs a new adapter. The agent runtime keeps its Anthropic-shaped
 internal format and translates only at the provider boundary. Every provider passes the model
 call gate before it reaches its backend; the gate lives in the contract package so a provider
 cannot be written without seeing it, and the host installs what it does. The contract is
@@ -53,7 +53,7 @@ contract.
   manifest block.
 - 🟢 **Good:** The gate, error classification and usage shape are the same for every provider, so
   fallback and metering need no vendor branch.
-- 🔴 **Bad (accepted residual):** The orchestrator still thinks in Anthropic blocks; every request
+- 🔴 **Bad (accepted residual):** The agent runtime still thinks in Anthropic blocks; every request
   crosses two mappings (loop → neutral → vendor), and a neutral feature the loop cannot express has
   to be added in the seam as well.
 - 🔴 **Bad (accepted residual):** Vendor preview features need an escape hatch in the request,

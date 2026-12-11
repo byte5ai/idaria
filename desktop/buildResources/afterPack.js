@@ -1,5 +1,5 @@
 // electron-builder afterPack hook — sign the native Mach-O binaries that ship
-// as extraResources (the staged middleware's node_modules: better-sqlite3,
+// as extraResources (the staged kernel's node_modules: better-sqlite3,
 // argon2, sharp, and any nested .dylib).
 //
 // WHY: electron-builder signs the app bundle + its OWN dependencies, but it does
@@ -166,7 +166,7 @@ exports.default = async function afterPack(context) {
   const adhoc = !developerId;
 
   const resources = path.join(appPath, 'Contents', 'Resources');
-  // Sign Mach-O in BOTH staged extraResources trees: the middleware native
+  // Sign Mach-O in BOTH staged extraResources trees: the kernel native
   // modules (idaria/) and the bundled Postgres engine (idaria-pg/).
   const found = new Set();
   collectMachO(path.join(resources, 'idaria'), found);

@@ -1,4 +1,4 @@
-// Operator-API steps shared by the dev-env scripts (seed, scenario, teams):
+// Administrator-API steps shared by the dev-env scripts (seed, scenario, teams):
 // making the agent runtime usable and installing plugins from the registry.
 import { KernelError } from './kernel-client.mjs';
 
@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function agentRuntimeUp(k) {
   try {
-    await k.get('/api/v1/operator/agents');
+    await k.get('/api/v1/admin/agents');
     return true;
   } catch (err) {
     if (!(err instanceof KernelError) || err.status !== 503) throw err;
@@ -56,12 +56,12 @@ async function waitForJob(k, jobId) {
   }
 }
 
-// Fetches the package from the registry, then runs the install job and
+// Fetches the package from the plugin source, then runs the install job and
 // answers its setup form with `values`.
-export async function installFromRegistry(k, id, version, values, log) {
+export async function installFromSource(k, id, version, values, log) {
   const query = version ? `?version=${enc(version)}` : '';
-  const fetched = await k.post(`/api/v1/install/registry/${enc(id)}${query}`, {}, { timeoutMs: INSTALL_REQUEST_TIMEOUT_MS });
-  log(`${id} ${fetched.version} fetched from ${fetched.registry}`);
+  const fetched = await k.post(`/api/v1/install/source/${enc(id)}${query}`, {}, { timeoutMs: INSTALL_REQUEST_TIMEOUT_MS });
+  log(`${id} ${fetched.version} fetched from ${fetched.source}`);
   const { job: created } = await k.post(`/api/v1/install/plugins/${enc(id)}`, {});
   let job = await waitForJob(k, created.id);
   if (job.state === 'awaiting_config') {
@@ -79,8 +79,8 @@ export async function reconfigurePlugin(k, id, config, secrets, log) {
 }
 
 // A plugin that declares `permissions.sql` or public paths gets neither until
-// an operator grants them: without the SQL grant it has no database (Teams
-// then knows no conversation and no one counts as present in a channel),
+// an administrator grants them: without the SQL grant it has no database (Teams
+// then knows no chat and no one counts as present in a channel),
 // without the path grant its pages answer 404 `public_path.not_granted`.
 // Grants what the manifest declares and is still missing; an install or an
 // upload of a new version does not do that by itself.

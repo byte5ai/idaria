@@ -23,7 +23,7 @@ import {
 } from './sdk-packages.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const TARGET = { name: '@idaria/example', dir: 'middleware/packages/example' };
+const TARGET = { name: '@idaria/example', dir: 'kernel/packages/example' };
 
 function fitManifest(overrides = {}) {
   return {
@@ -31,7 +31,7 @@ function fitManifest(overrides = {}) {
     version: '1.2.3',
     license: 'MIT',
     files: ['dist', '!dist/**/*.map'],
-    repository: { type: 'git', url: REPOSITORY_URL, directory: 'middleware/packages/example' },
+    repository: { type: 'git', url: REPOSITORY_URL, directory: 'kernel/packages/example' },
     publishConfig: { access: 'public', provenance: true },
     peerDependencies: { express: '^5.0.0' },
     scripts: { build: 'tsc' },
@@ -69,7 +69,7 @@ test('a manifest is refused for each rule it breaks', () => {
     [{ publishConfig: { access: 'public' } }, /provenance/],
     [{ publishConfig: { access: 'public', provenance: true, registry: 'https://evil.example' } }, /registry/],
     [{ repository: { url: 'https://github.com/someone/else.git', directory: TARGET.dir } }, /repository\.url/],
-    [{ repository: { url: REPOSITORY_URL, directory: 'middleware/packages/other' } }, /repository\.directory/],
+    [{ repository: { url: REPOSITORY_URL, directory: 'kernel/packages/other' } }, /repository\.directory/],
     [{ files: undefined }, /files/],
     [{ dependencies: { '@idaria/orchestrator': '*' } }, /dependencies/],
     [{ peerDependencies: { '@idaria/plugin-api': '*' } }, /no range/],
@@ -157,7 +157,7 @@ test('an older version than latest does not take the latest dist-tag', () => {
 });
 
 test('a pull request that changes sources or consumer fields must raise the version', () => {
-  const dir = 'middleware/packages/example';
+  const dir = 'kernel/packages/example';
   const basePkg = { name: '@idaria/example', version: '1.0.0', peerDependencies: { a: '^1.0.0' }, devDependencies: { t: '1' } };
   const same = { ...basePkg };
   const src = [`${dir}/src/index.ts`];

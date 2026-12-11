@@ -18,7 +18,7 @@ Umgesetzt in Epic #642: #643 (Carrier), #644 (Per-Turn-Auflösung), #645 (Office
 ## 1. Wo die Kennzeichnung ansetzt
 
 idaria beantwortet Turns über Kanäle, die als Plugins angebunden sind. Der Typ eines
-Kanals ist in `ChannelKind` festgelegt (`middleware/packages/plugin-api/src/knowledgeGraph.ts:1173`):
+Kanals ist in `ChannelKind` festgelegt (`kernel/packages/plugin-api/src/knowledgeGraph.ts:1173`):
 
 ```ts
 export type ChannelKind = 'teams' | 'telegram' | 'slack' | 'email' | 'web';
@@ -29,7 +29,7 @@ gemeinsam benutzt. Damit gilt sie für jeden Kanal, auch für solche, die es heu
 nicht gibt.
 
 Zwei Träger, bewusst doppelt
-(`middleware/packages/harness-channel-sdk/src/aiDisclosure.ts`):
+(`kernel/packages/harness-channel-sdk/src/aiDisclosure.ts`):
 
 | Träger | Feld | Wofür |
 |---|---|---|
@@ -37,7 +37,7 @@ Zwei Träger, bewusst doppelt
 | im Text gefaltet | `SemanticAnswer.text` | Kanäle ohne Provenienz-Slot (Teams, Telegram, Slack, WhatsApp) |
 
 `text` ist das einzige Feld, das jeder Connector rendern **muss**
-(`middleware/packages/harness-channel-sdk/src/outgoing.ts:33`: *"The assistant's prose
+(`kernel/packages/harness-channel-sdk/src/outgoing.ts:33`: *"The assistant's prose
 response. Connectors MUST render this."*). Deshalb reist die Kennzeichnung dort mit — ein
 Kanal, der die strukturierte Variante ignoriert, zeigt sie trotzdem an.
 
@@ -51,15 +51,15 @@ fehlende Kennzeichnung ist eine Lücke, eine doppelte nur Rauschen.
 
 Das ist die zentrale Design-Entscheidung des Epics, und sie ist keine Geschmacksfrage.
 
-Eine Anweisung im System-Prompt kann das Modell ignorieren, und die Persona-Konfiguration
+Eine Anweisung im System-Prompt kann das Modell ignorieren, und die Persönlichkeits-Konfiguration
 des Betreibers überschreibt sie ohnehin. Ein Betreiber, der seinem Assistenten einen
-menschlich klingenden Namen und eine Persona gibt, hätte damit die Kennzeichnung faktisch
+menschlich klingenden Namen und eine Persönlichkeit gibt, hätte damit die Kennzeichnung faktisch
 abgeschaltet, ohne das je zu entscheiden.
 
 Deshalb wird die Kennzeichnung **hinter dem Modell** berechnet, im Ausgangs-Contract. Der
 Code sagt das ausdrücklich: `resolveTurnDisclosure`
-(`middleware/packages/harness-orchestrator/src/orchestrator.ts`) liest *nichts* aus
-`assistantIdentity`, dem Persona-Override oder dem System-Prompt.
+(`kernel/packages/harness-agent-runtime/src/agentRuntime.ts`) liest *nichts* aus
+`assistantIdentity`, dem Identitäts-Override oder dem System-Prompt.
 
 ## 3. Was maschinenlesbar markiert wird
 
@@ -103,8 +103,8 @@ nicht.
 ## 5. Was der Betreiber konfigurieren kann
 
 idaria wird selbst gehostet. Die Abstufung der Kennzeichnung ist die Entscheidung des
-Betreibers, und der Code lässt sie zu. Setup-Felder des Orchestrator-Plugins
-(`packages/harness-orchestrator/src/plugin.ts`, `resolveAiDisclosureSetup`):
+Betreibers, und der Code lässt sie zu. Setup-Felder des Agent-runtime-Plugins
+(`packages/harness-agent-runtime/src/plugin.ts`, `resolveAiDisclosureSetup`):
 
 | Feld | Wirkung |
 |---|---|
@@ -112,20 +112,20 @@ Betreibers, und der Code lässt sie zu. Setup-Felder des Orchestrator-Plugins
 | `ai_disclosure_level_overrides` | pro Kanal, Format `"telegram=concise,web=off"` |
 | `ai_disclosure_locale` | Ersatzsprache der Kennzeichnung (`de` / `en`); die Zeile folgt der Sprache der Antwort und nutzt die Einstellung nur, wenn diese nicht klar Deutsch oder Englisch ist (ADR-0320) |
 | `ai_disclosure_assistant_name` | Name, der in die Standardformulierung eingewoben wird |
-| `ai_disclosure_operator_note` | wörtlicher Zusatz, **hinter** der Kennzeichnungszeile |
+| `ai_disclosure_admin_note` | wörtlicher Zusatz, **hinter** der Kennzeichnungszeile |
 
 Auslieferungszustand ist `standard` und aktiv (`DEFAULT_AI_DISCLOSURE_POLICY`). Zwei
 Eigenschaften sichern das ab:
 
 - **`off` ist nur über explizite Betreiber-Konfiguration erreichbar.** Ein Turn kann sich
   nicht selbst stummschalten: `applyAiDisclosure` verwirft ein `off`, dessen `source`
-  nicht `operator` ist, und fällt auf den Auslieferungszustand zurück.
+  nicht `admin` ist, und fällt auf den Auslieferungszustand zurück.
 - **Der Betreiber-Zusatz kann die Kennzeichnung nur ergänzen, nie ersetzen.** Er wird
   hinter der Kennzeichnungszeile in einem eigenen Absatz ausgegeben; bei `off` existiert
   gar kein Träger, an dem er hängen könnte.
 
 Seit #648 ist die aufgelöste Haltung ablesbar: `GET /health` meldet sie pro Kanal, das
-Operator-Dashboard weist auf eine Abweichung vom Auslieferungszustand hin, und beim Boot
+Administrator-Dashboard weist auf eine Abweichung vom Auslieferungszustand hin, und beim Boot
 wird gewarnt — aber nur, wenn tatsächlich abgewichen wird.
 
 ## 6. Grenzen, ausdrücklich benannt
@@ -147,10 +147,10 @@ gewählt und dokumentiert, aber ein Konsument muss beide kennen. Eine Vereinheit
 gibt es nicht.
 
 **Per-Kanal-Overrides greifen heute nicht überall.** Nur `teams`, `slack` und `telegram`
-liefern pro Turn einen `channelKind` (`orchestratorDispatcher.toChannelKind` ist die
+liefern pro Turn einen `channelKind` (`channelDispatcher.toChannelKind` ist die
 einzige Stelle, die ihn setzt). Ein Override für `email` oder `web` wird angenommen und
 angezeigt, wirkt aber nicht — diese Turns benutzen die globale Stufe. `/health` und das
-Operator-Dashboard weisen seit #648 ausdrücklich darauf hin.
+Administrator-Dashboard weisen seit #648 ausdrücklich darauf hin.
 
 **Der Run-Trace ist Telemetrie, kein Provenienz-Record.** Er ist nicht pro Turn garantiert:
 der Graph-Sink ist optional, und `ingestRun` verweigert den Schreibvorgang, wenn kein
@@ -162,30 +162,30 @@ und begründet in #684; jeder Ausfall wird seitdem gezählt und protokolliert.
 Migration `0039`): der PII-freie Privacy-Receipt jedes abgeschlossenen Turns, in dem der
 Privacy Shield aktiv war (Dataset interniert, Bypass protokolliert, strukturierte
 Tool-Ausgabe protokolliert, Prompt maskiert, Text eines Tool-Fehlers zurückgehalten oder
-redigiert, oder eine Modellanfrage des Antwort-Verifiers unter der Privacy-Sicht des Turns
+redigiert, oder eine Modellanfrage der Faktenprüfung unter der Privacy-Sicht des Turns
 gestellt), wird auf dem Postgres-Backend synchron
 gespeichert — ohne Graph-Sink, ohne User-Cluster-Vorbedingung. Ein Turn ohne
 Shield-Aktivität hinterlässt keine Zeile (#1081); ein fehlender Receipt heißt daher nie
 "diesen Turn gab es nicht". Agenten auf dem Claude-Abo-Provider (`claude-cli`) laufen über
 die CLI-Runtime, die keinen Privacy Shield installiert (Masking-Parität offen, #1087): ihre
 Turns werden weder maskiert noch interniert und schreiben nie einen Receipt. Ist der
-Antwort-Verifier aktiv, deckt derselbe Receipt auch dessen Modellanfragen ab (getrennt
-ausgewiesen als `verifierEgress`); er wird erst nach dem Verifier abgeschlossen, im
+Faktenprüfung aktiv, deckt derselbe Receipt auch deren Modellanfragen ab (getrennt
+ausgewiesen als `verifierEgress`); er wird erst nach der Faktenprüfung abgeschlossen, im
 Streaming kommt er daher mit dem `done`-Event nach der Prüfung (Sicherheitsseite:
 `docs/security-architecture.md` §6e). Jeden behandelten Tool-Fehler führt der Receipt unter
 `toolErrors`: Tool-Name, Träger (geworfene Exception, zurückgegebener `Error:`-Text,
 MCP-Connect-Prompt), Ergebnis (zurückgehalten, redigiert, durchgereicht), Bytezahl und die
 Typen maskierter Spans. Den Fehlertext selbst enthält er nie (Sicherheitsseite: §6c). Der
-Receipt ist unter `/api/v1/operator/receipts` (auth-gated) sowie im Operator-UI abrufbar.
+Receipt ist unter `/api/v1/admin/receipts` (auth-gated) sowie im Admin-UI abrufbar.
 Fehlschläge werden gezählt und protokolliert, nie still verworfen. **Seit #758 ist der
 Record hash-verkettet und checkpoint-signiert** (Migration `0041`: `entry_hash` über
 `prev_hash` verkettet, Ed25519-Checkpoints mit Schlüssel außerhalb der DB, optionaler
 externer Anker) — eine nachträgliche Änderung bricht die Kette sichtbar. **Seit #761
-existiert die Verifikations-Fläche**: `GET /api/v1/operator/provenance/verify`,
+existiert die Verifikations-Fläche**: `GET /api/v1/admin/provenance/verify`,
 signierter JSONL-Export, ein **Offline-Verifier ohne jede Abhängigkeit** (ein Auditor
 prüft den Export mit dem out-of-band erhaltenen Public Key, ohne unserem Server zu
-vertrauen — `middleware/scripts/verify-audit-export.mjs`), und die Chain-Status-Karte
-unter `/operator/receipts`. Mechanik, Tamper-Demo und die Grenzen (Detektion statt
+vertrauen — `kernel/scripts/verify-audit-export.mjs`), und die Chain-Status-Karte
+unter `/admin/receipts`. Mechanik, Tamper-Demo und die Grenzen (Detektion statt
 Prävention; Zeitanker = Checkpoint-Kadenz; Pre-Chain-Ära) stehen in
 `docs/provenance-verification.md`. Die Aussage „kryptographisch nachweisbar" ist damit
 **durch Code gedeckt** — die Übernahme in öffentliche Texte (Marketing-Site, Sales)
@@ -210,7 +210,7 @@ KI-Kennzeichnung in idaria
 Jede Antwort, die idaria erzeugt, ist als KI-generiert gekennzeichnet. Die
 Kennzeichnung schreibt nicht das Sprachmodell. Die Plattform setzt sie, nachdem
 das Modell fertig ist. Ein Modell kann eine Anweisung im Prompt ignorieren, eine
-Persona kann sie überschreiben. Beides greift hier nicht, weil die Kennzeichnung
+Persönlichkeit kann sie überschreiben. Beides greift hier nicht, weil die Kennzeichnung
 hinter dem Modell entsteht.
 
 Wo das Ausgabeformat einen Metadaten-Slot hat, setzen wir zusätzlich eine
@@ -242,7 +242,7 @@ AI marking in idaria
 
 Every answer idaria produces is marked as AI-generated. The marking is not written
 by the language model. The platform adds it after the model has finished. A model
-can ignore an instruction in a prompt and a persona can override one. Neither
+can ignore an instruction in a prompt and a personality can override one. Neither
 applies here, because the marking is produced behind the model.
 
 Where the output format has a metadata slot, we add a machine-readable marker as
@@ -256,10 +256,10 @@ no slot for provenance, and for plain text there is no standard a recipient woul
 actually read. Excel files are marked more coarsely than Word files. We have not
 implemented C2PA for images.
 
-idaria is self-hosted. The operator can reduce the marking per channel or switch
+idaria is self-hosted. The administrator can reduce the marking per channel or switch
 it off. That is their decision rather than ours, and we make it visible instead of
 hiding it: the resolved setting is reported by the health endpoint, and the
-operator dashboard flags any deviation from the delivered state. As delivered, the
+administrator dashboard flags any deviation from the delivered state. As delivered, the
 marking is active and complete.
 
 More about idaria: idaria.ai
@@ -271,14 +271,14 @@ More about idaria: idaria.ai
 
 | Thema | Pfad | Status |
 |---|---|---|
-| Carrier + Policy + Textkomposition (#643) | `middleware/packages/harness-channel-sdk/src/aiDisclosure.ts` | auf `main` |
-| Per-Turn-Auflösung (#644) | `middleware/packages/harness-orchestrator/src/orchestrator.ts` | auf `main` |
-| Setup-Felder (#644) | `middleware/packages/harness-orchestrator/src/plugin.ts` | auf `main` |
-| Office-Provenienz (#645) | `middleware/packages/harness-plugin-office/src/provenance.ts` | auf `main` |
-| PNG-Provenienz (#646) | `middleware/packages/harness-diagrams/src/pngTextChunk.ts` | auf `main` |
-| Envelope-Provenienz (#647) | `middleware/packages/harness-channel-sdk/src/provenance.ts` | auf `main` |
-| Haltung pro Kanal, `/health` + Dashboard (#648) | `middleware/packages/harness-orchestrator/src/aiDisclosurePosture.ts`, `middleware/src/health/disclosureHealth.ts` | auf `main` (PR #686, `79a68336`) |
-| Run-Trace als Telemetrie (#684) | `middleware/packages/harness-orchestrator/src/runTraceObservability.ts` | auf `main` (PR #685, `e859da9d`) |
+| Carrier + Policy + Textkomposition (#643) | `kernel/packages/harness-channel-sdk/src/aiDisclosure.ts` | auf `main` |
+| Per-Turn-Auflösung (#644) | `kernel/packages/harness-agent-runtime/src/agentRuntime.ts` | auf `main` |
+| Setup-Felder (#644) | `kernel/packages/harness-agent-runtime/src/plugin.ts` | auf `main` |
+| Office-Provenienz (#645) | `kernel/packages/harness-plugin-office/src/provenance.ts` | auf `main` |
+| PNG-Provenienz (#646) | `kernel/packages/harness-diagrams/src/pngTextChunk.ts` | auf `main` |
+| Envelope-Provenienz (#647) | `kernel/packages/harness-channel-sdk/src/provenance.ts` | auf `main` |
+| Haltung pro Kanal, `/health` + Dashboard (#648) | `kernel/packages/harness-agent-runtime/src/aiDisclosurePosture.ts`, `kernel/src/health/disclosureHealth.ts` | auf `main` (PR #686, `79a68336`) |
+| Run-Trace als Telemetrie (#684) | `kernel/packages/harness-agent-runtime/src/runTraceObservability.ts` | auf `main` (PR #685, `e859da9d`) |
 
 Jeder oben genannte Pfad existiert auf `main`, und jede Aussage dieses Dokuments ist
 gegen diesen Stand verifiziert. Es gibt keine Vorwärtsverweise mehr.

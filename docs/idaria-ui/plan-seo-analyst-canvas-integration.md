@@ -1,10 +1,10 @@
 # Plan — Propagate capability output-schemas through the canvas pipeline (general)
 
-Status: proposed · Scope: `idaria-ui-orchestrator` (generic) + `@idaria/agent-seo-analyst`
+Status: proposed · Scope: `@idaria/ui-orchestrator` (generic) + `@idaria/agent-seo-analyst`
 (first consumer) · Anchor PR: #277 (`fix/ui-orchestrator-skeleton-fallback`)
 
 > **Design principle (per product owner):** This is a GENERAL solution, not a SEO hack.
-> **Agents offer capabilities; the orchestrator consumes them. The only missing piece is
+> **Agents offer capabilities; the agent runtime consumes them. The only missing piece is
 > passing the capability's data schema through the pipeline cleanly.** No per-agent code,
 > no kernel boundary change. The SEO Analyst is merely the first capability we make render
 > end-to-end.
@@ -21,33 +21,33 @@ problem, and it is generic.
 ## Why
 
 PR #277 introduced the Tier-2 canvas pipeline. The flow (verified in
-`idaria-ui-orchestrator/src/plugin.ts` + `composition.ts`):
+`@idaria/ui-orchestrator/src/plugin.ts` + `composition.ts`):
 
 1. **Skeleton composition** — one fast-model (Haiku) call (`composeSkeleton`) turns the
    user text into a schema-valid skeleton tree **and** a `dataRequirements` contract
    (containerId + fieldKeys). It selects **no tools**; it only decides the UI shape.
-2. **Requirement handoff** — the delegated **main turn is the normal base-orchestrator
-   tool loop with the FULL capability set of every plugin** ("The base orchestrator tool
+2. **Requirement handoff** — the delegated **main turn is the normal base-agent-runtime
+   tool loop with the FULL capability set of every plugin** ("The base agent runtime tool
    loop is untouched"), plus a `[canvas-context]` block: "satisfy these dataRequirements,
    then publish via `canvas_publish_rows`".
 3. **Synthesis** — `canvas_publish_rows` emits `_pendingStructuredPayload` → a
    deterministic `surface_patch`; a `source` passed on that call is captured as the
    refresh recipe (`ctx.tools.invoke` replays it later with no LLM).
 
-So the orchestrator **already exposes every plugin capability to the main turn** — there
+So the agent runtime **already exposes every plugin capability to the main turn** — there
 is no capability-access gap, and no "native tool" needs inventing. Yet a live canvas
 turn against the SEO Analyst publishes **nothing**.
 
-## Live evidence (2026-06-10, middleware `idaria-test-middleware-1`)
+## Live evidence (2026-06-10, kernel `idaria-test-middleware-1`)
 
 Two back-to-back canvas turns, same session:
 
 | Turn | Path | Result |
 |------|------|--------|
 | `b9425508` (Dynamics) | main turn calls `dynamics_query` **directly** | `dynamics_query` → **2× `canvas_publish_rows`** → `recipe captured: courses_next_week` ✅ |
-| `b66dadc2` (SEO) | main turn calls `query_seo_analyst` (sub-agent) | sub-agent runs `analyze_page` (4795 b) + `check_technical_seo` (1323 b) ok; `query_seo_analyst` returns 6993 b of **text**; plan-runner materialised 5 steps → **0× `canvas_publish_rows`, no recipe** ❌ |
+| `b66dadc2` (SEO) | main turn calls `query_seo_analyst` (helper) | helper runs `analyze_page` (4795 b) + `check_technical_seo` (1323 b) ok; `query_seo_analyst` returns 6993 b of **text**; plan-runner materialised 5 steps → **0× `canvas_publish_rows`, no recipe** ❌ |
 
-## Diagnosis — the real boundary is integration-tool vs. agent-sub-agent
+## Diagnosis — the real boundary is integration-tool vs. agent-helper
 
 The split is **not** SEO-specific and **not** about "native vs. non-native" tools. It is
 **how the data-fetching capability is reached**:
@@ -57,20 +57,20 @@ The split is **not** SEO-specific and **not** about "native vs. non-native" tool
   producer + recipe-capture layer therefore *sees* the call and its structured JSON
   result → it can publish rows and record a replayable `RefreshSource.tool`.
 - **SEO (and Papierkram)** are *agent* plugins → their capabilities are wrapped behind a
-  `query_*` **sub-agent** (`query_seo_analyst`). The sub-agent runs its own nested LLM
+  `query_*` **helper** (`query_seo_analyst`). The helper runs its own nested LLM
   loop, calls `analyze_page` *internally*, and returns **synthesised text**. The canvas
   producer + recipe layer see only that opaque text — **not** the structured
   `SeoPageReport`, **not** the replayable `analyze_page` call.
 
 **→ The canvas Tier-2 producer/refresh layer only observes flat, main-turn-level tool
-calls. Work done inside a `query_*` sub-agent is invisible to it.** That is why Dynamics
+calls. Work done inside a `query_*` helper is invisible to it.** That is why Dynamics
 renders + refreshes and SEO does not. Concrete consequences:
 
-1. **No structured payload to publish.** The main turn holds only the sub-agent's text,
+1. **No structured payload to publish.** The main turn holds only the helper's text,
    so it has nothing to hand to `canvas_publish_rows` — and the skeleton's `issues`
    container (if any) never gets filled.
 2. **No replayable recipe.** A recipe could only name `query_seo_analyst` + the user-ish
-   input → a `canvas_refresh` would re-run the **sub-agent** (LLM in the seat), not the
+   input → a `canvas_refresh` would re-run the **helper** (LLM in the seat), not the
    deterministic, model-free replay the system promises. The inner `analyze_page` call is
    unreachable to `ctx.tools.invoke`.
 3. **Skeleton has no SEO shape anyway.** The composition system prompt's examples are all
@@ -140,7 +140,7 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 ### Phase 3 — Deterministic refresh (generic, schema-keyed)
 - With the schema carried on the publish payload, `RefreshSource` keys off the same
   contract. Whichever tool the main turn actually called (integration tool directly, or an
-  agent capability the orchestrator invoked) is recorded as the recipe `tool` + `input`;
+  agent capability the agent runtime invoked) is recorded as the recipe `tool` + `input`;
   `canvas_refresh` replays it via `ctx.tools.invoke` and maps by the field contract — no
   LLM. Success signal: `[canvas-refresh] deterministic: … (no LLM)` for the SEO container,
   identical to the Dynamics path. (Whether an agent capability is directly invocable by
@@ -165,8 +165,8 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 1. `EnterWorktree` off `fix/ui-orchestrator-skeleton-fallback` (or a follow-up branch).
 2. Implement phase-by-phase; **no `npm run build`** — `lint:fix` + `typecheck` only
    (per CLAUDE.md), plus `vitest run` for the touched packages
-   (`uiCanvasRefresh.test.ts`, `uiOrchestratorComposition.test.ts`, new SEO toolkit tests).
-3. Rebuild + redeploy the **middleware** container; confirm a canvas turn against the SEO
+   (`uiCanvasRefresh.test.ts`, `uiSupportComposition.test.ts`, new SEO toolkit tests).
+3. Rebuild + redeploy the **kernel** container; confirm a canvas turn against the SEO
    Analyst now logs (today it logs none of these — see Live evidence):
    - `tool=canvas_publish_rows plugin=@idaria/ui-orchestrator` for the SEO turn (skeleton
      resolves into an `issues` table), and
@@ -178,7 +178,7 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 
 ## Repo scope — idaria vs. idaria-ui
 
-**The core fix is idaria (middleware) only.** Verified:
+**The core fix is idaria (kernel) only.** Verified:
 - The client applies **generic JSON-Patch by `path`** (`canvasStore.ts`) — it can fill any
   node field. The "array/rows-only" limit lives **server-side** in `patchComposition`, not
   in the renderer.
@@ -210,6 +210,6 @@ idaria-ui slice.
 - **Refresh replay for agent capabilities (Phase 3)**: confirm whether an agent capability
   is invocable via `ctx.tools.invoke` for model-free replay, or whether agent-served
   containers refresh through the normal capability path.
-- **Scope on #277 vs. follow-up**: the generic orchestrator changes (Phases 1–3) are a
+- **Scope on #277 vs. follow-up**: the generic agent runtime changes (Phases 1–3) are a
   clean standalone `feat: schema-driven canvas surfaces` PR; SEO Phases 4–5 ride along as
   the proof consumer.

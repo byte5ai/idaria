@@ -1,10 +1,10 @@
 # Web UI — rules (the web chat: background streams, the browser chat cache)
 
 <!-- Part 2 of the web-ui spec; see web-ui.md for the parts. UI paths are relative to the idaria-admin root at the
-pinned commit, kernel paths to `middleware/`. -->
+pinned commit, kernel paths to `kernel/`. -->
 
 **Code:** idaria-admin `src/lib/core/{stream-store.tsx,chat-sessions.ts,chat-cache-key.ts}`,
-`src/features/workbench/`, `src/components/shell/session-provider.tsx`; core `middleware/src/routes/chatSessions.ts`
+`src/features/workbench/`, `src/components/shell/session-provider.tsx`; kernel `kernel/src/routes/chatSessions.ts`
 
 ## Background streams
 
@@ -44,7 +44,7 @@ other outcome keeps the local copy unpushed. The reconcile's `PUT`s start only a
 both sides have keep the catch-up rules of #1071. On the first load after the upgrade the unkeyed cache
 (`odoo-bot-chat-sessions`) is taken over only for chat ids the server lists for this account, marked acknowledged; the
 rest is dropped without a push, and `odoo-bot-chat-sessions`, `odoo-bot-chat-active-id` and `odoo-bot-scope` are
-removed. No import of chats into another installation is offered, and there is no operator tool for it; chats that
+removed. No import of chats into another installation is offered, and there is no administrator tool for it; chats that
 already crossed over are deleted by their owner. Accepted by the owner: restoring an older backup drops from each
 browser's cache the chats created after that backup, without pushing them back; never-acknowledged chats in the old
 unkeyed cache, or cached for another installation when the browser switches, are lost once; without a list answer the
@@ -65,7 +65,7 @@ cookie, and the `/bot-api` proxy forwards it ([TRN-28](turn-pipeline-origin.md#t
 whose signed link is expired at render, fails to load, or is clicked after expiry asks the kernel once
 (`POST /api/v1/files/renew`, [TLS-4](builtin-tools.md#tls-4)) and swaps in the fresh URL; a refusal shows a localized
 notice (too old, no longer available, failed). The chat's Connect card starts an MCP OAuth flow from the user's own
-session (`POST /api/v1/operator/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
+session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
 URL ([MCP-22](mcp-oauth.md#mcp-22)).
 *Source: ADR 0018; ADR 0175; ADR 0266; ADR 0276; ADR 0321; ADR 0332; ADR 0350.*
 

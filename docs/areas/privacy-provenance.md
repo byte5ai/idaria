@@ -1,10 +1,10 @@
-# Privacy — rules (unprotected provenance, encrypted dataset cells, verifier egress)
+# Privacy — rules (unprotected provenance, encrypted dataset cells, fact check egress)
 
 <!-- Part 4 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-orchestrator/src/{orchestratorMemoryNamespacer,datasetCellCrypto,datasetLinkKey,privacyEgress,verifierPrivacyGate}.ts`,
-`…/harness-orchestrator-extras/src/noteProvenance.ts`, `middleware/src/platform/shieldedNeighbors.ts`,
-`middleware/scripts/backfill-unprotected-provenance.ts`, `…/harness-verifier/src/`
+**Code:** `…/harness-agent-runtime/src/{agentMemoryNamespacer,datasetCellCrypto,datasetLinkKey,privacyEgress,factCheckPrivacyGate}.ts`,
+`…/harness-agent-runtime-extras/src/noteProvenance.ts`, `kernel/src/platform/shieldedNeighbors.ts`,
+`kernel/scripts/backfill-unprotected-provenance.ts`, `…/harness-fact-check/src/`
 
 ## Unprotected content
 
@@ -43,55 +43,55 @@ Tested by: none for CLI turn stamping, the clamp-without-guard branch and the ba
 <a id="prv-14"></a>**PRV-14** — A flagged uploaded cell is stored as `enc1:<base64url(iv ‖ tag ‖ ciphertext)>`, AES-256-GCM
 under an HKDF of the dataset secret with its own label, owner id and column name as AAD, a fresh IV per cell. Cleartext
 is read only by `query_dataset` in a turn with a privacy handle (the result is interned; `query_rows` is never
-intern-exempt; failed interning withholds the rows) and by the owner's `GET /api/v1/datasets/:id/rows`; without a guard
+intern-exempt; failed interning withholds the rows) and by the owner's `GET /api/v1/datasets/:id/rows`; without a shield
 cells are re-masked on read (one pseudonym map per page); a reader without the key gets `[verschlüsselt — Schlüssel nicht
 verfügbar]`, never garbage or a throw. Every string column gets a link key `__k_<column>` = HMAC-SHA256(secret, owner
 ‖ "\n" ‖ normalize(raw)) (NFKC, trimmed, whitespace collapsed, lower-cased), 16 hex characters with a digit, seen in
 clear by the model; it is only a join or distinct key: filters on `__k_*` are refused by `query_dataset` and `v4_filter`,
 renaming one to a plain name in `v4_union` is refused, and it cannot be listed as non-personal. A column holding an
 `enc1:` cell is refused for every filter op (`encrypted_column`). The secret is `DATASET_LINK_KEY_SECRET` (verbatim,
-refused if too short), else HKDF-SHA256 from `VAULT_KEY`; the middleware hands its boot vault key to the dataset
+refused if too short), else HKDF-SHA256 from `VAULT_KEY`; the kernel hands its boot vault key to the dataset
 resolvers; no key material is written to a dataset. Accepted: the link key is a deliberate stable handle a filter oracle
 on clear columns can associate; rotating the secret or `VAULT_KEY` makes old ciphertexts unreadable and de-links old
 uploads; names stay clear at rest (masked downstream); rows imported before hold irreversible surrogates.
 *Source: ADR 0098; ADR 0197; ADR 0267.*
 Tested by: `test/datasetCellCrypto.test.ts` › round-trips and marks the token · uses a fresh IV per cell · is bound to owner and column (AAD) and detects tampering · derives the cell key from the same secret as link keys, under its own label · stores flagged cells encrypted, others in clear, sample stays a surrogate · query_dataset behind a privacy handle returns REAL values · query_dataset WITHOUT a privacy handle re-masks on read · the owner's REST row preview is decrypted · end to end: interned real values classify masked, digest is value-free, render shows the real e-mail · decryptRows: decrypts, passes non-encrypted cells through, marks unreadable ones, never mutates · without a cell key masks irreversibly, exactly as before
 Tested by: `test/privacyInternPolicy.test.ts` › exempts query_dataset metadata operations, never query_rows
-Tested by: `test/orchestrator/internExemptionsDispatch1866.test.ts` › query_rows stays interned
+Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › query_rows stays interned
 Tested by: `test/datasetLinkKey.test.ts` › is stable: the same value keys identically every time · is tolerant: case, surrounding and inner whitespace, NFKC forms · separates different values and different users · every key is a fixed-length hex token carrying a digit · adds a __k_ column right after every string column, none for number columns · a query_dataset page interns with the key column safe-cleartext, and distinct de-duplicates across files · uses the explicit secret verbatim · rejects a too-short explicit secret · derives from VAULT_KEY via HKDF with a fixed label when no explicit secret is set · explicit secret wins over VAULT_KEY
 Tested by: `test/queryDatasetTool.test.ts` › refuses a filter on a __k_ link-key column before touching the graph · refuses a filter on an encrypted column with a precise error and no ciphertext
 Tested by: `test/privacyV4Verbs.test.ts` › refuses eq/in on a `__k_*` column, like query_dataset does · refuses renaming a link key to a plain name in v4_union
-Tested by: `test/datasetImportNoSecret1546.test.ts` › derives the dataset keys from the dev master key the middleware loaded
+Tested by: `test/datasetImportNoSecret1546.test.ts` › derives the dataset keys from the dev master key the kernel loaded
 Tested by: none for "no key material in a dataset"
 
-## Verifier egress
+## Fact check egress
 
-<a id="prv-15"></a>**PRV-15** — The answer verifier's model requests run under the turn's privacy view. Before each pass
-the wrapper holds finalize (`markPrivacyFinalizeHeld`); the pass returns without a receipt and hands over a
-`PrivacyEgressContinuation`; every handed-over pass is finalized exactly once after the verifier's requests, also on
-errors and abandoned re-entries; a pass that throws or is cut off finalizes itself and keeps its receipt; a streaming
-`done` waits for the verifier when a continuation exists. The extractor sees the wire view (prompt and answer as the
+<a id="prv-15"></a>**PRV-15** — The fact check's model requests run under the turn's privacy view. Before each pass
+the wrapper holds finalize (`markPrivacyFinalizeHeld`); the pass returns without privacy evidence and hands over a
+`PrivacyEgressContinuation`; every handed-over pass is finalized exactly once after the fact check's requests, also on
+errors and abandoned re-entries; a pass that throws or is cut off finalizes itself and keeps its evidence; a streaming
+`done` waits for the fact check when a continuation exists. The extractor sees the wire view (prompt and answer as the
 model had them), admitted without masking again; claims come back with placeholders and are restored server-side.
-`projectVerifierText` masks claim, context and evidence through the turn's map regardless of `mask_user_prompt`. Node
-ids never leave the process (snippets are `ev-1`, `ev-2`, …); behind the shield evidence is capped at 3 snippets ×
+`projectFactCheckText` masks claim, context and excerpts through the turn's map regardless of `mask_user_prompt`. Node
+ids never leave the process (snippets are `ev-1`, `ev-2`, …); behind the shield excerpts are capped at 3 snippets ×
 1,200 characters. A server-rendered answer's rows (`privacy-render`) and the privacy refusal are never verified; the
 rendered answer's prose is. A contradiction judged on a masked request is `unverified` (`contradiction_unconfirmed`):
 no correction retry, it cannot stop an answer. Fail closed: a blocked mask or projection sends nothing; a shield without
 a handed-back continuation means no verification and `enforce` withholds the answer; a provider without
-`projectVerifierText` blocks every judge request. The correction hint carries no evidence; if the policy would alter it
-the retry is withheld; a second answer with unresolved placeholders never replaces the first. Verifier spans are booked
-in `verifierEgress`, one receipt for the turn and its checks. Contradictions stored server-side
-(`verifier_contradictions`) hold restored real values, in the session log's trust zone. Accepted: the judge is weaker on
+`projectFactCheckText` blocks every judge request. The correction hint carries no excerpts; if the policy would alter it
+the retry is withheld; a second answer with unresolved placeholders never replaces the first. Fact-check spans are booked
+in `verifierEgress`, one evidence row for the turn and its checks. Contradictions stored server-side
+(`fact_check_contradictions`) hold restored real values, in the session log's trust zone. Accepted: the judge is weaker on
 masked requests; spelled-out numbers and dates without a year are not compared by value.
 *Source: ADR 0099.*
-Tested by: `test/verifierServicePrivacyEgress.test.ts` › verifies through the turn's privacy view, then finalizes once and attaches that receipt · finalizes every turn exactly once across first sample, re-sample and retry · still finalizes once when the verifier pipeline throws · still finalizes every turn when the retry run throws · verifies a server-rendered answer by its prose only — never the rendered rows · releases a system-data-only rendered answer unverified, as system data · skips a turn whose continuation has no view (privacy refusal) and still attaches its receipt · fails closed: a shield without a handed-over view means no verification · withholds a rendered answer it has no view of and that is not system data · sends a correction without truth values or value-bearing details · withholds the retry when the turn's masking would alter the hint · never returns a still-blocked retry answer that carries unresolved placeholders · is not shown when the retry is withheld — the first answer is
-Tested by: `test/orchestratorPrivacyEgress.test.ts` › a held turn keeps its privacy state until the continuation finalizes it, then persists once · a turn that throws drops its privacy state and keeps its receipt · a stream abandoned before done drops its privacy state and keeps its receipt · a server-rendered answer with prose hands over the prose as the view — never the rows, on both paths · a blocked hint mask refuses the turn instead of sending the raw hint
-Tested by: `test/verifierServiceStreamPrivacyEgress.test.ts` › a client that stops right after done still gets the turn finalized exactly once · a client that leaves during the retry finalizes the first pass once and writes one row with both passes · fails closed on the stream: an active shield without a continuation is not verified · the stream retry is verified through its own view; one merged receipt, one row
-Tested by: `test/privacyVerifierProjection.test.ts` › admits a wire-view request (empty text): one request, the map untouched, no C1 call · masks identity values and identity shapes even with prompt masking off · reuses the surrogate the turn minted for its own prompt · books verifier spans apart from the turn prompt spans · counts a verifier request even when prompt masking is off
-Tested by: `test/verifierPrivacyEgressEndToEnd.test.ts` › chat(): extractor and judge requests carry placeholders only; one receipt books them apart · prompt masking off (the default): the prompt follows the policy, the evidence is still projected
-Tested by: `test/verifierClaimExtractor.test.ts` › re-derives an amount parsed from a placeholder from the real literal · re-derives a date parsed from a placeholder, as ISO
-Tested by: `test/verifierEvidenceHandles.test.ts` › a string record key never reaches the judge · a raw node id is not citable behind the shield, though its snippet was sent
-Tested by: `test/verifierEvidenceJudge.test.ts` › names a snippet by its handle, never by a node id that embeds an identity value · never confirms a contradiction judged on placeholders · blocked projection yields unverified without any model request
-Tested by: `test/verifierEvidenceDecisionModel.test.ts` › behind the shield: sends placeholders only, and never confirms a contradiction
-Tested by: `test/verifierServiceEnforceChat.test.ts` › releases an unconfirmed answer — not refuted — unchanged, the state on the badge
-Tested by: none for the evidence cap and for a provider without `projectVerifierText`
+Tested by: `test/factCheckServicePrivacyEgress.test.ts` › verifies through the turn's privacy view, then finalizes once and attaches that receipt · finalizes every turn exactly once across first sample, re-sample and retry · still finalizes once when the fact check pipeline throws · still finalizes every turn when the retry run throws · verifies a server-rendered answer by its prose only — never the rendered rows · releases a system-data-only rendered answer unverified, as system data · skips a turn whose continuation has no view (privacy refusal) and still attaches its receipt · fails closed: a shield without a handed-over view means no verification · withholds a rendered answer it has no view of and that is not system data · sends a correction without truth values or value-bearing details · withholds the retry when the turn's masking would alter the hint · never returns a still-blocked retry answer that carries unresolved placeholders · is not shown when the retry is withheld — the first answer is
+Tested by: `test/agentRuntimePrivacyEgress.test.ts` › a held turn keeps its privacy state until the continuation finalizes it, then persists once · a turn that throws drops its privacy state and keeps its receipt · a stream abandoned before done drops its privacy state and keeps its receipt · a server-rendered answer with prose hands over the prose as the view — never the rows, on both paths · a blocked hint mask refuses the turn instead of sending the raw hint
+Tested by: `test/factCheckServiceStreamPrivacyEgress.test.ts` › a client that stops right after done still gets the turn finalized exactly once · a client that leaves during the retry finalizes the first pass once and writes one row with both passes · fails closed on the stream: an active shield without a continuation is not verified · the stream retry is verified through its own view; one merged receipt, one row
+Tested by: `test/privacyFactCheckProjection.test.ts` › admits a wire-view request (empty text): one request, the map untouched, no C1 call · masks identity values and identity shapes even with prompt masking off · reuses the surrogate the turn minted for its own prompt · books fact check spans apart from the turn prompt spans · counts a fact check request even when prompt masking is off
+Tested by: `test/factCheckPrivacyEgressEndToEnd.test.ts` › chat(): extractor and judge requests carry placeholders only; one receipt books them apart · prompt masking off (the default): the prompt follows the policy, the evidence is still projected
+Tested by: `test/factCheckClaimExtractor.test.ts` › re-derives an amount parsed from a placeholder from the real literal · re-derives a date parsed from a placeholder, as ISO
+Tested by: `test/factCheckEvidenceHandles.test.ts` › a string record key never reaches the judge · a raw node id is not citable behind the shield, though its snippet was sent
+Tested by: `test/factCheckEvidenceJudge.test.ts` › names a snippet by its handle, never by a node id that embeds an identity value · never confirms a contradiction judged on placeholders · blocked projection yields unverified without any model request
+Tested by: `test/factCheckEvidenceDecisionModel.test.ts` › behind the shield: sends placeholders only, and never confirms a contradiction
+Tested by: `test/factCheckServiceEnforceChat.test.ts` › releases an unconfirmed answer — not refuted — unchanged, the state on the badge
+Tested by: none for the evidence cap and for a provider without `projectFactCheckText`

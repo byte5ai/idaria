@@ -11,7 +11,7 @@ The kernel holds provider keys, plugin setup secrets, OAuth tokens, its own sess
 hashed API keys and, since the credential keychain (#578), personal and service credentials that
 agents use through a broker. System prompts and plugin configuration are read on every turn and leak
 easily through logs and transcripts. A local `docker compose up` must work without key management,
-yet a production deployment must not silently run on a key stored next to the data, and one leaked
+yet a production instance must not silently run on a key stored next to the data, and one leaked
 key should not unlock every class of secret.
 
 Where do secrets live, who can read which ones, which key protects them, and what happens when no
@@ -56,7 +56,7 @@ drop. The optional nightly backup uploads ciphertext, never a master key.
 - 🟢 **Good:** A copied data volume or backup bucket is useless without the env key.
 - 🔴 **Bad (accepted residual):** The Compose stack sets `NODE_ENV` to `development` so it boots
   without keys; such an install runs on a key file stored beside the vault it encrypts until the
-  operator sets both keys and drops the override.
+  administrator sets both keys and drops the override.
 - 🔴 **Bad (accepted residual):** The vault is one file on one volume, loaded once into process
   memory and rewritten whole on every change. Nothing coordinates two kernel processes writing it,
   and the design is sized for on the order of 100 namespaces.

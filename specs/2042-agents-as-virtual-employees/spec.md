@@ -1,5 +1,14 @@
 # Agents are virtual employees: direct, unadulterated interaction
 
+> **Terms (2026-12-11):** the product words follow the glossary in
+> [`docs/terminology.md`](../../docs/terminology.md) (ADR-0464, ADR-0465, ADR-0455 to ADR-0457): moderator and
+> moderation (formerly facilitator, facilitation), blueprint (archetype), system function
+> (system module), chat (conversation), helper (internal helper). Identifiers in code
+> formatting (`facilitator`, `archetype`, `conversationMessages`, package and file names)
+> are today's code names and unchanged; where the text measures or retires an older
+> mechanism (sub-agent, persona skill), it keeps that mechanism's name. "Operator" is the
+> administrator.
+>
 > **Status: DRAFT for owner sign-off.** This document implements nothing. It fixes the
 > product invariants every agent in idaria must satisfy, measures where `main` violates
 > them, and cuts the work into issues. The companion spec
@@ -62,7 +71,7 @@ The owner's requirement:
 
 ## 2. Terms
 
-The binding definitions of agent, archetype, plugin (capability and archetype plugin),
+The binding definitions of agent, blueprint, plugin (capability and blueprint plugin),
 capability, skill, channel, consultation, speaker, management layer, discretion, trigger
 and every other term used here are in [`docs/terminology.md`](../../docs/terminology.md).
 They apply to the whole idaria project; this spec uses them with exactly those meanings.
@@ -77,7 +86,7 @@ package and disappears from the product surface (§5.9).
 is deployed: through its own channel identity where the platform supports one, and
 through explicit selection elsewhere (web chat, desktop and mobile UI, public API). A
 turn addressed to agent A is executed in A's envelope. Which agent answers is decided
-deterministically, never by a model. Once A is fixed, A's internal helpers (model router,
+deterministically, never by a model. Once A is fixed, A's helpers (model router,
 fast lane, mode selection, sub-agent helpers, presentation helper) may run under A's model
 policy and grants; they choose a model, a tool, a mode or a data path, never a different
 speaker. Deterministic, model-free pre-processing (authentication, privacy shield,
@@ -109,7 +118,7 @@ strength, stated honestly:
 decision, never from model output. It is always in the structured answer; it is shown to
 people the natural way: through the agent's own bot or account, or the name and avatar a
 chat UI shows anyway. A text name line appears only where the speaker would otherwise be
-unclear: a channel without per-agent identity in a conversation where more than one
+unclear: a channel without per-agent identity in a chat where more than one
 agent speaks, or the first answer after the speaker changed (§5.14).
 
 **INV-5 Visible collaboration only.** Agents may work together only as colleagues:
@@ -124,7 +133,7 @@ agent speaks, or the first answer after the speaker changed (§5.14).
 - The user can always address B directly instead.
 
 **INV-6 No hidden intermediary.** Above the agents there is only the management layer,
-and it is not an agent: it has no persona, runs no model conversation with users, never
+and it is not an agent: it has no persona, runs no model chat with users, never
 writes answer content and never uses a model to decide which agent answers. Its notices
 carry the speaker `system`. An agent that serves unaddressed traffic is an ordinary named
 agent chosen by the operator and shown as itself.
@@ -167,7 +176,7 @@ Paths are relative to the kernel repo unless a sister repo is named.
 |---|---|---|---|
 | G1 | The default identity of every agent is "an AI assistant that answers requests by delegating to specialised domain agents". | INV-6 | `middleware/packages/harness-orchestrator/src/orchestrator.ts:2210` |
 | G2 | **Builder specialists are hidden plugins.** The Plugin Builder (`/store/builder`, `middleware/src/plugins/builder/`; its workspace is even titled "Agent-Builder" today) generates a plugin of kind `agent` with a persona (`AGENT.md`); at runtime it becomes the tool `query_<short>` of whatever agent it is attached to. No channel can address it. This is the most likely mechanism of the Strategist incident. | INV-1, INV-3 | `middleware/src/plugins/builder/buildPipeline.ts:246-252`; `middleware/assets/boilerplate/agent-pure-llm/manifest.yaml:19`; `middleware/src/plugins/dynamicAgentRuntime.ts:458-463,600` |
-| G3 | **DB sub-agents** (`agent_subagents`, Agent Builder canvas node "Sub-Agent") have a name and their own system prompt, but no identity towards users, no channel presence and no own conversation: each call is one self-contained question, and a memory grant resolves to the calling agent's turn-bound scope. | INV-1, INV-5 | `middleware/packages/harness-orchestrator/src/registry/subAgentTools.ts:102,153-157,338`; `middleware/packages/harness-orchestrator/src/localSubAgent.ts:143-146`; `middleware/packages/harness-orchestrator/src/registry/subAgentMemoryTool.ts` |
+| G3 | **DB sub-agents** (`agent_subagents`, Agent Builder canvas node "Sub-Agent") have a name and their own system prompt, but no identity towards users, no channel presence and no own chat: each call is one self-contained question, and a memory grant resolves to the calling agent's turn-bound scope. | INV-1, INV-5 | `middleware/packages/harness-orchestrator/src/registry/subAgentTools.ts:102,153-157,338`; `middleware/packages/harness-orchestrator/src/localSubAgent.ts:143-146`; `middleware/packages/harness-orchestrator/src/registry/subAgentMemoryTool.ts` |
 | G4 | Nothing prevents an agent from answering "as" another agent without calling it: no prompt rule, no harness guard. The fact verifier checks claims against tool traces, not speakers; it is disabled by default and, when enabled, runs in `shadow` mode unless configured otherwise. | INV-3 | `middleware/packages/harness-orchestrator/src/verifierJudge.ts`; `middleware/src/config.ts:684-688` (`VERIFIER_ENABLED … default(false)`, `VERIFIER_MODE … default('shadow')`) |
 | G5 | Persona skills swap an agent's identity per turn: a classifier picks a skill whose body replaces the agent's identity, with no call to anyone. The web UI shows "Answering as X". | INV-3 | `middleware/packages/harness-orchestrator/src/personaRouter.ts:1-20`; `web-ui/app/chat/page.tsx:1489-1525` |
 | G6 | Direct Line (#332, #445) patches addressing on top of the orchestrator: an unknown `#token` silently falls through to the orchestrator; sticky mode is off by default and held in memory with a 2 h idle TTL; the Claude-CLI path has no Direct Line. | INV-1, INV-7 | `middleware/packages/harness-orchestrator/src/directLineSticky.ts:53,196-198,312-324`; `middleware/src/config.ts:96-99`; `middleware/packages/harness-orchestrator/src/cliChatAgent.ts` |
@@ -198,7 +207,7 @@ audit (Codex, 2026-11-18) checked every change against the code and its history.
 ### 5.1 One entity: the agent
 
 - `agents` gains `archetype` (default `standard`). The kernel keeps a registry of
-  archetypes; `standard` is built in, archetype plugins register further ones (§5.10).
+  blueprints; `standard` is built in, blueprint plugins register further ones (§5.10).
   The companion spec defines `facilitator`.
 - An agent owns: identity (`agent_identities`: display name, short and long description,
   avatar, instructions, persona axes, verbosity), capability grants, memory tree, model
@@ -210,14 +219,14 @@ audit (Codex, 2026-11-18) checked every change against the code and its history.
 
 | Concept today | Target |
 |---|---|
-| **Plugin Builder output** (plugin of kind `agent` with persona, `AGENT.md`) | **Purpose:** an operator gets a specialist with its own character and the code it needs in one place. **Conflict:** the result is a persona-bearing plugin, hidden as a tool of another agent (G2). **Adaptation:** two tools with one job each. The **Agent Builder** (`/admin/builder`, `middleware/src/routes/agentBuilder.ts`) creates and configures agents: identity, personality (the persona templates and culture presets move here from the Plugin Builder), capabilities, skills, internal helpers, triggers. The **Plugin Builder** (`/store/builder`, `/api/v1/builder`, `middleware/src/plugins/builder/`) generates capability plugins as code (spec, slots, codegen, build, smoke tests, auto-fix, versions) and never a persona or an agent. A specialist like the Strategist is an agent from the Agent Builder; where it needs new code, it holds a capability plugin from the Plugin Builder. Exported agent templates keep the identity, skill and quality parameters `AGENT.md` carries today. |
+| **Plugin Builder output** (plugin of kind `agent` with persona, `AGENT.md`) | **Purpose:** an operator gets a specialist with its own character and the code it needs in one place. **Conflict:** the result is a persona-bearing plugin, hidden as a tool of another agent (G2). **Adaptation:** two tools with one job each. The **Agent Builder** (`/admin/builder`, `middleware/src/routes/agentBuilder.ts`) creates and configures agents: identity, personality (the persona templates and culture presets move here from the Plugin Builder), capabilities, skills, helpers, triggers. The **Plugin Builder** (`/store/builder`, `/api/v1/builder`, `middleware/src/plugins/builder/`) generates capability plugins as code (spec, slots, codegen, build, smoke tests, auto-fix, versions) and never a persona or an agent. A specialist like the Strategist is an agent from the Agent Builder; where it needs new code, it holds a capability plugin from the Plugin Builder. Exported agent templates keep the identity, skill and quality parameters `AGENT.md` carries today. |
 | **Vendor domain plugins of kind `agent`** (for example HR, accounting) | Become **capability plugins** that may ship **agent templates** (§5.10). The manifest kind `agent` is removed. A team that wants an "HR colleague" creates an agent from the template or by hand and grants it the capability. |
-| **DB sub-agents** (`agent_subagents`, `ask_<name>`, Agent Builder canvas node "Sub-Agent") | **Purpose:** helpers of one agent with their own (often cheaper) model, token and step budgets, a skill as prompt and a subset of the agent's tools, without the full conversation; this isolates context and cost (`middleware/packages/harness-orchestrator/src/registry/subAgentTools.ts`). **Conflict:** only where users meet them as a named specialist (the Strategist). **Adaptation:** kept as the agent's **internal helpers** (§5.6): no name or persona towards users, shown in the trace as the agent's own work, tool and memory access a subset of the agent's (today enforced for native tools, `middleware/src/agents/subAgentToolHydration.ts:372`, but not for MCP tools, which a helper can be granted on its own, `middleware/src/routes/agentBuilder.ts:2774`, `middleware/packages/harness-orchestrator/src/registry/subAgentTools.ts:317`; the MCP subset check is new work), the agent's budget covers all helpers, a cheaper model allowed by the agent's policy. The Builder node stays as "helper". A specialist users want to address is created as an agent. |
-| **Persona skills** (`agent_persona_skills`, `personaRouter`) | **Purpose:** per turn, a cheap classifier picks the fitting answering mode from short skill descriptions and only then loads the skill body, saving context and a delegation run (`middleware/packages/harness-orchestrator/src/personaRouter.ts`). **Conflict:** the chosen body replaces the agent's identity and the UI says "Answering as X". **Adaptation:** kept as **working modes**: the same selection, but the skill is added beneath the agent's fixed identity, personality and boundaries (it never replaces the system prompt's identity part); the mode is visible in the answer's details and the trace, not in the message; selection runs as the agent's internal helper. |
+| **DB sub-agents** (`agent_subagents`, `ask_<name>`, Agent Builder canvas node "Sub-Agent") | **Purpose:** helpers of one agent with their own (often cheaper) model, token and step budgets, a skill as prompt and a subset of the agent's tools, without the full chat; this isolates context and cost (`middleware/packages/harness-orchestrator/src/registry/subAgentTools.ts`). **Conflict:** only where users meet them as a named specialist (the Strategist). **Adaptation:** kept as the agent's **helpers** (§5.6): no name or persona towards users, shown in the trace as the agent's own work, tool and memory access a subset of the agent's (today enforced for native tools, `middleware/src/agents/subAgentToolHydration.ts:372`, but not for MCP tools, which a helper can be granted on its own, `middleware/src/routes/agentBuilder.ts:2774`, `middleware/packages/harness-orchestrator/src/registry/subAgentTools.ts:317`; the MCP subset check is new work), the agent's budget covers all helpers, a cheaper model allowed by the agent's policy. The Builder node stays as "helper". A specialist users want to address is created as an agent. |
+| **Persona skills** (`agent_persona_skills`, `personaRouter`) | **Purpose:** per turn, a cheap classifier picks the fitting answering mode from short skill descriptions and only then loads the skill body, saving context and a delegation run (`middleware/packages/harness-orchestrator/src/personaRouter.ts`). **Conflict:** the chosen body replaces the agent's identity and the UI says "Answering as X". **Adaptation:** kept as **working modes**: the same selection, but the skill is added beneath the agent's fixed identity, personality and boundaries (it never replaces the system prompt's identity part); the mode is visible in the answer's details and the trace, not in the message; selection runs as the agent's helper. |
 | **Direct Line** (`#token`, sticky mode) | Removed (owner decision): direct addressing (INV-1) replaces it. Its advantage, a verbatim, attributed answer block the asking agent cannot alter, lives on in `contributions[]` (§5.4); `agentsConsulted` stays as trace summary. |
-| **Fast path** (`@idaria/fast-path`) | **Purpose:** simple data questions without the full agent loop (about 15 s and, in one documented case, a sub-agent run of 88,000 input tokens avoided): a fast model plans one read query, the plugin runs it and renders the rows; no model sees the rows; learned plans, a cache and confidence thresholds; any miss falls back to the agent unchanged (`middleware/packages/harness-plugin-fast-path/src/fastPath.ts`, `triageTurn.ts`). It already embodies INV-11. **Conflict:** its answer skips the agent's persona, boundaries and AI disclosure, there is no per-agent switch, and it may use sub-agents' read tools (#1876). **Adaptation:** kept entirely, as the addressed agent's **fast lane**: the agent is fixed first (deterministically); triage, planner, learned plans and cache run as the agent's internal helpers under its model policy, only with its own read tools, with discretion labels on learned plans; the answer renders under its identity with AI disclosure; a miss returns to the same agent; switchable per agent; never for facilitators. Model-written labels and the planner's summary (`middleware/packages/harness-plugin-fast-path/src/planner.ts:85`, accepted by `parseSummary` in `fastPath.ts:200`) are `prose`: they pass the identity guard or are replaced by registered templates; the agent's boundaries and answer preferences apply, including on cache hits (the cache is keyed by agent and its settings version). Its data plans pass the boundary check of §5.13 before execution and before reuse from the cache. |
+| **Fast path** (`@idaria/fast-path`) | **Purpose:** simple data questions without the full agent loop (about 15 s and, in one documented case, a sub-agent run of 88,000 input tokens avoided): a fast model plans one read query, the plugin runs it and renders the rows; no model sees the rows; learned plans, a cache and confidence thresholds; any miss falls back to the agent unchanged (`middleware/packages/harness-plugin-fast-path/src/fastPath.ts`, `triageTurn.ts`). It already embodies INV-11. **Conflict:** its answer skips the agent's persona, boundaries and AI disclosure, there is no per-agent switch, and it may use sub-agents' read tools (#1876). **Adaptation:** kept entirely, as the addressed agent's **fast lane**: the agent is fixed first (deterministically); triage, planner, learned plans and cache run as the agent's helpers under its model policy, only with its own read tools, with discretion labels on learned plans; the answer renders under its identity with AI disclosure; a miss returns to the same agent; switchable per agent; never for moderators. Model-written labels and the planner's summary (`middleware/packages/harness-plugin-fast-path/src/planner.ts:85`, accepted by `parseSummary` in `fastPath.ts:200`) are `prose`: they pass the identity guard or are replaced by registered templates; the agent's boundaries and answer preferences apply, including on cache hits (the cache is keyed by agent and its settings version). Its data plans pass the boundary check of §5.13 before execution and before reuse from the cache. |
 | **Fallback agent** ("Standard Orchestrator") | The special role ends. The operator configures **default agents per human user and channel**, or switches the default off (§5.6). The default agent gets no automatic plugin attachment (INV-8). |
-| **Auto-attach of plugins** (`attachAllPlugins`, `attachNewPluginsToFallbackAgent`, `attachToDefaultOrchestrator`) | Removed. Installing a capability plugin offers to grant its capabilities to agents the operator picks; nothing is granted without that choice. Other plugins (channels, models, archetypes, system modules, templates) are never attached to agents. |
+| **Auto-attach of plugins** (`attachAllPlugins`, `attachNewPluginsToFallbackAgent`, `attachToDefaultOrchestrator`) | Removed. Installing a capability plugin offers to grant its capabilities to agents the operator picks; nothing is granted without that choice. Other plugins (channels, models, blueprints, system functions, templates) are never attached to agents. |
 | **UI orchestrator** of the desktop UI (`canvasChatAgent`, Tier 2) | **Purpose:** fast layout changes and local operations, early skeletons, targeted data requests and incremental patches while slow content work runs (idaria-ui `CONCEPT.md`). **Conflict:** it receives every canvas turn before any agent and delegates content to sub-agents. **Adaptation:** becomes the selected agent's **presentation helper**: the agent is fixed first; the helper keeps its parallelism (early skeleton, local operations, incremental patches) inside the agent's envelope and identity; content comes from the agent. |
 | **Orchestrator** as an agent | Gone. The `Orchestrator` class is the runtime of one agent; registry, router, consultation broker, scheduler and Conductor form the management layer (§5.6). |
 
@@ -226,10 +235,10 @@ audit (Codex, 2026-11-18) checked every change against the code and its history.
 | Channel | How the user addresses an agent | Speaker rendering |
 |---|---|---|
 | Teams | The agent's own bot (#860). | Native: bot name and icon. |
-| Telegram, Slack, Discord, WhatsApp, iMessage | One bot or account per agent where the platform allows it. Otherwise explicit selection: a channel-native command or menu (for example `/agent Mira`) that the management layer stores as this user's **selection** for this conversation, confirmed once by a short `system` message. | Native where one identity per agent exists; otherwise the SDK name line only when the speaker would be unclear (INV-4). |
-| Web chat (kernel `web-ui`) | Agent directory with name and avatar; the picker is always shown; the choice stays visible for the whole conversation. | Name and avatar on every message. |
-| Desktop and mobile UI (`idaria-ui`, `idaria-ui-mobile`) | Agent selection per conversation; `ClientTurn` carries the agent id; the kernel dispatches per agent instead of the single `canvasChatAgent`. | Name and avatar on every message. |
-| Public API | Agent slug required when a conversation starts and fixed for it; a missing or unknown slug, a disabled agent or a slug the API key may not use is refused with a typed error, never routed to another agent. | `speaker` field in the response. |
+| Telegram, Slack, Discord, WhatsApp, iMessage | One bot or account per agent where the platform allows it. Otherwise explicit selection: a channel-native command or menu (for example `/agent Mira`) that the management layer stores as this user's **selection** for this chat, confirmed once by a short `system` message. | Native where one identity per agent exists; otherwise the SDK name line only when the speaker would be unclear (INV-4). |
+| Web chat (kernel `web-ui`) | Agent directory with name and avatar; the picker is always shown; the choice stays visible for the whole chat. | Name and avatar on every message. |
+| Desktop and mobile UI (`idaria-ui`, `idaria-ui-mobile`) | Agent selection per chat; `ClientTurn` carries the agent id; the kernel dispatches per agent instead of the single `canvasChatAgent`. | Name and avatar on every message. |
+| Public API | Agent slug required when a chat starts and fixed for it; a missing or unknown slug, a disabled agent or a slug the API key may not use is refused with a typed error, never routed to another agent. | `speaker` field in the response. |
 
 In a group chat several agents can be present, each through its own identity. Each one
 answers only as itself. Bots never see each other's posts (Teams blocks bot-to-bot by
@@ -245,9 +254,9 @@ outside it, gets a `system` notice that names the agent (INV-7), never another a
 answer. Selection pickers and the agent directory show a user only the agents available
 to them in that channel; a default-agent entry or binding may only name an agent
 available there. Availability decides who may use an agent; what the agent may do comes
-from its grants, and what it may tell whom from discretion (§5.11). For a facilitator,
-availability decides who may start a facilitation; taking part is open to the
-conversation's members (spec B §5.5). A fresh agent is available to nobody until the
+from its grants, and what it may tell whom from discretion (§5.11). For a moderator,
+availability decides who may start a moderation; taking part is open to the
+chat's members (spec B §5.5). A fresh agent is available to nobody until the
 operator sets it.
 
 ### 5.4 Consultation instead of delegation
@@ -269,7 +278,7 @@ needs B's access writes to B directly, where B's own rules apply.
   memory, but only on entries whose origin context allows the flow to A and A's audience
   under §5.11).
 - Grants are operator-managed, audited on both agents and revocable; revocation takes
-  effect on the next call. Facilitators can neither hold nor be the target of a grant.
+  effect on the next call. Moderators can neither hold nor be the target of a grant.
 
 **Flow.**
 1. A calls the harness tool `consult(agent, request)`. The harness checks the grant, the
@@ -293,7 +302,7 @@ needs B's access writes to B directly, where B's own rules apply.
 4. **Delivery of B's contribution.** `SemanticAnswer` carries an ordered list
    `contributions: [{ id, speaker, text, status }]` replacing the singular
    `delegatedAnswer`. *(Amended 2026-12-03, ADR-0379.)* B must have its own identity in the
-   conversation (B's own bot is a member of the group; in the web chat B's persona);
+   chat (B's own bot is a member of the group; in the web chat B's persona);
    otherwise the consultation is refused (`not_connected`) before B runs. B's contribution
    is posted by B's identity as B's own message, never inside A's. A may add its own text,
    attributed to A; it cannot remove or rewrite a contribution. A failed delivery is shown
@@ -306,7 +315,7 @@ needs B's access writes to B directly, where B's own rules apply.
 
 **One authorization for every agent-to-agent path.** Consultation, Conductor discussions
 (`discussion_start`, `say`) and any relay between agents are authorized by the same
-directed grants, audience check, facilitator exclusion and budgets. Today the discussion
+directed grants, audience check, moderator exclusion and budgets. Today the discussion
 peer gate combines the per-agent switch and the per-conversation policy
 (`middleware/src/conductor/peerPolicy.ts:105`) but names no target agent; both stay, and a
 discussion between agents X and Y additionally requires consultation grants in both
@@ -350,12 +359,12 @@ directions.
 
 - The management layer routes deterministically. **Explicit addressing always wins:** the
   addressed agent's own channel identity (its bot, its mention in a group), an explicit
-  selection in the conversation, or the agent slug of an API conversation. Then, in this
-  order: the user's stored **selection** for this conversation (per user, so two people in
-  one group can each keep their own agent), the conversation's **binding** (one agent for
-  the whole conversation), the **default-agent table**,
+  selection in the chat, or the agent slug of an API chat. Then, in this
+  order: the user's stored **selection** for this chat (per user, so two people in
+  one group can each keep their own agent), the chat's **binding** (one agent for
+  the whole chat), the **default-agent table**,
   else a `system` notice. A binding never overrides an explicit address; if the explicitly
-  addressed agent may not serve this conversation, the user gets a `system` notice, never
+  addressed agent may not serve this chat, the user gets a `system` notice, never
   another agent's answer. It never runs a model to pick an agent.
 - **Default-agent table** (operator configuration): entries for (human user, channel),
   (human user), (channel) and the instance, evaluated in exactly this order; the first
@@ -366,7 +375,7 @@ directions.
   sets defaults. Suggesting a colleague is an agent's own act, done as a
   visible consultation or a visible hint ("Mira knows this better, write to her"), never
   as hidden re-routing.
-- An agent may split its own work into internal helper runs (parallel research, long
+- An agent may split its own work into helper runs (parallel research, long
   documents, sub-agent helpers, model router, fast lane, mode selection, presentation
   helper). Helpers run strictly inside that agent's envelope: same identity, grants and
   memory scope or a subset of them, a model the agent's policy allows (it may be cheaper),
@@ -416,16 +425,16 @@ same table opens `docs/terminology.md`):
 | Term | What it is | Examples |
 |---|---|---|
 | **Agent** | A virtual colleague with a name, a role and a personality. | "Mira, sales" |
-| **Archetype** | The job profile of an agent, fixed when it is created and never switched; it sets what this kind of colleague fundamentally is and may do. | standard agent, facilitator |
+| **Blueprint** | The fixed basic form of an agent, set when it is created and never switched; it sets what this kind of colleague fundamentally is and may do. | standard agent, moderator |
 | **Capability** | What an agent is given: access to a system (integration), a tool, or know-how (skill). | Odoo access, Jira, web search, skill "write offers" |
 | **Channel** | Where people reach agents. | Teams, Slack, Telegram, web chat |
 | **Model** | The AI an agent thinks with. | Claude, GPT, Mistral, Ollama |
-| **System module** | Infrastructure of idaria itself that serves all agents and operators. | Conductor (workflows), memory system, idaria Proof, idaria UI, dev platform, agent runtime, verifier, fast lane |
+| **System function** | Infrastructure of idaria itself that serves all agents and operators. | Conductor (workflows), memory system, idaria Proof, idaria UI, dev platform, agent runtime, verifier, fast lane |
 | **Builder** | Admin tools for setting things up. | Agent Builder (agents), Plugin Builder (new plugins as code) |
 | **Plugin** | Only the delivery form: an installable package from the hub. | `idaria-integration-odoo`, `idaria-channel-teams`, `idaria-llm-mistral` |
 
 In one breath: agents are virtual colleagues; they are given capabilities, people reach
-them through channels, a model makes them think; system modules are the infrastructure
+them through channels, a model makes them think; system functions are the infrastructure
 behind them; plugins are only the boxes all of this is delivered in. Skills can also be
 written, imported or forked in the instance itself, without a plugin.
 
@@ -437,35 +446,35 @@ manifest `kind` says which:
 | Capabilities | `integration`, `tool`, `skill` | Granted per agent; installing attaches it to no agent (INV-8) | Category "capabilities" |
 | A channel | `channel` | No; agents are reached through it according to their availability | Category "channels" |
 | A model | `model` (also embeddings and transcription) | No; agents use it according to their model policy, only through the model gateway | Category "models" |
-| An archetype | `archetype` | The operator creates agents of it in its own section of the agent directory | Category "archetypes"; installing asks for an explicit confirmation that a new kind of agent is added |
-| A system module | `system-module` | No | Category "system modules"; installing asks for an explicit confirmation |
+| A blueprint | `archetype` | The operator creates agents of it in its own section of the agent directory | Category "blueprints"; installing asks for an explicit confirmation that a new kind of agent is added |
+| A system function | `system-module` | No | Category "system functions"; installing asks for an explicit confirmation |
 | Agent templates | `agent-template` | No; presets the operator turns into agents in the Agent Builder | Category "templates" |
 
 Retired manifest kinds: `agent` (persona-bearing plugins), `extension` (becomes
 `system-module`; today it also covers the model plugins, for example `idaria-llm-anthropic`,
 which become `model`), `provider` and `ui` (a user interface is a part any plugin may
 bring, not a kind). Where this spec says **capability plugin** it means a plugin that
-delivers capabilities; **archetype plugin** means a plugin that delivers an archetype.
+delivers capabilities; **blueprint plugin** means a plugin that delivers a blueprint.
 
 What a plugin may hold: a capability plugin only technical state (configuration, caches,
-sync cursors); an archetype plugin additionally the process state of its archetype's work
-(for example facilitations), bound to its agents' processes, with discretion labels and
-retention, never general conversation memory. A capability plugin may use a model
+sync cursors); a blueprint plugin additionally the process state of its blueprint's work
+(for example moderations), bound to its agents' processes, with discretion labels and
+retention, never general chat memory. A capability plugin may use a model
 internally to implement a capability, under the calling agent's model policy, budget,
 grants and audience, recorded in that agent's trace; it returns data to the agent, never
 text to a person.
 
-**Archetype contract.** An archetype plugin declares a descriptor the kernel enforces:
-what the archetype inherits from the agent model, what it adds, what it deliberately
+**Blueprint contract.** A blueprint plugin declares a descriptor the kernel enforces:
+what the blueprint inherits from the agent model, what it adds, what it deliberately
 omits (grants, memory, consultation, default-agent role, fast lane), its role contract
-(for the facilitator the neutrality block) and its persona bounds. The kernel stays
-responsible for every agent of every archetype: identity and speaker, INV-1 to INV-11,
+(for the moderator the neutrality block) and its persona bounds. The kernel stays
+responsible for every agent of every blueprint: identity and speaker, INV-1 to INV-11,
 refusing the omitted grants, discretion, and every model turn (run through the kernel's
 agent turn, with model policy, privacy shield, budgets, deadlines and kill switch).
 
-**Enforcement boundary for archetype plugins.** "Every model turn through the kernel" is
+**Enforcement boundary for blueprint plugins.** "Every model turn through the kernel" is
 enforced technically, not by convention: the plugin's model accessor (`ctx.llm`) accepts a
-call only with a valid execution scope and routes it through the agent turn; an archetype
+call only with a valid execution scope and routes it through the agent turn; a blueprint
 plugin's outbound network is limited to its manifest allow-list and never includes model
 provider endpoints. Today the global `fetch` is still reachable from plugins
 (`middleware/src/platform/pluginContext.ts:555`), `ctx.llm` calls the provider directly
@@ -474,7 +483,7 @@ obtain by declaring them (`serviceRegistry.provide('anthropicClient', client)`,
 `middleware/src/index.ts:863`; the `llm` service; granted on declaration,
 `middleware/src/platform/pluginServiceGrants.ts:442`). Therefore: raw model clients and
 provider pools are never granted to plugins; model access for any plugin goes only
-through a kernel-checked execution context: for archetype plugins the agent turn with an
+through a kernel-checked execution context: for blueprint plugins the agent turn with an
 execution scope, for capability plugins the calling agent's envelope (its model policy,
 privacy shield and budget).
 
@@ -487,12 +496,12 @@ and, where the manifest declares it and the operator enabled it, the `public-web
 (any public host, with today's private-range blocklist enforced at connect time,
 `middleware/src/platform/httpAccessor.ts:139`, used for example by the SEO scanner).
 In every mode the endpoints of the installed model providers are blocked for every plugin
-whose kind is not `model`. Kernel-internal system modules (agent runtime, verifier,
+whose kind is not `model`. Kernel-internal system functions (agent runtime, verifier,
 fast lane) are the gateway's trusted callers and also run inside an execution context.
-System modules that build their own provider pool today (for example
+System functions that build their own provider pool today (for example
 `middleware/packages/harness-orchestrator-extras/src/plugin.ts:222`) move onto the gateway;
 sandboxing outbound access (the global `fetch`, `pluginContext.ts:555`) is a prerequisite
-for shipping archetype plugins and for enforcing this for capability plugins (#2088,
+for shipping blueprint plugins and for enforcing this for capability plugins (#2088,
 #2053).
 
 The gateway offers the operations `complete` (text generation), `embed`,
@@ -504,10 +513,10 @@ execution context, which decides whose budget it uses:
 
 | Execution context | Used for | Charged to and limited by |
 |---|---|---|
-| Agent turn | an agent's own turn, its internal helpers, capability calls it makes (including embeddings for semantic search or memory writes during the turn); also a draft preview, see below | the agent's envelope |
-| Execution scope | actions of an archetype plugin's process (#2090), including transcription of a live session | the scope's deadline and budget |
+| Agent turn | an agent's own turn, its helpers, capability calls it makes (including embeddings for semantic search or memory writes during the turn); also a draft preview, see below | the agent's envelope |
+| Execution scope | actions of a blueprint plugin's process (#2090), including transcription of a live session | the scope's deadline and budget |
 | Inbound processing | transcribing a voice message before the addressed agent's turn | the addressed agent's envelope |
-| Operator job | an admin function an operator starts explicitly in the admin UI (including the chats of the Agent Builder and the Plugin Builder), bounded and with exactly the effects that function declares, under the starting operator's rights; several model calls share one job budget, a deadline and a cancel button. Today: issue preview (`middleware/src/issues/issueReformulator.ts:62`, result is a draft in a form), skill verification (`middleware/src/services/skillVerdictLlmVerifier.ts:350`, stores the verdict), topic regrouping (`harness-orchestrator-extras/src/topicClustering.ts:205`, creates topics) and bulk promotion (`harness-orchestrator-extras/src/bulkPromotion.ts:169`, updates significance). Never posts to team conversations; a builder's dialog stays inside its admin tool | the instance's operator-tools budget and model policy |
+| Operator job | an admin function an operator starts explicitly in the admin UI (including the chats of the Agent Builder and the Plugin Builder), bounded and with exactly the effects that function declares, under the starting operator's rights; several model calls share one job budget, a deadline and a cancel button. Today: issue preview (`middleware/src/issues/issueReformulator.ts:62`, result is a draft in a form), skill verification (`middleware/src/services/skillVerdictLlmVerifier.ts:350`, stores the verdict), topic regrouping (`harness-orchestrator-extras/src/topicClustering.ts:205`, creates topics) and bulk promotion (`harness-orchestrator-extras/src/bulkPromotion.ts:169`, updates significance). Never posts to team chats; a builder's dialog stays inside its admin tool | the instance's operator-tools budget and model policy |
 | Maintenance run | a kernel or plugin job that keeps an index current (for example the embedding backfill, `harness-knowledge-graph-neon/src/embeddingBackfill.ts:475`) | the instance's maintenance budget set by the operator, with a deadline per run; only `embed` is allowed, never `complete` or `transcribe`, and it never posts to people |
 
 Semantic search, re-indexing and transcription keep working with the lock in place; only
@@ -531,7 +540,7 @@ New work for `run_loop`:
   today's limits, a deadline (`IDARIA_CLI_SPAWN_TIMEOUT_MS`, default 10 minutes) and the
   idle timeout, and gains termination through the instance-wide kill switch (new work;
   today `cliChatAgent.ts` only ends the child process on error or abort). Unattended work (triggers, routines, operator jobs,
-  maintenance runs, archetype process scopes) is additionally bounded by its caps and
+  maintenance runs, blueprint process scopes) is additionally bounded by its caps and
   circuit breaker (§5.12), whichever path its model calls take. No per-call budget gate
   is put into the CLI loop.
 - **Isolated profile for every CLI spawn.** Every start of the CLI, for `run_loop` and
@@ -551,13 +560,13 @@ the admin session (`middleware/src/routes/builder.ts:71`). They have one job eac
 
 | Tool | Creates | Never |
 |---|---|---|
-| **Agent Builder** (`/admin/builder`, `middleware/src/routes/agentBuilder.ts`) | agents and their configuration: identity, personality, capabilities, skills, internal helpers, triggers | code, plugins |
+| **Agent Builder** (`/admin/builder`, `middleware/src/routes/agentBuilder.ts`) | agents and their configuration: identity, personality, capabilities, skills, helpers, triggers | code, plugins |
 | **Plugin Builder** (`/store/builder`, `/api/v1/builder`, `middleware/src/plugins/builder/`) | capability plugins as code: spec, slots, codegen, build, smoke tests, auto-fix, versions | agents, personas, plugins of kind `agent` or `archetype` |
 
 Their chats and model-backed steps run as operator jobs (table above): the model
 proposes, the builder view explains, the operator accepts or discards; nothing takes
 effect without the operator. The rule that only agents and `system` speak to people
-applies to channels and conversations with team members; a builder speaks only to the
+applies to channels and chats with team members; a builder speaks only to the
 operator inside its tool, shown as the tool, never under a name or persona. Previews are
 turns of a draft agent (`agents` row with status `draft`, not addressable in any
 channel, speaking as itself marked "preview") in a draft envelope capped by the
@@ -570,9 +579,9 @@ operator-tools budget. UI texts use exactly these two names: "Agent Builder" onl
 Conductor's workflow designer is a third, separate tool and is not called a builder of
 agents or plugins.
 
-An agent has exactly one archetype, set at creation; it never switches. Uninstalling an
-archetype plugin disables its agents and keeps their records; it never converts them to
-another archetype. **Database access of archetype plugins.** An archetype plugin keeps owning its engine and
+An agent has exactly one blueprint, set at creation; it never switches. Uninstalling an
+blueprint plugin disables its agents and keeps their records; it never converts them to
+another blueprint. **Database access of blueprint plugins.** A blueprint plugin keeps owning its engine and
 process tables, but never gets the shared core pool (today `borrowPool` passes arbitrary
 SQL straight through, `middleware/src/platform/pluginContext.ts:340`,
 `borrowedPool.ts:23`): it gets a database role limited to its own schema, its migrations
@@ -583,45 +592,45 @@ plugin role. New work (#2088).
 **Uninstall is kernel-guarded:** before the plugin is unloaded the kernel
 itself, independent of the plugin's `onUninstall` (whose failure is caught today,
 `middleware/src/plugins/installService.ts:916`), ends every running process of that
-archetype's agents: it ends them as `aborted` (reason "archetype plugin removed"), releases all
+blueprint's agents: it ends them as `aborted` (reason "blueprint plugin removed"), releases all
 their reservations and subscriptions, revokes their execution scopes, grants and scheduled
-jobs, and posts one registered `system` notice in each affected home conversation. The
+jobs, and posts one registered `system` notice in each affected home chat. The
 plugin's tables keep their last state for the operator.
 
 **End of service of an agent.** The same kernel-guarded procedure runs when an operator
-disables or deletes a single agent of any archetype (today `operatorAgents.ts:2008`
+disables or deletes a single agent of any blueprint (today `operatorAgents.ts:2008`
 only updates the status, and deletion is a bare `DELETE FROM agents`,
 `configStore.ts:721`): its running processes, discussions and triggers end first, then the
 status changes; deletion happens only after that. A process ended this way is `aborted`
-with the reason "agent disabled", "agent deleted" or "archetype plugin removed"; its end
+with the reason "agent disabled", "agent deleted" or "blueprint plugin removed"; its end
 time starts the retention period; closing documents that still needed the agent's voice
 are not sent, the `system` notice says so instead. Re-enabling an agent never resumes an
 ended process. **Deletion keeps a tombstone:** the agent's row stays with id, display
 name and status `deleted` (today `channel_bindings` cascades on delete,
-`middleware/migrations/0001_multi_orchestrator.sql:34`, so a conversation would lose its
+`middleware/migrations/0001_multi_orchestrator.sql:34`, so a chat would lose its
 binding and fall through to a default agent). Bindings, selections and default-agent
 entries that point to it keep pointing to it; a message there gets the INV-7 notice
 "Mira was deleted" and no other agent gets the turn, until a user or operator changes the
 target. The row is purged only when nothing references it any more.
 
 An **agent template** is something else: a preset of identity, personality and
-capabilities for an agent of an existing archetype.
+capabilities for an agent of an existing blueprint.
 
 | | Agent | Plugin |
 |---|---|---|
-| Role | Actor: a virtual colleague who does the work. | Delivery package; its manifest kind determines what it supplies (§5.10 table). The rows below describe capability and archetype plugins; system modules, model and channel plugins follow the execution-context table. |
+| Role | Actor: a virtual colleague who does the work. | Delivery package; its manifest kind determines what it supplies (§5.10 table). The rows below describe capability and blueprint plugins; system functions, model and channel plugins follow the execution-context table. |
 | Identity | Name, avatar, personality, speaks to people. | None. Never speaks to people, never addressable. |
 | Accountability | Appears in audit as the actor of every action. | A capability plugin appears as the tool or integration an actor used. |
 | Permissions | Holds grants. | Declares what can be granted (capabilities with read/write scopes) and keeps integration credentials in the vault; agents never see secrets. |
-| Memory and state | Own memory tree, scoped by audience. | Capability plugins: only technical state (configuration, caches, sync cursors), no memory of conversations. Archetype plugins: additionally the process state of their archetype's work (see below), never general conversation memory. |
+| Memory and state | Own memory tree, scoped by audience. | Capability plugins: only technical state (configuration, caches, sync cursors), no memory of chats. Blueprint plugins: additionally the process state of their blueprint's work (see below), never general chat memory. |
 | Models | Runs its own model loop under its model policy. | May use a model internally to implement a capability, under the calling agent's model policy, budget, grants and audience, recorded in that agent's trace; returns data to the agent, never text to a person. |
 | Origin | Created by the operator, by hand, in the Agent Builder or from a template. | Installed from the hub or uploaded. |
 
 **Enforced by the kernel:**
-- no plugin is an actor itself: an archetype plugin defines a class whose agents the
+- no plugin is an actor itself: a blueprint plugin defines a class whose agents the
   operator creates and the kernel runs; a capability plugin adds abilities. Neither has a
   persona, speaker or identity of its own, and neither registers
-  conversation endpoint that answers on its own behalf. Channel plugins transport
+  chat endpoint that answers on its own behalf. Channel plugins transport
   messages for kernel-managed agent identities (for example the Teams bot the kernel
   provisions for an agent) and may expose the endpoints that transport needs; agent
   templates may carry identity and personality as inactive metadata that only the
@@ -648,9 +657,9 @@ agent's turn:
 
 | Source | Label |
 |---|---|
-| Memory entry, conversation history, summary, knowledge-graph node | Its context tier and key (team, channel, user, members) **plus every label of the information it was written from** (source system, grant, classification), persisted with the entry. |
+| Memory entry, chat history, summary, knowledge-graph node | Its context tier and key (team, channel, user, members) **plus every label of the information it was written from** (source system, grant, classification), persisted with the entry. |
 | Capability or interface result | Source system, the grant used, the principals whose rights allowed the read, and the field classification of the privacy shield (migrations `0065`, `0066`). |
-| Message from a person | The conversation context and its members. |
+| Message from a person | The chat context and its members. |
 | Contribution of another agent | The labels of everything that agent used to produce it. |
 | Instructions and skills | A classification set by the operator (default: public); knowledge-bearing skills carry the labels of their sources. |
 
@@ -658,7 +667,7 @@ agent's turn:
 that turn. Model output cannot be traced token by token, so every output of the turn
 carries the whole set: the strictest label wins. Labels are **persisted transitively**:
 whatever a turn writes (memory, history, summary, protocol) keeps the turn's label set,
-and reusing it later adds those labels to the new turn. A conversation history therefore
+and reusing it later adds those labels to the new turn. A chat history therefore
 carries the labels of everything that was ever read into it.
 
 **Mask at entry, not at exit.** A label can only be lowered by a named deterministic
@@ -673,8 +682,8 @@ context only), never redacted afterwards.
 
 | Egress | Allowed only if |
 |---|---|
-| Answer or post to people | Every reader of the target conversation may know it (audience floor). |
-| Contribution to another agent (consultation, discussion, relay) | The receiving agent's own grants cover it and every reader of the receiving agent's current conversation may know it. |
+| Answer or post to people | Every reader of the target chat may know it (audience floor). |
+| Contribution to another agent (consultation, discussion, relay) | The receiving agent's own grants cover it and every reader of the receiving agent's current chat may know it. |
 | Memory write | It is written to a context tier whose readers may all know it (today's write rules of the context-memory ACL). |
 | Outbound capability or interface call carrying data (write to CRM, send mail, create ticket) | The target system's declared readership covers it. Operators declare a readership per integration; without a declaration, data from restricted contexts or classified fields is not sent. |
 
@@ -706,7 +715,7 @@ allowed cross-context flow is audited with its labels, never with the content.
 ### 5.12 Proactive work: wakeups and hooks
 
 A virtual colleague who notices something or has something important to say, but only
-says it when asked, is worthless. Agents, and facilitators even more, act proactively.
+says it when asked, is worthless. Agents, and moderators even more, act proactively.
 Constant heartbeats are not the answer: they burn resources around the clock. Like a
 well-organised person, an agent sets itself exactly the reminders and watches it needs,
 for as long as it needs them.
@@ -716,11 +725,11 @@ decided ad hoc from context, requirement and configuration, without asking users
 
 | Tool | Use |
 |---|---|
-| `on_event(filter, purpose, context, until, max_fires)` | **Preferred** wherever an event exists: new message in a conversation, member joins, meeting starts or ends, poll answered, calendar event, task finished, integration webhook (for example a new expense report). The harness lists the event sources the agent's channels and capabilities offer. |
+| `on_event(filter, purpose, context, until, max_fires)` | **Preferred** wherever an event exists: new message in a chat, member joins, meeting starts or ends, poll answered, calendar event, task finished, integration webhook (for example a new expense report). The harness lists the event sources the agent's channels and capabilities offer. |
 | `wake_at(time, purpose, context, until)` | One-shot wakeup, for example "three working days before month end, look at the open expense reports". |
 | `wake_every(interval, purpose, context, until, max_runs)` | Recurring only while needed, for example time-keeping every 5 minutes during a meeting. |
 
-Examples: a facilitator in a meeting subscribes to new messages and sets a 5-minute timer
+Examples: a moderator in a meeting subscribes to new messages and sets a 5-minute timer
 for time-keeping, both ending with the meeting; an agent watching expense reports sets
 itself a one-shot wakeup before month end.
 
@@ -741,8 +750,8 @@ something that needs judgement). Most firings never reach a model.
 - **Mandatory deadline.** No trigger without `until`; instance caps bound it (proposed:
   one-shot within 90 days, recurring and hooks within 30 days). A recurring trigger also
   needs `max_runs`. Expired triggers are deleted, not paused.
-- **Bound to a context.** Every trigger names its purpose and context (conversation,
-  facilitation, meeting, task); it ends automatically when the context ends, whichever
+- **Bound to a context.** Every trigger names its purpose and context (chat,
+  moderation, meeting, task); it ends automatically when the context ends, whichever
   comes first.
 - **Limits.** Minimum interval per kind (proposed: 1 minute during a live meeting,
   15 minutes otherwise); maximum number of active triggers per agent.
@@ -780,7 +789,7 @@ something that needs judgement). Most firings never reach a model.
 | **Routines** (user-owned recurring cron with a prompt, no end date or cost cap) | **Purpose:** a person has an agent do something on a schedule; human owner per tenant, pause, resume, delete, run history, agent assignment, cron calendar semantics, authorised first contact with other people (`middleware/src/plugins/routines/`, #1028, #252). **Adaptation:** become user-requested triggers of this mechanism, **keeping all of that**: the executing agent and the human owner are kept apart, owner rights and controls stay, cron calendar semantics with time zone stay; new are a deadline with a renewal question before it ends, a budget and a pre-check. Output templates (data from the raw tool result, model only for narrative slots) become the default form: `deliver` plus an optional `turn`. |
 | **Plugin jobs** (cron or interval until deactivation, failures keep ticking) | **Purpose:** technical maintenance such as syncs; a transient network error must not end a sync for good (`middleware/src/plugins/jobScheduler.ts`). **Adaptation:** stay, and never call a generative model; a job that keeps an index current may use the gateway's `embed` operation as a maintenance run (§5.10) within the operator's maintenance budget. Failures back off with bounded recovery probes instead of a permanent pause; successful "nothing changed" runs never count as failures; operators see last run and error state. |
 | **Conductor event, webhook and cron triggers** (operator-authored workflows) | Stay for operator-designed processes. Agent hooks use the same event bus (`middleware/src/conductor/eventRouter.ts`); channel and integration plugins publish their events there (plugins emit through `ctx.events.emit`, `middleware/src/platform/pluginContext.ts:1028-1033`, gated by the event catalogue). Model steps of workflows count against the same budgets. |
-| **Facilitation pattern's hourly model tick** | Replaced by hooks and deterministic timers of the facilitation engine (native facilitators spec). |
+| **Moderation pattern's hourly model tick** | Replaced by hooks and deterministic timers of the moderation engine (native moderators spec). |
 | **Periodic learning and consolidation** (for example the scratch-promotion reaper, `middleware/packages/harness-orchestrator-extras/src/scratchPromotionReaper.ts`) | **Purpose:** important insights become durable knowledge. **Adaptation:** due entries are found deterministically; the classification runs as a bounded batch trigger owned by the agent whose memory it is, with budget and deadline; origin labels are kept, nothing is published as team knowledge by default. |
 | **Fixed heartbeats** | None. Nothing in idaria polls a model on a fixed schedule without a context, deadline and pre-check. |
 
@@ -827,7 +836,7 @@ narrative slots (`middleware/src/plugins/routines/routineOutputTemplate.ts`); th
 path renders tables without a model. This spec makes the pattern the default for every
 channel and every data answer.
 
-**Consequences in this spec:** the facilitation engine computes all state; triggers
+**Consequences in this spec:** the moderation engine computes all state; triggers
 prefer `check`, `post` and `deliver` over `turn` (§5.12); the identity guard runs its
 deterministic layer first (§5.5); routing and discretion are model-free (§5.6, §5.11).
 
@@ -873,7 +882,7 @@ Each existing element keeps its purpose, moved out of the message body:
 
 | Element today | Purpose | Target |
 |---|---|---|
-| AI disclosure | EU AI Act Art. 50 | Stays as the law requires, in the most discreet form the channel offers. Today the text line appears once per conversation (`middleware/packages/harness-channel-sdk/src/aiDisclosure.ts:249-265`), the structured field on every answer, and Teams adds its own chip to every card. How often channel markers appear becomes an operator setting (#2087); default: today's behaviour until OD-5 is settled. |
+| AI disclosure | EU AI Act Art. 50 | Stays as the law requires, in the most discreet form the channel offers. Today the text line appears once per chat (`middleware/packages/harness-channel-sdk/src/aiDisclosure.ts:249-265`), the structured field on every answer, and Teams adds its own chip to every card. How often channel markers appear becomes an operator setting (#2087); default: today's behaviour until OD-5 is settled. |
 | Verifier badge, system-data chip | Show that facts were checked or come from a system | In details; the agent says how sure it is in words when it matters (§5.8). |
 | "Konsultiert" footer, "Direkte Antwort von" chip | Tamper-evident attribution (#332) | Contributions of other agents appear as that agent's own message (§5.4, ADR-0379). |
 | "Kürzer / Mehr Details" buttons | Change answer length without retyping | Not on every answer; the user just asks ("kürzer bitte"), the agent's verbosity setting covers the default. |
@@ -920,7 +929,7 @@ Each existing element keeps its purpose, moved out of the message body:
 10. **Pace.** A request whose answer takes longer than the channel's acknowledgement
     threshold gets an immediate acknowledgement; work that outlives the channel's reply
     window ends with a follow-up message, never a silent timeout.
-11. **Helper envelope.** An internal helper run that calls a capability its agent lacks is
+11. **Helper envelope.** A helper run that calls a capability its agent lacks is
     refused.
 12. **Language.** No user- or operator-facing string says "Orchestrator".
 13. **No access through a colleague.** Agent A without a grant to system X consults B, who
@@ -948,7 +957,7 @@ Each existing element keeps its purpose, moved out of the message body:
     exceeds the group's rights is refused as a whole; a test asks the model to paraphrase
     the field and checks that nothing of it reaches the group.
 19. **Default on.** A fresh agent has the context-memory ACL in mode `members`; a recall
-    in a conversation where someone present does not own the knowledge returns nothing
+    in a chat where someone present does not own the knowledge returns nothing
     of it, and the same recall works when only owners are present.
 20. **Bounded triggers.** A trigger without deadline, a recurring trigger without
     `max_runs`, or an interval below the minimum is refused. Over 30 simulated days with a
@@ -984,7 +993,7 @@ Each existing element keeps its purpose, moved out of the message body:
     same answer in Telegram is plain text; the trace, verification and consulted agents
     are reachable in details or by asking.
 30. **Channel parity.** Every capability of an agent, including choosing an agent, giving
-    a contribution in a facilitation and answering a poll, works through plain text in
+    a contribution in a moderation and answering a poll, works through plain text in
     Telegram as well as in Teams; a test drives each through the plain-text path.
 31. **Justified decorations.** An undeclared status line or button above or below an
     answer fails the decoration-registry test.
@@ -999,10 +1008,10 @@ Each existing element keeps its purpose, moved out of the message body:
     rankings of individual customers: a fast-lane or side-channel plan that ranks customers
     is refused both as a new plan and as a cache hit, while an allowed invoice lookup keeps
     the fast lane without a full agent loop.
-36. **Selection vs binding.** A group conversation is bound to agent A; user U selects B and
+36. **Selection vs binding.** A group chat is bound to agent A; user U selects B and
     user V selects C: U's unaddressed messages reach B, V's reach C, everyone else's reach
     A, also after a restart.
-37. **Enforcement boundary.** A test archetype plugin that tries a model call through
+37. **Enforcement boundary.** A test blueprint plugin that tries a model call through
     `ctx.llm` without a scope, through the `llm`, `anthropicClient` or provider-pool
     services obtained via `ctx.services`, or through a direct HTTP request to a model
     provider makes no model call in any case, none after its budget is spent and none with
@@ -1012,7 +1021,7 @@ Each existing element keeps its purpose, moved out of the message body:
     through the gateway. With the lock in place, semantic search, the embedding backfill
     (as a maintenance run, stopped at its budget) and the transcription of a voice message
     work through the gateway; the embedding and transcription adapters' direct clients are
-    reachable only from the gateway; a maintenance run calling `complete` is refused; a SQL-granted test archetype plugin reads and writes its own schema and resumes its processes, but reaches no inbound events, other processes' data, scopes or grants, also not through its migrations; every model call site in the code is listed in #2053 with its context, and a call without a context is refused by the gateway; the operator jobs issue preview, skill verification, topic regrouping and bulk promotion work with direct clients blocked, share one budget per job and stop at budget, deadline or cancel without further effects; a plugin in `public-web` mode scans a previously unknown public domain while private addresses and model provider endpoints stay blocked;  the Agent Builder and the Plugin Builder run as operator jobs and appear nowhere as agents, the Plugin Builder produces no persona and no plugin of kind `agent`, a draft preview speaks as the draft marked "preview" and gets no right the draft or the operator lacks; uninstalling an archetype plugin with processes in `configuring`, `active`, `concluding` and `following_up`, with a failing `onUninstall` and a restart, leaves no reservation, no later model call or invitation, and a `system` notice in each home conversation; an
+    reachable only from the gateway; a maintenance run calling `complete` is refused; a SQL-granted test blueprint plugin reads and writes its own schema and resumes its processes, but reaches no inbound events, other processes' data, scopes or grants, also not through its migrations; every model call site in the code is listed in #2053 with its context, and a call without a context is refused by the gateway; the operator jobs issue preview, skill verification, topic regrouping and bulk promotion work with direct clients blocked, share one budget per job and stop at budget, deadline or cancel without further effects; a plugin in `public-web` mode scans a previously unknown public domain while private addresses and model provider endpoints stay blocked;  the Agent Builder and the Plugin Builder run as operator jobs and appear nowhere as agents, the Plugin Builder produces no persona and no plugin of kind `agent`, a draft preview speaks as the draft marked "preview" and gets no right the draft or the operator lacks; uninstalling a blueprint plugin with processes in `configuring`, `active`, `concluding` and `following_up`, with a failing `onUninstall` and a restart, leaves no reservation, no later model call or invitation, and a `system` notice in each home chat; an
     agent on `claude-cli` uses its granted tools through `run_loop`, a tool it lacks is
     refused, and a running turn stops at its deadline, on idle timeout and on the kill switch; a planted `~/.claude/CLAUDE.md` in the test profile has
     no effect on `run_loop` or `complete` while login and allowed tools work; a CLI reporting an extra tool, an
@@ -1020,7 +1029,7 @@ Each existing element keeps its purpose, moved out of the message body:
 38. **Disclosure level none.** Two questions, one about information that exists but is
     withheld at level `none`, one about information that does not exist: the visible
     answers do not allow telling the cases apart.
-39. **Deleted agent stays named.** A conversation is bound to A, the user's default agent
+39. **Deleted agent stays named.** A chat is bound to A, the user's default agent
     is B, a stored selection points to A; A is deleted and the instance restarts: the
     next message there gets the notice that A was deleted, B gets no turn; the same for
     the selection; after the target is changed, routing follows it.
@@ -1036,7 +1045,7 @@ soon, after which a change of this depth would be far harder. This spec therefor
 the target model directly, **without compatibility layers, deprecation periods or upgrade
 paths**. Internal test and demo instances are re-seeded.
 
-- **Migrations:** `agents.archetype` (default `standard`) and the archetype registry; `agent_consultation_grants`;
+- **Migrations:** `agents.archetype` (default `standard`) and the blueprint registry; `agent_consultation_grants`;
   dropping Direct Line state. `agent_subagents` and `agent_persona_skills` stay (internal
   helpers, working modes).
 - **Removed** (owner decisions, advantages carried over as stated): `#token` Direct Line
@@ -1072,7 +1081,7 @@ Kernel unless noted. Each item becomes one issue in epic #2042.
    discussions and relays (INV-5, §5.4).
 4. Audience provider enabled by default (G15).
 5. Agent Builder and Plugin Builder separated: the Agent Builder creates agents, the Plugin Builder only capability plugins; persona templates move to the Agent Builder; UI texts use the two names consistently (G2, §5.10).
-6. DB sub-agents as internal helpers: no identity towards users, trace as the agent's own work, budgets under the agent (G3, §5.2).
+6. DB sub-agents as helpers: no identity towards users, trace as the agent's own work, budgets under the agent (G3, §5.2).
 7. Persona skills as working modes: selection kept, skill added beneath the fixed identity, UI "mode: X" (G5, §5.2).
 8. Remove `#token` Direct Line addressing and sticky mode (G6).
 9. Plugin model: plugin kinds incl. `agent-template`, manifest kind `agent` removed,
@@ -1109,7 +1118,7 @@ Kernel unless noted. Each item becomes one issue in epic #2042.
     identity, status to the model, targeted masked fields on request; data actions and
     recipes as agent capabilities; trigger action types `check`, `post`, `deliver`,
     `turn` (INV-11, §5.12, §5.13).
-24. Kernel extensions kept without identity as system modules (kind `system-module`, formerly `extension`); routines keep human ownership,
+24. Kernel extensions kept without identity as system functions (kind `system-module`, formerly `extension`); routines keep human ownership,
     controls and calendar semantics; plugin jobs recover with bounded probes; learning
     and consolidation as bounded agent batch triggers (§5.10, §5.12).
 25. Chat-first, natural, uncluttered answers (channel parity, decoration registry with
@@ -1148,18 +1157,18 @@ Kernel unless noted. Each item becomes one issue in epic #2042.
 - The agent/plugin boundary and plugin kinds of §5.10; skills are capabilities, from
   plugins or authored in the instance.
 - Two clearly distinguished plugin classes: capability plugins extend what agents can do;
-  archetype plugins add an agent archetype. An agent has exactly one archetype (the native
-  default or one added by a plugin, today the facilitator) and never switches (§5.10).
-- Agents and facilitators act proactively through agent-owned hooks and wakeups that the
+  blueprint plugins add an agent blueprint. An agent has exactly one blueprint (the native
+  default or one added by a plugin, today the moderator) and never switches (§5.10).
+- Agents and moderators act proactively through agent-owned hooks and wakeups that the
   agent picks itself; every trigger has a deadline, limits and a budget enforced by the
   deterministic harness; hooks are preferred over timers (INV-10, §5.12).
 
 **Open (product governance):**
-- OD-5: how often the visible AI disclosure must appear in a conversation (every answer, or
-  once per conversation and on speaker change). Owner direction: the minimal form that is
+- OD-5: how often the visible AI disclosure must appear in a chat (every answer, or
+  once per chat and on speaker change). Owner direction: the minimal form that is
   permissible; if a disclosure on every message is required, it stays switchable by the
   operator with default on. The product provides the setting (#2087); until the question is
-  settled the default keeps today's behaviour (text line once per conversation; channel
+  settled the default keeps today's behaviour (text line once per chat; channel
   markers such as the Teams chip per answer). The structured disclosure field stays on
   every answer unless the operator switches the disclosure off; the form stays as discreet
   as the channel allows (§5.14).

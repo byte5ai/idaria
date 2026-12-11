@@ -30,7 +30,7 @@ import { createShellTranslate, type ShellTranslate } from './shellStrings';
  */
 
 /**
- * The languages the operator UI offers (`src/i18n/locales.ts` in byte5ai/idaria-admin,
+ * The languages the admin UI offers (`src/i18n/locales.ts` in byte5ai/idaria-admin,
  * pinned by test/shellLocale.test.mts). Nothing else is accepted.
  */
 export const SHELL_UI_LOCALES = ['en', 'de'] as const;

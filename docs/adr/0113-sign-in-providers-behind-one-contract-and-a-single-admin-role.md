@@ -1,4 +1,4 @@
-# 0113 — Sign-in providers share one contract, every operator is an administrator, passwords are strict outside development
+# 0113 — Sign-in providers share one contract, every account is an administrator, passwords are strict outside development
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; the password policy by the owner, 2026-12-07 (issue #2463)
@@ -6,7 +6,7 @@
 
 ## Context
 
-Operators first signed in through one hard-coded Entra path. An open-source install has no tenant
+Administrators first signed in through one hard-coded Entra path. An open-source install has no tenant
 and needs a local password; an enterprise wants Entra only, switchable without a restart. A local
 password is the only factor of a full administrator, yet any 8 characters passed, even on the
 internet. Which sign-in mechanisms exist, who turns them on, what is an account, and which
@@ -14,9 +14,9 @@ password rule applies where?
 
 ## Considered Options
 
-- **A — One provider contract, a deployment whitelist plus a runtime-active subset, one role.**
+- **A — One provider contract, an instance whitelist plus a runtime-active subset, one role.**
 - **B — Entra only** plus a break-glass token: no login without a tenant.
-- **C — Providers as plugins now:** a broken one would lock the operator out of its repair.
+- **C — Providers as plugins now:** a broken one would lock the administrator out of its repair.
 - **D — Roles now:** every route would need an authorisation decision at once; unenforced roles
   are no least privilege.
 - **E — Strict only under `NODE_ENV=production`,** or **F — strict by default everywhere:** the
@@ -26,12 +26,12 @@ password rule applies where?
 - **I — A strength estimator:** hard to explain, version-dependent, large dictionaries.
 - **J — An online breach check:** an outbound call, impossible air-gapped; deferred.
 - **K — Force changing weak existing passwords:** without self-service change it locks out a
-  single-admin install; ignoring them hides them.
+  single-administrator install; ignoring them hides them.
 
 ## Decision
 
 Chosen: **A** and **G** (15 characters, marking at sign-in), because a fresh install must log in
-without an identity provider, a session must not enable what the deployment owner ruled out, and
+without an identity provider, a session must not enable what the instance owner ruled out, and
 a deployed instance must refuse weak passwords without configuration.
 
 Every mechanism (local password, Entra) implements one contract. The environment names the
@@ -51,15 +51,15 @@ changes.
 
 - 🟢 **Good:** `docker compose up` gives a local login; a new provider is one registration; no
   password check leaves the instance.
-- 🔴 **Bad (accepted residual):** No least privilege among operators; the audit trail is the only
+- 🔴 **Bad (accepted residual):** No least privilege among administrators; the audit trail is the only
   control between them.
 - 🔴 **Bad (accepted residual):** One person with a local and an Entra account has two identities,
   audit actors and session versions.
-- 🔴 **Bad (accepted residual):** Code assuming "session means admin" must be found again for roles.
+- 🔴 **Bad (accepted residual):** Code assuming "session means administrator" must be found again for roles.
 - 🔴 **Bad (accepted residual):** The relaxed warning is advice; production can run relaxed.
 - 🔴 **Bad (accepted residual):** At 15 characters the breached list catches little; a keyboard
   walk plus a year passes.
-- 🔴 **Bad (accepted residual):** The mark tells operators and user-table readers a password is
+- 🔴 **Bad (accepted residual):** The mark tells administrators and user-table readers a password is
   weak; only signed-in accounts get marked; nothing forces a change.
 - 🔴 **Bad (accepted residual):** The source list's licence is unstated; shipping digests of a
   1,197-entry subset mitigates but grants nothing.

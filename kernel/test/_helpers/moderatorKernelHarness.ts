@@ -1,0 +1,696 @@
+// Contract-suite harness (#2068, kernel half): the kernel's moderator
+// surface composed from the REAL modules over Postgres — config store,
+// agent runtime registry and agent build, native tool registry, service
+// registry with per-caller services, CoreApi, the blueprint registry, the
+// execution authorization (scopes and reservations), message hub, send
+// services, agentTurn, readiness and session capabilities, and the admin
+// routes — with three stand-ins at the edges:
+//
+//   - a SIMULATED CHANNEL of type 'teams' (the only type agents have their
+//     own identities on): roster, readiness, send providers that record what
+//     was sent and AS WHOM, and the emit side of CoreApi;
+//   - a FIXTURE ENGINE plugin (kind `blueprint`, delivers `moderator`)
+//     that reaches the kernel only through the service registry as itself
+//     (`executionAuthorization`, `chatMessages@2`, `agentTurn@2`,
+//     `chatSend@2`) and registers native tools. Like a real engine it
+//     opens an execution scope for a process first, with the chat as
+//     the process's home, and everything it reads, runs and posts is that
+//     process's;
+//   - a SCRIPTED MODEL at the provider seam, recording every request.
+//
+// Booting twice over the same pool is a restart.
+
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import express from 'express';
+import type { Pool } from 'pg';
+
+import type {
+  ChannelReadinessProvider,
+  MeetingSourceProvider,
+  TargetedDeliveryOutcome,
+} from '@idaria/channel-sdk';
+import {
+  ConfigStore,
+  AgentGraphStore,
+  blueprintAdds,
+  MODERATOR_BLUEPRINT,
+  getBlueprint,
+  NativeToolRegistry,
+  AgentRuntimeRegistry,
+  type ModeratorRuntimeLookup,
+  type AgentRuntimeDeps,
+} from '@idaria/orchestrator';
+import {
+  AGENT_TURN_V2_SERVICE_NAME,
+  CHANNEL_READINESS_SERVICE_NAME,
+  CHAT_MESSAGES_V2_SERVICE_NAME,
+  CHAT_SEND_V2_SERVICE_NAME,
+  EntityRefBus,
+  EXECUTION_AUTHORIZATION_SERVICE_NAME,
+  MODERATION_ENGINE_CAPABILITY,
+  InMemoryNudgeRegistry,
+  SESSION_CAPABILITIES_SERVICE_NAME,
+  type BlueprintProcessesService,
+  type ChannelReadinessService,
+  type ExecutionAuthorizationService,
+  type NativeToolCallContext,
+  type ProcessChatMessagesService,
+  type ScopedAgentTurnService,
+  type ScopedChatSendService,
+  type SessionCapabilitiesService,
+  type TargetedSendService,
+} from '@idaria/plugin-api';
+
+import { publishAgentTurnService } from '../../src/agents/agentTurnWiring.js';
+import { ChatEventHub } from '../../src/channels/chatEventHub.js';
+import {
+  wireChatMessages,
+  type ChatMessagesWiring,
+} from '../../src/channels/chatMessages/wiring.js';
+import {
+  createModeratorRuntimeLookup,
+  MODERATOR_CHATS_SERVICE,
+} from '../../src/platform/moderatorRuntimeService.js';
+import { ChatSendRegistry } from '../../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../../src/channels/chatSendService.js';
+import { createCoreApi } from '../../src/channels/coreApi.js';
+import { ChatRosterRegistry } from '../../src/channels/rosterRegistry.js';
+import { publishSendServices } from '../../src/channels/sendServicesWiring.js';
+import { ChannelProviderRegistry } from '../../src/channels/sessionCapabilities/providerRegistry.js';
+import { wireSessionCapabilities } from '../../src/channels/sessionCapabilities/wiring.js';
+import { createTargetedDeliveryService } from '../../src/channels/targetedDeliveryService.js';
+import { TargetedSendRegistry } from '../../src/channels/targetedSendRegistry.js';
+import { wireExecutionAuthorization, type ExecutionWiring } from '../../src/execution/wiring.js';
+import { createAgentEndOfService } from '../../src/platform/agentEndOfService.js';
+import { createSystemNoticeOutbox, type SystemNoticeOutbox } from '../../src/platform/systemNoticeOutbox.js';
+import { createBlueprintRegistrySync } from '../../src/platform/blueprintRegistrySync.js';
+import { markKernelBuilt, registerBlueprint, runAsEngineTurn } from './kernelBootHandles.js';
+import { guardBlueprintPluginUninstall } from '../../src/platform/blueprintUninstallGuard.js';
+import { attachEngineToModerators } from '../../src/platform/moderatorEngineAttach.js';
+import {
+  moderatorGrantablePluginIds,
+  type ModerationEngineSources,
+} from '../../src/platform/moderatorGuard.js';
+import { ObservedChatInvites } from '../../src/platform/observedChatInvites.js';
+import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
+import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
+import { createAdminAgentsRouter } from '../../src/routes/adminAgents.js';
+import { createAdminDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
+import { listenLoopback } from './listenLoopback.js';
+import { signedInAs } from './requestIdentity.js';
+import { scriptedModel, type ScriptedModel } from './scriptedModel.js';
+
+import type { FixtureEngine, FixtureProcess, PluginServices, SimulatedChannel } from './moderatorKernelTypes.js';
+
+export { systemText, type ModelStep, type ScriptedModel } from './scriptedModel.js';
+export type {
+  FixtureEngine,
+  FixtureProcess,
+  PluginServices,
+  RecordedSend,
+  SimulatedChannel,
+} from './moderatorKernelTypes.js';
+
+export const ENGINE_PLUGIN = '@fixture/moderation-engine';
+export const BUSINESS_PLUGIN = '@fixture/crm';
+export const CHANNEL_PLUGIN = '@fixture/channel-teams';
+export const CHANNEL_TYPE = 'teams';
+
+// ── the kernel ─────────────────────────────────────────────────────────────
+
+export interface HarnessOptions {
+  readonly pool: Pool;
+  readonly installed?: readonly string[];
+  readonly graceMs?: number;
+  /** LISTEN for subscription changes of other kernels on the same database. */
+  readonly listen?: boolean;
+  /** Plugin statuses other than `active` (`inactive`, `errored`). */
+  readonly statuses?: Record<string, string>;
+}
+
+export interface ModeratorKernel {
+  readonly store: ConfigStore;
+  readonly registry: AgentRuntimeRegistry;
+  readonly services: ServiceRegistry;
+  readonly nativeTools: NativeToolRegistry;
+  readonly model: ScriptedModel;
+  readonly channel: SimulatedChannel;
+  readonly engine: FixtureEngine;
+  readonly messagesWiring: ChatMessagesWiring;
+  readonly execution: ExecutionWiring;
+  readonly logs: string[];
+  /** The installed plugins. Set it and call `propagateInstall` to install one;
+   *  `uninstall` removes one the way the kernel does. */
+  installed: string[];
+  /** Set a plugin's status (`active`, `inactive`, `errored`). */
+  setStatus(pluginId: string, status: string): void;
+  /** What the engine plugin reports about itself (`undefined` = nothing). */
+  setEngineState(state: unknown): void;
+  /** A plugin other than the engine asking for the same services. */
+  servicesAs(pluginId: string): PluginServices;
+  /** Give an agent its own Teams identity (as provisioning would). */
+  provisionIdentity(agentSlug: string, appId: string): Promise<string>;
+  api(method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }>;
+  /** What the install hook does: register the blueprint the plugin delivers,
+   *  attach the engine to moderators, reload. */
+  propagateInstall(): Promise<void>;
+  /** What the uninstall hook does for a blueprint plugin, in its order: the
+   *  agents of its blueprint go out of service, every execution scope of the
+   *  plugin ends, then the plugin's own `onUninstall` runs (its failure is
+   *  caught, as `InstallService` does), then the plugin and its blueprint
+   *  descriptor are gone. */
+  uninstall(pluginId: string, opts?: { readonly onUninstall?: () => Promise<void> }): Promise<void>;
+  /** The engine's process service the end of service asks (`undefined` = it has none). */
+  processes: BlueprintProcessesService | undefined;
+  /** The `system` notices owed outside a turn (criterion 37), on this database. */
+  readonly notices: SystemNoticeOutbox;
+  stop(): Promise<void>;
+}
+
+// The fixture engine's manifest states the blueprint it delivers in full, as
+// a blueprint plugin's does. It is the kernel's own moderator contract
+// (read before any plugin registered one), so what a moderator omits and
+// gets is the same in this suite as on an instance without a descriptor from
+// a plugin; what changes is WHO delivers the blueprint, which is what the
+// execution authorization asks.
+const MODERATOR_CONTRACT = getBlueprint(MODERATOR_BLUEPRINT)!;
+const ENGINE_BLUEPRINT = {
+  id: MODERATOR_BLUEPRINT,
+  omits: [...MODERATOR_CONTRACT.omits],
+  adds: [...(MODERATOR_CONTRACT.adds ?? [])],
+  requires: [...(MODERATOR_CONTRACT.requires ?? [])],
+  noun: MODERATOR_CONTRACT.noun,
+  ...(MODERATOR_CONTRACT.omissionReasons ? { omissionReasons: MODERATOR_CONTRACT.omissionReasons } : {}),
+};
+
+const PROVIDES: Record<string, { kind: string; provides: string[]; blueprint?: typeof ENGINE_BLUEPRINT }> = {
+  [ENGINE_PLUGIN]: { kind: 'blueprint', blueprint: ENGINE_BLUEPRINT, provides: [MODERATION_ENGINE_CAPABILITY] },
+  [BUSINESS_PLUGIN]: { kind: 'integration', provides: ['crm@1'] },
+};
+
+// The blueprint descriptors are one registry per process, so one sync serves
+// every kernel a test file boots (a restart, a second machine). It follows
+// the kernel booted last; two kernels that run side by side have the same
+// plugins installed.
+const blueprintSources: { current: () => ModerationEngineSources; pool?: Pool } = {
+  current: () => ({ installedRegistry: undefined, catalog: undefined }),
+};
+const blueprintRegistry = createBlueprintRegistrySync({
+  sources: () => blueprintSources.current(),
+  register: registerBlueprint,
+  rows: () => blueprintSources.pool,
+});
+
+/** Budget and deadline of the scopes the fixture engine opens: wide enough
+ *  that no test runs into them by accident. */
+const FIXTURE_BUDGET = { actions: 50, modelCalls: 50 };
+const FIXTURE_DEADLINE_MS = 24 * 3_600_000;
+
+export async function bootModeratorKernel(options: HarnessOptions): Promise<ModeratorKernel> {
+  const { pool } = options;
+  const logs: string[] = [];
+  const log = (m: string): void => void logs.push(m);
+  const kernel = {
+    installed: [...(options.installed ?? [ENGINE_PLUGIN, BUSINESS_PLUGIN])],
+    statuses: { ...(options.statuses ?? {}) } as Record<string, string>,
+    /** What the engine plugin reports about itself; `undefined` = nothing. */
+    engineState: { pluginId: ENGINE_PLUGIN, version: '1.0.0', available: true } as unknown,
+  };
+
+  const engineSources = (): ModerationEngineSources => ({
+    installedRegistry: {
+      list: () => kernel.installed.map((id) => ({ id, status: kernel.statuses[id] ?? 'active' })),
+    } as never,
+    catalog: {
+      get: (id: string) => (PROVIDES[id] ? { plugin: { ...PROVIDES[id], id } } : undefined),
+    } as never,
+  });
+
+  const services = new ServiceRegistry();
+  const runtimeLookup = (): ModeratorRuntimeLookup =>
+    services.get<ModeratorRuntimeLookup>(MODERATOR_CHATS_SERVICE)!;
+  const store = new ConfigStore(pool);
+  const nativeTools = new NativeToolRegistry();
+  const model = scriptedModel();
+
+  const deps = {
+    provider: model.provider,
+    knowledgeGraph: {},
+    memoryStore: {},
+    entityRefBus: new EntityRefBus({}),
+    nativeToolRegistry: nativeTools,
+    nudgeRegistry: new InMemoryNudgeRegistry(),
+    responseGuard: () => undefined,
+    privacyShield: () => undefined,
+    assistantIdentity: 'You are the platform assistant.',
+    isEngineDrivenChat: (slug: string, channelType: string, chatId: string) =>
+      runtimeLookup().isEngineDriven(slug, channelType, chatId),
+    isModerationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
+    // ADR 0447 rule 2 — the agents this registry builds are kernel-built holders.
+    markKernelBuilt,
+  } as unknown as AgentRuntimeDeps;
+  const registry = new AgentRuntimeRegistry(store, deps, {
+    defaultRuntimeConfig: { model: 'm', maxTokens: 512, maxToolIterations: 6 },
+    pluginLookup: {
+      isMultiInstance: () => true,
+      isInstalled: (id: string) => kernel.installed.includes(id),
+      moderatorGrantable: () => moderatorGrantablePluginIds(engineSources()),
+    },
+  });
+  // An installed blueprint plugin registers the blueprint it delivers, before
+  // any agent of it is built.
+  blueprintSources.current = engineSources;
+  blueprintSources.pool = pool;
+  await blueprintRegistry.sync();
+  await registry.start();
+  const getRegistry = (): AgentRuntimeRegistry => registry;
+
+  // ── channel-side registries and hubs ─────────────────────────────────────
+  const eventHub = new ChatEventHub();
+  const invites = new ObservedChatInvites({});
+  invites.attach(eventHub);
+  const rosters = new ChatRosterRegistry();
+  const targetedProviders = new TargetedSendRegistry();
+  const chatProviders = new ChatSendRegistry();
+  const readinessProviders = new ChannelProviderRegistry<ChannelReadinessProvider>('readiness');
+  const meetingSources = new ChannelProviderRegistry<MeetingSourceProvider>('meetingSource');
+
+  // A holder: the services wired first ask for the message hub lazily.
+  const wiring: { messages?: ChatMessagesWiring } = {};
+  services.provide(
+    MODERATOR_CHATS_SERVICE,
+    createModeratorRuntimeLookup({
+      getRegistry,
+      getMessages: () => wiring.messages?.hub,
+      engineSources,
+      reportedEngineState: () => kernel.engineState,
+    }),
+  );
+  const capabilityHub = wireSessionCapabilities({
+    serviceRegistry: services,
+    readiness: readinessProviders,
+    meetingSources,
+    getRegistry,
+    getMessages: () => wiring.messages?.hub,
+    engineSources,
+    log,
+  });
+  // Execution scopes and reservations, wired as the kernel's boot wires them:
+  // what a process may read follows them at once.
+  const execution = wireExecutionAuthorization({
+    pool,
+    serviceRegistry: services,
+    getRegistry,
+    configuringMaxHours: 72,
+    sweepIntervalMs: 3_600_000,
+    onAccessChanged: () => {
+      void wiring.messages?.reconcileNow().catch((err: unknown) => {
+        log(`[chat-messages] reconcile after an access change failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    },
+    log,
+  });
+  const messagesWiring = await wireChatMessages({
+    pool,
+    serviceRegistry: services,
+    getRegistry,
+    invites,
+    engineSources,
+    getConfigStore: () => store,
+    listen: options.listen ?? false,
+    reconcileIntervalMs: 3_600_000,
+    checkReadiness: (type, chat, key) => capabilityHub.checkIdentity(type, chat, key),
+    graceMs: options.graceMs ?? 60_000,
+    maxAgeDays: 30,
+    purgeIntervalMs: 3_600_000,
+    processAccess: (process) => execution.store.processAccess(process),
+    log,
+  });
+  wiring.messages = messagesWiring;
+  publishAgentTurnService({
+    engineTurns: runAsEngineTurn,
+    serviceRegistry: services,
+    getRegistry,
+    messages: messagesWiring.hub,
+    engineSources,
+    executionFor: (pluginId) => execution.serviceFor(pluginId),
+    maxTurnsPerMinute: 60,
+    log,
+  });
+  const ownBot = {
+    identityFor: (slug: string, channelType: string) => registry.botFor(slug, channelType),
+    subscriptions: messagesWiring.hub,
+    blueprintAddsOwnBotSend: (slug: string) => blueprintAdds(registry.get(slug)?.agent, 'own_bot_send'),
+    getRoster: (channelType: string, chatId: string) => rosters.getRoster(channelType, chatId),
+  };
+  publishSendServices({
+    serviceRegistry: services,
+    targeted: createTargetedDeliveryService({ providers: targetedProviders, ownBot, log }),
+    chat: createChatSendService({ providers: chatProviders, ownBot, log }),
+    scoped: {
+      executionFor: (pluginId) => execution.serviceFor(pluginId),
+      direct: { providers: targetedProviders, ownBot, log },
+      messages: () => messagesWiring.hub,
+      readiness: (request) => capabilityHub.check(request),
+      log,
+    },
+  });
+
+  const core = createCoreApi({
+    dispatcher: {} as never,
+    routes: {} as never,
+    rosterRegistry: rosters,
+    targetedSends: targetedProviders,
+    chatEvents: eventHub,
+    chatSends: chatProviders,
+    chatMessages: messagesWiring.hub,
+    readinessProviders,
+    meetingSources,
+    sessionCapabilities: capabilityHub,
+  });
+
+  // ── the simulated channel plugs in through CoreApi, like a real one ──────
+  const channel: SimulatedChannel = {
+    core,
+    sent: [],
+    rosters: new Map(),
+    readiness: undefined,
+    nextOutcome: undefined,
+    botAdded(chatId: string): void {
+      core.emitChatEvent!({
+        kind: 'bot_added',
+        channelId: CHANNEL_PLUGIN,
+        channelType: CHANNEL_TYPE,
+        chatId,
+        chatType: 'group',
+        members: [],
+        occurredAt: new Date().toISOString(),
+      });
+    },
+  };
+  let sendSeq = 0;
+  const answer = (): TargetedDeliveryOutcome => {
+    sendSeq += 1;
+    const outcome = channel.nextOutcome ?? { outcome: 'delivered', messageId: `sent-${String(sendSeq)}` };
+    channel.nextOutcome = undefined;
+    return outcome;
+  };
+  core.registerRosterProvider!(CHANNEL_PLUGIN, {
+    channelType: CHANNEL_TYPE,
+    getRoster: (chatId) => Promise.resolve(channel.rosters.get(chatId)),
+  });
+  core.registerReadinessProvider!(CHANNEL_PLUGIN, {
+    channelType: CHANNEL_TYPE,
+    check: () =>
+      Promise.resolve(
+        channel.readiness ?? { ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] },
+      ),
+  });
+  core.registerChatSendProvider!(CHANNEL_PLUGIN, {
+    channelType: CHANNEL_TYPE,
+    supports: { asChannelKey: true, mentions: true, poll: true },
+    sendToChat: (chatId, message, opts) => {
+      channel.sent.push({ kind: 'chat', target: chatId, asChannelKey: opts?.asChannelKey, message });
+      const outcome = answer();
+      return Promise.resolve(
+        outcome.outcome === 'delivered' && message.poll
+          ? { ...outcome, cardMessageId: `card-of-${outcome.messageId ?? ''}` }
+          : outcome,
+      );
+    },
+  });
+  core.registerTargetedSendProvider!(CHANNEL_PLUGIN, {
+    channelType: CHANNEL_TYPE,
+    supports: { asChannelKey: true },
+    sendToUser: (target, message, opts) => {
+      channel.sent.push({
+        kind: 'direct',
+        target: target.principalId,
+        asChannelKey: opts?.asChannelKey,
+        message,
+        userRef: target.userRef,
+      });
+      return Promise.resolve(answer());
+    },
+  });
+
+  // ── the fixture engine: only the service registry, as itself ─────────────
+  // Every service is the one the kernel provides under its versioned name,
+  // asked for as the plugin: nothing here is built by hand.
+  const servicesFor = (pluginId: string): PluginServices => {
+    const as = { agentId: pluginId, pluginId };
+    return {
+      execution: services.get<ExecutionAuthorizationService>(EXECUTION_AUTHORIZATION_SERVICE_NAME, as)!,
+      messages: services.get<ProcessChatMessagesService>(CHAT_MESSAGES_V2_SERVICE_NAME, as)!,
+      agentTurn: services.get<ScopedAgentTurnService>(AGENT_TURN_V2_SERVICE_NAME, as)!,
+      chatSend: services.get<ScopedChatSendService>(CHAT_SEND_V2_SERVICE_NAME, as)!,
+      targetedSend: services.get<TargetedSendService>('targetedSend', as)!,
+    };
+  };
+  const caller = { agentId: ENGINE_PLUGIN, pluginId: ENGINE_PLUGIN };
+  const own = servicesFor(ENGINE_PLUGIN);
+  // A process as an engine starts one: `configuring` with the chat as
+  // its home (that takes the chat's reservation), then `active` with
+  // the chat as the target it may post to.
+  const openProcess = async (
+    agentSlug: string,
+    chatId: string,
+    channelType = CHANNEL_TYPE,
+  ): Promise<FixtureProcess> => {
+    const processId = `moderation-${randomUUID()}`;
+    const home = { channelType, chatId };
+    const configuring = await own.execution.openScope({
+      agentSlug,
+      processId,
+      kind: 'configuring',
+      budget: FIXTURE_BUDGET,
+      home,
+    });
+    if (configuring.outcome !== 'opened') {
+      throw new Error(`the configuring scope was refused: ${configuring.code}: ${configuring.message}`);
+    }
+    const active = await own.execution.openScope({
+      agentSlug,
+      processId,
+      kind: 'active',
+      deadline: new Date(Date.now() + FIXTURE_DEADLINE_MS).toISOString(),
+      budget: FIXTURE_BUDGET,
+      targets: [{ kind: 'chat', ...home }],
+    });
+    if (active.outcome !== 'opened') {
+      throw new Error(`the active scope was refused: ${active.code}: ${active.message}`);
+    }
+    return {
+      processId,
+      scopeId: active.scope.id,
+      scope: { agentSlug, channelType, chatId, processId },
+      authorization: {
+        scopeId: active.scope.id,
+        processId,
+        phase: 'active',
+        purpose: 'moderation',
+        emission: 'template',
+      },
+    };
+  };
+  const engine: FixtureEngine = {
+    pluginId: ENGINE_PLUGIN,
+    ...own,
+    readiness: services.get<ChannelReadinessService>(CHANNEL_READINESS_SERVICE_NAME, caller)!,
+    capabilities: services.get<SessionCapabilitiesService>(SESSION_CAPABILITIES_SERVICE_NAME, caller)!,
+    toolCalls: [],
+    started: [],
+    openProcess,
+  };
+  const registerTool = (
+    name: string,
+    owner: string,
+    run: (input: unknown, context: NativeToolCallContext | undefined) => Promise<string>,
+  ): void => {
+    nativeTools.register(name, {
+      spec: { name, description: name, input_schema: { type: 'object', properties: {} } },
+      handler: run,
+      agentId: owner,
+      domain: 'fixture',
+    } as never);
+  };
+  // `moderation_start` does what an engine does on first contact: it takes
+  // the chat from the kernel's context, never from its input.
+  registerTool('moderation_start', ENGINE_PLUGIN, async (input, context) => {
+    engine.toolCalls.push({ tool: 'moderation_start', input, context });
+    if (!context?.agentSlug || !context.channelType || !context.chatId) {
+      return 'Error: no chat in the tool call context';
+    }
+    let process: FixtureProcess;
+    try {
+      process = await openProcess(context.agentSlug, context.chatId, context.channelType);
+    } catch (err) {
+      return `Error: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    const outcome = await engine.messages.subscribe(process.scope, { mode: 'all' });
+    if (outcome.outcome !== 'subscribed') return `Error: ${outcome.code}: ${outcome.message}`;
+    engine.started.push(process);
+    return 'moderation started';
+  });
+  registerTool('record_contribution', ENGINE_PLUGIN, async (input, context) => {
+    engine.toolCalls.push({ tool: 'record_contribution', input, context });
+    return 'recorded';
+  });
+  registerTool('crm_lookup', BUSINESS_PLUGIN, async () => 'customer data');
+
+  // ── administrator routes over HTTP ────────────────────────────────────────────
+  const graph = new AgentGraphStore(pool);
+  const app = express();
+  app.use(express.json());
+  app.use(signedInAs());
+  app.use(
+    '/agents',
+    createAdminAgentsRouter({
+      getConfigStore: () => store,
+      getRegistry,
+      getChatSessionStore: () => undefined,
+      getInstalledRegistry: () => engineSources().installedRegistry as never,
+      getPluginCatalog: () => engineSources().catalog as never,
+        getModerationEngineState: () => kernel.engineState,
+    }),
+  );
+  app.use(
+    '/builder',
+    createAgentBuilderRouter({ getConfigStore: () => store, getGraphStore: () => graph, getRegistry, markKernelBuilt }),
+  );
+  // #2055 — the default-agent table replaced `PUT /agents/fallback`.
+  app.use(
+    '/default-agents',
+    createAdminDefaultAgentsRouter({ getConfigStore: () => store, getRegistry }),
+  );
+  const server: Server = await listenLoopback(app);
+  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+
+  // What takes an agent out of service, as the kernel composes it. The fixture
+  // engine has no process service of its own, so the kernel's part is all
+  // there is: the agent's subscriptions end and its scopes are revoked.
+  // Criterion 37 — owed `system` notices go through the channel's shared bot.
+  const notices = createSystemNoticeOutbox({
+    pool: () => pool,
+    send: async (channelType, chatId, message) => {
+      const provider = chatProviders.get(channelType);
+      if (!provider) return { delivered: false, reason: `no chat sender for '${channelType}'`, deferred: true };
+      const out = await provider.sendToChat(chatId, message);
+      return out.outcome === 'delivered' ? { delivered: true } : { delivered: false, reason: `${out.code}: ${out.message}` };
+    },
+    locale: () => 'de',
+    log,
+  });
+  const processHolder: { current: BlueprintProcessesService | undefined } = { current: undefined };
+  const endOfService = createAgentEndOfService({
+    processesFor: (blueprintId) => (blueprintId === MODERATOR_BLUEPRINT ? processHolder.current : undefined),
+    endSubscriptionsOf: (agentSlug, reason) => messagesWiring.hub.endAllOf(agentSlug, reason),
+    revokeExecution: async (agentId, reason) => {
+      const revoked = await execution.store.revokeAll({ agentId }, reason);
+      return { scopesEnded: revoked.scopes.length, reservationsReleased: revoked.reservations };
+    },
+    emitSystemNotice: (notice) => notices.emit(notice),
+    processTimeoutMs: 2_000,
+    log,
+  });
+
+  return {
+    store,
+    registry,
+    services,
+    nativeTools,
+    model,
+    channel,
+    engine,
+    messagesWiring,
+    execution,
+    logs,
+    notices,
+    get processes(): BlueprintProcessesService | undefined {
+      return processHolder.current;
+    },
+    set processes(next: BlueprintProcessesService | undefined) {
+      processHolder.current = next;
+    },
+    get installed(): string[] {
+      return kernel.installed;
+    },
+    set installed(next: string[]) {
+      kernel.installed = next;
+    },
+    setStatus(pluginId: string, status: string): void {
+      kernel.statuses[pluginId] = status;
+    },
+    setEngineState(state: unknown): void {
+      kernel.engineState = state;
+    },
+    servicesAs: servicesFor,
+    async provisionIdentity(agentSlug, appId) {
+      const agent = await store.getAgentBySlug(agentSlug);
+      if (!agent) throw new Error(`no agent ${agentSlug}`);
+      await pool.query(
+        `INSERT INTO agent_teams_identities (agent_id, bot_slug, display_name, state, app_id)
+         VALUES ($1, $2, $2, 'installed', $3)
+         ON CONFLICT (agent_id) DO UPDATE SET app_id = EXCLUDED.app_id`,
+        [agent.id, agentSlug, appId],
+      );
+      await registry.reload();
+      return `28:${appId.toLowerCase()}`;
+    },
+    async api(method, path, body) {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      const text = await res.text();
+      let json: Record<string, unknown>;
+      try {
+        json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      } catch {
+        json = { raw: text };
+      }
+      return { status: res.status, json };
+    },
+    async propagateInstall() {
+      await blueprintRegistry.sync();
+      const changed = await attachEngineToModerators(store, engineSources(), log);
+      if (changed.length > 0) await registry.reload();
+    },
+    async uninstall(pluginId, opts) {
+      await guardBlueprintPluginUninstall(pluginId, {
+        sources: engineSources,
+        agents: () => ({
+          list: () => store.listAgents(),
+          disable: async (id) => {
+            await store.updateAgent(id, { status: 'disabled' });
+          },
+        }),
+        endOfService,
+        reload: () => registry.reload(),
+        revokeExecutionOfPlugin: async (id, reason) => ({
+          scopesEnded: (await execution.store.revokeAll({ pluginId: id }, reason)).scopes.length,
+        }),
+        log,
+      });
+      try {
+        await opts?.onUninstall?.();
+      } catch (err) {
+        log(`[install] onUninstall hook failed for ${pluginId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      kernel.installed = kernel.installed.filter((id) => id !== pluginId);
+      await blueprintRegistry.sync();
+      await messagesWiring.reconcileNow();
+    },
+    async stop() {
+      notices.stop();
+      await notices.drain();
+      execution.stop();
+      await messagesWiring.stop();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}

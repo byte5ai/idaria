@@ -1,0 +1,502 @@
+/**
+ * Channel readiness, meeting sources, session capabilities and meeting
+ * lifecycle events (#2043, #2077) — the kernel side.
+ */
+
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
+
+import type {
+  ChannelReadinessProvider,
+  MeetingSourceProvider,
+  SessionEvent,
+} from '@idaria/channel-sdk';
+import type {
+  ChannelReadinessReport,
+  SessionCapabilitySnapshot,
+  SessionEventRecord,
+} from '@idaria/plugin-api';
+
+import { createCoreApi } from '../src/channels/coreApi.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
+import { SessionCapabilityHub } from '../src/channels/sessionCapabilities/hub.js';
+import { ChannelProviderRegistry } from '../src/channels/sessionCapabilities/providerRegistry.js';
+import {
+  createChannelReadinessService,
+  createSessionCapabilitiesService,
+} from '../src/channels/sessionCapabilities/services.js';
+import {
+  CHAT,
+  ENGINE,
+  hubFixture,
+  MARA_KEY,
+  readAll,
+} from './_helpers/chatMessagesFixture.js';
+
+const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
+const READY: ChannelReadinessReport = {
+  ready: true,
+  installed: true,
+  canReadAllMessages: true,
+  canPost: true,
+  missing: [],
+};
+
+async function setup() {
+  const messages = hubFixture(new InMemoryChatMessageStore());
+  const readiness = new ChannelProviderRegistry<ChannelReadinessProvider>('readiness');
+  const meetingSources = new ChannelProviderRegistry<MeetingSourceProvider>('meetingSource');
+  const logs: string[] = [];
+  const hub = new SessionCapabilityHub({
+    readiness,
+    meetingSources,
+    identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : slug === 'nora' ? { channelKey: '28:bbbb-nora' } : undefined),
+    subscriptionsIn: (type, chat) => messages.hub.subscriptionsIn(type, chat),
+    principalOf: (user) => `user:${user.id.toLowerCase()}`,
+    now: () => new Date('2026-11-18T09:00:00.000Z'),
+    log: (m) => logs.push(m),
+  });
+  return { messages, readiness, meetingSources, hub, logs };
+}
+
+const request = { agentSlug: 'mara', channelType: 'teams', chatId: CHAT };
+
+describe('provider registries', () => {
+  it('one provider per channel type, owned by its channel, dropped on deactivate', () => {
+    const registry = new ChannelProviderRegistry<ChannelReadinessProvider>('readiness');
+    const first: ChannelReadinessProvider = { channelType: 'teams', check: () => Promise.resolve(READY) };
+    const second: ChannelReadinessProvider = { channelType: 'teams', check: () => Promise.resolve(READY) };
+    registry.register('@idaria/channel-teams', first);
+    registry.register('@idaria/channel-teams', second); // own replace is fine
+    assert.equal(registry.get('teams'), second);
+    assert.throws(() => registry.register('@acme/fake-teams', first), /already owned by channel '@idaria\/channel-teams'/);
+    registry.unregisterChannel('@acme/fake-teams');
+    assert.deepEqual(registry.types(), ['teams']);
+    registry.unregisterChannel('@idaria/channel-teams');
+    assert.equal(registry.get('teams'), undefined);
+  });
+
+  it('CoreApi offers the register and emit methods only when wired', async () => {
+    const base = { dispatcher: {} as never, routes: {} as never };
+    const bare = createCoreApi(base);
+    assert.equal(bare.registerReadinessProvider, undefined);
+    assert.equal(bare.registerMeetingSourceProvider, undefined);
+    assert.equal(bare.emitSessionCapabilities, undefined);
+    assert.equal(bare.emitSessionEvent, undefined);
+    const s = await setup();
+    const api = createCoreApi({
+      ...base,
+      readinessProviders: s.readiness,
+      meetingSources: s.meetingSources,
+      sessionCapabilities: s.hub,
+    });
+    api.registerReadinessProvider!('@idaria/channel-teams', { channelType: 'teams', check: () => Promise.resolve(READY) });
+    api.registerMeetingSourceProvider!('@idaria/channel-teams', { channelType: 'teams', snapshot: () => Promise.resolve(undefined) });
+    assert.deepEqual(s.readiness.types(), ['teams']);
+    assert.deepEqual(s.meetingSources.types(), ['teams']);
+    assert.doesNotThrow(() => api.emitSessionCapabilities!(null as never));
+    assert.doesNotThrow(() => api.emitSessionEvent!({} as never));
+  });
+});
+
+describe('channel readiness', () => {
+  it('asks the provider as the agent own identity and returns its report', async () => {
+    const s = await setup();
+    const asked: unknown[] = [];
+    const report: ChannelReadinessReport = {
+      ready: false,
+      installed: true,
+      canReadAllMessages: false,
+      canPost: true,
+      missing: [{ code: 'consent_missing', message: 'ChatMessage.Read.Chat is not granted in this chat' }],
+    };
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: (chatId, opts) => {
+        asked.push([chatId, opts]);
+        return Promise.resolve(report);
+      },
+    });
+    assert.deepEqual(await s.hub.check(request), report);
+    assert.deepEqual(asked, [[CHAT, { asChannelKey: MARA_KEY }]]);
+  });
+
+  it('#2043 D13 — a refused check logs its cause and the id it asked about, once', async () => {
+    // At the rollout the provider answered "cannot post" for an id that was
+    // not a chat id (Graph 400), and nothing anywhere said so.
+    const s = await setup();
+    const asked = '28:6e7d5e84-0000-4000-8000-000000000000-19:meeting_x@thread.v2';
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: () =>
+        Promise.resolve({
+          ready: false,
+          installed: false,
+          canReadAllMessages: false,
+          canPost: false,
+          missing: [{ code: 'cannot_post', message: 'Graph 400: no chat reference for this id' }],
+        }),
+    });
+    await s.hub.check({ ...request, chatId: asked });
+    await s.hub.check({ ...request, chatId: asked });
+    const lines = s.logs.filter((line) => line.startsWith('[readiness]'));
+    assert.equal(lines.length, 1, 'once, not on every check');
+    assert.ok(String(lines[0]).includes(`'${asked}'`), String(lines[0]));
+    assert.match(lines[0] ?? '', /cannot_post: Graph 400: no chat reference for this id/);
+    // Another chat, or another cause, is another line; a ready check logs nothing.
+    await s.hub.check(request);
+    assert.equal(s.logs.filter((line) => line.startsWith('[readiness]')).length, 2);
+  });
+
+  it('no identity, no provider, and a throwing provider are each stated honestly', async () => {
+    const s = await setup();
+    const none = await s.hub.check({ ...request, agentSlug: 'ida' });
+    assert.deepEqual([none.ready, none.missing[0]!.code], [false, 'no_identity']);
+    // No provider: the channel never declared that it delivers every message.
+    const undeclared = await s.hub.check(request);
+    assert.equal(undeclared.ready, false);
+    assert.equal(undeclared.missing[0]!.code, 'unsupported_chat');
+    assert.match(undeclared.missing[0]!.message, /does not declare delivery of all messages/);
+    assert.equal(await s.hub.checkIdentity('teams', CHAT, MARA_KEY), undefined);
+    s.readiness.register('c', { channelType: 'teams', check: () => Promise.reject(new Error('503 from Graph')) });
+    const failed = await s.hub.check(request);
+    assert.equal(failed.ready, false);
+    // ADR-0406 — a throw is logged, never quoted.
+    assert.equal(failed.missing.length, 1);
+    assert.equal(failed.missing[0]!.code, 'graph_error');
+    assert.doesNotMatch(failed.missing[0]!.message, /503 from Graph/);
+    assert.ok(s.logs.some((line) => line.includes('503 from Graph')), 'the server log keeps the original');
+  });
+
+  it('bounds a readiness report and a consent repair failure (ADR-0406)', async () => {
+    const s = await setup();
+    const MARKER = 'sk-MARKER-READY';
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: async () =>
+        ({
+          ready: false,
+          installed: true,
+          canReadAllMessages: false,
+          canPost: true,
+          missing: [
+            { code: 'consent_missing', message: `see https://graph.example.invalid/?token=${MARKER}` },
+            { code: `xoxb-${MARKER}`, message: 'consent is missing in this chat' },
+            null,
+          ],
+          extra: MARKER,
+        }) as never,
+      repairConsent: async () => ({ outcome: 'failed', code: 'graph_forbidden', message: `{"error":"${MARKER}"}` }),
+    });
+    const report = await s.hub.check(request);
+    assert.ok(!JSON.stringify(report).includes(MARKER), JSON.stringify(report));
+    assert.deepEqual(report.missing, [
+      { code: 'consent_missing', message: 'the channel reported consent_missing' },
+      { code: 'channel_error', message: 'consent is missing in this chat' },
+    ]);
+    const repair = await s.hub.repairConsent(request);
+    assert.deepEqual(repair, { outcome: 'failed', code: 'graph_forbidden', message: 'the channel reported graph_forbidden' });
+  });
+
+  it('never quotes a consent repair that throws (ADR-0406)', async () => {
+    const s = await setup();
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: async () => ({ ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] }),
+      repairConsent: () => Promise.reject(new Error('MARKER-REPAIR')),
+    });
+    const repair = await s.hub.repairConsent(request);
+    assert.equal(repair.outcome, 'failed');
+    assert.ok(!JSON.stringify(repair).includes('MARKER-REPAIR'));
+  });
+
+  it('the readiness report decides a message subscription', async () => {
+    const s = await setup();
+    s.messages.readiness = {
+      ready: false,
+      installed: true,
+      canReadAllMessages: false,
+      canPost: true,
+      missing: [{ code: 'graph_forbidden', message: 'the instance app may not read installations' }],
+    };
+    const refused = await readAll(s.messages, 'mara');
+    assert.equal(refused.outcome === 'refused' && refused.code, 'not_ready');
+    assert.match(refused.outcome === 'refused' ? refused.message : '', /graph_forbidden: the instance app may not read installations/);
+  });
+
+  it('repairConsent passes through, and says so when the channel has none', async () => {
+    const s = await setup();
+    const unsupported = await s.hub.repairConsent(request);
+    assert.deepEqual([unsupported.outcome, unsupported.outcome === 'failed' && unsupported.code], ['failed', 'unsupported']);
+    const noIdentity = await s.hub.repairConsent({ ...request, agentSlug: 'ida' });
+    assert.equal(noIdentity.outcome === 'failed' && noIdentity.code, 'no_identity');
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: () => Promise.resolve(READY),
+      repairConsent: (chatId, opts) =>
+        Promise.resolve(
+          chatId === CHAT && opts.asChannelKey === MARA_KEY
+            ? { outcome: 'upgraded', installationId: 'inst-1', permissions: ['ChatMessage.Read.Chat'] }
+            : {
+                outcome: 'failed',
+                code: 'graph_forbidden',
+                message: 'AppCatalog.ReadWrite.All is not granted to the instance app',
+              },
+        ),
+    });
+    assert.deepEqual(await s.hub.repairConsent(request), {
+      outcome: 'upgraded',
+      installationId: 'inst-1',
+      permissions: ['ChatMessage.Read.Chat'],
+    });
+    // A missing Graph permission comes back as a clean reason.
+    assert.deepEqual(await s.hub.repairConsent({ ...request, chatId: '19:other@thread.v2' }), {
+      outcome: 'failed',
+      code: 'graph_forbidden',
+      message: 'AppCatalog.ReadWrite.All is not granted to the instance app',
+    });
+  });
+});
+
+describe('session capabilities', () => {
+  const online: SessionCapabilitySnapshot = {
+    channelType: 'teams',
+    chatId: CHAT,
+    modality: 'online',
+    inputs: ['text', 'message_edits', 'card_answers'],
+    outputs: ['text', 'mentions', 'cards', 'polls', 'private_messages'],
+    capturedAt: '2026-11-18T09:30:00.000Z',
+  };
+
+  it('reports the chat baseline without a meeting source, and when the source knows nothing', async () => {
+    const s = await setup();
+    const baseline = {
+      channelType: 'teams',
+      chatId: CHAT,
+      modality: 'chat',
+      inputs: ['text'],
+      outputs: ['text'],
+      capturedAt: '2026-11-18T09:00:00.000Z',
+    };
+    assert.deepEqual(await s.hub.getSnapshot(request), baseline);
+    const asked: unknown[] = [];
+    s.meetingSources.register('c', {
+      channelType: 'teams',
+      snapshot: (chatId, opts) => {
+        asked.push([chatId, opts]);
+        if (chatId === 'boom') return Promise.reject(new Error('graph down'));
+        return Promise.resolve(chatId === CHAT ? online : undefined);
+      },
+    });
+    assert.deepEqual(await s.hub.getSnapshot({ ...request, sessionRef: 'meeting-1' }), online);
+    assert.deepEqual(asked[0], [CHAT, { asChannelKey: MARA_KEY, sessionRef: 'meeting-1' }]);
+    assert.deepEqual(await s.hub.getSnapshot({ ...request, chatId: '19:unknown@thread.v2' }), {
+      ...baseline,
+      chatId: '19:unknown@thread.v2',
+    });
+    assert.equal((await s.hub.getSnapshot({ ...request, chatId: 'boom' })).modality, 'chat');
+  });
+
+  it('pushes a changed snapshot only to the engine that moderates the chat', async () => {
+    const s = await setup();
+    const got: string[] = [];
+    s.hub.onSnapshot('mara', ENGINE, (snap) => void got.push(`mara:${snap.modality}`));
+    s.hub.onSnapshot('nora', ENGINE, (snap) => void got.push(`nora:${snap.modality}`));
+    s.hub.onSnapshot('mara', '@acme/snoop', () => void got.push('snoop'));
+    s.hub.emitSnapshot(online);
+    await flush();
+    assert.deepEqual(got, [], 'nobody is subscribed yet');
+    await readAll(s.messages, 'mara');
+    s.hub.emitSnapshot(online);
+    s.hub.emitSnapshot({ ...online, chatId: '19:other@thread.v2' });
+    await flush();
+    assert.deepEqual(got, ['mara:online']);
+  });
+});
+
+describe('session events (meeting lifecycle)', () => {
+  const event = (over: Partial<SessionEvent> = {}): SessionEvent => ({
+    channelId: '@idaria/channel-teams',
+    channelType: 'teams',
+    chatId: CHAT,
+    sessionRef: 'meeting-1',
+    kind: 'session_started',
+    occurredAt: '2026-11-18T10:00:00Z',
+    ...over,
+  });
+
+  it('delivers only where the engine holds a subscription, with principal ids, once per platform event', async () => {
+    const s = await setup();
+    const got: SessionEventRecord[] = [];
+    const foreign: SessionEventRecord[] = [];
+    s.hub.onSessionEvent('mara', ENGINE, (e) => void got.push(e));
+    s.hub.onSessionEvent('nora', ENGINE, (e) => void foreign.push(e));
+    s.hub.onSessionEvent('mara', '@acme/snoop', (e) => void foreign.push(e));
+
+    s.hub.emitSessionEvent(event()); // emitted for every meeting, subscribed or not
+    await flush();
+    assert.deepEqual(got, [], 'dropped: no subscription');
+
+    await readAll(s.messages, 'mara');
+    const joined = event({
+      kind: 'participant_joined',
+      occurredAt: '2026-11-18T10:01:00Z',
+      participants: [
+        { kind: 'teams-aad', id: 'AAD-Anna', displayName: 'Anna Köhler' },
+        { kind: 'teams-aad', id: '' } as never,
+      ],
+    });
+    s.hub.emitSessionEvent(event());
+    s.hub.emitSessionEvent(event()); // the second bot in the chat reports the same start
+    s.hub.emitSessionEvent(joined);
+    s.hub.emitSessionEvent({ ...joined });
+    s.hub.emitSessionEvent(event({ chatId: '19:other@thread.v2' }));
+    s.hub.emitSessionEvent(event({ kind: 'session_ended', occurredAt: '2026-11-18T11:00:00Z', participants: [{ kind: 'teams-aad', id: 'x' }] }));
+    await flush();
+    assert.deepEqual(got, [
+      {
+        channelType: 'teams',
+        chatId: CHAT,
+        sessionRef: 'meeting-1',
+        kind: 'session_started',
+        occurredAt: '2026-11-18T10:00:00.000Z',
+      },
+      {
+        channelType: 'teams',
+        chatId: CHAT,
+        sessionRef: 'meeting-1',
+        kind: 'participant_joined',
+        participants: [
+          { kind: 'teams-aad', id: 'AAD-Anna', displayName: 'Anna Köhler', principalId: 'user:aad-anna' },
+        ],
+        occurredAt: '2026-11-18T10:01:00.000Z',
+      },
+      {
+        channelType: 'teams',
+        chatId: CHAT,
+        sessionRef: 'meeting-1',
+        kind: 'session_ended',
+        occurredAt: '2026-11-18T11:00:00.000Z',
+      },
+    ]);
+    assert.deepEqual(foreign, []);
+  });
+
+  it('drops malformed events and survives a failing handler', async () => {
+    const s = await setup();
+    await readAll(s.messages, 'mara');
+    const got: SessionEventRecord[] = [];
+    s.hub.onSessionEvent('mara', ENGINE, () => {
+      throw new Error('engine hiccup');
+    });
+    const dispose = s.hub.onSessionEvent('mara', ENGINE, (e) => void got.push(e));
+    for (const bad of [
+      event({ kind: 'meeting_paused' as never }),
+      event({ sessionRef: '' }),
+      event({ occurredAt: 'soon' }),
+      null as never,
+    ]) {
+      s.hub.emitSessionEvent(bad);
+    }
+    s.hub.emitSessionEvent(event());
+    await flush();
+    await flush();
+    assert.equal(got.length, 1);
+    assert.equal(s.logs.filter((l) => /dropped an invalid session event/.test(l)).length, 4);
+    assert.ok(s.logs.some((l) => /session event handler for 'mara' failed: engine hiccup/.test(l)));
+    dispose();
+    s.hub.emitSessionEvent(event({ occurredAt: '2026-11-18T12:00:00Z' }));
+    await flush();
+    assert.equal(got.length, 1);
+  });
+});
+
+describe('plugin-facing services', () => {
+  it('answer the moderation engine only', async () => {
+    const s = await setup();
+    await readAll(s.messages, 'mara');
+    s.readiness.register('c', { channelType: 'teams', check: () => Promise.resolve(READY) });
+    const engine = { callerPluginId: ENGINE, isEngine: () => true, isBoundModerator: (slug: string) => slug === 'mara' };
+    const other = { callerPluginId: '@acme/crm', isEngine: () => false, isBoundModerator: () => true };
+    assert.deepEqual(await createChannelReadinessService(s.hub, engine).check(request), READY);
+    const refused = await createChannelReadinessService(s.hub, other).check(request);
+    assert.equal(refused.ready, false);
+    const repair = await createChannelReadinessService(s.hub, other).repairConsent!(request);
+    assert.equal(repair.outcome === 'failed' && repair.code, 'unsupported');
+
+    const got: string[] = [];
+    createSessionCapabilitiesService(s.hub, engine).onSessionEvent!('mara', (e) => void got.push(`engine:${e.kind}`));
+    createSessionCapabilitiesService(s.hub, other).onSessionEvent!('mara', (e) => void got.push(`other:${e.kind}`));
+    createSessionCapabilitiesService(s.hub, other).onChange('mara', () => void got.push('other:snapshot'));
+    s.hub.emitSessionEvent({
+      channelId: 'c',
+      channelType: 'teams',
+      chatId: CHAT,
+      sessionRef: 'm',
+      kind: 'session_started',
+      occurredAt: '2026-11-18T10:00:00Z',
+    });
+    await flush();
+    assert.deepEqual(got, ['engine:session_started']);
+    const baseline = await createSessionCapabilitiesService(s.hub, other).getSnapshot(request);
+    assert.deepEqual([baseline.modality, baseline.inputs], ['chat', ['text']]);
+  });
+
+  it('are scoped to a moderator bound to the calling engine, and decided at delivery', async () => {
+    const s = await setup();
+    await readAll(s.messages, 'mara');
+    const asked: string[] = [];
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: (_chat, opts) => {
+        asked.push(`check:${opts.asChannelKey}`);
+        return Promise.resolve(READY);
+      },
+      repairConsent: (_chat, opts) => {
+        asked.push(`repair:${opts.asChannelKey}`);
+        return Promise.resolve({ outcome: 'not_needed' });
+      },
+    });
+    s.meetingSources.register('c', {
+      channelType: 'teams',
+      snapshot: () => {
+        asked.push('snapshot');
+        return Promise.resolve(undefined);
+      },
+    });
+    let bound = new Set(['mara']);
+    const engine = { callerPluginId: ENGINE, isEngine: () => true, isBoundModerator: (slug: string) => bound.has(slug) };
+    const readiness = createChannelReadinessService(s.hub, engine);
+    const capabilities = createSessionCapabilitiesService(s.hub, engine);
+
+    // `nora` has an identity, but is not a moderator this engine runs (a
+    // standard agent's bot, or another engine's moderator).
+    const foreign = { ...request, agentSlug: 'nora' };
+    const check = await readiness.check(foreign);
+    assert.deepEqual([check.ready, check.missing[0]!.message], [false, 'the agent is not a moderator bound to the calling engine']);
+    const repair = await readiness.repairConsent!(foreign);
+    assert.deepEqual([repair.outcome, repair.outcome === 'failed' && repair.code], ['failed', 'unsupported']);
+    assert.equal((await capabilities.getSnapshot(foreign)).modality, 'chat');
+    assert.deepEqual(asked, [], 'the channel was not asked about a foreign bot');
+
+    assert.equal((await readiness.check(request)).ready, true);
+    assert.equal((await readiness.repairConsent!(request)).outcome, 'not_needed');
+    await capabilities.getSnapshot(request);
+    assert.deepEqual(asked, [`check:${MARA_KEY}`, `repair:${MARA_KEY}`, 'snapshot']);
+
+    // Pushes: registered while bound, stopped the moment the binding ends.
+    const got: string[] = [];
+    capabilities.onSessionEvent!('mara', (e) => void got.push(e.occurredAt));
+    const emit = (occurredAt: string): void =>
+      s.hub.emitSessionEvent({ channelId: 'c', channelType: 'teams', chatId: CHAT, sessionRef: 'm', kind: 'session_started', occurredAt });
+    emit('2026-11-18T10:00:00Z');
+    await flush();
+    bound = new Set();
+    emit('2026-11-18T10:01:00Z');
+    await flush();
+    bound = new Set(['mara']);
+    emit('2026-11-18T10:02:00Z');
+    await flush();
+    assert.deepEqual(got, ['2026-11-18T10:00:00.000Z', '2026-11-18T10:02:00.000Z']);
+  });
+});

@@ -8,7 +8,7 @@
 ## Context
 
 A server install gets its two master keys (`VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY`) from its
-platform's secret store and its database from an operator; the desktop app has neither. The
+platform's secret store and its database from an administrator; the desktop app has neither. The
 kernel refuses to boot in production mode without both keys, and replacing them loses the data
 they encrypt. One window with one preload shows three kinds of documents: bundled pages (wizard,
 loading screen), the loopback web UI, and whatever a sign-in redirect lands on, while the

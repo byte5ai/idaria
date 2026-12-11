@@ -184,7 +184,7 @@ const [refute, securityAudit] = await parallel([
         ``,
         `Ignore the acceptance checklist. Check the epic's structural invariants directly:`,
         `- No git credential in any process env, in argv, or in .git/config.`,
-        `- No \`git push\` in the runner path; the middleware applies the reviewed diff server-side.`,
+        `- No \`git push\` in the runner path; the kernel applies the reviewed diff server-side.`,
         `- No \`--force\`; no token with merge or admin scope.`,
         `- Runner tokens stored only as hashes; timing-safe comparison.`,
         `- Every terminal state transition passes through the subsystem's single finalizer.`,
