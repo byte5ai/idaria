@@ -32,7 +32,7 @@ run per merge. ADR 0381 rejected it for its risk; the owner accepts that risk (b
 a landing path that works.
 
 The merge queue is off and the required checks are not strict: a pull request need not be up to
-date with `main`. The five required checks, `enforce_admins` and the pull request requirement stay;
+date with `main`. The five required checks and the pull request requirement stay and bind admins too;
 the squash subject is the pull request title. One coordinating session lands, serially, over REST,
 passing the head SHA as a guard: only with the required checks green on the current head, never when
 GitHub reports the pull request as dirty or blocked, never by updating the branch (a conflicting
