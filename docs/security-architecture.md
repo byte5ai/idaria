@@ -854,11 +854,11 @@ working while the plugin release train moved the packages; there is no
 `observe` mode any more (`MODEL_GATEWAY_MODE` and `PLUGIN_EGRESS_MODE` are
 not read).
 
-- **No persona at ingest.** `checkPluginBoundary`
-  (`src/plugins/pluginBoundary.ts`) refuses a manifest with a persona,
+- **No identity at ingest.** `checkPluginBoundary`
+  (`src/plugins/pluginBoundary.ts`) refuses a manifest with an identity,
   speaker, personality or system prompt of its own, a `prompt_partial`
   skill or an `AGENT.md` outside an agent template
-  (`422 package.persona_declared`), and every package of the retired kind
+  (`422 package.identity_declared`), and every package of the retired kind
   `agent`, also as the update of a package installed under that kind
   (`422 package.retired_kind`, `422 install.retired_kind`). The kind
   `extension` is gone (ADR 0458): no check reads it as a system module any
@@ -3577,7 +3577,7 @@ requests, and only there, the shield acts on four kinds of text:
   and a verifier correction hint are masked in the turn's own model
   requests through the turn's prompt map (`maskPromptForWire`): the C0
   baseline and the operator's deny-list, plus names when the C1 detector is
-  configured. The turn's model and persona routing, its card routing, fact
+  configured. The turn's model and working-mode routing, its card routing, fact
   extraction and the memory-excerpt pass read that wire text, so they follow
   the setting too. While it is off, all of this reaches the model as typed.
   Masking fails closed only where the C0 baseline cannot run: if C0
@@ -5041,7 +5041,7 @@ trace does not support.
 
 - **Stream: no content before the verdict.** `enforcedVerifiedStream` passes
   a closed allowlist of events while the verdict is pending
-  (`passesBeforeVerdict`: iteration, routing, persona, tool progress,
+  (`passesBeforeVerdict`: iteration, routing, working mode, tool progress,
   heartbeat, token and usage counters, and `steer_applied`, which echoes the
   user's own steering message) — none carries model or tool output.
   Everything else is held, including any event type added later:
@@ -5700,8 +5700,8 @@ explicit here so a deployment can reason about them:
   default agent (database triggers, migration 0067). Its only grant is the
   one installed archetype plugin that delivers the archetype `facilitator`
   (installed only on the operator's explicit confirmation); every
-  other plugin, tool or MCP grant, memory, recall and capture, persona
-  skills, the fast path, agent-to-agent talk and consultation are refused at
+  other plugin, tool or MCP grant, memory, recall and capture, working
+  modes, the fast path, agent-to-agent talk and consultation are refused at
   write time and not wired at runtime. Every human message of a conversation
   it moderates is stored by the kernel with the platform-stated author
   (`conversationMessages@1`, migration 0068) and handed only to the engine

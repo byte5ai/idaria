@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — names superseded by [ADR-0461](0461-how-an-agent-speaks-is-its-personality-in-code-and-schema.md) (`personality`, `personality_notes`)
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner, Core

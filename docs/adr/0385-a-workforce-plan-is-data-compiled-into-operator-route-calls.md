@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — names superseded by [ADR-0461](0461-how-an-agent-speaks-is-its-personality-in-code-and-schema.md) (`agents[].personality`, `replace_personality_notes`, `personality_notes`)
 
 - **Date:** 2026-12-04
 - **Deciders:** Owner (Marcel Wege), Core

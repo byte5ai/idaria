@@ -445,6 +445,27 @@ describe('operator agent identity routes (#914)', () => {
     assert.equal(body.resolved.display_name, 'Sales Agent');
   });
 
+  it('ADR 0461: refuses the old field name instead of storing an identity without a personality', async () => {
+    await fetch(`${baseUrl}/sales/identity`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ display_name: 'Vertrieb', personality: { axes: { warmth: 80 } } }),
+    });
+    const res = await fetch(`${baseUrl}/sales/identity`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ display_name: 'Vertrieb', persona: { axes: { warmth: 20 } } }),
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), {
+      error: 'identity_field_renamed',
+      message: "the field 'persona' is called 'personality' (ADR 0461); nothing was stored",
+      field: 'persona',
+      renamed_to: 'personality',
+    });
+    assert.deepEqual(identityStore.rows.get('agent-1')?.personality, { axes: { warmth: 80 } });
+  });
+
   it('rejects a short description longer than the Teams manifest allows', async () => {
     const res = await fetch(`${baseUrl}/sales/identity`, {
       method: 'PUT',

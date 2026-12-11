@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — name superseded by [ADR-0461](0461-how-an-agent-speaks-is-its-personality-in-code-and-schema.md) (the code is `package.identity_declared`)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); status contract from #1477, downgrade consent #1455, bundled-id refusal #789, activation result #1452/#1497, boundary check from spec 2042 §5.10

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — names superseded by [ADR-0461](0461-how-an-agent-speaks-is-its-personality-in-code-and-schema.md) (`personality_baseline`, `inferPersonalityFamily`, `personalityDelta.ts`, `basePersonalities.ts`)
 
 - **Date:** 2026-11-26
 - **Deciders:** Owner (byte5) — decision after recommendation, reversible (#1893)

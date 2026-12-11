@@ -51,15 +51,15 @@ fehlende Kennzeichnung ist eine Lücke, eine doppelte nur Rauschen.
 
 Das ist die zentrale Design-Entscheidung des Epics, und sie ist keine Geschmacksfrage.
 
-Eine Anweisung im System-Prompt kann das Modell ignorieren, und die Persona-Konfiguration
+Eine Anweisung im System-Prompt kann das Modell ignorieren, und die Persönlichkeits-Konfiguration
 des Betreibers überschreibt sie ohnehin. Ein Betreiber, der seinem Assistenten einen
-menschlich klingenden Namen und eine Persona gibt, hätte damit die Kennzeichnung faktisch
+menschlich klingenden Namen und eine Persönlichkeit gibt, hätte damit die Kennzeichnung faktisch
 abgeschaltet, ohne das je zu entscheiden.
 
 Deshalb wird die Kennzeichnung **hinter dem Modell** berechnet, im Ausgangs-Contract. Der
 Code sagt das ausdrücklich: `resolveTurnDisclosure`
 (`middleware/packages/harness-orchestrator/src/orchestrator.ts`) liest *nichts* aus
-`assistantIdentity`, dem Persona-Override oder dem System-Prompt.
+`assistantIdentity`, dem Identitäts-Override oder dem System-Prompt.
 
 ## 3. Was maschinenlesbar markiert wird
 
@@ -210,7 +210,7 @@ KI-Kennzeichnung in idaria
 Jede Antwort, die idaria erzeugt, ist als KI-generiert gekennzeichnet. Die
 Kennzeichnung schreibt nicht das Sprachmodell. Die Plattform setzt sie, nachdem
 das Modell fertig ist. Ein Modell kann eine Anweisung im Prompt ignorieren, eine
-Persona kann sie überschreiben. Beides greift hier nicht, weil die Kennzeichnung
+Persönlichkeit kann sie überschreiben. Beides greift hier nicht, weil die Kennzeichnung
 hinter dem Modell entsteht.
 
 Wo das Ausgabeformat einen Metadaten-Slot hat, setzen wir zusätzlich eine
@@ -242,7 +242,7 @@ AI marking in idaria
 
 Every answer idaria produces is marked as AI-generated. The marking is not written
 by the language model. The platform adds it after the model has finished. A model
-can ignore an instruction in a prompt and a persona can override one. Neither
+can ignore an instruction in a prompt and a personality can override one. Neither
 applies here, because the marking is produced behind the model.
 
 Where the output format has a metadata slot, we add a machine-readable marker as

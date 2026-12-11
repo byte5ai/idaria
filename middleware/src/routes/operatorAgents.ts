@@ -4013,6 +4013,18 @@ export function createOperatorAgentsRouter(
     const deps = agentIdentity(res);
     if (!deps) return;
     try {
+      // ADR 0461 — this write replaces the whole identity, and a field the
+      // schema does not know is dropped. A client that still sends the old
+      // field name would store no personality at all, so it is refused.
+      if (req.body !== null && typeof req.body === 'object' && Object.hasOwn(req.body, 'persona')) {
+        res.status(400).json({
+          error: 'identity_field_renamed',
+          message: "the field 'persona' is called 'personality' (ADR 0461); nothing was stored",
+          field: 'persona',
+          renamed_to: 'personality',
+        });
+        return;
+      }
       const body = AgentIdentitySchema.parse(req.body);
       const slug = slugParam(req, res);
       if (!slug) return;
