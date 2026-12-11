@@ -613,8 +613,8 @@ answer `404`.
   upload and install, and an installed one is not activated at boot; the message names the word to
   write. Release the plugin before the kernel update.
 - `@idaria/plugin-api` (still 2.0.0, not yet published): `asOwnIdentity` is `asOwnBot` on
-  `conversationSend` and `targetedSend` requests, `AgentTurnProfile.ownIdentityChannelTypes` is
-  `ownBotChannelTypes`.
+  `ChatSendRequest` and `ChatSendCapabilities` (the chat send service), and
+  `AgentProfile.ownIdentityChannelTypes` is `ownBotChannelTypes`.
 - `@idaria/channel-sdk`: `PendingUserChoice` is `PendingClarifyingQuestion`, and the field
   `pendingUserChoice` of a turn result and of the stream's `done` event is
   `pendingClarifyingQuestion`. A channel plugin that reads the old field shows no card.
@@ -699,8 +699,8 @@ the update does not come up, restore the database backup together with the old i
   Messages stored before the update are moved: memory migration
   `0003_chat_session_fast_lane_decision.sql` renames the key in every stored web chat, so
   the "how was this decided" detail of old messages stays.
-- **Blueprint plugins.** A blueprint (manifest `archetype`) that omits the fast lane writes
-  `fast_lane` in `archetype.omits` and `archetype.omission_reasons`. A manifest that still
+- **Blueprint plugins.** A blueprint (manifest block `blueprint`) that omits the fast lane writes
+  `fast_lane` in `blueprint.omits` and `blueprint.omission_reasons`. A manifest that still
   names `fast_path` is not loaded, with a message that names both values
   The previous kernel does not know `fast_lane`, so there is no order that avoids a gap:
   update the kernel, then `@idaria/agent-facilitator` (or your own blueprint plugin) right
@@ -1064,8 +1064,8 @@ they said `operator`. The cut is hard: the kernel serves no old path and reads n
   `admin.json` on first use, and the avatar path in stored web chats is moved when the chats
   are first listed.
 - **What is deliberately not rewritten:** rows of the audit trail (`admin_audit`) and of
-  workflow run steps keep the values they were written with (`operator_cancel`, action names
-  such as `operator_agents.*`); new rows carry the new values. Privacy receipts are signed and
+  workflow run steps keep the values they were written with (`operator_cancel`,
+  `operator_override`, audit action names with the prefix `operator_`); new rows carry the new values. Privacy receipts are signed and
   keep their keys `operatorClearedFields` and `reason: "operator_setting"`, for old and new
   receipts alike.
 - **A rollback of the kernel** to the release before is not supported after migration 0160 ran:
@@ -1083,7 +1083,8 @@ they said `operator`. The cut is hard: the kernel serves no old path and reads n
   | trigger `pause_reason` | `operator` | `admin` |
   | plugin `install_origin` / `origin` | `operator` | `admin` |
   | workflow run step `actor` | `operator_cancel`, `operator_override` | `admin_cancel`, `admin_override` |
-  | audit actions and codes with the prefix | `operator_agents.…`, `operator_…` | `admin_agents.…`, `admin_…` |
+  | HTTP error codes of the agent routes | `operator_agents.…` | `admin_agents.…` |
+  | audit actions with the prefix (new rows) | `operator_…` | `admin_…` |
   | capability grant source, refusal | `operator_grant`, `denied_by_operator` | `admin_grant`, `denied_by_admin` |
   | AI disclosure in answers and channel payloads | `operatorNote`, `source: "operator"` | `adminNote`, `source: "admin"` |
   | setting of the agent runtime | `ai_disclosure_operator_note` | `ai_disclosure_admin_note` |
