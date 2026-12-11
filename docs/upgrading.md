@@ -359,6 +359,37 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — the plugin kind `extension` is gone (ADR 0458)
+
+**Breaking** for an instance that still has a plugin version of kind `extension` installed,
+and for plugin authors who still declare it.
+
+- **Check before you update.** Since v0.210.0 an installed package of kind `extension` kept
+  running as legacy, read as a system module. That ends: the kernel no longer knows the kind.
+  Such a plugin does not start after the update. It is shown as not started with the code
+  `kind_retired` and a message that names the kind to update to. If it is one of the LLM
+  plugins (`idaria-llm-anthropic`, `-openai`, `-mistral`, `-minimax`, `-ollama`,
+  `-seibertgpt`), the instance has no model until you install its current version.
+  On the plugin page these plugins carry the "Legacy" chip (as do plugins of kind `agent`,
+  which this change does not touch). Update each one of kind `extension` to its
+  current version (kind `model` for the LLM plugins, `system-module` for the Dev Platform and
+  the UI orchestrator) **before** you update the kernel. Its configuration, secrets and
+  grants stay.
+- **After the update**, a plugin that was missed is repaired the same way: install the
+  current version from the store. Nothing is lost; the stored configuration is taken over.
+- **Upload and install** of a package of kind `extension` still answer
+  `422 package.retired_kind` and `422 install.retired_kind` (with the kind in `params.kind` /
+  `details.kind`); the message now names the kinds to declare instead.
+- **Store.** A hub version of kind `extension` is no longer listed. It used to appear as
+  `incompatible`.
+- **API.** `kind` in the store and catalog responses and in `GET /admin/domains` is never
+  `"extension"` any more.
+- **Network sandbox.** Only a plugin of kind `model` counts as a model plugin. A manifest
+  with an `llm_provider:` block and another kind no longer does: its calls to model
+  endpoints are refused and its hosts are not treated as model endpoints. Declare `model`.
+- **Plugin authors:** declare `model` (a model provider) or `system-module` (infrastructure
+  of idaria). Kind `agent` is unchanged: still retired, still read.
+
 ## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
 
 - **Behaviour change for existing workflows.** An `action` step that **throws** (an MCP call
@@ -630,7 +661,9 @@ the expand step below. **Breaking for operators** who relied on `observe`.
    - a long-running task stored before this release has no execution
      context: its model calls are refused and the task fails with that
      reason.
-2. **Installed plugins of kind `agent` or `extension`** keep running as
+2. **Installed plugins of kind `agent` or `extension`** (state of v0.210.0;
+   the kind `extension` has since been removed, see "the plugin kind
+   `extension` is gone" above) keep running as
    legacy ("Legacy" chip on the card, a notice on the plugin page). They can
    no longer be updated: an upload, install or update of a package of either
    kind answers `422 package.retired_kind` / `422 install.retired_kind`, also

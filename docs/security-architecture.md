@@ -858,11 +858,16 @@ not read).
   (`src/plugins/pluginBoundary.ts`) refuses a manifest with a persona,
   speaker, personality or system prompt of its own, a `prompt_partial`
   skill or an `AGENT.md` outside an agent template
-  (`422 package.persona_declared`), and every package of the retired kinds
-  `agent` and `extension`, also as the update of a package installed under
-  that kind (`422 package.retired_kind`, `422 install.retired_kind`). An
-  installed `extension` keeps running as a system module until it is
-  replaced. The kernel has no runtime for kind `agent` (S3c): an installed
+  (`422 package.persona_declared`), and every package of the retired kind
+  `agent`, also as the update of a package installed under that kind
+  (`422 package.retired_kind`, `422 install.retired_kind`). The kind
+  `extension` is gone (ADR 0458): no check reads it as a system module any
+  more. A package that still declares it has no catalog entry, is refused
+  with the same two codes, and an installed one is recorded `errored` with
+  `kind_retired` and starts no code (`src/plugins/retiredPluginKinds.ts`).
+  A model plugin is a plugin of kind `model` only; an `llm_provider:` block
+  in a manifest of another kind gives no access to model endpoints
+  (`src/platform/pluginEgressSource.ts`). The kernel has no runtime for kind `agent` (S3c): an installed
   agent plugin starts no code, is recorded `errored` with the code
   `kind_retired` at boot and on every reactivation or update
   (`src/plugins/retiredAgentPlugins.ts`), and is no capability plugin, so it

@@ -1870,7 +1870,7 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > (`src/platform/systemModuleTools.ts`).
 
 Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
-`kind: extension`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
+heute `kind: system-module`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
 `packages/*`-Ordner mit gültiger `manifest.yaml`), **kein Boot-Edit nötig**. Es
 publiziert `canvasChatAgent@1` (runtime bare-key `canvasChatAgent`) — den
 Service, an den ein Canvas-Channel via `channel.dispatch_service` (PR-6)
@@ -9101,9 +9101,10 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
     Offenlegungsstufen auf Capability-Grants, Operator-UI für Leserschaften).
 
 - **Plugin-Grenze + Modell-Gateway (#2053, Epic #2042): Expand-Schritt S3a
-  und Contract-Schritt S3b im Kernel (plugin-api 1.83.0).** S3b: `agent` und
-  `extension` werden weder hochgeladen noch installiert noch aktualisiert
-  (installierte laufen als Altbestand weiter), Modell-Gateway und Netz-Sandbox
+  und Contract-Schritt S3b im Kernel (plugin-api 1.83.0).** S3b: Pakete der
+  ausgemusterten Kinds werden weder hochgeladen noch installiert noch
+  aktualisiert (heute nur noch `agent`; das zweite ausgemusterte Kind gibt es
+  seit ADR 0458 nicht mehr, siehe „Plugin-Kind entfernt“ am Ende), Modell-Gateway und Netz-Sandbox
   setzen immer durch (`MODEL_GATEWAY_MODE`/`PLUGIN_EGRESS_MODE` nicht mehr
   gelesen), rohe Modell-Services nur für `model`-Plugins und die eigenen
   System-Module des Kerns, Tools ohne Wirkungsdeklaration wie `write`
@@ -13771,9 +13772,11 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 
 - `PluginKind` (`src/api/admin-v1.ts`): `integration`, `tool`, `skill`,
   `channel`, `model`, `archetype`, `system-module`, `agent-template`, dazu
-  die ausgemusterten `agent` und `extension` (`extension` gelesen als
-  `system-module`, `effectiveKind`; seit S3b für beide weder Upload noch
-  Installation noch Update, siehe unten). Laufzeitwahl
+  das ausgemusterte `agent` (seit S3b weder Upload noch Installation noch
+  Update, siehe unten). Ein zweites ausgemustertes Kind, das der Kern wie
+  `system-module` las, ist seit ADR 0458 kein Kind mehr; ein Paket, das es
+  noch deklariert, wird namentlich abgelehnt (siehe „Plugin-Kind entfernt“ am
+  Ende). Laufzeitwahl
   `src/plugins/pluginRuntimeOf.ts`; `agent-template` und ein `skill` ohne
   Code sind reine Daten (`isDataOnlyPlugin`).
 - Ingest-Grenze `src/plugins/pluginBoundary.ts`: Persona/Speaker/
@@ -13890,8 +13893,9 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 
 Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
 
-- **Ausgemusterte Kinds:** Upload, Installation und Update eines Pakets vom
-  Kind `agent` oder `extension` → `422 package.retired_kind`
+- **Ausgemusterte Kinds:** (Stand S3b; seit ADR 0458 gilt der Absatz nur noch
+  für `agent`, siehe „Plugin-Kind entfernt“ am Ende.) Upload, Installation und
+  Update eines Pakets eines ausgemusterten Kinds → `422 package.retired_kind`
   (`checkPluginBoundary`, ohne Ausnahme für bereits installierte Pakete) bzw.
   `422 install.retired_kind` (`InstallService`). Die migrierte Version
   (Capability, `system-module`, `model`) wird angenommen. Installierte Pakete
@@ -13899,12 +13903,10 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   „Legacy“/„Altbestand“ und `LegacyKindNotice` auf der Plugin-Seite). Der
   Store listet Registry- und lokale Pakete eines ausgemusterten Kinds als
   `incompatible` (`src/routes/store.ts`). Seit S3c startet ein
-  installiertes `agent`-Paket nicht mehr (`kind_retired`); ein `extension`-Paket
-  läuft als Systemmodul weiter.
+  installiertes `agent`-Paket nicht mehr (`kind_retired`).
 - **System-Modul per Update:** `archetypeUpdateReasons`
   (`src/plugins/archetypeUpdateConfirmation.ts`) meldet
-  `becomes_system_module`, bestätigt mit demselben `confirm_archetype`;
-  `extension` → `system-module` braucht keine Bestätigung. Der
+  `becomes_system_module`, bestätigt mit demselben `confirm_archetype`. Der
   Voraussetzungs-Wizard (`RequiresWizard`) hält bei
   `install.system_module_confirmation_required` an und fragt, statt den
   Schritt scheitern zu lassen.
@@ -14237,8 +14239,8 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   Secrets bleiben für die Version, die es ersetzt. Es ist kein
   Capability-Plugin mehr (`isCapabilityPlugin`), also nicht zuweisbar. Web-UI:
   Text für `kind_retired`, `LegacyKindNotice` sagt nicht mehr „läuft weiter“.
-  `extension` läuft unverändert als Systemmodul weiter (canvas-core,
-  ui-orchestrator bis zu ihrem `system-module`-Release).
+  (Das zweite ausgemusterte Kind lief damals als Systemmodul weiter; seit
+  ADR 0458 startet auch ein solches Paket nicht mehr.)
 - **Canvas-Output/Deterministic-Action:** Autodiscovery jetzt in
   `toolPluginRuntime.ts`. Conductor-Aktionsschritte rufen ein vom Plugin
   registriertes Tool per Id (`platform/pluginToolInvoker.ts`; bis #2508 auch
@@ -14601,3 +14603,40 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
   Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`verifier`/`diagrams` ins
   SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.
+
+## Plugin-Kind entfernt: `extension` (ADR 0458, 2026-12-11)
+
+Harter Schnitt nach dem Glossar vom 2026-12-08: der Code kennt das Kind nicht mehr, ohne Alias
+und ohne Doppel-Lesen.
+
+- **Kein Kind mehr:** `extension` steht weder in `PluginKind` noch in `PLUGIN_KINDS`
+  (`src/api/admin-v1.ts`). `effectiveKind` ist gelöscht; jede Prüfung vergleicht das Kind
+  direkt (`=== 'system-module'`, `=== 'model'` …). Der Manifest-Loader lehnt ein solches
+  Manifest ab wie jedes unbekannte Kind, es entsteht kein Katalog-Eintrag.
+- **Eine Tabelle:** `src/plugins/retiredPluginKinds.ts` führt die Kinds, die es einmal gab,
+  mit ihren Nachfolgern (`extension` → `system-module` oder `model`). Sie dient nur der
+  Meldung. Das nächste entfernte Kind ist dort eine Zeile.
+- **Laden:** `PluginCatalog.load` merkt sich für ein abgelehntes Paket, welches entfernte Kind
+  es deklariert (`loadRetiredKindManifest`, `PluginCatalog.retiredKindOf`).
+  `blockRetiredAgentPlugins` setzt ein installiertes beim Boot auf `errored` mit
+  `kind_retired`; die Meldung nennt die Nachfolger-Kinds. Reaktivierung und Update enden im
+  selben Code (`noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind)` in
+  `index.ts`). Config, Secrets und Grants bleiben für die aktualisierte Version.
+- **Upload:** `422 package.retired_kind` mit `params.kind` (`retiredKindViolation` in
+  `pluginBoundary.ts`), nicht `package.manifest_invalid`.
+- **Installation:** `422 install.retired_kind` mit `details.kind` für ein Paket, das noch im
+  lokalen Store liegt, nicht `404 store.plugin_not_found`.
+- **Store:** ein Hub-Eintrag dieses Kinds wird nicht mehr gelistet (früher `incompatible`);
+  `registryClient` verwirft ihn wie jeden Eintrag unbekannten Kinds. `retiredKindEntry` in
+  `routes/store.ts` erreicht nur noch `agent`.
+- **Netz-Sandbox:** Modell-Plugin ist nur noch Kind `model`. Der Rückfall „Manifest mit
+  `llm_provider:`-Block zählt als Modell-Plugin“ in `platform/pluginEgressSource.ts` ist weg.
+  `registerProviderFromPlugin` bleibt unabhängig vom Kind.
+- **Bleibt:** Kind `agent` und der Default „kein Kind heißt `agent`“.
+- **Log:** `[middleware] tool plugin runtime: N package(s) active` (vorher mit Kind-Liste).
+- **Tests:** `test/pluginBoundary.test.ts` (Laden, Upload, Installation),
+  `test/retiredAgentPlugins.test.ts`, `test/archetypePlugins.test.ts`,
+  `test/pluginEgressSource.test.ts`, `test/storeCatalogProjection.test.ts`.
+- **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Store-Filter, `LegacyKindNotice`,
+  Kind-Union), `idaria-hub` (Kind-Liste des Registry-Vertrags). Upgrade-Hinweis:
+  `docs/upgrading.md`.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0458](0458-the-plugin-kind-extension-is-gone.md) (the retired kind `extension` is no longer read at all)
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

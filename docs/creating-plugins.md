@@ -20,14 +20,17 @@ ADR-0014); ein Plugin liefert genau eines davon:
 Kein Plugin ist ein Akteur: keine Persona, kein Speaker, keine eigene Identität.
 Ein Manifest mit `persona`/`speaker`/`personality`/`system_prompt`, einem
 `prompt_partial`-Skill oder einem `AGENT.md` (außer in einer Agent-Vorlage)
-weist der Kern beim Upload ab (`422 package.persona_declared`). Die früheren
-Kinds `agent` und `extension` sind **ausgemustert**: Upload, Installation und
-Update eines solchen Pakets antworten `422 package.retired_kind` bzw. `422
+weist der Kern beim Upload ab (`422 package.persona_declared`). Das frühere
+Kind `agent` ist **ausgemustert**: Upload, Installation und Update eines
+solchen Pakets antworten `422 package.retired_kind` bzw. `422
 install.retired_kind`, auch als Update eines Pakets, das unter diesem Kind
-installiert ist (seit plugin-api 1.83.0). Bereits installierte Pakete laufen
-als Altbestand weiter, bis ihre migrierte Version sie ersetzt: ein
-Agent-Plugin wird zu einer Capability plus einem Agenten aus dem Agent
-Builder, eine `extension` zu `system-module` oder `model`. Ein Plugin hat
+installiert ist (seit plugin-api 1.83.0). Ein bereits installiertes startet
+nicht mehr (`kind_retired`), bis seine migrierte Version es ersetzt: eine
+Capability plus ein Agent aus dem Agent Builder. Das Kind `extension` gibt es
+nicht mehr (ADR 0458): der Kern lehnt ein Paket, das es noch deklariert, mit
+denselben Codes ab und nennt in der Meldung das Kind, das stattdessen zu
+deklarieren ist (`system-module` oder `model`); ein installiertes startet
+nicht. Ein Plugin hat
 keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 `agent_templates:`. Plugins mit den neuen Kinds, `agent_templates:` oder
 `side_effects` verlangen den Kern mit plugin-api 1.78.0:

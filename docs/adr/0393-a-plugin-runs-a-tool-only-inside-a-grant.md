@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0458](0458-the-plugin-kind-extension-is-gone.md) (a package of the retired kind `extension` no longer counts as a system module)
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner (byte5)
