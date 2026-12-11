@@ -160,7 +160,7 @@ export function routesHarness(): RoutesHarness {
           }
           if (prop === 'listMcpServers') return () => Promise.resolve([{ id: SERVER_ID, name: 'crm' }]);
           // #2060 — the facilitator holds every skill as a working mode.
-          if (prop === 'listAgentsByPersonaSkillId') return () => Promise.resolve(['id-mara']);
+          if (prop === 'listAgentsByWorkingModeSkillId') return () => Promise.resolve(['id-mara']);
           return (...args: unknown[]) => {
             h.writes.push(`graph.${prop}(${JSON.stringify(args).slice(0, 60)})`);
             return Promise.resolve({ id: 'x', agentId: 'x', skillId: SKILL_ID, position: 0 });

@@ -39,7 +39,7 @@ import {
   type McpServerRow,
   DEFAULT_MODEL_POLICY,
   type OrchestratorRegistry,
-  type PersonaSkillRow,
+  type WorkingModeLinkRow,
   type ScheduleRow,
   type SkillRow,
   type SubAgentRow,
@@ -1001,7 +1001,7 @@ export function createAgentBuilderRouter(
     try {
       const agent = await agentOr404(l, str(req.params.slug), res);
       if (!agent) return;
-      const [bindings, subAgents, skills, grants, servers, schedules, personaSkillLinks] =
+      const [bindings, subAgents, skills, grants, servers, schedules, workingModeLinks] =
         await Promise.all([
           l.config.listChannelBindingsForAgent(agent.id),
           l.graph.listAllSubAgents(),
@@ -1009,7 +1009,7 @@ export function createAgentBuilderRouter(
           l.graph.listAllToolGrants(),
           l.graph.listMcpServers().then((rows) => withToolVerdicts(l, rows)),
           l.graph.listSchedulesForAgent(agent.id),
-          l.graph.listPersonaSkills(agent.id),
+          l.graph.listWorkingModes(agent.id),
         ]);
       const graph = assembleGraph(
           agent,
@@ -1020,7 +1020,7 @@ export function createAgentBuilderRouter(
           servers,
           schedules,
           l.registry,
-          personaSkillLinks,
+          workingModeLinks,
           // #2050 — what the runtime does with each helper, with the reason.
           helpersOutOfService(
             subAgents.filter((s) => s.parentAgentId === agent.id),
@@ -1240,21 +1240,21 @@ export function createAgentBuilderRouter(
     },
   );
 
-  // ── working modes (#2051; the route and table keep the persona-skill name) ─
+  // ── working modes (#2051) ──────────────────────────────────────────────
   // Attached straight to the Agent, no sub-agent in between: the per-turn
   // classifier (`routeTurnWorkingMode`) picks at most one mode, composed
   // beneath the agent's identity — it never changes who answers. Current
-  // links + names come back on `/agents/:slug/graph` (`agent.personaSkillIds`
+  // links + names come back on `/agents/:slug/graph` (`agent.workingModeIds`
   // + `skills`) — no separate GET here to avoid a second source of truth.
   router.post(
-    '/agents/:slug/persona-skills',
+    '/agents/:slug/working-modes',
     async (req: Request, res: Response) => {
       const l = live(res);
       if (!l) return;
       try {
         const agent = await agentOr404(l, str(req.params.slug), res);
         if (!agent) return;
-        assertArchetypeAllows(agent, 'persona_skill');
+        assertArchetypeAllows(agent, 'working_mode');
         const body = (req.body ?? {}) as Record<string, unknown>;
         // #2060 — a working mode changes how an agent works, never who it is.
         // A request that tries to bring its own identity along is refused
@@ -1281,15 +1281,15 @@ export function createAgentBuilderRouter(
           return;
         }
         assertWorkingModeAllowed(agent, skill);
-        // A persona skill drives the TOP-LEVEL orchestrator with its full
+        // A working mode drives the TOP-LEVEL orchestrator with its full
         // tool access — a bigger blast radius than a scoped sub-agent skill
         // grant. Re-scan at attach time (not just import time), same
         // warn-only guard as Wave 5; the UI surfaces `risks` before the
         // operator confirms, but the attach itself is never blocked.
         const risks = scanSkillForRisks(skill.frontmatter, skill.body, skill.description);
-        const link = await l.graph.addPersonaSkill(agent.id, skillId);
+        const link = await l.graph.addWorkingMode(agent.id, skillId);
         await auditMutation(req, {
-          action: 'agent.persona_skill_change',
+          action: 'agent.working_mode_change',
           target: 'agent:' + agent.slug,
           after: { skillId: link.skillId, attached: true },
         });
@@ -1307,7 +1307,7 @@ export function createAgentBuilderRouter(
   );
 
   router.delete(
-    '/agents/:slug/persona-skills/:skillId',
+    '/agents/:slug/working-modes/:skillId',
     async (req: Request, res: Response) => {
       const l = live(res);
       if (!l) return;
@@ -1316,12 +1316,12 @@ export function createAgentBuilderRouter(
         if (!agent) return;
         const skillId = str(req.params.skillId);
         const previous = options.recordAudit
-          ? await readOperatorAuditState(async () => (await l.graph.listPersonaSkills(agent.id)).find((row) => row.skillId === skillId))
+          ? await readOperatorAuditState(async () => (await l.graph.listWorkingModes(agent.id)).find((row) => row.skillId === skillId))
           : undefined;
-        await l.graph.removePersonaSkill(agent.id, skillId);
+        await l.graph.removeWorkingMode(agent.id, skillId);
         if (previous) {
           await auditMutation(req, {
-            action: 'agent.persona_skill_change',
+            action: 'agent.working_mode_change',
             target: 'agent:' + agent.slug,
             before: previous === 'unknown' ? previous : { skillId, attached: true },
             after: { skillId, attached: false },
@@ -1416,7 +1416,7 @@ export function createAgentBuilderRouter(
           : l.graph.getSkillVerdictAck(skill.contentHash, CURRENT_VERIFIER_VERSION),
         options.getLlmVerifier?.() ?? Promise.resolve(undefined),
         l.graph.listSubAgentsBySkillId(skill.id),
-        l.graph.listAgentsByPersonaSkillId(skill.id),
+        l.graph.listAgentsByWorkingModeSkillId(skill.id),
       ]);
       const llmRow =
         skill.contentHash !== null && llmVerifier
@@ -1704,7 +1704,7 @@ export function createAgentBuilderRouter(
       const current = await l.graph.getSkill(str(req.params.id));
       if (current) {
         const next = { ...current, ...patch };
-        for (const agentId of await l.graph.listAgentsByPersonaSkillId(current.id)) {
+        for (const agentId of await l.graph.listAgentsByWorkingModeSkillId(current.id)) {
           const agent = await l.config.getAgentById(agentId);
           if (agent) assertWorkingModeAllowed(agent, next);
         }
@@ -4293,13 +4293,13 @@ async function deleteEdge(
     case 'schedule':
       await l.graph.deleteSchedule(id.slice('schedule:'.length));
       return;
-    case 'persona_skill': {
-      const prefix = `persona_skill:${agent.id}:`;
+    case 'working_mode': {
+      const prefix = `working_mode:${agent.id}:`;
       const skillId = id.slice(prefix.length);
       if (!id.startsWith(prefix) || !isUuid(skillId)) {
         throw new ConfigValidationError('The working mode is not attached to this agent.');
       }
-      await l.graph.removePersonaSkill(agent.id, skillId);
+      await l.graph.removeWorkingMode(agent.id, skillId);
       return;
     }
     default:
@@ -4318,11 +4318,11 @@ function assembleGraph(
   servers: readonly McpServerRow[],
   schedules: readonly ScheduleRow[],
   registry: OrchestratorRegistry | undefined,
-  personaSkillLinks: readonly PersonaSkillRow[] = [],
+  workingModeLinks: readonly WorkingModeLinkRow[] = [],
   outOfService: ReadonlyMap<string, HelperOutOfService> = new Map(),
 ) {
   const mySubs = subAgents.filter((s) => s.parentAgentId === agent.id);
-  const myPersonaLinks = personaSkillLinks.filter(
+  const myModeLinks = workingModeLinks.filter(
     (l) => l.agentId === agent.id,
   );
   const subIds = new Set(mySubs.map((s) => s.id));
@@ -4373,12 +4373,12 @@ function assembleGraph(
       target: `agent:${agent.id}`,
     });
   }
-  // Wave 8 — direct-answer persona skills, attached straight to the Agent
+  // Wave 8 — working modes, attached straight to the Agent
   // (no sub-agent in between).
-  for (const l of myPersonaLinks) {
+  for (const l of myModeLinks) {
     edges.push({
-      id: `persona_skill:${agent.id}:${l.skillId}`,
-      kind: 'persona_skill',
+      id: `working_mode:${agent.id}:${l.skillId}`,
+      kind: 'working_mode',
       source: `agent:${agent.id}`,
       target: `skill:${l.skillId}`,
     });
@@ -4387,7 +4387,7 @@ function assembleGraph(
   return {
     agent: {
       ...agentNode(agent, registry),
-      personaSkillIds: myPersonaLinks.map((l) => l.skillId),
+      workingModeIds: myModeLinks.map((l) => l.skillId),
     },
     channels: bindings.map((b) => ({
       channelType: b.channelType,
@@ -4673,7 +4673,7 @@ async function reload(l: Live): Promise<unknown> {
 }
 
 function fail(res: Response, err: unknown): void {
-  // #2060 — a facilitator is refused sub-agents, tool grants, persona skills
+  // #2060 — a facilitator is refused sub-agents, tool grants, working modes
   // and schedules; one mapping for all of them.
   if (respondFacilitatorRefusal(res, err)) return;
   // #2050 — a refused helper write carries a stable code the UI explains.

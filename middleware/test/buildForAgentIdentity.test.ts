@@ -19,7 +19,7 @@ import {
 /**
  * #914 — the agent's authored behaviour text reaching the running Agent.
  *
- * Twin of `buildForAgentPersonaSkills.test.ts`, and for the same reason: this
+ * Twin of `buildForAgentWorkingModes.test.ts`, and for the same reason: this
  * value travels through a hand-written field list in the factory, and the one
  * failure mode that matters is silent. An identity the operator saved, the API
  * confirmed and the UI rendered, but that never reached the system prompt,
@@ -76,7 +76,7 @@ function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
 }
 
 /** The Orchestrator's private identity slot — same structural-cast
- *  convention as the persona-skills and routing guards. */
+ *  convention as the working-modes and routing guards. */
 function rawIdentityOf(built: ReturnType<typeof buildForAgent>): unknown {
   return (built.orchestrator as unknown as { assistantIdentity?: unknown })
     .assistantIdentity;

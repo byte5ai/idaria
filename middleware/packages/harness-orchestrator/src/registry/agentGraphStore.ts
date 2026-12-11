@@ -157,13 +157,13 @@ export interface SkillResourceRow {
 }
 
 /**
- * Wave 8 — a skill attached to an Agent as a "direct-answer" persona
+ * Wave 8 — a skill attached to an Agent as a "direct-answer" working mode
  * candidate: the top-level orchestrator (not a sub-agent) may adopt this
  * skill's body as its own system prompt for a turn, chosen by the per-turn
- * persona classifier. Distinct from `SubAgentRow.skillId`, which backs a
+ * working-mode classifier. Distinct from `SubAgentRow.skillId`, which backs a
  * delegated specialist reached via tool-call, not the primary chat identity.
  */
-export interface PersonaSkillRow {
+export interface WorkingModeLinkRow {
   readonly agentId: string;
   readonly skillId: string;
   readonly position: number;
@@ -509,7 +509,7 @@ interface SkillResourceDbRow {
   created_at: Date;
 }
 
-interface PersonaSkillDbRow {
+interface WorkingModeLinkDbRow {
   agent_id: string;
   skill_id: string;
   position: number;
@@ -857,7 +857,7 @@ function mapSkillResource(r: SkillResourceDbRow): SkillResourceRow {
   };
 }
 
-function mapPersonaSkill(r: PersonaSkillDbRow): PersonaSkillRow {
+function mapWorkingModeLink(r: WorkingModeLinkDbRow): WorkingModeLinkRow {
   return {
     agentId: r.agent_id,
     skillId: r.skill_id,
@@ -2442,74 +2442,74 @@ export class AgentGraphStore {
     }
   }
 
-  // ── agent_persona_skills (Wave 8) ────────────────────────────────────────────
+  // ── agent_working_modes (Wave 8) ────────────────────────────────────────────
   /** Full cross-agent link set, for `ConfigStore.loadSnapshot`. */
-  async listAllPersonaSkillLinks(): Promise<readonly PersonaSkillRow[]> {
-    const { rows } = await this.pool.query<PersonaSkillDbRow>(
-      `SELECT * FROM agent_persona_skills WHERE ${ofLiveAgent('agent_id')} ORDER BY agent_id, position, created_at`,
+  async listAllWorkingModeLinks(): Promise<readonly WorkingModeLinkRow[]> {
+    const { rows } = await this.pool.query<WorkingModeLinkDbRow>(
+      `SELECT * FROM agent_working_modes WHERE ${ofLiveAgent('agent_id')} ORDER BY agent_id, position, created_at`,
     );
-    return rows.map(mapPersonaSkill);
+    return rows.map(mapWorkingModeLink);
   }
 
-  async listPersonaSkills(agentId: string): Promise<readonly PersonaSkillRow[]> {
-    const { rows } = await this.pool.query<PersonaSkillDbRow>(
-      'SELECT * FROM agent_persona_skills WHERE agent_id = $1 ORDER BY position, created_at',
+  async listWorkingModes(agentId: string): Promise<readonly WorkingModeLinkRow[]> {
+    const { rows } = await this.pool.query<WorkingModeLinkDbRow>(
+      'SELECT * FROM agent_working_modes WHERE agent_id = $1 ORDER BY position, created_at',
       [agentId],
     );
-    return rows.map(mapPersonaSkill);
+    return rows.map(mapWorkingModeLink);
   }
 
   /**
-   * Attach a skill as a persona candidate. Idempotent: attaching an
+   * Attach a skill as a working-mode candidate. Idempotent: attaching an
    * already-linked skill returns the existing link unchanged rather than
    * erroring or bumping its position. Trusts the caller to have validated
    * `agentId`/`skillId` exist (route-layer boundary check, mirrors the
    * frontmatter guard on `POST /skills`) — an invalid id surfaces as a raw FK
    * violation here, same precedent as `createSubAgent`'s `skill_id`.
    */
-  async addPersonaSkill(
+  async addWorkingMode(
     agentId: string,
     skillId: string,
     position?: number,
-  ): Promise<PersonaSkillRow> {
-    const { rows } = await this.pool.query<PersonaSkillDbRow>(
-      `INSERT INTO agent_persona_skills (agent_id, skill_id, position)
+  ): Promise<WorkingModeLinkRow> {
+    const { rows } = await this.pool.query<WorkingModeLinkDbRow>(
+      `INSERT INTO agent_working_modes (agent_id, skill_id, position)
        VALUES ($1,$2,COALESCE($3,0))
        ON CONFLICT (agent_id, skill_id) DO NOTHING
        RETURNING *`,
       [agentId, skillId, position ?? null],
     );
-    if (rows[0]) return mapPersonaSkill(rows[0]);
-    const { rows: existing } = await this.pool.query<PersonaSkillDbRow>(
-      'SELECT * FROM agent_persona_skills WHERE agent_id = $1 AND skill_id = $2',
+    if (rows[0]) return mapWorkingModeLink(rows[0]);
+    const { rows: existing } = await this.pool.query<WorkingModeLinkDbRow>(
+      'SELECT * FROM agent_working_modes WHERE agent_id = $1 AND skill_id = $2',
       [agentId, skillId],
     );
     const row = existing[0];
     if (!row) {
       throw new Error(
-        `addPersonaSkill: link vanished for agent ${agentId} skill ${skillId}`,
+        `addWorkingMode: link vanished for agent ${agentId} skill ${skillId}`,
       );
     }
-    return mapPersonaSkill(row);
+    return mapWorkingModeLink(row);
   }
 
-  async removePersonaSkill(agentId: string, skillId: string): Promise<void> {
+  async removeWorkingMode(agentId: string, skillId: string): Promise<void> {
     await this.pool.query(
-      'DELETE FROM agent_persona_skills WHERE agent_id = $1 AND skill_id = $2',
+      'DELETE FROM agent_working_modes WHERE agent_id = $1 AND skill_id = $2',
       [agentId, skillId],
     );
   }
 
   /**
-   * Agents that carry a given skill as a persona candidate — the reverse of
+   * Agents that carry a given skill as a working-mode candidate — the reverse of
    * the link, mirrors `listSubAgentsBySkillId`. Powers the Skill Registry's
    * "used by" count and the fork/delete guard (a skill that drives an
    * orchestrator's own identity is not "unused" just because no sub-agent
    * references it).
    */
-  async listAgentsByPersonaSkillId(skillId: string): Promise<readonly string[]> {
+  async listAgentsByWorkingModeSkillId(skillId: string): Promise<readonly string[]> {
     const { rows } = await this.pool.query<{ agent_id: string }>(
-      `SELECT agent_id FROM agent_persona_skills WHERE skill_id = $1 AND ${ofLiveAgent('agent_id')} ORDER BY agent_id`,
+      `SELECT agent_id FROM agent_working_modes WHERE skill_id = $1 AND ${ofLiveAgent('agent_id')} ORDER BY agent_id`,
       [skillId],
     );
     return rows.map((r) => r.agent_id);

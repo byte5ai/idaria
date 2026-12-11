@@ -29,7 +29,7 @@ export const ARCHETYPE_OMISSIONS = [
   'memory',
   'default_agent',
   'channel_binding',
-  'persona_skill',
+  'working_mode',
   'fast_path',
   'agent_to_agent',
   'consultation',
@@ -150,7 +150,7 @@ const FACILITATOR_DESCRIPTOR: ArchetypeDescriptor = Object.freeze({
   // Spec 2043 §2.3: working modes that add moderation methods are allowed;
   // the working-mode route and the build refuse a mode that replaces who
   // speaks (`findWorkingModeIdentityReplacement`, #2060).
-  omits: Object.freeze(ARCHETYPE_OMISSIONS.filter((o) => o !== 'persona_skill')),
+  omits: Object.freeze(ARCHETYPE_OMISSIONS.filter((o) => o !== 'working_mode')),
   adds: Object.freeze([...ARCHETYPE_ADDITIONS]),
   requires: Object.freeze([...ARCHETYPE_REQUIREMENTS]),
   noun: 'a facilitator',

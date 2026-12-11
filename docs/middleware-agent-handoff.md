@@ -744,10 +744,10 @@ abgeleitete Grundhaltung. Die Identity-Routen liefern
 `persona_baseline: { family, axes }`; der Editor zeigt sie als
 „Modell-Standard"-Punkt und Radar-Referenz, eine ungesetzte Achse steht darauf.
 
-### Arbeitsmodi statt Persona-Wechsel (#2051, Epic #2042)
+### Arbeitsmodi statt Identitätswechsel (#2051, Epic #2042)
 
-`workingModes.ts` (vorher `personaRouter.ts`) wählt pro Turn höchstens einen
-Arbeitsmodus aus `agent_persona_skills`; der Klassifikator sieht nur Name und
+`workingModes.ts` wählt pro Turn höchstens einen
+Arbeitsmodus aus `agent_working_modes`; der Klassifikator sieht nur Name und
 Beschreibung, der Skill-Text wird erst danach geladen. `withWorkingMode` hängt
 den Modus als Abschnitt „Arbeitsmodus: <Name>“ mit Vorrang-Satz **unter** die
 Identitätsschicht von `withAgentIdentity` — er ersetzt Identität,
@@ -763,7 +763,7 @@ nie über der Nachricht (Spec §5.14).
 
 **Arbeitsmodi bei Archetypen mit fester Identität (#2060, ADR-0023):** Für
 jeden Agenten außer `standard` prüft `services/workingModeContract.ts` beim
-Anhängen (`POST /builder/agents/:slug/persona-skills`) und beim Bearbeiten
+Anhängen (`POST /builder/agents/:slug/working-modes`) und beim Bearbeiten
 eines so genutzten Skills (`PATCH /builder/skills/:id`): kein Identitätsersatz
 (`findWorkingModeIdentityReplacement` in `workingModeIdentity.ts`:
 Identitätsfelder im Frontmatter, neuer Name, Persona, Sprechen als jemand
@@ -4743,8 +4743,8 @@ Drei neue deny-by-default Kernel-Services (Manifest-`optional_requires` ist
 das Gate, kein Katalogeintrag):
 
 - **`agentProvisioning`** (`src/platform/agentSetupService.ts`):
-  `ensureAgent({slug, name, description, pluginId, personaSkill?})` —
-  idempotent; Persona via `skills`-Upsert + `agent_persona_skills`-Link
+  `ensureAgent({slug, name, description, pluginId, workingMode?})` —
+  idempotent; Arbeitsmodus via `skills`-Upsert + `agent_working_modes`-Link
   (Wave 8 — Agents haben KEINE instructions-Spalte); attached nur das
   aufrufende Plugin; `fallback`-Slug verboten; bestehende Agenten werden nie
   mutiert. `configStore`/`orchestratorRegistry` werden **lazy pro Call**
@@ -9086,7 +9086,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   eine deterministische Verwaltungsebene, kein Orchestrator-Agent, keine versteckten
   Sub-Agents, kein Super-Agent ab Werk, Facilitator als eigene Agent-Art statt Plugin.
   Ohne Kompatibilitätsschicht, weil es noch keine Kundeninstallationen gibt. Die
-  Abschnitte dieses Dokuments zu Sub-Agents, Persona-Skills und
+  Abschnitte dieses Dokuments zu Sub-Agents, Arbeitsmodi und
   Fallback-Agent beschreiben den Stand vor dem Umbau. Stream S4 (Trigger,
   Seitenkanal, Fast Lane) beschreiben §3 „Agent-eigene Trigger“, §11
   „Daten-Seitenkanal“ und der Abschnitt „Fast Lane“. Offen daraus: proaktive
@@ -9126,7 +9126,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   bis der Canvas pro Agent dispatcht (#2059); die Modellschicht des Guards auf
   `claude-cli` startet pro Prüfung einen CLI-Prozess (Timeout 8 s, fail-closed)
   — Latenz messen; UI für
-  Verfügbarkeit und Default-Agent-Tabelle (S6/Agent Builder); Persona-Skills
+  Verfügbarkeit und Default-Agent-Tabelle (S6/Agent Builder); Arbeitsmodi
   ersetzen pro Turn noch die Identität samt Identitätsregeln (Arbeitsmodi, S2).
 - **Entfernt: Direct Line (#2052, Spec 2042 §5.2/§7).** Owner-Entscheidung:
   `#token`-Adressierung (`#strategist Frage`) und der Sticky-Modus sind ganz
@@ -13447,13 +13447,13 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   ab: fremde Plugin-Grants, Context-Memory-Modi, Default-Agent,
   Agent-to-Agent (Schalter und Chat-Policy), Sub-Agents,
   Tool-/MCP-Grants, Schedules. Antwort `409 facilitator_omission`.
-  Arbeitsmodi (Persona-Skills) sind seit #2060 erlaubt, siehe
+  Arbeitsmodi sind seit #2060 erlaubt, siehe
   „Arbeitsmodi bei Archetypen mit fester Identität“.
 - **Laufzeit (`buildOrchestratorForAgent`, `AgentRuntimeConfig.kind`):** kein
   Memory-Tool/-Binder, kein Recall (`contextRetriever`, `sessionBriefing`),
   kein Capture (`sessionLogger`, Knowledge Graph), kein Learning
   (`factExtractor`, `excerptExtractor`, Auto-Promote), keine Kalender-Tools,
-  keine Persona-Skills, kein Fast Path. `Orchestrator.agentKind` dreht die
+  keine Arbeitsmodi, kein Fast Path. `Orchestrator.agentKind` dreht die
   Grant-Regel um: ein Facilitator bekommt **nur** Tools seiner gegranteten
   Plugins (kein Owner oder kein Grant-Set = verweigert).
 - **Assistenz-Verweigerung:** `facilitatorAgent.ts` umschließt den

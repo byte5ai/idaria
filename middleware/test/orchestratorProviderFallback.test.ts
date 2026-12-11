@@ -366,7 +366,7 @@ describe('pinned primary unavailable (#1877)', () => {
 
   it('the working-mode classifier sends nothing to another provider when no fallback is allowed', async () => {
     const h = build(undefined, {
-      personaSkills: [{ skillId: 'sk-1', slug: 'a', name: 'A', description: 'a', body: 'b' }],
+      workingModes: [{ skillId: 'sk-1', slug: 'a', name: 'A', description: 'a', body: 'b' }],
     });
     const result = await h.orchestrator.runTurn({ userMessage: 'Hallo', sessionScope: 's-u6' });
     assert.equal(result.systemNotice?.code, 'model_unavailable');

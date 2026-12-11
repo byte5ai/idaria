@@ -8,7 +8,7 @@ import {
 import { WORKING_MODE_CLASSIFIER_MAX_TOKENS } from '../packages/harness-orchestrator/src/classifierBudgets.js';
 
 /**
- * #2051 — per-turn working-mode selection (formerly the persona router). Twin
+ * #2051 — per-turn working-mode selection. Twin
  * of modelRouter.test.ts: verifies the candidate → skillId mapping, the
  * zero-candidate short-circuit (cost guard), the never-throws fallback
  * contract, and that a mode is composed beneath the identity, never in its

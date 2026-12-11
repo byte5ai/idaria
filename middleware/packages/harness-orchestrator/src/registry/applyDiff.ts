@@ -7,7 +7,7 @@ import {
   type BuiltOrchestrator,
   type OrchestratorDeps,
 } from '../buildOrchestrator.js';
-import type { OrchestratorPersonaSkill } from '../orchestrator.js';
+import type { OrchestratorWorkingMode } from '../orchestrator.js';
 import { DEFAULT_MODEL_POLICY, isModelRef, resolveModelPolicyRuntime } from './modelPolicy.js';
 import type { ModelPolicy, ModelRef } from '@idaria/plugin-api';
 import {
@@ -34,7 +34,7 @@ function fallbackVisionFor(policy: ModelPolicy): boolean | undefined {
 }
 
 import type {
-  PersonaSkillRow,
+  WorkingModeLinkRow,
   SkillRow,
   SubAgentRow,
   ToolGrantRow,
@@ -254,12 +254,12 @@ export function buildForAgent(
   agent: AgentRow,
   deps: OrchestratorDeps,
   runtime: Omit<AgentRuntimeConfig, 'agentId'>,
-  /** Wave 8 — this agent's resolved direct-answer persona skills (caller
-   *  resolves from `GraphIndex.personaSkillsByAgent`; per-agent, so passed
+  /** Wave 8 — this agent's resolved working modes (caller
+   *  resolves from `GraphIndex.workingModesByAgent`; per-agent, so passed
    *  separately from the shared `runtime`/`deps`). */
-  personaSkills?: readonly OrchestratorPersonaSkill[],
+  workingModes?: readonly OrchestratorWorkingMode[],
   /** The plugin ids this agent is granted (enabled `agent_plugins` rows).
-   *  Passed separately for the same reason as `personaSkills`: it is per-agent
+   *  Passed separately for the same reason as `workingModes`: it is per-agent
    *  and the caller is the one holding the snapshot. Omitted ⇒ ungated. */
   grantedPluginIds?: readonly string[],
   /** #2047/#2056 — the colleagues this agent may consult, by name, for its
@@ -419,7 +419,7 @@ export function buildForAgent(
       ...(runtime.cliTurnSeconds !== undefined
         ? { cliTurnSeconds: runtime.cliTurnSeconds }
         : {}),
-      ...(personaSkills?.length ? { personaSkills } : {}),
+      ...(workingModes?.length ? { workingModes } : {}),
       // #914 — the agent's authored behaviour text. Blank/absent falls
       // through to the platform-wide assistant identity, so an agent that
       // never authored one behaves exactly as it did before.
@@ -481,13 +481,13 @@ export function buildForAgent(
   );
 }
 
-/** Wave 8 — maps this agent's persona-skill rows into the cheap+full shape
+/** Wave 8 — maps this agent's working-mode rows into the cheap+full shape
  *  the Orchestrator's per-turn classifier needs. Co-located with
  *  {@link graphSignature} since both derive agent-scoped data from the same
- *  `skills` + `personaSkillLinks` snapshot slices. */
-export function personaSkillsFor(
+ *  `skills` + `workingModeLinks` snapshot slices. */
+export function workingModesFor(
   skills: readonly SkillRow[],
-): OrchestratorPersonaSkill[] {
+): OrchestratorWorkingMode[] {
   return skills.map((s) => ({
     skillId: s.id,
     slug: s.slug,
@@ -609,7 +609,7 @@ function graphChangeReasons(
 /**
  * Deterministic fingerprint of an agent's graph wiring within one snapshot:
  * its sub-agents, the tool grants targeting the agent or those sub-agents,
- * its Wave 8 direct-answer persona-skill links, and the bodies of any skills
+ * its Wave 8 working-mode links, and the bodies of any skills
  * referenced either way. Order-independent (everything is sorted) so it
  * captures semantic, not row-order, change.
  */
@@ -621,12 +621,12 @@ function graphSignature(
     (s) => s.parentAgentId === agentId,
   );
   const subAgentIds = new Set(subAgents.map((s) => s.id));
-  const personaLinks: readonly PersonaSkillRow[] = (
-    snap?.personaSkillLinks ?? []
+  const modeLinks: readonly WorkingModeLinkRow[] = (
+    snap?.workingModeLinks ?? []
   ).filter((l) => l.agentId === agentId);
   const skillIds = new Set([
     ...subAgents.map((s) => s.skillId).filter((id): id is string => !!id),
-    ...personaLinks.map((l) => l.skillId),
+    ...modeLinks.map((l) => l.skillId),
   ]);
 
   const grants: readonly ToolGrantRow[] = (snap?.toolGrants ?? []).filter(
@@ -662,7 +662,7 @@ function graphSignature(
     .sort();
   // Catches add/remove/reorder even when the skill body itself is unchanged
   // (skillPart alone wouldn't see a link that disappeared).
-  const personaPart = personaLinks
+  const modePart = modeLinks
     .map((l) => `${l.agentId}|${l.skillId}|${l.position}`)
     .sort();
 
@@ -684,7 +684,7 @@ function graphSignature(
     )
     .sort();
 
-  return JSON.stringify({ subPart, grantPart, skillPart, personaPart, bindingPart });
+  return JSON.stringify({ subPart, grantPart, skillPart, modePart, bindingPart });
 }
 
 function equalPlugins(

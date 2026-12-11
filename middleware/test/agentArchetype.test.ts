@@ -32,9 +32,9 @@ describe('agent archetypes', () => {
   it('standard is built in and omits nothing; the facilitator is seeded with the omissions of spec 2043 §2.3', () => {
     assert.deepEqual(listArchetypes().map((d) => d.id).sort(), ['facilitator', 'standard']);
     assert.deepEqual(getArchetype('standard')?.omits, []);
-    const omitted = ARCHETYPE_OMISSIONS.filter((o) => o !== 'persona_skill');
+    const omitted = ARCHETYPE_OMISSIONS.filter((o) => o !== 'working_mode');
     assert.deepEqual([...(getArchetype('facilitator')?.omits ?? [])].sort(), [...omitted].sort());
-    assert.equal(archetypeOmits({ archetype: 'facilitator' }, 'persona_skill'), false);
+    assert.equal(archetypeOmits({ archetype: 'facilitator' }, 'working_mode'), false);
     for (const omission of omitted) {
       assert.equal(archetypeOmits({ archetype: 'standard' }, omission), false);
       assert.equal(archetypeOmits({ archetype: 'facilitator' }, omission), true);

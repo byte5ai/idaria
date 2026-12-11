@@ -150,7 +150,7 @@ describe('skill capability bindings at hydration (#456)', () => {
       { subAgents: [], skills: [], toolGrants: [] },
       h,
       makeDeps(recorded, {
-        personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
+        workingModes: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
         skillToolBindings: [binding()],
       }),
     );
@@ -174,7 +174,7 @@ describe('skill capability bindings at hydration (#456)', () => {
       { subAgents: [], skills: [], toolGrants: [] },
       h,
       makeDeps(recorded, {
-        personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
+        workingModes: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
         skillToolBindings: [binding()],
       }),
     );
@@ -204,19 +204,19 @@ describe('skill capability bindings at hydration (#456)', () => {
       { subAgents: [], skills: [], toolGrants: [] },
       h,
       makeDeps(recorded, {
-        personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
+        workingModes: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
         skillToolBindings: [binding()],
       }),
     );
     const tool = h.registered.get('mcp__crm__lookup_customer');
     assert.ok(tool);
     const { turnContext } = await import('@idaria/orchestrator');
-    const noPersona = await turnContext.run(
+    const noWorkingMode = await turnContext.run(
       { turnId: 't2', turnDate: '2026-07-06', agentSlug: 'main' },
       () => tool.handle({}),
     );
-    assert.ok(noPersona.includes('not the active working mode'));
-    const otherPersona = await turnContext.run(
+    assert.ok(noWorkingMode.includes('not the active working mode'));
+    const otherWorkingMode = await turnContext.run(
       {
         turnId: 't3',
         turnDate: '2026-07-06',
@@ -225,7 +225,7 @@ describe('skill capability bindings at hydration (#456)', () => {
       },
       () => tool.handle({}),
     );
-    assert.ok(otherPersona.includes('not the active working mode'));
+    assert.ok(otherWorkingMode.includes('not the active working mode'));
     const outside = await tool.handle({});
     assert.ok(outside.includes('not the active working mode'));
     assert.equal(recorded.length, 0);
@@ -238,7 +238,7 @@ describe('skill capability bindings at hydration (#456)', () => {
       { subAgents: [], skills: [], toolGrants: [] },
       h,
       makeDeps([], {
-        personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
+        workingModes: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
         skillToolBindings: [],
         log: (m) => logs.push(m),
       }),
@@ -253,7 +253,7 @@ describe('skill capability bindings at hydration (#456)', () => {
       { subAgents: [], skills: [], toolGrants: [] },
       h,
       makeDeps([], {
-        personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
+        workingModes: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
         skillToolBindings: [binding()],
         blockedMcpGrant: () => true,
       }),
@@ -264,7 +264,7 @@ describe('skill capability bindings at hydration (#456)', () => {
   it('a binding to a disabled server is skipped', () => {
     const h = host();
     const deps = makeDeps([], {
-      personaSkills: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
+      workingModes: [skill({ requires_tools: [{ contract: 'customer-lookup' }] })],
       skillToolBindings: [binding()],
     });
     const n = registerDbSubAgentTools(

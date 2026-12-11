@@ -1,8 +1,7 @@
 /**
- * Working modes (#2051, epic #2042 G5 / §5.2) — formerly "persona skills".
+ * Working modes (#2051, epic #2042 G5 / §5.2).
  *
- * An Agent can attach N skills as working modes (`agent_persona_skills`; the
- * table keeps its name). Per turn, a cheap classifier picks which (if any)
+ * An Agent can attach N skills as working modes (`agent_working_modes`). Per turn, a cheap classifier picks which (if any)
  * mode fits the user's message; the chosen skill shapes HOW the agent works on
  * the request — approach, structure, focus — without a sub-agent hop.
  *

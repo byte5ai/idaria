@@ -70,7 +70,7 @@ import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { ModelRoutingConfig } from './modelRouter.js';
 import {
   Orchestrator,
-  type OrchestratorPersonaSkill,
+  type OrchestratorWorkingMode,
   type AiDisclosureSetup,
 } from './orchestrator.js';
 import type { AnswerVerbosity } from './answerVerbosity.js';
@@ -200,10 +200,10 @@ export interface AgentRuntimeConfig {
    */
   readonly cliTurnSeconds?: number;
   /** #2051 — this Agent's working-mode candidates, resolved by the caller
-   *  from `agent_persona_skills` (see {@link OrchestratorOptions}). A mode is
+   *  from `agent_working_modes` (see {@link OrchestratorOptions}). A mode is
    *  composed beneath the identity for one turn; it never replaces it.
    *  Per-agent, unlike the platform-shared `OrchestratorDeps` fields below. */
-  readonly personaSkills?: readonly OrchestratorPersonaSkill[];
+  readonly workingModes?: readonly OrchestratorWorkingMode[];
   /**
    * #914 — this Agent's authored behaviour text (`agent_identities.
    * instructions`, migration 0052), which REPLACES the platform-wide
@@ -327,7 +327,7 @@ export interface AgentRuntimeConfig {
    * NOTHING the archetype's descriptor omits (`archetypeOmits`). For a
    * `facilitator` that is everything that would make a moderator partial: no
    * memory tool or binder, no recall, capture or learning, no knowledge
-   * graph, no calendar tools, no persona skills, no fast path. Its identity
+   * graph, no calendar tools, no working modes, no fast path. Its identity
    * ends with the neutrality contract, its tools are exactly those of its
    * granted plugins, and outside a group or an engine-run turn its
    * `ChatAgent` answers with a fixed refusal. Absent = `standard`.
@@ -727,9 +727,9 @@ export function buildOrchestratorForAgent(
   // The facilitator's own runtime (refusal gate, engine-driven turns,
   // neutrality contract) is what the archetype ADDS, not an omission.
   const isFacilitator = config.archetype === FACILITATOR_ARCHETYPE;
-  const workingModes = omits('persona_skill')
+  const allowedWorkingModes = omits('working_mode')
     ? []
-    : workingModesKeepingIdentity(config.personaSkills ?? [], config.archetype, config.agentId);
+    : workingModesKeepingIdentity(config.workingModes ?? [], config.archetype, config.agentId);
   // #1876 — the fast lane is the agent's own, switchable per agent.
   const fastPathDeps =
     isFacilitator || omits('fast_path') || config.fastLane === false ? undefined : deps.fastPath;
@@ -1093,7 +1093,7 @@ export function buildOrchestratorForAgent(
     ...(config.fallbackVisionSupported !== undefined
       ? { fallbackVisionSupported: config.fallbackVisionSupported }
       : {}),
-    ...(workingModes.length > 0 ? { personaSkills: workingModes } : {}),
+    ...(allowedWorkingModes.length > 0 ? { workingModes: allowedWorkingModes } : {}),
     maxTokens: config.maxTokens,
     maxToolIterations: config.maxToolIterations,
     ...(config.loopRepeatSoft !== undefined
@@ -1414,10 +1414,10 @@ export function buildOrchestratorForAgent(
  * attached cannot bring back what the route refused (fail closed).
  */
 export function workingModesKeepingIdentity(
-  modes: readonly OrchestratorPersonaSkill[],
+  modes: readonly OrchestratorWorkingMode[],
   archetype: string | undefined,
   agentId: string,
-): readonly OrchestratorPersonaSkill[] {
+): readonly OrchestratorWorkingMode[] {
   if (archetype === undefined || archetype === STANDARD_ARCHETYPE) return modes;
   return modes.filter((mode) => {
     const findings = findWorkingModeIdentityReplacement(mode);

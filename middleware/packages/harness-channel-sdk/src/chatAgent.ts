@@ -1114,7 +1114,7 @@ export type ChatStreamEvent =
       provider?: string;
     }
   /**
-   * #2051 — per-turn working-mode verdict (formerly `turn_persona`). Emitted
+   * #2051 — per-turn working-mode verdict. Emitted
    * ONCE at turn start, right after the mode classifier resolves — only when
    * the Agent has one or more working modes attached. `skillId: null` means
    * no mode fits (`bucket: 'none'`) or the classifier call itself failed

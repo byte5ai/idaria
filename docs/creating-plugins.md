@@ -287,7 +287,7 @@ archetype:
   description: { en: "…", de: "…" }
   noun: "a facilitator"            # für Ablehnungssätze der API
   omits: [plugin_grant, tool_grant, memory, default_agent, channel_binding,
-          persona_skill, fast_path, agent_to_agent, consultation, sub_agent,
+          working_mode, fast_path, agent_to_agent, consultation, sub_agent,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
   adds: [conversation_messages, agent_turn, own_identity_send,

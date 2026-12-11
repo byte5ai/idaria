@@ -53,7 +53,7 @@ function makeGraph(opts: {
       return Promise.resolve(opts.ack);
     },
     listSubAgentsBySkillId: () => Promise.resolve([]),
-    listAgentsByPersonaSkillId: () => Promise.resolve([]),
+    listAgentsByWorkingModeSkillId: () => Promise.resolve([]),
   };
 }
 

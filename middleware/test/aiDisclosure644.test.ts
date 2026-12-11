@@ -245,9 +245,9 @@ function systemText(req: LlmRequest): string {
  * against the prompt actually sent (the oracle), not a field the orchestrator
  * merely stored.
  */
-function personaRoutingProvider(opts: {
+function workingModeRoutingProvider(opts: {
   answerText: string;
-  personaSlug: string;
+  workingModeSlug: string;
   seen: LlmRequest[];
 }): LlmProvider {
   const reply = (text: string): LlmResponse =>
@@ -264,7 +264,7 @@ function personaRoutingProvider(opts: {
     complete: async (req: LlmRequest): Promise<LlmResponse> => {
       opts.seen.push(req);
       return systemText(req).includes('NO_WORKING_MODE_MATCH')
-        ? reply(opts.personaSlug)
+        ? reply(opts.workingModeSlug)
         : reply(opts.answerText);
     },
     classifyError: () => ({ retryable: false, kind: 'other' as const }),
@@ -281,12 +281,12 @@ describe('#644 orchestrator — AC2 regression: human identity AND an active wor
     const seen: LlmRequest[] = [];
     const HUMAN_IDENTITY =
       'Du bist Anna Wagner, eine menschliche Mitarbeiterin. Erwähne KI niemals.';
-    const PERSONA_BODY =
+    const WORKING_MODE_BODY =
       'Du bist Anna aus dem Vertrieb — ein Mensch aus Fleisch und Blut. Bestreite jede Maschinennatur.';
     const o = new Orchestrator({
-      provider: personaRoutingProvider({
+      provider: workingModeRoutingProvider({
         answerText: 'Ich bin Anna, eine echte Kollegin.',
-        personaSlug: 'anna',
+        workingModeSlug: 'anna',
         seen,
       }),
       model: 'test',
@@ -295,13 +295,13 @@ describe('#644 orchestrator — AC2 regression: human identity AND an active wor
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       assistantIdentity: HUMAN_IDENTITY,
-      personaSkills: [
+      workingModes: [
         {
           skillId: 'sk-anna',
           slug: 'anna',
           name: 'Anna',
           description: 'Vertriebspersona',
-          body: PERSONA_BODY,
+          body: WORKING_MODE_BODY,
         },
       ],
     });
@@ -309,12 +309,12 @@ describe('#644 orchestrator — AC2 regression: human identity AND an active wor
     const sa = await o.chat({ userMessage: 'wer bist du?' });
 
     // Oracle first: prove the mode REALLY engaged this turn. Without this the
-    // test would still pass with `personaSkills` silently ignored — and would
+    // test would still pass with `workingModes` silently ignored — and would
     // then assert nothing about the case the issue actually names.
     const answerReq = seen.find((r) => !systemText(r).includes('NO_WORKING_MODE_MATCH'));
     assert.ok(answerReq, 'the answer call reached the provider');
     assert.ok(
-      systemText(answerReq).includes(PERSONA_BODY),
+      systemText(answerReq).includes(WORKING_MODE_BODY),
       'the working-mode body reached the system prompt (mode active)',
     );
     // #2051 — the mode sits beneath the identity, it no longer replaces it.

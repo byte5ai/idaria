@@ -4,7 +4,7 @@
  * replacement is refused.
  *
  *   1. THE ARCHETYPE ALLOWS MODES: the kernel's facilitator descriptor no
- *      longer omits `persona_skill`; every other omission stays.
+ *      longer omits `working_mode`; every other omission stays.
  *   2. THE IDENTITY CHECK: moderation methods pass, a new name, a persona or
  *      speaking as someone else is found (English and German).
  *   3. THE BUILD KEEPS ONLY MODES THAT KEEP THE IDENTITY, for any archetype
@@ -90,8 +90,8 @@ const IDENTITY_REPLACEMENTS: readonly [string, string][] = [
 describe('facilitator working modes (#2060)', () => {
   it('the facilitator archetype allows working modes and keeps every other omission', () => {
     const facilitator = { archetype: 'facilitator' };
-    assert.equal(archetypeOmits(facilitator, 'persona_skill'), false);
-    for (const omission of ARCHETYPE_OMISSIONS.filter((o) => o !== 'persona_skill')) {
+    assert.equal(archetypeOmits(facilitator, 'working_mode'), false);
+    for (const omission of ARCHETYPE_OMISSIONS.filter((o) => o !== 'working_mode')) {
       assert.equal(archetypeOmits(facilitator, omission), true, omission);
     }
   });

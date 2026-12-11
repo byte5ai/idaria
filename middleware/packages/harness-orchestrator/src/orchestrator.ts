@@ -1269,8 +1269,8 @@ export interface OrchestratorOptions {
    */
   ownNames?: () => readonly string[];
   /**
-   * #2051 — skills attached to this Agent as working modes (the field keeps
-   * the `agent_persona_skills` table's name). When non-empty, each turn runs a
+   * #2051 — skills attached to this Agent as working modes (links in
+   * `agent_working_modes`). When non-empty, each turn runs a
    * cheap classifier ({@link routeTurnWorkingMode}) on a model the agent's
    * policy allows; it picks at most one mode, whose `body` is composed
    * BENEATH `assistantIdentity` for that turn only ({@link withWorkingMode}).
@@ -1278,7 +1278,7 @@ export interface OrchestratorOptions {
    * rest of the system prompt is unchanged too. Absent/empty → no classifier
    * call, the agent's default prompt.
    */
-  personaSkills?: readonly OrchestratorPersonaSkill[];
+  workingModes?: readonly OrchestratorWorkingMode[];
   /**
    * Operator's target answer size — the `answer_verbosity` setup field. A
    * prompt contract (what the answer contains), not a token budget. Absent →
@@ -1344,7 +1344,7 @@ export interface OrchestratorOptions {
 /** A working-mode candidate resolved with its full body (Orchestrator-internal
  *  — the classifier itself only ever sees {@link WorkingModeCandidate}'s cheap
  *  `name`/`description` fields, never `body`). */
-export interface OrchestratorPersonaSkill extends WorkingModeCandidate {
+export interface OrchestratorWorkingMode extends WorkingModeCandidate {
   readonly body: string;
 }
 
@@ -3425,7 +3425,7 @@ export class Orchestrator {
   private readonly identityByFamily: Readonly<Record<string, string>> | undefined;
   private readonly fallbackVisionSupported: boolean | undefined;
   /** #2051 — working-mode candidates; empty when none attached. */
-  private readonly personaSkills: readonly OrchestratorPersonaSkill[];
+  private readonly workingModes: readonly OrchestratorWorkingMode[];
   private readonly maxTokens: number;
   /** #504/#505 — active model's vision support, if the caller resolved it
    *  (see OrchestratorOptions.visionSupported). Undefined → callers fall
@@ -3623,7 +3623,7 @@ export class Orchestrator {
     this.fallbackRef = options.fallbackRef;
     this.identityByFamily = options.identityByFamily;
     this.fallbackVisionSupported = options.fallbackVisionSupported;
-    this.personaSkills = options.personaSkills ?? [];
+    this.workingModes = options.workingModes ?? [];
     this.maxTokens = options.maxTokens;
     this.visionSupported = options.visionSupported;
     this.maxIterations = options.maxToolIterations;
@@ -7726,7 +7726,7 @@ export class Orchestrator {
       modeName: string | null;
     };
   }> {
-    if (this.personaSkills.length === 0) return { mode: undefined };
+    if (this.workingModes.length === 0) return { mode: undefined };
     const classifier = this.modelRouting
       ? { provider: this.provider, model: this.modelRouting.classifierModel }
       : await this.workingModeClassifierExecution();
@@ -7736,12 +7736,12 @@ export class Orchestrator {
     if (!classifier) return { mode: undefined };
     const r = await routeTurnWorkingMode(
       classifier.provider,
-      this.personaSkills,
+      this.workingModes,
       userMessage,
       classifier.model,
     );
     const picked = r.skillId
-      ? this.personaSkills.find((p) => p.skillId === r.skillId)
+      ? this.workingModes.find((p) => p.skillId === r.skillId)
       : undefined;
     // Publish the selected mode on the live turn context (epic #459 W4 codex
     // fold): skill-bound MCP tools gate on it at dispatch, so a tool bound to
@@ -8839,7 +8839,7 @@ export class Orchestrator {
     // the consumer's ambient scope). Everything that reads the turn context at
     // dispatch time was therefore broken on every streaming turn — MCP audit
     // attribution (`callerKind`/`turnId`/`callerAgent`/`mcpUserKey`), the
-    // skill-binding persona gate, the privacy handle, the KG-ingest owner.
+    // skill-binding working-mode gate, the privacy handle, the KG-ingest owner.
     // The body now runs through `turnContext.runGenerator`, which wraps every
     // advance of the inner generator in `storage.run`.
     const parent = turnContext.current();

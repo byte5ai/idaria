@@ -4535,14 +4535,14 @@ async function main(): Promise<void> {
       if (!entry) return 0;
       const snapshot = reg.currentSnapshot();
       const mcpServers = snapshot?.mcpServers ?? [];
-      // Persona skills + operator bindings for skill capability contracts
+      // Working modes + operator bindings for skill capability contracts
       // (issue #456) — resolved from the same snapshot the registry built
       // this agent from, so tool surface and signature stay consistent.
       const skillsById = new Map((snapshot?.skills ?? []).map((s) => [s.id, s]));
       // #2060 — an archetype without tool grants (the facilitator) may have
       // working modes, but a mode never brings tools to it: no skill-bound
       // capability is hydrated for such an agent.
-      const personaSkills = (archetypeOmits(entry.agent, 'tool_grant') ? [] : (snapshot?.personaSkillLinks ?? []))
+      const workingModes = (archetypeOmits(entry.agent, 'tool_grant') ? [] : (snapshot?.workingModeLinks ?? []))
         .filter((l) => l.agentId === entry.agent.id)
         .map((l) => skillsById.get(l.skillId))
         .filter((s): s is NonNullable<typeof s> => s !== undefined);
@@ -4561,7 +4561,7 @@ async function main(): Promise<void> {
           nativeToolRegistry,
           mcpManager,
           mcpServers,
-          personaSkills,
+          workingModes,
           skillToolBindings: snapshot?.skillToolBindings ?? [],
           defaultModel: SUBAGENT_DEFAULT_MODEL,
           ...(config.SUB_AGENT_EFFORT !== undefined ? { defaultEffort: config.SUB_AGENT_EFFORT } : {}),

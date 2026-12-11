@@ -353,7 +353,7 @@ export type {
   McpServerRow,
   McpToolVerdictAckRow,
   McpToolVerdictRow,
-  PersonaSkillRow,
+  WorkingModeLinkRow,
   PluginMcpGrantRow,
   ScheduleInput,
   ScheduleRow,

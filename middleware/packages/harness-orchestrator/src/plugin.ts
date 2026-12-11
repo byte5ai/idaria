@@ -1027,7 +1027,7 @@ export async function activate(
   // #1098: teach the recorder to read turn attribution from the ambient turn
   // context, so a row picks up its turn_id/session without threading ids
   // through each call site. Only the orchestrator's own turn scope counts
-  // (streaming iterations, model/persona routers, the extras hooks run inside
+  // (streaming iterations, model and working-mode routers, the extras hooks run inside
   // it); the placeholder scopes routes and adapters open around a turn read as
   // "no turn" → NULL — see `usageContextFromTurn`. NOT covered: the verifier
   // scorers run after the orchestrator's scope has closed, and the claude-cli

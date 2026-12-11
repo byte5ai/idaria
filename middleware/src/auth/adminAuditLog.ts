@@ -73,7 +73,7 @@ export type AuditAction =
   | 'agent.sessions_drain'
   | 'agent.sessions_kill'
   | 'agent.subagent_change'
-  | 'agent.persona_skill_change'
+  | 'agent.working_mode_change'
   | 'provider.assignment_change'
   | 'plugin.config_change'
   | 'plugin.secret_change'
