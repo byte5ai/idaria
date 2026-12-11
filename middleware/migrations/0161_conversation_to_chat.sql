@@ -4,7 +4,7 @@
 -- the former word while the code now uses the product word (glossary: the
 -- place people and agents talk in is a chat). This file renames them, once,
 -- in the core series. The knowledge-graph, Conductor and routines series have
--- their own file (0043, 0024, 0015).
+-- their own file (0044, 0024, 0015).
 --
 -- Tables (each with its constraints, indexes and sequence whose name carries
 -- the former word; `conversation` becomes `chat` in every name):
