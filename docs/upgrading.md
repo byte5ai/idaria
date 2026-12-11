@@ -359,6 +359,67 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — the people-group `role` is `group`, its people are `members` (ADR 0463)
+
+**Breaking**, with **no rollback**. A named set of people (who may approve a step, who may
+reach an agent, who an access scope is bound to) was called a *role* in routes, fields, stored
+data and the plugin contracts, and its people *holders*. It is a *group* with *members* now,
+everywhere. The old names are not read any more; there is no alias.
+
+- **Back up the database first.** Two migrations run at boot: core `0154_group_principals.sql`
+  and Conductor `0023_groups.sql`. They rename tables and columns and rewrite stored values.
+  After them an older image cannot run on this database: it looks for `conductor_roles` and
+  `audience_role_grants` and does not read `group:` principals. Admin → Update can put the
+  previous image back, but not the previous schema. To go back, restore the backup.
+- **A workflow with the slug `groups` stops the update.** `/conductors/groups` is a reserved
+  path now. Both migrations check first and fail with `conductor.reserved_slug_in_use` and the
+  workflow's id, before anything is renamed; the previous version keeps running. Give that
+  workflow another slug there, then update again. The slug `roles` is free again.
+- **Update the Operator UI together with the kernel.** The release pins a matching UI. An older
+  UI gets 404 on the group routes and its saves of availability and access-scope bindings are
+  refused.
+- **Nothing to change in env variables or config.** No variable carried the term.
+
+What changed for scripts and integrations that call the API:
+
+| Before | Now |
+|---|---|
+| `GET/POST /api/v1/operator/conductors/roles` → `{ roles }` | `…/conductors/groups` → `{ groups }` |
+| `PATCH/DELETE …/conductors/roles/:key` → `{ role }` | `…/conductors/groups/:key` → `{ group }` |
+| `POST …/conductors/roles/:key/holders` with `{ holderId, action }` → `{ holders }` | `…/conductors/groups/:key/members` with `{ memberId, action }` → `{ members }` |
+| error codes `conductor.role_*`, `conductor.roles_failed` | `conductor.group_*`, `conductor.groups_failed` |
+| `GET /api/v1/admin/audience-grants` → `{ direct, roles, denials: { direct, roles } }`, rows with `roleKey` | `{ direct, groups, denials: { direct, groups } }`, rows with `groupKey` |
+| `POST/DELETE /api/v1/admin/audience-grants/roles`, `…/roles/deny` with `{ roleKey, capability }` | `…/audience-grants/groups`, `…/groups/deny` with `{ groupKey, capability }` |
+| principal `role:<key>` in agent availability and access-scope bindings | `group:<key>` |
+| workflow graph `human.principal.kind: "role"` | `"group"` |
+| template `slots.roles`, placeholder `slot:role:<key>`, instantiate bindings keyed `roles` | `slots.groups`, `slot:group:<key>`, `groups` |
+| `GET …/conductors/awaits/pending` → `principalKind: "role"` | `"group"` |
+| run error code `no_role_holder`, validation code `unknown_role_ref` | `no_group_member`, `unknown_group_ref` |
+| audit actions `conductor.role_created/_updated/_deleted`, `conductor.role_holders_change`, target `conductor-role:<key>` | `conductor.group_created/_updated/_deleted`, `conductor.group_members_change`, `conductor-group:<key>` |
+
+- **Stored data is migrated for you:** groups and their members, audience grants and denials
+  of a group, `role:<key>` principals of availability and access-scope bindings, the kind of a
+  credential owner or grantee, waiting human steps, the graphs of published workflows and
+  drafts, and stored template manifests. Group keys keep their spelling and case.
+- **The audit trail is not rewritten.** Rows written before the update keep
+  `conductor.role_*` and `conductor-role:<key>`; rows written after it use the new names. A
+  filter or export over `admin_audit` has to know both.
+- **A graph or template in the old spelling is refused by name.** Publishing or importing one
+  answers `retired_principal_kind` (a principal of kind `role` or a `slot:role:` placeholder)
+  or `template_retired_slot_kind` (`slots.roles`), with what to write instead. A principal
+  `role:<key>` in a request is refused as an invalid principal.
+- **Plugins.** A plugin that ships Conductor templates in the old spelling fails to register
+  them with the codes above. A plugin that calls the targeted send addresses a group as
+  `group:<key>` and reads `resolution: { kind: 'group', members, partial }` and the diagnostics
+  `group_resolution_unavailable`, `group_has_no_members`, `group_resolution_partial`. A channel
+  plugin built against `@idaria/channel-sdk` must be rebuilt: `Principal` carries `groupKey`,
+  `RoleSource*` is `GroupSource*`, `RoleHolder*` is `GroupMember*`, `GrantStore.roleGrants` is
+  `groupGrants`. The dev-platform tables follow too: `dev_repos.approver_group_key`,
+  `dev_job_gates.principal_kind = 'group'`.
+- **The word `holder` stays for an approval step.** A waiting step still has holders
+  (`resolvedHolders`, `not_a_holder`): the people who may answer it, whether they come from a
+  group or are named directly.
+
 ## Next release — the plugin kind `extension` is gone (ADR 0458)
 
 **Breaking** for an instance that still has a plugin version of kind `extension` installed,
