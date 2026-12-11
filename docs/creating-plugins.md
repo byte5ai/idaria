@@ -14,7 +14,7 @@ ADR-0014); ein Plugin liefert genau eines davon:
 | `channel` | Wo Menschen Agenten erreichen (Transport + Adapter) | **`ChannelHandle` über `activate(ctx, core)`** | `@idaria/channel-whatsapp` |
 | `model` | Ein Modell (Text, Embeddings, Transkription); nur der Modell-Gateway ruft es | Provider über `llm_provider:` / `ctx.services.provide` | `idaria-llm-mistral` |
 | `archetype` | Ein Agenten-Archetyp (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
-| `system-module` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
+| `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
 | `agent-template` | Vorlagen für Agenten (inaktive Metadaten, §1) | – (reine Daten, kein Code) | |
 
 Kein Plugin ist ein Akteur: keine Persona, kein Speaker, keine eigene Identität.
@@ -29,7 +29,7 @@ nicht mehr (`kind_retired`), bis seine migrierte Version es ersetzt: eine
 Capability plus ein Agent aus dem Agent Builder. Das Kind `extension` gibt es
 nicht mehr (ADR 0458): der Kern lehnt ein Paket, das es noch deklariert, mit
 denselben Codes ab und nennt in der Meldung das Kind, das stattdessen zu
-deklarieren ist (`system-module` oder `model`); ein installiertes startet
+deklarieren ist (`system-function` oder `model`); ein installiertes startet
 nicht. Ein Plugin hat
 keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 `agent_templates:`. Plugins mit den neuen Kinds, `agent_templates:` oder
@@ -113,23 +113,23 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
   Identität gehört dem Kern. **Keine** `capabilities`/`playbook`/`skills`. → §4b.
 - **`model`** — hält Modell-Credentials und spricht mit Modell-APIs. Nur
   Modell-Plugins dürfen das (siehe „Modellzugriff und Netz“ unten).
-- **`archetype`**, **`system-module`**: Installation verlangt eine
-  ausdrückliche Bestätigung, ebenso ein Update, das ein Plugin zum
-  System-Modul macht (`becomes_system_module`). Ein System-Modul, das für
+- **`archetype`**, **`system-function`**: Installation verlangt eine
+  ausdrückliche Bestätigung, ebenso ein Update, das ein Plugin zur
+  Systemfunktion macht (`becomes_system_function`). Eine Systemfunktion, die für
   einen bestimmten Agenten arbeitet (etwa der Canvas-Helfer
   `@idaria/ui-orchestrator`), holt dessen Hülle über `agentEnvelope@1`
   (`AGENT_ENVELOPE_SERVICE_NAME`): `resolve(agentId)` liefert den Chat-Agenten
   genau dieses Agenten oder `undefined`, ohne Modell. Andere Kinds bekommen
   den Service nicht. Ein Plugin, das ihn nutzt, deklariert
   `compat.core: ">=1.83.0 <2.0"`.
-  Ein System-Modul bringt **keine Tools fürs Modell** (ADR 0413): Agenten
+  Eine Systemfunktion bringt **keine Tools fürs Modell** (ADR 0413): Agenten
   bekommen Tools nur über den Grant ihres Plugins, und nur Capability-Plugins
   sind grantbar. Braucht die Infrastruktur eine Modell-Oberfläche, liefert sie
-  ein eigenes `tool`-Plugin, das einen Service des System-Moduls `requires`
+  ein eigenes `tool`-Plugin, das einen Service der Systemfunktion `requires`
   und pro Agent gegrantet wird (Vorbild: `@idaria/canvas-publish` über
   `canvasPublish@1` des Canvas-Helfers). Ob dem Modell eines Agenten ein Tool
   gerade angeboten wird, sagt `offeredToolNames()` des Envelope-Agenten.
-  `ctx.tools.register` eines System-Moduls registriert noch, der Kernel
+  `ctx.tools.register` einer Systemfunktion registriert noch, der Kernel
   protokolliert es aber einmal pro Tool.
 - **`agent-template`** — nur Vorlagen (siehe unten).
 
@@ -219,7 +219,7 @@ agent_templates:
 
 Der Kern liest den Block **streng**: ein unbekanntes Feld oder ein Wert über
 dem Limit weist das Manifest ab. `channel`-, `model`- und
-`system-module`-Pakete dürfen keine Vorlagen tragen. Der Agent Builder liest
+`system-function`-Pakete dürfen keine Vorlagen tragen. Der Agent Builder liest
 die Vorlagen installierter Plugins über `GET /api/v1/admin/agent-templates`
 und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&template=…`.
 
@@ -230,7 +230,7 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   Budget und Trace), für ein Archetyp-Plugin nur in einem Execution Scope
   (sonst `LlmScopeRequiredError`). Rohe Modell-Services (`anthropicClient`,
   `llm`, `llmProviderPool`) bekommt kein Plugin außer `model`-Plugins und den
-  mitgelieferten System-Modulen des Kerns (`RawModelServiceRefusedError`).
+  mitgelieferten Systemfunktionen des Kerns (`RawModelServiceRefusedError`).
   Ein Modellaufruf außerhalb jedes Ausführungskontexts wird verweigert, etwa
   aus `activate()` oder einem Timer. `embeddingClient` und `transcription`
   sind immer durch den Gateway gebunden. Seit plugin-api 1.83.0 gilt das
@@ -356,7 +356,7 @@ identity:
   id: "de.byte5.agent.<slug>"      # === package.json "name". byte5-privat: reverse-DNS;
                                    # public OSS: "@idaria/<slug>" (wie @idaria/plugin-office)
   kind: "integration"              # integration | tool | skill | channel | model | archetype
-                                   # | system-module | agent-template (agent/extension: Upload abgelehnt)
+                                   # | system-function | agent-template (agent/extension: Upload abgelehnt)
   domain: "<domain>"               # z.B. coaching, m365.sharepoint, whatsapp — lowercase, dotted
   name: "<Anzeigename>"
   version: "0.1.0"                 # SemVer; === package.json "version"
