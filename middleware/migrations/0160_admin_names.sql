@@ -37,6 +37,7 @@
 DO $$
 DECLARE
   idx TEXT;
+  con TEXT;
 BEGIN
   IF to_regclass('operator_direct_sends') IS NOT NULL AND to_regclass('admin_direct_sends') IS NULL THEN
     ALTER TABLE operator_direct_sends RENAME TO admin_direct_sends;
@@ -61,6 +62,15 @@ BEGIN
                 AND conrelid = to_regclass('admin_direct_sends')) THEN
       ALTER TABLE admin_direct_sends RENAME CONSTRAINT operator_direct_sends_pkey TO admin_direct_sends_pkey;
     END IF;
+    -- Every other constraint that still carries the old table name (the
+    -- outcome CHECK of 0140), so no CHECK violation names a table that is gone.
+    FOR con IN
+      SELECT conname FROM pg_constraint
+       WHERE conrelid = to_regclass('admin_direct_sends') AND conname LIKE 'operator\_direct\_sends\_%'
+    LOOP
+      EXECUTE format('ALTER TABLE admin_direct_sends RENAME CONSTRAINT %I TO %I',
+                     con, 'admin' || substr(con, length('operator') + 1));
+    END LOOP;
   END IF;
 END
 $$;

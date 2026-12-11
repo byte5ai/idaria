@@ -135,6 +135,16 @@ async function seedOldShape(db: Client): Promise<Seeded> {
 }
 
 async function assertNewShape(db: Client, ids: Seeded): Promise<void> {
+  // Nothing of the send log's schema keeps the old table name: table, indexes, key and CHECKs.
+  const oldNames = await db.query<{ name: string }>(
+    `SELECT conname AS name FROM pg_constraint
+      WHERE conrelid = to_regclass('admin_direct_sends') AND conname LIKE 'operator%'
+     UNION ALL
+     SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema() AND c.relname LIKE 'operator\\_direct\\_sends%'`,
+  );
+  assert.deepEqual(oldNames.rows, []);
+  assert.match(await checkOf(db, 'admin_direct_sends_outcome_check'), /outcome/);
   assert.equal(await relationExists(db, 'operator_direct_sends'), false, 'the old table is gone');
   for (const gone of OLD_INDEXES) assert.equal(await relationExists(db, gone), false, `${gone} is gone`);
   for (const there of NEW_INDEXES) assert.equal(await relationExists(db, there), true, `${there} exists`);
