@@ -27,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 
 import { Client, Pool } from 'pg';
 
+import { ObservedChatInvites } from '../src/platform/observedChatInvites.js';
+import { PgObservedInvitePersistence } from '../src/platform/observedInvitePersistence.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -118,7 +120,18 @@ describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become c
        VALUES ('teams', '19:hr@thread.v2', 'agent_discussion', 'p-1')`,
     );
     await pool.query(
-      `INSERT INTO observed_conversation_invites (channel_type, conversation_id, invite, seen_at) VALUES ('teams', '19:hr@thread.v2', '{}', 1)`,
+      `INSERT INTO observed_conversation_invites (channel_type, conversation_id, invite, seen_at) VALUES ('teams', '19:hr@thread.v2', $1, $2)`,
+      [
+        // The payload as the previous kernel persisted it (`ObservedInvite` before the rename).
+        JSON.stringify({
+          channelId: '28:bot',
+          channelType: 'teams',
+          conversationId: '19:hr@thread.v2',
+          addedBy: { id: 'u-1' },
+          occurredAt: '2026-12-01T10:00:00.000Z',
+        }),
+        Date.now(),
+      ],
     );
     await pool.query(
       `INSERT INTO agent_selections (channel_type, conversation_key, principal, agent_id) VALUES ('teams', '19:hr@thread.v2', 'user:u-1', $1)`,
@@ -312,6 +325,19 @@ describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become c
     assert.equal((await one<{ n: string }>(`SELECT count(*) AS n FROM chat_message_events`)).n, '1');
     assert.equal((await one<{ chat_id: string }>(`SELECT chat_id FROM chat_reservations`)).chat_id, '19:hr@thread.v2');
     assert.equal((await one<{ chat_id: string }>(`SELECT chat_id FROM observed_chat_invites`)).chat_id, '19:hr@thread.v2');
+    // The persisted invite names its chat by the new key, so hydration restores it instead of dropping the row.
+    assert.deepEqual((await one<{ invite: unknown }>(`SELECT invite FROM observed_chat_invites`)).invite, {
+      channelId: '28:bot',
+      channelType: 'teams',
+      chatId: '19:hr@thread.v2',
+      addedBy: { id: 'u-1' },
+      occurredAt: '2026-12-01T10:00:00.000Z',
+    });
+    const dropped: string[] = [];
+    const invites = new ObservedChatInvites({ log: (m) => dropped.push(m) });
+    invites.attachPersistence(new PgObservedInvitePersistence(pool));
+    await invites.hydrate();
+    assert.deepEqual(dropped, ['invite index hydrated: 1 persisted invite(s) restored']);
     assert.equal((await one<{ chat_key: string }>(`SELECT chat_key FROM agent_selections`)).chat_key, '19:hr@thread.v2');
     // An open card names the people of the chat by the new value; a label that merely reads the same is text.
     assert.deepEqual(await one<{ chat_id: string; card: unknown }>(`SELECT chat_id, card FROM open_card_questions`), {

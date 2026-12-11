@@ -373,6 +373,18 @@ BEGIN
        AND (chat_ref ->> 'kind' = 'channel' OR chat_ref = jsonb_build_object('conversationId', chat_ref -> 'conversationId'));
   END IF;
 
+  -- A persisted invite keeps its payload: `invite` is the serialised
+  -- `ObservedInvite`, whose key for the chat is `chatId` now. Hydration at
+  -- boot drops a row whose payload does not name the chat of its key columns,
+  -- so an invite of the old key would be lost and a message subscription for
+  -- that group chat refused until the bot hears a new message there.
+  IF to_regclass(here || 'observed_chat_invites') IS NOT NULL THEN
+    UPDATE observed_chat_invites
+       SET invite = (invite - 'conversationId') || jsonb_build_object('chatId', invite -> 'conversationId')
+     WHERE jsonb_typeof(invite) = 'object'
+       AND invite ? 'conversationId' AND NOT invite ? 'chatId';
+  END IF;
+
   -- An open card question posted as text keeps its card: the people a
   -- question may name are `candidates: 'chat_members'` now (plugin-api
   -- `QuestionCard`), and an open card of the old value would no longer parse.
